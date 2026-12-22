@@ -138,6 +138,11 @@ impl Engine {
     /// read once for the whole answer, and the reading goes with it
     /// (status-reads-each-fact-where-it-lives-and-changes-nothing).
     pub fn status(&self, place: Option<&PlaceId>) -> Answer {
+        // One status reads each start's life once, whatever reads it: its
+        // places' agents, the counts of room and the bases' counts
+        // (one-observation-says-whether-a-starts-agent-lives).
+        let seen = std::sync::Arc::new(crate::observe::Seen::default());
+        let _seeing = self.seeing(seen.clone());
         // The named place first, so one tidied between the two reads is
         // found by one of them.
         let named = place
@@ -171,9 +176,16 @@ impl Engine {
             .iter()
             .filter_map(|status| Some((status.place.clone(), status.agent.as_ref()?.state)))
             .collect();
+        let whole: BTreeMap<String, Observation> = places
+            .iter()
+            .filter_map(|status| {
+                let agent = status.agent.as_ref()?;
+                Some((agent.identity.clone(), agent.observation.clone()))
+            })
+            .collect();
         Answer::Status {
             places,
-            host: self.host_status(&every, &agents, &owing),
+            host: self.host_status(&every, &agents, &whole, &seen, &owing),
             repositories: vec![],
         }
     }
@@ -350,8 +362,11 @@ impl Engine {
             .chain(left)
             .take(live)
             .map(|(index, start)| {
+                // The life from the status's one reading of the start, and
+                // what a living agent does and said from its one reading.
+                let life = self.life(&place.id, start);
                 let reading = self.read_agent(&place.id, start);
-                let observation = self.whole_of(&place.id, start, &reading);
+                let observation = self.whole_with(&place.id, start, life, &reading);
                 cannot_read.extend(reading.unread());
                 let folder = self.store.folder(&place.id);
                 let mut last_words = None;
@@ -469,6 +484,7 @@ impl Engine {
                                 && !kept.observation.differs(&observation)
                         })
                         .map(|kept| kept.at),
+                    outlives_since: start.outlives_since.filter(|_| !start.exited()),
                     observation,
                 }
             })

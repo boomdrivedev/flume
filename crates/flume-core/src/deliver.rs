@@ -41,6 +41,7 @@
 //! begin. Its agent is sent nothing more, and its stage starts afresh
 //! (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
 
+use crate::observe::room_words;
 use crate::reading::shown;
 use crate::start::Starts;
 use crate::uncarried::{carries, uncarried, ENDED_FIRST, NOT_BY_THE_LIMIT, NOT_RECEIVED};
@@ -201,17 +202,18 @@ impl Engine {
                 });
                 return true;
             }
+            // A start whose agent exits before its prompt's receipt is
+            // read had not begun, whatever it said: it closes as a
+            // starting start's exit closes it, a carried one read as not
+            // receiving its prompt, and only a begun start closes
+            // delivered or lost
+            // (a-start-holds-room-only-while-its-agent-lives, never-begun).
             let state = self.state_of(Some(agent.as_ref()), id, &start);
             if state == AgentState::Stopped {
-                let end = self.read_out(&held, &start, false);
-                self.end_start(
-                    id,
-                    identity,
-                    |_, state| {
-                        *state = StageState::Lost;
-                    },
-                    Some(end),
-                );
+                if carries(&start) {
+                    return self.read_uncarried(id, index, &start, NOT_RECEIVED) || sent;
+                }
+                self.never_begun(id, &held, &start);
                 return true;
             }
             // A dialog shown before the agent takes its prompt holds the
@@ -423,6 +425,77 @@ impl Engine {
             Step::Write(true)
         })
         .unwrap_or(false)
+    }
+
+    /// The agent of the start of a stage closed never begun, at `at` else
+    /// the current stage, while its record holds no exit: it holds its
+    /// room and its account until it exits. Once a settle reads it quiet
+    /// it is ended as a stop with no force ends it, and the start records
+    /// when, so no settle ends or reports it again before its exit; a
+    /// close the terminal refuses is a failed end. One read not quiet, or
+    /// that flume cannot read, is never ended: the first settle that reads
+    /// it so records since when and says once, in flume host's log, the
+    /// room it holds. Nothing is done once its exit is observed, which the
+    /// record then writes, freeing its room. True when it wrote anything
+    /// (a-start-holds-room-only-while-its-agent-lives,
+    /// flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
+    pub(crate) fn end_never_begun(&self, id: &PlaceId, at: Option<usize>) -> bool {
+        let Some(read) = self.store.read(id) else {
+            return false;
+        };
+        let held = read.state;
+        let Some(index) = at.or(held.current) else {
+            return false;
+        };
+        let stage = &held.stages[index];
+        if stage.state != StageState::NeverBegun {
+            return false;
+        }
+        let Some(start) = stage
+            .start
+            .clone()
+            .filter(|start| !start.exited() && !start.command && start.ended_quiet_at.is_none())
+        else {
+            return false;
+        };
+        if self.observe(id, &start, crate::Look::Life).exited() {
+            return false;
+        }
+        let identity = &start.identity;
+        let now = self.host.now();
+        if self.read_agent(id, &start).quiet() {
+            if let Closed::Refused { reason } = self.agent_on(&start).close() {
+                self.failed_end(id, identity, &reason);
+                return true;
+            }
+            self.with_start(id, identity, |start, _| {
+                start.ended_quiet_at.get_or_insert(now);
+            });
+            return true;
+        }
+        if start.outlives_since.is_some() {
+            return false;
+        }
+        let wrote = self
+            .update(id, |held| {
+                let Some(start) = held
+                    .index_of(identity)
+                    .and_then(|index| held.stages[index].start.as_mut())
+                    .filter(|start| !start.exited() && start.outlives_since.is_none())
+                else {
+                    return Step::Keep(false);
+                };
+                start.outlives_since = Some(now);
+                Step::Write(true)
+            })
+            .unwrap_or(false);
+        if wrote {
+            self.log(&format!(
+                "the agent {identity} of {id}, closed never begun, is not quiet: it holds room {}, until it exits",
+                room_words(&held.place.stream.name, &start)
+            ));
+        }
+        wrote
     }
 
     /// The start under `identity` reported never begun at once, the

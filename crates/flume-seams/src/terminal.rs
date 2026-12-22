@@ -708,7 +708,13 @@ pub trait Terminal: Send + Sync {
     fn tidy(&self, place: &crate::PlaceRef) -> TerminalTidy;
 
     /// Each thing the terminal made and keeps for what it did not make,
-    /// named with what holds it, for status.
+    /// named with what holds it, for status: what the terminal's tidies
+    /// recorded, in the words of each tidy's `kept`, read from those
+    /// records alone, so it asks the terminal's program nothing. A record
+    /// goes once the terminal answers its thing gone, so nothing asks
+    /// about it again
+    /// (when-a-place-goes-what-the-terminal-made-for-it-goes-and-nothing-a-person-put-there,
+    /// an-agent-lives-until-its-machine-sends-its-exit).
     fn kept(&self) -> Vec<String>;
 
     /// Clues beside the place's agents, display only: nothing flume

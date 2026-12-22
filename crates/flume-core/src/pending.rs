@@ -247,13 +247,16 @@ mod tests {
         };
         world.agent.receives_at(&identity, None);
         world.agent.set_started(&identity, Reading::Yes);
+        // A settle ends a never-begun start's agent once quiet, and its
+        // start holds room until that exit is heard.
+        world.terminal.hold_exit(&identity);
         let id = world.launch("one");
         world.engine().settle(Some(&id));
         let held = world.store.held(&id).expect("the place");
         let start = held.stages[0].start.clone().expect("its start");
         assert_eq!(held.stages[0].state, StageState::NeverBegun, "{held:?}");
         assert_eq!(start.prompt.sendings.len(), 2, "two sendings");
-        assert!(!start.exited(), "its agent runs");
+        assert!(!start.exited(), "its exit is not heard");
         world.terminal.set_state(&identity, AgentState::Working);
         assert!(
             waiting_on(&held, None).is_some(),

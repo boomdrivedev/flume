@@ -226,8 +226,31 @@ the socket it asked. Each place gives:
   read.
 
 The host part gives the agents running, the bound, the room and the
-queue. Each stream's part gives its session, its multiplexer, view,
-terminal app and title, each with where it came from, and its labels.
+queue, with the starts behind each count, `holding` with `--json`: each
+start's place, stage, identity, its stage's state, its stream, label and
+account, and its observation. Each count is the number of its starts,
+from one reading of the host's starts, so a start closed delivered or
+never begun whose agent still runs is among them until its agent exits.
+Each stream's part gives its session, its multiplexer, view, terminal
+app and title, each with where it came from, and its labels, each with
+its starts under it, then the starts of no label its stream declares,
+each by its place and stage, its account and its observation:
+
+```text
+    label operation: owed 2, reserved 0, 2 agents running, 0 waiting
+      deploy--d1 work on work/work-1: lives, working
+      deploy--d2 work on work/work-2: lives, waiting
+    no label: 1 agents running
+      research--r1 work on no account: lives, working
+```
+
+Each account's line in its pool's part names the starts on it:
+
+```text
+    work-1 (agent): 1 agents running of 3
+      holding deploy--d1 work
+```
+
 Under it comes a line for each drive for which a live control paused
 the stream or drains it, each with its control and since when; with
 `--json`, the stream's `controls`, each with its `drive`, its `paused`

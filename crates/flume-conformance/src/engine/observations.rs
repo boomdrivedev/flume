@@ -11,7 +11,7 @@ use super::settling::{deliver_fix, fix_begun};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{AgentStatus, Answer};
-use flume_fakes::FAKE_LOST;
+use flume_fakes::{Plan, FAKE_LOST};
 use flume_seams::*;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
@@ -77,6 +77,51 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_process_left_with_the_secret,
         },
         Scenario {
+            name: "observations: a start that said it started and exits closes never begun",
+            cites: &["98", "70", "56"],
+            run: a_started_start_whose_agent_exits,
+        },
+        Scenario {
+            name: "observations: a begun start whose agent exits with its deliverable closes delivered",
+            cites: &["70", "98", "39"],
+            run: a_begun_start_exits_with_its_deliverable,
+        },
+        Scenario {
+            name: "observations: a copy the terminal brought back is ended before the next start",
+            cites: &["77", "70"],
+            run: a_copy_brought_back_is_ended_before_the_next_start,
+        },
+        Scenario {
+            name: "observations: a copy the terminal brought back that works holds the next start",
+            cites: &["77", "70", "31"],
+            run: a_copy_brought_back_that_works_holds_the_next_start,
+        },
+        Scenario {
+            name: "observations: a copy flume cannot read holds the next start",
+            cites: &["77", "70", "31"],
+            run: a_copy_brought_back_unread_holds_the_next_start,
+        },
+        Scenario {
+            name: "observations: a terminal that holds no agent holds no next start",
+            cites: &["77", "70", "32"],
+            run: a_terminal_that_holds_none_holds_no_next_start,
+        },
+        Scenario {
+            name: "observations: a never-begun start's agent is stopped once it is quiet",
+            cites: &["70", "31", "98"],
+            run: a_never_begun_agent_is_stopped_once_quiet,
+        },
+        Scenario {
+            name: "observations: a never-begun start's agent that is not quiet is reported once",
+            cites: &["70", "31", "98", "56"],
+            run: a_never_begun_agent_that_works_is_reported_once,
+        },
+        Scenario {
+            name: "observations: a status reads each start's observation once",
+            cites: &["56", "70", "98"],
+            run: a_status_reads_each_start_once,
+        },
+        Scenario {
             name: "observations: a never-begun start whose exit is heard never goes on as begun",
             cites: &["98", "70", "39"],
             run: a_never_begun_start_whose_exit_is_heard,
@@ -119,6 +164,61 @@ fn start_at(world: &World, id: &PlaceId, index: usize) -> Result<StartHeld, Stri
         .and_then(|held| held.stages.get(index).and_then(|stage| stage.start.clone()))
         .ok_or_else(|| format!("{id}'s stage {index} holds no start"))
 }
+
+/// The host's pool `work` of the one account `work-1`, every agent of the
+/// host on it, and each fix under the label `operation`.
+fn on_work_1_as_operation(world: &World) {
+    world.host.set_pool(
+        "work",
+        Some(Pool {
+            strategy: Strategy::FillFirst,
+            threshold: None,
+            accounts: vec![Account {
+                name: "work-1".into(),
+                program: "agent".into(),
+                env: std::collections::BTreeMap::new(),
+                agents: None,
+                usage: None,
+            }],
+        }),
+    );
+    world.host.set_host_pool(Some("work"));
+    world.host.name_label(None, "fix", Some("operation"));
+}
+
+/// The records the fake telemetry holds of `event`, each with its span
+/// and attributes.
+fn records(world: &World, event: &str) -> Vec<(String, Attributes)> {
+    world
+        .telemetry
+        .signals()
+        .into_iter()
+        .filter_map(|signal| match signal {
+            Signal::Record {
+                event: named,
+                span,
+                attributes,
+                ..
+            } if named == event => Some((span, attributes)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The lines of flume host's log that hold `words`.
+fn logged(world: &World, words: &str) -> Vec<String> {
+    world
+        .host
+        .logged
+        .calls()
+        .into_iter()
+        .filter(|line| line.contains(words))
+        .collect()
+}
+
+/// The room a start of the default stream holds on `work-1` under
+/// `operation`, as a log line names it.
+const ROOM: &str = "in the stream default, the label operation, on the account work/work-1";
 
 /// How many times the fake terminal armed a watch on `identity`.
 fn arms(world: &World, identity: &Identity) -> usize {
@@ -450,6 +550,7 @@ fn a_kept_open_start_whose_agent_exits(_: &()) -> Outcome {
 fn a_watch_out_of_reach_holds_room(_: &()) -> Outcome {
     let world = World::new();
     world.host.set_bound(Some(1));
+    on_work_1_as_operation(&world);
     let one = fix_begun(&world, "one")?;
     let code = World::identity("fix", "one", "code", 1);
     world.telemetry.clear();
@@ -479,15 +580,20 @@ fn a_watch_out_of_reach_holds_room(_: &()) -> Outcome {
         Some(StageState::WaitingForRoom),
         "the second fix's code"
     );
+    let unknown = records(&world, "agent unknown");
+    ensure_eq!(unknown.len(), 1, "the records of the unknown");
     ensure_eq!(
-        world
-            .telemetry
-            .events()
-            .iter()
-            .filter(|event| *event == "agent unknown")
-            .count(),
-        1,
-        "the records of the unknown"
+        unknown[0]
+            .1
+            .get(telemetry::ACCOUNT)
+            .map(ToString::to_string),
+        Some("work/work-1".to_string()),
+        "the account the unknown's record names"
+    );
+    let said = logged(&world, "is out of reach");
+    ensure!(
+        said.len() == 1 && said[0].contains(&code.to_string()) && said[0].contains(ROOM),
+        "the log's lines of the unknown name not the start and its room: {said:?}"
     );
     world.terminal.reach(&code);
     world.terminal.send_exit(&code, Exit::Code { code: 0 });
@@ -584,6 +690,457 @@ fn a_process_left_with_the_secret(_: &()) -> Outcome {
         held.failures.iter().any(|failure| failure.contains(left)),
         "the failures name not the process its hold left: {:?}",
         held.failures
+    );
+    Ok(())
+}
+
+/// The agent-observation spec's scenario "A started start whose agent
+/// exits": the fix's agent says it started and takes its prompt's first
+/// sending without receiving it, and its program exits before a second.
+fn a_started_start_whose_agent_exits(_: &()) -> Outcome {
+    let world = World::new();
+    let id = World::id("fix", "one");
+    let code = World::identity("fix", "one", "code", 1);
+    world.agent.receives_at(&code, None);
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    ensure_eq!(
+        (
+            world.stage_state(&id, "code"),
+            world.terminal.sent_to(&code).len()
+        ),
+        (Some(StageState::Started), 1),
+        "code and its prompt's sendings before the exit"
+    );
+    world.terminal.send_exit(&code, Exit::Code { code: 0 });
+    world.settle(&id);
+    ensure_eq!(
+        (
+            world.stage_state(&id, "code"),
+            world.terminal.sent_to(&code).len(),
+            world.queue_running()
+        ),
+        (Some(StageState::NeverBegun), 1, 0),
+        "code, its prompt's sendings and the agents running once its exit is heard"
+    );
+    ensure!(
+        world
+            .delivery_key("fix--one", "stage/code/1/never-begun")
+            .is_some(),
+        "no delivery of code's never-begun end"
+    );
+    ensure!(
+        world
+            .delivery_key("fix--one", "stage/code/1/lost")
+            .is_none(),
+        "code's end was delivered lost"
+    );
+    ensure_eq!(
+        world.status(&id)?.waiting_on.map(|waiting| waiting.why),
+        Some(Waits::NeverBegun),
+        "what the place waits on its caller for"
+    );
+    Ok(())
+}
+
+/// The agent-observation spec's scenario "A begun start whose agent exits
+/// with its deliverable": the fix's code, delivered at its exit, is
+/// followed by its place's submission, a fix's step after its one stage.
+fn a_begun_start_exits_with_its_deliverable(_: &()) -> Outcome {
+    let world = World::new();
+    world.queue.plan_submits(vec![Plan::Hold]);
+    let id = fix_begun(&world, "one")?;
+    let code = World::identity("fix", "one", "code", 1);
+    world.terminal.set_state(&code, AgentState::Working);
+    deliver_fix(&world, &id);
+    world.terminal.send_exit(&code, Exit::Code { code: 0 });
+    world.settle(&id);
+    ensure_eq!(
+        (world.stage_state(&id, "code"), world.queue_running()),
+        (Some(StageState::Delivered), 0),
+        "code and the agents running once its exit is heard"
+    );
+    ensure!(
+        world
+            .delivery_key("fix--one", "stage/code/1/lost")
+            .is_none(),
+        "code's end was delivered lost"
+    );
+    ensure_eq!(
+        world.queue.log.count("submit"),
+        1,
+        "the fix's submission after its code"
+    );
+    Ok(())
+}
+
+/// The place `pair/one` of two stages, its first begun and its
+/// deliverable committed; and the identities of both stages' starts.
+fn pair_ready_to_deliver(world: &World) -> Result<(PlaceId, Identity, Identity), String> {
+    world.kinds.set_kinds(
+        REPOSITORY,
+        vec![kind(
+            "pair",
+            false,
+            vec![
+                stage("first", Some(Deliverable::Commits), "{{brief}}"),
+                stage("second", Some(Deliverable::Commits), "{{brief}}"),
+            ],
+        )],
+    );
+    launched(&world.engine.launch(&launch("pair", "one", Some("x"))))?;
+    let id = World::id("pair", "one");
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "first"),
+        Some(StageState::Begun),
+        "the first stage"
+    );
+    world.commit("pair/one", &["first.rs"]);
+    Ok((
+        id,
+        World::identity("pair", "one", "first", 1),
+        World::identity("pair", "one", "second", 1),
+    ))
+}
+
+/// That `copy` was closed before `next` opened, and the second stage runs.
+fn closed_before_the_second_opened(
+    world: &World,
+    id: &PlaceId,
+    copy: &Identity,
+    next: &Identity,
+) -> Outcome {
+    let calls = world.terminal.log.calls();
+    let closed = calls
+        .iter()
+        .position(|call| *call == format!("close {copy}"))
+        .ok_or_else(|| format!("the copy was not closed: {calls:?}"))?;
+    let opened = calls
+        .iter()
+        .position(|call| call.starts_with(&format!("open {next} ")))
+        .ok_or_else(|| format!("the second stage's start did not open: {calls:?}"))?;
+    ensure!(
+        closed < opened,
+        "the copy was closed after the second stage's start opened: {calls:?}"
+    );
+    ensure!(
+        world
+            .stage_state(id, "second")
+            .is_some_and(StageState::running),
+        "the second stage: {:?}",
+        world.stage_state(id, "second")
+    );
+    Ok(())
+}
+
+/// The agent-observation spec's scenario "A copy that waits, after a
+/// delivery": the first stage's agent ends as at its terminal's restart,
+/// which brings it back bare, waiting, in its pane.
+fn a_copy_brought_back_is_ended_before_the_next_start(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, first, second) = pair_ready_to_deliver(&world)?;
+    world.terminal.send_exit(&first, Exit::Ended);
+    world.agent.bring_back_bare(&first);
+    world.terminal.log.clear();
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "first"),
+        Some(StageState::Delivered),
+        "the first stage once its exit is heard"
+    );
+    ensure_eq!(
+        world.terminal.state(&first),
+        AgentState::Stopped,
+        "the copy once ended"
+    );
+    closed_before_the_second_opened(&world, &id, &first, &second)
+}
+
+/// The second stage waiting for room with no agent closed, its wait naming
+/// the copy of the first's, which its terminal reads `state`, after two
+/// settles.
+fn a_copy_read(world: &World, state: AgentState) -> Result<(PlaceId, Identity, Identity), String> {
+    let (id, first, second) = pair_ready_to_deliver(world)?;
+    world.terminal.send_exit(&first, Exit::Ended);
+    world.agent.bring_back_bare(&first);
+    world.terminal.set_state(&first, state);
+    world.terminal.log.clear();
+    for _ in 0..2 {
+        world.settle(&id);
+    }
+    ensure_eq!(
+        (
+            world.stage_state(&id, "first"),
+            world.stage_state(&id, "second"),
+            world.terminal.log.count("close")
+        ),
+        (
+            Some(StageState::Delivered),
+            Some(StageState::WaitingForRoom),
+            0
+        ),
+        format!("both stages and the agents closed while the copy reads {state:?}")
+    );
+    let wait = world
+        .status(&id)?
+        .waits_on_session
+        .ok_or("the second stage's wait names nothing")?;
+    ensure!(
+        wait.unread
+            .as_deref()
+            .is_some_and(|unread| unread.contains(&first.to_string())),
+        "the second stage's wait names not the copy: {wait:?}"
+    );
+    Ok((id, first, second))
+}
+
+/// The agent-observation spec's scenario "A copy that works holds the
+/// next start".
+fn a_copy_brought_back_that_works_holds_the_next_start(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, first, second) = a_copy_read(&world, AgentState::Working)?;
+    world.terminal.set_state(&first, AgentState::Waiting);
+    world.settle(&id);
+    closed_before_the_second_opened(&world, &id, &first, &second)
+}
+
+/// The agent-observation spec's scenario "A copy that flume cannot read".
+fn a_copy_brought_back_unread_holds_the_next_start(_: &()) -> Outcome {
+    a_copy_read(&World::new(), AgentState::Unknown).map(|_| ())
+}
+
+/// The agent-observation spec's scenario "A terminal that holds no agent":
+/// it reads every agent's state unknown, as one that only prints its
+/// command does.
+fn a_terminal_that_holds_none_holds_no_next_start(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, first, second) = pair_ready_to_deliver(&world)?;
+    world.terminal.holds_nothing();
+    world.terminal.send_exit(&first, Exit::Ended);
+    world.terminal.log.clear();
+    world.settle(&id);
+    let calls = world.terminal.log.calls();
+    ensure!(
+        calls
+            .iter()
+            .any(|call| call.starts_with(&format!("open {second} "))),
+        "the second stage's start did not open: {calls:?}"
+    );
+    ensure_eq!(world.terminal.log.count("close"), 0, "the agents closed");
+    Ok(())
+}
+
+/// The agent-observation spec's scenario "A never-begun agent that
+/// waits": a host of one agent, the first fix's prompt not received after
+/// two sendings while its agent waits and its exit is held back, and a
+/// second fix waiting for room.
+fn a_never_begun_agent_is_stopped_once_quiet(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_bound(Some(1));
+    let one = World::id("fix", "one");
+    let code = World::identity("fix", "one", "code", 1);
+    world.agent.receives_at(&code, None);
+    world.terminal.hold_exit(&code);
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    launched(&world.engine().launch(&launch("fix", "two", Some("y"))))?;
+    let two = World::id("fix", "two");
+    for _ in 0..3 {
+        world.host.advance(60);
+        world.engine().settle(None);
+    }
+    ensure_eq!(
+        (
+            world.stage_state(&one, "code"),
+            world.terminal.sent_to(&code).len()
+        ),
+        (Some(StageState::NeverBegun), 2),
+        "the first fix's code after two sendings not received"
+    );
+    for _ in 0..2 {
+        world.host.advance(60);
+        world.engine().settle(None);
+    }
+    ensure_eq!(
+        (
+            world.terminal.log.of("close"),
+            world.stage_state(&two, "code")
+        ),
+        (
+            vec![format!("close {code}")],
+            Some(StageState::WaitingForRoom)
+        ),
+        "the agents closed and the second fix's code while the first's exit is held back"
+    );
+    let start = start_at(&world, &one, 0)?;
+    ensure!(
+        start.ended_quiet_at.is_some() && start.outlives_since.is_none(),
+        "the first fix's start records no end once quiet, or a report: {start:?}"
+    );
+    world.terminal.send_exit(&code, Exit::Ended);
+    world.engine().settle(None);
+    ensure!(
+        world
+            .stage_state(&two, "code")
+            .is_some_and(StageState::running),
+        "the second fix's code after the settle that heard the exit: {:?}",
+        world.stage_state(&two, "code")
+    );
+    ensure_eq!(
+        world.stage_state(&one, "code"),
+        Some(StageState::NeverBegun),
+        "the first fix's code"
+    );
+    Ok(())
+}
+
+/// The agent-observation spec's scenarios "A never-begun agent that
+/// works" and "Reported once while it works": the fix, on `work-1` under
+/// `operation`, read never begun after two sendings while its agent works.
+fn a_never_begun_agent_that_works_is_reported_once(_: &()) -> Outcome {
+    let world = World::new();
+    on_work_1_as_operation(&world);
+    let id = World::id("fix", "one");
+    let code = World::identity("fix", "one", "code", 1);
+    world.agent.receives_at(&code, None);
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    // It works once its prompt's second sending is typed, a minute after
+    // the first.
+    world
+        .terminal
+        .schedule(&code, world.host.now() + 61, AgentState::Working);
+    world.telemetry.clear();
+    let mut first = None;
+    for settle in 0..3 {
+        world.host.advance(60);
+        world.settle(&id);
+        if settle == 0 {
+            first = Some(world.host.now());
+        }
+    }
+    ensure_eq!(
+        (
+            world.stage_state(&id, "code"),
+            world.terminal.log.count("close")
+        ),
+        (Some(StageState::NeverBegun), 0),
+        "code and the agents closed while its agent works"
+    );
+    let agent = agent_of(&world, &id)?;
+    ensure!(
+        agent.outlives_since.is_some() && agent.outlives_since <= first,
+        "status gives the agent holding room past its close since {:?}, the first settle at {first:?}",
+        agent.outlives_since
+    );
+    let span = start_at(&world, &id, 0)?.span;
+    let held = records(&world, "agent holds room");
+    ensure_eq!(held.len(), 1, "the records of the room it holds");
+    ensure_eq!(
+        (
+            Some(held[0].0.clone()),
+            held[0].1.get(telemetry::ACCOUNT).map(ToString::to_string)
+        ),
+        (span, Some("work/work-1".to_string())),
+        "the record's span and the account it names"
+    );
+    let said = logged(&world, "closed never begun, is not quiet");
+    ensure!(
+        said.len() == 1 && said[0].contains(&code.to_string()) && said[0].contains(ROOM),
+        "the log's lines of the room it holds name not the start and its room: {said:?}"
+    );
+    world.terminal.set_state(&code, AgentState::Waiting);
+    world.settle(&id);
+    ensure_eq!(
+        (
+            world.terminal.log.of("close"),
+            world.stage_state(&id, "code")
+        ),
+        (vec![format!("close {code}")], Some(StageState::NeverBegun)),
+        "the agents closed once it waits, and code"
+    );
+    ensure_eq!(
+        logged(&world, "closed never begun, is not quiet").len(),
+        1,
+        "the log's lines of the room it holds, once it was ended"
+    );
+    Ok(())
+}
+
+/// The agent-observation spec's scenario "One read of each watch": two
+/// fixes whose agents live, the first working, and a third whose exit the
+/// fake terminal sent and no settle wrote.
+fn a_status_reads_each_start_once(_: &()) -> Outcome {
+    let world = World::new();
+    let names = ["one", "two", "three"];
+    let mut ids = vec![];
+    for name in names {
+        ids.push(fix_begun(&world, name)?);
+    }
+    let codes: Vec<Identity> = names
+        .iter()
+        .map(|name| World::identity("fix", name, "code", 1))
+        .collect();
+    world.terminal.set_state(&codes[0], AgentState::Working);
+    world.terminal.send_exit(&codes[2], Exit::Code { code: 0 });
+    world.terminal.log.clear();
+    let (places, host) = match world.engine().status(None) {
+        Answer::Status { places, host, .. } => (places, host),
+        other => return Err(format!("status answered {other:?}")),
+    };
+    for code in &codes {
+        ensure_eq!(
+            world
+                .terminal
+                .log
+                .of("heard")
+                .iter()
+                .filter(|line| **line == format!("heard {code}"))
+                .count(),
+            1,
+            format!("the reads of {code}'s watch for one status")
+        );
+    }
+    let agent = |id: &PlaceId| {
+        places
+            .iter()
+            .find(|status| status.place == *id)
+            .and_then(|status| status.agent.clone())
+            .ok_or_else(|| format!("status gives no agent of {id}"))
+    };
+    let stream = host
+        .streams
+        .iter()
+        .find(|stream| stream.name == "default")
+        .ok_or("status gives no stream default")?;
+    for (id, code) in ids.iter().zip(&codes).take(2) {
+        let given = agent(id)?.observation;
+        let held = stream
+            .holding
+            .iter()
+            .find(|start| start.identity == code.to_string())
+            .ok_or_else(|| format!("the stream's starts give not {code}"))?;
+        ensure_eq!(
+            &held.observation,
+            &given,
+            format!("{code}'s observation among the stream's starts and as its place's agent")
+        );
+    }
+    ensure!(
+        lives_doing(&agent(&ids[0])?.observation, Doing::Working),
+        "the first fix's agent does not live working"
+    );
+    ensure!(
+        !host
+            .holding
+            .iter()
+            .any(|start| start.identity == codes[2].to_string()),
+        "a count gives the third fix's start, whose exit was sent"
+    );
+    ensure_eq!(
+        agent(&ids[2])?.observation,
+        Observation::Exited {
+            exit: Exit::Code { code: 0 }
+        },
+        "the third fix's agent"
     );
     Ok(())
 }

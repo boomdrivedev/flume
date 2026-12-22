@@ -326,8 +326,11 @@ the agent asks or its program shows a dialog. A wait's span says whether
 a hold stood over it and whether it stalled.
 
 A record goes at each change: a start, an end, a wait begun or ended, a
-hold, a stall and a stuck stage. A backend so shows a place as it stands
-before its spans end.
+hold, a stall and a stuck stage. Under a start's span go `agent unknown`,
+once a watch on its agent's exit is out of reach, `agent exited`, and
+`agent holds room`, once a settle reads the agent of a start closed
+never begun not quiet. A backend so shows a place as it stands before
+its spans end.
 
 ```text
 place  fix--accounts   intent accounts
@@ -340,7 +343,10 @@ place  fix--accounts   intent accounts
 Every span and record names the place's repository, kind and its
 version, name, base, stream, intent and mark. It names the stage and
 start it concerns. A start's span also names its agent's program, the
-conversation the agent runs, as `session.id`, and its account.
+conversation the agent runs, as `session.id`, and its account. The
+records `agent unknown` and `agent holds room` name the room the start
+holds: the stream, its account as `flume.account`, `<pool>/<account>`,
+and its label as `flume.label`, each where it runs under one.
 
 While flume sends, each agent it starts gets the place's facts, its
 stage and its start in `OTEL_RESOURCE_ATTRIBUTES`, after the pairs its
@@ -357,9 +363,9 @@ shaped as a credential by `<set>`.
 flume's metrics give each start's time, each wait's time, the stalls
 and the stuck stages. A settle of every place adds the places standing
 by kind, state and whom they wait on, and each stream's agents and
-room. No metric names a place, an intent, a mark, a conversation or an
-account, so the metrics grow with the kinds a host runs and never with
-its places.
+room. No metric names a place, an intent, a mark, a conversation, an
+account or a label, so the metrics grow with the kinds a host runs and
+never with its places.
 
 flume reads nothing back. A command writes its answer, then sends what
 it holds, within three seconds. A collector that refuses or never
