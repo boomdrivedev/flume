@@ -17,5 +17,5 @@ A merge queue's or a fetcher's call that its process's halt ends SHALL give its 
 
 #### Scenario: A halted call's end is words
 
-- **WHEN** the unit test `a_halted_call_ends_its_core_call_with_its_words` runs a call of the core whose fake merge queue's submit is halted, once on the call's own thread and once in reads side by side
-- **THEN** each call ends with the halt's words, which name no panic, no step after the submit ran, and the panic hook was not called
+- **WHEN** the unit test `a_halted_call_ends_its_core_call_with_its_words` runs two calls of the core whose fake merge queue halts them: a settle at its submit, on the call's own thread, and a status at its reads of two repositories, side by side
+- **THEN** each call ends with the halt's words, which name no panic, no step after the submit ran, so the place holds the submit's claim and no answer, and the panic hook was not called

@@ -13,12 +13,12 @@ A test SHALL set the fake merge queue silent with words, and answering again. Wh
 
 ### Requirement: The fake merge queue's held call can be halted
 
-A gate that a test holds the fake merge queue's submit, take or confirm at SHALL be able to halt the calls that wait at it and each that reaches it after, which end as the seam's halted call does. A test SHALL choose whether the fake makes the halted submit's or take's entry all the same.
+A gate that a test holds the fake merge queue's submit, take, confirm or read of a repository for status at SHALL be able to halt the calls that wait at it and each that reaches it after, which end as the seam's halted call does. A test SHALL choose whether the fake makes the halted submit's or take's entry all the same.
 
 #### Scenario: Halted, its entry made or not
 
-- **WHEN** the test `a_gate_halts_the_calls_held_at_it` halts a submit held at the fake's gate once with its entry to be made and once without
-- **THEN** each call ends halted, and the fake holds one submission, the first's
+- **WHEN** the test `a_gate_halts_the_calls_held_at_it` halts a submit held at the fake's gate once with its entry to be made and once without, and a take, a confirm and a read for status that reach a halted gate
+- **THEN** each call ends halted, and the fake holds one submission, the first submit's
 
 ### Requirement: The fake merge queue gives an open entry back
 

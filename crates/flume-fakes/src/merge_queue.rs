@@ -174,9 +174,9 @@ pub const QUEUE_REMOTE: &str = "queue";
 /// silent, each read of a repository for status gives the last one it gave
 /// whole, with when it gave it and the words, or could not read with the
 /// words where it gave none. It keeps each such read's bound, apart from
-/// its log. A submit, a take or a confirm that a test holds at a gate ends
-/// halted once the test halts the gate, a submit or a take making its
-/// entry all the same where the test chose so
+/// its log. A submit, a take, a confirm or such a read that a test holds at
+/// a gate ends halted once the test halts the gate, a submit or a take
+/// making its entry all the same where the test chose so
 /// (no-wait-on-another-tool-holds-a-resident-past-its-bounds). A test has
 /// it answer a submit of a branch whose newest entry is open at the same
 /// head with that entry, as a merge queue that gives a live entry back
@@ -196,6 +196,9 @@ pub struct FakeMergeQueue {
     /// The gate each take waits at, where a test set one, before it logs
     /// anything or reads the queue.
     take_gate: Mutex<Option<Gate>>,
+    /// The gate each read of a repository for status waits at, where a
+    /// test set one, before it keeps its bound or reads the queue.
+    read_gate: Mutex<Option<Gate>>,
     /// The host whose clock times each read of a repository it gives,
     /// where a test gave it one.
     clock: Mutex<Option<Arc<FakeHost>>>,
@@ -296,6 +299,7 @@ impl FakeMergeQueue {
             submit_gate: Mutex::default(),
             confirm_gate: Mutex::default(),
             take_gate: Mutex::default(),
+            read_gate: Mutex::default(),
             clock: Mutex::default(),
             log: Log::default(),
         }
@@ -428,10 +432,24 @@ impl FakeMergeQueue {
         gate
     }
 
-    /// Submits, takes and confirms wait at no gate from now on, as those
-    /// of a host started again, whose halt is not set.
+    /// Each read of a repository for status from now on waits at a gate
+    /// until the test opens it, as [`FakeMergeQueue::hold_submits`] holds
+    /// each submit; it answers the gate.
+    pub fn hold_repository_reads(&self) -> Gate {
+        let gate = Gate::default();
+        *lock(&self.read_gate) = Some(gate.clone());
+        gate
+    }
+
+    /// Submits, takes, confirms and reads for status wait at no gate from
+    /// now on, as those of a host started again, whose halt is not set.
     pub fn hold_none(&self) {
-        for gate in [&self.submit_gate, &self.confirm_gate, &self.take_gate] {
+        for gate in [
+            &self.submit_gate,
+            &self.confirm_gate,
+            &self.take_gate,
+            &self.read_gate,
+        ] {
             *lock(gate) = None;
         }
     }
@@ -1349,6 +1367,10 @@ impl MergeQueue for FakeMergeQueue {
         branches: &[&str],
         until: Instant,
     ) -> RepositoryRead {
+        let gate = lock(&self.read_gate).clone();
+        if let Some(gate) = gate {
+            gate.pass();
+        }
         lock(&self.state).bounds.push((repository.into(), until));
         let silent = lock(&self.state).silent.clone();
         if let Some(words) = silent {

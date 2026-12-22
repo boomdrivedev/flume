@@ -30,7 +30,7 @@ mod tests {
 
     #[test]
     fn a_halted_call_unwinds_with_its_words() {
-        let halt = || -> () { Halted::end("sluice submit: the process stops") };
+        let halt = || -> () { Halted::end("the submit: the process stops") };
         let read = |payload: Box<dyn std::any::Any + Send>| {
             payload
                 .downcast::<Halted>()
@@ -38,10 +38,10 @@ mod tests {
                 .words
         };
         let own = std::panic::catch_unwind(halt).expect_err("the call ended");
-        assert_eq!(read(own), "sluice submit: the process stops");
+        assert_eq!(read(own), "the submit: the process stops");
         let joined = std::thread::spawn(halt)
             .join()
             .expect_err("the thread's call ended");
-        assert_eq!(read(joined), "sluice submit: the process stops");
+        assert_eq!(read(joined), "the submit: the process stops");
     }
 }

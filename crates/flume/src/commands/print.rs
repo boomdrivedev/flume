@@ -5547,10 +5547,9 @@ mod tests {
         let last_read = Some(LastReadStatus {
             at: 1_000,
             age: 60,
-            words: "sluice host did not answer in 10s".into(),
+            words: "its host did not answer in 10s".into(),
         });
-        let line =
-            "the merge queue's part is as last read 60s ago: sluice host did not answer in 10s";
+        let line = "the merge queue's part is as last read 60s ago: its host did not answer in 10s";
         let copies = Some(CopiesStatus::Read(vec![CopyStatus {
             remote: "origin".into(),
             began: None,

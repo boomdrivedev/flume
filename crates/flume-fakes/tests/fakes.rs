@@ -5075,6 +5075,14 @@ fn a_gate_halts_the_calls_held_at_it() {
         asked.confirm(&place_ref(), "1:landed");
     });
     assert_eq!(confirm.join().unwrap(), "the confirm: the process stops");
+    let gate = queue.hold_repository_reads();
+    gate.halt("the read: the process stops");
+    let asked = queue.clone();
+    let read = halted(move || {
+        asked.read_repository("/r", &[], std::time::Instant::now());
+    });
+    assert_eq!(read.join().unwrap(), "the read: the process stops");
+    assert!(queue.bounds().is_empty(), "a read it never got");
 }
 
 /// seam-fakes' "Given back".

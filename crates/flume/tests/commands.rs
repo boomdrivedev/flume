@@ -13,6 +13,8 @@
 //! read back is read through flume's own binary where the scenario allows.
 
 mod common;
+#[path = "profiles/silent_queue.rs"]
+mod silent_queue;
 
 use common::{git, Repository, Scratch};
 use flume::commands;
@@ -1376,57 +1378,27 @@ fn an_older_flume_starts_no_flume_host() {
     assert!(!answers_on_its_socket(&host, &user), "its socket answers");
 }
 
-/// A stand-in sluice host on `socket` that answers each hello and no ask,
-/// and keeps every connection: each ask it holds, as it reads it.
-fn silent_sluice_host(socket: &Path) -> std::sync::mpsc::Receiver<Value> {
-    use std::io::BufRead as _;
-    let listener = std::os::unix::net::UnixListener::bind(socket)
-        .unwrap_or_else(|error| panic!("no room for {}: {error}", socket.display()));
-    let (holds, held) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(stream) = stream else { return };
-            let holds = holds.clone();
-            std::thread::spawn(move || {
-                let mut writer = stream.try_clone().expect("the connection");
-                let mut lines = std::io::BufReader::new(stream).lines();
-                let _hello = lines.next();
-                let hello = serde_json::json!({ "version": "0.129.0", "pid": 1, "since": "now" });
-                let _ = writeln!(writer, "{hello}");
-                while let Some(Ok(line)) = lines.next() {
-                    let _ = holds.send(serde_json::from_str(&line).expect("an ask"));
-                }
-            });
-        }
-    });
-    held
-}
-
 #[test]
 fn flume_host_stops_while_its_merge_queue_is_silent() {
-    // settling's "flume host stopped while sluice host is silent": a
-    // status ask of a repository that binds sluice waits on a sluice host
+    // settling's flume host stopped while its merge queue is silent: a
+    // status ask of a repository whose merge queue's host is silent, one
     // that answers its hello alone, and a SIGTERM ends flume host within
     // launchd's 20 seconds, its log saying why
     // (no-wait-on-another-tool-holds-a-resident-past-its-bounds,
     // a-resident-writes-why-it-ends).
-    use flume::profiles::merge_queue::sluice::subscription;
     let user = common::resident::user_scratch();
     let host = Host::with_no_flume_host("silent", &user);
-    let repository = repository("silent", Some("sluice"));
+    let repository = repository("silent", Some(silent_queue::PROFILE));
     let state = host.scratch.path("state");
-    std::fs::create_dir_all(state.join("sluice")).expect("sluice's state folder");
     let of_the_test = |name: &str| match name {
         "XDG_STATE_HOME" => Some(state.clone().into_os_string()),
-        common::resident::USER_SCRATCH | subscription::USER_SCRATCH => {
-            Some(user.clone().into_os_string())
-        }
+        common::resident::USER_SCRATCH => Some(user.clone().into_os_string()),
         _ => None,
     };
     std::fs::create_dir_all(&user).expect("the folder of the sockets");
-    let held = silent_sluice_host(&subscription::socket_from(of_the_test).expect("its socket"));
+    let held = silent_queue::serve(&state, &user);
     let mut command = flume_host_of(&host, Path::new(env!("CARGO_BIN_EXE_flume")));
-    command.env(subscription::USER_SCRATCH, &user);
+    command.env(silent_queue::USER_SCRATCH, &user);
     let served =
         common::flume_host::FlumeHost::serve(command, user.clone(), weir_resident::kit::LIMIT);
 
@@ -1438,8 +1410,8 @@ fn flume_host_stops_while_its_merge_queue_is_silent() {
     let asking = std::thread::spawn(move || flume::served::status_at(&socket, &asked));
     let ask = held
         .recv_timeout(Duration::from_secs(30))
-        .expect("flume host asks sluice host");
-    assert_eq!(ask["ask"], "overview", "the ask that sluice host holds");
+        .expect("flume host asks its merge queue's host");
+    assert_eq!(ask["ask"], "overview", "the ask that it holds");
     let sent = std::time::Instant::now();
     let log = served.stop();
     let took = sent.elapsed();

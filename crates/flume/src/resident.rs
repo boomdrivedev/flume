@@ -5388,12 +5388,16 @@ mod tests {
         });
     }
 
-    /// seam-contracts' "A halted call's end is words": a call halted on its
-    /// own thread, and one halted in a read of a status that reads its
-    /// repositories side by side.
+    /// seam-contracts' "A halted call's end is words": a settle whose
+    /// submit is halted on its core call's own thread, and a status whose
+    /// reads of two repositories are halted side by side.
     #[test]
     fn a_halted_call_ends_its_core_call_with_its_words() {
+        use flume_conformance::engine::world::{kind, launch, launched, stage, REPOSITORY};
+        use flume_core::Answer;
+        use flume_seams::{Deliverable, Launch, Phase};
         const WORDS: &str = "the wait for its answer ended, as this process stops";
+        const OTHER: &str = "/other";
         // The panic hook counts the halted calls it is called for, on
         // whatever thread each ended.
         static HOOKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -5404,32 +5408,61 @@ mod tests {
             }
             hook(info);
         }));
+        let world = two_kinds();
+        let a = launched_place(&world, "alpha", "a", "code");
+        world.git.init(OTHER, "main");
+        let stages = vec![stage("one", Some(Deliverable::Commits), "{{brief}}")];
+        world
+            .kinds
+            .set_kinds(OTHER, vec![kind("beta", false, stages)]);
+        world
+            .kinds
+            .set_binding(OTHER, world.held(&a).expect("A").place.binding);
+        launched(&world.engine.launch(&Launch {
+            repository: OTHER.into(),
+            ..launch("beta", "b", Some("do it"))
+        }))
+        .expect("the other repository's place");
+        delivers(&world, "alpha", "a", "a.rs");
         on_host(|tasks| async move {
-            let own = core(&tasks, || -> () { Halted::end(WORDS) }).await;
-            assert_eq!(own, Err(WORDS.to_string()));
-            let beside = core(&tasks, || {
-                std::thread::scope(|scope| {
-                    let reads: Vec<_> = (0..3)
-                        .map(|n| {
-                            scope.spawn(move || {
-                                if n == 1 {
-                                    Halted::end(WORDS)
-                                }
-                                n
-                            })
-                        })
-                        .collect();
-                    reads
-                        .into_iter()
-                        .map(|read| {
-                            read.join()
-                                .unwrap_or_else(|payload| std::panic::resume_unwind(payload))
-                        })
-                        .collect::<Vec<i32>>()
-                })
-            })
-            .await;
-            assert_eq!(beside, Err(WORDS.to_string()));
+            // The submit, on the call's own thread.
+            let gate = Opens(world.queue.hold_submits());
+            let (settling, place) = (world.clone(), a.clone());
+            let submit = tokio::spawn({
+                let tasks = tasks.clone();
+                async move { core(&tasks, move || settling.settle(&place)).await }
+            });
+            assert!(until(|| gate.0.waiting() == 1).await, "the submit waits");
+            let before = world.held(&a).expect("A");
+            gate.0.halt(WORDS);
+            assert_eq!(submit.await.expect("its task"), Err(WORDS.to_string()));
+            // What stands is the claim written before the submit, and no
+            // step after it ran.
+            let after = world.held(&a).expect("A");
+            let ours = &after.submission;
+            assert!(ours.submitting, "{ours:?}");
+            assert_eq!(
+                (ours.submits, &ours.id, &ours.verdict),
+                (0, &None, &None),
+                "{ours:?}"
+            );
+            assert_eq!((after.phase, after.ends), (Phase::Live, before.ends));
+            assert_eq!(world.queue.log.count("submit"), 0, "a submit it never got");
+
+            // The reads of a status, one repository's beside the other's.
+            let gate = Opens(world.queue.hold_repository_reads());
+            let reading = world.clone();
+            let status = tokio::spawn({
+                let tasks = tasks.clone();
+                async move { core(&tasks, move || reading.engine().status(None)).await }
+            });
+            assert!(
+                until(|| gate.0.waiting() == 2).await,
+                "the reads of {REPOSITORY} and {OTHER} wait side by side"
+            );
+            gate.0.halt(WORDS);
+            let status: Result<Answer, String> = status.await.expect("its task");
+            assert_eq!(status.err(), Some(WORDS.to_string()));
         });
         assert_eq!(
             HOOKED.load(std::sync::atomic::Ordering::SeqCst),
