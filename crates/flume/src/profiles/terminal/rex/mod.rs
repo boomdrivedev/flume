@@ -2498,9 +2498,9 @@ impl Terminal for Rex {
     /// a block flume did not open, labelled `<kind>--<name> · <line>` by
     /// `session.set_window_label`, and each Rex session of its repository
     /// and base `<repository> <base> · <count>` by `session.set_label`, on
-    /// their recorded ids; a window or Rex session Rex answers not found,
-    /// or whose server does not run, passed over; no block relabelled and
-    /// no record written.
+    /// their recorded ids; a window or Rex session Rex answers not found
+    /// passed over and its record dropped, and one whose server does not
+    /// run passed over and kept; no block relabelled and no record written.
     fn show(&self, place: &PlaceRef, clues: &Clues) -> Shown {
         let windows = self.place_windows_of(place);
         let bases = self.base_records(place);
@@ -2526,8 +2526,15 @@ impl Terminal for Rex {
                     &args,
                 ],
             ) {
-                Ok(true) => shown = true,
-                Ok(false) => {}
+                Ok(Labelled::Set) => shown = true,
+                // A window Rex no longer has goes from the records, so
+                // nothing asks about it again; one whose server does not
+                // run is kept, as a server started again may hold it
+                // (an-agent-lives-until-its-machine-sends-its-exit).
+                Ok(Labelled::NotFound) => {
+                    let _ = fs::remove_file(&window.path);
+                }
+                Ok(Labelled::NoServer) => {}
                 Err(reason) => failures.push(format!(
                     "the window {} ({}) at {}: {reason}",
                     window.label(),
@@ -2543,8 +2550,11 @@ impl Terminal for Rex {
                 &base.socket,
                 &["api", "call", "-s", &base.id, "session.set_label", &args],
             ) {
-                Ok(true) => shown = true,
-                Ok(false) => {}
+                Ok(Labelled::Set) => shown = true,
+                Ok(Labelled::NotFound) => {
+                    let _ = fs::remove_file(&base.path);
+                }
+                Ok(Labelled::NoServer) => {}
                 Err(reason) => failures.push(format!(
                     "the Rex session {} ({}) at {}: {reason}",
                     base.label(),
@@ -2685,15 +2695,15 @@ impl Rex {
             .collect()
     }
 
-    /// A label set by the call `args` on the server at `socket`: whether
-    /// it was set, false where Rex answers the window or Rex session not
-    /// found or no server listens there; Rex's words or the bound where it
-    /// failed otherwise.
-    fn labelled(&self, socket: &Path, args: &[&str]) -> Result<bool, String> {
+    /// A label set by the call `args` on the server at `socket`: set, or
+    /// not, where Rex answers the window or Rex session not found, or where
+    /// no server listens there, the two told apart; Rex's words or the
+    /// bound where it failed otherwise.
+    fn labelled(&self, socket: &Path, args: &[&str]) -> Result<Labelled, String> {
         match self.ask(socket, args) {
-            Call::Answered(_) => Ok(true),
-            call if call.no_server() => Ok(false),
-            Call::Refused(words) if words.contains("not found") => Ok(false),
+            Call::Answered(_) => Ok(Labelled::Set),
+            call if call.no_server() => Ok(Labelled::NoServer),
+            Call::Refused(words) if words.contains("not found") => Ok(Labelled::NotFound),
             call => Err(call.answer().err().unwrap_or_default()),
         }
     }
@@ -2984,6 +2994,14 @@ impl Rex {
             )
         }))
     }
+}
+
+/// What a label's call came to: set, or not, the window or Rex session
+/// not found, or no server listening.
+enum Labelled {
+    Set,
+    NotFound,
+    NoServer,
 }
 
 /// `record` written again with `kept`, the words of what holds its Rex
@@ -4365,6 +4383,59 @@ mod tests {
             vec![window.to_string(), session.to_string()]
         );
         assert!(ran.none(), "kept called Rex");
+        let _ = fs::remove_dir_all(scratch);
+    }
+
+    /// The terminal-profiles spec's scenario "A window Rex answers not
+    /// found": the place's recorded window `w1` is one the stand-in Rex
+    /// answers not found.
+    #[test]
+    fn a_rex_show_that_rex_answers_a_window_gone_drops_its_record() {
+        let (_, scratch, _) = over_records("window-gone");
+        let ran = RexAnswers::new(|call, _| {
+            if call.args.contains(&"session.set_window_label") {
+                return Ok(RexRan {
+                    success: false,
+                    status: "exit status: 1".into(),
+                    stdout: String::new(),
+                    stderr: "Error: window \"w1\" not found\n".into(),
+                });
+            }
+            printed("{}")
+        });
+        let rex = Rex::new(scratch.join("terminal/rex"))
+            .with_program(scratch.join("no-rex"))
+            .with_runs(ran.clone());
+        let socket = scratch.join("s.sock");
+        window_recorded(&rex, "w1", "s1", &socket, 1, false);
+        base_recorded(&rex, &place(), "s1", &socket, 2);
+        assert_eq!(
+            rex.show(&place(), &clues("code · working", 1)),
+            Shown::Shown
+        );
+        assert!(
+            !rex.window_record(&place(), &socket).exists(),
+            "the window Rex answered not found is still recorded"
+        );
+        assert!(
+            rex.base_record(&place(), &socket).exists(),
+            "the base's Rex session's record went"
+        );
+        let calls = ran.calls(&socket);
+        assert!(
+            calls.iter().any(|call| call.contains("session.set_label")),
+            "the base's Rex session was not labelled: {calls:?}"
+        );
+        ran.clear();
+        assert_eq!(
+            rex.show(&place(), &clues("code · waiting", 1)),
+            Shown::Shown
+        );
+        let later = ran.calls(&socket);
+        assert!(
+            !later.is_empty() && later.iter().all(|call| !call.contains("w1")),
+            "a later call names the window gone: {later:?}"
+        );
         let _ = fs::remove_dir_all(scratch);
     }
 
