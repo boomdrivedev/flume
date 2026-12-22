@@ -87,6 +87,18 @@ places, and read each live agent once (58, 99, 139, C.6).
 - **WHEN** status is asked of every place while three fixes of one repository each run a live agent, and a hand has submitted the second's branch
 - **THEN** the fake merge queue is read once, naming the three branches, the second place gives the hand's submission and the others none, and the fake terminal reads each agent's state once (58, 99, 139)
 
+### Requirement: One status takes one reading of the places
+
+One status SHALL read every place's document, and the places of each
+drive's store, once for the whole answer, whatever the count of base
+places, and SHALL keep that reading for no other ask
+(status-reads-each-fact-where-it-lives-and-changes-nothing).
+
+#### Scenario: Several base places in one status
+
+- **WHEN** status is asked of three base places together, one with a fix on its branch, then of that one alone, then of it again once another fix was launched on its branch, then of a landed place kept for its pending end
+- **THEN** each ask reads every place's document once and the fake drive store's places once, and the third gives both fixes on the branch (56, 58, 203)
+
 ### Requirement: One answer from one core
 
 Every act's answer SHALL come from the one core, the same for the same
