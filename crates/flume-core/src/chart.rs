@@ -67,44 +67,38 @@ impl Engine {
 
     /// Steps the session at `index` as a simple kind's current stage is
     /// stepped, by its index: its prompt delivered, its beginning read, its
-    /// end read, and its stop-short's agent let go once quiet; a session
-    /// of a stage that no longer works ended once quiet instead. True when
+    /// end read, and its stop-short's agent let go once quiet, through the
+    /// one dispatch by state, [`Engine::close_step`]; a session of a stage
+    /// that no longer works ended once quiet instead. A command stage's
+    /// session whose start flume's store refused starts again, and so does
+    /// a session waiting on readiness a retry has since passed. True when
     /// it changed something.
     fn step_session(&self, id: &PlaceId, held: &HeldState, index: usize) -> bool {
-        if held.stages[index].session.is_some() && !works(held, index) {
-            return self.end_left(id, held, index);
-        }
-        let at = Some(index);
-        // A command stage's session is no agent: its run is read from its
-        // records, and one whose start flume's store refused starts again.
-        if held.stages[index]
+        let stage = &held.stages[index];
+        let goes_on = stage.session.is_none() || works(held, index);
+        let command = stage
             .session
             .as_ref()
-            .is_some_and(|session| !session.command.is_empty())
-        {
-            return match held.stages[index].state {
-                StageState::NotReached if held.stages[index].start.is_none() => !matches!(
-                    self.start_stage(id, index, None),
-                    Start::NoPlace | Start::Lapsed(_)
-                ),
-                StageState::Starting | StageState::Started | StageState::Begun => {
-                    self.read_run(id, index)
-                }
-                _ => false,
-            };
-        }
-        match held.stages[index].state {
-            // A session waiting on readiness a retry has since passed starts.
-            StageState::WaitingOnReadiness if held.readiness.failed().is_none() => !matches!(
+            .is_some_and(|session| !session.command.is_empty());
+        let starts = match (stage.state, command) {
+            (StageState::NotReached, true) => stage.start.is_none(),
+            (StageState::WaitingOnReadiness, false) => held.readiness.failed().is_none(),
+            _ => false,
+        };
+        if goes_on && starts {
+            return !matches!(
                 self.start_stage(id, index, None),
                 Start::NoPlace | Start::Lapsed(_)
-            ),
-            StageState::Starting | StageState::Started => self.deliver(id, at),
-            StageState::NeverBegun => self.begun_after(id, at),
-            StageState::Begun | StageState::Stuck | StageState::Lost => self.read_end(id, at),
-            StageState::EndedShort => self.found_work(id, at) || self.close_session(id, at),
-            _ => false,
+            );
         }
+        if goes_on
+            && !command
+            && stage.state == StageState::EndedShort
+            && self.found_work(id, Some(index))
+        {
+            return true;
+        }
+        self.close_step(id, held, index)
     }
 
     /// Ends the session at `index`, whose stage no longer works: its live

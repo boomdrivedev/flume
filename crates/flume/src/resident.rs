@@ -134,11 +134,14 @@ pub trait Settles: Send + Sync {
         async {}
     }
 
-    /// Arms the watch of every start whose record holds no exit, so each
-    /// exit missed while flume host was down is heard at its first settle;
-    /// nothing by default.
-    fn arm_live(&self) -> impl Future<Output = ()> + Send {
-        async {}
+    /// flume host's start: observes every start whose record holds no
+    /// exit, closes each whose agent exited as it stood, says once what it
+    /// cannot observe and starts what waits on the room it freed, waiting
+    /// on no merge queue, and answers how many it observed, closed and read
+    /// unknown; none where it was not asked, and by default
+    /// (every-step-of-a-start-reads-whether-its-agent-lives-first).
+    fn on_host_start(&self) -> impl Future<Output = Option<flume_core::HostStarted>> + Send {
+        async { None }
     }
 
     /// Ends every watch it armed, as the resident stops; nothing by
@@ -216,7 +219,7 @@ pub async fn run<S: Settles, Q: Subscribes>(
         let exits = exits.clone();
         settles.on_exit(Arc::new(move || exits.notify_one())).await;
     }
-    settles.arm_live().await;
+    settles.on_host_start().await;
     {
         let heard = heard.clone();
         let say = say.clone();
@@ -390,15 +393,18 @@ impl Settles for Watch {
         }
     }
 
-    async fn arm_live(&self) {
+    async fn on_host_start(&self) -> Option<flume_core::HostStarted> {
         let build = self.build.clone();
-        let armed = core(&self.tasks, move || {
-            build()?.arm_live();
-            Ok::<_, String>(())
+        let started = core(&self.tasks, move || {
+            Ok::<_, String>(build()?.on_host_start())
         })
         .await;
-        if let Err(words) | Ok(Err(words)) = armed {
-            (self.say)(&format!("the live starts' watches were not armed: {words}"));
+        match started {
+            Ok(Ok(started)) => Some(started),
+            Err(words) | Ok(Err(words)) => {
+                (self.say)(&format!("the live starts were not observed: {words}"));
+                None
+            }
         }
     }
 
@@ -2651,8 +2657,8 @@ mod tests {
             self.watch.on_exit(wake).await;
         }
 
-        async fn arm_live(&self) {
-            self.watch.arm_live().await;
+        async fn on_host_start(&self) -> Option<flume_core::HostStarted> {
+            self.watch.on_host_start().await
         }
 
         async fn end_watches(&self) {

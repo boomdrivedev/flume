@@ -22,6 +22,14 @@
 //! (an-agent-lives-until-its-machine-sends-its-exit). Each watch wakes the
 //! engine's wake, which flume host sets, and settles nothing
 //! (no-terminal-settles-a-place).
+//!
+//! flume host's start observes every live start before it watches for
+//! anything else: it closes each one whose agent exited as it stood, says
+//! once what it cannot observe, and starts what waits on the room the
+//! closes free. It reads each agent from its terminal and the host's own
+//! records alone, and waits on no merge queue
+//! (every-step-of-a-start-reads-whether-its-agent-lives-first,
+//! places-are-independent).
 
 use crate::{lock, Engine, QUIET_LIMIT};
 use flume_seams::*;
@@ -38,6 +46,17 @@ use std::sync::{Arc, Mutex};
 pub enum Look {
     Life,
     Whole,
+}
+
+/// What flume host's start did, which it says in one line: how many live
+/// starts it observed, how many of those it closed, their exits written,
+/// and how many it read unknown
+/// (every-step-of-a-start-reads-whether-its-agent-lives-first).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HostStarted {
+    pub observed: usize,
+    pub closed: usize,
+    pub unknown: usize,
 }
 
 /// The watches the engine armed, each by its start's identity and secret,
@@ -319,23 +338,57 @@ impl Engine {
         *lock(&self.watches.wake) = Some(wake);
     }
 
-    /// Arms the watch of every start, in every place, whose record holds
-    /// no exit, so each exit missed while no watch was armed, a reboot's
-    /// among them, is heard at once
-    /// (an-agent-lives-until-its-machine-sends-its-exit).
-    pub fn arm_live(&self) {
+    /// flume host's start, before it watches for anything else. It
+    /// observes every start whose record holds no exit, in every place a
+    /// tidy has not ended, arming each living one's watch, so each exit
+    /// missed while no watch was armed, a reboot's among them, is heard at
+    /// once (an-agent-lives-until-its-machine-sends-its-exit). It closes
+    /// each start observed exited as it stood, through
+    /// [`Engine::close_exited`], which takes no step of its place that
+    /// reads the merge queue; writes each place where a start was observed
+    /// unknown, said once; and starts the stages waiting for room once, on
+    /// the room the closes freed
+    /// (every-step-of-a-start-reads-whether-its-agent-lives-first,
+    /// a-start-holds-room-only-while-its-agent-lives, places-are-independent).
+    pub fn on_host_start(&self) -> HostStarted {
+        let mut started = HostStarted::default();
+        let mut exited: BTreeMap<PlaceId, Vec<Identity>> = BTreeMap::new();
+        let mut unknown: Vec<PlaceId> = vec![];
         for read in self.store.read_every() {
             let held = read.state;
             // A tidied place's tidy ended every agent of it.
             if matches!(held.phase, Phase::Tidied { .. }) {
                 continue;
             }
+            let id = &held.place.id;
             for start in held.stages.iter().filter_map(|stage| stage.start.as_ref()) {
-                if !start.exited() {
-                    self.observe(&held.place.id, start, Look::Life);
+                if start.exited() {
+                    continue;
+                }
+                started.observed += 1;
+                match self.observe(id, start, Look::Life) {
+                    Observation::Exited { .. } => exited
+                        .entry(id.clone())
+                        .or_default()
+                        .push(start.identity.clone()),
+                    Observation::Unknown { .. } => {
+                        started.unknown += 1;
+                        if !unknown.contains(id) {
+                            unknown.push(id.clone());
+                        }
+                    }
+                    Observation::ComingUp | Observation::Lives { .. } => {}
                 }
             }
         }
+        for (id, identities) in &exited {
+            started.closed += self.close_exited(id, identities);
+        }
+        for id in &unknown {
+            self.record(id);
+        }
+        self.start_waiting();
+        started
     }
 
     /// Writes the observation of each start of the place `id` whose record
@@ -731,7 +784,7 @@ mod tests {
     }
 
     #[test]
-    fn observe_arm_live_arms_each_start_whose_record_holds_no_exit() {
+    fn the_host_start_arms_each_start_whose_record_holds_no_exit() {
         let world = World::new();
         let (one, first) = begun(&world, &world.engine(), "one");
         let (two, second) = begun(&world, &world.engine(), "two");
@@ -746,7 +799,7 @@ mod tests {
         });
         world.terminal.log.clear();
         let engine = world.engine();
-        engine.arm_live();
+        engine.on_host_start();
         assert_eq!(arms(&world, &first), 1, "{one:?}'s start");
         assert_eq!(
             arms(&world, &second),
@@ -754,5 +807,123 @@ mod tests {
             "a start whose record holds its exit"
         );
         assert!(engine.watches.holds(&first.identity));
+    }
+
+    /// The settling spec's scenario "The host start frees room for what
+    /// waits".
+    #[test]
+    fn the_host_start_closes_each_exited_start_and_starts_what_waits() {
+        let world = World::new();
+        world.host.set_bound(Some(2));
+        let (one, first) = begun(&world, &world.engine(), "one");
+        let (three, third) = begun(&world, &world.engine(), "three");
+        // The first fix's code was starting when flume host stopped: its
+        // agent had not said it started.
+        world.engine().update(&one, |held| {
+            held.stages[0].state = StageState::Starting;
+            if let Some(start) = held.stages[0].start.as_mut() {
+                start.observed = None;
+                start.prompt = Prompt {
+                    text: start.prompt.text.clone(),
+                    ..Prompt::default()
+                };
+                start.begun_at = None;
+            }
+            crate::Step::Write(())
+        });
+        world.agent.set_started(&first.identity, Reading::No);
+        let two = world.launch("two");
+        world.engine().settle(Some(&two));
+        assert_eq!(
+            world.store.held(&two).expect("two").stages[0].state,
+            StageState::WaitingForRoom
+        );
+        world.host.restart();
+        world.terminal.kill(&first.identity);
+        world.terminal.lose(&third.identity);
+        world.terminal.log.clear();
+        world.telemetry.clear();
+        let engine = world.engine();
+        let started = engine.on_host_start();
+        let one_held = world.store.held(&one).expect("one");
+        assert_eq!(one_held.stages[0].state, StageState::NeverBegun);
+        assert!(
+            one_held.stages[0]
+                .start
+                .as_ref()
+                .is_some_and(StartHeld::exited),
+            "its exit written"
+        );
+        assert!(
+            world.store.held(&two).expect("two").stages[0]
+                .state
+                .running(),
+            "the waiting fix's code started"
+        );
+        let third_held = world.store.held(&three).expect("three");
+        assert_eq!(
+            third_held.stages[0]
+                .start
+                .as_ref()
+                .and_then(|start| start.observed.as_ref())
+                .map(|observed| observed.observation.clone()),
+            Some(Observation::Unknown {
+                why: flume_fakes::FAKE_LOST.into()
+            })
+        );
+        assert_eq!(
+            world
+                .telemetry
+                .events()
+                .iter()
+                .filter(|event| *event == "agent unknown")
+                .count(),
+            1,
+            "the unknown said once"
+        );
+        assert_eq!(world.terminal.log.count("close"), 0, "nothing stopped");
+        assert_eq!(
+            started,
+            HostStarted {
+                observed: 2,
+                closed: 1,
+                unknown: 1
+            }
+        );
+    }
+
+    /// The settling spec's scenario "The host start waits on no merge
+    /// queue".
+    #[test]
+    fn the_host_start_waits_on_no_merge_queue() {
+        let world = World::new();
+        let (id, start) = begun(&world, &world.engine(), "one");
+        world
+            .git
+            .commit(crate::telemetry::tests::REPOSITORY, "fix/one", &["fix.rs"]);
+        world.host.restart();
+        world.terminal.kill(&start.identity);
+        world.queue.log.clear();
+        let engine = world.engine();
+        engine.on_host_start();
+        let held = world.store.held(&id).expect("the place");
+        assert_eq!(held.stages[0].state, StageState::Delivered);
+        assert!(
+            held.stages[0].start.as_ref().is_some_and(StartHeld::exited),
+            "its exit written"
+        );
+        assert_eq!(engine.queue().running, 0, "its room free");
+        assert!(
+            world.queue.log.calls().is_empty(),
+            "the merge queue asked {:?}",
+            world.queue.log.calls()
+        );
+        world.engine().settle(Some(&id));
+        assert_eq!(
+            world.queue.log.count("submit"),
+            1,
+            "the settle after submits it: {:?}",
+            world.queue.log.calls()
+        );
     }
 }

@@ -20,7 +20,7 @@ Each task names the narrowest check that shows it done, run as written. Where a 
 
 ## 3. The host's start in the core
 
-- [ ] 3.1 `Engine::on_host_start` in `crates/flume-core/src/observe.rs` takes the place of `arm_live` and answers `HostStarted`, its counts observed, closed and unknown, as decision 1 gives:
+- [x] 3.1 `Engine::on_host_start` in `crates/flume-core/src/observe.rs` takes the place of `arm_live` and answers `HostStarted`, its counts observed, closed and unknown, as decision 1 gives:
   - it observes every start whose record holds no exit, in every place not tidied, at `Look::Life`, arming each living one's watch;
   - it closes each start observed exited through `close_exited`, which holds the place's settle lock, writes its observations, takes each such start's close through `close_step` until it changes nothing, writes them again and ends the holds of the starts whose exit is written, and takes no other step of the place;
   - it writes each place's unknown observation through `record`;

@@ -16,8 +16,8 @@ When flume host starts, after a reboot too, it SHALL open its stores and bind it
 
 #### Scenario: The host start frees room for what waits
 
-- **WHEN** the unit test `the_host_start_closes_each_exited_start_and_starts_what_waits` builds a core over a host of one agent holding a fix whose code start was starting when the host stopped, its fake terminal agent gone, a fix waiting for room behind it, and a third fix whose watch's sender is out of reach, and runs the host start alone, with no settle
-- **THEN** the first fix's code reads never begun with its room free, the waiting fix's code has started, the third fix's start is written unknown with one record in its place's trace, and nothing was stopped
+- **WHEN** the unit test `the_host_start_closes_each_exited_start_and_starts_what_waits` builds a core over a host of two agents holding a fix whose code start was starting when the host stopped, its fake terminal agent gone, a fix whose watch's sender is out of reach, and a third fix waiting for room behind them, and runs the host start alone, with no settle
+- **THEN** the first fix's code reads never begun with its room free, the waiting fix's code has started, the second fix's start is written unknown with one record in its place's trace, and nothing was stopped
 
 ### Requirement: A watch reads only the places where something is pending
 
