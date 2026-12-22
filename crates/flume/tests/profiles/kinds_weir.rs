@@ -5,8 +5,8 @@
 //! table's mode, an agents table's session read as no setting, an
 //! elaboration section, the binding from the default branch, a place
 //! profile flume does not hold, flume's own kinds, one declaration per
-//! version with change@1 to change@11, chore@1 and chore@2, and fix@1 and
-//! fix@2 side by side, change@6 to change@11 statechart kinds, what their
+//! version with change@1 to change@12, chore@1 and chore@2, and fix@1 and
+//! fix@2 side by side, change@6 to change@12 statechart kinds, what their
 //! prompts ask, the newest's one way to ask and the mode they give
 //! (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask), change@5's
 //! OpenSpec commands, change@6's archive check in a scratch copy of the
@@ -18,8 +18,10 @@
 //! (a-rule-two-tools-apply-has-one-owner), change@10's apply delivering
 //! all its change names or stopping short
 //! (a-stage-of-flumes-own-kinds-delivers-all-its-place-names-or-stops-short),
-//! and change@11's apply with no `partial:` line and its propose writing
-//! tasks that cover all its change names or stopping short;
+//! change@11's apply with no `partial:` line and its propose writing
+//! tasks that cover all its change names or stopping short, and change@12's
+//! verify writing nothing inside the place while the checks run
+//! (a-steps-report-is-written-where-no-gate-reads);
 //! a host's source's listing, its packages and their hashes wherever they
 //! lie, the repository's lock at a revision, a lock written and read back,
 //! and the packages refused at another identity, naming a part outside
@@ -1164,15 +1166,15 @@ type Summary = (
 
 #[test]
 fn flumes_own_kinds_are_built_in() {
-    // change@1 to change@11, chore@1 and chore@2, and fix@1 and fix@2, all
+    // change@1 to change@12, chore@1 and chore@2, and fix@1 and fix@2, all
     // landing (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands);
     // change@1 to change@5 each construct, code and verify, change@2's code
     // stage repeating per task group and change@1's, change@3's, change@4's
     // and change@5's not, and each simple version's last stage's `on_fail`
-    // `code`; change@6 to change@11 the statechart kinds of propose, apply
+    // `code`; change@6 to change@12 the statechart kinds of propose, apply
     // and verify, with no simple stage
     // (each-next-version-of-a-family-kind-is-a-statechart-kind). Every
-    // stage of change@4 to change@11, chore@2 and fix@2 gives one agent
+    // stage of change@4 to change@12, chore@2 and fix@2 gives one agent
     // `full` and nothing else, and every earlier version's one agent no
     // setting
     // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
@@ -1237,6 +1239,7 @@ fn flumes_own_kinds_are_built_in() {
             ("change".into(), 9, "change".into(), false, true, vec![]),
             ("change".into(), 10, "change".into(), false, true, vec![]),
             ("change".into(), 11, "change".into(), false, true, vec![]),
+            ("change".into(), 12, "change".into(), false, true, vec![]),
             one_stage("chore", 1),
             one_stage("chore", 2),
             one_stage("fix", 1),
@@ -1260,7 +1263,8 @@ fn flumes_own_kinds_are_built_in() {
             "change@8",
             "change@9",
             "change@10",
-            "change@11"
+            "change@11",
+            "change@12"
         ],
         "the statechart kinds of flume's own"
     );
@@ -4461,6 +4465,7 @@ fn flumes_own_as_packages() {
             ("flume/change@9".to_string(), length),
             ("flume/change@10".to_string(), length),
             ("flume/change@11".to_string(), length),
+            ("flume/change@12".to_string(), length),
             ("flume/chore@1".to_string(), length),
             ("flume/chore@2".to_string(), length),
             ("flume/fix@1".to_string(), length),
