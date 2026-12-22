@@ -91,6 +91,9 @@ struct TerminalState {
     agents: BTreeMap<String, Running>,
     comes_up: AgentState,
     sends: bool,
+    /// Whether it can bring back an agent whose program ended; where it
+    /// cannot, it reads every agent unknown.
+    brings_back: bool,
     /// The next send to a session refused with these words, once what
     /// runs while it is in flight has run.
     send_refused: Option<(DuringSend, String)>,
@@ -399,6 +402,7 @@ impl FakeTerminal {
                 agents: BTreeMap::new(),
                 comes_up: AgentState::Waiting,
                 sends: true,
+                brings_back: true,
                 send_refused: None,
                 sends_refused_to: BTreeMap::new(),
                 during_send: None,
@@ -576,6 +580,12 @@ impl FakeTerminal {
     /// carrying its prompt.
     pub fn cannot_send(&self) {
         lock(&self.state).sends = false;
+    }
+
+    /// The terminal runs no agent itself: it reads every agent's state
+    /// unknown, one that exited among them, and brings none back.
+    pub fn reads_no_state(&self) {
+        lock(&self.state).brings_back = false;
     }
 
     /// Every open from now holds its start at a question the program
@@ -1242,8 +1252,17 @@ impl Terminal for FakeTerminal {
         lock(&self.state).sends
     }
 
+    /// As scripted: true until [`FakeTerminal::reads_no_state`], asking
+    /// nothing, so nothing is logged.
+    fn brings_back(&self) -> bool {
+        lock(&self.state).brings_back
+    }
+
     fn state(&self, agent: &Identity) -> AgentState {
         self.log.push(format!("state {agent}"));
+        if !lock(&self.state).brings_back {
+            return AgentState::Unknown;
+        }
         self.read(&agent.to_string())
     }
 

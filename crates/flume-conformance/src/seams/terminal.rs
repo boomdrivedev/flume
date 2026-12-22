@@ -1147,6 +1147,10 @@ impl Terminal for Counted {
         self.call().sends()
     }
 
+    fn brings_back(&self) -> bool {
+        self.call().brings_back()
+    }
+
     fn state(&self, agent: &Identity) -> AgentState {
         self.call().state(agent)
     }

@@ -137,6 +137,15 @@ impl AgentOn<'_> {
         }
     }
 
+    /// Whether its terminal can have brought back its agent once it
+    /// exited; so where no profile answers for its terminal, since nothing
+    /// says it cannot.
+    pub fn brings_back(&self) -> bool {
+        self.terminal
+            .as_ref()
+            .map_or(true, |terminal| terminal.brings_back())
+    }
+
     pub fn screen(&self) -> Option<String> {
         self.terminal.as_ref().ok()?.screen(self.identity)
     }

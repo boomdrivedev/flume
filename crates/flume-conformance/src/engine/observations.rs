@@ -97,6 +97,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_copy_brought_back_that_works_holds_the_retry,
         },
         Scenario {
+            name: "observations: a copy flume cannot read holds the retry",
+            cites: &["77", "70", "31"],
+            run: a_copy_brought_back_unread_holds_the_retry,
+        },
+        Scenario {
+            name: "observations: a terminal that brings no agent back holds no start",
+            cites: &["77", "70", "32"],
+            run: a_terminal_that_brings_none_back_holds_no_start,
+        },
+        Scenario {
             name: "observations: a never-begun start's agent is stopped once it is quiet",
             cites: &["70", "31", "98"],
             run: a_never_begun_agent_is_stopped_once_quiet,
@@ -888,6 +898,69 @@ fn a_copy_brought_back_that_works_holds_the_retry(_: &()) -> Outcome {
         "the retry once the copy waits: {:?}",
         world.stage_state(&id, "code")
     );
+    Ok(())
+}
+
+/// The agent-observation spec's scenario "A copy that flume cannot read".
+fn a_copy_brought_back_unread_holds_the_retry(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_never_begun_at_its_exit(&world)?;
+    let code = World::identity("fix", "one", "code", 1);
+    world.agent.bring_back_bare(&code);
+    world.terminal.set_state(&code, AgentState::Unknown);
+    taken(
+        &world
+            .engine()
+            .retry(&id, flume_core::Retry::Current, None, false),
+    )?;
+    world.settle(&id);
+    ensure_eq!(
+        (
+            world.stage_state(&id, "code"),
+            world.terminal.log.count("close")
+        ),
+        (Some(StageState::WaitingForRoom), 0),
+        "the retry and the agents closed while the copy is unread"
+    );
+    Ok(())
+}
+
+/// The agent-observation spec's scenario "A terminal that brings no agent
+/// back": the retry of a start whose exit was heard, under a terminal that
+/// reads every agent's state unknown, as one that only prints its command
+/// does.
+fn a_terminal_that_brings_none_back_holds_no_start(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_never_begun_at_its_exit(&world)?;
+    let code = World::identity("fix", "one", "code", 1);
+    let retried = World::identity("fix", "one", "code", 2);
+    world.terminal.reads_no_state();
+    ensure_eq!(
+        world.terminal.state(&code),
+        AgentState::Unknown,
+        "the exited start's agent as its terminal reads it"
+    );
+    taken(
+        &world
+            .engine()
+            .retry(&id, flume_core::Retry::Current, None, false),
+    )?;
+    world.settle(&id);
+    let calls = world.terminal.log.calls();
+    ensure!(
+        calls
+            .iter()
+            .any(|call| call.starts_with(&format!("open {retried} "))),
+        "the retry's start did not open: {calls:?}"
+    );
+    ensure!(
+        world
+            .stage_state(&id, "code")
+            .is_some_and(StageState::running),
+        "the retry: {:?}",
+        world.stage_state(&id, "code")
+    );
+    ensure_eq!(world.terminal.log.count("close"), 0, "the agents closed");
     Ok(())
 }
 

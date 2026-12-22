@@ -500,9 +500,11 @@ impl Engine {
     /// Before the start of the stage at `index` opens, ends each copy the
     /// terminal brought back in the place: what its terminal reads
     /// standing under the identity of a stage's start that ran an agent
-    /// and whose observation is exited, as herdr's restore leaves a plain
-    /// resume in a pane. Such a copy is never that start's agent, whose
-    /// exit its watch heard, and counts in no room. One read quiet, as
+    /// and whose observation is exited, as a terminal's restore leaves a
+    /// plain resume in a pane. Such a copy is never that start's agent,
+    /// whose exit its watch heard, and counts in no room. A start on a
+    /// terminal that brings no agent back is passed over with its state
+    /// unread, since no copy can stand there. One read quiet, as
     /// [`AgentReading::quiet_as`] reads it from its terminal's state, is
     /// ended as a stop with no force ends it, a refusal recorded as a
     /// failed end. One that stands not quiet, unread, in a conversation's
@@ -531,6 +533,9 @@ impl Engine {
                 continue;
             }
             let on = self.agent_on(start);
+            if !on.brings_back() {
+                continue;
+            }
             let stands = on.state();
             if stands == AgentState::Stopped {
                 continue;

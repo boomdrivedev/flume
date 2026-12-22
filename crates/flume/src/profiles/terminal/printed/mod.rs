@@ -586,6 +586,12 @@ impl Terminal for Printed {
         false
     }
 
+    /// The printed command runs no agent, so it brings none back: a
+    /// person ran each, and its lease alone says when it ended.
+    fn brings_back(&self) -> bool {
+        false
+    }
+
     fn state(&self, _agent: &Identity) -> AgentState {
         AgentState::Unknown
     }
@@ -674,6 +680,24 @@ impl Terminal for Printed {
 #[cfg(test)]
 mod lease_tests {
     use super::*;
+
+    /// The terminal-profiles spec's scenario "The printed command brings
+    /// no agent back".
+    #[test]
+    fn the_printed_command_brings_no_agent_back() {
+        let printed = Printed::default();
+        let agent = Identity {
+            repository: "0f0f0f0f0f0f".into(),
+            place: "fix--one".into(),
+            stage: "code".into(),
+            start: 1,
+            resume: 0,
+        };
+        assert_eq!(
+            (printed.brings_back(), Terminal::state(&printed, &agent)),
+            (false, AgentState::Unknown)
+        );
+    }
 
     /// The command-line spec's scenario "A lease renewed while its command
     /// runs": renewed each fifty milliseconds while its command sleeps for

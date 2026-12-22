@@ -650,6 +650,17 @@ pub trait Terminal: Send + Sync {
     /// takes its prompt, is a dialog its program shows.
     fn state(&self, agent: &crate::Identity) -> AgentState;
 
+    /// Whether the terminal can bring back an agent whose program ended,
+    /// standing under its start's identity again, as one that restores its
+    /// panes after a restart does. Where it cannot, nothing it reads under
+    /// an exited start's identity is a copy, and no start waits for one
+    /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    /// True by default, so a profile that says nothing opens no start
+    /// beside a copy; it asks the terminal's program nothing.
+    fn brings_back(&self) -> bool {
+        true
+    }
+
     /// `text` delivered as input to the recipient's session named
     /// `session`, as the terminal names sessions or as an agent's open
     /// named it, any text it holds typed cleared first; not found when
@@ -811,6 +822,16 @@ pub trait Terminal: Send + Sync {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The seam-contracts spec's scenario "A terminal that says nothing of
+    /// it".
+    #[test]
+    fn a_terminal_that_keeps_the_seams_default_may_bring_an_agent_back() {
+        assert!(NoRelay {
+            opened: Default::default()
+        }
+        .brings_back());
+    }
 
     /// Each key flume names is read from and written as its name, by serde
     /// as by `FromStr`, and any other name is refused, naming flume's
