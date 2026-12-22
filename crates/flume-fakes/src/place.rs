@@ -1,4 +1,4 @@
-use crate::{lock, FakeGit, Log};
+use crate::{lock, FakeGit, Gate, Log};
 use flume_seams::{
     BranchRemoved, Checkout, Holds, MakeOutcome, Moved, Place, PlaceRead, PlaceRef, Readiness,
     ReadyStep, Removed, Revision, TakenUp,
@@ -37,6 +37,9 @@ fn under(data: &str, repository: &str, place: &str) -> String {
 pub struct FakePlace {
     git: Arc<FakeGit>,
     state: Mutex<PlaceState>,
+    /// The gate each readiness waits at, where a test set one, before it
+    /// logs anything or runs a step.
+    ready_gate: Mutex<Option<Gate>>,
     pub log: Log,
 }
 
@@ -70,8 +73,18 @@ impl FakePlace {
         FakePlace {
             git,
             state: Mutex::default(),
+            ready_gate: Mutex::default(),
             log: Log::default(),
         }
+    }
+
+    /// Each readiness from now on waits at a gate until the test opens it,
+    /// as a repository's readiness that runs for minutes holds its
+    /// caller; it answers the gate.
+    pub fn hold_readiness(&self) -> Gate {
+        let gate = Gate::default();
+        *lock(&self.ready_gate) = Some(gate.clone());
+        gate
     }
 
     /// The readiness steps `repository` declares, each passing or failing
@@ -271,6 +284,10 @@ impl Place for FakePlace {
     }
 
     fn ready(&self, place: &PlaceRef, revision: &Revision) -> Readiness {
+        let gate = lock(&self.ready_gate).clone();
+        if let Some(gate) = gate {
+            gate.pass();
+        }
         self.log
             .push(format!("ready {} {revision}", place.location));
         let state = lock(&self.state);

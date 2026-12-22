@@ -2322,13 +2322,15 @@ async fn the_resident_reads_the_capacity_at_each_change() {
     host.stop().await;
 }
 
-/// Drives by their ids and names, as `host.toml` holds them.
+/// Drives by their ids and names, as `host.toml` holds them, each with
+/// no stores, as `v2.Drives` names none.
 fn drives_named(drives: &[(&str, Option<&str>)]) -> Vec<Drive> {
     drives
         .iter()
         .map(|(id, name)| Drive {
             id: id.to_string(),
             name: name.map(str::to_string),
+            stores: vec![],
         })
         .collect()
 }

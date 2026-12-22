@@ -66,7 +66,9 @@ use flume_seams::{
 };
 use livestore::live_queries::Decoder;
 use livestore::{query_db, DbQueryDef, QueryInput, Store};
-use livestore_schema::{Column, MaterializeError, Schema, SqlStatement, SqlValue, Table};
+use livestore_schema::{
+    Column, MaterializeError, Schema, SchemaBuilder, SqlStatement, SqlValue, Table,
+};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
@@ -645,7 +647,8 @@ impl DriveStore for LiveStoreDrive {
             .ok_or_else(|| format!("flume's store {id} is shut"))?;
         let until = match self.open.backend() {
             weir_resident::sync::Backend::None => None,
-            weir_resident::sync::Backend::Cloud { .. } => {
+            weir_resident::sync::Backend::Cloud { .. }
+            | weir_resident::sync::Backend::Given { .. } => {
                 Some(leader.sync_state().borrow().upstream_head)
             }
         };
@@ -1063,8 +1066,11 @@ const OFFER_EVENTS: [&str; 3] = [
 /// materializer of each event. Each materializer writes what
 /// `Places::apply` gives for its event; a delivery's events and a decline
 /// write no table, the store's log alone holding them
-/// (each-event-of-a-place-holds-its-own-facts).
-pub fn schema() -> Arc<Schema> {
+/// (each-event-of-a-place-holds-its-own-facts). It is given unbuilt, as
+/// weir-resident's opening takes it, so that weir adds the table that names
+/// the build filling the store's tables
+/// (a-copy-names-its-build-by-the-default-of-an-empty-build-table).
+pub fn schema() -> SchemaBuilder {
     use flume_events::{v1, v2, v3, v4, v5};
     Schema::builder()
         .table(places_table())
@@ -1437,7 +1443,6 @@ pub fn schema() -> Arc<Schema> {
                 ],
             )])
         })
-        .build()
 }
 
 // ---- the places, read from the tables ----
@@ -1724,6 +1729,7 @@ mod tests {
             }),
             token_refusal: Some("the store is not the host's".into()),
             push_refusal: None,
+            last_answer: None,
         }));
         let StoreSync::Cloud(cloud) = &sync else {
             panic!("the sync is not the cloud's: {sync:?}");

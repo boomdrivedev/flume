@@ -10,6 +10,13 @@
 //! the settle that an acting command or a wait runs first when no one
 //! keeps watch. A settle that names no place and states no bound settles
 //! every place (a-settle-reads-only-the-places-where-something-is-pending).
+//! Each settle of a place holds the host's lock over that place's settle
+//! while it runs, so no two settles of one place run at once, in any
+//! command, while two places settle side by side. flume host settles each
+//! place a watch's settle reads pending in the place's own task, and a
+//! caller's retry or message under a watch settles its own place first
+//! where a stage of it runs (flume-host-decides-each-places-events-in-turn,
+//! places-are-independent).
 //! Each end that a settle or an act reads is recorded once, as it is
 //! written. The settle delivers each end pending for a recipient. Then it
 //! wakes each role's address that an end is pending for and that has no
@@ -20,6 +27,7 @@
 use crate::held::read_stall;
 use crate::hibernate::hibernation_claimed;
 use crate::pending::{pending, waits_on_a_wake};
+use crate::start::Starts;
 use crate::{Answer, Engine, Step, Tidied};
 use flume_seams::*;
 
@@ -29,6 +37,36 @@ const STEPS: usize = 64;
 /// How many times a write of the host's watch reads again where its
 /// version moved.
 const TRIES: usize = 8;
+
+/// A watch's settle as flume host runs it, begun by
+/// [`Engine::begin_watch`]: the host's watch it wrote, the places where
+/// something was pending, which flume host settles each in its own task,
+/// the places it reads only to wake, and how many places the host's
+/// settings let settle at once (workers-within-their-tools-limit).
+#[derive(Clone, Debug)]
+pub struct WatchBegun {
+    watched: Watched,
+    pub places: Vec<PlaceId>,
+    unread: Vec<PlaceId>,
+    pub at_once: usize,
+}
+
+/// An engine's hold on one place's settle, which lets go of the host's
+/// lock over it once dropped, where it took one.
+struct Settling<'a> {
+    engine: &'a Engine,
+    place: PlaceId,
+    lock: Option<RoomGuard>,
+}
+
+impl Drop for Settling<'_> {
+    fn drop(&mut self) {
+        if let Some(lock) = self.lock.take() {
+            crate::lock(&self.engine.settling).remove(&self.place);
+            drop(lock);
+        }
+    }
+}
 
 impl Engine {
     /// Settles the place, or, naming none, every place on the host, a
@@ -72,10 +110,35 @@ impl Engine {
     /// died with no end. Only that settle renews the watch, and the watch
     /// decides nothing of what the settle does.
     pub fn settle_every(&self, bound: Seconds) -> Answer {
+        let begun = match self.begin_watch(bound) {
+            Ok(begun) => begun,
+            Err(words) => return Answer::refused(words),
+        };
+        let mut tidy = Tidied::default();
+        for id in &begun.places {
+            tidy.add(self.settle_place(id));
+        }
+        self.end_watch_settle(&begun);
+        Answer::Settled {
+            places: begun.places,
+            tidy,
+        }
+    }
+
+    /// Begins a watch's settle whose bound is `bound`, as flume host runs
+    /// one: it writes the host's watch as [`Engine::settle_every`] does
+    /// and reads the places where something is pending, from held state
+    /// alone, settling none. flume host then begins the settle of each in
+    /// its own task, [`Engine::settle_beside`], no more at once than the
+    /// host's settings give, and ends the watch's settle with
+    /// [`Engine::end_watch_settle`] once each is begun or passed over, so a
+    /// place whose settle waits on another tool holds no other place and
+    /// not the watch (places-are-independent,
+    /// flume-host-decides-each-places-events-in-turn,
+    /// workers-within-their-tools-limit).
+    pub fn begin_watch(&self, bound: Seconds) -> Result<WatchBegun, String> {
         if bound == 0 {
-            return Answer::refused(
-                "a watch's bound is a positive duration, and 0 seconds is none",
-            );
+            return Err("a watch's bound is a positive duration, and 0 seconds is none".into());
         }
         let watched = Watched {
             began: self.host.now(),
@@ -84,11 +147,35 @@ impl Engine {
             ended: None,
         };
         self.keep_watch(watched.clone());
-        let (places, tidy) = self.settle_pending();
+        let (places, unread) = self.pending_places();
+        Ok(WatchBegun {
+            watched,
+            places,
+            unread,
+            at_once: self.host.max_settles().max(1),
+        })
+    }
+
+    /// Settles the place `id` in its own task, as flume host settles each
+    /// place a watch's settle begins: as [`Engine::settle_place`] settles
+    /// it, or none where a settle of the place runs, which this one passes
+    /// over (flume-host-decides-each-places-events-in-turn).
+    pub fn settle_beside(&self, id: &PlaceId) -> Option<Tidied> {
+        let _settling = self.settling(id, false)?;
+        Some(self.settle_place(id))
+    }
+
+    /// Ends the watch's settle `begun` once each place it read pending is
+    /// begun or passed over: the stages waiting for room started and the
+    /// host's own steps taken once, as [`Engine::settle_pending`] takes
+    /// them, the person's sends of notes read and the places they owe
+    /// launched, the host's reading handed on, and last the watch's end
+    /// written, only where the watch held is still this settle's.
+    pub fn end_watch_settle(&self, begun: &WatchBegun) {
+        self.settle_host_after(&begun.unread);
         self.read_sends();
         self.read_host();
-        self.end_watch(&watched);
-        Answer::Settled { places, tidy }
+        self.end_watch(&begun.watched);
     }
 
     /// The repositories where a change in their merge queue can move a
@@ -224,6 +311,20 @@ impl Engine {
     /// settled and what its tidies did
     /// (a-settle-reads-only-the-places-where-something-is-pending).
     pub(crate) fn settle_pending(&self) -> (Vec<PlaceId>, Tidied) {
+        let (places, unread) = self.pending_places();
+        let mut tidy = Tidied::default();
+        for id in &places {
+            tidy.add(self.settle_place(id));
+        }
+        self.settle_host_after(&unread);
+        (places, tidy)
+    }
+
+    /// The places where something is pending, every document read once,
+    /// the host's deliveries once and the clock once; and the places it
+    /// reads only to wake, whose end stands pending for a role's address
+    /// nothing handed it to.
+    fn pending_places(&self) -> (Vec<PlaceId>, Vec<PlaceId>) {
         let documents = self.store.read_every();
         let owing = self.owing();
         let now = self.host.now();
@@ -235,19 +336,21 @@ impl Engine {
                 unread.push(read.state.place.id);
             }
         }
-        let mut tidy = Tidied::default();
-        for id in &places {
-            tidy.add(self.settle_place(id));
-        }
+        (places, unread)
+    }
+
+    /// What a settle of the places where something is pending does once
+    /// for the host after its places: the stages waiting for room started,
+    /// the host's own steps, and the wake step of each place of `unread`.
+    fn settle_host_after(&self, unread: &[PlaceId]) {
         self.start_waiting();
         self.settle_host();
         // The wake step of each place not read whose end stands pending
         // for a role's address nothing handed it to, after the host's
         // batches were handed, as a place's settle wakes after it hands.
-        for id in &unread {
+        for id in unread {
             self.wake_roles(id);
         }
-        (places, tidy)
     }
 
     /// What a settle of every place, and a settle of the places where
@@ -274,12 +377,60 @@ impl Engine {
         Tidied::default()
     }
 
+    /// What a caller's retry or message of `place`, an answer by either
+    /// among them, settles first: where no caller keeps watch, the places
+    /// where something is pending, as [`Engine::settle_attended`] settles
+    /// them; where one does, `place` alone where a stage of it runs, whose
+    /// agent may have moved with no call to flume, at once, waiting only
+    /// for a settle of that place that runs and for no other place's. So
+    /// the act reads its agent as it stands, whatever another place's
+    /// settle waits on (places-are-independent,
+    /// a-place-moves-on-as-soon-as-a-settle-reads-that-it-may).
+    pub(crate) fn settle_acting(&self, place: &PlaceId) -> Tidied {
+        if self.attended() {
+            return self.settle_pending().1;
+        }
+        let runs = self.store.read(place).is_some_and(|read| {
+            read.state.phase == Phase::Live && read.state.live_start().is_some()
+        });
+        if !runs {
+            return Tidied::default();
+        }
+        self.settle_place(place)
+    }
+
+    /// This engine's hold on the settle of `id`: the host's lock over it,
+    /// waited for where `waits`, and none where another settle holds it and
+    /// it does not wait; a hold that takes no lock where the engine holds
+    /// it already, so a settle that settles its own place again takes it no
+    /// second time (flume-host-decides-each-places-events-in-turn).
+    fn settling(&self, id: &PlaceId, waits: bool) -> Option<Settling<'_>> {
+        if crate::lock(&self.settling).contains(id) {
+            return Some(Settling {
+                engine: self,
+                place: id.clone(),
+                lock: None,
+            });
+        }
+        let lock = self.host.settle_lock(id, waits)?;
+        crate::lock(&self.settling).insert(id.clone());
+        Some(Settling {
+            engine: self,
+            place: id.clone(),
+            lock: Some(lock),
+        })
+    }
+
     /// Settles one place, a base place forecast once its steps are taken,
     /// then starts what waits for room on the host, and gives what its
-    /// tidy did.
+    /// tidy did. It holds the host's lock over the place's settle while it
+    /// runs, so it waits for a settle of the place another task or command
+    /// runs, and for that one alone.
     pub(crate) fn settle_place(&self, id: &PlaceId) -> Tidied {
+        let _settling = self.settling(id, true);
         let mut tidied = Tidied::default();
-        // A statechart place's statechart ticks at most once a settle.
+        // A statechart place's statechart ticks again after each tick
+        // whose transitions were written, until one fires nothing.
         let mut ticked = false;
         self.hand_batches(Some(id));
         // Where a live start's profile does not build own work, when this
@@ -390,8 +541,8 @@ impl Engine {
 
     /// One step the place allows; true when it changed something. A
     /// statechart place's sessions are stepped by their indices and its
-    /// statechart ticked once, where `ticked` says it has not yet been, in
-    /// place of a current stage's step.
+    /// statechart ticked, where `ticked` says its last tick of this settle
+    /// did not end its ticking, in place of a current stage's step.
     fn step(&self, id: &PlaceId, tidied: &mut Tidied, ticked: &mut bool) -> bool {
         let Some(read) = self.store.read(id) else {
             return false;

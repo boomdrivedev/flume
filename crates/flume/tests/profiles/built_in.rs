@@ -661,6 +661,10 @@ fn the_modules_files_read_whole() {
     let config = &read["every-key.toml"];
     assert_eq!(config.agents, Some(8));
     assert_eq!(config.ends_expire, 48 * 60 * 60, "ends_expire, 48 hours");
+    assert_eq!(
+        config.max_settles, 4,
+        "max_settles, the places settled at once"
+    );
     assert_eq!(config.terminal.as_deref(), Some("printed"));
     assert_eq!(config.view, Some(View::Terminal));
     assert_eq!(config.terminal_app.as_deref(), Some("printed"));

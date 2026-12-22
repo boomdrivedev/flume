@@ -58,7 +58,10 @@ Boom. Where Boom and the narrative docs disagree, Boom wins.
 ## Checks
 
 Every tool runs through the shell, one command at a time:
-`devenv shell -- <command>`. moon runs the checks
+`devenv shell -- <command>`; a build, a check or a test runs through
+sluice instead, `sluice exec <base> -- <command>`, whose run has the
+devenv shell's tools
+(`every-build-and-test-of-an-agent-counts-in-its-hosts-room`). moon runs the checks
 (`.moon/workspace.yml`). sluice's gate on every branch requires
 `check-static` and `check-fast` (`.config/sluice.toml`), for the
 projects a candidate affects: the person, 2026-12-18, "Agents shouldn't
@@ -91,15 +94,22 @@ run :#check-tools`. A task line names the base the same way, `sluice exec <base>
 `events`, `host-socket` (`flume-host-socket`, the Rust of the pinned schema of flume host's socket), `seams`, `core`, `fakes`, `conformance` and `flume` (the crates under
 `crates/`), `plugin-claude` (`plugins/claude`), `plugin-herdr` (`plugins/herdr`), `nix` (the flake, `nix/`), `site` and `root`. A task's own check runs as the task
 names it, and beside it a quick, narrow call, `cargo check` or one unit
-test, is fine to run directly. `devenv shell -- moon run :#check-static :#check-fast` runs
-the gate's checks, `:#check-tools` the tools layer; `site-build` runs the
-site's build, `prose` Vale over the pages and the README for their
-writers, which no check runs (`no-task-reads-markdown`), `lint` the workspace's clippy, `disk` what `target/` has grown to, and `moon run
-<crate>:test` one crate's tests (`events`, `host-socket`, `seams`, `core`, `fakes`,
-`conformance`, `flume`). A project's `test` always runs its whole suite
+test, runs through sluice as well, `sluice exec <base> -- cargo check`
+(`every-build-and-test-of-an-agent-counts-in-its-hosts-room`).
+`sluice exec <base> -- moon run :#check-static :#check-fast` runs the
+gate's checks, `:#check-tools` the tools layer; `sluice exec <base> --
+site-build` runs the site's build, `sluice exec <base> -- lint` the
+workspace's clippy, and `sluice exec <base> -- moon run <crate>:test` one
+crate's tests (`events`, `host-socket`, `seams`, `core`, `fakes`,
+`conformance`, `flume`)
+(`every-build-and-test-of-an-agent-counts-in-its-hosts-room`); `prose`
+runs Vale over the pages and the README for their writers, which no
+check runs (`no-task-reads-markdown`), and `disk` what `target/` has
+grown to. A project's `test` always runs its whole suite
 and takes no argument after `--`; some of a crate's tests run by its
 `test-files`, which is never cached, as
-`moon run flume:test-files -- --test host <test>`. The site's own notes
+`sluice exec <base> -- moon run flume:test-files -- --test host <test>`
+(`every-build-and-test-of-an-agent-counts-in-its-hosts-room`). The site's own notes
 are `site/README.md`.
 
 ## Workflows

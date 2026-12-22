@@ -560,6 +560,8 @@ pub fn told_of(text: &str) -> Result<Told, String> {
             .map(|drive| weir_attach::Drive {
                 id: drive.id.0,
                 name: drive.name,
+                // `v2.Drives` names no drive's stores.
+                stores: vec![],
             })
             .collect(),
     ))
