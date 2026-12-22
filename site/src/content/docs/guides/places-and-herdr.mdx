@@ -855,7 +855,12 @@ place or all. flume:
    workspace there once that holds no tab of a live place and no pane
    flume did not open. A workspace where you opened a pane of your own
    stays open, and status names it under the host's `terminal_kept`,
-   or that multiplexer's `kept` in `terminals`.
+   or that multiplexer's `kept` in `terminals`. The tidy records what
+   held it, and status reads that record and asks herdr and Rex nothing,
+   so it names what the last tidy found: a pane you closed since is
+   named until a later tidy on that base, or a launch's open there. A
+   show that herdr answers a workspace gone, or Rex a window or Rex
+   session not found, drops its record, so nothing asks about it again.
 
 flume removes nothing it did not make: no worktree made by hand, no
 repository's main worktree, and no herdr workspace, tab or pane of
