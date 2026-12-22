@@ -110,8 +110,9 @@ tasks:
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
   # Each commit since the last v* tag, under cliff.toml's require_conventional.
-  # Reads the history, which is no input, so it never replays.
+  # cliff.toml is its input. The history it reads too is none, so it never replays.
   commits:
     command: "git-cliff --offline --unreleased --use-branch-tags --tag-pattern '^v[0-9]' --output /dev/null"
+    inputs: ['/cliff.toml']
     tags: [check-fast, check-static, devenv]
     options: {runFromWorkspaceRoot: true, cache: false}
