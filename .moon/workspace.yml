@@ -2,6 +2,7 @@
 #   check-static  reads only what a change declares, or counts the calls to a
 #                 remote; carried beside check-fast
 #   check-fast    each project's format, lint and tests
+#   check-openspec  the specs and the open changes, by root:openspec
 #   check-tools   the profiles against the pinned tools, by hand
 #   check-live    the walkthroughs with the pinned Claude Code, by hand,
 #                 outside the sandbox
