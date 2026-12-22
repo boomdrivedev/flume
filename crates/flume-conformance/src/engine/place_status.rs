@@ -71,6 +71,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: one_read_for_every_place,
         },
         Scenario {
+            name: "status: three base places, one with a fix on its branch, asked together, then one alone, then a tidied place kept for its pending end, each read every place's document once and the drive's places once, and an ask after a place launched reads it",
+            cites: &["58", "56", "203"],
+            run: one_reading_of_the_places,
+        },
+        Scenario {
             name: "status: a fake terminal scripted to lack one entry for flume's plugin gives it as the host's terminal setup, and status opens, sends to and closes nothing",
             cites: &["122", "57", "72"],
             run: the_terminals_setup,
@@ -1958,6 +1963,79 @@ fn one_read_for_every_place(_: &()) -> Outcome {
         world.terminal.log.count("state"),
         3,
         "the agents' states read"
+    );
+    Ok(())
+}
+
+fn one_reading_of_the_places(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring(&world)?;
+    train_on(&world, "summer", "main")?;
+    train_on(&world, "autumn", "main")?;
+    launched(&world.engine.launch(&Launch {
+        base: "train/spring".into(),
+        ..launch("fix", "one", Some("x"))
+    }))?;
+    let one = World::id("fix", "one");
+    let read_once = |asked: Option<&PlaceId>| -> Result<Vec<PlaceStatus>, String> {
+        world.store.log.clear();
+        world.drive.log.clear();
+        let given = places(world.engine.status(asked))?;
+        ensure_eq!(
+            (
+                world.store.log.count("read_every"),
+                world.drive.log.count("places")
+            ),
+            (1, 1),
+            format!("the readings of every place, and of the drive's, asked {asked:?}")
+        );
+        Ok(given)
+    };
+    let all = read_once(None)?;
+    ensure_eq!(all.len(), 4, "the places given");
+    for place in &all {
+        let expected = match place.name.as_str() {
+            "spring" => Some(vec![one.clone()]),
+            "one" => None,
+            _ => Some(vec![]),
+        };
+        ensure_eq!(
+            place.on_branch,
+            expected,
+            format!("{}'s on_branch", place.name)
+        );
+    }
+    let alone = read_once(Some(&spring))?;
+    ensure_eq!(
+        alone[0].on_branch,
+        Some(vec![one.clone()]),
+        "spring's on_branch, asked alone"
+    );
+    launched(&world.engine.launch(&Launch {
+        base: "train/spring".into(),
+        ..launch("fix", "two", Some("x"))
+    }))?;
+    let again = read_once(Some(&spring))?;
+    ensure_eq!(
+        again[0].on_branch,
+        Some(vec![one.clone(), World::id("fix", "two")]),
+        "spring's on_branch once another place was launched on it"
+    );
+    let landed = World::id("fix", "three");
+    launched(&world.engine.launch(&Launch {
+        recipients: vec!["bomdrive".into()],
+        ..launch("fix", "three", Some("x"))
+    }))?;
+    world.settle(&landed);
+    world.commit("fix/three", &["three.rs"]);
+    world.settle(&landed);
+    let tidied = read_once(Some(&landed))?;
+    ensure!(
+        matches!(
+            tidied.as_slice(),
+            [place] if place.name == "three" && matches!(place.phase, Phase::Tidied { .. })
+        ),
+        "the tidied place, asked alone: {tidied:?}"
     );
     Ok(())
 }

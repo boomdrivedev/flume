@@ -64,22 +64,26 @@ pub(crate) fn submission_in_flight(held: &HeldState) -> bool {
     submission_open(held) || waits_after_refusal(held)
 }
 
+/// The places of `every` of `place`'s repository whose base is its branch
+/// that are being made or live.
+pub(crate) fn on_branch_in(every: &[HeldState], place: &PlaceRecord) -> Vec<PlaceId> {
+    every
+        .iter()
+        .filter(|other| {
+            matches!(other.phase, Phase::Making { .. } | Phase::Live)
+                && other.place.repository == place.repository
+                && other.place.base == place.branch
+                && other.place.id != place.id
+        })
+        .map(|other| other.place.id.clone())
+        .collect()
+}
+
 impl Engine {
     /// The places of `place`'s repository whose base is its branch that
     /// are being made or live, read from the store at each ask.
     pub(crate) fn on_branch(&self, place: &PlaceRecord) -> Vec<PlaceId> {
-        self.store
-            .read_every()
-            .into_iter()
-            .map(|read| read.state)
-            .filter(|other| {
-                matches!(other.phase, Phase::Making { .. } | Phase::Live)
-                    && other.place.repository == place.repository
-                    && other.place.base == place.branch
-                    && other.place.id != place.id
-            })
-            .map(|other| other.place.id)
-            .collect()
+        on_branch_in(&self.every_held(), place)
     }
 
     /// How many places are being made or live on a base place's branch;

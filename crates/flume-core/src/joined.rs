@@ -11,7 +11,7 @@
 //! a-read-document-gives-no-fact-of-flumes-store-before-its-join).
 
 use flume_seams::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 /// The store seam's profile and the core's drive stores, read as one
@@ -27,6 +27,14 @@ impl Joined {
     pub fn new(store: Arc<dyn Store>, drives: Arc<dyn DriveStores>) -> Joined {
         Joined { store, drives }
     }
+}
+
+/// One reading of every place: each held state, as [`Joined::read_every`]
+/// joins them, and each drive a document names, one whose store could not
+/// be read among them.
+pub(crate) struct EveryPlace {
+    pub held: Vec<HeldState>,
+    pub drives: BTreeSet<String>,
 }
 
 /// Why a place's work is over, as its end in the store gives it; none for
@@ -102,6 +110,14 @@ fn joined(read: HeldRead, place: &PlaceFacts) -> Option<Versioned> {
     })
 }
 
+/// Each drive that one of `documents` names.
+fn drives_of(documents: &[HeldRead]) -> BTreeSet<String> {
+    documents
+        .iter()
+        .map(|read| read.document.drive().to_string())
+        .collect()
+}
+
 /// Each of `documents` of a drive that `stores` holds, joined with the
 /// place of its trace among that drive's places.
 fn joined_every(
@@ -145,9 +161,26 @@ impl Joined {
     /// own drive, each drive's store read once; none of a drive whose store
     /// cannot be read.
     pub fn read_every(&self) -> Vec<Versioned> {
+        self.join_every(self.store.read_every())
+    }
+
+    /// Every place's held state and each drive a document names, from one
+    /// read of the documents and of each drive's store.
+    pub(crate) fn every_place(&self) -> EveryPlace {
         let documents = self.store.read_every();
+        EveryPlace {
+            drives: drives_of(&documents),
+            held: self
+                .join_every(documents)
+                .into_iter()
+                .map(|read| read.state)
+                .collect(),
+        }
+    }
+
+    fn join_every(&self, documents: Vec<HeldRead>) -> Vec<Versioned> {
         let mut stores: BTreeMap<String, Vec<PlaceFacts>> = BTreeMap::new();
-        let mut unread = std::collections::BTreeSet::new();
+        let mut unread = BTreeSet::new();
         for drive in documents.iter().map(|read| read.document.drive()) {
             if stores.contains_key(drive) || unread.contains(drive) {
                 continue;
@@ -165,12 +198,8 @@ impl Joined {
     }
 
     /// Each drive that a place's document names, in order of its id.
-    pub fn drives(&self) -> std::collections::BTreeSet<String> {
-        self.store
-            .read_every()
-            .iter()
-            .map(|read| read.document.drive().to_string())
-            .collect()
+    pub fn drives(&self) -> BTreeSet<String> {
+        drives_of(&self.store.read_every())
     }
 
     /// Every document of a drive that `stores` holds, joined with the
