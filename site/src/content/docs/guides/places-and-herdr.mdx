@@ -375,10 +375,13 @@ no room:
   quiet, whether the start was lost or never begun;
 - in a conversation's pane, flume leaves it where it stands for you,
   sends it nothing, and status gives it; your stop, drop or done ends
-  it, and your retry waits while it stands;
+  it, and each retry of yours waits while it stands;
 - a retry of a stage that is not a conversation ends what stands in its
   last start's pane before its next start, as it ends a live agent: once
   quiet unless you force it, and refused naming it while it works.
+
+The printed command holds no pane, so nothing is left in one there, and
+a retry never waits on it.
 
 flume makes no change to herdr: herdr has no setting that skips its
 restore.

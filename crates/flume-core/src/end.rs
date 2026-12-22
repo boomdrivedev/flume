@@ -107,7 +107,7 @@ impl Engine {
             // or is not the start's, is read from its terminal: an agent the
             // terminal brought back is never the start's, whose exit its
             // watch heard (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
-            let stands = self.agent_on(&start).state() != AgentState::Stopped;
+            let stands = self.stands(id, &start) != AgentState::Stopped;
             // An agent the terminal brought back in a conversation's pane is
             // left there, sent nothing: a person may be at it.
             let left = stands && declared.conversation;
@@ -509,7 +509,7 @@ impl Engine {
         if !self.observe(id, &start, crate::Look::Life).exited() {
             return false;
         }
-        if self.agent_on(&start).state() == AgentState::Stopped {
+        if self.stands(id, &start) == AgentState::Stopped {
             return false;
         }
         if held.declared(index).conversation {
@@ -544,7 +544,7 @@ impl Engine {
     /// when it was ended; false where nothing stands.
     fn end_foreign(&self, id: &PlaceId, start: &StartHeld, reading: &AgentReading) -> bool {
         let identity = &start.identity;
-        let stands = self.agent_on(start).state();
+        let stands = self.stands(id, start);
         if stands == AgentState::Stopped || !reading.quiet_as(stands) {
             return false;
         }

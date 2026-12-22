@@ -69,6 +69,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_agent_the_terminal_restores_after_its_own_restart,
         },
         Scenario {
+            name: "restart: every retry of a talk beside the agent left in its pane waits while it stands, a second and one after a hold among them, never begun or lost",
+            cites: &["31", "49", "77"],
+            run: every_retry_beside_a_left_agent,
+        },
+        Scenario {
+            name: "restart: under a terminal that holds no agent, an exited start leaves nothing in its pane, and an unforced retry opens the next start",
+            cites: &["31", "49", "77"],
+            run: a_retry_under_a_terminal_that_holds_no_agent,
+        },
+        Scenario {
             name: "restart: an end each recipient confirmed is recorded and noticed again to neither when the first settle after the restart cannot read the drive's store, the store of the place's drive holding it once and each recipient's position there at its number",
             cites: &["43", "77"],
             run: a_confirmed_end_across_a_restart_with_the_drive_unread,
@@ -659,6 +669,144 @@ fn a_bare_agent_in_a_never_begun_talks_pane(_: &()) -> Outcome {
         (vec![format!("close {}", talk(1))], sent),
         "the agents closed and what the bare agent was sent once stopped"
     );
+    Ok(())
+}
+
+/// The held-state spec's scenario "A later retry beside a left agent":
+/// each retry before talk's next start is made waits while the agent
+/// stands, for a talk closed never begun and for a lost one, which still
+/// waits to carry its conversation; the hold ends the first wait, and its
+/// retry waits again. Once the agent exits, talk starts once
+/// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+fn every_retry_beside_a_left_agent(_: &()) -> Outcome {
+    for begun in [false, true] {
+        let world = World::new();
+        let id = if begun {
+            brought_back_bare(&world)?
+        } else {
+            let id = talking(&world)?;
+            starting_when_stopped(&world, &id, &talk(1));
+            world.restart();
+            world.terminal.forget_all();
+            world.agent.bring_back_bare(&talk(1));
+            world.settle(&id);
+            id
+        };
+        world.terminal.log.clear();
+        let waits = |after: &str| -> Outcome {
+            world.settle(&id);
+            ensure_eq!(
+                (
+                    world.terminal.log.count("open"),
+                    world.terminal.log.count("close"),
+                    world.stage_state(&id, "talk")
+                ),
+                (0, 0, Some(StageState::WaitingForRoom)),
+                format!("the agents opened and closed, and talk, begun {begun}, after {after}")
+            );
+            Ok(())
+        };
+        for (words, after) in [(None, "a retry"), (Some("go on"), "a second retry")] {
+            let status = retry_talk(&world, &id, words, false)?;
+            ensure!(
+                status.waits_on_session.is_some(),
+                "begun {begun}, the answer of {after} says talk waits on nothing"
+            );
+            waits(after)?;
+        }
+        let carry = world
+            .held(&id)
+            .and_then(|held| held.stages[0].room.clone())
+            .and_then(|room| room.carry)
+            .map(|carry| (carry.start, carry.cause));
+        ensure_eq!(
+            carry,
+            begun.then(|| (talk(1), CarryCause::Lost)),
+            format!("what talk, begun {begun}, waits to carry after a second retry")
+        );
+        taken(&world.engine().hold(
+            &id,
+            HoldOn::Stage {
+                stage: "talk".into(),
+            },
+            "not yet",
+            None,
+            None,
+        ))?;
+        retry_talk(&world, &id, None, false)?;
+        waits("a hold's retry")?;
+        world.terminal.kill(&talk(1));
+        world.settle(&id);
+        ensure_eq!(
+            world.terminal.log.count("open"),
+            1,
+            format!("the agents opened for talk, begun {begun}, once the left agent exited")
+        );
+    }
+    Ok(())
+}
+
+/// The held-state spec's scenario "A terminal that holds no agent": the
+/// terminal reads every state unknown and refuses every close, as the
+/// printed command does, and an exited start's watch says nothing stands
+/// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+fn a_retry_under_a_terminal_that_holds_no_agent(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    let code = World::identity("fix", "one", "code", 1);
+    world.terminal.holds_nothing();
+    world.terminal.kill(&code);
+    world.settle(&id);
+    world.terminal.log.clear();
+    let answer = world.engine().retry(&id, Retry::Current, None, false);
+    ensure!(
+        answer.refusal().is_none(),
+        "code's retry was refused: {answer:?}"
+    );
+    ensure_eq!(
+        (
+            world.terminal.log.count("open"),
+            world.terminal.log.count("close")
+        ),
+        (1, 0),
+        "the agents code's retry opened and closed"
+    );
+    for begun in [false, true] {
+        let world = World::new();
+        let id = talking(&world)?;
+        if !begun {
+            starting_when_stopped(&world, &id, &talk(1));
+        }
+        world.terminal.holds_nothing();
+        world.terminal.kill(&talk(1));
+        for _ in 0..2 {
+            world.settle(&id);
+        }
+        let state = if begun {
+            StageState::Lost
+        } else {
+            StageState::NeverBegun
+        };
+        let left = world
+            .held(&id)
+            .and_then(|held| held.stages[0].end.clone())
+            .map(|end| end.left_in_pane);
+        ensure_eq!(
+            (world.stage_state(&id, "talk"), left),
+            (Some(state), Some(false)),
+            "talk, and whether its end says an agent is left in its pane"
+        );
+        world.terminal.log.clear();
+        retry_talk(&world, &id, None, false)?;
+        ensure_eq!(
+            (
+                world.terminal.log.count("open"),
+                world.terminal.log.count("close")
+            ),
+            (1, 0),
+            format!("the agents opened and closed by the retry of talk, {state:?}")
+        );
+    }
     Ok(())
 }
 

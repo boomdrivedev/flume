@@ -172,6 +172,13 @@ A restart of herdr ends a place's agent, and herdr's restore leaves a plain `cla
 - Not taken: ending what stands in a conversation's pane at its retry. A person may be talking in it, and the claim leaves it to the caller's stop, drop or done.
 - Not taken: leaving it to the settles alone. A settle ends it only once quiet, and once the retry's start is the stage's, no step reads the earlier start's pane again.
 
+**What stands in a pane.** Every read of what stands under a start's identity, a retry's, `brought_back`'s, `read_end`'s and a wait's among them, goes through one function, `Engine::stands` in `terminals.rs`. A terminal's `unknown` counts as something standing, since a herdr pane that herdr cannot classify may hold a person's session. The printed command also answers unknown to every state, and refuses every close, but it holds no pane that could fill again. So the terminal seam says whether it holds its agents, `Terminal::holds_agents`, true by default and false for the printed command. In one that holds none, nothing stands once the start's observation is exited.
+
+**Each retry of a conversation.** The stage's end keeps `left_in_pane` until its next start is made. So `left_beside` in `acts.rs` reads it in every state between: never begun, waiting for room after an earlier retry, on hold, or not reached. A second retry of a lost conversation that still waits is a lost conversation's too, and carries it still (`carries_lost`).
+
+- Not taken: reading `unknown` as nothing standing everywhere. A retry would then open beside an agent that herdr cannot classify.
+- Not taken: the printed command's state reading stopped once its lease ended. After a reboot a lease may not have lapsed yet, or never have been renewed, and the retry would be refused until it did.
+
 ### 7. Every step observes first, and what is pending
 
 `settle_place` writes each live start's observation (`record`) before its first step and after each step. Every step of the settle reads the record that observation wrote, and the acts read the observation, as `flume-hears-each-agents-exit-from-its-own-machine` built.

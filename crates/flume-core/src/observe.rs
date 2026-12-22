@@ -339,7 +339,7 @@ impl Engine {
             _ => false,
         };
         let start = stage.start.as_ref().filter(|_| left)?;
-        (self.agent_on(start).state() != AgentState::Stopped).then_some((index, start))
+        (self.stands(&held.place.id, start) != AgentState::Stopped).then_some((index, start))
     }
 
     /// The wake every watch calls when it hears an exit or loses its

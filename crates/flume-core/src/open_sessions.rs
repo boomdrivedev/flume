@@ -182,7 +182,7 @@ impl Engine {
             return false;
         };
         let conversation = held.declared(kept.index).conversation;
-        let left = conversation && self.bare(start, &reading).is_some();
+        let left = conversation && self.bare(id, start, &reading).is_some();
         let now = self.host.now();
         self.update(id, |held| {
             let Some(end) = kept.end_in(held) else {
@@ -217,7 +217,7 @@ impl Engine {
         reading: &AgentReading,
         hibernates: bool,
     ) -> Option<ClosedBy> {
-        if reading.state == AgentState::Stopped || self.bare(&kept.start, reading).is_some() {
+        if reading.state == AgentState::Stopped || self.bare(id, &kept.start, reading).is_some() {
             return Some(ClosedBy::AgentEnded);
         }
         if self.account_spent(id, &kept.start) {
@@ -272,7 +272,7 @@ impl Engine {
             return false;
         }
         let reading = self.read_agent(id, start);
-        if let Some(stands) = self.bare(start, &reading) {
+        if let Some(stands) = self.bare(id, start, &reading) {
             if held.declared(kept.index).conversation {
                 // An agent the terminal brought back in a conversation's
                 // pane is left there, sent nothing and never ended by a
@@ -312,8 +312,13 @@ impl Engine {
     /// start's; none where nothing stands or it is the start's
     /// (flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it,
     /// flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
-    pub(crate) fn bare(&self, start: &StartHeld, reading: &AgentReading) -> Option<AgentState> {
-        let stands = self.agent_on(start).state();
+    pub(crate) fn bare(
+        &self,
+        id: &PlaceId,
+        start: &StartHeld,
+        reading: &AgentReading,
+    ) -> Option<AgentState> {
+        let stands = self.stands(id, start);
         let other = reading.state == AgentState::Stopped
             || reading.started == Reading::No
             || reading.own_record == Reading::No;

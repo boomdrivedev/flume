@@ -894,7 +894,7 @@ impl Engine {
             ),
             // A conversation's retry beside an agent left in its
             // never-begun start's pane waits while that agent stands.
-            None => self.left_holds(&read.state.stages[index]),
+            None => self.left_holds(id, &read.state.stages[index]),
         };
         let fresh = if lost {
             Some(then_words(StartReason::Lost.words(), words.as_deref()))

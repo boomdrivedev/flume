@@ -4292,6 +4292,30 @@ fn the_fake_store_reads_back_a_file_put_under_a_folder() {
 }
 
 #[test]
+fn the_fake_terminal_scripts_that_it_holds_no_agent() {
+    let terminal = FakeTerminal::new(Arc::new(FakeHost::default()));
+    let agent = identity("code", 1);
+    terminal.open(
+        &place_ref(),
+        "/host/state/flume/r%places%fix--one",
+        &AgentCommand::default(),
+        &agent,
+        &OpenIn::Own,
+        None,
+    );
+    let watch = terminal.watch(&agent, Arc::new(|| {}));
+    assert!(terminal.holds_agents());
+    terminal.holds_nothing();
+    assert!(!terminal.holds_agents());
+    assert_eq!(terminal.state(&agent), AgentState::Unknown);
+    assert!(matches!(terminal.close(&agent), Closed::Refused { .. }));
+    assert_eq!(watch.heard(), Heard::Nothing);
+    terminal.kill(&agent);
+    assert_eq!(terminal.state(&agent), AgentState::Unknown);
+    assert!(matches!(watch.heard(), Heard::Exited { .. }));
+}
+
+#[test]
 fn the_fake_terminal_keeps_a_run_and_scripts_its_state() {
     // A run is taken as an open is, logged `run` with no `open`, its
     // command kept whole; a second run under its identity is refused while

@@ -116,8 +116,7 @@ impl Engine {
         // terminal: an agent left there for a person is not the start's, whose
         // exit its watch heard, and so is never read from its observation
         // (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
-        let standing =
-            lost.is_some_and(|start| self.agent_on(start).state() != AgentState::Stopped);
+        let standing = lost.is_some_and(|start| self.stands(id, start) != AgentState::Stopped);
         match (session, standing) {
             (None, true) => Some(LiveRead {
                 processes: vec![],
@@ -133,13 +132,13 @@ impl Engine {
     /// it standing, read from the terminal and never from the start's
     /// observation, whose exit its watch heard; none where the wait names
     /// none (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
-    pub(crate) fn left_holds(&self, stage: &StageHeld) -> Option<LiveRead> {
+    pub(crate) fn left_holds(&self, id: &PlaceId, stage: &StageHeld) -> Option<LiveRead> {
         let left = stage.room.as_ref()?.left.as_ref()?;
         let start = stage
             .start
             .as_ref()
             .filter(|start| &start.identity == left)?;
-        (self.agent_on(start).state() != AgentState::Stopped).then(|| LiveRead {
+        (self.stands(id, start) != AgentState::Stopped).then(|| LiveRead {
             processes: vec![],
             unread: Some(LEFT_STANDS.to_string()),
         })
@@ -160,7 +159,7 @@ impl Engine {
             if stage.room.as_ref().is_none_or(|room| room.left.is_none()) {
                 return false;
             }
-            let left = self.left_holds(stage);
+            let left = self.left_holds(&waiting.place, stage);
             self.hold_again(waiting, left.as_ref());
             return left.is_some();
         };
