@@ -196,17 +196,18 @@ impl Engine {
                 });
                 return true;
             }
+            // A start whose agent exits before its prompt's receipt is
+            // read had not begun, whatever it said: it closes as a
+            // starting start's exit closes it, a carried one read as not
+            // receiving its prompt, and only a begun start closes
+            // delivered or lost
+            // (a-start-holds-room-only-while-its-agent-lives, never-begun).
             let state = self.state_of(Some(agent.as_ref()), id, &start);
             if state == AgentState::Stopped {
-                let end = self.read_out(&held, &start, false);
-                self.end_start(
-                    id,
-                    identity,
-                    |_, state| {
-                        *state = StageState::Lost;
-                    },
-                    Some(end),
-                );
+                if carries(&start) {
+                    return self.read_uncarried(id, index, &start, NOT_RECEIVED) || sent;
+                }
+                self.never_begun(id, &held, &start);
                 return true;
             }
             // A dialog shown before the agent takes its prompt holds the
