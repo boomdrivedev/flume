@@ -86,6 +86,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["70", "98", "39"],
             run: a_begun_start_exits_with_its_deliverable,
         },
+        Scenario {
+            name: "observations: a copy the terminal brought back is ended before the next start",
+            cites: &["77", "70"],
+            run: a_copy_brought_back_is_ended_before_the_next_start,
+        },
+        Scenario {
+            name: "observations: a copy the terminal brought back that works holds the retry",
+            cites: &["77", "70", "31"],
+            run: a_copy_brought_back_that_works_holds_the_retry,
+        },
     ]
 }
 
@@ -658,6 +668,149 @@ fn a_begun_start_exits_with_its_deliverable(_: &()) -> Outcome {
         world.queue.log.count("submit"),
         1,
         "the fix's submission after its code"
+    );
+    Ok(())
+}
+
+/// The fix `one`, whose agent says it started and takes its prompt's
+/// first sending without receiving it, closed never begun at its
+/// program's exit before a second sending.
+fn fix_never_begun_at_its_exit(world: &World) -> Result<PlaceId, String> {
+    let id = World::id("fix", "one");
+    let code = World::identity("fix", "one", "code", 1);
+    world.agent.receives_at(&code, None);
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    world.terminal.send_exit(&code, Exit::Code { code: 0 });
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::NeverBegun),
+        "code once its exit is heard"
+    );
+    Ok(id)
+}
+
+/// The agent-observation spec's scenario "A copy that waits, after a
+/// delivery": a place of two stages whose first stage's agent commits its
+/// deliverable, then ends as at its terminal's restart, which brings it
+/// back bare, waiting, in its pane.
+fn a_copy_brought_back_is_ended_before_the_next_start(_: &()) -> Outcome {
+    let world = World::new();
+    world.kinds.set_kinds(
+        REPOSITORY,
+        vec![kind(
+            "pair",
+            false,
+            vec![
+                stage("first", Some(Deliverable::Commits), "{{brief}}"),
+                stage("second", Some(Deliverable::Commits), "{{brief}}"),
+            ],
+        )],
+    );
+    launched(&world.engine.launch(&launch("pair", "one", Some("x"))))?;
+    let id = World::id("pair", "one");
+    let first = World::identity("pair", "one", "first", 1);
+    let second = World::identity("pair", "one", "second", 1);
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "first"),
+        Some(StageState::Begun),
+        "the first stage"
+    );
+    world.commit("pair/one", &["first.rs"]);
+    world.terminal.send_exit(&first, Exit::Ended);
+    world.agent.bring_back_bare(&first);
+    world.terminal.log.clear();
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "first"),
+        Some(StageState::Delivered),
+        "the first stage once its exit is heard"
+    );
+    let calls = world.terminal.log.calls();
+    let closed = calls
+        .iter()
+        .position(|call| *call == format!("close {first}"))
+        .ok_or_else(|| format!("the copy was not closed: {calls:?}"))?;
+    let opened = calls
+        .iter()
+        .position(|call| call.starts_with(&format!("open {second} ")))
+        .ok_or_else(|| format!("the second stage's start did not open: {calls:?}"))?;
+    ensure!(
+        closed < opened,
+        "the copy was closed after the second stage's start opened: {calls:?}"
+    );
+    ensure_eq!(
+        world.terminal.state(&first),
+        AgentState::Stopped,
+        "the copy once ended"
+    );
+    ensure!(
+        world
+            .stage_state(&id, "second")
+            .is_some_and(StageState::running),
+        "the second stage: {:?}",
+        world.stage_state(&id, "second")
+    );
+    Ok(())
+}
+
+/// The agent-observation spec's scenario "A copy that works holds the
+/// retry".
+fn a_copy_brought_back_that_works_holds_the_retry(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_never_begun_at_its_exit(&world)?;
+    let code = World::identity("fix", "one", "code", 1);
+    world.agent.bring_back_bare(&code);
+    world.terminal.set_state(&code, AgentState::Working);
+    taken(
+        &world
+            .engine()
+            .retry(&id, flume_core::Retry::Current, None, false),
+    )?;
+    for _ in 0..2 {
+        world.settle(&id);
+    }
+    ensure_eq!(
+        (
+            world.stage_state(&id, "code"),
+            world.terminal.log.count("close")
+        ),
+        (Some(StageState::WaitingForRoom), 0),
+        "the retry and the agents closed while the copy works"
+    );
+    let wait = world
+        .status(&id)?
+        .waits_on_session
+        .ok_or("the retry's wait names nothing")?;
+    ensure!(
+        wait.unread
+            .as_deref()
+            .is_some_and(|unread| unread.contains(&code.to_string())),
+        "the retry's wait names not the copy: {wait:?}"
+    );
+    world.terminal.set_state(&code, AgentState::Waiting);
+    world.settle(&id);
+    let retried = World::identity("fix", "one", "code", 2);
+    let calls = world.terminal.log.calls();
+    let closed = calls
+        .iter()
+        .position(|call| *call == format!("close {code}"))
+        .ok_or_else(|| format!("the copy was not closed once waiting: {calls:?}"))?;
+    let opened = calls
+        .iter()
+        .position(|call| call.starts_with(&format!("open {retried} ")))
+        .ok_or_else(|| format!("the retry's start did not open: {calls:?}"))?;
+    ensure!(
+        closed < opened,
+        "the copy was closed after the retry's start opened: {calls:?}"
+    );
+    ensure!(
+        world
+            .stage_state(&id, "code")
+            .is_some_and(StageState::running),
+        "the retry once the copy waits: {:?}",
+        world.stage_state(&id, "code")
     );
     Ok(())
 }
