@@ -2835,9 +2835,15 @@ agents = [{ instructions = "keep it short" }]
     /// any version of flume's own kinds names a call to a remote, since a
     /// conflict's fix merges the revision the merge queue names, which the
     /// host's clone holds
-    /// (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs).
+    /// (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs); change@1
+    /// to change@12, chore@1, chore@2, fix@1 and fix@2 among them.
     #[test]
     fn no_own_kind_tells_an_agent_to_call_a_remote() {
+        let read: Vec<&str> = OWN.iter().map(|own| own.identity).collect();
+        assert!(
+            read.contains(&"flume/change@12"),
+            "change@12 among the versions read: {read:?}"
+        );
         for own in OWN {
             let files =
                 std::iter::once((KIND_TOML, own.declaration)).chain(own.prompts.iter().copied());
