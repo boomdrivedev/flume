@@ -3319,10 +3319,16 @@ fn change_10_rendered() -> (World, PlaceId, [String; 3]) {
     change_rendered("change@10", 10)
 }
 
-/// A change place launched by its bare name, run at change@11, flume's
-/// newest, as `change_7_rendered` carries change@7's.
+/// A change place launched at change@11 by its identity, as
+/// `change_7_rendered` carries change@7's.
 fn change_11_rendered() -> (World, PlaceId, [String; 3]) {
-    change_rendered("change", 11)
+    change_rendered("change@11", 11)
+}
+
+/// A change place launched by its bare name, run at change@12, flume's
+/// newest, as `change_7_rendered` carries change@7's.
+fn change_12_rendered() -> (World, PlaceId, [String; 3]) {
+    change_rendered("change", 12)
 }
 
 /// A change place launched as `kind`, run at `version`, carried to its
@@ -3771,8 +3777,8 @@ fn change_10s_propose_and_verify_are_change_9s() {
 
 #[test]
 fn change_11s_apply_prompt_delivers_all_its_change_names_or_stops_short_with_no_partial_line() {
-    // change@11's apply prompt, rendered for a place launched by the bare
-    // name, holds change@10's paragraph of all or stopping short with no
+    // change@11's apply prompt, rendered for a place launched at
+    // change@11, holds change@10's paragraph of all or stopping short with no
     // `partial:` line, directly after the paragraph that names its
     // deliverable: a delivery is all its place's name says, never a part of
     // it (the person, 2026-12-18, "It seems unambiguous to me"). It keeps
@@ -3798,8 +3804,8 @@ fn change_11s_apply_prompt_delivers_all_its_change_names_or_stops_short_with_no_
 
 #[test]
 fn change_11s_propose_prompt_covers_all_its_change_names_or_stops_short() {
-    // change@11's propose prompt, rendered for a place launched by the bare
-    // name, has its agent write a change whose tasks cover all the change
+    // change@11's propose prompt, rendered for a place launched at
+    // change@11, has its agent write a change whose tasks cover all the change
     // names, as its brief spells it out, and stop short naming each part it
     // cannot cover, as a paragraph of its own directly after the paragraph
     // that names its deliverable and before the pointer to Boom's skill;
@@ -3828,6 +3834,55 @@ fn change_11s_verify_is_change_10s() {
     let (_, _, [_, _, verify]) = change_11_rendered();
     let (_, _, [_, _, tenth_verify]) = change_10_rendered();
     assert_eq!(verify, tenth_verify, "change@11's verify is change@10's");
+}
+
+#[test]
+fn change_12s_verify_writes_nothing_inside_the_place_while_the_checks_run() {
+    // change@12's verify prompt, rendered for a place named `plan` launched
+    // by the bare name, holds the paragraph that writes nothing inside the
+    // place while the checks run, the report among it, directly after the
+    // paragraph that runs the fake merge queue's checks and before the one
+    // that writes `verify.md`: the merge queue records a run only where the
+    // place holds exactly the head that the run read
+    // (a-steps-report-is-written-where-no-gate-reads,
+    // a-session-run-is-recorded-only-when-its-worktree-holds-exactly-its-head).
+    let (_, _, [_, _, verify]) = change_12_rendered();
+    assert_eq!(
+        verify
+            .matches(&format!(
+                "what fails is the apply stage's to fix.\n\n{WRITE_NOTHING_WHILE_THE_CHECKS_RUN}\n\nThen check the work on change/plan"
+            ))
+            .count(),
+        1,
+        "change@12's verify holds the paragraph after the checks': {verify}"
+    );
+    let checks = verify.find(QUEUE_CHECKS).expect("the checks");
+    let paragraph = verify
+        .find(WRITE_NOTHING_WHILE_THE_CHECKS_RUN)
+        .expect("the paragraph");
+    let report = verify.find("verify.md").expect("the report");
+    assert!(
+        checks < paragraph && paragraph < report,
+        "the checks, the paragraph and the report, in that order: {verify}"
+    );
+    let (_, _, [_, _, eleventh_verify]) = change_11_rendered();
+    assert!(
+        !eleventh_verify.contains("write nothing inside this place"),
+        "change@11's verify as released: {eleventh_verify}"
+    );
+}
+
+#[test]
+fn change_12s_propose_and_apply_are_change_11s() {
+    // change@12's propose and apply prompts are change@11's rendered for
+    // the same place (a-kinds-content-matches-its-locks-hash-at-each-launch).
+    let (_, _, [propose, apply, _]) = change_12_rendered();
+    let (_, _, [eleventh_propose, eleventh_apply, _]) = change_11_rendered();
+    assert_eq!(
+        propose, eleventh_propose,
+        "change@12's propose is change@11's"
+    );
+    assert_eq!(apply, eleventh_apply, "change@12's apply is change@11's");
 }
 
 #[test]
