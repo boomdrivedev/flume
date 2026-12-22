@@ -99,7 +99,7 @@
 //! checkout is no place (one-live-place-for-each-repository-kind-and-name).
 
 use crate::commands::{Build, BuildOver};
-use flume_seams::{DriveStore, DriveStores, Seconds, HOST_STORE};
+use flume_seams::{DriveStore, DriveStores, Halted, Seconds, HOST_STORE};
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::sync::Arc;
@@ -107,6 +107,7 @@ use std::time::Duration;
 use tokio::sync::{mpsc, oneshot, watch, Notify};
 use tokio::time::{sleep, sleep_until, Instant};
 use tokio_util::sync::CancellationToken;
+use weir_bounded::Halt;
 use weir_resident::children::Children;
 use weir_resident::run::{Run as ResidentRun, StartError, Why};
 use weir_resident::tasks::{Clock, Tasks};
@@ -122,7 +123,12 @@ pub const BLOCKING: usize = 512;
 pub const GATHER: Duration = Duration::from_secs(2);
 
 /// Runs `call`, a call of the core, through [`Tasks::core`]. It answers
-/// the answer of `call`, or the words of its panic.
+/// the answer of `call`, the words that a halted call ended with, or the
+/// words of its panic.
+/// flume host's stop halts each call that waits on another tool's
+/// resident: that call ended there with no answer and wrote nothing after,
+/// and its words name no panic
+/// (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
 /// A panic in the core ends that call alone. The task that asked says the
 /// words where it says a refusal, and goes on. The watch settles again at
 /// its next change, the lead runs again, and a client gets a refusal.
@@ -137,6 +143,9 @@ pub async fn core<T: Send + 'static>(
     tasks
         .core(move || {
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(call)).map_err(|panic| {
+                if let Some(halted) = panic.downcast_ref::<Halted>() {
+                    return halted.words.clone();
+                }
                 let words = panic
                     .downcast_ref::<String>()
                     .cloned()
@@ -253,7 +262,8 @@ pub async fn begin<S: Settles>(settles: &S, say: &Say) -> Arc<Notify> {
 /// settles `every` after the last settle. Its stop ends every watch.
 /// The subscription follows the repositories that the newest settle gave.
 /// It runs on a scope of `tasks`, and the resident holds it again `every`
-/// after it ended. The resident ends once the task of the subscription has
+/// after it ended. Once the token is cancelled the resident neither waits
+/// nor settles again. It ends once the task of the subscription has
 /// ended (workers-end-with-their-owner). `changed` moves after each
 /// settle, so the subscriptions to status read status again.
 #[allow(clippy::too_many_arguments)]
@@ -292,7 +302,9 @@ pub async fn run<S: Settles, Q: Subscribes>(
             }
         });
     }
-    loop {
+    // A settle that the stop ended moves the follow and `changed` as any
+    // does, and the loop is left before another.
+    while !stop.is_cancelled() {
         // The settle about to run reads every exit heard before it, so
         // the permit those exits left is taken: exits heard together
         // make one settle, and those heard while it runs one after it.
@@ -399,6 +411,8 @@ impl Watch {
         self.tasks.spawn(move |stop| async move {
             let _began = began;
             let _turn = tokio::select! {
+                // A turn that a stopped settle left begins no settle.
+                biased;
                 _ = stop.cancelled() => return,
                 turn = settlings.turn() => turn,
             };
@@ -2062,6 +2076,17 @@ pub async fn serves<Q: Subscribes>(
     // closed in its slot with its words. The first run of the lead says
     // them as it opens the store again.
     keeps.open().await;
+    // What the last run was asking of the merge queue as it ended is marked
+    // before any client's ask is served, so no ask of this run's is taken
+    // for one of the last's
+    // (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    let cores = opened.cores(build.clone());
+    let marked = core(tasks, move || cores().map(|core| core.mark_cut_off())).await;
+    if let Err(words) | Ok(Err(words)) = marked {
+        say(&format!(
+            "what its last run was asking of the merge queue was not marked: {words}"
+        ));
+    }
     // The repositories that a client gave each drive, as flume host kept
     // them before it stopped. The server of the socket gets them and takes
     // the asks that change them. Each socket to the cloud gets them too.
@@ -2201,7 +2226,11 @@ pub async fn serves<Q: Subscribes>(
 /// stop of `tasks` ends each child with its grace
 /// (workers-end-with-their-owner, nothing-detached). It gives them and the
 /// build that flume host's tasks share: `over` bound to them, so that each
-/// core flume host builds runs its git through them. No setting of the
+/// core flume host builds runs its git through them. Each of those cores
+/// gets flume host's one halt, which a task of `tasks` sets once their
+/// token is cancelled, so whatever stops the tasks ends each wait on
+/// another tool's resident
+/// (no-wait-on-another-tool-holds-a-resident-past-its-bounds). No setting of the
 /// host gives their bound, as no setting gives the merge queue's resident
 /// its bound for its git: a departure from workers-within-their-tools-limit
 /// and one-worker-limit-per-tool. Otherwise it answers the words that name
@@ -2220,7 +2249,16 @@ pub async fn children(
             )
         })?;
     let calls: crate::git::ChildCall = Arc::new(children.clone());
-    Ok((children, Arc::new(move || over(calls.clone()))))
+    let halt = Halt::default();
+    let halts = halt.clone();
+    tasks.spawn(move |stop| async move {
+        stop.cancelled().await;
+        halts.halt();
+    });
+    Ok((
+        children,
+        Arc::new(move || over(calls.clone(), halt.clone())),
+    ))
 }
 
 /// The name flume host's run goes by in its log, before each of its
@@ -3103,7 +3141,7 @@ mod tests {
             let state = kit.state().to_path_buf();
             let over: BuildOver = {
                 let (given, state) = (given.clone(), state.clone());
-                Arc::new(move |calls: crate::git::ChildCall| {
+                Arc::new(move |calls: crate::git::ChildCall, _: Halt| {
                     *given.lock().expect("the child call given") = Some(calls.clone());
                     crate::profiles::core_over(
                         &state,
@@ -3227,7 +3265,7 @@ mod tests {
                 ),
             )
             .expect("the leftover's record");
-            let over: BuildOver = Arc::new(|_| Err("this test builds no core".into()));
+            let over: BuildOver = Arc::new(|_, _| Err("this test builds no core".into()));
             children(over, kit.state(), kit.tasks())
                 .await
                 .expect("flume host's children");
@@ -5317,6 +5355,133 @@ mod tests {
             gate.0.open();
             assert!(until(|| world.queue.log.count("submit") == 1).await);
             let _ = a;
+        });
+    }
+
+    /// Every core flume host builds through [`children`] shares its one
+    /// halt, which its stop sets.
+    #[test]
+    fn a_stop_sets_the_halt_of_each_core_flume_host_builds() {
+        use weir_resident::kit::{self, Setup};
+        kit::run(Setup::default(), |kit| async move {
+            let given = Arc::new(Mutex::new(Vec::<Halt>::new()));
+            let over: BuildOver = {
+                let given = given.clone();
+                Arc::new(move |_, halt| {
+                    given.lock().unwrap().push(halt);
+                    Ok(flume_conformance::engine::world::World::new().engine())
+                })
+            };
+            let (_children, build) = children(over, kit.state(), kit.tasks())
+                .await
+                .expect("flume host's children");
+            let _cores = (build().expect("a core"), build().expect("another"));
+            let halts = given.lock().unwrap().clone();
+            assert_eq!(halts.len(), 2);
+            assert_eq!(halts[0], halts[1], "one halt for each core");
+            assert!(!halts[0].halted(), "it is set before the stop");
+            kit.tasks().token().cancel();
+            tokio::time::timeout(WITHIN, halts[0].wait())
+                .await
+                .expect("the stop sets the halt");
+            assert!(halts[1].halted());
+        });
+    }
+
+    /// seam-contracts' "A halted call's end is words": a call halted on its
+    /// own thread, and one halted in a read of a status that reads its
+    /// repositories side by side.
+    #[test]
+    fn a_halted_call_ends_its_core_call_with_its_words() {
+        const WORDS: &str = "the wait for its answer ended, as this process stops";
+        // The panic hook counts the halted calls it is called for, on
+        // whatever thread each ended.
+        static HOOKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let hook = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            if info.payload().is::<Halted>() {
+                HOOKED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
+            hook(info);
+        }));
+        on_host(|tasks| async move {
+            let own = core(&tasks, || -> () { Halted::end(WORDS) }).await;
+            assert_eq!(own, Err(WORDS.to_string()));
+            let beside = core(&tasks, || {
+                std::thread::scope(|scope| {
+                    let reads: Vec<_> = (0..3)
+                        .map(|n| {
+                            scope.spawn(move || {
+                                if n == 1 {
+                                    Halted::end(WORDS)
+                                }
+                                n
+                            })
+                        })
+                        .collect();
+                    reads
+                        .into_iter()
+                        .map(|read| {
+                            read.join()
+                                .unwrap_or_else(|payload| std::panic::resume_unwind(payload))
+                        })
+                        .collect::<Vec<i32>>()
+                })
+            })
+            .await;
+            assert_eq!(beside, Err(WORDS.to_string()));
+        });
+        assert_eq!(
+            HOOKED.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "a halted call is no panic"
+        );
+    }
+
+    /// settling's "A submit waiting at a stop": the watch's settle submits
+    /// A, whose submit waits at its merge queue, and the resident's stop
+    /// halts it.
+    #[test]
+    fn a_stop_ends_a_settle_that_waits_on_its_merge_queue() {
+        let world = two_kinds();
+        let a = launched_place(&world, "alpha", "a", "code");
+        let gate = Opens(world.queue.hold_submits());
+        delivers(&world, "alpha", "a", "a.rs");
+        on_host(|tasks| async move {
+            // The halt that flume host's stop sets ends the calls at the
+            // gate, as it ends an ask of the merge queue's resident.
+            let halts = gate.0.clone();
+            tasks.spawn(move |stop| async move {
+                stop.cancelled().await;
+                halts.halt("the submit ended, as this process stops");
+            });
+            let watch = Watch::new(world_cores(&world), 60, quiet(), tasks.clone());
+            let (changed, _following) = watch::channel(0);
+            let ran = tasks.clone();
+            tasks.spawn(move |_| async move {
+                let exits = begin(&watch, &quiet()).await;
+                run(
+                    &watch,
+                    Driven::default(),
+                    MINUTE,
+                    changed,
+                    exits,
+                    &ran,
+                    quiet(),
+                )
+                .await;
+            });
+            assert!(until(|| gate.0.waiting() == 1).await, "A's submit waits");
+            let before = world.held(&a).expect("A");
+            let stopped = tokio::time::timeout(Duration::from_secs(2), tasks.stop()).await;
+            assert!(stopped.is_ok(), "the tasks did not end within 2 seconds");
+            let after = world.held(&a).expect("A");
+            let ours = &after.submission;
+            assert!(ours.submitting, "{ours:?}");
+            assert_eq!((ours.submits, &ours.verdict), (0, &None), "{ours:?}");
+            assert_eq!(after.ends, before.ends, "the ends of its recipients");
+            assert_eq!(after.phase, flume_seams::Phase::Live);
+            assert_eq!(world.queue.log.count("submit"), 0, "a submit it never got");
         });
     }
 

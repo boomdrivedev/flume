@@ -762,6 +762,9 @@ impl Engine {
                     stage.made_from = None;
                 }
                 held.submission.due = false;
+                // A submit cut off is over with the head it was asked at:
+                // the stages' next delivery is submitted anew.
+                held.submission.cut_off = false;
                 held.submission.waiting = None;
                 // A held landing's wait ends with the retry: the submission
                 // after the stages withdraws the held one.

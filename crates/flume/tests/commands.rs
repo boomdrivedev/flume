@@ -447,7 +447,7 @@ fn stand_in_flume() {
         return;
     };
     let words: Vec<String> = serde_json::from_str(&words).expect("the command's words");
-    let build: commands::BuildOver = std::sync::Arc::new(|calls| {
+    let build: commands::BuildOver = std::sync::Arc::new(|calls, _| {
         let home = std::env::var("HOME").unwrap_or_default();
         let state = config::flume_state()?;
         core_with(
@@ -1374,6 +1374,88 @@ fn an_older_flume_starts_no_flume_host() {
         "{line}"
     );
     assert!(!answers_on_its_socket(&host, &user), "its socket answers");
+}
+
+/// A stand-in sluice host on `socket` that answers each hello and no ask,
+/// and keeps every connection: each ask it holds, as it reads it.
+fn silent_sluice_host(socket: &Path) -> std::sync::mpsc::Receiver<Value> {
+    use std::io::BufRead as _;
+    let listener = std::os::unix::net::UnixListener::bind(socket)
+        .unwrap_or_else(|error| panic!("no room for {}: {error}", socket.display()));
+    let (holds, held) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(stream) = stream else { return };
+            let holds = holds.clone();
+            std::thread::spawn(move || {
+                let mut writer = stream.try_clone().expect("the connection");
+                let mut lines = std::io::BufReader::new(stream).lines();
+                let _hello = lines.next();
+                let hello = serde_json::json!({ "version": "0.129.0", "pid": 1, "since": "now" });
+                let _ = writeln!(writer, "{hello}");
+                while let Some(Ok(line)) = lines.next() {
+                    let _ = holds.send(serde_json::from_str(&line).expect("an ask"));
+                }
+            });
+        }
+    });
+    held
+}
+
+#[test]
+fn flume_host_stops_while_its_merge_queue_is_silent() {
+    // settling's "flume host stopped while sluice host is silent": a
+    // status ask of a repository that binds sluice waits on a sluice host
+    // that answers its hello alone, and a SIGTERM ends flume host within
+    // launchd's 20 seconds, its log saying why
+    // (no-wait-on-another-tool-holds-a-resident-past-its-bounds,
+    // a-resident-writes-why-it-ends).
+    use flume::profiles::merge_queue::sluice::subscription;
+    let user = common::resident::user_scratch();
+    let host = Host::with_no_flume_host("silent", &user);
+    let repository = repository("silent", Some("sluice"));
+    let state = host.scratch.path("state");
+    std::fs::create_dir_all(state.join("sluice")).expect("sluice's state folder");
+    let of_the_test = |name: &str| match name {
+        "XDG_STATE_HOME" => Some(state.clone().into_os_string()),
+        common::resident::USER_SCRATCH | subscription::USER_SCRATCH => {
+            Some(user.clone().into_os_string())
+        }
+        _ => None,
+    };
+    std::fs::create_dir_all(&user).expect("the folder of the sockets");
+    let held = silent_sluice_host(&subscription::socket_from(of_the_test).expect("its socket"));
+    let mut command = flume_host_of(&host, Path::new(env!("CARGO_BIN_EXE_flume")));
+    command.env(subscription::USER_SCRATCH, &user);
+    let served =
+        common::flume_host::FlumeHost::serve(command, user.clone(), weir_resident::kit::LIMIT);
+
+    let socket = flume::served::socket_from(of_the_test).expect("flume host's socket");
+    let asked = flume::served::Asked {
+        repositories: vec![repository.dir.to_string_lossy().into_owned()],
+        ..flume::served::Asked::default()
+    };
+    let asking = std::thread::spawn(move || flume::served::status_at(&socket, &asked));
+    let ask = held
+        .recv_timeout(Duration::from_secs(30))
+        .expect("flume host asks sluice host");
+    assert_eq!(ask["ask"], "overview", "the ask that sluice host holds");
+    let sent = std::time::Instant::now();
+    let log = served.stop();
+    let took = sent.elapsed();
+    assert!(
+        took < Duration::from_secs(10),
+        "it ended after {took:?}: {log}"
+    );
+    let last = log.lines().last().unwrap_or_default();
+    assert_eq!(
+        after_its_time(last),
+        Some("flume host: ends: signal SIGTERM"),
+        "{log}"
+    );
+    let _ = asking
+        .join()
+        .expect("the client's ask ends with flume host");
 }
 
 #[test]

@@ -22,6 +22,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
+use weir_bounded::Halt;
 
 /// The variable an agent flume started is named in
 /// (each-agent-carries-an-identity-that-no-other-live-agent-carries).
@@ -752,7 +753,12 @@ pub type Build = std::sync::Arc<dyn Fn() -> Result<Engine, String> + Send + Sync
 /// The binary's build of the core over a child call: flume host binds it
 /// to its children, and every other command to its own `Direct`
 /// (each-process-a-tool-starts-goes-through-weir-residents-child-call).
-pub type BuildOver = std::sync::Arc<dyn Fn(ChildCall) -> Result<Engine, String> + Send + Sync>;
+/// The core's waits on another tool's resident end at the halt beside it:
+/// flume host gives the one that its stop sets, and every other command one
+/// that nothing sets
+/// (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
+pub type BuildOver =
+    std::sync::Arc<dyn Fn(ChildCall, Halt) -> Result<Engine, String> + Send + Sync>;
 
 /// How a command reaches its child call, once a read of a repository or a
 /// build needs it: the same child call at each ask.
@@ -792,7 +798,7 @@ impl<'a> OwnCalls<'a> {
         &'b self,
         over: &'b BuildOver,
     ) -> impl Fn() -> Result<Engine, String> + 'b {
-        move || over(self.calls()?)
+        move || over(self.calls()?, Halt::default())
     }
 }
 
@@ -1845,7 +1851,7 @@ mod tests {
         let given = std::sync::Arc::new(std::sync::Mutex::new(None::<ChildCall>));
         let over: BuildOver = {
             let (given, state) = (given.clone(), state.clone());
-            std::sync::Arc::new(move |calls: ChildCall| {
+            std::sync::Arc::new(move |calls: ChildCall, _: Halt| {
                 *given.lock().expect("the child call given") = Some(calls.clone());
                 crate::profiles::core_over(
                     &state,

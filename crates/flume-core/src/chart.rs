@@ -378,6 +378,7 @@ impl Engine {
             if turned && held.place.kind.lands {
                 // Submitted once no session of it is live.
                 held.submission.due = true;
+                held.submission.cut_off = false;
                 held.submission.waiting = None;
             } else if turned && held.role.is_some() {
                 held.phase = Phase::Over {

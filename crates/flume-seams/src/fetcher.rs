@@ -8,9 +8,10 @@
 //! (flume-reads-whether-a-host-runs-sluice-from-one-fact,
 //! a-host-fetches-only-for-an-act-even-under-load).
 
-use crate::{CopiesRead, Revision};
+use crate::{CopiesRead, LastRead, Revision};
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use std::time::Instant;
 
 /// The remote a base is read at where no merge queue lands it, and whose
 /// default branch a launch records
@@ -68,10 +69,26 @@ pub enum RemoteHead {
     Refused { reason: String },
 }
 
+/// A repository's copies read for status by a moment: as copies gives
+/// them, or as last read, with when and why, where another process did not
+/// answer by then
+/// (a-read-holds-each-change-before-its-ask-and-waits-for-no-pass).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CopiesBy {
+    pub copies: CopiesRead,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_read: Option<LastRead>,
+}
+
 /// The host's fetcher, bound once for the host by the profile its
 /// configuration names, never guessed and never a repository's
 /// (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed,
 /// flume-reads-whether-a-host-runs-sluice-from-one-fact).
+///
+/// A call that waits on another process once flume's own halt is set gives
+/// no answer: it ends through [`crate::Halted::end`], and so ends its
+/// caller's whole call
+/// (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
 pub trait Fetcher: Send + Sync {
     /// The head of `branch` on `remote` of `repository` now, for `act`:
     /// the one call to a remote that an act makes for its base, and never
@@ -90,6 +107,20 @@ pub trait Fetcher: Send + Sync {
     /// whose binding names no merge queue
     /// (a-host-fetches-only-for-an-act-even-under-load).
     fn copies(&self, repository: &str) -> CopiesRead;
+
+    /// The copies of `repository`, as [`Fetcher::copies`] gives them, by
+    /// `until`, the moment by which status needs them: where another
+    /// process did not answer in time, the last read, with when and why,
+    /// or could not read where there is none
+    /// (no-wait-on-another-tool-holds-a-resident-past-its-bounds). This
+    /// form is of a fetcher that waits on none for them, so it reads no
+    /// bound.
+    fn read_copies(&self, repository: &str, _until: Instant) -> CopiesBy {
+        CopiesBy {
+            copies: self.copies(repository),
+            last_read: None,
+        }
+    }
 
     /// The one-line command that has the host's fetcher bring the host's
     /// copy of a repository up from its remotes, run in a place's

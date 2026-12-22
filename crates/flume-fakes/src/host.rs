@@ -313,6 +313,12 @@ impl FakeHost {
         lock(&self.ending).push(Box::new(then));
     }
 
+    /// The clock set to read `now`, for a scenario that names its times;
+    /// set before anything reads it.
+    pub fn set_now(&self, now: Seconds) {
+        lock(&self.state).now = now;
+    }
+
     /// A file written at the clock's now.
     pub fn write_file(&self, path: &str) {
         let mut state = lock(&self.state);

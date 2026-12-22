@@ -20,6 +20,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use weir_bounded::Halt;
 
 // ---- the place seam's profiles: a profile unit appends its module line below ----
 pub mod place {
@@ -139,6 +140,10 @@ pub struct BuiltIn {
     terminals: Arc<Terminals>,
     /// The child call of the process that builds the core.
     calls: ChildCall,
+    /// That process's halt, which ends each wait of the core's on another
+    /// tool's resident
+    /// (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
+    halt: Halt,
 }
 
 impl fmt::Debug for BuiltIn {
@@ -180,6 +185,7 @@ impl BuiltIn {
             login: None,
             terminals: Arc::default(),
             calls,
+            halt: Halt::default(),
         }
     }
 
@@ -195,7 +201,15 @@ impl BuiltIn {
             ),
             terminals: Arc::default(),
             calls,
+            halt: Halt::default(),
         }
+    }
+
+    /// The same profiles, their waits on another tool's resident ended once
+    /// `halt` is set. Profiles given none wait under a halt that nothing
+    /// sets (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
+    pub fn with_halt(self, halt: Halt) -> BuiltIn {
+        BuiltIn { halt, ..self }
     }
 
     /// The child call that the profiles start each git process through.
@@ -293,7 +307,7 @@ impl Resolver for BuiltIn {
             // submitter (a-worktree-names-its-one-submitter); built before
             // the core, it claims for none.
             merge_queue::sluice::NAME => {
-                let sluice = merge_queue::sluice::Sluice::new();
+                let sluice = merge_queue::sluice::Sluice::new().with_halt(self.halt.clone());
                 let socket = self
                     .terminals
                     .state
@@ -668,14 +682,17 @@ pub fn window(name: &str, login: Option<&[(String, String)]>) -> Option<Arc<dyn 
 /// The core hands its signals to the command's telemetry. The managed
 /// layer's `[telemetry]` chose that telemetry when the command built its
 /// first engine (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
-pub fn core(calls: ChildCall) -> Result<Engine, String> {
+/// Each wait of the core's on another tool's resident ends once `halt` is
+/// set, the halt of the process that builds it
+/// (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
+pub fn core(calls: ChildCall, halt: Halt) -> Result<Engine, String> {
     let config = HostConfig::of_host()?;
     let telemetry = crate::telemetry::held(config.telemetry.as_ref());
     Ok(core_over(
         &config::flume_state()?,
         config,
         host::recipient(),
-        BuiltIn::new(calls),
+        BuiltIn::new(calls).with_halt(halt),
     )?
     .with_telemetry(telemetry))
 }
@@ -713,6 +730,7 @@ pub fn core_over(
 ) -> Result<Engine, String> {
     let login = resolver.login.clone();
     let calls = resolver.calls.clone();
+    let halt = resolver.halt.clone();
     let resolver = resolver.over(state);
     let terminal = resolver.terminal_named(config.terminal.as_deref(), state)?;
     core_built(
@@ -721,6 +739,7 @@ pub fn core_over(
         recipient,
         Arc::new(resolver),
         calls,
+        halt,
         login,
         terminal,
     )
@@ -740,6 +759,8 @@ pub fn core_over(
 /// - the host with `config` and `recipient`, and exactly `login` as the
 ///   host user's login environment, where `login` is given
 ///
+/// Its fetcher waits under a halt that nothing sets.
+///
 /// A test binds a stand-in agent program through this call.
 pub fn core_with(
     state: &Path,
@@ -754,17 +775,21 @@ pub fn core_with(
         Some(own) => own,
         None => terminal(named, state, login.as_deref())?,
     };
-    core_built(state, config, recipient, resolver, calls, login, own)
+    let halt = Halt::default();
+    core_built(state, config, recipient, resolver, calls, halt, login, own)
 }
 
 /// The core over `resolver` and the host's own `terminal`, as
-/// [`core_with`] builds it.
+/// [`core_with`] builds it, the waits of the host's fetcher on another
+/// tool's resident ended by `halt`.
+#[allow(clippy::too_many_arguments)]
 fn core_built(
     state: &Path,
     config: HostConfig,
     recipient: Option<String>,
     resolver: Arc<dyn Resolver>,
     calls: ChildCall,
+    halt: Halt,
     login: Option<Vec<(String, String)>>,
     terminal: Arc<dyn Terminal>,
 ) -> Result<Engine, String> {
@@ -774,7 +799,8 @@ fn core_built(
         host = host.with_login(login);
     }
     let host = Arc::new(host);
-    let fetcher = fetcher(state, named.as_deref(), calls, clock_of(host.clone()))?;
+    let clock = clock_of(host.clone());
+    let fetcher = fetcher(state, named.as_deref(), calls, clock, halt)?;
     Ok(Engine::new(
         resolver,
         terminal,
@@ -808,7 +834,8 @@ fn core_built(
 }
 
 /// The host's fetcher that `named`, `[host] fetcher` of the managed
-/// layer, names: [`fetcher::sluice`] for `sluice`, which asks sluice host;
+/// layer, names: [`fetcher::sluice`] for `sluice`, which asks sluice host,
+/// each wait of its asks ended once `halt` is set;
 /// [`fetcher::git`] for `git` or where it names none, flume's own fetch at
 /// a launch alone, its records in flume's state folder `state`, its git run
 /// through `calls`, its floor read on `clock`, the host's. Any other word
@@ -820,9 +847,10 @@ pub fn fetcher(
     named: Option<&str>,
     calls: ChildCall,
     clock: fetcher::git::Clock,
+    halt: Halt,
 ) -> Result<Arc<dyn Fetcher>, String> {
     Ok(match fetcher_profile(named)? {
-        fetcher::sluice::NAME => Arc::new(fetcher::sluice::SluiceFetcher::new()),
+        fetcher::sluice::NAME => Arc::new(fetcher::sluice::SluiceFetcher::new().with_halt(halt)),
         _ => Arc::new(fetcher::git::GitFetcher::new(state, calls, clock)),
     })
 }
@@ -898,7 +926,13 @@ pub fn host_fetcher(calls: ChildCall) -> Result<Arc<dyn Fetcher>, String> {
     let config = HostConfig::of_host()?;
     let named = config.fetcher.clone();
     let host = Arc::new(RealHost::new(&state, config, None));
-    fetcher(&state, named.as_deref(), calls, clock_of(host))
+    fetcher(
+        &state,
+        named.as_deref(),
+        calls,
+        clock_of(host),
+        Halt::default(),
+    )
 }
 
 /// The words that `flume hook` takes. Each hook of the agent program's
@@ -1102,6 +1136,7 @@ mod tests {
             config.fetcher.as_deref(),
             crate::git::direct(&state),
             Arc::new(|| 0),
+            Halt::default(),
         )
         .map(drop);
         let _ = std::fs::remove_dir_all(&state);
@@ -1167,6 +1202,7 @@ mod tests {
             config.fetcher.as_deref(),
             crate::git::direct(&state),
             Arc::new(|| 0),
+            Halt::default(),
         )
         .expect("the fetcher is bound");
         let refresh = built.refresh();

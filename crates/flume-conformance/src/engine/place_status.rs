@@ -19,14 +19,15 @@ use super::base_places::{
 };
 use super::carried_conversations::{by_hand, lost_with_host, retry_talk, talk, talking};
 use super::open_sessions::{asking, code, stops_short, taken, QUESTION};
-use super::settling::deliver_fix;
+use super::settling::{deliver_fix, fix_begun};
 use super::statecharts::persona;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{
     AccountStatus, Act, AddressStatus, AgentStatus, Answer, Cache, CopiesStatus, CopyStatus,
-    DegradedPart, EffortStatus, ModeStatus, ModelStatus, MoveStatus, OwnTaskStatus, PlaceStatus,
-    PoolStatus, ReadingStatus, Retry, SessionAnswer, StandingFound, WaitingOn, Waits, KEEP_OPEN,
+    DegradedPart, EffortStatus, LastReadStatus, ModeStatus, ModelStatus, MoveStatus, OwnTaskStatus,
+    PlaceStatus, PoolStatus, ReadingStatus, RepositoryStatus, Retry, SessionAnswer, StandingFound,
+    WaitingOn, Waits, KEEP_OPEN,
 };
 use flume_seams::*;
 
@@ -483,6 +484,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: copies_that_could_not_be_read,
         },
         Scenario {
+            name: "status: a merge queue that does not answer leaves its part as last read, with its age",
+            cites: &["56", "57", "58", "203"],
+            run: a_silent_merge_queue,
+        },
+        Scenario {
             name: "status: A repository's copy: a repository status names gives the copy its merge queue keeps beside its binding, with its age",
             cites: &["56", "20"],
             run: a_repositorys_copy,
@@ -590,6 +596,133 @@ fn copies_that_could_not_be_read(_: &()) -> Outcome {
         status.head,
         world.git.branch_head(REPOSITORY, "train/one"),
         "the head"
+    );
+    Ok(())
+}
+
+/// place-status' "A silent merge queue after a read" and "A silent merge
+/// queue never read".
+fn a_silent_merge_queue(_: &()) -> Outcome {
+    const WORDS: &str = "the merge queue's host did not answer in 10s";
+    let world = World::new();
+    world.host.set_now(500);
+    world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
+    let id = fix_begun(&world, "one")?;
+    deliver_fix(&world, &id);
+    world.settle(&id);
+    let began = world.host.now();
+    world.queue.set_copies(
+        REPOSITORY,
+        CopiesRead::Read {
+            copies: vec![origin_copy(began)],
+        },
+    );
+    let read = || -> Result<(PlaceStatus, RepositoryStatus), String> {
+        match world
+            .engine()
+            .status_of(Some(&id), &[REPOSITORY.to_string()])
+        {
+            Answer::Status {
+                places,
+                repositories,
+                ..
+            } => Ok((
+                places.into_iter().next().ok_or("no place")?,
+                repositories.into_iter().next().ok_or("no repository")?,
+            )),
+            other => Err(format!("status answered {other:?}")),
+        }
+    };
+    let remotes = |copies: &Option<CopiesStatus>| match copies {
+        Some(CopiesStatus::Read(copies)) => copies
+            .iter()
+            .map(|copy| (copy.remote.clone(), copy.began.clone(), copy.ended.clone()))
+            .collect(),
+        _ => vec![],
+    };
+    let at = 1_000;
+    world.host.advance(at - world.host.now());
+    let (fix, repository) = read()?;
+    ensure!(
+        matches!(
+            fix.submission.as_ref().map(|submission| &submission.read),
+            Some(SubmissionRead::Found { .. })
+        ),
+        "the fix's submission: {:?}",
+        fix.submission
+    );
+    ensure_eq!(remotes(&fix.copies).len(), 1, "the fix's copies");
+    ensure_eq!(fix.last_read, None, "the fix's last read, read in time");
+    ensure_eq!(
+        repository.last_read,
+        None,
+        "the repository's last read, read in time"
+    );
+
+    world.queue.go_silent(WORDS);
+    world.host.advance(60);
+    let (silent, silent_repository) = read()?;
+    let last_read = Some(LastReadStatus {
+        at,
+        age: 60,
+        words: WORDS.into(),
+    });
+    ensure_eq!(silent.submission, fix.submission, "the fix's submission");
+    ensure_eq!(
+        remotes(&silent.copies),
+        remotes(&fix.copies),
+        "the fix's copies, as last read"
+    );
+    ensure_eq!(silent.last_read, last_read.clone(), "the fix's last read");
+    ensure_eq!(
+        silent.cannot_read,
+        Vec::<String>::new(),
+        "what the fix could not read"
+    );
+    ensure_eq!(
+        remotes(&silent_repository.copies),
+        remotes(&repository.copies),
+        "the repository's copies, as last read"
+    );
+    ensure_eq!(
+        silent_repository.last_read,
+        last_read,
+        "the repository's last read"
+    );
+
+    // One whose merge queue never answered.
+    let world = World::new();
+    world.queue.go_silent(WORDS);
+    let id = fix_begun(&world, "one")?;
+    let status = world.status(&id)?;
+    ensure_eq!(
+        status.submission.map(|submission| submission.read),
+        Some(SubmissionRead::CouldNotRead {
+            reason: WORDS.into()
+        }),
+        "a submission never read"
+    );
+    ensure_eq!(
+        status.copies,
+        Some(CopiesStatus::CouldNotRead(WORDS.into())),
+        "copies never read"
+    );
+    ensure_eq!(status.last_read, None, "no last read");
+    ensure_eq!(
+        status.cannot_read,
+        vec![format!("the merge queue: {WORDS}")],
+        "what it could not read"
+    );
+    ensure_eq!(
+        status.head,
+        world.git.branch_head(REPOSITORY, "fix/one"),
+        "its head"
+    );
+    ensure!(status.agent.is_some(), "its agent is not given");
+    ensure_eq!(
+        status.current,
+        Some("code".to_string()),
+        "its current stage"
     );
     Ok(())
 }

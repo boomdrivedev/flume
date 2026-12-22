@@ -92,6 +92,12 @@ impl Engine {
         };
         let id = &place.id;
         let ours = &held.submission;
+        // A submit that flume host's end cut off is no submission yet: the
+        // base's records say, as it goes on, whether the merge queue made
+        // it.
+        if ours.cut_off && held.live_start().is_none() {
+            return self.due(held, queue.as_ref());
+        }
         let base = base_place(&place.kind);
         if !base && submission_open(held) {
             let version = || self.store.read(id).map(|read| read.version);
@@ -329,13 +335,17 @@ impl Engine {
     }
 
     /// A due submission is made unless held, with no agent of the place
-    /// live. A request the merge queue holds for the place, not yet taken
+    /// live; one that flume host's end cut off goes on whatever holds it,
+    /// since it was asked before. A request the merge queue holds for the place, not yet taken
     /// in, is open and undecided, its base driven one round as an open
     /// submission's is, so an intake there takes it in.
     fn due(&self, held: &HeldState, queue: &dyn MergeQueue) -> bool {
         let ours = &held.submission;
         let place = &held.place;
-        if ours.due && held.submission_hold().is_none() && held.live_start().is_none() {
+        if ours.due
+            && (ours.cut_off || held.submission_hold().is_none())
+            && held.live_start().is_none()
+        {
             return self.submit(&place.id, false);
         }
         if ours.request.is_some() && ours.id.is_none() && ours.verdict.is_none() {
@@ -381,6 +391,15 @@ impl Engine {
     /// place's open entry was taken in from, that entry stays the place's
     /// submission; and a refusal is read against the base's records
     /// again, as [`Engine::refused_at_submit`] reads it.
+    ///
+    /// The claim's write keeps the branch's newest entry as the one before
+    /// this submit. So a submit that flume host's end cut off goes on from
+    /// the records: an entry of the place's there, which the cut-off submit
+    /// made, becomes the place's submission, and nothing is submitted;
+    /// where there is none, the place is submitted again; and where they
+    /// cannot be read, nothing is done, and the next settle reads them
+    /// again
+    /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
     pub(crate) fn submit_here(&self, id: &PlaceId, retried: bool) -> bool {
         let Some(read) = self.store.read(id) else {
             return false;
@@ -390,9 +409,12 @@ impl Engine {
             return false;
         }
         // A place past its lease's expiry submits nothing, its submission
-        // left due until a renewal moves the expiry
+        // left due until a renewal moves the expiry; an entry that a submit
+        // cut off made before is read all the same
         // (a-place-past-its-leases-expiry-by-its-hosts-clock-starts-and-submits-nothing).
-        if self.lease_lapsed(&held).is_some() {
+        let cut_off = held.submission.cut_off;
+        let lapsed = self.lease_lapsed(&held).is_some();
+        if lapsed && !cut_off {
             return false;
         }
         let Some(queue) = self
@@ -410,6 +432,7 @@ impl Engine {
             queue.read_submission(&held.place.repository, &held.place.branch),
         ) {
             SubmissionRead::Found { submission } => Some(submission),
+            SubmissionRead::CouldNotRead { .. } if cut_off => return false,
             SubmissionRead::None | SubmissionRead::CouldNotRead { .. } => None,
         };
         let own = newest
@@ -421,6 +444,14 @@ impl Engine {
         {
             return self.over(id, Over::Landed { commit });
         }
+        if cut_off {
+            if let Some(made) = own.as_ref().filter(|own| own.target == held.place.base) {
+                return self.made_before_the_end(id, made);
+            }
+            if lapsed {
+                return false;
+            }
+        }
         let before = newest.map(|newest| newest.id);
         self.collect_before(id, retried);
         let claimed = self.update(id, |held| {
@@ -429,9 +460,13 @@ impl Engine {
             }
             let prior = held.submission.clone();
             held.submission.due = false;
+            held.submission.cut_off = false;
             held.submission.submitting = true;
             if let Some(previous) = held.submission.id.take() {
                 held.submission.before = Some(previous);
+            }
+            if before.is_some() {
+                held.submission.before = before.clone();
             }
             held.submission.request = None;
             held.submission.verdict = None;
@@ -456,7 +491,7 @@ impl Engine {
                 Err(reason) => {
                     let reason =
                         format!("the head of {} could not be read: {reason}", place.branch);
-                    self.submitted(id, None, None, before, Some(reason));
+                    self.submitted(id, None, None, &prior, before, Some(reason));
                     return true;
                 }
             }
@@ -470,14 +505,14 @@ impl Engine {
         };
         match queue.submit(&place.place_ref(), &head) {
             Submitted::Submitted { submission } => {
-                self.submitted(id, Some(&submission), None, before, None)
+                self.submitted(id, Some(&submission), None, &prior, before, None)
             }
             // The request the place's open entry was taken in from, opened
             // again: the entry stands in the queue, and stays the place's.
             Submitted::Requested { request } => {
                 match own.filter(|own| own.state.open() && own.request.as_ref() == Some(&request)) {
                     Some(open) => self.stays_open(id, &open, &prior),
-                    None => self.submitted(id, None, Some(request), before, None),
+                    None => self.submitted(id, None, Some(request), &prior, before, None),
                 }
             }
             Submitted::Decided {
@@ -485,7 +520,7 @@ impl Engine {
                 outcome,
                 key,
             } => {
-                self.submitted(id, Some(&submission), None, before, None);
+                self.submitted(id, Some(&submission), None, &prior, before, None);
                 self.outcome(id, outcome, || {
                     if let Some(key) = &key {
                         let _ = queue.confirm(&place.place_ref(), key);
@@ -539,7 +574,65 @@ impl Engine {
         }
         match own.filter(|own| own.state.open()) {
             Some(open) => self.stays_open(id, &open, prior),
-            None => self.submitted(id, None, None, before, Some(reason)),
+            None => self.submitted(id, None, None, prior, before, Some(reason)),
+        }
+    }
+
+    /// The entry `made`, which the merge queue made of a submit that flume
+    /// host's end cut off, taken as the place's submission: counted once,
+    /// in the one write that clears the mark, its state read by the settles
+    /// after as any submission's. True when it was written now
+    /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    fn made_before_the_end(&self, id: &PlaceId, made: &Submission) -> bool {
+        self.update(id, |held| {
+            let live = held.phase == Phase::Live;
+            let ours = &mut held.submission;
+            if !(live && ours.cut_off) {
+                return Step::Keep(false);
+            }
+            ours.cut_off = false;
+            ours.due = false;
+            ours.submits += 1;
+            ours.id = Some(made.id.clone());
+            ours.request = made.request.clone();
+            Step::Write(true)
+        })
+        .unwrap_or(false)
+    }
+
+    /// Marks each submit and each take that a place's held state says is
+    /// being asked as cut off: flume host alone asks them
+    /// (a-worktree-names-its-one-submitter), so, read as it starts and
+    /// before it answers its socket, each is its last run's, which ended
+    /// before the merge queue answered. A submit is due again, and the
+    /// place's next settle goes on from the merge queue's records, as a
+    /// take's does. It reads held state alone and asks the merge queue
+    /// nothing, each place marked in one write
+    /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    pub fn mark_cut_off(&self) {
+        let left = |held: &HeldState| {
+            held.phase == Phase::Live
+                && (held.submission.submitting || (held.take.asking && !held.take.cut_off))
+        };
+        for read in self.store.read_every() {
+            if !left(&read.state) {
+                continue;
+            }
+            self.update(&read.state.place.id, |held| {
+                if !left(held) {
+                    return Step::Keep(());
+                }
+                let ours = &mut held.submission;
+                if ours.submitting {
+                    ours.submitting = false;
+                    ours.cut_off = true;
+                    ours.due = true;
+                }
+                if held.take.asking {
+                    held.take.cut_off = true;
+                }
+                Step::Write(())
+            });
         }
     }
 
@@ -591,12 +684,17 @@ impl Engine {
     /// own, in one write with the submit's count: the entry it made, or
     /// the request it opened, the branch's newest entry before it never
     /// read as the place's, or its refusal, the place then waiting on its
-    /// caller with the merge queue's words.
+    /// caller with the merge queue's words. An entry the merge queue gave
+    /// back, the branch's newest before the submit, is the place's own and
+    /// never held as the one before it: the earlier entry stays the one
+    /// `prior`, the submission before the claim, held
+    /// (an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it).
     fn submitted(
         &self,
         id: &PlaceId,
         submission: Option<&Submission>,
         request: Option<String>,
+        prior: &SubmissionHeld,
         before: Option<String>,
         refused: Option<String>,
     ) {
@@ -612,6 +710,12 @@ impl Engine {
                 .or_else(|| request.clone());
             if before.is_some() {
                 held.submission.before = before.clone();
+            }
+            if held.submission.id.is_some() && held.submission.before == held.submission.id {
+                held.submission.before = prior
+                    .before
+                    .clone()
+                    .filter(|earlier| held.submission.id.as_ref() != Some(earlier));
             }
             Step::Write(())
         });
@@ -1207,4 +1311,101 @@ enum After {
     Back(usize, String),
     Fix(u32, Found),
     Contested,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pending::{pending, Pending};
+    use crate::telemetry::tests::{World, REPOSITORY};
+    use crate::Answer;
+    use flume_seams::Host;
+
+    /// settling's "A submit left at a stop".
+    #[test]
+    fn the_start_marks_each_ask_its_last_run_left() {
+        let world = World::new();
+        let KindsRead::Read { mut kinds, .. } =
+            world.kinds.read_kinds(REPOSITORY, &Revision::new("any"))
+        else {
+            panic!("the world's kinds");
+        };
+        kinds.push(Kind {
+            name: "train".into(),
+            branch_prefix: "train".into(),
+            stages: vec![],
+            ..kinds[0].clone()
+        });
+        world.kinds.set_kinds(REPOSITORY, kinds);
+        let fix = world.launch("one");
+        let neither = world.launch("two");
+        let answer = world.engine().launch(&Launch {
+            repository: REPOSITORY.into(),
+            kind: "train".into(),
+            name: "spring".into(),
+            base: "main".into(),
+            ..Launch::default()
+        });
+        let Answer::Launched { place: train, .. } = answer else {
+            panic!("the base place's launch answered {answer:?}");
+        };
+        let train = train.place;
+        let engine = world.engine();
+        engine.update(&fix, |held| {
+            held.submission.submitting = true;
+            // Held since: the ask was made before.
+            held.holds.push(Hold {
+                on: HoldOn::Submission,
+                words: None,
+                since: 0,
+                bound: None,
+                lapsed: None,
+                by: None,
+            });
+            Step::Write(())
+        });
+        engine.update(&train, |held| {
+            held.take.asking = true;
+            Step::Write(())
+        });
+        let was = world.store.held(&neither).expect("the other fix");
+        world.queue.log.clear();
+        let reads = world.queue.bounds().len();
+
+        world.engine().mark_cut_off();
+
+        let ours = world.store.held(&fix).expect("the fix").submission;
+        assert_eq!(
+            (ours.cut_off, ours.submitting, ours.due, ours.submits),
+            (true, false, true, 0),
+            "{ours:?}"
+        );
+        let take = world.store.held(&train).expect("the base place").take;
+        assert_eq!((take.cut_off, take.asking), (true, true), "{take:?}");
+        assert_eq!(
+            world.store.held(&neither).expect("the other fix"),
+            was,
+            "a place that asked nothing"
+        );
+        assert_eq!(
+            world.queue.log.calls(),
+            Vec::<String>::new(),
+            "asked of the merge queue"
+        );
+        assert_eq!(world.queue.bounds().len(), reads, "read of the merge queue");
+
+        // The fix is pending for its submit alone once its agent ended.
+        engine.update(&fix, |held| {
+            for stage in &mut held.stages {
+                stage.state = StageState::Delivered;
+                stage.start = None;
+            }
+            Step::Write(())
+        });
+        let owing = engine.owing();
+        let now = world.host.now();
+        let held = |id: &PlaceId| world.store.held(id).expect("the place");
+        assert_eq!(pending(&held(&fix), &owing, now), Some(Pending::Submission));
+        assert!(pending(&held(&train), &owing, now).is_some());
+    }
 }

@@ -689,6 +689,12 @@ pub struct PlaceStatus {
     /// facts (a-host-fetches-only-for-an-act-even-under-load).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copies: Option<CopiesStatus>,
+    /// That the merge queue's part, the submission and the copies, is as last read, with
+    /// its age at the ask and why none is newer; none where it answered
+    /// in time, and where nothing was read before
+    /// (a-read-holds-each-change-before-its-ask-and-waits-for-no-pass).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_read: Option<LastReadStatus>,
 }
 
 /// A base place's newest take of its base as status gives it: its number
@@ -841,6 +847,12 @@ pub struct CheckoutStatus {
     /// its binding names no merge queue.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copies: Option<CopiesStatus>,
+    /// That the merge queue's part, the copies, is as last read, with
+    /// its age at the ask and why none is newer; none where it answered
+    /// in time, and where nothing was read before
+    /// (a-read-holds-each-change-before-its-ask-and-waits-for-no-pass).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_read: Option<LastReadStatus>,
 }
 
 /// The host's clone of the repository at an address, as the core reads
@@ -857,6 +869,29 @@ pub struct CloneStatus {
     pub folder: Option<String>,
     pub fetched: Option<String>,
     pub copies: Option<CopiesStatus>,
+}
+
+/// That a part of status is as flume host last read it, since the merge
+/// queue, or the host's fetcher, did not answer within the status
+/// answer's bound: when it was read, its `age`, the seconds from then to
+/// the ask by the host's clock, and the words saying why none is newer
+/// (a-read-holds-each-change-before-its-ask-and-waits-for-no-pass).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LastReadStatus {
+    pub at: Seconds,
+    pub age: Seconds,
+    pub words: String,
+}
+
+impl LastReadStatus {
+    /// `read` as status gives it at the host's clock `now`.
+    pub fn of(read: LastRead, now: Seconds) -> LastReadStatus {
+        LastReadStatus {
+            at: read.at,
+            age: now.saturating_sub(read.at),
+            words: read.words,
+        }
+    }
 }
 
 /// One remote's copy of a repository as its merge queue keeps it: when

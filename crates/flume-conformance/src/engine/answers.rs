@@ -124,6 +124,7 @@ fn repository_status() -> RepositoryStatus {
             refused: Some("the kind flume/fix@1 lands, and no merge queue lands it".into()),
         }],
         copies: Some(copies()),
+        last_read: Some(last_read()),
     }
 }
 
@@ -788,7 +789,23 @@ fn place_status() -> PlaceStatus {
         notes_of: None,
         statechart: None,
         agents: vec![],
-        checkouts: vec![],
+        checkouts: vec![CheckoutStatus {
+            repository: "/code/one".into(),
+            address: Some("acme/one".into()),
+            folder: "one".into(),
+            base: "main".into(),
+            revision: Revision::new("abc123"),
+            moved_at: Some(1_700_000_800),
+            base_from: Some(BaseFrom::Origin),
+            unmoved: None,
+            read: PlaceRead::Live {
+                branch: "(detached)".into(),
+                head: Revision::new("abc123"),
+                holds: Holds::default(),
+            },
+            copies: Some(copies()),
+            last_read: Some(last_read()),
+        }],
         take: Some(TakeStatus {
             number: 1,
             submission: Some("4".into()),
@@ -814,6 +831,7 @@ fn place_status() -> PlaceStatus {
             since: 1_700_000_950,
         }),
         copies: Some(copies()),
+        last_read: Some(last_read()),
     }
 }
 
@@ -827,6 +845,15 @@ fn copies() -> CopiesStatus {
         refused: Some("could not read from the remote".into()),
         age: Some(60),
     }])
+}
+
+/// A status's part as last read, every field present.
+fn last_read() -> LastReadStatus {
+    LastReadStatus {
+        at: 1_700_001_000,
+        age: 60,
+        words: "the merge queue did not answer in 10s".into(),
+    }
 }
 
 /// A place's line, every part present.
@@ -2167,6 +2194,15 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "status.places[].contested.files",
             "status.places[].contested.words",
             "status.places[].contested.since",
+            "status.places[].last_read",
+            "status.places[].last_read.at",
+            "status.places[].last_read.age",
+            "status.places[].last_read.words",
+            "status.places[].checkouts",
+            "status.places[].checkouts[].last_read",
+            "status.places[].checkouts[].last_read.at",
+            "status.places[].checkouts[].last_read.age",
+            "status.places[].checkouts[].last_read.words",
             "status.places[].tasks",
             "status.places[].tasks[].group",
             "status.places[].tasks[].text",
@@ -2304,6 +2340,10 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "status.repositories[].kinds[].kind",
             "status.repositories[].kinds[].lands",
             "status.repositories[].kinds[].refused",
+            "status.repositories[].last_read",
+            "status.repositories[].last_read.at",
+            "status.repositories[].last_read.age",
+            "status.repositories[].last_read.words",
         ],
     ),
     (

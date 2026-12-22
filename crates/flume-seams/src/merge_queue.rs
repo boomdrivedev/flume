@@ -1,8 +1,9 @@
 //! The merge queue seam's answers, the branches it opens and closes for
 //! base places, and the takes of their bases into them.
 
-use crate::Revision;
+use crate::{Revision, Seconds};
 use serde::{Deserialize, Serialize};
+use std::time::Instant;
 
 /// The outcome of a submission as an answer reports it.
 /// `place_removed` and `branch_removed` are always false under a merge
@@ -325,11 +326,26 @@ pub enum CopiesRead {
 /// What status reads of one repository's merge queue in one read: the
 /// newest submission of each branch asked, as read-submission gives them
 /// in their order, and the copies of the repository, as copies gives
-/// them (a-host-fetches-only-for-an-act-even-under-load).
+/// them (a-host-fetches-only-for-an-act-even-under-load). Where the merge
+/// queue did not answer in time, both are its last whole read's, which
+/// `last_read` says; none where it answered, and where they could not be
+/// read (a-read-holds-each-change-before-its-ask-and-waits-for-no-pass).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RepositoryRead {
     pub submissions: Vec<ReadAcross>,
     pub copies: CopiesRead,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_read: Option<LastRead>,
+}
+
+/// That a read is the last one another tool answered whole, not one made
+/// for the ask: when it was read, by the host's clock, and the words
+/// saying why none is newer
+/// (a-read-holds-each-change-before-its-ask-and-waits-for-no-pass).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LastRead {
+    pub at: Seconds,
+    pub words: String,
 }
 
 /// lands-on: whether the merge queue lands `base` in a repository, read
@@ -451,6 +467,11 @@ pub enum WorktreeReleased {
 /// landed, never inferred from what the base holds. The merge queue
 /// removes nothing of a place
 /// (a-landed-submission-makes-the-work-over-and-flume-tidies-the-place-itself).
+///
+/// A call that waits on the merge queue once its process's halt is set
+/// gives no answer: it ends through [`crate::Halted::end`], and so ends
+/// its caller's whole call
+/// (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
 pub trait MergeQueue: Send + Sync {
     /// What `head` names submitted to the place's base, answered once the
     /// merge queue holds it, with no wait on its verdict: the place's
@@ -533,13 +554,27 @@ pub trait MergeQueue: Send + Sync {
     /// the merge queue, so a status of every place reads each repository
     /// once; with no branch, no submission is read. A profile whose two
     /// reads ask one thing asks it once here.
-    fn read_repository(&self, repository: &str, branches: &[&str]) -> RepositoryRead {
+    ///
+    /// It answers by `until`, the moment by which status needs it: a
+    /// profile that waits on another process gives, where that process did
+    /// not answer in time, its last whole read with when and why, or could
+    /// not read where it holds none
+    /// (no-wait-on-another-tool-holds-a-resident-past-its-bounds). This
+    /// form is of a profile whose reads wait on none, so it reads no
+    /// bound.
+    fn read_repository(
+        &self,
+        repository: &str,
+        branches: &[&str],
+        _until: Instant,
+    ) -> RepositoryRead {
         RepositoryRead {
             submissions: match branches {
                 [] => vec![],
                 branches => self.read_submissions(repository, branches),
             },
             copies: self.copies(repository),
+            last_read: None,
         }
     }
 
