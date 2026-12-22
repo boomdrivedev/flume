@@ -30,6 +30,7 @@ pub mod host_queue;
 pub mod kept_branches;
 pub mod kind_sources;
 pub mod labels;
+pub mod late_opens;
 pub mod launch_offers;
 pub mod launches;
 pub mod launching;
@@ -86,6 +87,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     every.extend(tidying::scenarios());
     every.extend(restart::scenarios());
     every.extend(observations::scenarios());
+    every.extend(late_opens::scenarios());
     every.extend(deliveries::scenarios());
     every.extend(answers::scenarios());
     every.extend(places::scenarios());
