@@ -1002,7 +1002,7 @@ known fields fail, naming every field that does.
 |---|---|---|---|
 | `name` | a non-empty string | unique in its kind | refused |
 | `prompt` | a path | its prompt, relative to the declaring file's folder; for a repository, read from git at the same revision | refused |
-| `deliverables` | a list of one spelling | what ends it: `commits`, `change`, `tasks`, `archived`, `report:<path>` or `committed:<path>` | refused, unless a conversation |
+| `deliverables` | a list of one spelling | what ends it: `commits`, `change`, `tasks`, `archived`, `report:{{state}}/<path>` or `committed:<path>` | refused, unless a conversation |
 | `conversation` | `true`, `false` | a stage with no deliverable, ended by `flume finish` | `false` |
 | `agents` | a list of one table | its agent's settings: `program`, `model`, `effort`, `instructions`, `beside`, `mode`, `programs`, `model` and `effort` each a string or a table of programs; an `env`, a `keep_open`, a `hibernate_after` or a `drive_variables` refuses the launch | refused by flume, which runs one agent per stage |
 | `hibernate` | `true`, `false` | flume hibernates the stage: a conversation once it idles its `hibernate_after`, any such stage's agent kept open for an answer once its time passes, and either at `flume hibernate` | `false` |
