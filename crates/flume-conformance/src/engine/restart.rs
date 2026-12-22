@@ -3,7 +3,7 @@
 //! (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
 
 use super::carried_conversations::{talk, talking};
-use super::settling::deliver_fix;
+use super::settling::{deliver_fix, fix_begun};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::Retry;
@@ -41,6 +41,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "restart: the caller's stop closes the agent the terminal brought back bare in a lost talk's pane",
             cites: &["51", "77"],
             run: a_stop_ends_the_agent_left,
+        },
+        Scenario {
+            name: "restart: a start starting when flume host stopped, its agent gone when it comes back, closes never begun and frees its room at the host's start",
+            cites: &["77", "70"],
+            run: a_start_starting_when_its_host_stopped,
         },
         Scenario {
             name: "restart: an end each recipient confirmed is recorded and noticed again to neither when the first settle after the restart cannot read the drive's store, the store of the place's drive holding it once and each recipient's position there at its number",
@@ -398,6 +403,81 @@ fn a_confirmed_end_across_a_restart_with_the_drive_unread(_: &()) -> Outcome {
         logged("recorded the delivery"),
         recorded,
         "the deliveries recorded"
+    );
+    Ok(())
+}
+
+/// The fix's code start as flume host left it when it stopped while the
+/// start was starting: its agent named, its prompt not yet sent, and no
+/// word from its agent that it started.
+fn starting_when_stopped(world: &World, id: &PlaceId, code: &Identity) {
+    world.engine().update(id, |held| {
+        held.stages[0].state = StageState::Starting;
+        if let Some(start) = held.stages[0].start.as_mut() {
+            start.observed = None;
+            start.prompt = Prompt {
+                text: start.prompt.text.clone(),
+                ..Prompt::default()
+            };
+            start.begun_at = None;
+        }
+        flume_core::Step::Write(())
+    });
+    world.agent.set_started(code, Reading::No);
+}
+
+/// The held-state spec's scenario "A start starting when its host
+/// stopped": the rebuilt core's host start alone, with no settle, closes it
+/// never begun, and the room it frees starts the fix waiting for it
+/// (every-step-of-a-start-reads-whether-its-agent-lives-first).
+fn a_start_starting_when_its_host_stopped(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_bound(Some(1));
+    let one = fix_begun(&world, "one")?;
+    let code = World::identity("fix", "one", "code", 1);
+    starting_when_stopped(&world, &one, &code);
+    launched(&world.engine().launch(&launch("fix", "two", Some("y"))))?;
+    let two = World::id("fix", "two");
+    ensure_eq!(
+        world.stage_state(&two, "code"),
+        Some(StageState::WaitingForRoom),
+        "the second fix's code before the restart"
+    );
+    world.restart();
+    world.terminal.forget_all();
+    world.terminal.log.clear();
+    world.engine().on_host_start();
+    ensure_eq!(
+        world.stage_state(&one, "code"),
+        Some(StageState::NeverBegun),
+        "the first fix's code after the host's start"
+    );
+    ensure!(
+        world
+            .held(&one)
+            .and_then(|held| held.stages[0].start.clone())
+            .is_some_and(|start| start.exited()),
+        "the first fix's start holds no room"
+    );
+    ensure!(
+        world
+            .stage_state(&two, "code")
+            .is_some_and(StageState::running),
+        "the second fix's code after the host's start: {:?}",
+        world.stage_state(&two, "code")
+    );
+    ensure_eq!(
+        (world.terminal.log.count("close"), world.queue_running()),
+        (0, 1),
+        "the agents closed, and those running"
+    );
+    let waiting = world.status(&one)?.waiting_on;
+    ensure_eq!(
+        waiting
+            .as_ref()
+            .map(|waiting| (waiting.act, waiting.stage.as_deref())),
+        Some((Act::Retry, Some("code"))),
+        "what the first fix waits on its caller for"
     );
     Ok(())
 }
