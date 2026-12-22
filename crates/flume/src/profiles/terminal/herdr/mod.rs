@@ -1900,6 +1900,10 @@ impl Herdr {
     /// where it stands for a live place or is gone, or what was kept and
     /// what holds it
     /// (when-a-place-goes-what-the-terminal-made-for-it-goes-and-nothing-a-person-put-there).
+    /// A workspace kept is recorded with what holds it, as `kept`, which
+    /// status's `kept` reads, asking herdr nothing; one that holds a live
+    /// place's tab keeps no such words
+    /// (an-agent-lives-until-its-machine-sends-its-exit).
     fn tidy_workspace(
         &self,
         place: &PlaceRef,
@@ -1908,11 +1912,15 @@ impl Herdr {
     ) -> Result<Option<String>, String> {
         let (workspace, socket) = (&record.id, &record.socket);
         if let Some(kept) = self.held_workspace(record, opened) {
+            mark_kept(record, Some(&kept));
             return Err(kept);
         }
         let label = base_label(place);
         match self.live_tabs(workspace, socket)? {
-            Some(true) => return Ok(None),
+            Some(true) => {
+                mark_kept(record, None);
+                return Ok(None);
+            }
             Some(false) => {}
             None => {
                 // herdr closes a workspace with its last tab.
@@ -1980,6 +1988,34 @@ impl Herdr {
                 foreign.join(", ")
             )
         })
+    }
+}
+
+/// `record` written again with `kept`, the words of what holds its
+/// workspace, or with none, keeping when it was made, so the order of
+/// the records stays; nothing written where it holds them already.
+fn mark_kept(record: &Record, kept: Option<&str>) {
+    let mut value = record.value.clone();
+    match (kept, value.as_object_mut()) {
+        (Some(words), Some(map)) => {
+            map.insert("kept".into(), json!(words));
+        }
+        (None, Some(map)) => {
+            map.remove("kept");
+        }
+        (_, None) => return,
+    }
+    if value == record.value {
+        return;
+    }
+    let made = fs::metadata(&record.path).and_then(|meta| meta.modified());
+    if write_json(&record.path, &value).is_ok() {
+        if let Ok(made) = made {
+            let _ = fs::File::options()
+                .write(true)
+                .open(&record.path)
+                .and_then(|file| file.set_modified(made));
+        }
     }
 }
 
@@ -3080,11 +3116,21 @@ impl Terminal for Herdr {
         tidy
     }
 
+    /// Each workspace a tidy kept, with what held it then, from the
+    /// records alone, but one in which a place's tab is recorded on its
+    /// server: it asks herdr nothing
+    /// (an-agent-lives-until-its-machine-sends-its-exit).
     fn kept(&self) -> Vec<String> {
-        let opened = self.opened_panes();
+        let tabs = self.records_of("tabs", "tab");
         self.records_of("workspaces", "workspace")
             .iter()
-            .filter_map(|record| self.held_workspace(record, &opened))
+            .filter(|record| {
+                !tabs.iter().any(|tab| {
+                    tab.socket == record.socket
+                        && tab.value["workspace"].as_str() == Some(record.id.as_str())
+                })
+            })
+            .filter_map(|record| record.value["kept"].as_str().map(str::to_string))
             .collect()
     }
 
@@ -4214,6 +4260,48 @@ mod tests {
             Some(herdr.workspace_record_before(&place))
         );
         let _ = fs::remove_dir_all(records);
+    }
+
+    /// The terminal-profiles spec's scenario "kept asks herdr nothing":
+    /// one workspace a tidy kept for a person's pane, one recorded with no
+    /// tidy's words, and one a tidy kept in which a live place's tab is
+    /// now recorded.
+    #[test]
+    fn herdrs_kept_reads_its_records_and_asks_herdr_nothing() {
+        let (herdr, answers, scratch) = over_answers("kept", |_| printed(json!({ "result": {} })));
+        let records = scratch.join("records");
+        let person = "the workspace main (w1), held by the pane w1:p9 flume did not open";
+        let workspace = |name: &str, value: Value| {
+            write_json(&records.join("workspaces").join(name), &value).unwrap();
+        };
+        workspace(
+            "kept.json",
+            json!({"workspace": "w1", "socket": "/run/h.sock", "kept": person}),
+        );
+        workspace(
+            "bare.json",
+            json!({"workspace": "w2", "socket": "/run/h.sock"}),
+        );
+        workspace(
+            "taken.json",
+            json!({
+                "workspace": "w3",
+                "socket": "/run/h.sock",
+                "kept": "the workspace other (w3), held by the pane w3:p1 flume did not open",
+            }),
+        );
+        write_json(
+            &records.join("tabs").join("live.json"),
+            &json!({"tab": "w3:t2", "socket": "/run/h.sock", "workspace": "w3", "place": "/r/places/fix--two"}),
+        )
+        .unwrap();
+        assert_eq!(Terminal::kept(&herdr), vec![person.to_string()]);
+        assert!(
+            answers.log.lock().expect("the log").is_empty(),
+            "kept called herdr: {:?}",
+            answers.log.lock().expect("the log")
+        );
+        let _ = fs::remove_dir_all(scratch);
     }
 
     #[test]
