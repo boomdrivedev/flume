@@ -2735,9 +2735,10 @@ fn show_labels_the_places_window_and_its_bases_rex_session() {
 #[test]
 fn show_passes_over_a_window_rex_closed_and_fails_naming_a_server_that_does_not_answer() {
     // The place's agent closed, so Rex closes its window with its last
-    // block: show passes over the window and labels the base's Rex
-    // session; the server stopped so it answers nothing: show fails within
-    // its bound, naming the window and the Rex session
+    // block: show passes over the window, drops its record and labels the
+    // base's Rex session. The place's next agent opened in a window of its
+    // own, and the server stopped so it answers nothing: show fails within
+    // its bound, naming that window and the Rex session
     // (rex-is-flumes-second-terminal-bound-and-checked-as-herdr-is).
     let fixture = Fixture::new();
     let profile = fixture.profile();
@@ -2747,7 +2748,6 @@ fn show_passes_over_a_window_rex_closed_and_fails_naming_a_server_that_does_not_
     let (session, _) = profile
         .base_session(&place)
         .expect("the base's Rex session");
-    let (window, _) = profile.window(&place).expect("the place's window");
     assert_eq!(profile.close(&who), Closed::Closed);
     assert!(
         fixture.windows("flume", &session).is_empty(),
@@ -2762,9 +2762,17 @@ fn show_passes_over_a_window_rex_closed_and_fails_naming_a_server_that_does_not_
         fixture.sessions("flume"),
         vec![format!("repository main · {ONE_RUNNING}")]
     );
+    assert_eq!(
+        profile.window(&place),
+        None,
+        "show kept the record of a window Rex closed"
+    );
+    let next = identity(2);
+    opened(&fixture, &profile, &next, &fixture.command(&[]));
+    let (window, _) = profile.window(&place).expect("the next agent's window");
     let pid = fixture.freeze("flume");
     let began = Instant::now();
-    let shown = profile.show(&place, &clues(&who, "code · run 2 · working"));
+    let shown = profile.show(&place, &clues(&next, "code · run 2 · working"));
     let took = began.elapsed();
     fixture.thaw(pid);
     let Shown::Failed { reason } = shown else {
