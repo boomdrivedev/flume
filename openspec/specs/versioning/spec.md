@@ -216,7 +216,7 @@ command (`every-merge-and-each-deploy-runs-one-timber-workflow@9bd399a55c1e`).
 #### Scenario: A push of main and a dispatch
 
 - **WHEN** a landing is pushed to `main`, and the cloud dispatches the workflow for an installation
-- **THEN** the step publishes the landing and follows each version it names, and applies the installation the dispatch names, with its `secrets.TIMBER_CREDENTIALS`
+- **THEN** the step publishes the landing and follows each version it names, and applies the installation the dispatch names, with its `secrets.TIMBER_CREDENTIALS` and, as `flume-releases`, the credential of flume's GitHub release, the job's own `github.token`
 
 #### Scenario: A job of its own
 
