@@ -1072,6 +1072,33 @@ change. On a connection where the cloud does not name version 4, flume
 host sends `v1.Capacity` alone, and a change of the waiting stages alone
 sends it nothing.
 
+Where the cloud names version 5 among the versions it speaks, flume
+host also tells it the versions the host runs, as
+`{"id": …, "name": "v5.Versions", "args": {"set": …, "tools": […]}}`:
+`set` the set's version, as the managed layer's
+[`[set]`](/reference/configuration/#set) gives it, or null with no
+`[set]`, and `tools` each tool of `[set.tools]` with its version and
+flume at its own version, the one its package names beside its
+executable, where it names one, each tool once and sorted by name:
+
+```json
+{"set": "0.55.4", "tools": [
+  {"name": "boom", "version": "0.38.0"},
+  {"name": "flume", "version": "0.51.4"},
+  {"name": "sluice", "version": "0.125.0"}
+]}
+```
+
+They go after the account's `v4.Capacity` at that `v4.Spoken`, and
+again under a new id at each change of them, which flume host reads
+with the capacity after each settle, with no reconnect. After a
+reconnect they go again whole at the cloud's `v4.Spoken`, under the id
+they last went with where they did not change. Where no tool is left to
+name, as for a flume whose package names no version on a host with no
+`[set.tools]`, none goes. Every account's socket carries the same
+versions under the same id. On a connection where the cloud does not
+name version 5, flume host sends no frame of version 5.
+
 The cloud also sends each drive's follows of other drives' releases
 that stand, one drive at a time and whole, as
 `{"id": …, "name": "v7.DriveFollows", "args": {"drive": …, "follows": […]}}`,

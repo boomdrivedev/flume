@@ -46,6 +46,13 @@
 //! Its `[telemetry]`, the managed layer's alone, says whether flume sends
 //! telemetry and to which collector on the host's loopback
 //! (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
+//! Its `[set]`, the managed layer's alone, names the set of tools that the
+//! host runs together with flume, as the configurer that installed them
+//! writes it through flume's own settings: `version`, the set's version,
+//! and `[set.tools]`, each tool of the set by its name with its version,
+//! each of the forms of version 5 of flume host's socket. A local layer
+//! that sets any key of it is not taken, and none where it is left out
+//! (flume-reads-the-sets-versions-from-its-managed-layers-set-table).
 //!
 //! Its `[kinds.<kind>.agents]` and `[repos."<repository>".kinds.<kind>.agents]`
 //! tables, each naming one stage's by a further `.stages.<stage>` table,
@@ -128,9 +135,9 @@ use crate::profiles::kinds::weir::source_fault;
 use flume_seams::{
     read_span, Account, ConfigLayer, ConfigValue, HostConfiguration, HostSource, HostSourceRead,
     KindSessions, KindSettings, LabelFrom, LabelHeld, LocalLayer, NamedBy, PinnedKey, Pool,
-    PoolFrom, PoolNamed, ProfileHeld, RepositoryName, Seconds, Settings, Share, StageSession,
-    Strategy, Stream, StreamDisplay, StreamFrom, StreamHeld, TelemetryTable, View, ViewHeld,
-    DEFAULT_STREAM, ENDS_EXPIRE, SET,
+    PoolFrom, PoolNamed, ProfileHeld, RepositoryName, Seconds, SetVersions, Settings, Share,
+    StageSession, Strategy, Stream, StreamDisplay, StreamFrom, StreamHeld, TelemetryTable, View,
+    ViewHeld, DEFAULT_STREAM, ENDS_EXPIRE, SET,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -267,6 +274,10 @@ pub struct HostConfig {
     /// then flume sends nothing
     /// (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
     pub telemetry: Option<TelemetryTable>,
+    /// The managed layer's `[set]`, the set of tools that the host runs
+    /// together with flume, none where it gives none
+    /// (flume-reads-the-sets-versions-from-its-managed-layers-set-table).
+    pub set: Option<SetVersions>,
     /// The settings given each kind's agents in every repository, by the
     /// kind's name (an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order).
     pub kinds: BTreeMap<String, KindSettings>,
@@ -350,6 +361,7 @@ impl Default for HostConfig {
             inbox: None,
             source_drives: vec![],
             telemetry: None,
+            set: None,
             kinds: BTreeMap::new(),
             repos: BTreeMap::new(),
             repos_agents: BTreeMap::new(),
@@ -616,6 +628,9 @@ impl HostConfig {
         }
         if let Some(telemetry) = table.get("telemetry") {
             config.telemetry = Some(telemetry_of(telemetry)?);
+        }
+        if let Some(set) = table.get("set") {
+            config.set = Some(set_of(set)?);
         }
         let declared = |pool: &str| config.pools.contains_key(pool);
         if let Some(pool) = config.pool.as_deref().filter(|pool| !declared(pool)) {
@@ -2065,6 +2080,92 @@ fn telemetry_of(value: &Value) -> Result<TelemetryTable, String> {
     Ok(read)
 }
 
+/// The keys `[set]` reads.
+const SET_KEYS: [&str; 2] = ["version", "tools"];
+
+/// The most tools other than `flume` that `[set.tools]` names: version 5
+/// of flume host's socket carries at most 64 tools, flume's own among
+/// them.
+const SET_TOOLS: usize = 63;
+
+/// A version's form, as version 5 of flume host's socket reads it.
+const VERSION_FORM: &str =
+    "it is 1 to 64 characters, a digit first, then letters, digits, `.`, `+`, `_` and `-`";
+
+/// Whether `text` is a version of version 5's form: 1 to 64 characters, a
+/// digit first, then letters, digits, `.`, `+`, `_` and `-`.
+fn is_version(text: &str) -> bool {
+    let mut chars = text.chars();
+    matches!(chars.next(), Some(first) if first.is_ascii_digit())
+        && text.len() <= 64
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '+' | '_' | '-'))
+}
+
+/// Whether `name` is a tool's name of version 5's form: 1 to 64 lowercase
+/// letters, digits and `-`, a letter or a digit first.
+fn is_tool_name(name: &str) -> bool {
+    let lower = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
+    let mut chars = name.chars();
+    matches!(chars.next(), Some(first) if lower(first))
+        && name.len() <= 64
+        && chars.all(|c| lower(c) || c == '-')
+}
+
+/// `[set]`, the managed layer's alone, as its keys read: `version`, which
+/// it requires, a version; `[set.tools]`, each tool by its name with its
+/// version, at most [`SET_TOOLS`] other than `flume`, none where it gives
+/// none. Each version and each name takes version 5's form. Any other key,
+/// and any value its key does not take, is refused naming the key
+/// (flume-reads-the-sets-versions-from-its-managed-layers-set-table).
+fn set_of(value: &Value) -> Result<SetVersions, String> {
+    let table = value.as_table().ok_or("[set] is not a table".to_string())?;
+    if let Some(unknown) = table.keys().find(|key| !SET_KEYS.contains(&key.as_str())) {
+        return Err(format!(
+            "set.{} is no key of [set]: it reads {} (C.7)",
+            quoted(unknown),
+            SET_KEYS.join(", ")
+        ));
+    }
+    let version = match table.get("version") {
+        None => {
+            return Err(
+                "[set] version is not given: it is the version of the set of tools the host runs together with flume (C.7)"
+                    .into(),
+            )
+        }
+        Some(Value::String(version)) if is_version(version) => version.clone(),
+        Some(_) => return Err(format!("set.version is not a version: {VERSION_FORM} (C.7)")),
+    };
+    let mut tools = BTreeMap::new();
+    if let Some(given) = table.get("tools") {
+        let given = given.as_table().ok_or(
+            "[set] tools is not a table of each tool by its name with its version".to_string(),
+        )?;
+        for (name, version) in given {
+            let key = format!("set.tools.{}", quoted(name));
+            if !is_tool_name(name) {
+                return Err(format!(
+                    "{key} is not a tool's name: it is 1 to 64 lowercase letters, digits and `-`, a letter or a digit first (C.7)"
+                ));
+            }
+            let Value::String(version) = version.clone() else {
+                return Err(format!("{key} is not a version: {VERSION_FORM} (C.7)"));
+            };
+            if !is_version(&version) {
+                return Err(format!("{key} is not a version: {VERSION_FORM} (C.7)"));
+            }
+            tools.insert(name.clone(), version);
+        }
+        let others = tools.keys().filter(|name| *name != "flume").count();
+        if others > SET_TOOLS {
+            return Err(format!(
+                "[set.tools] names {others} tools other than flume, where it names at most {SET_TOOLS} (C.7)"
+            ));
+        }
+    }
+    Ok(SetVersions { version, tools })
+}
+
 /// The collector `[telemetry]` names, as written: `http://`, a host of
 /// the loopback (`localhost`, an address of `127.0.0.0/8` or `[::1]`),
 /// `:` and a port, and at most a path, its final `/` taken off; else
@@ -2984,6 +3085,125 @@ collector = \"http://localhost:4318\"
         assert!(keys.contains(&"telemetry.send".to_string()), "{keys:?}");
         assert_eq!(config.telemetry, None);
         assert_eq!(config.agents, Some(3));
+    }
+
+    #[test]
+    fn the_sets_versions_are_the_managed_layers() {
+        // host-configuration's "A set and its tools", "A set with no tools
+        // named" and "No set": the managed layer's `[set]` read with each
+        // tool by its name, each key given with its layer
+        // (flume-reads-the-sets-versions-from-its-managed-layers-set-table).
+        let config = HostConfig::layers(
+            "[set]
+version = \"0.55.4\"
+
+[set.tools]
+weir = \"0.125.0\"
+boom = \"0.38.0\"
+",
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            config.set,
+            Some(SetVersions {
+                version: "0.55.4".into(),
+                tools: BTreeMap::from([
+                    ("boom".into(), "0.38.0".into()),
+                    ("weir".into(), "0.125.0".into()),
+                ]),
+            })
+        );
+        for (key, value) in [
+            ("set.version", "\"0.55.4\""),
+            ("set.tools.boom", "\"0.38.0\""),
+            ("set.tools.weir", "\"0.125.0\""),
+        ] {
+            assert_eq!(
+                value_at(&config, key),
+                Some((value.to_string(), ConfigLayer::Managed)),
+                "{key}"
+            );
+        }
+
+        let alone = HostConfig::parse("[set]\nversion = \"0.55.4\"\n").unwrap();
+        assert_eq!(
+            alone.set,
+            Some(SetVersions {
+                version: "0.55.4".into(),
+                tools: BTreeMap::new(),
+            })
+        );
+
+        assert_eq!(HostConfig::parse("[host]\nagents = 3\n").unwrap().set, None);
+        assert_eq!(HostConfig::default().set, None);
+    }
+
+    #[test]
+    fn a_set_that_does_not_read_is_refused() {
+        // host-configuration's "A key the set does not read", "A set with
+        // no version", "Versions and names that do not read" and "Too many
+        // tools": each refused naming its key
+        // (flume-reads-the-sets-versions-from-its-managed-layers-set-table).
+        let refused = |text: &str| {
+            HostConfig::parse(text).expect_err(&format!("the configuration takes {text}"))
+        };
+        let channel = refused("[set]\nversion = \"0.55.4\"\nchannel = \"beta\"\n");
+        assert!(channel.contains("set.channel"), "{channel}");
+        let unversioned = refused("[set.tools]\nweir = \"0.125.0\"\n");
+        assert!(unversioned.contains("[set] version"), "{unversioned}");
+
+        let long = format!("0{}", "1".repeat(64));
+        for (written, key) in [
+            ("[set]\nversion = \"v0.55.4\"\n".to_string(), "set.version"),
+            (format!("[set]\nversion = \"{long}\"\n"), "set.version"),
+            ("[set]\nversion = 55\n".to_string(), "set.version"),
+            (
+                "[set]\nversion = \"0.55.4\"\n[set.tools]\nWeir = \"0.125.0\"\n".to_string(),
+                "set.tools.Weir",
+            ),
+            (
+                "[set]\nversion = \"0.55.4\"\n[set.tools]\nweir = \"latest\"\n".to_string(),
+                "set.tools.weir",
+            ),
+        ] {
+            let why = refused(&written);
+            assert!(why.contains(key), "{written}: {why}");
+        }
+
+        let tools = |count: usize| {
+            let mut text =
+                "[set]\nversion = \"0.55.4\"\n[set.tools]\nflume = \"0.51.4\"\n".to_string();
+            for n in 0..count {
+                text.push_str(&format!("tool-{n} = \"1.0.0\"\n"));
+            }
+            text
+        };
+        let most = HostConfig::parse(&tools(63)).unwrap();
+        assert_eq!(most.set.map(|set| set.tools.len()), Some(64));
+        let many = refused(&tools(64));
+        assert!(many.contains("[set.tools]"), "{many}");
+    }
+
+    #[test]
+    fn the_local_layer_sets_no_set() {
+        // host-configuration's "The local layer gives a set's version": no
+        // key of the local layer is taken, status names `set.version`, and
+        // the set is the managed layer's
+        // (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
+        let config = HostConfig::layers(
+            "[set]\nversion = \"0.55.4\"\n",
+            Some("[set]\nversion = \"0.56.0\"\n"),
+        )
+        .unwrap();
+        assert_eq!(
+            config.configuration.local,
+            LocalLayer::NotTaken {
+                keys: vec!["set.version".into()],
+                fault: None,
+            }
+        );
+        assert_eq!(config.set.map(|set| set.version).as_deref(), Some("0.55.4"));
     }
 
     #[test]

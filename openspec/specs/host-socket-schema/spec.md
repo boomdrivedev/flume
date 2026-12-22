@@ -319,7 +319,7 @@ Each stream's `waiting` SHALL hold at most 64 stages, possibly none. Each SHALL 
 
 ### Requirement: Versions 5 and 6 are the pinned copy's
 
-Version 5 SHALL hold one message, `Versions`, which names `boomdrive.host.report` and requires `set` and `tools`. Version 6 SHALL hold one message, `DriveFollows`, which names `boomdrive.account.write` and requires `drive` and `follows`. flume host SHALL send no message of version 5 or 6. Versions 1 to 4 SHALL be as before, byte for byte (`a-released-schema-version-only-grows`).
+Version 5 SHALL hold one message, `Versions`, which names `boomdrive.host.report` and requires `set` and `tools`. Version 6 SHALL hold one message, `DriveFollows`, which names `boomdrive.account.write` and requires `drive` and `follows`. flume host SHALL send `v5.Versions` only where host-socket says, and no message of version 6. Versions 1 to 4 SHALL be as before, byte for byte (`a-released-schema-version-only-grows`).
 
 #### Scenario: The two versions and their permissions
 
@@ -367,3 +367,17 @@ A follow's `id` SHALL be a lowercase version 4 UUID, its `channel` 1 to 64 lette
 
 - **WHEN** the test `each_example_reads_through_its_type_and_its_schema` runs over the pinned copy
 - **THEN** `v5.Versions`, `v6.DriveFollows` and `v7.DriveFollows` each give an example, each passes its JSON Schema, and each comes back from its Rust type as the same JSON
+
+### Requirement: Version 5's versions and tools take their forms
+
+In `v5.Versions`, `set` SHALL be a version or null, and `tools` SHALL hold 1 to 64 tools, each with a `name` of 1 to 64 lowercase letters, digits and `-`, a letter or a digit first, and a `version`. A version SHALL be 1 to 64 characters, a digit first, then letters, digits, `.`, `+`, `_` and `-`. The message and each tool SHALL hold no field they do not name (`flume-hosts-socket-version-5-carries-the-hosts-set-and-tool-versions`).
+
+#### Scenario: Versions that read
+
+- **WHEN** the test `version_fives_versions_and_tools_take_their_forms` checks `v5.Versions` whose `set` is `0.55.4`, null, `0.56.0-beta.1+build.7` and a version of 64 characters, each with the one tool `flume` at `0.51.4`, one whose tool's version is `0-unstable-2026-12-01`, one naming `timber-action`, and one naming 64 tools
+- **THEN** the check takes each
+
+#### Scenario: Versions that do not read
+
+- **WHEN** the same test checks `v5.Versions` whose `set` is `v0.55.4`, the empty string or a version of 65 characters, one whose tool's version is `latest`, one naming no tool, 65 tools, or a tool `Weir`, `-flume` or `flume host`, one holding `host` beside its own fields, and one whose tool holds `path`
+- **THEN** the check refuses each, naming `v5.Versions` and the place

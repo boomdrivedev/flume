@@ -1502,6 +1502,16 @@ impl Engine {
         }
     }
 
+    /// The set of tools that the host runs together with flume, the
+    /// managed layer's `[set]` as the host's configuration stands now, with
+    /// its version and each tool's; none where it gives none. flume host's
+    /// socket reads it in the same call of the core as [`Engine::capacity`],
+    /// so the versions and the capacity are of one reading
+    /// (flume-reads-the-sets-versions-from-its-managed-layers-set-table).
+    pub fn set_versions(&self) -> Option<SetVersions> {
+        self.host.set_versions()
+    }
+
     /// Sets the place's priority, which orders only what has not started;
     /// refused once its work is over. flume assigns none itself. A change
     /// is a caller's request, so where the place's store speaks version 3
