@@ -145,6 +145,26 @@ impl Engine {
             .map(|resolution| resolution.agent)
     }
 
+    /// Why no act that ends the place's agents is taken now: a start of it
+    /// whose open went unanswered is still unknown, so there is nothing to
+    /// end yet and something may still come up, whether the act is forced
+    /// or not; naming the start and the terminal's words. None once the
+    /// terminal answered for each
+    /// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+    fn unread_start(&self, held: &HeldState) -> Option<String> {
+        held.live_starts()
+            .filter(|(_, start)| start.unanswered.is_some())
+            .find_map(|(_, start)| {
+                match self.observe(&held.place.id, start, crate::Look::Life) {
+                    Observation::Unknown { why } => Some(format!(
+                        "the terminal did not answer the open of {} and has not answered since whether anything of it runs: {why}; the place {} is left as it is until it answers, and force ends nothing before",
+                        start.identity, held.place.id
+                    )),
+                    _ => None,
+                }
+            })
+    }
+
     /// Ends the place's live agent, one that is not quiet only when
     /// forced. A stage it ran that had not ended reads stopped, and one
     /// still starting is reported never begun with what the terminal
@@ -190,7 +210,7 @@ impl Engine {
         let starting = (read.state.stages[index].state == StageState::Starting)
             .then(|| self.read_out(&read.state, start, true));
         if reading.state != AgentState::Stopped {
-            if !reading.quiet() && !force {
+            if !self.quiet_or_bare(start, &reading) && !force {
                 return Err(format!(
                     "the agent {identity} is not quiet; ask again forced to end it"
                 ));
@@ -305,7 +325,8 @@ impl Engine {
         let read = self.store.read(id)?;
         let (_, start) = live_at(&read.state, None)?;
         let reading = self.read_agent(id, start);
-        (reading.state != AgentState::Stopped && !reading.quiet() && !force).then(|| {
+        let quiet = self.quiet_or_bare(start, &reading);
+        (reading.state != AgentState::Stopped && !quiet && !force).then(|| {
             format!(
                 "the agent {} is not quiet; ask again forced to end it",
                 start.identity
@@ -354,6 +375,9 @@ impl Engine {
             return Ok(());
         };
         let held = read.state;
+        if let Some(reason) = self.unread_start(&held) {
+            return Err(reason);
+        }
         let ending: Vec<usize> = held
             .live_starts()
             .map(|(at, _)| at)
@@ -369,7 +393,7 @@ impl Engine {
                     continue;
                 };
                 let reading = self.read_agent(id, start);
-                if reading.state != AgentState::Stopped && !reading.quiet() {
+                if reading.state != AgentState::Stopped && !self.quiet_or_bare(start, &reading) {
                     return Err(format!(
                         "the agent {} of {} runs in the place {id} and is not quiet, and {then}",
                         start.identity, held.stages[at].name
@@ -456,6 +480,9 @@ impl Engine {
         let held = read.state;
         if held.phase != Phase::Live {
             return Answer::refused(format!("the work of the place {place} is over"));
+        }
+        if let Some(reason) = self.unread_start(&held) {
+            return Answer::refused(reason);
         }
         // A base place has no stage, and its submission waits on the
         // places on its branch, which land there first
@@ -786,6 +813,7 @@ impl Engine {
             Start::NotOpened(reason) => {
                 Answer::refused(format!("the terminal did not open the agent: {reason}"))
             }
+            Start::Unanswered(words) => Answer::refused(words),
             Start::Unrecorded(reason) | Start::Lapsed(reason) | Start::Over(reason) => {
                 Answer::refused(reason)
             }
@@ -960,7 +988,7 @@ impl Engine {
     /// ended short with its close read stopped, so nothing resumes it
     /// after.
     pub fn stop(&self, place: &PlaceId, force: bool) -> Answer {
-        self.settle_attended();
+        self.settle_ending(place);
         let Some(read) = self.store.read(place) else {
             return Answer::refused(format!("no place {place} stands on this host"));
         };
@@ -983,6 +1011,9 @@ impl Engine {
                 };
             }
             return Answer::refused(format!("the place {place} has no live agent"));
+        }
+        if let Some(reason) = self.unread_start(&read.state) {
+            return Answer::refused(reason);
         }
         match self.end_agent(place, force) {
             Ok(()) => {
@@ -1097,7 +1128,7 @@ impl Engine {
         made: Option<&MemberMove>,
     ) -> Answer {
         let mut tidy = Tidied::default();
-        tidy.add(self.settle_attended());
+        tidy.add(self.settle_ending(place));
         let Some(read) = self.store.read(place) else {
             return Answer::Acted {
                 act,
@@ -1111,7 +1142,10 @@ impl Engine {
             // it takes commits its end before its agent ends, and one the
             // store refuses ends no agent (a-drop-or-a-done-makes-the-work-over,
             // an-act-is-done-only-after-its-event-is-committed).
-            if let Some(reason) = self.not_quiet(place, force) {
+            if let Some(reason) = self
+                .unread_start(&read.state)
+                .or_else(|| self.not_quiet(place, force))
+            {
                 return Answer::refused(reason);
             }
             if let Err(why) = self.claim_move(place, made) {
@@ -2266,6 +2300,7 @@ impl Engine {
             Start::NotOpened(reason) => {
                 Answer::refused(format!("the terminal did not run {name}: {reason}"))
             }
+            Start::Unanswered(words) => Answer::refused(words),
             Start::Holds(words) => Answer::refused(words),
             Start::Refused(part) => Answer::refused(format!(
                 "{name} asks for {}, which has nothing to fill it",

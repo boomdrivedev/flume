@@ -525,6 +525,7 @@ fn held() -> HeldState {
                 unread_since: None,
                 own_work_since: None,
                 named: false,
+                unanswered: None,
                 observed: None,
                 outlives_since: None,
                 ended_quiet_at: None,
@@ -4023,6 +4024,14 @@ fn every_ends_key_round_trips() {
             "own-work/construct/1",
         ),
         (
+            EndOf::Outlives {
+                stage: "construct".into(),
+                start: 1,
+                since: 3600,
+            },
+            "outlives/construct/1",
+        ),
+        (
             EndOf::Over {
                 over: Over::Dropped,
                 words: None,
@@ -4132,6 +4141,10 @@ fn a_key_in_another_form_is_refused() {
         "own-work/construct/one",
         "own-work/construct/01",
         "own_work/construct/1",
+        "outlives/construct",
+        "outlives//1",
+        "outlives/construct/one",
+        "outlives/construct/01",
         "over/landed",
         "over/",
         "over/Dropped",
@@ -6835,6 +6848,9 @@ fn the_terminal_seams_answers() {
     round_trips(Opened::Held {
         screen: "WARNING: Bypass Permissions mode".into(),
     });
+    round_trips(Opened::Unanswered {
+        why: "the terminal did not answer its open within 10 seconds".into(),
+    });
     round_trips(Opened::NotComeUp {
         screen: "agent: command not found".into(),
     });
@@ -8050,6 +8066,58 @@ fn an_own_work_report_reads_back() {
     );
 }
 
+/// The seam-contracts spec's scenario "An outlives end and its key".
+#[test]
+fn an_outlives_end_reads_back() {
+    let end = EndOf::Outlives {
+        stage: "code".into(),
+        start: 2,
+        since: 1_800,
+    };
+    round_trips(end.clone());
+    assert_eq!(
+        serde_json::to_value(&end).expect("as JSON"),
+        serde_json::json!({"of": "outlives", "stage": "code", "start": 2, "since": 1_800})
+    );
+    assert_eq!(end.key(), "outlives code 2");
+    let key = end.end_key();
+    assert_eq!(key.to_string(), "outlives/code/2");
+    assert_eq!("outlives/code/2".parse::<EndKey>(), Ok(key.clone()));
+    round_trips(key);
+    // A statechart session's stage name holds `/`, kept whole in the key.
+    let session = EndOf::Outlives {
+        stage: "talk/ease".into(),
+        start: 3,
+        since: 1_800,
+    };
+    round_trips(session.clone());
+    assert_eq!(session.end_key().to_string(), "outlives/talk/ease/3");
+    assert_eq!(
+        "outlives/talk/ease/3".parse::<EndKey>(),
+        Ok(EndKey::Outlives {
+            stage: "talk/ease".into(),
+            start: 3
+        })
+    );
+    let mut held = held();
+    held.ends.push(EndHeld {
+        of: end,
+        read_at: 3_700,
+        delivery_recorded: false,
+        answer: None,
+        claim: None,
+    });
+    round_trips(held.clone());
+    assert_eq!(
+        held.ends
+            .last()
+            .expect("the end")
+            .recipients(&held.place.recipients),
+        held.place.recipients,
+        "the end is owed to the place's recipients"
+    );
+}
+
 /// The seam-contracts spec's scenario "A start whose agent waits on its
 /// own work".
 #[test]
@@ -8512,5 +8580,33 @@ fn a_start_that_outlives_its_close_round_trips() {
     let written = serde_json::to_value(&start).unwrap();
     assert_eq!(written["outlives_since"], serde_json::json!(300));
     assert_eq!(written["ended_quiet_at"], serde_json::json!(420));
+    assert_eq!(serde_json::from_value::<StartHeld>(written).unwrap(), start);
+}
+
+/// The seam-contracts spec's scenario "A start with an unanswered open":
+/// the terminal's words of an open it did not answer read back as
+/// written, and are not written while there are none
+/// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+#[test]
+fn a_start_whose_open_went_unanswered_round_trips() {
+    let answered = held().stages[0].start.clone().unwrap();
+    let written = serde_json::to_value(&answered).unwrap();
+    assert!(
+        written.get("unanswered").is_none(),
+        "not written while unset: {written}"
+    );
+    // A start written before the field existed is the same document.
+    let before: StartHeld = serde_json::from_value(written).unwrap();
+    assert_eq!(before, answered);
+    assert_eq!(before.unanswered, None);
+    let start = StartHeld {
+        unanswered: Some("the terminal did not answer its open within 10 seconds".into()),
+        ..answered
+    };
+    let written = serde_json::to_value(&start).unwrap();
+    assert_eq!(
+        written["unanswered"],
+        serde_json::json!("the terminal did not answer its open within 10 seconds")
+    );
     assert_eq!(serde_json::from_value::<StartHeld>(written).unwrap(), start);
 }

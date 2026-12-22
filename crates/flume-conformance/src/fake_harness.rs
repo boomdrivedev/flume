@@ -1146,6 +1146,15 @@ impl TerminalHarness for FakeTerminalHarness {
         self.terminal.kill(identity);
     }
 
+    fn leaves_unanswered(&self, why: &str) -> bool {
+        self.terminal.leave_next_unanswered(why);
+        true
+    }
+
+    fn comes_up_late(&self, identity: &Identity) {
+        self.terminal.came_up(identity, AgentState::Waiting);
+    }
+
     fn seam(&self) -> &FakeTerminal {
         &self.terminal
     }

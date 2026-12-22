@@ -315,6 +315,7 @@ impl Engine {
     /// settled and what its tidies did
     /// (a-settle-reads-only-the-places-where-something-is-pending).
     pub(crate) fn settle_pending(&self) -> (Vec<PlaceId>, Tidied) {
+        self.settle_begins();
         let (places, unread) = self.pending_places();
         let mut tidy = Tidied::default();
         for id in &places {
@@ -400,6 +401,31 @@ impl Engine {
         if !runs {
             return Tidied::default();
         }
+        self.settle_begins();
+        self.settle_place(place)
+    }
+
+    /// What a caller's stop, drop or done of `place` settles first: the
+    /// places where something is pending where no caller keeps watch, as
+    /// [`Engine::settle_attended`] settles them; where one does, `place`
+    /// alone, and only where a start of it whose open went unanswered is
+    /// not exited, so the act reads the terminal's newest answer for it
+    /// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+    pub(crate) fn settle_ending(&self, place: &PlaceId) -> Tidied {
+        if self.attended() {
+            return self.settle_pending().1;
+        }
+        let unanswered = self.store.read(place).is_some_and(|read| {
+            read.state.phase == Phase::Live
+                && read
+                    .state
+                    .live_starts()
+                    .any(|(_, start)| start.unanswered.is_some())
+        });
+        if !unanswered {
+            return Tidied::default();
+        }
+        self.settle_begins();
         self.settle_place(place)
     }
 
@@ -637,6 +663,15 @@ impl Engine {
                 .as_ref()
                 .is_some_and(|session| !session.command.is_empty())
             {
+                // One whose run went unanswered is closed already: what it
+                // left is ended once found.
+                if let Some(start) = stage
+                    .start
+                    .as_ref()
+                    .filter(|start| !start.exited() && start.unanswered.is_some())
+                {
+                    return self.end_late_run(id, start);
+                }
                 return matches!(
                     stage.state,
                     StageState::Starting | StageState::Started | StageState::Begun

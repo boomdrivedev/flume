@@ -557,8 +557,9 @@ impl Engine {
 
     /// Before the start of the stage at `index` opens, ends each copy the
     /// terminal brought back in the place: what its terminal reads
-    /// standing under the identity of a stage's start that ran an agent
-    /// and whose observation is exited, as a terminal's restore leaves a
+    /// standing under the identity of a stage's start that ran an agent,
+    /// one whose open went unanswered among them, and whose observation is
+    /// exited, as a terminal's restore leaves a
     /// plain resume in a pane. Such a copy is never that start's agent,
     /// whose exit its watch heard, and counts in no room. None
     /// stands on a terminal that holds no agent, as [`Engine::stands`]
@@ -583,7 +584,7 @@ impl Engine {
             let Some(start) = stage
                 .start
                 .as_ref()
-                .filter(|start| !start.command && start.named)
+                .filter(|start| !start.command && (start.named || start.unanswered.is_some()))
             else {
                 continue;
             };

@@ -72,7 +72,11 @@ use std::time::Duration;
 /// watched send delivers as its send does and refuses where its send
 /// refuses, logging each asking as `send-watching <identity>` and no
 /// `send`, and answers that it saw the turn begin unless a test scripted
-/// another answer for that agent
+/// another answer for that agent. A test scripts the next open or run with
+/// no answer, and then, for that identity, what it left: what it made with
+/// no program in it, its agent in a state, or nothing. Until then it reads
+/// unknown, refuses its close and its sends, and has each watch's sender
+/// out of reach in the open's words
 /// (a-fake-is-proved-by-its-seams-suite-alone).
 pub struct FakeTerminal {
     host: Arc<FakeHost>,
@@ -101,6 +105,11 @@ struct TerminalState {
     sends_refused_to: BTreeMap<String, String>,
     during_send: Option<DuringSend>,
     open_refusal: Option<String>,
+    /// The next open or run left unanswered with these words.
+    open_unanswered: Option<String>,
+    /// Each open or run left unanswered, by its identity, until a test
+    /// says what it left.
+    unanswered: BTreeMap<String, LeftOpen>,
     close_refused: BTreeSet<String>,
     sent: Vec<(String, String)>,
     session: Option<String>,
@@ -179,6 +188,19 @@ struct Armed {
     heard: Option<Heard>,
 }
 
+/// An open or a run left unanswered: the words it was, and what it was
+/// asked, which comes up late as a test says.
+struct LeftOpen {
+    why: String,
+    ran: bool,
+    place: PlaceRef,
+    name: String,
+    folder: String,
+    command: AgentCommand,
+    at: OpenIn,
+    session: Option<String>,
+}
+
 /// What each watch not yet done hears now, kept for good, and the wake of
 /// each that heard its exit or lost its sender, which the caller calls
 /// with no lock held.
@@ -194,10 +216,15 @@ fn hear(state: &mut TerminalState, now: Seconds) -> Vec<Wake> {
             Some(Heard::Lost {
                 why: FAKE_LOST.into(),
             })
+        } else if let Some(left) = state.unanswered.get(&key) {
+            Some(Heard::Lost {
+                why: left.why.clone(),
+            })
         } else {
             let alive = run.is_some_and(|run| {
                 state.agents.get(&key).is_some_and(|running| {
-                    running.run == run && running.read(now) != AgentState::Stopped
+                    running.run == run
+                        && (running.no_program || running.read(now) != AgentState::Stopped)
                 })
             });
             if alive || state.held_exits.contains(&key) {
@@ -332,6 +359,24 @@ fn session_of(at: &OpenIn) -> Option<Option<&str>> {
     }
 }
 
+/// The tab an open asked `at` makes for `place`, named `name`, in the
+/// workspace of its repository and base; none beside a pane.
+fn make_tab(state: &mut TerminalState, place: &PlaceRef, name: &str, at: &OpenIn) {
+    let Some(in_session) = session_of(at) else {
+        return;
+    };
+    let made = Workspace::of(place, in_session);
+    state
+        .tabs
+        .retain(|tab| tab.location != place.location || tab.workspace != made);
+    state.tabs.push(Tab {
+        location: place.location.clone(),
+        name: name.to_string(),
+        workspace: made.clone(),
+    });
+    state.workspaces.insert(made);
+}
+
 /// Where an open was asked, as the log names it.
 fn where_words(at: &OpenIn) -> String {
     match at {
@@ -350,6 +395,9 @@ struct Running {
     /// Whether it is a command stage's run, which `run` started, and no
     /// agent.
     ran: bool,
+    /// Whether it is what a late open made with no program in it: it
+    /// reads stopped, and stands until it is closed.
+    no_program: bool,
     state: AgentState,
     schedule: Vec<(Seconds, AgentState)>,
     carried: bool,
@@ -368,6 +416,7 @@ impl Running {
             run: 0,
             bare: false,
             ran: false,
+            no_program: false,
             state,
             schedule: vec![],
             carried: false,
@@ -406,6 +455,8 @@ impl FakeTerminal {
                 sends_refused_to: BTreeMap::new(),
                 during_send: None,
                 open_refusal: None,
+                open_unanswered: None,
+                unanswered: BTreeMap::new(),
                 close_refused: BTreeSet::new(),
                 sent: vec![],
                 session: None,
@@ -458,6 +509,7 @@ impl FakeTerminal {
         self.changing(|terminal| {
             if let Some(running) = terminal.agents.get_mut(&agent.to_string()) {
                 running.state = state;
+                running.no_program = false;
                 running.schedule.clear();
             }
         });
@@ -508,6 +560,7 @@ impl FakeTerminal {
             terminal.held_exits.remove(&key);
             if let Some(running) = terminal.agents.get_mut(&key) {
                 running.state = AgentState::Stopped;
+                running.no_program = false;
                 running.schedule.clear();
                 let run = running.run;
                 terminal.exits.insert((key, run), exit);
@@ -744,6 +797,54 @@ impl FakeTerminal {
         lock(&self.state).open_refusal = Some(reason.into());
     }
 
+    /// The next open or run answers unanswered with `why`, making nothing
+    /// yet: its identity reads unknown and its watches' sender is out of
+    /// reach, in those words, until a test says what it left, by
+    /// [`FakeTerminal::left_no_program`], [`FakeTerminal::came_up`] or
+    /// [`FakeTerminal::left_nothing`].
+    pub fn leave_next_unanswered(&self, why: &str) {
+        lock(&self.state).open_unanswered = Some(why.into());
+    }
+
+    /// What the unanswered open of `agent` made comes up with no program
+    /// in it: it reads stopped, and its watch hears no exit until it is
+    /// closed.
+    pub fn left_no_program(&self, agent: &Identity) {
+        self.came_up_as(agent, AgentState::Stopped, true);
+    }
+
+    /// The agent, or the run, of the unanswered open of `agent` comes up
+    /// late, reading `state`.
+    pub fn came_up(&self, agent: &Identity, state: AgentState) {
+        self.came_up_as(agent, state, false);
+    }
+
+    /// The terminal answers that nothing of the unanswered open of
+    /// `agent` runs: a watch armed from now on hears it gone.
+    pub fn left_nothing(&self, agent: &Identity) {
+        lock(&self.state).unanswered.remove(&agent.to_string());
+    }
+
+    fn came_up_as(&self, agent: &Identity, state: AgentState, no_program: bool) {
+        let key = agent.to_string();
+        let mut held = lock(&self.state);
+        let Some(left) = held.unanswered.remove(&key) else {
+            return;
+        };
+        make_tab(&mut held, &left.place, &left.name, &left.at);
+        let mut running = Running::new(state, left.command);
+        held.run_count += 1;
+        running.run = held.run_count;
+        running.ran = left.ran;
+        running.no_program = no_program;
+        running.at = left.at;
+        running.folder = Some(left.folder);
+        if let Some(session) = left.session {
+            held.agent_sessions.insert(session, key.clone());
+        }
+        held.agents.insert(key, running);
+    }
+
     /// The agent does not end when closed.
     pub fn refuse_close(&self, agent: &Identity) {
         lock(&self.state).close_refused.insert(agent.to_string());
@@ -905,7 +1006,7 @@ impl FakeTerminal {
                 reason: "this terminal cannot send to a running agent".into(),
             };
         }
-        if !live {
+        if !live || state.unanswered.contains_key(&key) {
             return Sent::Refused {
                 reason: format!("no agent runs under {key}"),
             };
@@ -940,6 +1041,9 @@ impl FakeTerminal {
     fn read(&self, key: &str) -> AgentState {
         let now = self.host.now();
         let state = lock(&self.state);
+        if state.unanswered.contains_key(key) {
+            return AgentState::Unknown;
+        }
         let Some(running) = state.agents.get(key) else {
             return AgentState::Stopped;
         };
@@ -1067,18 +1171,23 @@ impl FakeTerminal {
                 reason: reason.clone(),
             };
         }
-        if let Some(in_session) = session_of(at) {
-            let made = Workspace::of(place, in_session);
-            state
-                .tabs
-                .retain(|tab| tab.location != place.location || tab.workspace != made);
-            state.tabs.push(Tab {
-                location: place.location.clone(),
-                name: identity.place.clone(),
-                workspace: made.clone(),
-            });
-            state.workspaces.insert(made);
+        if let Some(why) = state.open_unanswered.take() {
+            state.unanswered.insert(
+                key,
+                LeftOpen {
+                    why: why.clone(),
+                    ran,
+                    place: place.clone(),
+                    name: identity.place.clone(),
+                    folder: folder.to_string(),
+                    command: command.clone(),
+                    at: at.clone(),
+                    session: session.map(str::to_string),
+                },
+            );
+            return Opened::Unanswered { why };
         }
+        make_tab(&mut state, place, &identity.place, at);
         let carried = !state.sends && !ran;
         let (comes_up, answer) = match state.opens_as.clone() {
             OpensAs::Running => (
@@ -1153,6 +1262,7 @@ impl Terminal for FakeTerminal {
             Some(running) => {
                 running.bare
                     || (running.read(now) == AgentState::Stopped
+                        && !running.no_program
                         && !state.held_exits.contains(&key))
             }
         };
@@ -1162,6 +1272,10 @@ impl Terminal for FakeTerminal {
         let heard = if state.lost.contains(&key) {
             Some(Heard::Lost {
                 why: FAKE_LOST.into(),
+            })
+        } else if let Some(left) = state.unanswered.get(&key) {
+            Some(Heard::Lost {
+                why: left.why.clone(),
             })
         } else if gone {
             Some(Heard::Exited { exit: Exit::Gone })
@@ -1387,8 +1501,14 @@ impl Terminal for FakeTerminal {
                 reason: format!("the agent under {key} did not end"),
             };
         }
+        if let Some(left) = state.unanswered.get(&key) {
+            return Closed::Refused {
+                reason: left.why.clone(),
+            };
+        }
         if let Some(running) = state.agents.get_mut(&key) {
             running.state = AgentState::Stopped;
+            running.no_program = false;
             running.schedule.clear();
         }
         let wakes = hear(&mut state, self.host.now());

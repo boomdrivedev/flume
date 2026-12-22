@@ -227,7 +227,9 @@ impl Engine {
 
     /// Whether `start`'s agent lives: coming up while flume's opening
     /// command runs; exited, never opened, where no agent was named once it
-    /// ran no more; its recorded exit, which is final; exited by the
+    /// ran no more and no unanswered open is recorded, since an open the
+    /// terminal did not answer may have left an agent, which its watch says
+    /// as a named one's does; its recorded exit, which is final; exited by the
     /// reboot where it began before the host's last boot, its terminal
     /// asked nothing; else what its watch heard, a watch with no sender yet
     /// coming up until its stage's limit passes from its start and exited,
@@ -236,7 +238,7 @@ impl Engine {
         if start.opening.as_ref().is_some_and(|by| self.host.alive(by)) {
             return Observation::ComingUp;
         }
-        if !start.named {
+        if !start.named && start.unanswered.is_none() {
             return Observation::Exited {
                 exit: Exit::NeverOpened,
             };

@@ -123,6 +123,10 @@ pub(crate) enum Start {
     Over(String),
     /// The terminal refused to open the agent.
     NotOpened(String),
+    /// The terminal gave the open, or the run, no answer in time, with
+    /// the words that say so: the stage is closed, and the start holds
+    /// what its open may have left until the terminal answers for it.
+    Unanswered(String),
     /// flume's store refused the start's run, with its words: no start is
     /// written and nothing opened, and the stage waits to start again at
     /// the next settle, its words kept
@@ -199,11 +203,23 @@ impl StartReason {
 /// state: for a simple kind's place, its live start, whichever stage's,
 /// or its current stage, another than `index`, while it waits for room;
 /// for a statechart kind's place, the session's own live start, since its
-/// sessions run side by side as their join says. None where no run holds
-/// it (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+/// sessions run side by side as their join says, or the start of any
+/// session of the same stage whose open went unanswered and is not exited,
+/// since what it left may be an agent of that stage. None where no run
+/// holds it (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
 pub(crate) fn holding(held: &HeldState, index: usize) -> Option<(usize, String)> {
     let live = if held.place.kind.is_statechart() {
-        held.live_starts().find(|(at, _)| *at == index)
+        let path = |at: usize| {
+            held.stages[at]
+                .session
+                .as_ref()
+                .map(|session| session.stage.as_str())
+        };
+        held.live_starts().find(|(at, _)| *at == index).or_else(|| {
+            held.live_starts().find(|(at, start)| {
+                start.unanswered.is_some() && path(*at).is_some() && path(*at) == path(index)
+            })
+        })
     } else {
         held.live_starts().next()
     };
@@ -228,6 +244,22 @@ pub(crate) fn holding(held: &HeldState, index: usize) -> Option<(usize, String)>
         }
     };
     let stage = &held.stages[at];
+    // An unanswered start holds its stage for what its open left, which the
+    // stage's own state does not say.
+    if let Some(words) = stage
+        .start
+        .as_ref()
+        .filter(|start| !start.exited())
+        .and_then(|start| start.unanswered.as_ref())
+    {
+        return Some((
+            at,
+            format!(
+                "the stage {}'s run {run} holds the place {}: {words}, and no other try of the stage opens until nothing of it runs",
+                stage.name, held.place.id
+            ),
+        ));
+    }
     Some((
         at,
         format!(
@@ -1012,7 +1044,12 @@ impl Engine {
             // the run that holds the place, and a wait for room that is not
             // that run ends, so no wait outlives the start it would make
             // (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
-            if let Some((holder, words)) = holding(held, index) {
+            // A statechart session beside an unanswered start of its stage
+            // waits for its exit instead, as beside an over entry's agent.
+            let chart = held.place.kind.is_statechart();
+            let holder = holding(held, index);
+            let beside = chart && holder.as_ref().is_some_and(|(holder, _)| *holder != index);
+            if let Some((holder, words)) = holder.filter(|_| !beside) {
                 if holder != index {
                     end_wait(&mut held.stages[index]);
                 }
@@ -1024,10 +1061,11 @@ impl Engine {
             // counts as this session's
             // (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one,
             // a-deliverable-counts-only-when-made-since-its-stage-started).
-            if held.place.kind.is_statechart()
-                && held
-                    .live_starts()
-                    .any(|(at, _)| !crate::chart::works(held, at))
+            if beside
+                || chart
+                    && held
+                        .live_starts()
+                        .any(|(at, _)| !crate::chart::works(held, at))
             {
                 if let Admit::Queue(queue) = admit {
                     let stage = &mut held.stages[index];
@@ -1367,6 +1405,7 @@ impl Engine {
                 unread_since: None,
                 own_work_since: None,
                 named: false,
+                unanswered: None,
                 observed: None,
                 outlives_since: None,
                 ended_quiet_at: None,
@@ -1457,8 +1496,8 @@ impl Engine {
             if held.phase != Phase::Live {
                 return Step::Keep(Err(Start::NoPlace));
             }
-            if let Some((_, words)) = holding(held, index).filter(|(at, _)| *at == index) {
-                return Step::Write(Err(Start::Holds(words)));
+            if let Some((_, words)) = holding(held, index) {
+                return Step::Keep(Err(Start::Holds(words)));
             }
             let Some(words) = held.stages[index]
                 .session
@@ -1574,6 +1613,7 @@ impl Engine {
                 unread_since: None,
                 own_work_since: None,
                 named: false,
+                unanswered: None,
                 observed: None,
                 outlives_since: None,
                 ended_quiet_at: None,
@@ -1722,6 +1762,11 @@ impl Engine {
             &at,
             session.as_deref(),
         );
+        if let Opened::Unanswered { why } = opened {
+            let words = format!("the terminal did not answer the open of {identity}: {why}");
+            self.unanswered(id, &identity, StageState::NeverBegun, &words, passed);
+            return Start::Unanswered(words);
+        }
         self.with_start(id, &identity, |start, _| {
             start.opening = None;
             // The terminal names the agent where it opened it or holds it
@@ -1760,6 +1805,7 @@ impl Engine {
                 self.not_opened(id, &identity, failure);
                 Start::NotOpened(reason)
             }
+            Opened::Unanswered { why } => Start::Unanswered(why),
         }
     }
 
@@ -1825,6 +1871,11 @@ impl Engine {
             _ => OpenIn::Own,
         };
         let opened = terminal.run(&place, &folder, &command, &identity, &at, None);
+        if let Opened::Unanswered { why } = opened {
+            let words = format!("the terminal did not answer the run of {identity}: {why}");
+            self.unanswered(id, &identity, StageState::Failed, &words, None);
+            return Start::Unanswered(words);
+        }
         self.with_start(id, &identity, |start, _| {
             start.opening = None;
             start.named = matches!(opened, Opened::Opened { .. } | Opened::Held { .. });
@@ -1850,6 +1901,7 @@ impl Engine {
                 );
                 Start::NotOpened(reason)
             }
+            Opened::Unanswered { why } => Start::Unanswered(why),
         }
     }
 
@@ -1877,6 +1929,55 @@ impl Engine {
                 });
                 held.failures.push(words.to_string());
             }
+            Step::Write(())
+        });
+    }
+
+    /// The start under `identity`, whose open or run the terminal gave no
+    /// answer in time, kept with the terminal's `words`, and its stage
+    /// closed as `state` at once in the same write, so no settle takes up
+    /// an agent that comes up late: an agent's stage never begun, a
+    /// command's failed with its output's path. The words are the stage's
+    /// end's and are kept with the place. The start is not over: its watch
+    /// says whether anything of it runs, and it holds its room until then
+    /// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one,
+    /// one-observation-says-whether-a-starts-agent-lives).
+    fn unanswered(
+        &self,
+        id: &PlaceId,
+        identity: &Identity,
+        state: StageState,
+        words: &str,
+        passed: Option<String>,
+    ) {
+        let ran = (state == StageState::Failed).then(|| Ran {
+            exit: None,
+            output: format!(
+                "{}/{}",
+                crate::command::run_folder(&self.store.folder(id), identity),
+                crate::command::OUTPUT
+            ),
+        });
+        self.update(id, |held| {
+            let Some(index) = held.index_of(identity) else {
+                return Step::Keep(());
+            };
+            let stage = &mut held.stages[index];
+            let Some(start) = stage.start.as_mut() else {
+                return Step::Keep(());
+            };
+            start.opening = None;
+            start.unanswered = Some(words.to_string());
+            if let Some(own) = start.own.as_mut() {
+                own.passed.clone_from(&passed);
+            }
+            stage.state = state;
+            stage.end = Some(StageEnd {
+                words: Some(words.to_string()),
+                ran: ran.clone(),
+                ..StageEnd::default()
+            });
+            held.failures.push(words.to_string());
             Step::Write(())
         });
     }

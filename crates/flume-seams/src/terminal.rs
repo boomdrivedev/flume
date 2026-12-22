@@ -19,7 +19,9 @@ pub enum AgentState {
 /// open: an agent running in the place under its identity; a start held
 /// at a question its program asks before it starts, or a program that
 /// did not come up within the terminal's bound, each with what the
-/// terminal shows; or a refusal. `carried` says the command it ran
+/// terminal shows; unanswered, where the terminal gave a call of it no
+/// answer in time, so what it made may stand or still come up; or a
+/// refusal, from which nothing can come. `carried` says the command it ran
 /// carried the prompt, as a terminal that cannot send runs it. `printed`
 /// is the command a person runs in the place, when the terminal prints
 /// it rather than runs it, which status gives with the agent.
@@ -40,6 +42,14 @@ pub enum Opened {
     /// The program did not come up within the terminal's bound.
     NotComeUp {
         screen: String,
+    },
+    /// The terminal gave a call of the open no answer within its bound,
+    /// `why` naming the call and the bound: never a refusal, since what
+    /// it was asked may be done late. `state`, `close` and `watch` under
+    /// the identity answer from then on for what the open left
+    /// (the-terminal-seam-opens-one-agent-per-identity-and-answers-within-its-bound).
+    Unanswered {
+        why: String,
     },
     Refused {
         reason: String,
@@ -597,7 +607,9 @@ pub trait Terminal: Send + Sync {
     /// address, when one is given, so a send or a state read by that name
     /// reaches it; refused when a live agent carries that name already.
     /// What the terminal keeps of the start it keeps in the place's own
-    /// `folder`.
+    /// `folder`. Unanswered at the first call the terminal gives no answer
+    /// within its bound, nothing more asked and nothing closed then;
+    /// refused where no call that makes anything was ever run.
     fn open(
         &self,
         place: &crate::PlaceRef,
@@ -614,8 +626,8 @@ pub trait Terminal: Send + Sync {
     /// when a live run or agent carries that identity already. `state`,
     /// `screen`, `close` and `tidy` reach a run by its identity as they
     /// reach an agent, and a run reads stopped once its program no longer
-    /// runs. What the terminal keeps of the run it keeps in the place's
-    /// own `folder`
+    /// runs. It answers unanswered as an open does. What the terminal
+    /// keeps of the run it keeps in the place's own `folder`
     /// (a-command-stage-runs-one-declared-command-in-place-of-an-agent).
     /// The default refuses with `NO_RUN`, so a profile runs a command only
     /// by building it.
@@ -647,7 +659,10 @@ pub trait Terminal: Send + Sync {
     /// The agent's state: stopped only when its program no longer runs,
     /// unknown for anything the terminal cannot classify; asking when
     /// it reads the program waiting on a person, which, before the agent
-    /// takes its prompt, is a dialog its program shows.
+    /// takes its prompt, is a dialog its program shows. After an open
+    /// left unanswered it is unknown until the terminal answers for what
+    /// the open left, then that agent's state, stopped where what was
+    /// found runs no program.
     fn state(&self, agent: &crate::Identity) -> AgentState;
 
     /// Whether the terminal holds what it opened at all, so something may
@@ -697,7 +712,9 @@ pub trait Terminal: Send + Sync {
         false
     }
 
-    /// The agent's end.
+    /// The agent's end. After an open left unanswered it ends what the
+    /// open left, once that is found, a pane that runs no program among
+    /// it, and is refused while the terminal does not answer for it.
     fn close(&self, agent: &crate::Identity) -> Closed;
 
     /// What the terminal made to hold the agents of `place`, now gone,
@@ -813,7 +830,11 @@ pub trait Terminal: Send + Sync {
     /// no-terminal-settles-a-place). The default keeps none: its sender is
     /// out of reach, saying [`NO_WATCH`], and it never calls its wake, so
     /// a start under it is observed unknown and holds room
-    /// (one-observation-says-whether-a-starts-agent-lives).
+    /// (one-observation-says-whether-a-starts-agent-lives). On an identity
+    /// whose open went unanswered its sender is out of reach, in the
+    /// terminal's words, until the terminal answers: with what the open
+    /// left, whose exit it then hears, or that nothing of it runs, heard
+    /// gone. A call with no answer is never heard as an exit.
     fn watch(&self, _agent: &crate::Identity, _wake: Wake) -> Box<dyn Watch> {
         Box::new(NoWatch)
     }

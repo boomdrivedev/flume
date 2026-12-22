@@ -4,15 +4,15 @@ Each task names the narrowest check that shows it done, run as written. Each new
 
 ## 1. The seams
 
-- [ ] 1.1 `StartHeld` in `crates/flume-seams/src/held.rs` gains `unanswered`, left out of the JSON while unset, and every literal of it in the workspace sets it (design 6). Check: `devenv shell -- cargo test -p flume-seams a_start_whose_open_went_unanswered_round_trips`.
-- [ ] 1.2 `EndOf::Outlives` and `EndKey::Outlives` stand in `held.rs`, with their form in `END_KEY_FORMS` and their words in `crates/flume-core/src/ends.rs`, and every match on either in the workspace takes them (design 9). Check: `devenv shell -- cargo test -p flume-seams an_outlives_end_reads_back`.
-- [ ] 1.3 A key `outlives/…` in another form is refused naming the forms. Check: `devenv shell -- cargo test -p flume-seams a_key_in_another_form_is_refused`.
-- [ ] 1.4 `Opened::Unanswered` stands in `crates/flume-seams/src/terminal.rs`, its doc comment and `Terminal`'s `open`, `run`, `state`, `close` and `watch` saying what each answers after it (design 1). Every match on `Opened` in the workspace takes it, and none gives it as a refusal. Check: `sluice exec <base> -- cargo check --workspace --all-targets`.
+- [x] 1.1 `StartHeld` in `crates/flume-seams/src/held.rs` gains `unanswered`, left out of the JSON while unset, and every literal of it in the workspace sets it (design 6). Check: `devenv shell -- cargo test -p flume-seams a_start_whose_open_went_unanswered_round_trips`.
+- [x] 1.2 `EndOf::Outlives` and `EndKey::Outlives` stand in `held.rs`, with their form in `END_KEY_FORMS` and their words in `crates/flume-core/src/ends.rs`, and every match on either in the workspace takes them (design 9). Check: `devenv shell -- cargo test -p flume-seams an_outlives_end_reads_back`.
+- [x] 1.3 A key `outlives/…` in another form is refused naming the forms. Check: `devenv shell -- cargo test -p flume-seams a_key_in_another_form_is_refused`.
+- [x] 1.4 `Opened::Unanswered` stands in `crates/flume-seams/src/terminal.rs`, its doc comment and `Terminal`'s `open`, `run`, `state`, `close` and `watch` saying what each answers after it (design 1). Every match on `Opened` in the workspace takes it, and none gives it as a refusal. Check: `sluice exec <base> -- cargo check --workspace --all-targets`.
 
 ## 2. The fake terminal
 
-- [ ] 2.1 The fake terminal in `crates/flume-fakes/src/terminal.rs` scripts an open and a run with no answer, and then what was made with no program, the agent in a state, or nothing left, as the seam-fakes delta gives. Check: `devenv shell -- cargo test -p flume-fakes the_fake_terminal_scripts_an_open_with_no_answer`.
-- [ ] 2.2 The terminal seam's scenario `terminal: an open with no answer is unanswered and answers for what it left` stands in `crates/flume-conformance/src/seams/terminal.rs`; its harness gives no such open where the terminal cannot be scripted so. Check: `devenv shell -- cargo test -p flume-conformance --test seams the_fake_terminal_passes_the_terminal_scenarios`.
+- [x] 2.1 The fake terminal in `crates/flume-fakes/src/terminal.rs` scripts an open and a run with no answer, and then what was made with no program, the agent in a state, or nothing left, as the seam-fakes delta gives. Check: `devenv shell -- cargo test -p flume-fakes the_fake_terminal_scripts_an_open_with_no_answer`.
+- [x] 2.2 The terminal seam's scenario `terminal: an open with no answer is unanswered and answers for what it left` stands in `crates/flume-conformance/src/seams/terminal.rs`; its harness gives no such open where the terminal cannot be scripted so. Check: `devenv shell -- cargo test -p flume-conformance --test seams the_fake_terminal_passes_the_terminal_scenarios`.
 
 ## 3. The core
 

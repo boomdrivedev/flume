@@ -88,7 +88,7 @@ impl Engine {
         if goes_on && starts {
             return !matches!(
                 self.start_stage(id, index, None),
-                Start::NoPlace | Start::Lapsed(_)
+                Start::NoPlace | Start::Lapsed(_) | Start::Holds(_)
             );
         }
         if goes_on
@@ -137,6 +137,12 @@ impl Engine {
                 })
                 .unwrap_or(false);
         };
+        // A command's run whose open went unanswered closed its stage
+        // already: what it left is ended once found, and its exit is its
+        // watch's to say.
+        if start.command && start.unanswered.is_some() {
+            return self.end_late_run(id, &start);
+        }
         // A command's run is no agent: it is ended at once, with no force
         // and no quiet to wait for
         // (a-caller-stops-or-retries-a-command-with-no-force).
@@ -160,8 +166,10 @@ impl Engine {
         }
         let reading = self.read_agent(id, &start);
         if reading.state != AgentState::Stopped {
-            if !reading.quiet() {
-                return false;
+            if !self.quiet_or_bare(&start, &reading) {
+                return stage.state == StageState::NeverBegun
+                    && start.ended_quiet_at.is_none()
+                    && self.outlives(id, &start);
             }
             if let Closed::Refused { reason } = self.agent_on(&start).close() {
                 self.failed_end(id, &start.identity, &reason);
@@ -179,6 +187,28 @@ impl Engine {
             None,
         );
         true
+    }
+
+    /// Ends what the unanswered run of the command's `start` left, as soon
+    /// as it is found, with no force and no quiet to wait for, and writes
+    /// no exit of its own: the start's exit is what its watch hears, so
+    /// nothing is done while the terminal does not answer. True when the
+    /// close was heard
+    /// (a-command-stage-runs-one-declared-command-in-place-of-an-agent,
+    /// a-caller-stops-or-retries-a-command-with-no-force).
+    pub(crate) fn end_late_run(&self, id: &PlaceId, start: &StartHeld) -> bool {
+        if !matches!(
+            self.observe(id, start, crate::Look::Life),
+            Observation::Lives { .. }
+        ) {
+            return false;
+        }
+        if let Closed::Refused { reason } = self.agent_on(start).close() {
+            self.failed_end(id, &start.identity, &reason);
+            return false;
+        }
+        self.record_of(id, Some(&start.identity));
+        self.observe(id, start, crate::Look::Life).exited()
     }
 
     /// Before the session at `index` starts, ends the live agent of each
