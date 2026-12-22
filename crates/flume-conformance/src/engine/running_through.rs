@@ -1816,7 +1816,7 @@ fn a_refusal_the_records_hold_nothing_for(_: &()) -> Outcome {
 }
 
 /// A fix's submit opens a request, and its answer is lost, so flume reads
-/// the submit refused, as on the Willdan box, where flume held a chore
+/// the submit refused, as on a client's machine, where flume held a chore
 /// refused while its entry landed. An intake takes the request in, and
 /// its entry lands. The watch's next settle reads the landing from the
 /// base's records, and the fix's work is over, landed

@@ -1523,7 +1523,7 @@ it, as it sets a pool's:
 
 ```toml
 [streams.vpp]
-pool = "willdan"
+pool = "weyland"
 threshold = 60
 ```
 
@@ -1553,7 +1553,7 @@ time it resets:
   stream vpp, priority 20: 1 agents running of 2, room for 1
     its agents open in the session vpp, the stream's name
     multiplexer herdr (the host's), view terminal (the default), terminal app ghostty (the default), title "vpp" (the stream's name)
-    threshold 60% on the pool willdan
+    threshold 60% on the pool weyland
       work-1 past it in five_hour until 61200
 ```
 
