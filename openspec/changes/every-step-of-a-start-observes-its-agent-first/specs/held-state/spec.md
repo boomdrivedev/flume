@@ -32,13 +32,13 @@ start's (77).
 
 ### Requirement: An agent brought back in a conversation's pane is left for a person
 
-After a restart, an agent the terminal brought back in the pane of a
-start closed lost or never begun is not the stage's and SHALL be ended
-once quiet, but one in a conversation's pane SHALL be left there, sent
-nothing, ended only by its caller's stop, drop or done, and a caller's
-retry SHALL wait while it stands. Its start SHALL be exited from the
-restart on, and the agent brought back SHALL hold no room (31, 49, 51,
-52, 77, 114).
+After a restart of flume host or of the terminal, an agent the
+terminal brought back in the pane of a start closed lost or never
+begun is not the stage's and SHALL be ended once quiet, but one in a
+conversation's pane SHALL be left there, sent nothing, ended only by its
+caller's stop, drop or done, and a caller's retry SHALL wait while it
+stands. Its start SHALL be exited from the restart on, and the agent
+brought back SHALL hold no room (31, 49, 51, 52, 77, 114).
 
 #### Scenario: A bare agent in a conversation's pane
 
@@ -64,3 +64,20 @@ restart on, and the agent brought back SHALL hold no room (31, 49, 51,
 
 - **WHEN** the engine scenario `restart: a bare agent in a never-begun talk's pane is left for a person, a retry waits while it stands, and a stop ends it` closes a research place's starting talk start never begun at a rebuild, the fake terminal bringing its agent back bare and quiet, settles three times, then retries talk unforced, settles, and then stops the place
 - **THEN** the settles close and send nothing to it and status gives it left in talk's pane; the retry is taken, its answer says talk waits for that agent, and no agent opens; the stop closes it (31, 49, 51, 77)
+
+## ADDED Requirements
+
+### Requirement: A retry ends what its stage's last start left in its pane
+
+A caller's retry of a stage that is not a conversation SHALL end what
+its terminal holds under the stage's last start's identity, where that
+start is exited, lost or never begun, before the stage's next start: a
+process flume did not start, an agent the terminal restored after its
+own restart among them, is never the stage's. Unforced, the retry SHALL
+end it only once quiet, and SHALL be refused naming it otherwise;
+forced, it SHALL end it (31, 77).
+
+#### Scenario: A process the terminal restored after its own restart
+
+- **WHEN** the engine scenario `restart: an agent the terminal restores in a code stage's pane after its own restart is not the stage's, and a retry ends it before the next start` begins a fix's code start, the fake terminal brings an agent back bare and working under its identity with no rebuild of the core, the place is settled, and code is retried unforced and then forced
+- **THEN** the settle reads code lost with its room free and closes nothing; the unforced retry is refused naming that agent and opens nothing; and in the fake terminal's log the forced retry's close of that agent comes before the open of code's next start (31, 77)

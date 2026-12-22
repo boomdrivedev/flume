@@ -2,7 +2,7 @@
 
 ### Requirement: herdr's watch is its agent's process exit
 
-The herdr profile's open SHALL keep in its record of the agent the process it checked running the agent's program, by its id and the time it started, before it answers opened, and the watch SHALL arm the operating system's exit notice on that process alone, kqueue on macOS and a pidfd on Linux. A process gone, or one of that id that started at another time, SHALL be heard gone at once, so neither a reused id nor a program run again is watched (`an-agent-lives-until-its-machine-sends-its-exit`).
+The herdr profile's open SHALL keep in its record the process it checked running the agent's program, by id and start time, before it answers opened, and the watch SHALL arm the operating system's exit notice, kqueue on macOS and a pidfd on Linux, on that process alone. A process gone, or one of that id started at another time, SHALL be heard gone at once, so neither a reused id nor a program run again, herdr's restore among them, is watched (`an-agent-lives-until-its-machine-sends-its-exit`).
 
 #### Scenario: An agent's program exits
 
@@ -28,3 +28,17 @@ The herdr profile's open SHALL keep in its record of the agent the process it ch
 
 - **WHEN** the unit test `an_exit_notice_on_an_ended_process_is_gone` arms an exit notice on a child process that has ended and been reaped
 - **THEN** the notice answers gone at once
+
+### Requirement: herdr's watch hears its pane where it reads no process
+
+Where the herdr profile's record of an agent keeps no process, as one written before with no program or after an open that read no start time, its watch SHALL be herdr 0.9.5's `pane.exited` and `pane.closed` for the agent's pane, by one subscription to each server's socket, reading and keeping no process; a pane gone when armed SHALL be heard gone, and a subscription that does not answer within its bound or ends, its sender out of reach (`an-agent-lives-until-its-machine-sends-its-exit`).
+
+#### Scenario: A pane closed
+
+- **WHEN** the tools test `herdrs_watch_hears_its_pane_where_it_reads_no_process` opens an agent under the pinned herdr, writes its record as one written before with no program, arms its watch, and closes its pane
+- **THEN** the watch calls its wake and answers the agent ended
+
+#### Scenario: A pane already gone
+
+- **WHEN** the same test arms a watch on that agent's record again once its pane is gone
+- **THEN** the watch answers gone at once
