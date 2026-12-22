@@ -1,0 +1,24 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/flume-agents-read-each-terminals-docs",
+  "log": "sluice/log@1",
+  "base": "e72810f9abe067632dbd87ae46d37da1466daf7a",
+  "verified": true,
+  "covered_by": {
+    "at": "e72810f9abe067632dbd87ae46d37da1466daf7a",
+    "result": "passed",
+    "ran": 7,
+    "replayed": 51
+  },
+  "window": 4,
+  "next_place": 4,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "e72810f9abe067632dbd87ae46d37da1466daf7a",
+  "made_from": "main",
+  "kept": "2026-12-22T03:44:45Z"
+}

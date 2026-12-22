@@ -1,0 +1,30 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 242,
+  "branch": "bolt/flume-agents-read-each-terminals-docs",
+  "head": "dea07948db5bbb42d4c30a3a1b12b35772bacfc3",
+  "from": {
+    "agent": "chore/flumes-sessions-reach-each-terminals-docs-and-skills",
+    "worktree": "chore/flumes-sessions-reach-each-terminals-docs-and-skills",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/chore--flumes-sessions-reach-each-terminals-docs-and-skills",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-22T03:38:16Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "6d528680c21e503d0e83a508392dea38d3f52e67",
+    "on": "d0d0b718cb4eabc9ad0a01ddde43afbb1cada3c7",
+    "submissions": [
+      242
+    ]
+  },
+  "result": "passed",
+  "landed_as": "e72810f9abe067632dbd87ae46d37da1466daf7a",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 370000,
+  "runs_with_no_outcome": 1,
+  "span": "00-4f9b8000b6bf4341e26f6b84fda2427f-d63d8058a7392692-01"
+}
