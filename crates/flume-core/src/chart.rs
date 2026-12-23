@@ -239,7 +239,13 @@ impl Engine {
     /// run turned over submitted or ended, a run over taken back into a
     /// stage on its submission's failure counted one going-back of the
     /// submission, and a failure no transition takes left waiting on the
-    /// caller. It gives what it did.
+    /// caller. While the place's newest submission stands in conflict and no
+    /// agent was given the merge queue's words of it, a command stage's
+    /// failure is kept after those words, for the agent that takes over,
+    /// and a command stage's pass clears them, since its command took the
+    /// conflict in; both before a stage that the tick enters takes words
+    /// (a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound).
+    /// It gives what it did.
     fn tick_chart(&self, id: &PlaceId) -> Ticked {
         let Some(read) = self.store.read(id) else {
             return Ticked::Nothing;
@@ -373,6 +379,13 @@ impl Engine {
                 (path, words)
             })
             .collect();
+        // Whether the tick passed a command stage.
+        let command_passed = tick
+            .fired
+            .iter()
+            .filter(|fired| fired.to == atoms::PASSED && fired.from != fired.to)
+            .filter_map(|fired| stage_of(&fired.region))
+            .any(|path| commands.contains(&path));
         let decisions = weir_engine::decisions(&charts.chart, &charts.templates, &tick.next)
             .map(|standing| DecisionHeld::of(&standing))
             .unwrap_or_default();
@@ -398,8 +411,29 @@ impl Engine {
             if done && self.commit_end(held, "done", None).is_err() {
                 return Step::Keep(None);
             }
+            // The merge queue's words of the conflict the newest submission
+            // stands in, read before this tick makes another due.
+            let conflict = held
+                .submission
+                .conflict_revision()
+                .and_then(|_| failure_words(&held.submission));
             let Some(chart) = held.chart.as_mut() else {
                 return Step::Keep(None);
+            };
+            // They are held only until an agent is given them.
+            let untold = conflict.filter(|conflict| {
+                chart
+                    .words
+                    .as_ref()
+                    .is_some_and(|words| words.starts_with(conflict.as_str()))
+            });
+            // A command that passed took the conflict in: a failure this
+            // tick takes beside it stands alone.
+            let untold = if command_passed && untold.is_some() {
+                chart.words = None;
+                None
+            } else {
+                untold
             };
             chart.state = next.clone();
             chart.decisions = decisions.clone();
@@ -425,8 +459,13 @@ impl Engine {
             }
             for (path, words) in &sent_back {
                 chart.stages.entry(path.clone()).or_default().send_backs += 1;
-                if words.is_some() {
-                    chart.words = words.clone();
+                if let Some(words) = words {
+                    chart.words = Some(match &untold {
+                        Some(conflict) if commands.contains(path) => {
+                            format!("{conflict}\n\n{words}")
+                        }
+                        _ => words.clone(),
+                    });
                 }
             }
             let mut started = vec![];

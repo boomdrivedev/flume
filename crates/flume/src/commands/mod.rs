@@ -1462,7 +1462,8 @@ pub fn found_past(program: &str, path: &str, own: &Path) -> Option<PathBuf> {
 /// cannot speak as its start
 /// (a-commands-run-script-keeps-its-output-and-tells-its-exit), and
 /// `FLUME_PLACE_ID`, its place's id in flume's store, kept with
-/// `FLUME_PLACE` and `FLUME_STAGE`, so the command and each process it
+/// `FLUME_PLACE` and `FLUME_STAGE`, and with `FLUME_CONFLICT_REVISION`
+/// where the run is given one, so the command and each process it
 /// starts read them (a-place-is-named-in-flumes-store-by-its-trace); for an
 /// agent, both kept, so it stops short through flume
 /// (an-agent-stops-short-only-through-flume-with-its-starts-secret).

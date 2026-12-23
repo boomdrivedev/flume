@@ -268,8 +268,10 @@ pub struct ChartHeld {
     /// Each stage entered, by its state's path.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub stages: BTreeMap<String, ChartStageHeld>,
-    /// Found work's or the merge queue's words, given the first sessions
-    /// recorded after them.
+    /// Found work's, a failed command's or the merge queue's words, given
+    /// the first sessions of agents recorded after them. A command stage
+    /// entered on a conflict leaves the merge queue's here: a failure of
+    /// its command goes after them, and its pass clears them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub words: Option<String>,
     /// Whether every top region held a final state at the last tick.
@@ -3595,6 +3597,13 @@ pub struct SubmissionHeld {
     pub before: Option<String>,
     /// The last outcome flume collected, or its refusal at submit.
     pub verdict: Option<Verdict>,
+    /// The base's revision that the merge queue tested against, where the
+    /// verdict is a conflict at one, held and cleared with the verdict:
+    /// [`SubmissionHeld::conflict_revision`] gives it. None in a state
+    /// written before
+    /// (a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub onto: Option<Revision>,
     /// Why the place waits for its caller's retry or drop.
     pub waiting: Option<String>,
     /// Since when it has waited so.
@@ -3630,5 +3639,16 @@ impl SubmissionHeld {
     /// Whether flume submitted the place or is submitting it now.
     pub fn made(&self) -> bool {
         self.submits > 0 || self.submitting
+    }
+
+    /// The base's revision that the merge queue tested against, while the
+    /// place's newest submission stands in conflict: none for any other
+    /// verdict, and none once a submission is due, which is then the
+    /// newest.
+    pub fn conflict_revision(&self) -> Option<&Revision> {
+        match self.verdict {
+            Some(Verdict::Conflict { .. }) if !self.due => self.onto.as_ref(),
+            _ => None,
+        }
     }
 }
