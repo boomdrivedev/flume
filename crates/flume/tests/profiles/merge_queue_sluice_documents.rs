@@ -246,6 +246,8 @@ fn held(id: &str, branch: &str, words: &str) -> SubmissionRead {
                 words: words.into(),
             },
             request: None,
+            head: None,
+            priority: None,
         },
     }
 }
@@ -567,7 +569,7 @@ fn a_take_submits_the_base_by_name_and_is_read_from_the_branchs_records() {
     };
     let revision = Revision::new("c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00");
     assert_eq!(
-        stand_in.seam.take(&bolt, &revision),
+        stand_in.seam.take(&bolt, &revision, 0),
         Submitted::Submitted {
             submission: Submission {
                 id: "12".into(),
@@ -575,6 +577,8 @@ fn a_take_submits_the_base_by_name_and_is_read_from_the_branchs_records() {
                 target: "train/x".into(),
                 state: SubmissionState::Waiting,
                 request: None,
+                head: None,
+                priority: None,
             }
         }
     );
@@ -592,6 +596,8 @@ fn a_take_submits_the_base_by_name_and_is_read_from_the_branchs_records() {
                     commit: Revision::new("e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1"),
                 },
                 request: None,
+                head: None,
+                priority: None,
             }
         }
     );
@@ -606,6 +612,7 @@ fn a_take_submits_the_base_by_name_and_is_read_from_the_branchs_records() {
             "branch": "train/x",
             "head": "main",
             "drive": "local",
+            "priority": 0,
             "no_wait": true,
             "json": true,
         }),

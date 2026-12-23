@@ -128,6 +128,8 @@ Where the newest entry is `before`, landed on the base, with `Submission.head` t
 
 The sluice profile asks sluice host's `submit` with `status` and `json`, which submits nothing, and reads `state`, `draft` and the error's `kind`. No other read of sluice gives a request that it has not taken in. A draft is not held: sluice takes no draft in, and it makes a request a draft when its submission left the queue without landing. The submit itself marks the request ready, and the five minutes let that show.
 
+sluice gives that status of a worktree's request alone, and refuses it of a branch named. So a base place's request, submitted by name, could not be read, and the place stays submitted while sluice holds the request or not. A base place's branch lands on a branch that takes pull requests seldom, and its caller sees the request on the forge.
+
 That ask can have sluice host read the forge. It is for an act, the submit whose request is still out, and sluice host makes the call under its own budget (`a-host-fetches-only-for-an-act-even-under-load@63287dfe65c7`, `one-github-client-per-host@786dccccffe1`). flume's own count of calls stays zero.
 
 Not taken: treat a request with no entry as not held after a time. A request can wait for its conditions for days, and sluice holds it all that time.
