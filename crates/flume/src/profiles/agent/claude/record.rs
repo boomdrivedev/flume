@@ -254,10 +254,9 @@ impl Record {
         self.append("refused", act)
     }
 
-    pub fn ended(&self) -> bool {
-        self.file("ended").exists()
-    }
-
+    /// The SessionEnd hook's mark, the program's own record, which flume
+    /// reads nothing of: an agent's exit is its terminal's watch's
+    /// (one-observation-says-whether-a-starts-agent-lives).
     pub fn mark_ended(&self, reason: &str) -> std::io::Result<()> {
         self.write("ended", reason)
     }

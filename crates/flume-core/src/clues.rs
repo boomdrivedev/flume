@@ -173,7 +173,9 @@ impl Engine {
 
     /// The state a live place's agent is counted by: none where the place
     /// waits or has no live agent, else the state in `agents` read for
-    /// the place, or read now where none was.
+    /// the place, or read now where none was, its life through the memo of
+    /// the status that reads it, so that status reads its watch once
+    /// (one-observation-says-whether-a-starts-agent-lives).
     fn counted_state(
         &self,
         held: &HeldState,
@@ -193,7 +195,9 @@ impl Engine {
     /// count and each terminal its places run in, the host's own where none
     /// answers. Each agent is counted by its state in `agents`, and
     /// an agent that status did not read is read once, the places side by
-    /// side (status-reads-each-fact-where-it-lives-and-changes-nothing).
+    /// side, its life through the status's one memo of each start's life
+    /// (status-reads-each-fact-where-it-lives-and-changes-nothing,
+    /// one-observation-says-whether-a-starts-agent-lives).
     fn counted_bases(
         &self,
         every: &[HeldState],
@@ -231,10 +235,10 @@ impl Engine {
     }
 }
 
-/// The start of the place's current stage whose agent is live.
+/// The start of the place's current stage whose agent has not exited.
 fn current_agent(held: &HeldState) -> Option<&StartHeld> {
     let stage = &held.stages[held.current?];
-    stage.start.as_ref().filter(|start| start.live)
+    stage.start.as_ref().filter(|start| !start.exited())
 }
 
 /// Where the terminal shows `status`'s clues, given it from the readings

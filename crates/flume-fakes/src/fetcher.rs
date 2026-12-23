@@ -1,9 +1,11 @@
 use crate::{lock, FakeGit, FakeHost, Log};
 use flume_seams::{
-    rfc3339_of, CopiesRead, Fetcher, HeadFor, Host, RemoteCopy, RemoteHead, Seconds, ORIGIN,
+    rfc3339_of, CopiesBy, CopiesRead, Fetcher, HeadFor, Host, RemoteCopy, RemoteHead, Seconds,
+    ORIGIN,
 };
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 /// The host's fetcher over the fake git: each head answered from the fake
 /// git's state of the remote, the host's copy of it brought up as a fetch
@@ -12,7 +14,8 @@ use std::sync::{Arc, Mutex};
 /// stands until it is answered again, and the copies; and reads back each
 /// ask in order, `head <repository> <remote> <branch> <act>` or
 /// `record_default_branch <repository>`, and `copies <repository>`, which
-/// makes no call. Where no copies are scripted, it gives each remote it
+/// makes no call; and the bound of each read of copies for status, apart
+/// from that log. Where no copies are scripted, it gives each remote it
 /// fetched, when the last fetch the remote answered began and ended on
 /// the fake host's clock, and the words of a refusal that stands since
 /// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
@@ -40,6 +43,8 @@ struct FetcherState {
     fetched: BTreeMap<(String, String), Fetched>,
     /// Whether it is set to fetch for flume itself, naming no refresh.
     for_itself: bool,
+    /// Each read of copies for status, by its repository and its bound.
+    bounds: Vec<(String, Instant)>,
 }
 
 /// When a remote's last answered fetch began and ended, and the words of
@@ -79,6 +84,12 @@ impl FakeFetcher {
     /// place of those its fetches left.
     pub fn set_copies(&self, repository: &str, answer: CopiesRead) {
         lock(&self.state).scripted.insert(repository.into(), answer);
+    }
+
+    /// Each read of copies for status it was asked, in order: its
+    /// repository, and the moment it was to answer by.
+    pub fn bounds(&self) -> Vec<(String, Instant)> {
+        lock(&self.state).bounds.clone()
     }
 
     /// It fetches for flume itself from now on, as flume's own git fetcher
@@ -175,6 +186,16 @@ impl Fetcher for FakeFetcher {
                     refused: fetched.refused.clone(),
                 })
                 .collect(),
+        }
+    }
+
+    /// The seam's own form: the copies it holds, whatever the bound, which
+    /// it keeps for the test.
+    fn read_copies(&self, repository: &str, until: Instant) -> CopiesBy {
+        lock(&self.state).bounds.push((repository.into(), until));
+        CopiesBy {
+            copies: self.copies(repository),
+            last_read: None,
         }
     }
 

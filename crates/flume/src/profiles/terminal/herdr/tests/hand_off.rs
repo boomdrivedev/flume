@@ -377,6 +377,10 @@ impl Terminal for Handed {
         self.fake.program_process(agent)
     }
 
+    fn watch(&self, agent: &Identity, wake: flume_seams::Wake) -> Box<dyn flume_seams::Watch> {
+        self.fake.watch(agent, wake)
+    }
+
     fn starts(&self, kind: &str, env: &BTreeMap<String, String>) -> Result<(), String> {
         self.fake.starts(kind, env)
     }
@@ -454,6 +458,8 @@ fn launched_through(world: &World, herdr: Herdr) -> (Engine, PlaceId, Identity) 
                 trust: None,
                 ran: false,
                 program: None,
+                pid: None,
+                started: None,
             },
         )
         .expect("code's pane kept");

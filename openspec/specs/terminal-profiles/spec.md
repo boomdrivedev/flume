@@ -11,17 +11,17 @@ its question read; what it made tidied; and a place's clues shown.
 ### Requirement: The terminal through herdr
 
 The herdr profile SHALL open, send to, read and close agents through
-herdr, and keep no watch (94 to 98, 122, C.5). Every herdr command,
-state name, error code and field it reads SHALL be checked against the
-pinned herdr, and every herdr call SHALL run under a bound, ten seconds
-where the call states none, with the caller's `HERDR_*` stripped and
-the recorded server's socket passed; a call past its bound SHALL read
-unknown or refused in herdr's words (98, core.29; record 0016).
+herdr, and arm a watch on each one's exit (94 to 98, 122, C.5). Every
+herdr command, state name, error code and field it reads SHALL be checked against the pinned herdr, and
+every herdr call SHALL run under a bound, ten seconds where the call
+states none, with the caller's `HERDR_*` stripped and the recorded
+server's socket passed; a call past its bound SHALL read unknown or
+refused in herdr's words (98, core.29; record 0016).
 
 #### Scenario: Seam scenarios against herdr
 
 - **WHEN** the terminal seam's scenarios run against the profile on a herdr server the test starts
-- **THEN** each passes: no second agent under a live identity, and no close reported that did not happen (98)
+- **THEN** each passes: no second agent under a live identity, no close reported that did not happen, and each watch hears its agent's exit (98)
 
 #### Scenario: A herdr call that never answers
 
@@ -215,26 +215,6 @@ not make (137, 138, C.5; record 0018).
 - **WHEN** a person has opened a pane in a base's workspace and the last place on that base is dropped
 - **THEN** the place's tab is closed, the workspace left open, and status names it with the person's pane (S48)
 
-### Requirement: herdr names what it keeps from one listing of each server
-
-For the workspaces that a pane flume did not open holds, the herdr
-profile SHALL ask each server that a workspace's record names for one
-`tab list` and at most one `pane list`, neither naming a workspace, and
-SHALL ask a server that no record names nothing. It SHALL read a
-workspace of which the listing gives no tab as one herdr no longer has,
-and SHALL name nothing of a server that refuses or gives no answer. A
-tidy keeps its own calls for the one workspace it acts on.
-
-#### Scenario: 60 workspaces recorded, 58 of them gone
-
-- **WHEN** status is asked while the records name 60 workspaces of one server, of which herdr has two, one with a live place's tab and one with none and a pane flume did not open
-- **THEN** the server is asked one `tab list` and one `pane list`, and status names the last workspace with that pane
-
-#### Scenario: One server of two refuses
-
-- **WHEN** status is asked while one of two servers refuses every call, and the other has a workspace held by a pane flume did not open
-- **THEN** status names the other's workspace, and nothing of the first
-
 ### Requirement: herdr shows clues
 
 The herdr profile SHALL show, by `pane report-metadata` and `workspace
@@ -242,7 +222,8 @@ report-metadata` with `--source flume`, the pane's stage and state as
 its title and the short form of its place's line as its `flume` token,
 the row herdr's sidebar shows, and the count of the places on its base
 as the workspace's `flume` token, a failure logged and failing nothing
-(139, C.5; record 0018).
+(139, C.5; record 0018). A recorded workspace that herdr answers
+`workspace_not_found` SHALL have its record dropped, failing nothing.
 
 #### Scenario: Titles follow a stage
 
@@ -253,6 +234,11 @@ as the workspace's `flume` token, a failure logged and failing nothing
 
 - **WHEN** a change place's code stage keeps working while the change at its head goes from 2 tasks ticked of 5 to 3, and a settle runs against the pinned herdr's server
 - **THEN** that settle reports the pane's title and its token `flume=code 1/2 · run 1 · tasks 3/5 · working`, and the next settle, with nothing changed, reports nothing (139)
+
+#### Scenario: A workspace herdr no longer has
+
+- **WHEN** the unit test `a_show_that_herdr_answers_a_workspace_gone_drops_its_record` shows a place's clues over a stand-in herdr that logs each call and answers `workspace_not_found` for one of the base's two recorded workspaces, and then shows new clues and asks `kept` and a tidy of another place on that base
+- **THEN** the first show answers shown with nothing failed and drops that workspace's record, and the stand-in logs no later call that names that workspace (139)
 
 ### Requirement: What herdr reads of an agent
 
@@ -277,7 +263,7 @@ close only once the pane is gone (90, 96, 97; record 0016).
 #### Scenario: A pane herdr could not bring back
 
 - **WHEN** after herdr's server restarts it lists a place's pane with a `restore_error`
-- **THEN** the profile reads the agent stopped, and the core reads the stage lost (45, 77)
+- **THEN** the profile reads the agent stopped, its watch answers the process it watched gone, and the core reads the stage lost (45, 77)
 
 ### Requirement: herdr's send leaves nothing typed, and its screen
 
@@ -316,7 +302,7 @@ under the printed command none (7).
 
 ### Requirement: The printed command
 
-The printed-command profile SHALL answer open with the command, its prompt carried in it, for a person to run in the place, the launcher's words leading the program and its arguments where the command carries them; refuse send and close; tidy nothing and show nothing; read the agent stopped only once the agent's own record says its session ended (134); give no screen (136); and settle nothing (32, 38, 122, C.5).
+The printed-command profile SHALL answer open with the command, its prompt carried in it, for a person to run in the place, flume's lease leading the launcher's words, the program and its arguments; refuse send and close; tidy nothing and show nothing; read every agent's state unknown, its exit heard from its lease alone; give no screen (136); and settle nothing (32, 38, 122, C.5).
 
 #### Scenario: A tell under the printed command
 
@@ -330,8 +316,8 @@ The printed-command profile SHALL answer open with the command, its prompt carri
 
 #### Scenario: The launcher's line
 
-- **WHEN** the profile test `the_printed_command_prints_the_launchers_line` opens a command of `amp` naming the launcher `/opt/flume/bin/flume` with `ack launched --`
-- **THEN** its line runs `/opt/flume/bin/flume ack launched -- amp` in the place under the command's environment file
+- **WHEN** the profile test `the_printed_command_prints_the_launchers_line` opens a command of `amp` naming the launcher `/opt/flume/bin/flume` with `ack launched --`, the profile built with flume at `/opt/flume/bin/flume`
+- **THEN** its line runs `/opt/flume/bin/flume ack leased -- /opt/flume/bin/flume ack launched -- amp` in the place under the command's environment file
 
 ### Requirement: The printed command's environment
 
@@ -571,14 +557,15 @@ running no herdr command for it (119, 122, 208, C.5).
 ### Requirement: The terminal through Rex
 
 The Rex profile SHALL open, send to, read and close agents through Rex,
-and keep no watch and settle nothing; every command, field and refusal
-it reads SHALL be checked against the pinned Rex, 1.0.1 or later at API
-revision 12 (94 to 98, 119, 122, C.5; core.22).
+keep no watch over the host, arm one watch on each agent's exit, and
+settle nothing; every command, field, event and refusal it reads SHALL
+be checked against the pinned Rex, 1.0.1 or later at API revision 12
+(94 to 98, 119, 122, C.5; core.22).
 
 #### Scenario: Seam scenarios against Rex
 
 - **WHEN** the terminal seam's scenarios run against the profile, its servers under a state folder the test makes
-- **THEN** each passes: no second agent under a live identity, and no close reported that did not happen (98)
+- **THEN** each passes: no second agent under a live identity, no close reported that did not happen, and each watch hears its agent's exit (98)
 
 #### Scenario: A quiet block with nothing delivered
 
@@ -991,7 +978,8 @@ The Rex profile's show SHALL answer shown where it set a label, shows
 none where the records hold no window of the place and no Rex session of
 its base, and failed, naming each not labelled with Rex's words or the
 bound, where any was not; a window or Rex session Rex answers not found,
-or whose server does not run, SHALL be passed over (139; core.29).
+or whose server does not run, SHALL be passed over (139; core.29), and
+the record of one Rex answers not found SHALL be dropped.
 
 #### Scenario: A window Rex closed
 
@@ -1007,6 +995,11 @@ or whose server does not run, SHALL be passed over (139; core.29).
 
 - **WHEN** show is asked of a place for which the records hold no window and its base no Rex session
 - **THEN** it answers shows none, and no Rex call is made
+
+#### Scenario: A window Rex answers not found
+
+- **WHEN** the unit test `a_rex_show_that_rex_answers_a_window_gone_drops_its_record` shows a place's clues over a stand-in Rex that logs each call and answers not found for the place's recorded window, and then shows new clues
+- **THEN** the first show passes the window over with nothing failed and drops its record, the base's Rex session is labelled, and the stand-in logs no later call that names that window (139)
 
 ### Requirement: Where Rex shows a place's clues
 
@@ -1573,3 +1566,256 @@ The herdr profile's pane shell SHALL mark its start in the start's own folder be
 
 - **WHEN** the unit test `a_pane_herdr_ran_its_own_shell_in_is_refused` opens an agent and a run where herdr answers every call but runs no shell of flume's, and `pane process-info` names `/bin/zsh`
 - **THEN** each is refused naming `/bin/zsh`, `shell_mode = "login"` and `herdr server reload-config`, no `agent start` and no `pane run` is called, and each pane is closed
+
+### Requirement: herdr's watch is its agent's process exit
+
+The herdr profile's open SHALL keep in its record the process it checked running the agent's program, by id and start time, before it answers opened, and the watch SHALL arm the operating system's exit notice, kqueue on macOS and a pidfd on Linux, on that process alone. A process gone, or one of that id started at another time, SHALL be heard gone at once, so neither a reused id nor a program run again, herdr's restore among them, is watched (`an-agent-lives-until-its-machine-sends-its-exit`).
+
+#### Scenario: An agent's program exits
+
+- **WHEN** the tools test `herdrs_watch_hears_its_agents_exit` opens an agent of the kind `amp` under the pinned herdr, arms its watch, and ends its program in its pane
+- **THEN** the watch answers nothing while the program runs, and within a second of its end calls its wake and answers it ended
+
+#### Scenario: The open keeps the agent's process
+
+- **WHEN** the tools test `herdrs_open_keeps_its_agents_process` opens an agent of the kind `amp` under the pinned herdr and reads its record before any watch is armed
+- **THEN** the record holds the id and the start time of the process that runs the agent's program in its pane
+
+#### Scenario: A program run again in the agent's pane
+
+- **WHEN** the tools test `herdrs_watch_never_takes_a_process_its_open_did_not_keep` opens an agent of the kind `amp` under the pinned herdr, ends its program, runs the same program again in its pane, and then arms its watch
+- **THEN** the watch answers gone at once, and the record still holds the process its open kept
+
+#### Scenario: A process of another start time
+
+- **WHEN** the unit test `an_exit_notice_on_another_start_time_is_gone` arms an exit notice on the id of a process that runs, naming a start time other than its own
+- **THEN** the notice answers gone at once, and arms nothing
+
+#### Scenario: A process that ended before its notice
+
+- **WHEN** the unit test `an_exit_notice_on_an_ended_process_is_gone` arms an exit notice on a child process that has ended and been reaped
+- **THEN** the notice answers gone at once
+
+### Requirement: herdr's watch hears its pane where it reads no process
+
+Where the herdr profile's record of an agent keeps no process, as one written before with no program or after an open that read no start time, its watch SHALL be herdr 0.9.5's `pane.exited` and `pane.closed` for the agent's pane, by one subscription to each server's socket, reading and keeping no process; a pane gone when armed SHALL be heard gone, and a subscription that does not answer within its bound or ends, its sender out of reach (`an-agent-lives-until-its-machine-sends-its-exit`).
+
+#### Scenario: A pane closed
+
+- **WHEN** the tools test `herdrs_watch_hears_its_pane_where_it_reads_no_process` opens an agent under the pinned herdr, writes its record as one written before with no program, arms its watch, and closes its pane
+- **THEN** the watch calls its wake and answers the agent ended
+
+#### Scenario: A pane already gone
+
+- **WHEN** the same test arms a watch on that agent's record again once its pane is gone
+- **THEN** the watch answers gone at once
+
+### Requirement: Rex's watch is its block's exit from its server
+
+The Rex profile SHALL arm an agent's watch by reading its block's `process`: not found or no server at its socket gone, and `last_exit` set its code, at once; else by `rex wait` on the block, naming its server with the caller's `REX_*` stripped and its connection bounded, whose payload, the block's `child_exited`, gives the exit code. A wait ending with no payload, or a call past its bound, SHALL leave its sender out of reach (`rex-is-flumes-second-terminal-bound-and-checked-as-herdr-is`).
+
+#### Scenario: A block's exit code
+
+- **WHEN** the tools test `rexs_watch_hears_its_blocks_exit_code` opens an agent under the pinned Rex, arms its watch, and its program exits with code 7
+- **THEN** the watch calls its wake and answers the exit with code 7
+
+#### Scenario: A block that exited before its watch
+
+- **WHEN** the tools test `rexs_watch_on_an_exited_block_hears_its_code_at_once` arms a watch on an agent whose program already exited with code 2
+- **THEN** the watch answers the exit with code 2 at its first answer, and no wait runs
+
+#### Scenario: A server that does not answer
+
+- **WHEN** the tools test `rexs_watch_is_out_of_reach_while_its_server_does_not_answer` stops an agent's server so it answers nothing, and arms the agent's watch
+- **THEN** within its bound the watch answers its sender out of reach, naming the bound
+
+### Requirement: Rex's watch ends its wait only while the wait runs
+
+Dropping a Rex watch SHALL end a `rex wait` that still runs, with its process group, and SHALL signal nothing once the wait has been reaped, since its group's id may then be another process's (`rex-is-flumes-second-terminal-bound-and-checked-as-herdr-is`).
+
+#### Scenario: A watch dropped after its wait ended
+
+- **WHEN** the unit test `a_rex_watch_signals_its_waits_group_only_while_its_wait_is_unreaped` arms a watch over a stand-in `rex wait` that prints its payload and exits, then one over a stand-in that runs on, and drops each
+- **THEN** the first answers the exit with its code, its wait reaped before the drop, which signals nothing, and the drop of the second ends its wait's group
+
+### Requirement: Each watch reaches only its own machine
+
+Each terminal profile's watch SHALL reach only the terminal's server on flume host's own machine, by its local socket: no herdr call SHALL name `--remote` or `--machine`, and the Rex profile SHALL leave out of reach, naming it, a block whose record names a server by an address that is no local socket, so no exit crosses machines (`an-agent-lives-until-its-machine-sends-its-exit`).
+
+#### Scenario: A Rex record naming another machine
+
+- **WHEN** the unit test `a_rex_watch_on_another_machines_server_is_out_of_reach` arms a watch on a record whose socket is `tcp://host:7777`
+- **THEN** the watch answers its sender out of reach, naming that address, and runs no Rex command
+
+#### Scenario: herdr's calls
+
+- **WHEN** the unit test `no_herdr_call_names_another_machine` builds each call the herdr profile makes, its watch's subscription among them
+- **THEN** none names `--remote` or `--machine`, and each names the recorded server's local socket
+
+### Requirement: The printed command runs its agent under flume's lease
+
+The printed-command profile SHALL lead each line it prints with flume's lease, `<flume> ack leased --`, before the hold's and the launcher's words, and SHALL arm a start's watch on the lease that this keeps in the place's own folder: gone for an identity it never printed, no sender before the first renewal, the exit with its code once the lease ends, lapsed once its time passes unrenewed, and nothing otherwise, calling its wake at the lapse (`an-agent-lives-until-its-machine-sends-its-exit`).
+
+#### Scenario: The lease's answers
+
+- **WHEN** the profile test `the_printed_commands_watch_reads_its_lease` arms a watch on a start with no lease, then writes its lease renewed, then lets its time pass on the clock it is given, and arms another on a lease ended with code 0
+- **THEN** the first answers no sender, then nothing, then lapsed, its wake called once at the lapse, and the second the exit with code 0
+
+### Requirement: herdr's kept names what its tidies recorded
+
+The herdr profile's tidy SHALL record each tab and each workspace it
+keeps with what holds it, and drop a workspace's words where it finds a
+live place's tab there. A tab a tidy kept SHALL count as no live place's.
+`kept` SHALL name each tab so recorded, and each workspace so recorded
+that no live place's tab is recorded in, from the records alone, asking
+herdr nothing (138; `an-agent-lives-until-its-machine-sends-its-exit`).
+
+#### Scenario: kept asks herdr nothing
+
+- **WHEN** the unit test `herdrs_kept_reads_its_records_and_asks_herdr_nothing` records, over a stand-in herdr that logs each call, one workspace a tidy kept for a person's pane, one recorded with no tidy's words, and one a tidy kept in which a live place's tab is now recorded, and asks `kept`
+- **THEN** `kept` names the first with the person's pane and neither other, and the stand-in logs no call (138)
+
+#### Scenario: One status of 60 workspaces on each of two servers
+
+- **WHEN** the unit test `one_status_names_what_tidies_kept_of_60_workspaces_and_lists_nothing` records 60 workspaces on each of two servers, one on each kept by a tidy for a person's pane, and asks status over a stand-in herdr that logs each call
+- **THEN** status names the two with the person's panes, and the stand-in logs no `tab list` and no `pane list` (138)
+
+### Requirement: The record of a tab that herdr's tidy kept goes with the tab
+
+The record of a tab that a tidy kept SHALL go once a later tidy finds
+that herdr no longer lists the tab, or once herdr answers its workspace
+gone (138; `an-agent-lives-until-its-machine-sends-its-exit`).
+
+#### Scenario: A tab a person's pane holds
+
+- **WHEN** the unit test `a_tab_a_persons_pane_holds_is_named_until_herdr_lists_it_no_more` tidies a place, over a stand-in herdr that logs each call and lists a person's pane in the place's own tab, and asks `kept`, and then has herdr list that tab no more and tidies another place on the base
+- **THEN** the tidy closes nothing, and `kept` names the tab and its workspace, each with the person's pane, with no call; after the second tidy it names that tab no more (138)
+
+### Requirement: herdr's tidy closes no workspace whose panes it cannot read
+
+The herdr profile's tidy SHALL close no workspace whose panes herdr gives
+no answer for, and SHALL name it kept (138;
+`when-a-place-goes-what-the-terminal-made-for-it-goes-and-nothing-a-person-put-there`).
+
+#### Scenario: Panes herdr gives no answer for
+
+- **WHEN** the unit test `a_workspace_whose_panes_are_unread_is_not_closed` tidies a place over a stand-in herdr that lists the workspace's tabs and refuses its panes
+- **THEN** the tidy names the workspace kept, with herdr's words, and closes nothing (138)
+
+### Requirement: Rex's kept names what its tidies recorded
+
+The Rex profile's tidy SHALL record each window and Rex session it keeps
+with what holds it. `kept` SHALL name each window a tidy kept, and each
+Rex session so recorded in which no live place's window is recorded,
+from the records alone, asking Rex nothing. A kept window's record SHALL
+go once a tidy finds its Rex session no longer lists the window, or once
+Rex answers that Rex session gone (138;
+`an-agent-lives-until-its-machine-sends-its-exit`).
+
+#### Scenario: kept asks Rex nothing
+
+- **WHEN** the unit test `rexs_kept_reads_its_records_and_asks_rex_nothing` records, over a stand-in Rex that logs each call, one window and one Rex session a tidy kept for a person's block, and one Rex session in which a live place's window is now recorded, and asks `kept`
+- **THEN** `kept` names the window and the first Rex session with the person's block and not the other, and the stand-in logs no call (138)
+
+#### Scenario: A window a person's block held
+
+- **WHEN** the unit test `a_window_a_tidy_kept_is_named_until_rex_lists_it_no_more` records two windows a tidy kept in the base's Rex session, over a stand-in Rex that lists one of them, tidies another place on the base, and asks `kept`
+- **THEN** `kept` names the window still listed and not the other (138)
+
+### Requirement: herdr's open answers unanswered where herdr gave no answer
+
+The herdr profile's open and run SHALL answer unanswered, naming the call and its bound, where herdr gave any call of it no answer within its bound, and SHALL then ask herdr nothing more, close nothing and keep its record of the start. A call that never ran before herdr was asked to make anything SHALL stay a refusal (`the-terminal-seam-opens-one-agent-per-identity-and-answers-within-its-bound`).
+
+#### Scenario: Each call of an open that goes unanswered
+
+- **WHEN** the unit test `an_open_herdr_does_not_answer_is_unanswered_and_keeps_its_record` opens over herdr's recorded answers that give in turn `workspace create`, `tab create`, `pane split` and `agent start` no answer, and runs a command over answers that give its `tab create` none
+- **THEN** each open, and the run, answers unanswered naming that call and its bound, no call follows it, and the start's record stands
+
+#### Scenario: herdr could not be run
+
+- **WHEN** the unit test `an_open_that_never_ran_herdr_is_refused` opens where no herdr program can be run
+- **THEN** the open answers refused in those words, and no record stands
+
+### Requirement: herdr's record of an unanswered open names the start
+
+The record that the herdr profile writes before it asks herdr to make anything SHALL name the start's identity, its server, its place, a digest of its secret and, once known, its pane. It SHALL hold no secret. It SHALL outlive flume host, and SHALL go only once the start is closed or herdr has answered that nothing of it runs (`flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages`).
+
+#### Scenario: A record read by another flume host
+
+- **WHEN** the unit test `an_unanswered_opens_record_is_found_by_another_profile` leaves a `workspace create` unanswered, makes the profile again over the same records, and has herdr list the workspace's pane
+- **THEN** the second profile finds the pane under the start's identity, and no record's text holds the secret
+
+### Requirement: herdr finds what an unanswered open left
+
+For a start whose open went unanswered, the herdr profile SHALL look by its recorded pane, then by its agent's herdr name, then for a pane of its server whose process carries the start's secret. It SHALL record the pane it finds, with its tab and its workspace, so the place's tidy closes them, and SHALL take no pane by its label or its folder alone (`when-a-place-goes-what-the-terminal-made-for-it-goes-and-nothing-a-person-put-there`).
+
+#### Scenario: A workspace that came up late
+
+- **WHEN** the unit test `a_workspace_that_came_up_late_is_found_by_its_starts_secret` leaves a `workspace create` unanswered, then has herdr list two panes in workspaces of the base's label, one of a stand-in process that carries the start's secret and one of a process that does not
+- **THEN** the state reads stopped and the watch hears no exit, the first pane, its tab and its workspace are recorded, the close closes that pane alone, and the next open in the base makes no second workspace
+
+#### Scenario: An agent that started late
+
+- **WHEN** the unit test `an_agent_that_started_late_is_found_by_its_name` leaves an `agent start` unanswered, then has herdr answer `agent get` with the agent working
+- **THEN** the state reads working, and the close closes its pane
+
+#### Scenario: The pinned herdr answers late
+
+- **WHEN** the tools test `herdr_finds_what_an_unanswered_open_left` freezes the pinned herdr's server while an agent is opened with a short bound, and lets it run again once the open has answered
+- **THEN** the open answers unanswered, the profile finds what came up under the start's identity, its close ends it, and herdr then lists no pane that carries the start's secret
+
+### Requirement: herdr tells a pane whose environment the system hides by its shell's mark
+
+flume's pane shell SHALL write its process id into the start's own folder before it does anything else. Where the system hides the environment of a pane's process, the herdr profile SHALL take the pane as the start's only where that file names the process, or one it runs. It SHALL never take a pane whose process began before the open was asked (`the-terminal-seam-opens-one-agent-per-identity-and-answers-within-its-bound`).
+
+#### Scenario: A pane whose shell's environment the system hides
+
+- **WHEN** the unit test `a_shell_whose_environment_is_hidden_is_told_by_its_mark` leaves a `workspace create` unanswered, then has herdr list a pane whose process is a `/bin/sh` that named itself in the start's own folder
+- **THEN** the watch hears no exit, and that pane is recorded as the start's
+
+### Requirement: herdr answers nothing left only on two reads a bound apart
+
+The herdr profile SHALL hear a start whose open went unanswered gone only where two answered reads find nothing of it, the second begun at least one call's bound after the first, or where no server listens at its socket. An unanswered read, or a pane in a workspace of the base's label whose process it cannot read, SHALL leave the start's watch out of reach (`an-agent-lives-until-its-machine-sends-its-exit`).
+
+#### Scenario: Nothing found, then nothing again
+
+- **WHEN** the unit test `nothing_left_is_heard_only_on_two_reads_a_bound_apart` arms the watch of an unanswered start over answers that list no pane of it, again at once, and again a bound later
+- **THEN** the first two watches are out of reach, and the third hears the start gone and its record goes
+
+#### Scenario: A pane that comes up between the reads
+
+- **WHEN** the same test has the pane listed at the read a bound later
+- **THEN** the watch hears no exit, and the start is found in that pane
+
+#### Scenario: A read with no answer
+
+- **WHEN** the unit test `an_unread_pane_or_an_unanswered_read_is_never_nothing_left` gives `pane list` no answer, and then lists a pane of the base's workspace whose process cannot be read
+- **THEN** the watch is out of reach each time, naming why, and the record stands
+
+### Requirement: Rex's open answers unanswered where Rex gave no answer
+
+The Rex profile's open and run SHALL answer unanswered, naming the call and its bound, where Rex gave any call of it no answer within its bound, and SHALL then ask Rex nothing more, close nothing and keep the start's record, which holds a digest of its secret and never the secret. A call that never ran before Rex was asked to make anything SHALL stay a refusal (`rex-is-flumes-second-terminal-bound-and-checked-as-herdr-is`).
+
+#### Scenario: Each call of a Rex open that goes unanswered
+
+- **WHEN** the unit test `an_open_rex_does_not_answer_is_unanswered_and_keeps_its_record` opens over Rex's recorded answers that give in turn `session.create`, `session.new_window` and `session.new_split` no answer, and runs a command over answers that give its `session.new_window` none
+- **THEN** each open, and the run, answers unanswered naming that call and its bound, no call follows it, and the start's record stands
+
+#### Scenario: Rex could not be run
+
+- **WHEN** the unit test `an_open_that_never_ran_rex_is_refused` opens where no Rex program can be run
+- **THEN** the open answers refused in those words, and no record stands
+
+### Requirement: Rex finds what an unanswered open left
+
+For a start whose open went unanswered, the Rex profile SHALL look in each Rex session of its server for the block labelled the start's Rex name, and SHALL refuse one whose child it reads without the start's secret. It SHALL record the block with its window and its Rex session, and SHALL hear the start gone only where two answered reads a call's bound apart find none, or no server listens at its socket (`rex-is-flumes-second-terminal-bound-and-checked-as-herdr-is`).
+
+#### Scenario: A block that came up late
+
+- **WHEN** the unit test `a_block_that_came_up_late_is_found_by_its_label` leaves a `session.create` unanswered, then has Rex list a session whose block carries the start's Rex name
+- **THEN** the state reads the block's program, the block, its window and its Rex session are recorded, and the close ends that block
+
+#### Scenario: No block of the start
+
+- **WHEN** the unit test `rex_hears_nothing_left_only_on_two_reads_a_bound_apart` arms the watch over answers with no such block, again at once, and again a bound later
+- **THEN** the first two watches are out of reach, and the third hears the start gone and its record goes

@@ -1,8 +1,9 @@
-//! What one status reads of herdr: over the workspaces flume holds
-//! records of, one `tab list` and one `pane list` on each server, none
-//! naming a workspace, and each record file of a tab or a workspace once.
-//! The profile runs under the core over a stand-in herdr that logs each
-//! call (status-reads-each-fact-where-it-lives-and-changes-nothing).
+//! What one status reads of herdr: each record file of a tab or a
+//! workspace once, whatever it shows, and no listing of herdr's, since what
+//! a tidy kept is named from the records. The profile runs under the core
+//! over a stand-in herdr that logs each call
+//! (status-reads-each-fact-where-it-lives-and-changes-nothing,
+//! an-agent-lives-until-its-machine-sends-its-exit).
 
 use super::super::super::common::reads;
 use super::hand_off::Through;
@@ -15,60 +16,13 @@ use flume_seams::Launch;
 const OWN: &str = "/run/h.sock";
 const OTHER: &str = "/run/other.sock";
 
-/// A stand-in herdr's one server: its tabs and its panes, each by its
-/// workspace and its id, or a refusal of every call.
-#[derive(Clone, Default)]
-struct Standing {
-    tabs: Vec<(String, String)>,
-    panes: Vec<(String, String)>,
-    refuses: bool,
-}
-
-/// Each part of `parts` in the workspace asked, or in any where none is,
-/// as herdr lists it under `key`; refused where herdr has no such
-/// workspace, as herdr 0.9.5 refuses it.
-fn listing(
-    server: &Standing,
-    parts: &[(String, String)],
-    key: &str,
-    workspace: Option<&str>,
-) -> Answer {
-    let has = |id: &str| server.tabs.iter().any(|(workspace, _)| workspace == id);
-    if workspace.is_some_and(|id| !has(id)) {
-        return printed(json!({
-            "error": { "code": "workspace_not_found", "message": "no such workspace" }
-        }));
-    }
-    let listed: Vec<Value> = parts
-        .iter()
-        .filter(|(within, _)| workspace.is_none_or(|id| id == within))
-        .map(|(within, id)| json!({ "workspace_id": within, format!("{key}_id"): id }))
-        .collect();
-    printed(json!({ "result": { format!("{key}s"): listed } }))
-}
-
-/// The profile over a stand-in herdr of `servers`, by their sockets.
-fn over_servers(
-    name: &str,
-    servers: BTreeMap<PathBuf, Standing>,
-) -> (Herdr, Arc<Answers>, PathBuf) {
-    over_answers(name, move |call| {
-        let server = call.socket.and_then(|socket| servers.get(socket));
-        let Some(server) = server.filter(|server| !server.refuses) else {
-            return printed(json!({
-                "error": { "code": "server_not_running", "message": "no server" }
-            }));
-        };
-        match call.args {
-            ["tab", "list"] => listing(server, &server.tabs, "tab", None),
-            ["tab", "list", "--workspace", id] => listing(server, &server.tabs, "tab", Some(id)),
-            ["pane", "list"] => listing(server, &server.panes, "pane", None),
-            ["pane", "list", "--workspace", id] => listing(server, &server.panes, "pane", Some(id)),
-            ["pane", "get", id, ..] => printed(json!({
-                "result": { "pane": { "pane_id": id, "agent": "amp", "agent_status": "idle" } }
-            })),
-            _ => printed(json!({ "result": {} })),
-        }
+/// The profile over a stand-in herdr whose every agent is idle.
+fn over_idle(name: &str) -> (Herdr, Arc<Answers>, PathBuf) {
+    over_answers(name, |call| match call.args {
+        ["pane", "get", id, ..] => printed(json!({
+            "result": { "pane": { "pane_id": id, "agent": "amp", "agent_status": "idle" } }
+        })),
+        _ => printed(json!({ "result": {} })),
     })
 }
 
@@ -129,89 +83,43 @@ fn listings(answers: &Answers) -> Vec<String> {
         .collect()
 }
 
-fn pairs(parts: &[(&str, &str)]) -> Vec<(String, String)> {
-    parts
-        .iter()
-        .map(|(workspace, id)| (workspace.to_string(), id.to_string()))
-        .collect()
+/// The record of the workspace of `base` on `socket` marked as a tidy marks
+/// one it kept, with `words`.
+fn tidied(herdr: &Herdr, socket: &str, base: &str, words: &str) {
+    let of = PlaceRef {
+        repository: REPOSITORY.into(),
+        base: base.into(),
+        ..place()
+    };
+    let record = herdr
+        .base_records(&of)
+        .into_iter()
+        .find(|record| record.socket == Path::new(socket))
+        .expect("the workspace's record");
+    mark_kept(&record, Some(words));
 }
-
-/// A server that holds `w1` with a live place's tab and `w2` with a tab
-/// of no place, a person's pane in each.
-fn two_standing() -> Standing {
-    Standing {
-        tabs: pairs(&[("w1", "w1:t1"), ("w2", "w2:t1")]),
-        panes: pairs(&[("w1", "w1:p1"), ("w2", "w2:p1"), ("w2", "w2:p2")]),
-        refuses: false,
-    }
-}
-
-const HELD: &str = "the workspace r b2 (w2), held by the pane w2:p1, w2:p2 flume did not open";
 
 #[test]
-fn one_status_lists_a_servers_tabs_and_panes_once_for_60_workspaces() {
-    // 60 records of one server's workspaces: 58 of workspaces herdr no
-    // longer has, one with a live place's tab, and one with none and two
-    // panes flume did not open, which both parts of status name.
-    let (herdr, answers, scratch) = over_servers(
-        "status-sixty",
-        BTreeMap::from([(PathBuf::from(OWN), two_standing())]),
-    );
-    for n in 1..=60 {
-        workspace(&herdr, OWN, &format!("w{n}"), &format!("b{n}"));
+fn one_status_names_what_tidies_kept_of_60_workspaces_and_lists_nothing() {
+    // 60 workspaces recorded on each of two servers, one on each kept by a
+    // tidy: both parts of status name the two, and no server is asked for
+    // its tabs or its panes.
+    let (herdr, answers, scratch) = over_idle("status-sixty");
+    for socket in [OWN, OTHER] {
+        for n in 1..=60 {
+            workspace(&herdr, socket, &format!("w{n}"), &format!("b{n}"));
+        }
     }
-    tab(&herdr, OWN, "w1:t1", "/r/places/fix--live");
+    let held =
+        |id: &str| format!("the workspace r b2 (w2), held by the pane {id} flume did not open");
+    tidied(&herdr, OWN, "b2", &held("w2:p1"));
+    tidied(&herdr, OTHER, "b2", &held("w2:p2"));
     let (_, host) = status(&World::new(), &herdr);
-    assert_eq!(host.terminal_kept, vec![HELD.to_string()]);
+    let mut named = host.terminal_kept.clone();
+    named.sort();
+    assert_eq!(named, vec![held("w2:p1"), held("w2:p2")]);
     assert_eq!(host.terminals.len(), 1);
     assert_eq!(host.terminals[0].kept, host.terminal_kept);
-    assert_eq!(
-        listings(&answers),
-        vec![
-            format!("tab list HERDR_SOCKET_PATH={OWN}"),
-            format!("pane list HERDR_SOCKET_PATH={OWN}"),
-        ]
-    );
-    let _ = fs::remove_dir_all(scratch);
-}
-
-#[test]
-fn a_server_that_refuses_names_nothing_and_the_others_workspace_is_named() {
-    let refusing = Standing {
-        refuses: true,
-        ..two_standing()
-    };
-    let (herdr, answers, scratch) = over_servers(
-        "status-refusing",
-        BTreeMap::from([
-            (PathBuf::from(OWN), refusing),
-            (PathBuf::from(OTHER), two_standing()),
-        ]),
-    );
-    for socket in [OWN, OTHER] {
-        workspace(&herdr, socket, "w2", "b2");
-    }
-    let (_, host) = status(&World::new(), &herdr);
-    assert_eq!(host.terminal_kept, vec![HELD.to_string()]);
-    assert_eq!(
-        listings(&answers),
-        vec![
-            format!("tab list HERDR_SOCKET_PATH={OWN}"),
-            format!("tab list HERDR_SOCKET_PATH={OTHER}"),
-            format!("pane list HERDR_SOCKET_PATH={OTHER}"),
-        ]
-    );
-    let _ = fs::remove_dir_all(scratch);
-}
-
-#[test]
-fn a_status_with_no_workspace_recorded_lists_nothing() {
-    let (herdr, answers, scratch) = over_servers(
-        "status-none",
-        BTreeMap::from([(PathBuf::from(OWN), two_standing())]),
-    );
-    let (_, host) = status(&World::new(), &herdr);
-    assert_eq!(host.terminal_kept, Vec::<String>::new());
     assert_eq!(listings(&answers), Vec::<String>::new());
     let _ = fs::remove_dir_all(scratch);
 }
@@ -225,13 +133,7 @@ fn one_status_reads_each_record_of_a_tab_or_a_workspace_once() {
     let world = World::new();
     let main = world.git.branch_head(REPOSITORY, "main").expect("main");
     let sockets: Vec<String> = (0..5).map(|n| format!("/run/s{n}.sock")).collect();
-    let (herdr, _, scratch) = over_servers(
-        "status-records",
-        sockets
-            .iter()
-            .map(|socket| (PathBuf::from(socket), Standing::default()))
-            .collect(),
-    );
+    let (herdr, _, scratch) = over_idle("status-records");
     for n in 0..20 {
         let (name, base) = (format!("p{n}"), format!("b{n}"));
         world.git.set_branch(REPOSITORY, &base, &main);

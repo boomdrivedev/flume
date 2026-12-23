@@ -61,9 +61,13 @@ use serde_json::Value;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::net::Shutdown;
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -77,6 +81,7 @@ use std::time::{Duration, Instant};
 const STAND_IN: &str = r#"#!/bin/sh
 log="$STAND_IN_LOG/$HERDR_PANE_ID"
 mkdir -p "$log"
+printf '%s' "$$" > "$log/pid"
 printf '%s\0' "$@" > "$log/argv"
 printf '%s\n' "$0" > "$log/program"
 printf '%s\n' "$PATH" > "$log/path"
@@ -472,6 +477,10 @@ impl TestServer {
         if let Some(config) = &self.config {
             command.env("HERDR_CONFIG_PATH", config);
         }
+        // In a process group of its own, as the profile starts a session's
+        // server, so a signal herdr sends its own group never reaches the
+        // test.
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
         let child = command
             .env("PATH", path)
             .env("HOME", self.scratch.path("home"))
@@ -830,6 +839,18 @@ impl Harness {
 impl TerminalHarness for Harness {
     type Seam = Herdr;
 
+    /// The stand-in in the agent's pane ended by its process id.
+    fn end_program(&self, identity: &Identity) {
+        let started = self.started_in(identity);
+        let pid = self
+            .server
+            .kept(&started, "pid")
+            .first()
+            .cloned()
+            .expect("the stand-in's process id");
+        end_stand_in(&pid);
+    }
+
     fn seam(&self) -> &Herdr {
         &self.seam
     }
@@ -1077,6 +1098,21 @@ impl Harness {
             .get(&identity.to_string())
             .cloned()
             .unwrap_or_else(|| self.seam.pane(identity).expect("the pane recorded").id)
+    }
+}
+
+/// Ends the stand-in whose process id `pid` names, as its own exit would,
+/// returning once the process is gone.
+fn end_stand_in(pid: &str) {
+    let pid: i32 = pid.trim().parse().expect("the stand-in's process id");
+    // SAFETY: a signal to a process the test started, by its id.
+    unsafe {
+        libc::kill(pid, libc::SIGTERM);
+    }
+    let deadline = Instant::now() + Duration::from_secs(10);
+    // SAFETY: signal 0 asks only whether the process stands.
+    while unsafe { libc::kill(pid, 0) } == 0 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
     }
 }
 
@@ -2449,6 +2485,47 @@ fn s48_a_persons_pane_keeps_the_workspace_named() {
     );
 }
 
+/// The person's pane split into the place's own tab: the tab and its
+/// workspace stand, and both are named.
+#[test]
+fn s48_a_persons_pane_in_the_places_tab_keeps_the_tab_named() {
+    let server = TestServer::start("herdr-person-tab");
+    let profile = server.profile();
+    let place = server.place("fix--one");
+    let who = identity(1);
+    let pane = opened_in(&server, &profile, &place, &who, &server.command(&[]));
+    let mine = server.herdr(&[
+        "pane",
+        "split",
+        &pane.id,
+        "--direction",
+        "right",
+        "--no-focus",
+    ]);
+    let mine = mine["pane"]["pane_id"].as_str().unwrap().to_string();
+    let (tab, _) = profile.tab(&place).expect("the tab");
+    assert_eq!(profile.close(&who), Closed::Closed, "close");
+    let tidy = profile.tidy(&place);
+    let named = |kept: &[String], what: &str| {
+        kept.iter()
+            .any(|kept| kept.starts_with(what) && kept.contains(&mine))
+    };
+    assert!(
+        named(&tidy.kept, "the tab ") && named(&tidy.kept, "the workspace "),
+        "the tidy's kept: {tidy:?}"
+    );
+    assert!(
+        server.try_herdr(&["pane", "get", &mine]).is_ok(),
+        "the person's pane was closed"
+    );
+    let kept = profile.kept();
+    assert!(
+        named(&kept, "the tab ") && kept.iter().any(|kept| kept.contains(&tab)),
+        "kept names not the tab {tab}: {kept:?}"
+    );
+    assert!(named(&kept, "the workspace "), "kept: {kept:?}");
+}
+
 #[test]
 fn s49_titles_follow_the_stage_and_a_clue_that_fails_fails_nothing() {
     let server = TestServer::start("herdr-clues");
@@ -2707,6 +2784,10 @@ fn a_pane_herdr_could_not_bring_back_reads_stopped() {
     let who = identity(1);
     let place = server.place("fix--one");
     let pane = opened_in(&server, &profile, &place, &who, &server.command(&[]));
+    // The open kept the agent's process in its record, and a watch armed
+    // while the agent runs reads it living.
+    let (wake, _) = counted_wake();
+    assert_eq!(profile.watch(&who, wake).heard(), Heard::Nothing);
     server.stop();
     fs::remove_dir_all(&place.location).expect("the place removed");
     server.run();
@@ -2719,6 +2800,179 @@ fn a_pane_herdr_could_not_bring_back_reads_stopped() {
         profile.state(&who),
         AgentState::Stopped,
         "the unrestored pane"
+    );
+    let (wake, _) = counted_wake();
+    assert_eq!(
+        profile.watch(&who, wake).heard(),
+        Heard::Exited { exit: Exit::Gone },
+        "the watch on the process it watched before the restart"
+    );
+}
+
+/// A wake that counts its calls, and the count.
+fn counted_wake() -> (Wake, Arc<std::sync::atomic::AtomicUsize>) {
+    let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let calls = count.clone();
+    (
+        Arc::new(move || {
+            calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }),
+        count,
+    )
+}
+
+/// Waits up to `within` for `count` to reach one.
+fn woken_within(count: &std::sync::atomic::AtomicUsize, within: Duration) -> bool {
+    let deadline = Instant::now() + within;
+    while count.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+        if Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    true
+}
+
+/// The terminal-profiles spec's scenario "An agent's program exits": amp
+/// watched by its process's exit notice, heard within a second of its end.
+#[test]
+fn herdrs_watch_hears_its_agents_exit() {
+    let server = TestServer::start("herdr-watch");
+    let profile = server.profile();
+    let who = identity(1);
+    opened_through_a_launcher(&server, &profile, &who);
+    server.within("amp did not run", || pid_of(&server, "amp").is_some());
+    let (wake, woken) = counted_wake();
+    let watch = profile.watch(&who, wake);
+    assert_eq!(watch.heard(), Heard::Nothing, "the watch while amp runs");
+    let amp = pid_of(&server, "amp").expect("amp's process");
+    // SAFETY: a signal to the stand-in the test started, by its id.
+    unsafe {
+        libc::kill(amp as libc::pid_t, libc::SIGTERM);
+    }
+    assert!(
+        woken_within(&woken, Duration::from_secs(1)),
+        "the wake within a second of amp's end"
+    );
+    assert_eq!(watch.heard(), Heard::Exited { exit: Exit::Ended });
+    assert_eq!(woken.load(std::sync::atomic::Ordering::SeqCst), 1, "wakes");
+}
+
+/// The agent's record as the profile wrote it under the scratch state.
+fn record_of(server: &TestServer, who: &Identity) -> Value {
+    let record = server
+        .scratch
+        .path("records")
+        .join(format!("{}.json", who.to_string().replace('/', "%")));
+    serde_json::from_str(&fs::read_to_string(&record).expect("the agent's record"))
+        .expect("the record's JSON")
+}
+
+/// The terminal-profiles spec's scenario "The open keeps the agent's
+/// process": before any watch is armed, the record holds the process amp
+/// runs in, by its id and the time it started
+/// (an-agent-lives-until-its-machine-sends-its-exit).
+#[test]
+fn herdrs_open_keeps_its_agents_process() {
+    let server = TestServer::start("herdr-open-keeps");
+    let profile = server.profile();
+    let who = identity(1);
+    opened_through_a_launcher(&server, &profile, &who);
+    let launcher = pid_of(&server, "launcher").expect("the launcher's process");
+    let record = record_of(&server, &who);
+    assert_eq!(
+        record["pid"].as_u64(),
+        Some(u64::from(launcher)),
+        "the process the open checked: {record}"
+    );
+    assert_eq!(
+        record["started"].as_u64(),
+        flume::host::process::started(launcher),
+        "when it started: {record}"
+    );
+}
+
+/// The terminal-profiles spec's scenario "A program run again in the
+/// agent's pane": amp ended and run again by hand in its pane, before any
+/// watch is armed, is never the agent's, whose process its open kept
+/// (an-agent-lives-until-its-machine-sends-its-exit).
+#[test]
+fn herdrs_watch_never_takes_a_process_its_open_did_not_keep() {
+    let server = TestServer::start("herdr-watch-kept");
+    let profile = server.profile();
+    let who = identity(1);
+    let pane = opened_through_a_launcher(&server, &profile, &who);
+    let launcher = pid_of(&server, "launcher").expect("the launcher's process");
+    let kept = record_of(&server, &who);
+    server.herdr(&["pane", "send-keys", &pane.id, "ctrl+d"]);
+    server.within("amp did not end", || {
+        profile.program_process(&who) == ProgramProcess::Nothing
+    });
+    let amp = server
+        .scratch
+        .path("bin/amp")
+        .to_string_lossy()
+        .into_owned();
+    server.herdr(&["pane", "run", &pane.id, &amp]);
+    server.within(
+        "the process run by hand was not read",
+        || matches!(profile.program_process(&who), ProgramProcess::Runs { pid } if pid != launcher),
+    );
+    let (wake, _) = counted_wake();
+    assert_eq!(
+        profile.watch(&who, wake).heard(),
+        Heard::Exited { exit: Exit::Gone },
+        "the watch armed once amp ran again"
+    );
+    let record = record_of(&server, &who);
+    assert_eq!(
+        (&record["pid"], &record["started"]),
+        (&kept["pid"], &kept["started"]),
+        "the record keeps the process its open kept"
+    );
+}
+
+/// The terminal-profiles spec's scenarios "A pane closed" and "A pane
+/// already gone": an agent whose record, written before, names no program
+/// is watched by its pane's exit.
+#[test]
+fn herdrs_watch_hears_its_pane_where_it_reads_no_process() {
+    let server = TestServer::start("herdr-pane-watch");
+    let profile = server.profile();
+    let who = identity(1);
+    let pane = opened(&server, &profile, &who, &server.command(&[]));
+    let record = server
+        .scratch
+        .path("records")
+        .join(format!("{}.json", who.to_string().replace('/', "%")));
+    let mut written: Value =
+        serde_json::from_str(&fs::read_to_string(&record).expect("the agent's record"))
+            .expect("the record's JSON");
+    for field in ["program", "pid", "started"] {
+        written
+            .as_object_mut()
+            .expect("the record's fields")
+            .remove(field);
+    }
+    fs::write(&record, written.to_string()).expect("the record written as before");
+    let (wake, woken) = counted_wake();
+    let watch = profile.watch(&who, wake);
+    assert_eq!(
+        watch.heard(),
+        Heard::Nothing,
+        "the watch while its pane stands"
+    );
+    server.herdr(&["pane", "close", &pane.id]);
+    assert!(
+        woken_within(&woken, Duration::from_secs(5)),
+        "the wake once its pane closed"
+    );
+    assert_eq!(watch.heard(), Heard::Exited { exit: Exit::Ended });
+    let (wake, _) = counted_wake();
+    assert_eq!(
+        profile.watch(&who, wake).heard(),
+        Heard::Exited { exit: Exit::Gone },
+        "a watch armed once its pane is gone"
     );
 }
 
@@ -2990,6 +3244,115 @@ fn a_herdr_call_that_never_answers_is_refused_within_its_bound() {
     assert_eq!(START_TIMEOUT, Duration::from_secs(120), "the start's bound");
 }
 
+/// Listens at `at` and carries each connection to the server's socket and
+/// back, freezing the server just before it hands on the first request
+/// that names `method`.
+fn freezing_at(server: &TestServer, method: &'static str, at: &Path) {
+    let listener = UnixListener::bind(at).expect("the socket that freezes the server");
+    let socket = server.socket.clone();
+    let pid = server.child.as_ref().expect("the server runs").id() as libc::pid_t;
+    let frozen = Arc::new(AtomicBool::new(false));
+    std::thread::spawn(move || {
+        for client in listener.incoming().map_while(Result::ok) {
+            let Ok(server) = UnixStream::connect(&socket) else {
+                continue;
+            };
+            let (Ok(mut answers), Ok(mut asker)) = (server.try_clone(), client.try_clone()) else {
+                continue;
+            };
+            std::thread::spawn(move || {
+                let _ = std::io::copy(&mut answers, &mut asker);
+                let _ = asker.shutdown(Shutdown::Both);
+            });
+            let frozen = frozen.clone();
+            std::thread::spawn(move || {
+                let (mut server, mut requests) = (server, BufReader::new(client));
+                let mut request = vec![];
+                while requests
+                    .read_until(b'\n', &mut request)
+                    .is_ok_and(|read| read > 0)
+                {
+                    let names = String::from_utf8_lossy(&request).contains(method);
+                    if names && !frozen.swap(true, SeqCst) {
+                        // SAFETY: a signal to the server this test started.
+                        unsafe { libc::kill(pid, libc::SIGSTOP) };
+                    }
+                    if server.write_all(&request).is_err() {
+                        break;
+                    }
+                    request.clear();
+                }
+                let _ = server.shutdown(Shutdown::Both);
+            });
+        }
+    });
+}
+
+/// The terminal-profiles spec's scenario "The pinned herdr answers late":
+/// herdr's server frozen as it is asked for the workspace of an agent's
+/// open, then let run again. herdr's own client asks its server for its
+/// version first, so a server frozen before the open is asked to make
+/// nothing; the open goes through a socket that freezes it once the ask to
+/// make the workspace comes. The pane's shell is the system's `/bin/sh`, whose environment macOS hides,
+/// so there the start is told by the mark that shell made.
+#[test]
+fn herdr_finds_what_an_unanswered_open_left() {
+    let server = TestServer::start("herdr-late");
+    let who = identity(1);
+    let command = server.command(&[("FLUME_SECRET", "the-late-starts-secret")]);
+    let asked = server.scratch.path("late.sock");
+    freezing_at(&server, "workspace.create", &asked);
+    let profile = Herdr::new(Server::Socket(asked), server.scratch.path("records"))
+        .with_bound(Duration::from_secs(2))
+        .with_login(&[("SHELL".to_string(), "/bin/sh".to_string())]);
+    let opened = profile.open(
+        &server.place("fix--one"),
+        &server.folder(),
+        &command,
+        &who,
+        &OpenIn::Own,
+        None,
+    );
+    server.thaw();
+    assert!(
+        matches!(&opened, Opened::Unanswered { why } if why.contains("workspace create did not answer within 2 seconds")),
+        "an open whose herdr was frozen gave {opened:?}"
+    );
+    let heard = || profile.watch(&who, Arc::new(|| {})).heard();
+    server.within("what the open left was not found", || {
+        let heard = heard();
+        assert!(
+            !matches!(heard, Heard::Exited { .. }),
+            "the start was heard {heard:?} while herdr lists {}, {}",
+            server.herdr(&["workspace", "list"]),
+            server.herdr(&["pane", "list"])
+        );
+        heard == Heard::Nothing
+    });
+    server.within("its pane's shell did not come to its prompt", || {
+        profile.state(&who) == AgentState::Stopped
+    });
+    let pane = profile.pane(&who).expect("its pane recorded");
+    let (workspace, _) = profile
+        .workspace(&server.place("fix--one"))
+        .expect("its workspace recorded");
+    assert!(
+        pane.id.starts_with(&format!("{workspace}:")),
+        "{pane:?} is not in {workspace}"
+    );
+    assert_eq!(profile.close(&who), Closed::Closed);
+    let left = server.herdr(&["pane", "list"]);
+    let left: Vec<&str> = left["panes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|listed| listed["pane_id"].as_str())
+        .collect();
+    assert_eq!(left.len(), 1, "the operator's own pane alone: {left:?}");
+    assert!(!left.contains(&pane.id.as_str()), "{left:?}");
+    assert_eq!(heard(), Heard::Exited { exit: Exit::Gone });
+}
+
 /// The stand-in as the agent seam reads it: started once it wrote its
 /// mark, a prompt received once it took the prompt's line; it asks
 /// nothing and starts no own work.
@@ -3066,10 +3429,6 @@ impl Agent for StandIn {
         Reading::No
     }
 
-    fn ended(&self, _folder: &str, _agent: &Identity) -> Reading {
-        Reading::No
-    }
-
     fn last_words(&self, _folder: &str, _agent: &Identity) -> Option<String> {
         None
     }
@@ -3082,7 +3441,7 @@ impl Agent for StandIn {
         "name it by flume needs --to".into()
     }
 
-    /// Started, received, asking, own work, ended and last words, read
+    /// Started, received, asking, own work and last words, read
     /// from its own marks, as the commands' stand-in reads them, so the
     /// core reads none of them from its terminal; and none of the rest.
     fn parts(&self) -> Parts {
@@ -3091,7 +3450,6 @@ impl Agent for StandIn {
             Part::Received,
             Part::Asking,
             Part::OwnWork,
-            Part::Ended,
             Part::LastWords,
         ])
     }
@@ -3900,7 +4258,7 @@ fn lease_renewed(plugin: &Path, ago: u64) {
 }
 
 /// The host's watch and when it lapsed, as status gives them.
-fn watch_and_lapse(engine: &Engine) -> (Watch, Option<Seconds>) {
+fn watch_and_lapse(engine: &Engine) -> (HostWatch, Option<Seconds>) {
     match engine.status(None) {
         Answer::Status { host, .. } => (host.watch, host.watch_lapsed),
         other => panic!("status answered {other:?}"),
@@ -3949,7 +4307,7 @@ fn unattended_by_the_hosts_watch_alone() {
     .with_fetcher(world.fetcher.clone());
     assert_eq!(
         watch_and_lapse(&engine),
-        (Watch::None, None),
+        (HostWatch::None, None),
         "no caller keeping watch beside a fresh lease: flume runs attended"
     );
     let settled = engine.settle_every(60);
@@ -3957,13 +4315,13 @@ fn unattended_by_the_hosts_watch_alone() {
     let began = world.host.now();
     assert_eq!(
         watch_and_lapse(&engine),
-        (Watch::Bound { seconds: 60 }, None),
+        (HostWatch::Bound { seconds: 60 }, None),
         "a caller keeping watch: flume runs unattended"
     );
     world.host.advance(180);
     assert_eq!(
         watch_and_lapse(&engine),
-        (Watch::None, Some(began + 120)),
+        (HostWatch::None, Some(began + 120)),
         "three minutes with no settle of the watch's: flume runs attended"
     );
     assert_eq!(
@@ -4126,7 +4484,10 @@ impl SessionHome {
             "{}:/usr/bin:/bin",
             program.parent().expect("herdr's folder").display()
         );
-        let child = Command::new(&program)
+        let mut command = Command::new(&program);
+        // In a process group of its own, as the profile starts it.
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        let child = command
             .args(["--session", name, "server"])
             .env_clear()
             .env("PATH", path)

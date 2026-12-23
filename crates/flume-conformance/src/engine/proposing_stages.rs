@@ -70,6 +70,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: the_words_of_a_stage_that_proposes,
         },
         Scenario {
+            name: "proposing stages: each ask of a stage that proposes holds Boom's last log entry: draft, proposing decision, starts while the fake claim store's sends on the place's drive end at entry 40, and its count holds entry 40 from one read of the sends after entry 0; it stops short, the sends then ending at 44, and takes its answer in its session, and its start's last ask holds entry 44; a read that could not run leaves its words in draft's count; and gather, proposing nothing, starts and takes an answer reading no sends, its count and its last ask holding no entry",
+            cites: &["25", "198", "212"],
+            run: each_ask_holds_booms_last_entry,
+        },
+        Scenario {
             name: "proposing stages: A delivered stage waits on its round: draft, proposing decision and not hibernated by its kind, commits its deliverable and goes quiet while a@1 waits, and its agent is closed, its start not live with its session kept, no end, waiting on the person's round, review not started and no room or account held",
             cites: &["212"],
             run: a_delivered_stage_waits_on_its_round,
@@ -410,7 +415,7 @@ pub fn waits_on_its_round(world: &World, id: &PlaceId, since: Seconds, starts: u
             draft.state,
             draft.starts,
             draft.end.is_none(),
-            start.live,
+            !start.exited(),
             start.hibernated.map(|held| (held.since, held.why)),
             draft.round.as_ref().map(|round| round.since),
         ),
@@ -433,6 +438,120 @@ fn running(world: &World) -> Result<u32, String> {
         Answer::Status { host, .. } => Ok(host.running),
         other => Err(format!("status answered {other:?}")),
     }
+}
+
+/// The agent `who` of the place's stage `stage` at `index` stops short
+/// needing an answer and goes quiet, and its caller's answer is handed to
+/// it kept open: the stage begun again under the same start.
+fn answered_in_session(
+    world: &World,
+    id: &PlaceId,
+    stage: &str,
+    index: usize,
+    who: &Identity,
+) -> Outcome {
+    world.terminal.set_state(who, AgentState::Working);
+    super::open_sessions::stops_short(
+        world,
+        id,
+        index,
+        who,
+        "Which store holds the log?",
+        StopKind::NeedsAnswer,
+    )?;
+    world.terminal.set_state(who, AgentState::Waiting);
+    world.settle(id);
+    let answered = world.engine.retry(
+        id,
+        flume_core::Retry::Stage(stage.into()),
+        Some("The drive's.".into()),
+        false,
+    );
+    ensure!(
+        answered.refusal().is_none(),
+        "the answer was refused: {answered:?}"
+    );
+    ensure_eq!(
+        stage_of(world, id, stage)?
+            .start
+            .map(|start| (start.identity, start.answered)),
+        Some((who.clone(), 1)),
+        "the start that took the answer, and its answers"
+    );
+    Ok(())
+}
+
+fn each_ask_holds_booms_last_entry(_: &()) -> Outcome {
+    // The entry at draft's entry, then at the answer it takes.
+    let world = World::new();
+    world.claim_store.give_sends(LOCAL_DRIVE, vec![], 40);
+    let id = drafting(&world, false)?;
+    let draft = stage_of(&world, &id, "draft")?;
+    ensure_eq!(
+        (
+            draft.counts.and_then(|counts| counts.boom),
+            draft.start.map(|start| start.last_ask().boom)
+        ),
+        (
+            Some(BoomEntry::Read { entry: 40 }),
+            Some(Some(BoomEntry::Read { entry: 40 }))
+        ),
+        "draft's count and its start's last ask"
+    );
+    ensure_eq!(
+        world.claim_store.log.of("sends"),
+        vec![format!("sends {LOCAL_DRIVE} 0")],
+        "the reads of the sends"
+    );
+    world.claim_store.give_sends(LOCAL_DRIVE, vec![], 44);
+    answered_in_session(&world, &id, "draft", 0, &draft_of(1))?;
+    ensure_eq!(
+        stage_of(&world, &id, "draft")?
+            .start
+            .map(|start| start.last_ask().boom),
+        Some(Some(BoomEntry::Read { entry: 44 })),
+        "draft's start's last ask once it took its answer"
+    );
+    // A read that could not run.
+    let world = World::new();
+    world
+        .claim_store
+        .cannot_read_sends(LOCAL_DRIVE, Some("the store cannot be opened"));
+    let id = drafting(&world, false)?;
+    ensure_eq!(
+        stage_of(&world, &id, "draft")?
+            .counts
+            .and_then(|counts| counts.boom),
+        Some(BoomEntry::Unread {
+            reason: "the store cannot be opened".into()
+        }),
+        "draft's count, its read of the sends unrun"
+    );
+    // A stage that proposes nothing.
+    let world = World::new();
+    let id = studying(&world, &["decision"])?;
+    let gather = World::identity("study", "cache", "gather", 1);
+    ensure_eq!(
+        stage_of(&world, &id, "gather")?
+            .counts
+            .map(|counts| counts.boom),
+        Some(None),
+        "gather's count"
+    );
+    answered_in_session(&world, &id, "gather", 0, &gather)?;
+    ensure_eq!(
+        stage_of(&world, &id, "gather")?
+            .start
+            .map(|start| (start.last_ask().boom, start.asked.map(|ask| ask.boom))),
+        Some((None, Some(None))),
+        "gather's last ask and the ask it took once it took its answer"
+    );
+    ensure_eq!(
+        world.claim_store.log.of("sends"),
+        Vec::<String>::new(),
+        "the reads of the sends for gather"
+    );
+    Ok(())
 }
 
 fn a_delivered_stage_waits_on_its_round(_: &()) -> Outcome {
@@ -526,7 +645,7 @@ fn a_conversation_finished_by_its_caller(_: &()) -> Outcome {
         (
             conclude.state,
             conclude.end.is_none(),
-            start.live,
+            !start.exited(),
             start.hibernated.map(|held| (held.since, held.why)),
             conclude.round.map(|round| (round.began, round.since)),
         ),
@@ -688,7 +807,7 @@ fn an_accept_moves_the_place_on(_: &()) -> Outcome {
     ensure!(
         draft
             .start
-            .is_some_and(|start| start.resumes.is_empty() && !start.live),
+            .is_some_and(|start| start.resumes.is_empty() && start.exited()),
         "draft's session was resumed"
     );
     Ok(())
@@ -843,7 +962,7 @@ fn two_notes_sent_back(_: &()) -> Outcome {
     ensure_eq!(
         (
             &start.identity,
-            start.live,
+            !start.exited(),
             draft.starts,
             draft.state.running()
         ),
@@ -1158,7 +1277,7 @@ fn a_message_while_the_round_goes_on(_: &()) -> Outcome {
         .ok_or("draft's start holds no resume")?
         .clone();
     ensure_eq!(
-        (&start.identity, start.live, resume.by, resume.conversation.carried, draft.starts),
+        (&start.identity, !start.exited(), resume.by, resume.conversation.carried, draft.starts),
         (&resumed, true, ResumedBy::Message, true, 1),
         "draft's start, whether it is live, what resumed it, whether it carried the session, and its starts"
     );

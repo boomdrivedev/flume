@@ -119,7 +119,7 @@ own](#a-session-of-your-own)).
 | PostToolUse | clears the asking mark once the question it marks is answered |
 | Stop | the **stop check**, then a settle once the agent is quiet |
 | StopFailure | the agent's **last words**: why its turn failed, with the failure's error and when the hook ran, then a settle at once. A turn that failed at its account's usage limit marks the account spent, and the settle moves its stage ([a spent account](/guides/agent-settings/#a-spent-account)) |
-| SessionEnd | marks the agent's session ended |
+| SessionEnd | marks the agent's session ended, a record of Claude Code's own that flume reads nothing of: the agent's exit is its terminal's watch's ([how flume hears an agent's exit](/guides/places-and-herdr/#how-flume-hears-an-agents-exit)) |
 
 A subagent's hooks take no ack, and the guard refuses its commands as
 its agent's.
@@ -191,10 +191,14 @@ flume fetches for itself, its fetcher `git` or none named, the call
 goes. Status lists each refused act under the place's `refused_acts`.
 
 **The stop check.** When the agent is about to go quiet, the Stop hook
-asks flume whether the stage's deliverable exists. It may be missing
-while the agent has no background work running and no question open.
-Then the hook blocks the stop with words naming the deliverable, each
-declared thing with no line in `made.jsonl`, and the way to stop short.
+asks flume whether the stage's deliverable exists, made since the
+stage's last ask. It may be missing while the agent has no background
+work running and no question open. Then the hook blocks the stop with
+words naming the deliverable as owed since the stage started, or since
+the answer the agent took with the branch's head then, each file that
+git tracks and that differs from the head where the deliverable is
+`commits`, to commit or restore, each declared thing with no line in
+`made.jsonl`, and the way to stop short.
 Otherwise it asks `flume host` on its socket to settle the place, and
 starts no process. `flume host` waits up to sixty seconds for the agent
 to be quiet and then moves the place on. Where no `flume host` answers,
@@ -403,7 +407,7 @@ the part registers no clock and runs nothing.
 | `working` | herdr reads it working |
 | `waiting` | herdr reads it idle or done |
 | `asking` | herdr reads it blocked and the plugin left the asking mark |
-| `stopped` | its pane is gone, or herdr lists no agent in it with the shell in front, or its session ended |
+| `stopped` | its pane is gone, or herdr lists no agent in it with the shell in front. Read so before its watch hears its exit, it is read neither quiet nor ended |
 | `unknown` | flume cannot read it, as under the printed command |
 
 with `started`, `asking` and `own_work`, whether background shells or

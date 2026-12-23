@@ -62,7 +62,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: asking_then_working,
         },
         Scenario {
-            name: "place line: a begun code agent that reads the five from its terminal is asking after a settle reads it asking and working after a later settle reads it working, the line asked alone calling no terminal",
+            name: "place line: a begun code agent that reads the four from its terminal is asking after a settle reads it asking and working after a later settle reads it working, the line asked alone calling no terminal",
             cites: &["57", "90", "171"],
             run: asking_as_its_terminal_reads_it,
         },
