@@ -1536,4 +1536,59 @@ mod tests {
             "10 seconds from the ask"
         );
     }
+
+    /// caller-waits' "The move in status and in the stall": a simple
+    /// kind's place, a statechart kind's and a base place's.
+    #[test]
+    fn a_submission_the_merge_queue_does_not_hold_is_the_callers_move() {
+        let words = "the merge queue holds nothing of its submission";
+        let at_ten = 36_000;
+        let simple = {
+            let mut held = crate::telemetry::tests::held();
+            held.place.kind.lands = true;
+            held.stages[0].state = StageState::Delivered;
+            held
+        };
+        let mut charted = simple.clone();
+        charted.chart = Some(
+            serde_json::from_value(serde_json::json!({
+                "state": { "regions": {}, "entered_at": {} },
+                "template": "",
+                "over": true,
+            }))
+            .unwrap(),
+        );
+        let mut base = simple.clone();
+        base.place.kind.stages = vec![];
+        base.stages = vec![];
+        base.current = None;
+        for (kind, mut held) in [("simple", simple), ("statechart", charted), ("base", base)] {
+            held.submission.submits = 1;
+            held.submission.waiting = Some(words.into());
+            held.submission.waiting_since = Some(at_ten);
+            for (minutes, stalls) in [(0, false), (4, false), (5, true)] {
+                let now = at_ten + minutes * 60;
+                crate::held::read_stall(&mut held, now, Some(0), &|_| None);
+                let waiting = held.waiting.clone().expect("a wait");
+                assert_eq!(
+                    (
+                        waiting.on.act,
+                        waiting.on.stage.as_deref(),
+                        waiting.on.why,
+                        waiting.on.since,
+                        waiting.on.words.as_deref(),
+                    ),
+                    (
+                        Act::Retry,
+                        None,
+                        Waits::Submission,
+                        Some(at_ten),
+                        Some(words)
+                    ),
+                    "{kind}, {minutes} minutes on"
+                );
+                assert_eq!(waiting.stalled, stalls, "{kind}, {minutes} minutes on");
+            }
+        }
+    }
 }

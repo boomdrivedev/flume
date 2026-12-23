@@ -2725,7 +2725,7 @@ fn a_declaration_changed_after_the_launch(_: &()) -> Outcome {
 
 /// The caller's ask that `place` take its base in
 /// (a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask).
-fn take(world: &World, place: &PlaceId) -> flume_core::Answer {
+pub(crate) fn take(world: &World, place: &PlaceId) -> flume_core::Answer {
     world.engine().take_base(place)
 }
 
@@ -2745,7 +2745,7 @@ fn take_answered(answer: &flume_core::Answer) -> Result<flume_core::TakeStatus, 
 }
 
 /// The takes the fake merge queue logged.
-fn takes(world: &World) -> Vec<String> {
+pub(crate) fn takes(world: &World) -> Vec<String> {
     world.queue.log.of("take")
 }
 

@@ -9,7 +9,7 @@
 //! Nothing here writes, sends or starts anything
 //! (status-reads-each-fact-where-it-lives-and-changes-nothing).
 
-use crate::base::submission_open;
+use crate::base::queue_has;
 use crate::clues::word;
 use crate::held::waiting_now;
 use crate::reading::reads_change;
@@ -298,8 +298,9 @@ fn its_agent(held: &HeldState, identity: &Identity) -> bool {
 
 /// The place's state in words, the first that holds, each read from its
 /// held state or its live agent's asking mark, never the terminal or the
-/// merge queue: `submitted` is flume's own count of its submits and
-/// `landed` its own record of the work over, which the merge queue's
+/// merge queue: `submitted` is said only while the merge queue has the
+/// place's submission, as the last settle left it, and `landed` is
+/// flume's own record of the work over, which the merge queue's
 /// record moves at the next settle; a stage waiting for room while a
 /// process runs the conversation its start would carry reads `waiting on
 /// its session`, as the last settle left its wait; the list gives a place
@@ -331,7 +332,7 @@ pub(crate) fn state_words(
         Phase::Live => {}
     }
     if let Some(count) = on_branch.filter(|count| *count > 0) {
-        if !submission_open(held) {
+        if !queue_has(held) {
             return format!("{count} on its branch{SEPARATOR}open");
         }
     }
@@ -392,11 +393,7 @@ pub(crate) fn state_words(
         }
         .into();
     }
-    let submission = &held.submission;
-    if submission.made()
-        && !submission.due
-        && !held.stages.iter().any(|stage| stage.state.running())
-    {
+    if held.submission.in_merge_queue() && !held.stages.iter().any(|stage| stage.state.running()) {
         return "submitted".into();
     }
     match at {
@@ -561,5 +558,49 @@ mod tests {
             kept: None,
         };
         assert_eq!(line(&held, 0).short, "landed");
+    }
+
+    /// place-line's "Submitted, and not".
+    #[test]
+    fn a_line_says_submitted_only_while_the_merge_queue_has_it() {
+        let submitted = |change: fn(&mut SubmissionHeld)| {
+            let mut held = spring();
+            held.submission.submits = 1;
+            change(&mut held.submission);
+            line(&held, 0).short
+        };
+        for (what, short) in [
+            (
+                "being submitted",
+                submitted(|ours| {
+                    ours.submits = 0;
+                    ours.submitting = true;
+                }),
+            ),
+            (
+                "an open entry",
+                submitted(|ours| ours.id = Some("7".into())),
+            ),
+            (
+                "an open request",
+                submitted(|ours| ours.request = Some("56".into())),
+            ),
+        ] {
+            assert_eq!(short, "submitted", "{what}");
+        }
+        for (what, short) in [
+            (
+                "a verdict",
+                submitted(|ours| ours.verdict = Some(Verdict::Withdrawn)),
+            ),
+            (
+                "nothing in the merge queue",
+                submitted(|ours| {
+                    ours.waiting = Some("the merge queue holds nothing of its submission".into());
+                }),
+            ),
+        ] {
+            assert_ne!(short, "submitted", "{what}");
+        }
     }
 }

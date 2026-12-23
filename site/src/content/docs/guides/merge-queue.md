@@ -229,6 +229,33 @@ whose last submission has no outcome yet. A submission that is due waits
 for the next settle, and `flume retry <place> --submission` is refused
 with the words of the read.
 
+## When a place reads submitted
+
+A place's line says `submitted` while flume host asks sluice for the
+submission, and then while sluice has it: its entry is open, or its pull
+request is not taken in yet.
+
+Where sluice's records answer and hold nothing of the submission, the
+place waits on you for `flume retry <place> --submission`. Its words say
+what the records hold, as `the merge queue holds nothing of its
+submission; the newest entry of its branch, #888, failed`. It is stalled
+after five minutes, as any place that waits on you. A read that sluice
+does not answer changes nothing.
+
+An open entry of the branch ends that wait, whoever sent it. The entry
+becomes the place's submission, and flume follows it to its end. Where
+you submit the branch yourself while flume's entry is open, sluice
+withdraws flume's. flume delivers that withdrawal and follows yours as
+the next submission. Where the newest entry of the branch landed at the
+place's own head, the work is over, landed.
+
+flume reads a pull request that sluice has not taken in once five minutes
+have passed since the submit or the last read, at a settle and never for
+status. A closed or missing pull request, or a draft, has the place wait
+on you, and an open one ends that wait. sluice reads no pull request of a
+branch submitted by name, so a base place stays `submitted` until its
+pull request is taken in.
+
 ## What each outcome does
 
 - **Landed.** The work is over. flume records the landing commit,

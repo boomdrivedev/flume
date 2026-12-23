@@ -1,17 +1,18 @@
 //! What became of each submission a place made: the end of an earlier one
 //! told once, by its own number, as the next submit sets it aside or once a
 //! settle reads it, moving the place no more; nothing submitted while the
-//! last one's end cannot be read; and a decided record of the place's own
+//! last one's end cannot be read; a place the merge queue holds nothing of
+//! waiting on its caller; and a decided record of the place's own
 //! acted on where no inbox gives it
 //! (flume-confirms-an-outcome-only-once-it-acted-on-it,
 //! an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it).
 
-use super::base_places::spring_mended;
+use super::base_places::{spring, spring_mended, take, takes};
 use super::settling::{archive, change_at_verify, deliver_fix};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::{Answer, Retry};
-use flume_fakes::Plan;
+use flume_core::{Act, Answer, Retry, Waits};
+use flume_fakes::{Plan, RequestIs};
 use flume_seams::*;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
@@ -70,6 +71,51 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "submit: an entry decided after a lost answer is acted on",
             cites: &["111", "117", "133"],
             run: an_entry_decided_after_a_lost_answer,
+        },
+        Scenario {
+            name: "submit: a place the merge queue holds nothing of waits on its caller and stalls",
+            cites: &["111", "117"],
+            run: nothing_in_the_merge_queue,
+        },
+        Scenario {
+            name: "submit: a place an older flume left submitted waits on its caller",
+            cites: &["111", "117"],
+            run: a_place_an_older_flume_left,
+        },
+        Scenario {
+            name: "submit: a merge queue that does not answer changes no submitted place",
+            cites: &["111", "117"],
+            run: a_merge_queue_that_does_not_answer,
+        },
+        Scenario {
+            name: "submit: a hand's entry ends the wait and is followed to its landing",
+            cites: &["111", "117"],
+            run: a_hands_entry_ends_the_wait,
+        },
+        Scenario {
+            name: "submit: a submission a hand's replaced is told withdrawn, and the hand's followed",
+            cites: &["111", "117"],
+            run: a_submission_a_hands_replaced,
+        },
+        Scenario {
+            name: "submit: a landing set aside at the place's head ends its work",
+            cites: &["111", "117"],
+            run: a_landing_set_aside,
+        },
+        Scenario {
+            name: "submit: a request closed, gone or a draft has its place wait on its caller",
+            cites: &["111", "117"],
+            run: a_request_not_held,
+        },
+        Scenario {
+            name: "base place: a launch on the branch of one the merge queue holds nothing of is taken",
+            cites: &["204"],
+            run: a_launch_on_an_unheld_base_place,
+        },
+        Scenario {
+            name: "base place: a take of one the merge queue holds nothing of is taken",
+            cites: &["212"],
+            run: a_take_of_an_unheld_base_place,
         },
     ]
 }
@@ -566,5 +612,301 @@ fn an_entry_decided_after_a_lost_answer(_: &()) -> Outcome {
         );
         ensure_eq!(world.queue.given().len(), 1, "submits the queue was given");
     }
+    Ok(())
+}
+
+/// The words of the wait of a place the merge queue holds nothing of.
+const NOTHING: &str = "the merge queue holds nothing of its submission";
+
+/// The state the place's line says.
+fn line(world: &World, id: &PlaceId) -> Result<String, String> {
+    Ok(world
+        .engine()
+        .line(id, None)
+        .ok_or("the place has no line")?
+        .state)
+}
+
+/// The place waits on its caller's retry of the submission, its words
+/// holding each of `says`, and its line does not say submitted.
+fn waits_on_its_caller(world: &World, id: &PlaceId, says: &[&str]) -> Outcome {
+    let on = world
+        .held(id)
+        .ok_or("the place is gone")?
+        .waiting
+        .ok_or("the place waits on nobody")?
+        .on;
+    ensure_eq!(
+        (on.act, on.stage.as_deref(), on.why),
+        (Act::Retry, None, Waits::Submission),
+        "the move waited on, its stage and why"
+    );
+    let words = on.words.unwrap_or_default();
+    for say in says {
+        ensure!(words.contains(say), "{say} is not in the wait's: {words}");
+    }
+    let line = line(world, id)?;
+    ensure!(!line.contains("submitted"), "the line says {line}");
+    Ok(())
+}
+
+/// The place's entry taken off the merge queue's records.
+fn forget(world: &World, id: &PlaceId) -> Outcome {
+    let entry = ours(world, id)?.id.ok_or("no entry")?;
+    world.queue.forget_entry(&entry);
+    Ok(())
+}
+
+fn nothing_in_the_merge_queue(_: &()) -> Outcome {
+    let world = World::new();
+    let id = submitted(&world, vec![Plan::Hold])?;
+    ensure_eq!(line(&world, &id)?, "submitted", "the line once submitted");
+    forget(&world, &id)?;
+    world.settle(&id);
+    waits_on_its_caller(&world, &id, &[NOTHING])?;
+    ensure_eq!(notices(&world, "stalled"), 0, "stalls before its time");
+    world.host.advance(5 * 60);
+    for _ in 0..2 {
+        world.settle(&id);
+        ensure_eq!(notices(&world, "stalled"), 1, "the notices of the stall");
+    }
+    ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
+    Ok(())
+}
+
+fn a_place_an_older_flume_left(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_watch();
+    let spring = spring(&world)?;
+    let entry = world.queue.hand_submission(
+        REPOSITORY,
+        "train/spring",
+        "main",
+        SubmissionState::Failed {
+            words: FAILED.into(),
+        },
+    );
+    let mut held = world.held(&spring).ok_or("no place")?;
+    held.submission.submits = 3;
+    held.submission.before = Some(entry.id.clone());
+    world.store.put(&spring, held);
+    world.settle(&spring);
+    waits_on_its_caller(
+        &world,
+        &spring,
+        &[NOTHING, &format!("#{}", entry.id), "failed"],
+    )
+}
+
+fn a_merge_queue_that_does_not_answer(_: &()) -> Outcome {
+    let world = World::new();
+    let id = submitted(&world, vec![Plan::Hold])?;
+    world.queue.unreadable("no sluice host answers");
+    for _ in 0..12 {
+        world.host.advance(5 * 60);
+        world.settle(&id);
+        ensure_eq!(line(&world, &id)?, "submitted", "the line");
+    }
+    ensure_eq!(notices(&world, "stalled"), 0, "the notices of a stall");
+    Ok(())
+}
+
+fn a_hands_entry_ends_the_wait(_: &()) -> Outcome {
+    let world = World::new();
+    world.queue.moves_on_its_own();
+    let id = submitted(&world, vec![Plan::Hold])?;
+    forget(&world, &id)?;
+    world.settle(&id);
+    waits_on_its_caller(&world, &id, &[NOTHING])?;
+    let entry =
+        world
+            .queue
+            .hand_submission(REPOSITORY, "fix/one", "main", SubmissionState::Waiting);
+    world.settle(&id);
+    open(&world, &id, 1)?;
+    ensure_eq!(ours(&world, &id)?.id, Some(entry.id), "its submission");
+    ensure_eq!(line(&world, &id)?, "submitted", "the line");
+    let held = world.held(&id).ok_or("the place is gone")?;
+    world.queue.decide(REPOSITORY, "fix/one", Plan::Land);
+    world.settle(&id);
+    ensure_eq!(world.ended(&held).as_deref(), Some("landed"), "its end");
+    ensure_eq!(world.queue.log.count("submit"), 1, "flume's submissions");
+    Ok(())
+}
+
+fn a_submission_a_hands_replaced(_: &()) -> Outcome {
+    let world = World::new();
+    world.queue.moves_on_its_own();
+    let id = submitted(&world, vec![Plan::Hold])?;
+    world.queue.decide(REPOSITORY, "fix/one", Plan::Withdraw);
+    let entry =
+        world
+            .queue
+            .hand_submission(REPOSITORY, "fix/one", "main", SubmissionState::Waiting);
+    for _ in 0..2 {
+        world.settle(&id);
+        open(&world, &id, 2)?;
+        ensure_eq!(
+            ours(&world, &id)?.id.as_ref(),
+            Some(&entry.id),
+            "its submission"
+        );
+        ensure_eq!(
+            ends(&world, &id),
+            vec!["submission/1/withdrawn".to_string()],
+            "the ends while the hand's is open"
+        );
+    }
+    world.queue.decide(REPOSITORY, "fix/one", Plan::Withdraw);
+    for _ in 0..2 {
+        world.settle(&id);
+        ensure_eq!(
+            ends(&world, &id),
+            vec![
+                "submission/1/withdrawn".to_string(),
+                "submission/2/withdrawn".to_string()
+            ],
+            "the ends once the hand's is withdrawn"
+        );
+    }
+    ensure_eq!(world.queue.log.count("submit"), 1, "flume's submissions");
+    Ok(())
+}
+
+fn a_landing_set_aside(_: &()) -> Outcome {
+    for at_its_head in [true, false] {
+        let world = World::new();
+        let id = submitted(&world, vec![Plan::Hold])?;
+        forget(&world, &id)?;
+        world.queue.hand_landing(REPOSITORY, "fix/one", "main");
+        if !at_its_head {
+            world.commit("fix/one", &["more.rs"]);
+        }
+        let landed = entries(&world).pop().ok_or("no landed entry")?;
+        let mut held = world.held(&id).ok_or("no place")?;
+        held.submission.id = None;
+        held.submission.before = Some(landed.id.clone());
+        world.store.put(&id, held.clone());
+        world.settle(&id);
+        if at_its_head {
+            ensure_eq!(world.ended(&held).as_deref(), Some("landed"), "its end");
+        } else {
+            waits_on_its_caller(
+                &world,
+                &id,
+                &[NOTHING, &format!("#{}", landed.id), "landed"],
+            )?;
+            ensure_eq!(world.ended(&held), None, "its end at another head");
+        }
+    }
+    Ok(())
+}
+
+fn a_request_not_held(_: &()) -> Outcome {
+    let world = World::new();
+    world.queue.moves_on_its_own();
+    let id = submitted(
+        &world,
+        vec![Plan::Request {
+            then: Box::new(Plan::Hold),
+            to_place: false,
+        }],
+    )?;
+    let number = ours(&world, &id)?.request.ok_or("no request")?;
+    let named = format!("#{number}");
+    let reads = |count: usize, minute: u64| -> Outcome {
+        world.status(&id)?;
+        ensure_eq!(
+            world.queue.log.count("read_request"),
+            count,
+            format!("reads of the request by minute {minute}")
+        );
+        Ok(())
+    };
+    world
+        .queue
+        .set_request(REPOSITORY, &number, RequestIs::Closed);
+    world.host.advance(60);
+    world.settle(&id);
+    reads(0, 1)?;
+    ensure_eq!(line(&world, &id)?, "submitted", "the line at one minute");
+    world.host.advance(4 * 60);
+    world.settle(&id);
+    reads(1, 5)?;
+    waits_on_its_caller(&world, &id, &[&named, "closed"])?;
+    for (count, minute, is, says) in [
+        (2, 10, RequestIs::Gone, "gone"),
+        (3, 15, RequestIs::Draft, "draft"),
+    ] {
+        world.queue.set_request(REPOSITORY, &number, is);
+        world.host.advance(5 * 60);
+        world.settle(&id);
+        reads(count, minute)?;
+        waits_on_its_caller(&world, &id, &[&named, says])?;
+    }
+    world
+        .queue
+        .set_request(REPOSITORY, &number, RequestIs::Open);
+    world.host.advance(5 * 60);
+    world.settle(&id);
+    reads(4, 20)?;
+    ensure!(
+        world
+            .held(&id)
+            .ok_or("the place is gone")?
+            .waiting
+            .is_none(),
+        "the fix still waits"
+    );
+    ensure_eq!(line(&world, &id)?, "submitted", "the line once open again");
+    Ok(())
+}
+
+/// The base place `train--spring`, its submission open.
+fn spring_submitted(world: &World) -> Result<PlaceId, String> {
+    world.keep_watch();
+    let spring = spring(world)?;
+    world.queue.plan_submits(vec![Plan::Hold]);
+    retried(world, &spring)?;
+    open(world, &spring, 1)?;
+    Ok(spring)
+}
+
+fn a_launch_on_an_unheld_base_place(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring_submitted(&world)?;
+    let late = Launch {
+        base: "train/spring".into(),
+        ..launch("fix", "late", Some("mend it"))
+    };
+    let reason = refused(&world.engine().launch(&late))?;
+    ensure!(
+        reason.contains(&spring.to_string()) && reason.contains("submission is open"),
+        "the refusal names not the open submission: {reason}"
+    );
+    forget(&world, &spring)?;
+    world.settle(&spring);
+    waits_on_its_caller(&world, &spring, &[NOTHING])?;
+    launched(&world.engine().launch(&late))?;
+    Ok(())
+}
+
+fn a_take_of_an_unheld_base_place(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring_submitted(&world)?;
+    let reason = refused(&take(&world, &spring))?;
+    ensure!(
+        reason.contains("submission") && reason.contains("open"),
+        "the refusal names not the open submission: {reason}"
+    );
+    forget(&world, &spring)?;
+    world.settle(&spring);
+    waits_on_its_caller(&world, &spring, &[NOTHING])?;
+    let answer = take(&world, &spring);
+    ensure!(
+        answer.refusal().is_none(),
+        "the take was refused: {answer:?}"
+    );
+    ensure_eq!(takes(&world).len(), 1, "the takes logged");
     Ok(())
 }

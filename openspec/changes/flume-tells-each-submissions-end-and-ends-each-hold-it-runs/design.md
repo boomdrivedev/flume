@@ -120,7 +120,7 @@ Where the newest entry is `before`, landed on the base, with `Submission.head` t
 
 ### 7. One predicate says that the merge queue has the submission
 
-`SubmissionHeld::in_merge_queue` is true while `submitting` or `cut_off` stands, or while a submission is made with nothing due, no verdict and no wait. `line.rs`, `list.rs`, `telemetry.rs`, a launch on a base place's branch and a forecast in `base.rs`, and a take's refusal in `take.rs` read it in place of their own. A take keeps its refusal while the submit is being asked or was cut off, which the predicate holds. `submission_in_flight` stays as it is, since a settle still reads a place that waits. A statechart's evidence `place.submission` is unchanged.
+`SubmissionHeld::in_merge_queue` is true while `submitting` or `cut_off` stands, or while a submission is made with nothing due, no verdict and no wait. `line.rs`, `list.rs`, `telemetry.rs`, a launch on a base place's branch and a forecast in `base.rs`, and a take's refusal in `take.rs` read it in place of their own. A take keeps its refusal while the submit is being asked or was cut off, which the predicate holds. A landing that the forge refused is held by the merge queue while the place waits on its caller, so a launch on the branch, a forecast and a take refuse for it as for an open submission, and the line and the list give its own words. `submission_in_flight` stays as it is, since a settle still reads a place that waits. A statechart's evidence `place.submission` is unchanged.
 
 ### 8. A request with no entry is read once in five minutes, by a settle alone
 

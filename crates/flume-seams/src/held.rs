@@ -3671,4 +3671,15 @@ impl SubmissionHeld {
     pub fn made(&self) -> bool {
         self.submits > 0 || self.submitting
     }
+
+    /// Whether the merge queue has the place's submission, as far as the
+    /// last settle read: the submit is being asked, or was cut off before
+    /// its answer, or it was made with nothing due, no verdict and no wait
+    /// on the place's caller
+    /// (a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes).
+    pub fn in_merge_queue(&self) -> bool {
+        self.submitting
+            || self.cut_off
+            || (self.submits > 0 && !self.due && self.verdict.is_none() && self.waiting.is_none())
+    }
 }

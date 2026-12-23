@@ -28,7 +28,7 @@
 //! open with its words. A take that does not land is an end of the place,
 //! delivered once to its recipients.
 
-use crate::base::{base_place, submission_open};
+use crate::base::{base_place, queue_has};
 use crate::fixes::{decide, Found};
 use crate::{Answer, Engine, Step};
 use flume_seams::*;
@@ -410,7 +410,7 @@ fn taken_at(state: &SubmissionState) -> Option<Revision> {
 }
 
 /// Why `held` takes nothing in now, none where it may: its work is over,
-/// its submission is open, or a fix of its is live.
+/// the merge queue has its submission, or a fix of its is live.
 fn refused(held: &HeldState) -> Option<String> {
     let place = &held.place.id;
     if held.phase != Phase::Live {
@@ -418,7 +418,7 @@ fn refused(held: &HeldState) -> Option<String> {
             "the work of the base place {place} is over, so it takes nothing in (63, 212)"
         ));
     }
-    if submission_open(held) || held.submission.submitting || held.submission.cut_off {
+    if queue_has(held) {
         let id = held
             .submission
             .id

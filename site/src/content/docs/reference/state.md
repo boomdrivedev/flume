@@ -133,6 +133,15 @@ refuses the change, flume changes nothing and answers the store's
 words. The table `places` holds each place's `stream`, its
 `launch_priority` and its `priority` now.
 
+A place's document keeps its submission in `submission`: `submits`, how
+many the place has had; `id`, the last one's entry, or `request`, its
+pull request, with `request_read`, when flume last read it; `verdict`,
+how it ended; and `waiting`, why the place waits on its caller for it.
+`earlier` keeps each submission before the last whose end flume has not
+told yet: its number, `submit`, its entry's `id`, and `replaced` where
+flume's own later submit took its place. Each leaves the document in the
+write that records its end.
+
 The store of version 3 holds each wait for room of a stage too. The
 write that leaves a stage waiting for room commits `RoomWaitBegan`
 first: the stage, and `began_at`, when flume first read the wait. The
@@ -848,7 +857,7 @@ Each place:
 | `cannot_read` | each fact flume could not read when asked; among them, each branch the merge queue could not read, in its words, which flume reads past unless it is the place's base, where the place's own submission is |
 | `failures` | each act that failed, in flume's words |
 | `recipients`, `recipients_from` | the place's recipients, and where its launch took them from: `from` `launch`, `environment`, `$FLUME_RECIPIENT`, `standing`, the address a standing agent holds whose pane it was launched in, with that agent's name, `agent`, and the `source` that declares it, `session`, the session it ran in, or `answerer` with the `source` that declares the answerer behind its stream, or `base-place`, a fix flume launched for a base place, whose recipients are its base place's; `recipients_from` left out for a place an earlier release launched and for a role's run |
-| `waiting_on`, `stalled` | what the place waits on its caller for, since when and in whose words, or, with `act` `answer` and `why` `dialog`, on a person to answer its agent's dialog, in the dialog's words; for an answer, `open_until`, the time its stage's agent is kept open until, while it is, and `closed`, once a settle let it go, as the stage's `end` gives it; for a base place with no place on its branch live and no take open, `act` `retry` and `why` `unsubmitted`, or `submission` with the merge queue's words where its submission failed, conflicted or was withdrawn, or its take failed with no fix kind; whether it is stalled |
+| `waiting_on`, `stalled` | what the place waits on its caller for, since when and in whose words, or, with `act` `answer` and `why` `dialog`, on a person to answer its agent's dialog, in the dialog's words; for an answer, `open_until`, the time its stage's agent is kept open until, while it is, and `closed`, once a settle let it go, as the stage's `end` gives it; for a base place with no place on its branch live and no take open, `act` `retry` and `why` `unsubmitted`, or `submission` with the merge queue's words where its submission failed, conflicted or was withdrawn, where the merge queue holds nothing of it, or where its take failed with no fix kind; whether it is stalled |
 | `answer_take` | while a take on the answer to the stop-short the place waits on holds: `stop_short`, its key, and `take`, the take as the end's `claim` holds it; the place then waits on no move of its caller's, `waiting_on` and `stalled` left out, and its line reads `answer being taken`. Left out otherwise |
 | `waits_on` | whom a live place waits on, as the list gives it: `caller`, `host`, `session`, `merge_queue`, a base place's too while its take is open or it waits on the entries its conflict named, or `places`, a base place's while a place on its branch is live, which is never stalled; left out where it waits on nobody |
 | `worktree` | `false`, for a base place alone, which has no worktree; left out for every other place |
