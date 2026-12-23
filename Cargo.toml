@@ -19,7 +19,7 @@ members = [
 # (no-file-of-a-tree-carries-a-version). The binary names its revision and
 # its build, and a running flume reads its version from the package that
 # installed it. Cargo.lock keeps the 0.0.0 cargo writes for a crate of no
-# version, which names no release; root:versions holds the tree to this.
+# version, which names no release.
 edition = "2021"
 # Each user takes flume under one of the two licences, LICENSE-MIT or
 # LICENSE-APACHE (each-tool-is-licensed-mit-or-apache-2-0).

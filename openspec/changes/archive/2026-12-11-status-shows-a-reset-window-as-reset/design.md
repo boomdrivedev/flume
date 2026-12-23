@@ -20,7 +20,7 @@ The path not taken: the printer comparing `resets_at` with its own clock. That i
 
 `WindowStatus` gains `reset: bool`, serialized only while true, and read as false where absent. A reset window gives `used: 0`, its `resets_at`, `reset: true` and `past: false`. A window whose reset has not passed serializes as before, so a reader of today's form reads it unchanged.
 
-The path not taken: `used` kept at the reading's use beside `reset: true`. A reader that compares `used` with the threshold, as willdan-ops did with the person's form, would read the seat held again.
+The path not taken: `used` kept at the reading's use beside `reset: true`. A reader that compares `used` with the threshold, as a client's ops agent did with the person's form, would read the seat held again.
 
 ### 3. The person's form
 

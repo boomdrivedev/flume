@@ -13,6 +13,7 @@ mod claim_store;
 mod claims;
 mod drive;
 mod fetcher;
+mod halted;
 mod held;
 mod history;
 mod host;
@@ -38,6 +39,7 @@ pub use claim_store::*;
 pub use claims::*;
 pub use drive::*;
 pub use fetcher::*;
+pub use halted::*;
 pub use held::*;
 pub use history::*;
 pub use host::*;
@@ -220,10 +222,24 @@ mod tests {
                 at: 40,
                 head: Revision::new("c2"),
                 made_from: 3,
+                boom: None,
             },
             "the start's own point"
         );
+        assert_eq!(start.asked, None, "the start took no answer's ask");
+        assert_eq!(
+            start.last_ask(),
+            Ask {
+                at: 40,
+                head: Revision::new("c2"),
+                made_from: 3,
+                boom: None,
+            },
+            "the start's last ask is its own count, with no Boom entry"
+        );
         let written = serde_json::to_value(&start).unwrap();
-        assert!(written.get("counts").is_none(), "no count written");
+        for field in ["counts", "asked", "boom"] {
+            assert!(written.get(field).is_none(), "no {field} written");
+        }
     }
 }

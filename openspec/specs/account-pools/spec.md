@@ -478,8 +478,8 @@ for the stream's threshold (`a-stream-may-hold-its-own-threshold-below-its-pools
 
 #### Scenario: Past the stream's threshold
 
-- **WHEN** a fill-first pool `willdan` stating a threshold of 90 holds work-1 and work-2, the stream `vpp` takes it stating `threshold = 60` and the stream `willdan` takes it stating none, and work-1's fresh reading gives its `five_hour` window 65% used, resetting at 17:00; then a place in `vpp` and a place in `willdan` each start a stage
-- **THEN** the stage in `vpp` starts on work-2, and the stage in `willdan` starts on work-1
+- **WHEN** a fill-first pool `weyland` stating a threshold of 90 holds work-1 and work-2, the stream `vpp` takes it stating `threshold = 60` and the stream `weyland` takes it stating none, and work-1's fresh reading gives its `five_hour` window 65% used, resetting at 17:00; then a place in `vpp` and a place in `weyland` each start a stage
+- **THEN** the stage in `vpp` starts on work-2, and the stage in `weyland` starts on work-1
 
 #### Scenario: Under the stream's threshold
 
@@ -488,7 +488,7 @@ for the stream's threshold (`a-stream-may-hold-its-own-threshold-below-its-pools
 
 #### Scenario: The pool's threshold still holds
 
-- **WHEN** `vpp` states `threshold = 95` on the pool `willdan`, stating 90, and work-1's fresh reading gives a window 92% used
+- **WHEN** `vpp` states `threshold = 95` on the pool `weyland`, stating 90, and work-1's fresh reading gives a window 92% used
 - **THEN** a stage in `vpp` starts on work-2, and status gives `vpp`'s threshold as 95 with no account past it
 
 #### Scenario: Its agents run on and its intent moves
@@ -507,8 +507,8 @@ pool can start (`a-stream-may-hold-its-own-threshold-below-its-pools`).
 
 #### Scenario: Every account past the stream's threshold
 
-- **WHEN** `vpp`, at priority 20 and stating `threshold = 60`, and `willdan`, at priority 10 and stating none, take a fill-first pool stating a threshold of 90; work-1's fresh reading gives its `five_hour` window 65% used, resetting at 17:00, and work-2's 70% used, resetting at 16:00; and a stage in `vpp` and then a stage in `willdan` are due to start
-- **THEN** the stage in `vpp` waits for room on the host and not on its caller, status giving 16:00 as the pool's soonest time; the stage in `willdan` starts on work-1, though the stage in `vpp` stands before it; and the first settle after 16:00 starts the stage in `vpp` on work-2
+- **WHEN** `vpp`, at priority 20 and stating `threshold = 60`, and `weyland`, at priority 10 and stating none, take a fill-first pool stating a threshold of 90; work-1's fresh reading gives its `five_hour` window 65% used, resetting at 17:00, and work-2's 70% used, resetting at 16:00; and a stage in `vpp` and then a stage in `weyland` are due to start
+- **THEN** the stage in `vpp` waits for room on the host and not on its caller, status giving 16:00 as the pool's soonest time; the stage in `weyland` starts on work-1, though the stage in `vpp` stands before it; and the first settle after 16:00 starts the stage in `vpp` on work-2
 
 ### Requirement: A newer reading of the pause's window ends a spent pause
 

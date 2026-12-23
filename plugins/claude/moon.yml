@@ -1,60 +1,39 @@
 $schema: 'https://moonrepo.dev/schemas/project.json'
 
-# flume's Claude Code plugin: its manifests, its hooks, the /launch
-# command, the setting-up-flume skill, its MCP server's entry, and its one
-# hooks module
-# (hooks/flume.ts), which pins the place's line under the prompt, holds
-# the deliver part and registers the module that passes the account's
-# usage windows to `flume hook usage` (hooks/usage.ts). The command hooks
-# are the binary's `flume hook <event>`; the modules are TypeScript, typed
-# against the engine types the pinned Claude Code writes (engine-types/,
-# tsconfig.json) and tested by the pinned engine. Every check runs the
-# Claude Code and TypeScript devenv.nix pins, and no toolchain of moon's,
-# which would fetch one inside the sandbox. Each check is one task, in
-# the fast layer (one-task-per-check).
 language: 'typescript'
 layer: 'application'
 
 tasks:
-  # The plugin's files, by every formatter treefmt.nix configures: Biome
-  # formats and lints the module, its tests and the JSON. treefmt, with the
-  # configuration devenv.nix builds from treefmt.nix, is the devenv shell's.
+  # In a copy, as root:format does, so it writes no file of the checkout
+  # (a-check-leaves-each-tracked-file-as-it-found-it). treefmt finds the root of
+  # the copy by its devenv.nix.
   format:
-    command: 'treefmt --ci plugins/claude'
+    script: |
+      copy=$(mktemp -d) || exit 1
+      trap 'rm -rf "$copy"' EXIT
+      mkdir "$copy/a" "$copy/b" || exit 1
+      git ls-files -z -- devenv.nix plugins/claude | tar --null -T - -cf - | tar -xf - -C "$copy/a" || exit 1
+      cp -RP "$copy/a/." "$copy/b" || exit 1
+      (cd "$copy/b" && treefmt --ci plugins/claude) || { cd "$copy" && git --no-pager diff --no-index --no-prefix a b; exit 1; }
     inputs: ['/plugins/claude/**/*', '/treefmt.nix', '/devenv.nix', '/devenv.lock']
     tags: [check-fast, check-static, devenv]
     options: {runFromWorkspaceRoot: true}
-  # The manifest, the hooks, the module, the command and the skill, by the pinned
-  # Claude Code's strict validation, which fails a warning as an error,
-  # over a copy whose manifest names the version a package writes, since
-  # the tree's names none (../validate.sh).
-  # In the static layer: it reads only the plugin's manifest, hooks, command
-  # and skill, with no key and no network
-  # (a-check-that-reads-only-a-changes-declaration-is-in-the-static-layer).
+  # Over a copy whose manifest names a version, which the tree's does not.
   validate:
     command: 'bash ../validate.sh .'
     inputs: ['.claude-plugin/**/*', 'hooks/**/*', 'commands/**/*', 'skills/**/*', '.mcp.json', '/plugins/validate.sh', '/plugins/claude.sh', '/devenv.nix', '/devenv.lock']
     tags: [check-fast, check-static, devenv]
-  # The engine types are the ones the pinned Claude Code writes, byte for
-  # byte (tests/engine-types.sh).
+  # The engine types are what the pinned Claude Code writes, byte for byte.
   engine-types:
     command: 'bash tests/engine-types.sh'
     inputs: ['engine-types/**/*', 'tests/engine-types.sh', '/devenv.nix', '/devenv.lock']
     tags: [check-fast, devenv]
-  # The module and its tests, typed against the engine types by the
-  # TypeScript devenv.nix pins.
   typecheck:
     command: 'tsc -p .'
     inputs: ['hooks/**/*', 'tests/**/*', 'engine-types/**/*', 'tsconfig.json', '/devenv.nix', '/devenv.lock']
     tags: [check-fast, check-static, devenv]
-  # Each hook run by the built binary with fixture inputs and a fixture
-  # transcript on a scratch state directory (tests/hooks.sh), then the
-  # module's tests, run by the pinned Claude Code's engine
-  # (tests/*.test.ts). It builds
-  # the binary in a target folder of its own (root:targets). It is a
-  # script, so it takes no argument after `--` and always runs the whole
-  # suite; `claude plugin test` runs every test file of the plugin and no
-  # single one, so no test-files stands beside it (.moon/workspace.yml).
+  # A script, to which moon passes no argument after `--`, so it always runs the
+  # whole suite.
   test:
     script: 'bash tests/hooks.sh && ../claude.sh plugin test .'
     inputs: ['**/*', '/plugins/claude.sh', '/tests/git-fence.sh', '/tests/git-fence.gitconfig', '/crates/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']

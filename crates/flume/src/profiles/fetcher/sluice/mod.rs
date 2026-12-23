@@ -16,7 +16,10 @@
 //! default branch is one `refresh` of `origin` with no branch, at which
 //! sluice host sets `origin/HEAD` where it is unset; a repository with no
 //! `origin` is recorded with no ask. The copies are those of sluice host's
-//! overview, as the sluice merge queue profile reads them.
+//! overview, as the sluice merge queue profile reads them, and for a
+//! status they end by its moment and are the last overview's where sluice
+//! host does not answer by then. Each ask ends at its process's halt
+//! (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
 //!
 //! A sluice host whose hello names a version before [`least_version`], by
 //! SemVer precedence, the first that answers the `refresh` ask, or names
@@ -29,8 +32,12 @@
 use crate::git::Reader;
 use crate::profiles::merge_queue::sluice::{ask, folder_of, Sluice, REFRESH};
 use crate::version::Version;
-use flume_seams::{CopiesRead, Fetcher, HeadFor, MergeQueue as _, RemoteHead, Revision, ORIGIN};
+use flume_seams::{
+    CopiesBy, CopiesRead, Fetcher, HeadFor, MergeQueue as _, RemoteHead, Revision, ORIGIN,
+};
 use serde_json::Value;
+use std::time::Instant;
+use weir_bounded::Halt;
 
 /// The profile's name in the host's configuration, `[host] fetcher`.
 pub const NAME: &str = "sluice";
@@ -57,6 +64,15 @@ impl SluiceFetcher {
         }
     }
 
+    /// The fetcher whose asks end once `halt` is set, as the sluice merge
+    /// queue profile's do
+    /// (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
+    pub fn with_halt(self, halt: Halt) -> SluiceFetcher {
+        SluiceFetcher {
+            queue: self.queue.with_halt(halt),
+        }
+    }
+
     /// The fetcher asking through `queue`, the sluice merge queue profile,
     /// its variables and its socket among it.
     pub fn over(queue: Sluice) -> SluiceFetcher {
@@ -69,8 +85,7 @@ impl SluiceFetcher {
     fn refreshed(&self, ask: &Value) -> Result<ask::Output, String> {
         let host = self
             .queue
-            .socket()
-            .and_then(|socket| ask::Host::hello(&socket))
+            .host()
             .map_err(|reason| format!("sluice refresh: {reason}"))?;
         answers_refresh(host.version())?;
         host.changed(ask)
@@ -195,6 +210,18 @@ impl Fetcher for SluiceFetcher {
     /// profile reads them.
     fn copies(&self, repository: &str) -> CopiesRead {
         self.queue.copies(repository)
+    }
+
+    /// The `copies` of sluice host's overview, read by `until`; where it
+    /// does not answer by then, its last overview's, as the sluice merge
+    /// queue profile keeps it, with its time and why
+    /// (a-read-holds-each-change-before-its-ask-and-waits-for-no-pass).
+    fn read_copies(&self, repository: &str, until: Instant) -> CopiesBy {
+        let read = self.queue.read_repository(repository, &[], until);
+        CopiesBy {
+            copies: read.copies,
+            last_read: read.last_read,
+        }
     }
 
     /// `sluice refresh`, the merge queue profile's own text, formed with

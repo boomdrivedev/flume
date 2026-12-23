@@ -208,7 +208,7 @@ impl Engine {
     /// whose prompt carries it, every start's claims settled first; none
     /// where nothing is pending at the address.
     pub(crate) fn claim_for_start(&self, address: &str, identity: &Identity) -> Option<StartBatch> {
-        let documents = self.documents();
+        let documents = self.every_held();
         self.settle_start_claims(&documents);
         let items = self.claim_batch(address, self.host.now(), Some(&identity.to_string()))?;
         Some(StartBatch {
@@ -228,15 +228,6 @@ impl Engine {
             .map(Claim::which)
             .collect();
         self.release_claims(&which);
-    }
-
-    /// Every place's document on the host, as one read gives them.
-    fn documents(&self) -> Vec<HeldState> {
-        self.store
-            .read_every()
-            .into_iter()
-            .map(|read| read.state)
-            .collect()
     }
 
     /// Settles each claim a start of a role's run holds for its prompt:
@@ -277,7 +268,7 @@ impl Engine {
                     }
                     let_go.push(claim.which());
                 }
-                Some((StageState::Starting | StageState::Started, start)) if start.live => {}
+                Some((StageState::Starting | StageState::Started, start)) if !start.exited() => {}
                 _ => let_go.push(claim.which()),
             }
         }
@@ -287,7 +278,7 @@ impl Engine {
     /// Settles the claims of the starts of roles' runs, where any stands.
     fn settle_any_start_claims(&self) {
         if self.claims_read().iter().any(|claim| claim.start.is_some()) {
-            self.settle_start_claims(&self.documents());
+            self.settle_start_claims(&self.every_held());
         }
     }
 
@@ -559,7 +550,7 @@ impl Engine {
                     .as_ref()
                     .map(|start| (index, start))
             })
-            .filter(|(_, start)| start.live && start.identity.to_string() == identity)
+            .filter(|(_, start)| !start.exited() && start.identity.to_string() == identity)
         else {
             return Answer::refused(format!(
                 "no live agent of {place}'s current stage is {identity}"
@@ -597,7 +588,7 @@ impl Engine {
                 let Some(start) = held.stages[index]
                     .start
                     .as_mut()
-                    .filter(|start| start.live && start.identity == start_identity)
+                    .filter(|start| !start.exited() && start.identity == start_identity)
                 else {
                     return Step::Keep(None);
                 };
@@ -664,7 +655,7 @@ impl Engine {
     /// settle hands it nothing by the terminal.
     fn takes_itself(&self, recipient: &str) -> bool {
         is_address(recipient)
-            && self.documents().iter().any(|held| {
+            && self.every_held().iter().any(|held| {
                 held.role.as_deref() == Some(recipient)
                     && !matches!(held.phase, Phase::Tidied { .. })
                     && held.live_start().is_some_and(|(_, start)| {

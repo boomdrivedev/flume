@@ -255,6 +255,16 @@ held, and leave nothing made (4, 19, 22, 154).
 #### Scenario: No version named
 
 - **WHEN** a repository that declares no `change` and locks nothing launches `change`
+- **THEN** the place runs change@13, its region `main` at `propose` with one session whose agent is in `full` from its kind, and status names `flume/change@13` (22, 154, 162)
+
+#### Scenario: change@12 named
+
+- **WHEN** the same repository launches `change@12`
+- **THEN** the place runs change@12, its region `main` at `propose` with one session whose agent is in `full` from its kind, and status names `flume/change@12` (22, 154, 162)
+
+#### Scenario: change@11 named
+
+- **WHEN** the same repository launches `change@11`
 - **THEN** the place runs change@11, its region `main` at `propose` with one session whose agent is in `full` from its kind, and status names `flume/change@11` (22, 154, 162)
 
 #### Scenario: change@10 named
@@ -299,8 +309,8 @@ held, and leave nothing made (4, 19, 22, 154).
 
 #### Scenario: A version flume does not hold
 
-- **WHEN** a launch names `change@12`
-- **THEN** it is refused naming change@12 and the versions held, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 11, and nothing is made (4)
+- **WHEN** a launch names `change@14`
+- **THEN** it is refused naming change@14 and the versions held, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 and 13, and nothing is made (4)
 
 #### Scenario: A version the repository's declaration does not hold
 
@@ -789,3 +799,27 @@ no such record SHALL refuse a launch that names no head as before
 
 - **WHEN** a fix named `one` is launched naming a head, and no branch `fix/one` stands
 - **THEN** the launch is refused naming the head and the branch, no branch is cut, and nothing is made (`one-live-place-for-each-repository-kind-and-name`)
+
+### Requirement: A report that lies outside the place's own folder is refused
+
+A launch SHALL be refused whole, naming the kind, the stage and the path, and SHALL leave nothing made, when a stage of its kind, simple or statechart, delivers `report:<path>` whose path does not lie in the place's own folder: one that does not begin `{{state}}/`, or whose rest is empty, absolute or holds a `..` part. A report lies where no gate reads it (4, 24, 128; `a-steps-report-is-written-where-no-gate-reads`).
+
+#### Scenario: A report inside the place
+
+- **WHEN** a repository's simple kind `notes` has its stage `write` deliver `report:notes.md`, and a launch names `notes`
+- **THEN** it is refused naming the kind, the stage `write`, `notes.md` and `{{state}}`, and the fakes record no make and no held state (4, 24)
+
+#### Scenario: A statechart stage's report inside the place
+
+- **WHEN** a statechart kind's stage-template state `main.work` delivers `report:out/notes.md`, and a launch names the kind
+- **THEN** it is refused naming the state and `out/notes.md`, and nothing is made (4, 24, 175)
+
+#### Scenario: A report that leaves the place's own folder
+
+- **WHEN** one launch's kind has its stage deliver `report:{{state}}/../notes.md`, and another's `report:{{state}}`
+- **THEN** each launch is refused naming its stage and its path, and nothing is made (4, 24, 128)
+
+#### Scenario: A committed report inside the place
+
+- **WHEN** a repository's simple kind has its stage deliver `committed:notes.md`, and a launch names it
+- **THEN** the place is made and its stage begins (24)

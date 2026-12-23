@@ -2,11 +2,11 @@
 //! the engine built over them.
 
 use crate::fake_harness::flumes_own;
-use flume_core::{Defaults, Engine, WorktreeClaims};
+use flume_core::{Defaults, Engine, Watches, WorktreeClaims};
 use flume_fakes::*;
 use flume_seams::*;
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 pub const REPOSITORY: &str = "/repository";
 
@@ -57,6 +57,10 @@ pub struct World {
     /// every engine of the world shares, as flume host gives the engines
     /// it builds (a-worktree-names-its-one-submitter).
     pub worktree_claims: Arc<WorktreeClaims>,
+    /// The watch on each start's agent's exit, one memory every engine of
+    /// the world shares, as flume host gives the engines it builds, until
+    /// flume host restarts (an-agent-lives-until-its-machine-sends-its-exit).
+    pub watches: Mutex<Arc<Watches>>,
     /// The submitter every engine of the world asks for each claim,
     /// submit, take and release, as a command's engine asks flume host,
     /// where a scenario builds the world over one
@@ -79,7 +83,7 @@ impl Default for World {
 
 impl World {
     /// A repository on `main` binding the fake place, change and merge
-    /// queue, flume's own kinds but change@4 to change@11, chore@2 and fix@2,
+    /// queue, flume's own kinds but change@4 to change@13, chore@2 and fix@2,
     /// agents run by the fake agent, and the engine's own terminal and the
     /// fake window by the names the fake host's display gives where nothing
     /// names one.
@@ -104,7 +108,7 @@ impl World {
                 .filter(|kind| {
                     !matches!(
                         (kind.name.as_str(), kind.version),
-                        ("change", 4..=11) | ("chore", 2) | ("fix", 2)
+                        ("change", 4..=13) | ("chore", 2) | ("fix", 2)
                     )
                 })
                 .collect(),
@@ -123,6 +127,7 @@ impl World {
         let window = Arc::new(FakeWindow::default());
         let agent = Arc::new(FakeAgent::new(terminal.clone()));
         let queue = Arc::new(FakeMergeQueue::new(git.clone()));
+        queue.time_reads_by(&host);
         let claim_store = Arc::new(FakeClaimStore::new());
         let store = Arc::new(FakeStore::default());
         let drives = Arc::new(FakeDriveStores::default());
@@ -148,6 +153,7 @@ impl World {
         };
         let telemetry = Arc::new(FakeTelemetry::default());
         let worktree_claims = Arc::new(WorktreeClaims::default());
+        let watches = Arc::new(Watches::default());
         let engine = Engine::new(
             resolver.clone(),
             terminal.clone(),
@@ -160,7 +166,8 @@ impl World {
         .with_fetcher(fetcher.clone())
         .with_telemetry(telemetry.clone())
         .with_claims(claims.clone())
-        .with_worktree_claims(worktree_claims.clone());
+        .with_worktree_claims(worktree_claims.clone())
+        .with_watches(watches.clone());
         World {
             git,
             host,
@@ -179,6 +186,7 @@ impl World {
             fetcher,
             claims,
             worktree_claims,
+            watches: Mutex::new(watches),
             submitter: None,
             resolver,
             defaults,
@@ -199,7 +207,7 @@ impl World {
     }
 
     /// A world as `new` makes it holding every version of flume's own
-    /// kinds, change@4 to change@11, chore@2 and fix@2 among them, its fake
+    /// kinds, change@4 to change@13, chore@2 and fix@2 among them, its fake
     /// agent mapping `full`, which those give each stage's agent, to `full`
     /// (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
     pub fn with_every_own_version() -> World {
@@ -237,7 +245,13 @@ impl World {
         .with_fetcher(self.fetcher.clone())
         .with_telemetry(self.telemetry.clone())
         .with_claims(self.claims.clone())
-        .with_worktree_claims(self.worktree_claims.clone());
+        .with_worktree_claims(self.worktree_claims.clone())
+        .with_watches(
+            self.watches
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone(),
+        );
         match &self.submitter {
             Some(submitter) => engine.with_submitter(submitter.clone()),
             None => engine,
@@ -250,6 +264,20 @@ impl World {
     pub fn restart(&self) {
         self.host.restart();
         self.claims.restart();
+        *self
+            .watches
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Arc::new(Watches::default());
+    }
+
+    /// flume host starts again after a stop that ended a call at a gate of
+    /// the fake merge queue's: the gates are gone, and what the last run
+    /// left unanswered is marked, as flume host's start marks it
+    /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    pub fn restart_after_a_halt(&self) {
+        self.restart();
+        self.queue.hold_none();
+        self.engine().mark_cut_off();
     }
 
     /// Puts `held` at `place` as a launch would have left it: a trace named
@@ -753,6 +781,16 @@ impl World {
         }
     }
 
+    /// The host's agents running, as status counts them against its room:
+    /// each start whose observation is not exited
+    /// (one-observation-says-whether-a-starts-agent-lives).
+    pub fn queue_running(&self) -> u32 {
+        match self.engine().status(None) {
+            flume_core::Answer::Status { host, .. } => host.running,
+            _ => u32::MAX,
+        }
+    }
+
     pub fn stage_state(&self, place: &PlaceId, stage: &str) -> Option<StageState> {
         self.held(place)?
             .stages
@@ -1168,5 +1206,18 @@ impl World {
                 _ => None,
             })
             .collect()
+    }
+}
+
+/// `act`, a call of the core whose merge queue's call a stop ends, run to
+/// that end: the words it ended halted with, or that it ended otherwise
+/// (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
+pub fn halted<T>(act: impl FnOnce() -> T) -> Result<String, String> {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(act)) {
+        Ok(_) => Err("the call was not halted".into()),
+        Err(payload) => match payload.downcast::<Halted>() {
+            Ok(halted) => Ok(halted.words),
+            Err(payload) => std::panic::resume_unwind(payload),
+        },
     }
 }

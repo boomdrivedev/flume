@@ -29,10 +29,11 @@ and the prompt as its argument under the printed command (29, 32, 33,
 
 The profile SHALL read own-work and asking from the transcript of the
 session the plugin's SessionStart hook recorded for that start in the
-place's own folder and the plugin's marks; last words from the
+place's own folder and the plugin's marks; and last words from the
 transcript's last message or the reason the StopFailure hook recorded;
-and whether the session ended from the SessionEnd hook's mark (134); an
-answer the record does not give SHALL be unknown (43, 77, 90, 91, 93).
+an answer the record does not give SHALL be unknown (43, 77, 90, 91,
+93). It SHALL read nothing of whether the session ended, which is the
+watch of the agent's terminal.
 
 #### Scenario: Seam scenarios over fixture transcripts
 
@@ -780,7 +781,7 @@ Claude Code's profile SHALL build every part of the agent seam that a profile ma
 #### Scenario: Claude Code's parts
 
 - **WHEN** the profile test `claude_code_builds_every_part` asks Claude Code's profile for its parts
-- **THEN** each of the sixteen is built and none is degraded, and it offers send-back, on-quiet and deliver, reports windows and reads its mode back
+- **THEN** each of the fifteen is built and none is degraded, and it offers send-back, on-quiet and deliver, reports windows and reads its mode back
 
 #### Scenario: The seam's parts scenarios
 

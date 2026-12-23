@@ -3,8 +3,8 @@
 # that runs here where the toolchain lacks them. Without it a tool the
 # pinned toolchain lacks is not installed, or is found further along PATH
 # in rustup's default toolchain, at whatever version that host has
-# (tools-at-their-pinned-versions). check-toolchain.sh holds the channel
-# to .prototools. 1.99.1 is the least release that builds LiveStore's
+# (tools-at-their-pinned-versions). The channel is .prototools' rust.
+# 1.99.1 is the least release that builds LiveStore's
 # Rust client, which flume's drive store takes.
 [toolchain]
 channel = "1.99.1"

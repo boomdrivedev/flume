@@ -647,7 +647,7 @@ refused where it is read, naming it: give it under its program's name.
 
 ### flume's own kinds
 
-The newest versions of flume's own kinds, `change@4` to `change@7`,
+The newest versions of flume's own kinds, `change@4` to `change@13`,
 `chore@2` and `fix@2`, give each stage's agent `full` in the kind's
 layer, the last of the eight. So an agent of a bare `change`, `chore` or `fix` acts without
 asking wherever no other layer gives a mode, passed to Claude Code as
@@ -1523,7 +1523,7 @@ it, as it sets a pool's:
 
 ```toml
 [streams.vpp]
-pool = "willdan"
+pool = "weyland"
 threshold = 60
 ```
 
@@ -1553,7 +1553,7 @@ time it resets:
   stream vpp, priority 20: 1 agents running of 2, room for 1
     its agents open in the session vpp, the stream's name
     multiplexer herdr (the host's), view terminal (the default), terminal app ghostty (the default), title "vpp" (the stream's name)
-    threshold 60% on the pool willdan
+    threshold 60% on the pool weyland
       work-1 past it in five_hour until 61200
 ```
 

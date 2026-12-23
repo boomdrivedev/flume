@@ -201,7 +201,7 @@ pub fn scenarios<H: DriveStoreHarness>() -> Vec<Scenario<H>> {
             run: the_pack_over_the_drive_store::<H>,
         },
         Scenario {
-            name: "drive store: a commit read back through places, and each place through place",
+            name: "drive store: a commit read back through places, each place through place, and those of some ids through places_of",
             cites: &["102", "103"],
             run: a_commit_read_back::<H>,
         },
@@ -444,7 +444,7 @@ fn a_commit_read_back<H: DriveStoreHarness>(harness: &H) -> Outcome {
         vec![started.clone(), other.clone()],
         "the places after the commits"
     );
-    for held in [started, other] {
+    for held in [started, other.clone()] {
         ensure_eq!(
             store.place(&held.id)?,
             Some(held.clone()),
@@ -456,6 +456,18 @@ fn a_commit_read_back<H: DriveStoreHarness>(harness: &H) -> Outcome {
         None,
         "a place the store does not hold"
     );
+    let of = |ids: &[&str]| store.places_of(&ids.iter().map(|id| id.to_string()).collect());
+    ensure_eq!(
+        of(&[OTHER, PLACE])?,
+        places(&*store)?,
+        "both places read by their ids"
+    );
+    ensure_eq!(
+        of(&[OTHER, "ffffffffffffffffffffffffffffffff"])?,
+        vec![other],
+        "one place, and one the store does not hold, read by their ids"
+    );
+    ensure_eq!(of(&[])?, vec![], "no place read by no id");
     Ok(())
 }
 

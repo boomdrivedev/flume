@@ -12,7 +12,7 @@
 //! (flume-runs-every-program-its-terminal-can-start-under-a-profile).
 
 use crate::Engine;
-use flume_seams::{AgentState, Identity, PlaceId, Ran, StageEnd, StageState, StartHeld};
+use flume_seams::{Identity, PlaceId, Ran, StageEnd, StageState, StartHeld};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -121,6 +121,21 @@ impl Engine {
         Ok((place, start))
     }
 
+    /// The place of the live start `identity` names, its own folder,
+    /// where `flume ack leased` keeps the start's lease, and the start's
+    /// identity, given only with that start's secret
+    /// (an-agent-lives-until-its-machine-sends-its-exit,
+    /// a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it).
+    pub fn lease_folder(
+        &self,
+        identity: &str,
+        secret: &str,
+    ) -> Result<(PlaceId, String, Identity), String> {
+        let (place, start) = self.live_start(identity, secret)?;
+        let folder = self.store.folder(&place);
+        Ok((place, folder, start.identity))
+    }
+
     /// The live start `identity` names, a command's run or an agent's, its
     /// place, given only with that start's secret.
     fn live_start(&self, identity: &str, secret: &str) -> Result<(PlaceId, StartHeld), String> {
@@ -130,7 +145,7 @@ impl Engine {
                 .stages
                 .iter()
                 .filter_map(|stage| stage.start.as_ref())
-                .find(|start| start.live && start.identity.to_string() == identity)
+                .find(|start| !start.exited() && start.identity.to_string() == identity)
                 .cloned()?;
             Some((read.state.place.id, start))
         });
@@ -244,7 +259,7 @@ impl Engine {
         let Some(start) = stage
             .start
             .clone()
-            .filter(|start| start.live && start.command)
+            .filter(|start| !start.exited() && start.command)
         else {
             return false;
         };
@@ -314,14 +329,16 @@ impl Engine {
                 if launched.is_some() && stage.state != StageState::Begun {
                     let now = self.host.now();
                     self.with_start(id, &start.identity, |start, state| {
-                        if start.live {
+                        if !start.exited() {
                             *state = StageState::Begun;
                             start.begun_at.get_or_insert(now);
                         }
                     });
                     return true;
                 }
-                if self.agent_on(&start).state() != AgentState::Stopped {
+                // A run stops with no exit recorded once its watch hears its
+                // program's exit (an-agent-lives-until-its-machine-sends-its-exit).
+                if !self.observe(id, &start, crate::Look::Life).exited() {
                     return false;
                 }
                 (
@@ -340,8 +357,7 @@ impl Engine {
             id,
             &start.identity,
             |start, held_state| {
-                if start.live {
-                    start.live = false;
+                if !start.exited() {
                     *held_state = state;
                 }
             },

@@ -639,7 +639,8 @@ pub struct PlaceStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub forecast: Option<ForecastHeld>,
     /// For a base place, each fix flume launched for it, with its number,
-    /// its place, its cause, when it was launched and how it ended.
+    /// its place, its cause, when it was launched, the base's revision it
+    /// was launched against where it holds one, and how it ended.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fixes: Vec<BaseFix>,
     /// For a place flume launched as a base place's fix, that base place,
@@ -673,12 +674,27 @@ pub struct PlaceStatus {
     /// place asked none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub take: Option<TakeStatus>,
+    /// For a base place that waits on the entries its conflict named, its
+    /// wait as it holds it: what found the conflict, each entry by its id
+    /// and what submitted it, the branch whose queue holds them, the
+    /// base's revision tested against, the merge queue's files and words,
+    /// and since when; none for every other place
+    /// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time,
+    /// each-wait-on-an-agent-or-the-merge-queue-is-a-record).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contested: Option<ContestedHeld>,
     /// The copies of the place's repository that its merge queue keeps,
     /// beside its base and its head, each with its age at the ask; none
     /// where its binding names no merge queue or status reads none of its
     /// facts (a-host-fetches-only-for-an-act-even-under-load).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copies: Option<CopiesStatus>,
+    /// That the merge queue's part, the submission and the copies, is as last read, with
+    /// its age at the ask and why none is newer; none where it answered
+    /// in time, and where nothing was read before
+    /// (a-read-holds-each-change-before-its-ask-and-waits-for-no-pass).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_read: Option<LastReadStatus>,
 }
 
 /// A base place's newest take of its base as status gives it: its number
@@ -831,6 +847,12 @@ pub struct CheckoutStatus {
     /// its binding names no merge queue.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copies: Option<CopiesStatus>,
+    /// That the merge queue's part, the copies, is as last read, with
+    /// its age at the ask and why none is newer; none where it answered
+    /// in time, and where nothing was read before
+    /// (a-read-holds-each-change-before-its-ask-and-waits-for-no-pass).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_read: Option<LastReadStatus>,
 }
 
 /// The host's clone of the repository at an address, as the core reads
@@ -847,6 +869,29 @@ pub struct CloneStatus {
     pub folder: Option<String>,
     pub fetched: Option<String>,
     pub copies: Option<CopiesStatus>,
+}
+
+/// That a part of status is as flume host last read it, since the merge
+/// queue, or the host's fetcher, did not answer within the status
+/// answer's bound: when it was read, its `age`, the seconds from then to
+/// the ask by the host's clock, and the words saying why none is newer
+/// (a-read-holds-each-change-before-its-ask-and-waits-for-no-pass).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LastReadStatus {
+    pub at: Seconds,
+    pub age: Seconds,
+    pub words: String,
+}
+
+impl LastReadStatus {
+    /// `read` as status gives it at the host's clock `now`.
+    pub fn of(read: LastRead, now: Seconds) -> LastReadStatus {
+        LastReadStatus {
+            at: read.at,
+            age: now.saturating_sub(read.at),
+            words: read.words,
+        }
+    }
 }
 
 /// One remote's copy of a repository as its merge queue keeps it: when
@@ -1273,6 +1318,10 @@ pub fn to_role(needs: Option<StopKind>, role: &str) -> String {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HostStatus {
     pub running: u32,
+    /// Each start behind `running`, as one reading of the host's starts
+    /// gave it (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
+    #[serde(default)]
+    pub holding: Vec<HoldingStart>,
     pub bound: Option<u32>,
     pub room: Option<u32>,
     pub queue: Vec<Queued>,
@@ -1295,7 +1344,7 @@ pub struct HostStatus {
     /// The watch a caller keeps over the host, with the bound it stated,
     /// or none while none is kept.
     #[serde(default = "no_watch")]
-    pub watch: Watch,
+    pub watch: HostWatch,
     /// When the newest settle a caller asked as its watch began, by the
     /// host's clock; none where the host holds no watch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1413,14 +1462,15 @@ pub struct SourceStatus {
     pub roles_cannot_read: Option<String>,
 }
 
-fn no_watch() -> Watch {
-    Watch::None
+fn no_watch() -> HostWatch {
+    HostWatch::None
 }
 
 impl Default for HostStatus {
     fn default() -> HostStatus {
         HostStatus {
             running: 0,
+            holding: vec![],
             bound: None,
             room: None,
             queue: vec![],
@@ -1428,7 +1478,7 @@ impl Default for HostStatus {
             pools: vec![],
             terminal_kept: vec![],
             addresses: vec![],
-            watch: Watch::None,
+            watch: HostWatch::None,
             watch_settled: None,
             watch_ended: None,
             watch_lapsed: None,
@@ -1721,6 +1771,9 @@ pub struct StreamStatus {
     pub title: TitleHeld,
     pub priority: i64,
     pub running: u32,
+    /// Each start behind the stream's `running`.
+    #[serde(default)]
+    pub holding: Vec<HoldingStart>,
     pub bound: Option<u32>,
     pub room: Option<u32>,
     pub queue: Vec<Queued>,
@@ -1804,7 +1857,36 @@ pub enum TitleFrom {
 pub struct TerminalStatus {
     pub profile: Option<String>,
     pub kept: Vec<String>,
-    pub watch: Watch,
+    pub watch: HostWatch,
+}
+
+/// A start that holds room, behind a count of agents running: its place,
+/// its stage, its identity, its stage's state, delivered and never begun
+/// among them, its stream, the label and the account it runs under, none
+/// where it runs under none, and its observation, whole where status gave
+/// its place's agent so. A start holds room from when it takes it until
+/// its agent exits, whatever its close
+/// (a-start-holds-room-only-while-its-agent-lives,
+/// how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HoldingStart {
+    pub place: PlaceId,
+    pub stage: String,
+    pub identity: String,
+    pub state: StageState,
+    pub stream: String,
+    #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub account: Option<HoldingAccount>,
+    pub observation: Observation,
+}
+
+/// The account a start runs under: its pool and its name.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HoldingAccount {
+    pub pool: String,
+    pub name: String,
 }
 
 /// A label of a stream: the stream's agents it is owed, those of them it
@@ -1824,6 +1906,9 @@ pub struct LabelStatus {
     pub reserve: u32,
     pub keep_free: u32,
     pub running: u32,
+    /// Each start behind the label's `running`.
+    #[serde(default)]
+    pub holding: Vec<HoldingStart>,
     pub waiting: u32,
 }
 
@@ -1884,6 +1969,9 @@ pub struct AccountStatus {
     pub name: String,
     pub program: String,
     pub running: u32,
+    /// Each start behind the account's `running`.
+    #[serde(default)]
+    pub holding: Vec<HoldingStart>,
     pub bound: Option<u32>,
     pub spent_until: Option<Seconds>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2211,6 +2299,27 @@ pub struct AgentStatus {
     /// makes none (a-memory-kill-ends-only-the-work-it-kills-in).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unscoped: Option<String>,
+    /// The one observation of the agent, read whole as status asks it:
+    /// coming up, living with what it does and said, unknown with why, or
+    /// exited with how (one-observation-says-whether-a-starts-agent-lives).
+    #[serde(default = "Observation::lives")]
+    pub observation: Observation,
+    /// flume's record of the agent where it differs from the observation
+    /// by its kind or why, with when a settle wrote it, which the next
+    /// settle writes again; none where it does not
+    /// (flumes-record-of-an-agent-follows-what-it-reads-of-the-agent-now).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recorded: Option<Observed>,
+    /// Since when the record holds the observation, for an agent observed
+    /// unknown that the record holds so; none otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<Seconds>,
+    /// Since when a settle read the agent of the start, closed never
+    /// begun, not quiet, so it holds room past its close, while the
+    /// start's record holds no exit; none otherwise
+    /// (a-start-holds-room-only-while-its-agent-lives).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outlives_since: Option<Seconds>,
 }
 
 /// An agent's model at its start: `name`, as its layer wrote it, a table

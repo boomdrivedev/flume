@@ -154,12 +154,12 @@ edit 's/^prefix = "v"$/prefix = "flume-v"/'
 fails "The prefix flume-v" "$policy" "flume's prefix is flume-v"
 
 fresh
-edit 's/^outputs = \["site.tar.gz"\]$/outputs = ["pages.tar.gz"]/'
+edit 's/^outputs = \["flume-site.tar.gz"\]$/outputs = ["pages.tar.gz"]/'
 fails "The site's output named pages.tar.gz" "$policy" "site packs pages.tar.gz"
 
 fresh
-edit 's/^projections = { "site.tar.gz" = "file" }$/projections = { "site.tar.gz" = "oci" }/'
-fails "The site's archive projected as oci" "$policy" "projects site.tar.gz as oci"
+edit 's/^projections = { "flume-site.tar.gz" = "file" }$/projections = { "flume-site.tar.gz" = "oci" }/'
+fails "The site's archive projected as oci" "$policy" "projects flume-site.tar.gz as oci"
 
 fresh
 edit 's/^prefix = "site-v"$/prefix = "v"/'
@@ -167,7 +167,7 @@ fails "The site's prefix v" "$policy" "site's prefix is v"
 
 fresh
 edit 's/^task = "site:release"$/task = "site:build"/'
-fails "The site's archive built by site:build" "$policy" "[build.outputs] builds site.tar.gz by site:build"
+fails "The site's archive built by site:build" "$policy" "[build.outputs] builds flume-site.tar.gz by site:build"
 
 # Paths that leave out what a version is made from.
 fresh

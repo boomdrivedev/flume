@@ -28,12 +28,11 @@ impl Engine {
     /// declared stream's line, `default` among them, by priority and then
     /// by name, as status gives the streams.
     pub fn list(&self, every: bool) -> Answer {
-        let mut places: Vec<Listed> = self
-            .store
-            .read_every()
+        let read = self.every_held();
+        let mut places: Vec<Listed> = read
             .iter()
-            .filter(|read| every || !landed_or_dropped(&read.state.phase))
-            .map(|read| self.listed(&read.state))
+            .filter(|held| every || !landed_or_dropped(&held.phase))
+            .map(|held| self.listed(&read, held))
             .collect();
         order(&mut places);
         let mut streams: Vec<(i64, StreamListed)> = self
@@ -48,10 +47,11 @@ impl Engine {
         }
     }
 
-    /// The place's line from its held state and its live agent's asking
-    /// mark: the stage a live place's line names with no group, its
-    /// state in its line's words, whom it waits on and what keeps it.
-    fn listed(&self, held: &HeldState) -> Listed {
+    /// The place's line from its held state, its live agent's asking mark
+    /// and `every`, the reading of the places it is of: the stage a live
+    /// place's line names with no group, its state in its line's words,
+    /// whom it waits on and what keeps it.
+    fn listed(&self, every: &[HeldState], held: &HeldState) -> Listed {
         let place = &held.place;
         let at = (held.phase == Phase::Live)
             .then(|| stage_at(held))
@@ -63,7 +63,7 @@ impl Engine {
         } else {
             at.map(|index| label(&held.stages[index].name, None))
         };
-        let (state, waits_on) = self.state_of_place(held);
+        let (state, waits_on) = self.state_of_place(every, held);
         let kept = kept_words(&held.phase);
         let name = place.short();
         // A base place waiting on the places on its branch says so in its
@@ -92,13 +92,18 @@ impl Engine {
     }
 
     /// The place's state in its line's words and whom it waits on, as the
-    /// list gives them, read from its held state and its live agent's
-    /// asking mark.
-    pub(crate) fn state_of_place(&self, held: &HeldState) -> (String, Option<WaitsOn>) {
+    /// list gives them, read from its held state, its live agent's asking
+    /// mark and, for a base place, the places on its branch among `every`,
+    /// the reading of the places it is of.
+    pub(crate) fn state_of_place(
+        &self,
+        every: &[HeldState],
+        held: &HeldState,
+    ) -> (String, Option<WaitsOn>) {
         let at = (held.phase == Phase::Live)
             .then(|| stage_at(held))
             .flatten();
-        let on_branch = self.on_branch_count(held);
+        let on_branch = Engine::on_branch_count_in(every, held);
         let state = state_words(held, at, self.asking(held), on_branch);
         let waits_on = waits_on(held, &state, on_branch);
         (state, waits_on)
@@ -197,7 +202,8 @@ fn landed_or_dropped(phase: &Phase) -> bool {
 /// caller, or its session where that stage waits while a process runs the
 /// conversation its start would carry, as the last settle read it, asking
 /// no agent program; the merge queue where it is `submitted`, or it is a
-/// base place whose take is open; and nobody for an agent's own question
+/// base place whose take is open or that waits on the entries its
+/// conflict named; and nobody for an agent's own question
 /// in its pane. Status gives the same
 /// (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
 pub(crate) fn waits_on(held: &HeldState, state: &str, on_branch: Option<usize>) -> Option<WaitsOn> {
@@ -215,7 +221,9 @@ pub(crate) fn waits_on(held: &HeldState, state: &str, on_branch: Option<usize>) 
         .any(|stage| stage.state == StageState::WaitingForRoom)
     {
         Some(WaitsOn::Host)
-    } else if state == "submitted" || (base_place(&held.place.kind) && held.take.open()) {
+    } else if state == "submitted"
+        || (base_place(&held.place.kind) && (held.take.open() || held.contested.is_some()))
+    {
         Some(WaitsOn::MergeQueue)
     } else {
         None
