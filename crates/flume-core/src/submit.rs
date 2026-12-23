@@ -1414,7 +1414,7 @@ enum After {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pending::{pending, Pending};
+    use crate::pending::{pending, BaseRead, Pending};
     use crate::telemetry::tests::{World, REPOSITORY};
     use crate::Answer;
     use flume_seams::Host;
@@ -1503,7 +1503,18 @@ mod tests {
         let owing = engine.owing();
         let now = world.host.now();
         let held = |id: &PlaceId| world.store.held(id).expect("the place");
-        assert_eq!(pending(&held(&fix), &owing, now), Some(Pending::Submission));
-        assert!(pending(&held(&train), &owing, now).is_some());
+        assert_eq!(
+            pending(&held(&fix), &owing, now, None),
+            Some(Pending::Submission)
+        );
+        let quiet = BaseRead {
+            on_branch: 1,
+            unlaunched: false,
+            due: false,
+        };
+        assert_eq!(
+            pending(&held(&train), &owing, now, Some(&quiet)),
+            Some(Pending::Base)
+        );
     }
 }
