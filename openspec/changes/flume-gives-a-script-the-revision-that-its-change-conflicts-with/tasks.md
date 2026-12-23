@@ -4,7 +4,7 @@ Each task names the narrowest check that shows it done; `<base>` is the branch t
 
 ## 1. The revision is held
 
-- [ ] 1.1 `SubmissionHeld` in `crates/flume-seams/src/held.rs` has `onto: Option<Revision>`, left out where none and defaulted where absent, and `conflict_revision()`, which gives it only while the verdict is a conflict and no submission is due (design 1). In `round_trip.rs`, `held()` gives `onto`, and a new test `a_conflicts_revision_is_held` shows that it round-trips, that a submission written before reads none, and that `conflict_revision()` gives none for a failed verdict, for no verdict and for a submission due. Check: `sluice exec <base> -- moon run seams:test-files -- a_conflicts_revision_is_held`.
+- [x] 1.1 `SubmissionHeld` in `crates/flume-seams/src/held.rs` has `onto: Option<Revision>`, left out where none and defaulted where absent, and `conflict_revision()`, which gives it only while the verdict is a conflict and no submission is due (design 1). In `round_trip.rs`, `held()` gives `onto`, and a new test `a_conflicts_revision_is_held` shows that it round-trips, that a submission written before reads none, and that `conflict_revision()` gives none for a failed verdict, for no verdict and for a submission due. Check: `sluice exec <base> -- moon run seams:test-files -- a_conflicts_revision_is_held`.
 
 ## 2. The script is given it
 
