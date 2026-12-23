@@ -192,10 +192,16 @@ pub const PROGRAM: &str = "flume.program";
 pub const SESSION_ID: &str = "session.id";
 /// The account, `<pool>/<account>`.
 pub const ACCOUNT: &str = "flume.account";
+/// The label a start runs under, where it runs under one.
+pub const LABEL: &str = "flume.label";
 /// How a start ended.
 pub const START_END: &str = "flume.start.end";
 /// Whether a start that ended short needs an answer or found work.
 pub const START_NEEDS: &str = "flume.start.needs";
+/// How a start's agent exited, as its observation names it: `code`,
+/// `ended`, `gone`, `lapsed`, `never_opened`, `never_renewed` or
+/// `recorded_before`.
+pub const AGENT_EXIT: &str = "flume.agent.exit";
 /// Whom a wait is on.
 pub const WAIT_ON: &str = "flume.wait.on";
 /// The move a wait is for.
@@ -213,7 +219,7 @@ pub const STATE: &str = "flume.state";
 pub const EVENT_NAME: &str = "event.name";
 
 /// The keys a metric may carry, and no other: none names a place, an
-/// intent, a mark, a conversation or an account.
+/// intent, a mark, a conversation, an account or a label.
 pub const METRIC_KEYS: [&str; 8] = [
     REPOSITORY, KIND, STAGE, STREAM, START_END, WAIT_ON, WAIT_MOVE, STATE,
 ];
@@ -247,6 +253,7 @@ mod tests {
             MARK,
             SESSION_ID,
             ACCOUNT,
+            LABEL,
             BASE,
             START,
             KIND_VERSION,

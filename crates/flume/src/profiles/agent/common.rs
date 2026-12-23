@@ -13,9 +13,9 @@
 //! model, an effort or a mode its entry names no way to pass is refused
 //! naming the program. It builds none of the agent seam's parts, the
 //! seam's default, so the core reads its start from flume's launcher and
-//! its received, asking, own work, ended and last words from its
-//! terminal, asking it nothing of them, and status names all sixteen
-//! degraded with the agent. Every reading answers as the seam's default
+//! its received, asking, own work and last words from its terminal,
+//! asking it nothing of them, and status names all fifteen degraded with
+//! the agent. Every reading answers as the seam's default
 //! where it is asked, and nothing of the terminal is read here
 //! (code-outside-a-profile-names-no-tool).
 //!
@@ -143,10 +143,6 @@ impl Agent for Common {
     }
 
     fn own_work(&self, _folder: &str, _agent: &Identity) -> Reading {
-        Reading::Unknown
-    }
-
-    fn ended(&self, _folder: &str, _agent: &Identity) -> Reading {
         Reading::Unknown
     }
 

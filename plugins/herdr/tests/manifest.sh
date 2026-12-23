@@ -5,8 +5,7 @@
 # and [[panes]] that runs a script names one that exists in the plugin and
 # parses under the system's sh, and its places action's description names
 # the entry that binds it a key. Its version is no flume's: the tree's says
-# `unversioned` (no-file-of-a-tree-carries-a-version), which root:versions
-# holds. $1 is the manifest (default: the plugin's own); the plugin's
+# `unversioned` (no-file-of-a-tree-carries-a-version). $1 is the manifest (default: the plugin's own); the plugin's
 # directory is its.
 set -u
 here=$(cd "$(dirname "$0")" && pwd -P)

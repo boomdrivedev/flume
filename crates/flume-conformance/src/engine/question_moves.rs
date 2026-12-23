@@ -752,7 +752,7 @@ fn a_drop_flume_drop_refuses(_: &()) -> Outcome {
     let start = held.stages[0]
         .start
         .as_ref()
-        .filter(|start| start.live)
+        .filter(|start| !start.exited())
         .map(|start| start.identity.clone());
     let Some(identity) = start else {
         return Err("the stop-short kept no agent open".into());
@@ -1015,7 +1015,7 @@ fn an_answer_the_terminal_does_not_hand(_: &()) -> Outcome {
         world
             .held(&id)
             .and_then(|held| held.stages[0].start.clone())
-            .is_some_and(|start| start.live),
+            .is_some_and(|start| !start.exited()),
         "the stop-short kept no agent open"
     );
     // The terminal types nothing into the agent kept open for the answer.

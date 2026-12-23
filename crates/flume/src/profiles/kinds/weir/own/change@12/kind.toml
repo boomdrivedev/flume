@@ -1,14 +1,15 @@
 # flume's own change@12, one version of one kind, built into the binary and
 # read through weir-kinds like any other declaration. It is change@11's
-# statechart at version 12, its three prompts change@11's, with one key more
-# for each stage's agent: Claude Code's own `autoCompactWindow`, the tokens its
-# context holds before it compacts, given in the stage's settings under
-# `programs.claude.settings`. propose and verify take 600000, since each reads
-# claims, code and specs and compares them, and a compaction there leaves it
-# to judge a summary. apply takes 400000, since it builds, and what a
-# compaction loses it reads again. A host sets its own for a kind or a stage
-# where it wants another (each-stage-of-a-kind-declares-its-agents-window).
-# change@11 keeps the content it was released with, since a version's content
+# statechart at version 12: its propose and apply prompts are change@11's, and
+# its verify prompt is change@11's with one paragraph directly after the one
+# that runs the checks. That paragraph has the agent write nothing inside the
+# place while the checks run, its report among it, and wait for their run to
+# end before it writes the report, since the merge queue records a run only
+# where the place holds exactly the head that the run read: a stage's report
+# is written where no gate reads it
+# (a-steps-report-is-written-where-no-gate-reads,
+# a-session-run-is-recorded-only-when-its-worktree-holds-exactly-its-head).
+# change@11 keeps the prompts it was released with, since a version's content
 # never changes (a-kinds-content-matches-its-locks-hash-at-each-launch). As
 # change@11's, apply delivers only when its commits do all that the change
 # names and propose writes a change whose tasks cover all that it names, each
@@ -57,7 +58,7 @@ initial = "propose"
 [kinds.change.regions.main.states.propose]
 machine = "stage"
 params = { agents = [
-  { mode = "full", programs = { claude = { settings = { autoCompactWindow = 600000 } } } },
+  { mode = "full" },
 ], max_send_backs = 3, deliverables = [
   "change",
 ], prompt = "prompts/propose.md" }
@@ -75,7 +76,7 @@ transitions = [
 [kinds.change.regions.main.states.apply]
 machine = "stage"
 params = { agents = [
-  { mode = "full", programs = { claude = { settings = { autoCompactWindow = 400000 } } } },
+  { mode = "full" },
 ], max_send_backs = 3, deliverables = [
   "tasks",
 ], prompt = "prompts/apply.md" }
@@ -89,7 +90,7 @@ transitions = [
 [kinds.change.regions.main.states.verify]
 machine = "stage"
 params = { agents = [
-  { mode = "full", programs = { claude = { settings = { autoCompactWindow = 600000 } } } },
+  { mode = "full" },
 ], max_send_backs = 3, deliverables = [
   "archived",
 ], prompt = "prompts/verify.md" }

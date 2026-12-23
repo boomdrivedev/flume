@@ -1,12 +1,8 @@
 $schema: 'https://moonrepo.dev/schemas/toolchains.json'
 
-# The proto that installs and runs the toolchains: devenv's, so a shell and
-# moon agree on it. nix:test fails where this version is not the one
-# devenv.nix builds (nix/tests/toolchains.nix).
+# nix:test holds this to the proto that devenv.nix builds.
 proto:
   version: '0.63.1'
 
-# Rust at the version .prototools pins. Its version is part of every rust
-# task's hash, so a toolchain change never replays an older result.
 rust:
   versionFromPrototools: true

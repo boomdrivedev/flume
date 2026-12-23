@@ -67,44 +67,38 @@ impl Engine {
 
     /// Steps the session at `index` as a simple kind's current stage is
     /// stepped, by its index: its prompt delivered, its beginning read, its
-    /// end read, and its stop-short's agent let go once quiet; a session
-    /// of a stage that no longer works ended once quiet instead. True when
+    /// end read, and its stop-short's agent let go once quiet, through the
+    /// one dispatch by state, [`Engine::close_step`]; a session of a stage
+    /// that no longer works ended once quiet instead. A command stage's
+    /// session whose start flume's store refused starts again, and so does
+    /// a session waiting on readiness a retry has since passed. True when
     /// it changed something.
     fn step_session(&self, id: &PlaceId, held: &HeldState, index: usize) -> bool {
-        if held.stages[index].session.is_some() && !works(held, index) {
-            return self.end_left(id, held, index);
-        }
-        let at = Some(index);
-        // A command stage's session is no agent: its run is read from its
-        // records, and one whose start flume's store refused starts again.
-        if held.stages[index]
+        let stage = &held.stages[index];
+        let goes_on = stage.session.is_none() || works(held, index);
+        let command = stage
             .session
             .as_ref()
-            .is_some_and(|session| !session.command.is_empty())
-        {
-            return match held.stages[index].state {
-                StageState::NotReached if held.stages[index].start.is_none() => !matches!(
-                    self.start_stage(id, index, None),
-                    Start::NoPlace | Start::Lapsed(_)
-                ),
-                StageState::Starting | StageState::Started | StageState::Begun => {
-                    self.read_run(id, index)
-                }
-                _ => false,
-            };
-        }
-        match held.stages[index].state {
-            // A session waiting on readiness a retry has since passed starts.
-            StageState::WaitingOnReadiness if held.readiness.failed().is_none() => !matches!(
-                self.start_stage(id, index, None),
-                Start::NoPlace | Start::Lapsed(_)
-            ),
-            StageState::Starting | StageState::Started => self.deliver(id, at),
-            StageState::NeverBegun => self.begun_after(id, at),
-            StageState::Begun | StageState::Stuck | StageState::Lost => self.read_end(id, at),
-            StageState::EndedShort => self.found_work(id, at) || self.close_session(id, at),
+            .is_some_and(|session| !session.command.is_empty());
+        let starts = match (stage.state, command) {
+            (StageState::NotReached, true) => stage.start.is_none(),
+            (StageState::WaitingOnReadiness, false) => held.readiness.failed().is_none(),
             _ => false,
+        };
+        if goes_on && starts {
+            return !matches!(
+                self.start_stage(id, index, None),
+                Start::NoPlace | Start::Lapsed(_) | Start::Holds(_)
+            );
         }
+        if goes_on
+            && !command
+            && stage.state == StageState::EndedShort
+            && self.found_work(id, Some(index))
+        {
+            return true;
+        }
+        self.close_step(id, held, index)
     }
 
     /// Ends the session at `index`, whose stage no longer works: its live
@@ -123,7 +117,7 @@ impl Engine {
             )
         };
         let stage = &held.stages[index];
-        let Some(start) = stage.start.clone().filter(|start| start.live) else {
+        let Some(start) = stage.start.clone().filter(|start| !start.exited()) else {
             if !unstarted(stage.state) {
                 return false;
             }
@@ -143,6 +137,12 @@ impl Engine {
                 })
                 .unwrap_or(false);
         };
+        // A command's run whose open went unanswered closed its stage
+        // already: what it left is ended once found, and its exit is its
+        // watch's to say.
+        if start.command && start.unanswered.is_some() {
+            return self.end_late_run(id, &start);
+        }
         // A command's run is no agent: it is ended at once, with no force
         // and no quiet to wait for
         // (a-caller-stops-or-retries-a-command-with-no-force).
@@ -155,8 +155,7 @@ impl Engine {
             self.end_start(
                 id,
                 &start.identity,
-                |start, state| {
-                    start.live = false;
+                |_, state| {
                     if *state == StageState::Starting || state.running() {
                         *state = StageState::Stopped;
                     }
@@ -167,8 +166,10 @@ impl Engine {
         }
         let reading = self.read_agent(id, &start);
         if reading.state != AgentState::Stopped {
-            if !reading.quiet() {
-                return false;
+            if !self.quiet_or_bare(&start, &reading) {
+                return stage.state == StageState::NeverBegun
+                    && start.ended_quiet_at.is_none()
+                    && self.outlives(id, &start);
             }
             if let Closed::Refused { reason } = self.agent_on(&start).close() {
                 self.failed_end(id, &start.identity, &reason);
@@ -178,8 +179,7 @@ impl Engine {
         self.end_start(
             id,
             &start.identity,
-            |start, state| {
-                start.live = false;
+            |_, state| {
                 if *state == StageState::Starting || state.running() {
                     *state = StageState::Stopped;
                 }
@@ -187,6 +187,28 @@ impl Engine {
             None,
         );
         true
+    }
+
+    /// Ends what the unanswered run of the command's `start` left, as soon
+    /// as it is found, with no force and no quiet to wait for, and writes
+    /// no exit of its own: the start's exit is what its watch hears, so
+    /// nothing is done while the terminal does not answer. True when the
+    /// close was heard
+    /// (a-command-stage-runs-one-declared-command-in-place-of-an-agent,
+    /// a-caller-stops-or-retries-a-command-with-no-force).
+    pub(crate) fn end_late_run(&self, id: &PlaceId, start: &StartHeld) -> bool {
+        if !matches!(
+            self.observe(id, start, crate::Look::Life),
+            Observation::Lives { .. }
+        ) {
+            return false;
+        }
+        if let Closed::Refused { reason } = self.agent_on(start).close() {
+            self.failed_end(id, &start.identity, &reason);
+            return false;
+        }
+        self.record_of(id, Some(&start.identity));
+        self.observe(id, start, crate::Look::Life).exited()
     }
 
     /// Before the session at `index` starts, ends the live agent of each
@@ -386,6 +408,7 @@ impl Engine {
             if turned && held.place.kind.lands {
                 // Submitted once no session of it is live.
                 held.submission.due = true;
+                held.submission.cut_off = false;
                 held.submission.waiting = None;
             } else if turned && held.role.is_some() {
                 held.phase = Phase::Over {

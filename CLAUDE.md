@@ -75,8 +75,8 @@ is tagged with its layer too:
 
 | tag | what | who runs it |
 |---|---|---|
-| `check-static` | every check that reads only what a change declares, with no key and no network (`a-check-that-reads-only-a-changes-declaration-is-in-the-static-layer`): each project's format and lint, the root's lint among them (cargo-deny's read of the license of each crate that the workspace's build resolves, against `deny.toml`), the typecheck of the flake (an evaluation against no store, which builds nothing), of the design models and of the Claude Code plugin, `events:schema-generated` and `host-socket:schema-generated` (weir's check that flume-events' generated Rust is what weir writes from its schema, and flume-host-socket's from the pinned copy of the published schemas that the devenv shell names, each of which runs no test and writes nothing), `root:fence` (ast-grep's scan, which fails where a file that `.config/ast-grep/rules/git-remote-calls.yml` does not list runs git's `fetch`, `ls-remote`, `pull` or `remote update`), the root's reads of the declarations, `root:layers`, `root:targets`, `root:versions`, `root:release`, `root:marketplace`, `root:specs`, `root:changes` and `root:commits`, `plugin-claude:validate`, `plugin-herdr:manifest` and `conformance:coverage`, and `conformance:calls` and `flume:calls` (the count of the calls to a remote under load, over the fakes and over real git): each task named `format`, `lint`, `typecheck`, `schema-generated`, `fence` or `calls`, and each other whose comment names that claim, keeping its layer's tag beside it (`root:layers`) | every branch's gate |
-| `check-fast` | the site's build; each crate's format (rustfmt), lint (clippy) and tests over the fakes, and every profile over real git and files on scratch repositories; the Claude Code plugin's hooks against the built binary; the herdr plugin's manifest, its lint (shellcheck) and its scripts against stand-in herdr and flume under sh and dash; the conformance suite's clause coverage; the flake's format (nixfmt), lint (statix, deadnix), evaluation and tests against no store; the root's format (treefmt), lint (its crates' licenses) and its cases, toolchain, specs, open changes and their check's cases, commit hooks, the commits' messages since the last release (convco), layers, target folders, that no file of the tree carries flume's version and that check's cases, and timber's policy for flume, the three workflows and that check's cases | every branch's gate, on deneb; a task tagged `devenv` beside it needs a tool or a variable only the devenv shell gives |
+| `check-static` | every check that reads only what a change declares, with no key and no network (`a-check-that-reads-only-a-changes-declaration-is-in-the-static-layer`): each project's format and lint, the root's lint among them (cargo-deny's read of the license of each crate that the workspace's build resolves, against `deny.toml`), the typecheck of the flake (an evaluation against no store, which builds nothing), of the design models and of the Claude Code plugin, `events:schema-generated` and `host-socket:schema-generated` (weir's check that flume-events' generated Rust is what weir writes from its schema, and flume-host-socket's from the pinned copy of the published schemas that the devenv shell names, each of which runs no test and writes nothing), `root:fence` (ast-grep's scan, which fails where a file that `.config/ast-grep/rules/git-remote-calls.yml` does not list runs git's `fetch`, `ls-remote`, `pull` or `remote update`), the root's reads of the declarations, `root:targets`, `root:release`, `root:marketplace`, `root:specs`, `root:changes` and `root:commits`, `plugin-claude:validate`, `plugin-herdr:manifest` and `conformance:coverage`, and `conformance:calls` and `flume:calls` (the count of the calls to a remote under load, over the fakes and over real git), each keeping its layer's tag beside it | every branch's gate |
+| `check-fast` | the site's build; each crate's format (rustfmt), lint (clippy) and tests over the fakes, and every profile over real git and files on scratch repositories; the Claude Code plugin's hooks against the built binary; the herdr plugin's manifest, its lint (shellcheck) and its scripts against stand-in herdr and flume under sh and dash; the conformance suite's clause coverage; the flake's format (nixfmt), lint (statix, deadnix), evaluation and tests against no store; the root's format (treefmt), lint (its crates' licenses), specs, open changes and their check's cases, the commits' messages since the last release (git-cliff), target folders and that check's cases, and timber's policy for flume, the three workflows and that check's cases | every branch's gate, on deneb; a task tagged `devenv` beside it needs a tool or a variable only the devenv shell gives |
 | `check-tools` | the sluice and herdr profiles against the pinned tools, the herdr plugin linked into the pinned herdr, and the walkthroughs with the stand-in for Claude Code (`crates/flume/tests/profiles/stand-in/`) | by hand |
 | `check-live` | the walkthroughs with the pinned Claude Code under herdr (`crates/flume/tests/profiles/live/`) | by hand in the devenv shell, outside sluice, `FLUME_LIVE_CLAUDE_CODE_OAUTH_TOKEN=<token> devenv shell -- moon run flume:live`, the token a test account's from `claude setup-token` |
 
@@ -98,14 +98,13 @@ test, runs through sluice as well, `sluice exec <base> -- cargo check`
 (`every-build-and-test-of-an-agent-counts-in-its-hosts-room`).
 `sluice exec <base> -- moon run :#check-static :#check-fast` runs the
 gate's checks, `:#check-tools` the tools layer; `sluice exec <base> --
-site-build` runs the site's build, `sluice exec <base> -- lint` the
-workspace's clippy, and `sluice exec <base> -- moon run <crate>:test` one
+site-build` runs the site's build, `sluice exec <base> -- cargo clippy
+--workspace --all-targets -- -D warnings` the workspace's clippy, and `sluice exec <base> -- moon run <crate>:test` one
 crate's tests (`events`, `host-socket`, `seams`, `core`, `fakes`,
 `conformance`, `flume`)
 (`every-build-and-test-of-an-agent-counts-in-its-hosts-room`); `prose`
 runs Vale over the pages and the README for their writers, which no
-check runs (`no-task-reads-markdown`), and `disk` what `target/` has
-grown to. A project's `test` always runs its whole suite
+check runs (`no-task-reads-markdown`). A project's `test` always runs its whole suite
 and takes no argument after `--`; some of a crate's tests run by its
 `test-files`, which is never cached, as
 `sluice exec <base> -- moon run flume:test-files -- --test host <test>`
@@ -121,14 +120,19 @@ are `site/README.md`.
 line alone written by hand, runs one job of one step, timber's action: at
 each push of main it publishes the landing, a version of `flume`, a tag
 `v<version>` and no archive, and of `site`, `site-v<version>` with
-`site.tar.gz`, and follows each into `beta`; at the cloud's dispatch it
+`flume-site.tar.gz`, and follows each into `beta`; at the cloud's dispatch it
 applies an installation, flume's GitHub release or the site's Worker
 `flume-site` at https://flume.boomdrive.dev. `sluice.yml` runs main's
 gate's runs that no host takes, on the pool `forge` of
 `.config/sluice.toml`, by sluice's action: `site:release` on linux-x64,
-whose cache entry timber's push step sends to timber's store, and its
-sign job signs and records each. `sluice-pr.yml` runs a pull request's
-head on the pool's runner. No workflow installs Nix, and no job runs a
+whose cache entry timber's push step sends to timber's store. Its one
+sign job, one step of sluice's action, signs a dispatched run and a pull
+request's head alike and holds no secret; the host that leads the branch
+records the signed result (`the-leading-host-records-a-pools-signed-result`).
+`sluice-pr.yml` runs a pull request's head on the pool's runner. `sluice
+init actions --force` writes the two from `.config/sluice.toml`, whose
+`action` under `[pools.forge]` names the version of sluice's action, and
+keeps timber's push step. No workflow installs Nix, and no job runs a
 check or builds the site by steps of its own: a check is a moon task the
 gate requires.
 
@@ -151,18 +155,49 @@ license of each crate of the workspace's build with cargo-deny against
 (`claude.code.mcpServers`), devenv's hosted `mcp.devenv.sh` among them,
 each approved by name, so a session in a trusted folder starts them
 unasked. devenv writes `.mcp.json` and `.claude/settings.json` on
-entering the shell, and as a place's readiness sources it, and git
-ignores both (boomdrive's `boomdrives-devenv-declares-its-mcp-servers`): a Claude Code setting
+entering the shell, and as a place's readiness sources it, and the
+repository commits both: a Claude Code setting
 of the repository's goes into devenv's options, never into those files.
 OpenSpec's skills and commands under `.claude/` are tracked as the
 pinned OpenSpec writes them (`openspec init --tools claude --profile
 custom`), and written again when its pin moves.
+
+## Terminals
+
+**Terminals.** flume drives a terminal through a profile, under
+`crates/flume/src/profiles/terminal/`. Read a terminal's docs before you
+change its profile or design for it.
+
+| terminal | state | docs | its agent skill | flume's profile |
+|---|---|---|---|---|
+| herdr, the TUI | bound and checked, pinned at 0.9.5 in `devenv.nix` | `github.com/herdrdev/herdr`, once `ogulcancelik/herdr`; https://herdr.dev/docs, with the socket API, plugins and the agent skill; https://herdr.dev/llms.txt lists each page's source at the stable release it names | `.claude/skills/herdr`, the repository's `skills/herdr` at v0.9.5 | `herdr/` |
+| Rex | bound and experimental, not yet seen working end to end; pinned at 1.0.1 in `devenv.yaml`, from `pkgs.superlogical.com/rex`, which speaks API revision 31, where the profile needs 12 or later | https://www.superlogical.com/rex/docs, its pages listed as markdown at https://www.superlogical.com/rex/docs.md; it has no public repository | `.claude/skills/rex`, as the pinned `rex skill setup --project --agent claude` writes it | `rex/` |
+| herdr-core (`hc`) | not bound; no GitHub release, its versions are tags and its changelog's | `github.com/herdrdev/herdr-core`, in `docs/` and `schema/`; https://herdr.dev/core | `skills/herdr-core` in its repository | none |
+| cmux | not bound, to come later | `github.com/manaflow-ai/cmux`, in `docs/`; https://cmux.com/docs | `skills/cmux` in its repository | none |
+
+- **The pinned version governs.** A profile follows the docs of the
+  version that the tree pins. The newest docs, and what the servers below
+  answer, can describe a later release. For a bound terminal,
+  `devenv shell -- <tool> --help` gives the pinned command line,
+  `devenv shell -- herdr --skill` and `devenv shell -- rex skill show`
+  the pinned guide for an agent.
+- **Two hosted servers answer from the docs**, both in `devenv.nix`'s
+  `claude.code.mcpServers`. `deepwiki` answers a question about a public
+  GitHub repository, by its `<owner>/<repo>` above, so none about Rex.
+  `context7` searches a library's docs by its ID: `/herdrdev/herdr`,
+  `/herdrdev/herdr-core`, `/manaflow-ai/cmux`, and
+  `/websites/superlogical_rex` for Rex. A question goes to an outside
+  service, so put nothing private in it.
+- **The skills are for driving a terminal from inside it**, and change with
+  the pin: the commit that moves a bound terminal's pin writes its skill
+  again. Rex's is a short file that has the agent run `rex` for its guide;
+  run that through `devenv shell --` for the pinned one. Rex's setup also
+  writes a hook into `.claude/settings.local.json`, which the tree does not
+  keep.
 
 ## Commits
 
 Stage by pathspec and commit the paths you wrote: `git add <paths>`, then
 `git commit -m "<subject>" -- <paths>`. Never `-a`, never `add .`.
 Conventional Commits subjects, scope the part of the tree touched; the
-commit-msg hook refuses any other, and the pre-commit hook runs treefmt
-and, when a Rust file or the cargo manifests change, clippy, in every
-worktree (`root:hooks`).
+gate's `root:commits` refuses any other. No git hook runs on a commit.

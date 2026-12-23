@@ -5,7 +5,9 @@
 //! name, a part's agents given by their names, a part shown to a person in
 //! each view the terminal offers, whether a part runs, whether the
 //! terminal hands a running agent words, and its relay of an agent's
-//! screen and a person's keys, or its refusal of one.
+//! screen and a person's keys, or its refusal of one; and the watch it arms
+//! on an agent's exit, which wakes and settles nothing
+//! (an-agent-lives-until-its-machine-sends-its-exit).
 
 use crate::engine::world::World;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
@@ -156,6 +158,28 @@ pub trait TerminalHarness {
     fn relays(&self) -> bool {
         false
     }
+
+    /// The program of the agent under `identity`, which the harness opened,
+    /// ends as its program would end on its own, the harness returning once
+    /// it has ended.
+    fn end_program(&self, identity: &Identity);
+
+    /// The agent under `identity`, which the harness opened, is heard
+    /// running, as a terminal whose watch has no sender until its program
+    /// says so hears it; nothing by default, for a terminal that hears its
+    /// agent from its open.
+    fn comes_up(&self, _identity: &Identity) {}
+
+    /// The next open is given no answer, with `why` its words, where the
+    /// harness can script its terminal so; whether it did, none by
+    /// default, for a terminal whose own tests hold it.
+    fn leaves_unanswered(&self, _why: &str) -> bool {
+        false
+    }
+
+    /// The agent of the open left unanswered under `identity` comes up
+    /// late, waiting for input.
+    fn comes_up_late(&self, _identity: &Identity) {}
 
     /// A command stage's run's command, a short script that runs until it
     /// is ended: `/bin/sh` waiting half a minute by default.
@@ -330,6 +354,26 @@ pub fn scenarios<H: TerminalHarness>() -> Vec<Scenario<H>> {
             name: "terminal: a run is read and closed as an agent is: no second run under a live identity, stopped only once its program no longer runs, and a close the terminal refuses reports no end",
             cites: &["223", "96", "97", "98"],
             run: a_run_read_and_closed::<H>,
+        },
+        Scenario {
+            name: "terminal: a watch hears its agent's exit",
+            cites: &["98", "96", "77"],
+            run: a_watch_hears_its_agents_exit::<H>,
+        },
+        Scenario {
+            name: "terminal: a watch armed on an agent already gone hears its exit at once",
+            cites: &["98", "77"],
+            run: a_watch_armed_on_an_agent_gone::<H>,
+        },
+        Scenario {
+            name: "terminal: a watch on an identity never opened hears it gone",
+            cites: &["98", "77"],
+            run: a_watch_on_an_identity_never_opened::<H>,
+        },
+        Scenario {
+            name: "terminal: an open with no answer is unanswered and answers for what it left",
+            cites: &["94", "96", "98", "30", "I2"],
+            run: an_open_with_no_answer::<H>,
         },
     ]
 }
@@ -901,10 +945,13 @@ fn tidy_keeps_what_a_person_holds<H: TerminalHarness>(harness: &H) -> Outcome {
         !tidy.kept.is_empty(),
         "nothing kept for a person's pane: {tidy:?}"
     );
-    ensure!(
-        !harness.seam().kept().is_empty(),
-        "kept names nothing a person's pane holds"
-    );
+    let kept = harness.seam().kept();
+    for each in &tidy.kept {
+        ensure!(
+            kept.contains(each),
+            "kept does not name what the tidy kept, {each}: {kept:?}"
+        );
+    }
     Ok(())
 }
 
@@ -1120,6 +1167,10 @@ impl Terminal for Counted {
         self.call().state(agent)
     }
 
+    fn holds_agents(&self) -> bool {
+        self.call().holds_agents()
+    }
+
     fn send_to(&self, session: &str, text: &str) -> ToSession {
         self.call().send_to(session, text)
     }
@@ -1241,6 +1292,165 @@ fn the_same_reading_under_every_terminal<H: TerminalHarness>(harness: &H) -> Out
         (fake_calls, these_calls),
         (0, 0),
         "calls made of the terminals to read it"
+    );
+    Ok(())
+}
+
+/// How long a watch's scenario waits for what a terminal sends.
+const HEARD_WITHIN: Duration = Duration::from_secs(15);
+
+/// A wake that counts its calls, and the count.
+fn counted() -> (Wake, Arc<AtomicUsize>) {
+    let count = Arc::new(AtomicUsize::new(0));
+    let calls = count.clone();
+    (
+        Arc::new(move || {
+            calls.fetch_add(1, Ordering::SeqCst);
+        }),
+        count,
+    )
+}
+
+/// What `watch` heard once it heard an exit or lost its sender, waiting
+/// up to [`HEARD_WITHIN`]; what it heard last where it heard neither.
+fn heard_end(watch: &dyn Watch) -> Heard {
+    let deadline = Instant::now() + HEARD_WITHIN;
+    loop {
+        let heard = watch.heard();
+        if matches!(heard, Heard::Exited { .. } | Heard::Lost { .. }) || Instant::now() >= deadline
+        {
+            return heard;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// The seam-contracts spec's scenario "A watch hears its agent's exit":
+/// nothing before the end, its wake called once, then the exit.
+fn a_watch_hears_its_agents_exit<H: TerminalHarness>(harness: &H) -> Outcome {
+    let who = opened(harness, 41)?;
+    harness.comes_up(&who);
+    let (wake, woken) = counted();
+    let watch = harness.seam().watch(&who, wake);
+    ensure_eq!(
+        watch.heard(),
+        Heard::Nothing,
+        "the watch while its agent runs"
+    );
+    ensure_eq!(woken.load(Ordering::SeqCst), 0, "wakes before the end");
+    harness.end_program(&who);
+    let heard = heard_end(watch.as_ref());
+    ensure!(
+        matches!(heard, Heard::Exited { .. }),
+        "the watch once its agent's program ended heard {heard:?}"
+    );
+    let deadline = Instant::now() + HEARD_WITHIN;
+    while woken.load(Ordering::SeqCst) == 0 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    std::thread::sleep(Duration::from_millis(200));
+    ensure_eq!(
+        woken.load(Ordering::SeqCst),
+        1,
+        "wakes once the exit is heard"
+    );
+    ensure_eq!(watch.heard(), heard, "the exit, heard again");
+    Ok(())
+}
+
+/// The seam-contracts spec's scenario "A watch armed on an agent already
+/// gone": the exit, gone or with its code, at its first answer.
+fn a_watch_armed_on_an_agent_gone<H: TerminalHarness>(harness: &H) -> Outcome {
+    let who = opened(harness, 42)?;
+    harness.comes_up(&who);
+    harness.end_program(&who);
+    let (wake, _) = counted();
+    let watch = harness.seam().watch(&who, wake);
+    let heard = watch.heard();
+    ensure!(
+        matches!(
+            heard,
+            Heard::Exited {
+                exit: Exit::Gone | Exit::Code { .. } | Exit::Ended
+            }
+        ),
+        "a watch armed on an agent gone first heard {heard:?}"
+    );
+    Ok(())
+}
+
+/// The seam-contracts spec's scenario "A watch armed on an identity never
+/// opened": gone.
+fn a_watch_on_an_identity_never_opened<H: TerminalHarness>(harness: &H) -> Outcome {
+    let (wake, woken) = counted();
+    let watch = harness.seam().watch(&identity(43), wake);
+    ensure_eq!(
+        watch.heard(),
+        Heard::Exited { exit: Exit::Gone },
+        "a watch on an identity never opened"
+    );
+    ensure_eq!(woken.load(Ordering::SeqCst), 0, "its wakes");
+    Ok(())
+}
+
+/// The seam-contracts spec's scenario "An open with no answer": unanswered
+/// with words and never refused; its state unknown and its watch out of
+/// reach until its agent is up; then the state reads the agent, the close
+/// ends it and its watch hears its exit
+/// (the-terminal-seam-opens-one-agent-per-identity-and-answers-within-its-bound).
+fn an_open_with_no_answer<H: TerminalHarness>(harness: &H) -> Outcome {
+    let why = "the terminal did not answer its open within 10 seconds";
+    if !harness.leaves_unanswered(why) {
+        return Ok(());
+    }
+    let who = identity(44);
+    let opened = harness.seam().open(
+        &harness.place(),
+        &harness.folder(),
+        &harness.command(),
+        &who,
+        &OpenIn::Own,
+        None,
+    );
+    ensure_eq!(
+        opened,
+        Opened::Unanswered { why: why.into() },
+        "an open the terminal gave no answer"
+    );
+    ensure_eq!(
+        harness.seam().state(&who),
+        AgentState::Unknown,
+        "the state before the terminal answers"
+    );
+    let (wake, _) = counted();
+    let heard = harness.seam().watch(&who, wake).heard();
+    ensure!(
+        matches!(heard, Heard::Lost { .. }),
+        "a watch before the terminal answers heard {heard:?}"
+    );
+    harness.comes_up_late(&who);
+    ensure_eq!(
+        harness.seam().state(&who),
+        AgentState::Waiting,
+        "the state once its agent is up"
+    );
+    let (wake, _) = counted();
+    let watch = harness.seam().watch(&who, wake);
+    ensure_eq!(
+        watch.heard(),
+        Heard::Nothing,
+        "a watch once its agent is up"
+    );
+    ensure_eq!(harness.seam().close(&who), Closed::Closed, "its close");
+    let heard = heard_end(watch.as_ref());
+    ensure!(
+        matches!(heard, Heard::Exited { .. }),
+        "its watch once closed heard {heard:?}"
+    );
+    ensure_eq!(
+        harness.seam().state(&who),
+        AgentState::Stopped,
+        "the state once closed"
     );
     Ok(())
 }

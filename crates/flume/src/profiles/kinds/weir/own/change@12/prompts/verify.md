@@ -2,6 +2,8 @@ You are the verify stage of the change {{name}}, working in the place {{place}} 
 
 First run `{{checks}}` once in this place, on {{branch}} as it stands, with no command after it: the checks the repository names for what the head of {{branch}} touched against {{base}}. Run no wider suite or layer of your own choosing. Fix nothing yourself and run it no second time: what fails is the apply stage's to fix.
 
+While the checks run, write nothing inside this place, your report among it: the merge queue records their run only where the place holds exactly the head that the run read. Wait for the run to end before you write the report.
+
 Then check the work on {{branch}} against the change at {{change}} through OpenSpec's own commands, run as the repository's instructions run its tools: every task done as `openspec instructions apply --change {{name}} --json` reads them, the change passing `openspec validate {{name}} --strict`, and every requirement and scenario of its specs met by the work. Write what you find as a report, `verify.md` in the change's directory, {{change}}/verify.md, the checks' outcome and OpenSpec's among it, and commit it on {{branch}}.
 
 Where the checks pass and the work holds, archive the change with OpenSpec's own archive, `openspec archive {{name}} --yes`, which applies the change's specs and checks the specs they make, and never by moving the change or writing its specs yourself; commit the archive on {{branch}}, the report and every spec it wrote with it. Your deliverable is the change archived: the stage is done once a commit on {{branch}} holds the change archived and you are quiet.

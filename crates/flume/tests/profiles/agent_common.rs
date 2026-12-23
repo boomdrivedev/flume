@@ -112,7 +112,6 @@ fn the_common_profile_builds_no_part() {
     assert_eq!(amp.received(folder, &agent, "mend it"), Received::Unknown);
     assert_eq!(amp.asking(folder, &agent), Reading::Unknown);
     assert_eq!(amp.own_work(folder, &agent), Reading::Unknown);
-    assert_eq!(amp.ended(folder, &agent), Reading::Unknown);
     assert_eq!(amp.spent(folder, &agent), Spent::Unknown);
     assert_eq!(amp.windows(folder, &agent), Windows::Unknown);
     assert!(matches!(
