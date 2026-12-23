@@ -22,6 +22,12 @@ pub const PLACE_VARIABLE: &str = "FLUME_PLACE";
 /// (a-place-is-named-in-flumes-store-by-its-trace).
 pub const PLACE_ID_VARIABLE: &str = "FLUME_PLACE_ID";
 
+/// The variable giving a command stage's run, while its place's newest
+/// submission stands in conflict, the base's revision that the merge
+/// queue tested against; no other start is given it
+/// (a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound).
+pub const CONFLICT_REVISION_VARIABLE: &str = "FLUME_CONFLICT_REVISION";
+
 /// The variable naming the stage an agent works.
 pub const STAGE_VARIABLE: &str = "FLUME_STAGE";
 

@@ -33,8 +33,10 @@ pub(crate) enum Claim {
 
 /// A command stage's run written as live, its script still to run: its
 /// identity and secret, the place and its id in flume's store, which the
-/// run reads as `FLUME_PLACE_ID`, the command's words, the terminal of
-/// its stream and the session it runs in.
+/// run reads as `FLUME_PLACE_ID`, the revision its place's newest
+/// submission conflicts with, which it reads as `FLUME_CONFLICT_REVISION`,
+/// the command's words, the terminal of its stream and the session it
+/// runs in.
 pub(crate) struct RunClaim {
     identity: Identity,
     secret: Secret,
@@ -44,6 +46,10 @@ pub(crate) struct RunClaim {
     /// The place's id in flume's store, the `store_id` status gives it
     /// (a-place-is-named-in-flumes-store-by-its-trace).
     place_id: String,
+    /// The base's revision that the merge queue tested against, where the
+    /// place's newest submission stood in conflict at the claim
+    /// (a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound).
+    conflict: Option<Revision>,
     words: Vec<String>,
     terminal: Arc<dyn Terminal>,
     opens_in: Option<SessionHeld>,
@@ -1477,10 +1483,14 @@ impl Engine {
     /// run's `StageStarted` names as its place. It takes the next identity
     /// and a fresh secret, and a start's record that names the command's
     /// program, no account, and the digests of `FLUME_AGENT`,
-    /// `FLUME_PLACE`, `FLUME_PLACE_ID` and `FLUME_STAGE`, its one resolved
-    /// variable the place's id. It commits its `StageStarted` before the
-    /// start is written, and marks the start a command's. A stream whose multiplexer names a terminal profile the
-    /// resolver does not carry refuses it, as it refuses an agent's start.
+    /// `FLUME_PLACE`, `FLUME_PLACE_ID` and `FLUME_STAGE`, and of
+    /// `FLUME_CONFLICT_REVISION` where the place's newest submission stands
+    /// in conflict as the claim is written, a retry's claim as any other
+    /// (a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound).
+    /// It commits its `StageStarted` before the start is written, and marks
+    /// the start a command's. A stream whose multiplexer names a terminal
+    /// profile the resolver does not carry refuses it, as it refuses an
+    /// agent's start.
     fn claim_run(
         &self,
         id: &PlaceId,
@@ -1551,13 +1561,11 @@ impl Engine {
             let secret = self.host.secret();
             let hold = self.host.hold(&secret);
             let program = words[0].clone();
+            let conflict = held.submission.conflict_revision().cloned();
             let start_record = start_record(
                 &program,
                 None,
-                &BTreeMap::from([(
-                    crate::start_record::PLACE_ID_VARIABLE.to_string(),
-                    place_id.clone(),
-                )]),
+                &run_variables(&place_id, conflict.as_ref()),
                 &[],
                 &identity,
                 &held.place.location,
@@ -1646,6 +1654,7 @@ impl Engine {
                 hold: hold.words,
                 place: held.place.place_ref(),
                 place_id,
+                conflict,
                 words,
                 terminal: terminal.clone(),
                 opens_in: opens_in.clone(),
@@ -1827,10 +1836,12 @@ impl Engine {
     /// host's user alone. It asks the stream's terminal to run `/bin/sh`
     /// with the script's path, under `FLUME_AGENT`, `FLUME_SECRET`,
     /// `FLUME_PLACE`, `FLUME_PLACE_ID`, the place's id in flume's store,
-    /// and `FLUME_STAGE`, with no prompt and no kind, and
-    /// builds nothing through the agent seam. A terminal that refuses the
-    /// run, or a run that never comes up, fails it with the terminal's
-    /// words, since the command stopped with no exit recorded.
+    /// and `FLUME_STAGE`, and under `FLUME_CONFLICT_REVISION`, the base's
+    /// revision that the merge queue tested against, only where the claim
+    /// read one, with no prompt and no kind, and builds nothing through the
+    /// agent seam. A terminal that refuses the run, or a run that never
+    /// comes up, fails it with the terminal's words, since the command
+    /// stopped with no exit recorded.
     fn open_run(&self, id: &PlaceId, run: RunClaim) -> Start {
         let RunClaim {
             identity,
@@ -1838,6 +1849,7 @@ impl Engine {
             hold,
             place,
             place_id,
+            conflict,
             words,
             terminal,
             opens_in,
@@ -1846,25 +1858,26 @@ impl Engine {
         let ran = crate::command::run_folder(&folder, &identity);
         let script = format!("{ran}/{}", crate::command::SCRIPT);
         let text = crate::command::run_script(&self.host.launcher(), &ran, &words);
+        let mut env = run_variables(&place_id, conflict.as_ref());
+        env.extend([
+            (
+                crate::start_record::AGENT_VARIABLE.to_string(),
+                identity.to_string(),
+            ),
+            ("FLUME_SECRET".to_string(), secret.0.clone()),
+            (
+                crate::start_record::PLACE_VARIABLE.to_string(),
+                place.location.clone(),
+            ),
+            (
+                crate::start_record::STAGE_VARIABLE.to_string(),
+                identity.stage.clone(),
+            ),
+        ]);
         let command = AgentCommand {
             program: "/bin/sh".into(),
             args: vec![script.clone()],
-            env: BTreeMap::from([
-                (
-                    crate::start_record::AGENT_VARIABLE.to_string(),
-                    identity.to_string(),
-                ),
-                ("FLUME_SECRET".to_string(), secret.0.clone()),
-                (
-                    crate::start_record::PLACE_VARIABLE.to_string(),
-                    place.location.clone(),
-                ),
-                (crate::start_record::PLACE_ID_VARIABLE.to_string(), place_id),
-                (
-                    crate::start_record::STAGE_VARIABLE.to_string(),
-                    identity.stage.clone(),
-                ),
-            ]),
+            env,
             files: BTreeMap::from([(script, text)]),
             hold,
             ..AgentCommand::default()
@@ -2081,6 +2094,24 @@ impl Engine {
             Step::Write(())
         });
     }
+}
+
+/// The variables of a command's run that its start's record takes as
+/// resolved: `FLUME_PLACE_ID`, its place's id in flume's store, and
+/// `FLUME_CONFLICT_REVISION` only where `conflict` gives one, absent and
+/// never empty otherwise.
+fn run_variables(place_id: &str, conflict: Option<&Revision>) -> BTreeMap<String, String> {
+    let mut given = BTreeMap::from([(
+        crate::start_record::PLACE_ID_VARIABLE.to_string(),
+        place_id.to_string(),
+    )]);
+    if let Some(revision) = conflict {
+        given.insert(
+            crate::start_record::CONFLICT_REVISION_VARIABLE.to_string(),
+            revision.to_string(),
+        );
+    }
+    given
 }
 
 /// Whether `path` is a file under `folder`, by its components, none of

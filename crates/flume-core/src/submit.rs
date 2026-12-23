@@ -773,6 +773,15 @@ impl Engine {
     /// again, never submits anew a place whose submission landed while no
     /// settle read it
     /// (an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it).
+    /// A place that holds no change against its base, as
+    /// [`Engine::nothing_left`] reads it before the claim, is never
+    /// submitted: its work is over as done in one write, which records the
+    /// end that says so, and nothing is claimed or counted. Where the store
+    /// refuses the end, nothing is written and the next settle reads the
+    /// place again. A base place is submitted whatever it holds, and so is
+    /// a place whose own entry stands in the queue, or may stand there
+    /// unread, so none is left behind a place whose work is over
+    /// (a-bump-holds-one-version-and-its-script-makes-it-again-on-a-conflict).
     /// Where the merge queue answers the submit with the request that the
     /// place's open entry was taken in from, that entry stays the place's
     /// submission; and a refusal is read against the base's records
@@ -786,8 +795,10 @@ impl Engine {
     /// stays due
     /// (flume-confirms-an-outcome-only-once-it-acted-on-it).
     ///
-    /// The claim's write keeps the branch's newest entry as the one before
-    /// this submit. So a submit that flume host's end cut off goes on from
+    /// The claim's write clears the verdict of the submission before, and
+    /// with it the revision its conflict was tested against. It keeps the
+    /// branch's newest entry as the one before this submit. So a submit
+    /// that flume host's end cut off goes on from
     /// the records: an entry of the place's there, which the cut-off submit
     /// made, becomes the place's submission, and nothing is submitted;
     /// where there is none, the place is submitted again; and where they
@@ -833,10 +844,12 @@ impl Engine {
         // The branch's newest entry now is never this submission, whose
         // entry is the one the submit makes, or the one an intake takes
         // its request in as later.
-        let newest = match on_base(
+        let records = on_base(
             &held.place.base,
             queue.read_submission(&held.place.repository, &held.place.branch),
-        ) {
+        );
+        let could_not_read = matches!(records, SubmissionRead::CouldNotRead { .. });
+        let newest = match records {
             SubmissionRead::Found { submission } => Some(submission),
             SubmissionRead::CouldNotRead { reason } if cut_off || submission_open(&held) => {
                 return Err(unread(reason))
@@ -880,6 +893,22 @@ impl Engine {
             Standing::Earlier(earlier) => Some(earlier),
         };
         let was = held.submission.id.clone();
+        // An entry of the place's own that the queue holds, one whose
+        // landing the forge refused among them, or a request of its that no
+        // intake took in yet.
+        let stands = could_not_read
+            || submission_open(&held)
+            || own.as_ref().is_some_and(|own| {
+                own.state.open() || matches!(own.state, SubmissionState::Held { .. })
+            });
+        if !stands && !base_place(&held.place.kind) {
+            if let Some(words) = self.nothing_left(&held, queue.as_ref()) {
+                return self
+                    .ends_with_nothing(id, retried, words)
+                    .then_some(())
+                    .ok_or_else(unwritten);
+            }
+        }
         let before = newest.map(|newest| newest.id);
         self.collect_before(id, retried);
         let claimed = self.update(id, |held| {
@@ -909,6 +938,7 @@ impl Engine {
             held.submission.request = None;
             held.submission.request_read = None;
             held.submission.verdict = None;
+            held.submission.onto = None;
             held.submission.waiting = None;
             held.submission.landing_refused = false;
             // A caller's retry while a base place waits on the entries its
@@ -985,6 +1015,67 @@ impl Engine {
             }
         }
         Ok(())
+    }
+
+    /// The words of a place that holds no change against its base, naming
+    /// the base's revision that it last took in, whose files are those at
+    /// its head; none where it holds one, and where any of it cannot be
+    /// read, so an unread history never ends work.
+    ///
+    /// The files are compared, never the commits, and with the revision
+    /// last taken in, never with the base's newest head, which may have
+    /// moved on since. That revision is the newest that the place's head
+    /// holds of each of these: the revision it was cut from, the one its
+    /// last conflict was tested against, and the base's head as the host's
+    /// copy holds it, with no call to a remote
+    /// (a-host-fetches-only-for-an-act-even-under-load,
+    /// flumes-reads-start-no-git-process).
+    fn nothing_left(&self, held: &HeldState, queue: &dyn MergeQueue) -> Option<String> {
+        let place = &held.place;
+        let repository = &place.repository;
+        let head = self.history.head(repository, &place.branch)?;
+        let (base, _) = self.base_held(repository, &place.base, Some(queue)).ok()?;
+        let mut taken = self
+            .history
+            .merge_base(repository, &head, &place.base_revision)?;
+        for revision in held.submission.onto.iter().chain([&base]) {
+            let shared = self.history.merge_base(repository, &head, revision)?;
+            if self.history.holds_since(repository, &shared, &taken) {
+                taken = shared;
+            }
+        }
+        let same = self.history.same_files(repository, &head, &taken)?;
+        same.then(|| {
+            let short: String = taken.0.chars().take(7).collect();
+            format!(
+                "nothing was left to do: {} holds the files of {} at {short}, so nothing is submitted",
+                place.short(),
+                place.base
+            )
+        })
+    }
+
+    /// The place's work over as done with nothing submitted, its end
+    /// recorded with `words` in the write that makes it so, while it is
+    /// live with no agent running and its submission is due or `retried`.
+    fn ends_with_nothing(&self, id: &PlaceId, retried: bool, words: String) -> bool {
+        let now = self.host.now();
+        self.over_when(id, Over::Done, None, |held| {
+            if !(retried || held.submission.due) || held.live_start().is_some() {
+                return false;
+            }
+            held.submission.cut_off = false;
+            held.ends.push(EndHeld {
+                of: EndOf::Nothing {
+                    words: words.clone(),
+                },
+                read_at: now,
+                delivery_recorded: false,
+                answer: None,
+                claim: None,
+            });
+            true
+        })
     }
 
     /// The merge queue's refusal of a submit, read against the base's
@@ -1231,8 +1322,11 @@ impl Engine {
         self.verdict_at(id, verdict, onto, with, confirm)
     }
 
-    /// Acts on a verdict, a conflict's at `onto` where it is known; a
-    /// base place's failure or conflict, where its kind names a fix,
+    /// Acts on a verdict, a conflict's at `onto` where it is known, which
+    /// the write that holds the verdict holds beside it, each other verdict
+    /// holding none
+    /// (a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound);
+    /// a base place's failure or conflict, where its kind names a fix,
     /// launches that fix as a conflict with its base does, decided in the
     /// write that holds the verdict, so it is acted on once
     /// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time).
@@ -1284,6 +1378,9 @@ impl Engine {
             // writing the place's next.
             end_held_wait(&mut held.submission);
             held.submission.verdict = Some(verdict.clone());
+            held.submission.onto = onto
+                .clone()
+                .filter(|_| matches!(verdict, Verdict::Conflict { .. }));
             let (cause, words) = match &verdict {
                 Verdict::Landed { commit, .. } => {
                     // The landing's end is committed before the write that
@@ -1451,7 +1548,10 @@ impl Engine {
     /// `words` where given: so a person's round that drops a place is
     /// taken with the place's end, once, with flume's words of it
     /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
-    /// every-act-of-flume-is-safe-to-repeat). False where `with` does not
+    /// every-act-of-flume-is-safe-to-repeat). A landing place that holds no
+    /// change against its base is over by it too, as done, `with`
+    /// recording the end that stands in place of a done's. False where
+    /// `with` does not
     /// hold, as where the place's work is over already.
     pub(crate) fn over_when(
         &self,
