@@ -660,6 +660,17 @@ of the place but its entry's sessions, ends the hold on that stage and
 starts each session it held. The statechart decides where the run goes
 next, never a retry.
 
+A retry with `--submission` answers by what became of the submit:
+
+| The submit | The answer | Exit |
+|---|---|---|
+| the merge queue took the place's head, gave its open entry back, or holds it landed | done, with the place's status | `0` |
+| the merge queue refused it, or flume could not make it | refused, with the words | `1` |
+| flume host gave no answer | refused: it is not known yet whether the submit was made, and `flume status <place>` says once a settle has read it | `1` |
+
+A submit that the merge queue takes and decides at once, as in conflict
+with the base, answers done.
+
 ## `flume answer`
 
 ```sh

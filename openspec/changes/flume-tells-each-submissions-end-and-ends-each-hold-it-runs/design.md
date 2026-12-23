@@ -144,7 +144,8 @@ Not taken: treat a request with no entry as not held after a time. A request can
 |---|---|---|
 | made | no refusal held | done |
 | made, refused by the merge queue | the refusal still held | refused, with its words |
-| not made | any | refused, with the words |
+| not made | the submissions rose and no refusal is held, since the settle made it | done |
+| not made | any other | refused, with the words |
 | unanswered | the submissions rose and no refusal is held | done |
 | unanswered | any other | refused: not known yet, read `flume status <place>` |
 

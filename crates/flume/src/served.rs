@@ -3590,6 +3590,61 @@ mod tests {
         });
     }
 
+    /// place-submitter's "A refused submit over the socket": the retried
+    /// submit that flume host's fake merge queue refuses is answered with an
+    /// `error` line of its words
+    /// (flume-confirms-an-outcome-only-once-it-acted-on-it).
+    #[test]
+    fn a_refused_submit_is_answered_with_its_words() {
+        kit::run(Setup::default(), |kit| async move {
+            let (world, id) = a_held_fix();
+            let words = "the queue is closed";
+            world
+                .queue
+                .plan_submits(vec![flume_fakes::Plan::Refuse(words.into())]);
+            let socket = kit.state().join("host.sock");
+            serving_world(&world, &socket, kit.tasks().scope());
+            let answer = asked(
+                &socket,
+                &json!({"ask": "submitter", "act": "submit", "place": id.0, "retried": true}),
+            )
+            .await
+            .expect("an answer");
+            let error = answer["error"].as_str().expect("an error line");
+            assert!(error.contains(words), "{answer}");
+            assert_eq!(world.queue.log.count("submit"), 1, "flume host's submits");
+        });
+    }
+
+    /// place-submitter's "A socket that answers nothing": one that takes the
+    /// ask and closes.
+    #[test]
+    fn a_client_with_no_answer_says_it_is_not_known_yet() {
+        use flume_seams::{Submitter as _, SubmitterAct};
+        use std::io::{BufRead as _, Write as _};
+        let dir = scratch("closes");
+        let socket = dir.join("h.sock");
+        let listener =
+            std::os::unix::net::UnixListener::bind(&socket).expect("the stand-in's socket");
+        let host = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("a connection");
+            let mut lines = std::io::BufReader::new(stream.try_clone().unwrap()).lines();
+            lines.next();
+            writeln!(stream, "{}", json!({ "version": "1.0.0" })).unwrap();
+            lines.next().expect("the ask").expect("the ask's line");
+        });
+        let not_made = SocketSubmitter::new(Ok(socket))
+            .act(&SubmitterAct::Submit {
+                place: PlaceId::new("/p"),
+                retried: true,
+            })
+            .expect_err("an act with no answer was taken");
+        assert!(matches!(not_made, NotMade::Unanswered(_)), "{not_made:?}");
+        assert!(not_made.to_string().contains("not known yet"), "{not_made}");
+        host.join().expect("the stand-in");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     /// place-submitter's "A submit that takes long" and "A client that
     /// reads one line", and a client that leaves before its answer.
     #[tokio::test(start_paused = true)]

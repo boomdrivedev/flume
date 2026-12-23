@@ -4478,3 +4478,46 @@ fn a_leased_command_with_another_secret_runs_nothing() {
     assert!(!lease_beside(&env_file).exists(), "a lease was written");
     assert!(!made.exists(), "the command ran");
 }
+
+/// caller-acts' "A refused retry's exit": a fix's submission, on hold since
+/// its launch, retried over a merge queue that refuses each submit
+/// (flume-confirms-an-outcome-only-once-it-acted-on-it).
+#[test]
+fn a_refused_retry_of_a_submission_exits_as_a_refusal() {
+    let host = Host::new("retry-refused");
+    let repository = repository("retry-refused", Some(STAND_IN_QUEUE));
+    let kinds = kinds_file(&host, true);
+    let launched = host.stand_in(
+        &repository.dir,
+        &[
+            "launch",
+            "--kind",
+            "fix",
+            "--name",
+            "one",
+            "--kinds",
+            &kinds,
+            "--hold-submission",
+            "--json",
+        ],
+        &[],
+    );
+    assert_eq!(launched.code, 0, "{}", launched.text);
+    let place = host.place_of(&repository, "fix--one");
+    commit_in(&place, "code.txt");
+    let settles = host.flume_host_settles_of(&place);
+    host.end_agent(&place, "code", 1);
+    host.until_flume_host_settled(
+        &place,
+        settles,
+        || held_of(&host, &place)["submission"]["due"] == json!(true),
+        Duration::from_secs(30),
+    );
+    let retried = host.stand_in(&repository.dir, &["retry", &place, "--submission"], &[]);
+    assert_eq!(retried.code, 1, "{}", retried.text);
+    assert!(
+        retried.text.contains("the stand-in queue takes nothing"),
+        "{}",
+        retried.text
+    );
+}

@@ -117,6 +117,21 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["212"],
             run: a_take_of_an_unheld_base_place,
         },
+        Scenario {
+            name: "caller: a retry of a submission the merge queue refuses is refused with its words",
+            cites: &["111", "117"],
+            run: a_retry_the_merge_queue_refuses,
+        },
+        Scenario {
+            name: "caller: a retry with no answer says it is not known yet",
+            cites: &["111", "117"],
+            run: a_retry_with_no_answer,
+        },
+        Scenario {
+            name: "caller: a retry the merge queue takes answers done",
+            cites: &["111", "117"],
+            run: a_retry_the_merge_queue_takes,
+        },
     ]
 }
 
@@ -908,5 +923,72 @@ fn a_take_of_an_unheld_base_place(_: &()) -> Outcome {
         "the take was refused: {answer:?}"
     );
     ensure_eq!(takes(&world).len(), 1, "the takes logged");
+    Ok(())
+}
+
+/// The words the scenarios' merge queue refuses a submit with.
+const CLOSED: &str = "the queue is closed";
+
+fn a_retry_the_merge_queue_refuses(_: &()) -> Outcome {
+    let world = World::new();
+    let id = submitted(
+        &world,
+        vec![Plan::Refuse("busy".into()), Plan::Refuse(CLOSED.into())],
+    )?;
+    let reason = refused(&retry(&world, &id))?;
+    ensure!(
+        reason.contains(CLOSED),
+        "the refusal gives not the merge queue's words: {reason}"
+    );
+    ensure_eq!(world.queue.log.count("submit"), 2, "submissions");
+    waits_on_its_caller(&world, &id, &[CLOSED])
+}
+
+fn a_retry_with_no_answer(_: &()) -> Outcome {
+    let world = World::over_a_submitter();
+    let submitter = world.submitter.clone().ok_or("the world's submitter")?;
+    let mut fix = launch("fix", "one", Some("mend it"));
+    fix.hold_submission = true;
+    launched(&world.engine.launch(&fix))?;
+    let id = World::id("fix", "one");
+    world.settle(&id);
+    deliver_fix(&world, &id);
+    world.settle(&id);
+    submitter.leave_unanswered(Some("the socket closed"));
+    let reason = refused(&retry(&world, &id))?;
+    ensure!(
+        reason.contains("not known yet") && reason.contains("flume status"),
+        "the refusal says not that it is not known: {reason}"
+    );
+    ensure!(
+        !reason.contains("not made") && !reason.contains("nothing of the place"),
+        "the refusal says that it was not made: {reason}"
+    );
+    Ok(())
+}
+
+fn a_retry_the_merge_queue_takes(_: &()) -> Outcome {
+    let world = World::new();
+    let id = submitted(
+        &world,
+        vec![
+            Plan::Refuse(CLOSED.into()),
+            Plan::Hold,
+            Plan::ConflictAtSubmit(
+                vec!["src/lib.rs".into()],
+                "src/lib.rs conflicts with main".into(),
+            ),
+        ],
+    )?;
+    retried(&world, &id)?;
+    open(&world, &id, 2)?;
+    world.commit("fix/one", &["more.rs"]);
+    retried(&world, &id)?;
+    ensure_eq!(world.queue.log.count("submit"), 3, "submissions");
+    ensure_eq!(
+        ours(&world, &id)?.send_backs,
+        1,
+        "goings-back once it is decided at once"
+    );
     Ok(())
 }
