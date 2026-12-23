@@ -1102,6 +1102,10 @@ impl DriveStore for Moving {
         self.drive.places()
     }
 
+    fn places_of(&self, ids: &BTreeSet<String>) -> Result<Vec<flume_seams::PlaceFacts>, String> {
+        self.drive.places_of(ids)
+    }
+
     fn place(&self, id: &str) -> Result<Option<flume_seams::PlaceFacts>, String> {
         self.drive.place(id)
     }
@@ -1184,6 +1188,10 @@ impl DriveStore for Shut {
     }
 
     fn places(&self) -> Result<Vec<flume_seams::PlaceFacts>, String> {
+        self.refused()
+    }
+
+    fn places_of(&self, _: &BTreeSet<String>) -> Result<Vec<flume_seams::PlaceFacts>, String> {
         self.refused()
     }
 
@@ -3035,6 +3043,10 @@ mod tests {
             panic!("a store that panics")
         }
 
+        fn places_of(&self, _: &BTreeSet<String>) -> Result<Vec<flume_seams::PlaceFacts>, String> {
+            panic!("a store that panics")
+        }
+
         fn place(&self, _: &str) -> Result<Option<flume_seams::PlaceFacts>, String> {
             panic!("a store that panics")
         }
@@ -4526,6 +4538,13 @@ mod tests {
 
         fn places(&self) -> Result<Vec<flume_seams::PlaceFacts>, String> {
             self.drive.places()
+        }
+
+        fn places_of(
+            &self,
+            ids: &BTreeSet<String>,
+        ) -> Result<Vec<flume_seams::PlaceFacts>, String> {
+            self.drive.places_of(ids)
         }
 
         fn place(&self, id: &str) -> Result<Option<flume_seams::PlaceFacts>, String> {

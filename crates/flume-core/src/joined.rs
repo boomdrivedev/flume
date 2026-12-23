@@ -158,8 +158,8 @@ impl Joined {
     }
 
     /// Every place's document joined with the places of the store of its
-    /// own drive, each drive's store read once; none of a drive whose store
-    /// cannot be read.
+    /// own drive, each drive's store read once, for those places alone; none
+    /// of a drive whose store cannot be read.
     pub fn read_every(&self) -> Vec<Versioned> {
         self.join_every(self.store.read_every())
     }
@@ -178,22 +178,26 @@ impl Joined {
         }
     }
 
+    /// Each of `documents` joined with the place of its trace. Each drive's
+    /// store is read once, for the places of these documents alone: a store
+    /// keeps every place that ended, and most have no document.
     fn join_every(&self, documents: Vec<HeldRead>) -> Vec<Versioned> {
-        let mut stores: BTreeMap<String, Vec<PlaceFacts>> = BTreeMap::new();
-        let mut unread = BTreeSet::new();
-        for drive in documents.iter().map(|read| read.document.drive()) {
-            if stores.contains_key(drive) || unread.contains(drive) {
-                continue;
-            }
-            match self.drives.store(drive).places() {
-                Ok(places) => {
-                    stores.insert(drive.to_string(), places);
-                }
-                Err(_) => {
-                    unread.insert(drive.to_string());
-                }
+        let mut asked: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
+        for read in &documents {
+            if let Some(trace) = read.document.trace() {
+                asked
+                    .entry(read.document.drive())
+                    .or_default()
+                    .insert(trace.to_string());
             }
         }
+        let stores = asked
+            .into_iter()
+            .filter_map(|(drive, traces)| {
+                let places = self.drives.store(drive).places_of(&traces).ok()?;
+                Some((drive.to_string(), places))
+            })
+            .collect();
         joined_every(documents, &stores)
     }
 
