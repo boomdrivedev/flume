@@ -336,6 +336,51 @@ place waits on (119, 208, 225; core.62).
 - **WHEN** the unit test `a_start_that_holds_room_is_pending_whatever_its_place_waits_on` holds a fix whose code start closed never begun after two sendings, its fake agent working, the place waiting on its caller's retry, then sends that agent's exit and settles the place
 - **THEN** the fix is pending while its start's record holds no exit, and once the settle writes the exit it is pending no more
 
+### Requirement: flume host settles a base place where it may have moved
+
+Under flume host, a live base place SHALL be pending as one only where a
+change was heard in its repository, or a minute passed, since its last
+settle that ran began, where it was not settled since flume host
+started, or where its own state asks a settle. A settle that did not run
+SHALL serve no change. Where no flume host keeps watch, each live base
+place SHALL be pending
+(a-settle-reads-only-the-places-where-something-is-pending).
+
+#### Scenario: A change in one repository
+
+- **WHEN** the unit test `a_change_in_one_repository_settles_no_base_place_of_another` holds two repositories with one base place each, work on both branches, and after one whole pass a change is heard in one
+- **THEN** the next pass settles that one's base place and not the other's
+
+#### Scenario: A take read in the pass its change begins
+
+- **WHEN** the unit test `a_take_the_merge_queue_made_is_read_in_the_pass_its_change_begins` has the fake merge queue make a take in conflict after a landing, with no work on the branch and with work on it, and a change is heard
+- **THEN** that pass holds the conflict; with no work it launches the fix, and with work the fix waits, and the pass after the work ends launches it
+
+#### Scenario: A notice that never comes
+
+- **WHEN** the unit test `a_change_no_notice_told_is_read_within_a_minute` hears a change of another repository every ten seconds and none of a base place's own
+- **THEN** the base place is settled once its minute ends, and not before
+
+#### Scenario: A change heard while its settle runs
+
+- **WHEN** the unit test `a_change_heard_while_a_base_places_settle_runs_settles_it_again` hears a change while the base place's settle waits at the readiness of the fix it launches
+- **THEN** the pass passes the place over, and the settle's end makes one more pass, which settles it once more
+
+### Requirement: A base place's own state asks a settle
+
+A live base place SHALL be pending while a take of it is open or was cut
+off, its take's fix waits and its branch is free, it waits on entries a
+conflict named, a fix of it is written live and does not stand, the wait
+it holds is not the one its branch's places give now, or its forecast
+would be asked and a place stood on its branch since the last. Each
+SHALL be read from the pass's one reading of the places
+(a-settle-reads-only-the-places-where-something-is-pending).
+
+#### Scenario: A base place stalled again
+
+- **WHEN** the unit test `a_stalled_base_place_waits_five_whole_minutes_after_new_work_ends` launches work on a stalled base place's branch and drops it
+- **THEN** its wait is cleared while the work stands, and it stalls once more five whole minutes after the work ended
+
 ### Requirement: A settle of the pending places moves each place in time
 
 A settle of the pending places SHALL move every place no later than a
@@ -488,13 +533,34 @@ after it ended, settling each minute meanwhile (124, 203, 225; record
 - **WHEN** the subscription ends a second after the resident starts
 - **THEN** it is held again a minute later, and the minute's settle ran meanwhile
 
+### Requirement: Each settle is told the repositories that changed
+
+Each settle of flume host's watch SHALL be told every repository heard
+to change since the one before it began. The first reading of each
+repository by a subscription held again SHALL count as a change in it,
+since one may have been missed meanwhile. flume host SHALL settle sooner
+than a minute after its last settle where a base place's own minute ends
+sooner
+(flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription).
+
+#### Scenario: Changes heard together
+
+- **WHEN** the unit test `a_settle_is_told_each_repository_that_changed` hears changes in two repositories together, and later one more
+- **THEN** one settle is told both repositories, and a later one the third change's alone
+
+#### Scenario: Each base place once after a break
+
+- **WHEN** the unit test `a_subscription_held_again_settles_each_base_place_once` ends the subscription of flume host over two repositories whose base places have work on them
+- **THEN** both repositories are followed, and once it is held again each base place is settled once
+
 ### Requirement: The resident hears sluice on sluice host's socket
 
 The sluice profile's subscription SHALL connect to sluice host's socket,
 say its hello, ask a subscription and add and remove each followed
 repository's folder, starting no sluice command and no sluice host; a
 document SHALL be a change only where a branch's records' version,
-revision or gone moved since the folder's last, and an error line or no
+revision or gone moved since the folder's last, told by each followed
+repository of that folder as its places name it, and an error line or no
 socket SHALL end it with words (record 0082).
 
 #### Scenario: Followed, heard and ended
