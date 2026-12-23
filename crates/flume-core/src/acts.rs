@@ -660,12 +660,6 @@ impl Engine {
                 return Answer::refused(reason);
             }
         }
-        let ends = match index {
-            Some(index) => HoldOn::Stage {
-                stage: held.stages[index].name.clone(),
-            },
-            None => HoldOn::Submission,
-        };
         // The answer a fresh agent will carry, recorded on the stop-short
         // it answers.
         let answer = words.as_ref().and_then(|words| {
@@ -684,8 +678,11 @@ impl Engine {
         });
         self.update(place, |held| {
             take_move(held, answering.made.as_ref());
-            held.holds
-                .retain(|hold| hold.on != ends && hold.on != HoldOn::Waiting);
+            match index {
+                Some(index) => end_holds(held, index),
+                None => held.holds.retain(|hold| hold.on != HoldOn::Submission),
+            }
+            held.holds.retain(|hold| hold.on != HoldOn::Waiting);
             // The retry replaces the run that holds the place: a wait for
             // room ends in this write, before the fresh run starts or
             // waits again, its words and its carry gone with it, so the
@@ -2256,6 +2253,40 @@ pub(crate) fn entry_at(held: &HeldState, index: usize) -> Option<(String, u32)> 
         .map(|session| (session.stage.clone(), session.entry))
 }
 
+/// Ends each hold that kept the stage at `index`, in the write of the retry
+/// that starts it: the hold on its name, and, where it is a statechart
+/// kind's run on hold, the hold on its stage's path, so no later entry of
+/// the stage waits on it. Each other run of the entry that only the path's
+/// hold kept stays on hold by its own name, with that hold's words, since
+/// and maker, which a retry naming it ends. A hold on the path that kept
+/// nothing of the run stands
+/// (a-stage-or-submission-on-hold-runs-only-on-a-retry-that-names-it).
+fn end_holds(held: &mut HeldState, index: usize) {
+    let name = held.stages[index].name.clone();
+    let entry = entry_at(held, index).filter(|_| held.stages[index].state == StageState::OnHold);
+    if let Some((path, _)) = &entry {
+        let kept_it = |hold: &Hold| matches!(&hold.on, HoldOn::Stage { stage } if stage == path);
+        if let Some(at) = held.holds.iter().position(kept_it) {
+            let hold = held.holds.remove(at);
+            let others: Vec<String> = (0..held.stages.len())
+                .filter(|&other| {
+                    other != index
+                        && held.stages[other].state == StageState::OnHold
+                        && entry_at(held, other) == entry
+                        && held.hold_on(&held.stages[other].name).is_none()
+                })
+                .map(|other| held.stages[other].name.clone())
+                .collect();
+            held.holds.extend(others.into_iter().map(|stage| Hold {
+                on: HoldOn::Stage { stage },
+                ..hold.clone()
+            }));
+        }
+    }
+    held.holds
+        .retain(|hold| !matches!(&hold.on, HoldOn::Stage { stage } if *stage == name));
+}
+
 /// Whether the stage at `index` is a command stage's session.
 fn is_run(held: &HeldState, index: usize) -> bool {
     held.stages[index]
@@ -2320,17 +2351,10 @@ impl Engine {
         ) {
             return Answer::refused(reason);
         }
-        let path = held.stages[index]
-            .session
-            .as_ref()
-            .map(|session| session.stage.clone())
-            .unwrap_or_default();
         self.update(place, |held| {
             take_move(held, answering.made.as_ref());
-            held.holds.retain(|hold| {
-                !matches!(&hold.on, HoldOn::Stage { stage } if *stage == name || *stage == path)
-                    && hold.on != HoldOn::Waiting
-            });
+            end_holds(held, index);
+            held.holds.retain(|hold| hold.on != HoldOn::Waiting);
             Step::Write(())
         });
         match self.start_stage(place, index, None) {

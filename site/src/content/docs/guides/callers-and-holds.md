@@ -311,6 +311,14 @@ flume retry chore--tidy-the-readme --stage code
 flume retry change--csv-export --submission
 ```
 
+In a place of a statechart kind, a hold on a stage's path, as
+`stages.test`, holds every run of the stage. A retry of the path starts
+each. A retry of one held run, as `stages.test#1/1`, starts that run and
+ends the hold on its stage too, so the stage's next entry runs with no
+retry. The other held runs of the same entry stay held, each by its own
+name with the same words, until a retry names it. A hold put on the path
+once the run had started kept nothing of it, and stands.
+
 flume watches nothing for a hold's event and ends none itself. The
 words are yours to make good: they can name a review, a release or
 anything flume cannot see.

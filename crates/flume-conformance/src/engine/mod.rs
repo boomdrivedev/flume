@@ -60,6 +60,7 @@ pub mod stage_runs;
 pub mod standing_roles;
 pub mod start_integrity;
 pub mod starts;
+pub mod statechart_runs;
 pub mod statecharts;
 pub mod stream_terminals;
 pub mod streams;
@@ -126,6 +127,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     every.extend(relay::scenarios());
     every.extend(telemetry::scenarios());
     every.extend(statecharts::scenarios());
+    every.extend(statechart_runs::scenarios());
     every.extend(command_stages::scenarios());
     every.extend(question_moves::scenarios());
     every.extend(clones::scenarios());

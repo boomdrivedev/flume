@@ -1036,7 +1036,7 @@ fn a_join_of_all_of_any_and_of_a_count(_: &()) -> Outcome {
 
 /// One region `main`: `build`, then `test`, which a session's found work
 /// sends back to `build` up to its bound, stopping past it.
-const BUILD_TEST: &str = r#"[kinds.bt]
+pub const BUILD_TEST: &str = r#"[kinds.bt]
 title = "Build and test"
 
 [kinds.bt.regions.main]
@@ -1223,7 +1223,7 @@ fn a_rule_that_matches_no_file(_: &()) -> Outcome {
 
 /// `one`, its `main.work` a stage of `n` listed sessions, each committing
 /// `out/<n>.md`.
-fn listed_sessions(n: usize) -> Kind {
+pub fn listed_sessions(n: usize) -> Kind {
     let stage = chart_stage(
         listed(n),
         Deliverable::CommittedReport {
