@@ -248,6 +248,25 @@ At each `v2.Drives` on an account's socket, `flume host` SHALL write that accoun
 - **WHEN** the account's `host.toml` names `atlas` alone and its registered repositories give `atlas` and `boreas`, as an attach again leaves them, and the socket reads `v2.Drives` naming `atlas`
 - **THEN** the file is written once, names `atlas` alone, and its registered repositories give `atlas` as before and no key for `boreas`
 
+### Requirement: Each drive keeps its stores at a v2.Drives
+
+At each `v2.Drives`, which names no drive's stores, each drive of the message that the account's `host.toml` named, by its id, SHALL keep the stores that the file gave it, in the file's order, and a drive new to the file SHALL have none. `flume host` SHALL write nothing for stores alone (`a-store-syncs-with-its-object-while-host-toml-names-its-drive`).
+
+#### Scenario: A socket opened again leaves each drive's stores
+
+- **WHEN** an attach wrote `atlas` and `boreas` with stores in the account's `host.toml`, and the account's socket opens twice, reading `v2.Drives` that names both each time
+- **THEN** the file is not written, and each drive has the stores that the attach wrote
+
+#### Scenario: Drives changed keep their stores
+
+- **WHEN** the account's `host.toml` gives `atlas` and `boreas` stores, and the socket reads `v2.Drives` naming a third drive `corus`, then `boreas`, then `atlas` as `Atlas`
+- **THEN** the file is written once and names the three in that order, `boreas` and `Atlas` each with its own stores as before and `corus` with none
+
+#### Scenario: A drive left out leaves the others their stores
+
+- **WHEN** the account's `host.toml` gives `atlas` and `boreas` stores, and the socket reads `v2.Drives` naming `boreas` alone
+- **THEN** the file names `boreas` alone, with its stores as before
+
 ### Requirement: A host.toml that a person wrote stays as the person wrote it
 
 Where an account's `host.toml` does not begin with the attach's line, `flume host` SHALL leave it as it is at each `v2.Drives` and each `v3.DriveRepositories`, and SHALL say one line for each connection naming the file and that a person wrote it (`flume-host-attach-writes-only-host-toml`).
