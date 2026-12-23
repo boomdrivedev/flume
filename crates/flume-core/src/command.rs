@@ -17,14 +17,21 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// The folder of the place's own folder `folder` that holds a run's
-/// script, its launcher's word, its output and its exit, under `ran/`,
-/// the run's identity its name with each `/` written `%`.
+/// script, its launcher's word, its output and its exit, and an agent's
+/// start's record, under `ran/`, the run's identity its name with each `/`
+/// written `%`.
 pub fn run_folder(folder: &str, identity: &Identity) -> String {
     format!(
-        "{}/ran/{}",
+        "{}/{}",
         folder.trim_end_matches('/'),
-        identity.to_string().replace('/', "%")
+        run_name(&identity.to_string())
     )
+}
+
+/// The run's folder within the place's own folder, by the run's identity
+/// as its agent's environment writes it.
+pub(crate) fn run_name(identity: &str) -> String {
+    format!("ran/{}", identity.replace('/', "%"))
 }
 
 /// The run's script within its folder.
