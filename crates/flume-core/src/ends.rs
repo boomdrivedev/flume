@@ -55,6 +55,9 @@ pub fn notice(held: &HeldState, of: &EndOf) -> String {
     // (a-stuck-stage-ends-short-in-flumes-words-with-one-notice,
     // a-stage-that-proposes-waits-on-the-persons-round-in-boom).
     let clear = match of {
+        EndOf::Outlives { stage, .. } => {
+            format!("; end it by force: {}", force_command(held, stage))
+        }
         EndOf::Stage { stage, end, .. }
             if end.idle_since.is_some() || end.no_round_on.is_some() =>
         {
@@ -62,11 +65,63 @@ pub fn notice(held: &HeldState, of: &EndOf) -> String {
         }
         _ => String::new(),
     };
+    let words = match of {
+        EndOf::Outlives { stage, start, .. } => outlives_words(held, stage, *start),
+        _ => end_words(of),
+    };
     format!(
-        "flume: {short}{brief} {} [{}]{clear}; read: {read}",
-        end_words(of),
+        "flume: {short}{brief} {words} [{}]{clear}; read: {read}",
         of.end_key()
     )
+}
+
+/// The words of the end of the start `start` of `stage`, closed never
+/// begun, whose agent outlived it past its limit: the agent, that it holds
+/// room and that flume does not end it, or, where the last observation of
+/// it is unknown, that the terminal has not answered whether it runs, so
+/// none can be ended yet
+/// (a-start-holds-room-only-while-its-agent-lives,
+/// flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
+fn outlives_words(held: &HeldState, stage: &str, start: u32) -> String {
+    let start = held
+        .stages
+        .iter()
+        .filter(|held| held.name == stage)
+        .filter_map(|held| held.start.as_ref())
+        .find(|held| held.n == start);
+    let agent = start.map_or_else(
+        || "its agent".to_string(),
+        |start| format!("its agent {}", start.identity),
+    );
+    let unread = start
+        .and_then(|start| start.observed.as_ref())
+        .is_some_and(|observed| matches!(observed.observation, Observation::Unknown { .. }));
+    if unread {
+        format!(
+            "{stage} was closed never begun, and past its limit the terminal has not answered whether {agent} runs: it holds room until the terminal answers, and flume ends nothing before"
+        )
+    } else {
+        format!(
+            "{stage} was closed never begun, and {agent} outlives it past its limit: it is not quiet, so it holds room until it exits, and flume does not end it"
+        )
+    }
+}
+
+/// The one command that ends by force the agent of a start of `stage`
+/// closed never begun: `flume stop <place> --force`, which starts nothing,
+/// and in a statechart place, whose sessions stand side by side, the retry
+/// that names the session while its stage works.
+fn force_command(held: &HeldState, stage: &str) -> String {
+    let works = held
+        .stages
+        .iter()
+        .position(|held| held.name == stage)
+        .is_some_and(|index| crate::chart::works(held, index));
+    if held.chart.is_some() && works {
+        format!("{} --force", clear_command(held, stage))
+    } else {
+        format!("flume stop {} --force", held.place.short())
+    }
 }
 
 /// The one command that clears a stage flume ended short for its quiet
@@ -238,6 +293,9 @@ pub fn what_ended(of: &EndOf) -> String {
             "{stage} agent waiting on its own work past its limit: {}, so flume neither reads it quiet nor ends it",
             and_list(&tasks.iter().map(OwnTask::words).collect::<Vec<_>>())
         ),
+        EndOf::Outlives { stage, start, .. } => format!(
+            "{stage} agent outlives its start {start}, closed never begun, past its limit: it holds room, and flume does not end it"
+        ),
         EndOf::Stall { waiting, .. } => format!("stalled: {waiting}"),
         EndOf::Over {
             over,
@@ -309,9 +367,15 @@ impl Engine {
         // The made lines go with the place's folder, so the document kept
         // for its ends holds none of them
         // (a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it).
+        // Its tidy ended every agent of it, so no start of the document
+        // kept is live (one-observation-says-whether-a-starts-agent-lives).
+        let now = self.host.now();
         for stage in &mut kept.stages {
-            if let Some(start) = stage.start.as_mut() {
-                start.live = false;
+            if let Some(start) = stage.start.as_mut().filter(|start| !start.exited()) {
+                start.observed = Some(Observed {
+                    observation: Observation::Exited { exit: Exit::Ended },
+                    at: now,
+                });
             }
             if let Some(end) = stage.end.as_mut() {
                 end.made.clear();

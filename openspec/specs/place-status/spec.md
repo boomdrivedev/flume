@@ -27,8 +27,8 @@ the host queue's (56, 70).
 Status SHALL give a place's current agent with its identity, its
 settings each with the layer it came from and its variables each from
 its account, each value as written but a variable's, which status names
-with the value `<set>` and never gives, its state and whether it works
-past its limit, and the command to run under a terminal that prints it,
+with the value `<set>` and never gives, its state, its observation beside
+its record where they differ, whether it works past its limit, and the command to run under a terminal that prints it,
 which names the file holding its environment and holds no value of it
 (32, 56; records 0017, 0020).
 
@@ -41,6 +41,11 @@ which names the file holding its environment and holds no value of it
 
 - **WHEN** the stage's account gives `CLAUDE_CODE_OAUTH_TOKEN`, and the launch, status as text and as JSON, and a settle are asked
 - **THEN** no answer holds the token's value, and it is in no file of flume's state but the printed command's environment file, which the host's user alone may read (32, 56)
+
+#### Scenario: An observation in both forms
+
+- **WHEN** the unit test `status_gives_an_agents_observation` renders an agent observed living and working with its record the same, and one observed exited with code 3 whose record holds it living since 09:41
+- **THEN** the JSON form gives the first's `observation` and no `recorded`, and the second's `observation` exited with its code and `recorded` living with its time; the person's form gives `lives, working` and `exited with code 3; recorded living at 09:41`
 
 ### Requirement: Status says what a waiting place waits on
 
@@ -71,11 +76,12 @@ is ended (56, 112, 130, 198).
 
 Status SHALL read each fact of a deliverable, a change or a submission
 from its seam when asked, at one head per place, keeping none between
-asks but a base's records with their version until it moves, and SHALL
-start, send and write nothing (57, 58;
-flume-reads-sluices-records-on-sluice-hosts-socket). It SHALL read its
-places side by side, ask each repository's merge queue once for all its
-places, and read each live agent once (58, 99, 139, C.6).
+asks but a base's records with their version until it moves and the
+merge queue's part as last read, and SHALL start, send and write
+nothing (57, 58; flume-reads-sluices-records-on-sluice-hosts-socket).
+It SHALL read its places side by side, ask each repository's merge
+queue once for all its places, and read each live agent once (58, 99,
+139, C.6).
 
 #### Scenario: A change ticked between two asks
 
@@ -914,8 +920,8 @@ Status SHALL give, with the current agent, each part of the agent seam that its 
 
 #### Scenario: A profile that reads the five from its terminal
 
-- **WHEN** status is asked of a place whose fake agent reads received, asking, own work, ended and last words from its terminal and builds every other part
-- **THEN** the agent's `degraded` gives `received`, `asking`, `own_work`, `ended` and `last_words` in that order, each with how flume reads it from the terminal, and the person's form a line for each, as `own work degraded: read from the terminal, none once two settles a minute or more apart read the agent waiting, and running until then`
+- **WHEN** status is asked of a place whose fake agent reads received, asking, own work and last words from its terminal and builds every other part
+- **THEN** the agent's `degraded` gives `received`, `asking`, `own_work` and `last_words` in that order, each with how flume reads it from the terminal, and the person's form a line for each, as `own work degraded: read from the terminal, none once two settles a minute or more apart read the agent waiting, and running until then`
 
 ### Requirement: Status names an agent the host held in no scope
 
@@ -1030,3 +1036,68 @@ the account's line (56, 146, 184).
 
 - **WHEN** status is asked while work-4 is spent until Monday because no reset was read in "You've hit your weekly limit" and its host's reading gives its `7-day` window 100% used resetting Monday
 - **THEN** work-4 gives its spent time, Monday, and `spent_window` with `7-day` and those words, and no `spent_unread`, and the person's form gives `spent until its reading's reset in 7-day: no reset read in "You've hit your weekly limit"` under its line (56, 146, 184)
+
+### Requirement: Status gives a base place's wait on the entries its conflict named
+
+Status SHALL give a base place that waits on the entries its conflict
+named its `contested`: what found the conflict, each entry by its id and
+what submitted it, the branch whose queue holds them, the base's
+revision tested against, and since when. Its `waits_on` SHALL be
+`merge_queue`, never stalled for it, and the person's form SHALL say
+`waits on #<id> (<from>), queued on <branch>, since <time>`. `contested`
+SHALL be left out of every other place (56, 61, 130, 203).
+
+#### Scenario: Waiting on an entry ahead
+
+- **WHEN** `train--spring`'s submission conflicted with the waiting entry of `bolt/ahead` on `main`, six minutes pass, and status is asked
+- **THEN** it gives `contested` naming the conflicting submission, the entry's id with `bolt/ahead`, `main` as the queue, the base's revision tested against and since when; `waits_on` `merge_queue`; no stall, and none delivered (56, 130, 203)
+
+#### Scenario: The wait in the person's form
+
+- **WHEN** the unit test `a_base_place_waiting_on_an_entry_in_the_persons_form` prints a base place whose `contested` names `#1205` from `bolt/x`, queued on `main`, since a time
+- **THEN** it prints `waits on #1205 (bolt/x), queued on main, since` that time (56)
+
+#### Scenario: Left out of other places
+
+- **WHEN** status is asked of a change, and of a base place whose conflict named no entry
+- **THEN** neither gives `contested` (61)
+
+### Requirement: Status gives each fix's revision of the base
+
+Status SHALL give each fix of a base place the base's revision it was
+launched against as its `onto`, left out where none is held, and the
+person's form SHALL count, beside the kind's bound, the fixes launched
+against the revision of the newest fix (56, 61, 203).
+
+#### Scenario: A fix's revision
+
+- **WHEN** a forecast conflict at `c0ffee` launched `mend--spring-1`, status is asked, and the unit test `a_fix_landed_in_the_persons_form` prints it
+- **THEN** the fix gives `onto` `c0ffee`, and the person's form gives `1 of 2 fixes at c0ffee` (56, 203)
+
+### Requirement: A status answer gives the merge queue ten seconds in all
+
+One status answer SHALL wait for the merge queue 10 seconds at most in all: for every repository, every checkout and every line of its answers together, the host's fetcher's copies among them. Once they pass, it SHALL wait for no more of it, so flume host answers each status ask within its client's 60 seconds, an ask that waits for a second read among them (`no-wait-on-another-tool-holds-a-resident-past-its-bounds`).
+
+#### Scenario: Every read of one answer shares the bound
+
+- **WHEN** the unit test `every_read_of_a_status_shares_one_bound` asks status of three places of two repositories, a standing role's place with a checkout, and a repository by its folder, over a fake merge queue and a fake fetcher that log each read's bound
+- **THEN** every read logged names one and the same moment, 10 seconds after the status was asked
+
+### Requirement: Status gives the merge queue's part as last read, with its age
+
+Where the merge queue does not answer within a status answer's bound, status SHALL give each submission, and the copies of each place, checkout and repository, as flume host last read them, with `last_read`: when, its `age` in seconds at the ask, and words saying why none is newer. With no such read, they SHALL be could not read, with those words. A part read in time SHALL have no `last_read` (`a-read-holds-each-change-before-its-ask-and-waits-for-no-pass`).
+
+#### Scenario: A silent merge queue after a read
+
+- **WHEN** the engine scenario `status: a merge queue that does not answer leaves its part as last read, with its age` reads the status of a submitted fix and of its repository at 1,000 seconds, has the fake merge queue go silent with its words, and reads both again at 1,060
+- **THEN** the first answer has no `last_read`, and the second gives the fix's submission and copies and the repository's copies as the first did, each with a `last_read` at 1,000 with an `age` of 60 and those words, and names nothing in `cannot_read`
+
+#### Scenario: A silent merge queue never read
+
+- **WHEN** the same scenario reads the status of a fix whose fake merge queue was silent from the start
+- **THEN** its submission and its copies are could not read with the merge queue's words, it has no `last_read`, and every other fact of the fix is given
+
+#### Scenario: Printed for a person
+
+- **WHEN** the unit test `a_part_last_read_is_printed_with_its_age` prints a place whose `last_read` is 60 seconds old
+- **THEN** the lines say that the merge queue's part is as last read 60 seconds ago, with the words saying why

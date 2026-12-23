@@ -572,17 +572,17 @@ The fake store SHALL give, by `read_file`, the text of each file that `write_fil
 
 ### Requirement: The fake agent's parts follow its scripts
 
-The fake agent SHALL build each part its scripts give it and degrade each other. Started, instructions, received, asking, own work, ended, last words, send-back, guard, on-quiet and windows SHALL be built unless a script degrades them, spent always, and deliver, the mode, carry and own settings once scripted. Each part it degrades SHALL then be answered the lesser way. It SHALL pass the agent seam's parts scenarios under each of its harnesses (`a-fake-is-proved-by-its-seams-suite-alone`).
+The fake agent SHALL build each part its scripts give it and degrade each other. Started, instructions, received, asking, own work, last words, send-back, guard, on-quiet and windows SHALL be built unless a script degrades them, spent always, and deliver, the mode, carry and own settings once scripted. Each part it degrades SHALL then be answered the lesser way. It SHALL pass the agent seam's parts scenarios under each of its harnesses (`a-fake-is-proved-by-its-seams-suite-alone`).
 
 #### Scenario: The fake scripted as each harness scripts it
 
-- **WHEN** the agent seam's scenarios run against the fake agent scripted as its harness does by default, then to carry none, take no own settings, report no windows, offer no hooks, pass no instructions, start through the launcher, read asking alone from its terminal, and read the five from its terminal
-- **THEN** its parts build every part by default, and each script degrades its own parts alone: carry; own settings; windows; send-back, guard and on-quiet together; instructions; started; asking alone; and received, asking, own work, ended and last words together
+- **WHEN** the agent seam's scenarios run against the fake agent scripted as its harness does by default, then to carry none, take no own settings, report no windows, offer no hooks, pass no instructions, start through the launcher, read asking alone from its terminal, and read the four from its terminal
+- **THEN** its parts build every part by default, and each script degrades its own parts alone: carry; own settings; windows; send-back, guard and on-quiet together; instructions; started; asking alone; and received, asking, own work and last words together
 
 #### Scenario: The fake as a new fake makes it
 
 - **WHEN** the test `a_new_fake_agent_builds_its_default_parts` asks a fake agent that no test has scripted for its parts
-- **THEN** started, instructions, received, asking, own work, ended, last words, send-back, guard, on-quiet, windows and spent are built, and deliver, the mode, carry and own settings are degraded
+- **THEN** started, instructions, received, asking, own work, last words, send-back, guard, on-quiet, windows and spent are built, and deliver, the mode, carry and own settings are degraded
 
 ### Requirement: The fake agent scripts the models it takes
 
@@ -794,3 +794,101 @@ The fake inbox SHALL keep each drive's last set of follows in memory, answer `Al
 
 - **WHEN** the same test holds `boreas`'s asks, asks to keep a follow of `boreas` on another thread, and then lets it go
 - **THEN** the ask answers only after the test lets it go, and answers `Recorded`
+
+### Requirement: The fake merge queue names a conflict's entries and reads an entry by its id
+
+The fake merge queue SHALL take a plan of a conflict contested by the
+entries a test names, giving them on the record and the outcome, and a
+plan for a submission by its id, a hand's among them, and SHALL answer
+read-entry from its record of the branch by the entry's
+id, whoever made it, none where no submission to that branch holds the
+id, logging each as `read_entry #<id> of <branch>`. It SHALL pass the
+merge queue seam's scenarios of a conflict's entries and read-entry
+(106, 203; sluice 65).
+
+#### Scenario: A conflict contested by an entry ahead
+
+- **WHEN** the unit test `the_fake_merge_queue_names_a_conflicts_entries_and_reads_one_by_its_id` hands a submission of `bolt/a` to `main` waiting, planned to stay open through every round, plans a submission of `bolt/b` in conflict on `README.md` with that entry, submits `bolt/b` and runs a round, reads the entry of `bolt/a` by its id, lands it and reads it again, then reads an id no submission holds
+- **THEN** `bolt/b`'s record and outcome name `README.md` and the entry of `bolt/a`; the reads give it waiting, then landed with its commit, then none; and the log names each `read_entry` (203)
+
+### Requirement: The fake terminal sends each watched agent's exit
+
+The fake terminal SHALL arm a watch on each identity it is asked, logging each arm, and hear an agent's exit when its program ends by a test's kill, its close or a scheduled stop, calling the watch's wake then. A test SHALL be able to hold an exit back and send it later, script a watch with no sender yet, and put a watch's sender out of reach and bring it back. An agent brought back bare SHALL be another run, so a watch hears the start's run gone (`a-fake-is-proved-by-its-seams-suite-alone`).
+
+#### Scenario: Each way an exit is heard
+
+- **WHEN** the test `the_fake_terminal_sends_each_watched_exit` arms watches on agents it then kills, closes, schedules stopped, holds back and sends, scripts with no sender, puts out of reach and brings back, and brings back bare
+- **THEN** each watch answers as scripted, each wake is called once at the exit or the loss, a held exit is heard only when sent, and the watch armed after the bare bring-back answers gone
+
+#### Scenario: The seam's scenarios
+
+- **WHEN** the terminal seam's scenarios run against the fake terminal in `the_fake_terminal_passes_the_terminal_scenarios`
+- **THEN** the watch's scenarios pass with the others
+
+### Requirement: The fake host reboots
+
+The fake host SHALL give no boot time until a test reboots it, and a reboot SHALL move its clock on a second and give that time as the host's boot, so a start begun before it began before the boot; the fake terminal's agents SHALL stand as the test leaves them, so a test scripts whatever the terminal brings back (`flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages`).
+
+#### Scenario: A reboot
+
+- **WHEN** the test `the_fake_host_reboots` asks a new fake host its boot time, reboots it, and asks again
+- **THEN** it gives none, then the time a second after the clock stood before the reboot, which the clock now reads
+
+### Requirement: The fake terminal scripts that it holds no agent
+
+The fake terminal SHALL hold its agents until a test scripts that it holds none, and then SHALL say so, read every agent's state unknown and refuse every close, while each watch still hears its agent's exit (`flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages`).
+
+#### Scenario: A fake terminal that holds no agent
+
+- **WHEN** the test `the_fake_terminal_scripts_that_it_holds_no_agent` opens an agent, arms its watch, scripts the terminal to hold none, and ends the agent
+- **THEN** the terminal says it holds none, reads the agent unknown before and after its end and refuses its close, and the watch hears nothing and then the exit
+
+### Requirement: The fake merge queue goes silent
+
+A test SHALL set the fake merge queue silent with words, and answering again. While it is silent, each read of a repository for status SHALL give the last read that the fake gave of that repository whole, with the time it gave it at and the words, or could not read with the words where it gave none. It SHALL log each read with the bound it was given. The fake fetcher SHALL log the bound of each read of copies for status.
+
+#### Scenario: Silent, then answering
+
+- **WHEN** the test `the_fake_merge_queue_goes_silent` reads a repository, sets the fake silent, changes its copies, reads that repository and another, and sets the fake answering again
+- **THEN** the silent read gives the first read's copies with its time and the words, the other repository's is could not read with the words, and the last read gives the changed copies with no last read's time
+
+### Requirement: The fake merge queue's held call can be halted
+
+A gate that a test holds the fake merge queue's submit, take, confirm or read of a repository for status at SHALL be able to halt the calls that wait at it and each that reaches it after, which end as the seam's halted call does. A test SHALL choose whether the fake makes the halted submit's or take's entry all the same.
+
+#### Scenario: Halted, its entry made or not
+
+- **WHEN** the test `a_gate_halts_the_calls_held_at_it` halts a submit held at the fake's gate once with its entry to be made and once without, and a take, a confirm and a read for status that reach a halted gate
+- **THEN** each call ends halted, and the fake holds one submission, the first submit's
+
+### Requirement: The fake merge queue gives an open entry back
+
+A test SHALL set the fake merge queue to answer a submit of a branch whose newest entry is open and at the same head with that entry, making none.
+
+#### Scenario: Given back
+
+- **WHEN** the test `the_fake_merge_queue_gives_an_open_entry_back` sets it so and submits a branch twice at one head and once at another
+- **THEN** the first two submits answer one entry, and the third a new one
+
+### Requirement: The fake terminal logs each read of a watch
+
+The fake terminal SHALL log each read of a watch it armed as `heard <identity>`, beside the log line of each arm, so a test counts how many times one act read a start's watch (`a-fake-is-proved-by-its-seams-suite-alone`).
+
+#### Scenario: Reads counted
+
+- **WHEN** the test `the_fake_terminal_sends_each_watched_exit` arms a watch on an agent and reads it three times
+- **THEN** the fake terminal's log holds one `watch <identity>` line and three `heard <identity>` lines for that agent
+
+#### Scenario: The seam's scenarios
+
+- **WHEN** the terminal seam's scenarios run against the fake terminal in `the_fake_terminal_passes_the_terminal_scenarios`
+- **THEN** the watch's scenarios pass with the others
+
+### Requirement: The fake terminal scripts an open with no answer
+
+A test SHALL be able to have the fake terminal's next open or run answer unanswered with words, and then, for that identity, bring up what the open made with no program in it, bring up its agent in a state, or answer that nothing of it runs. Before any of these the state SHALL read unknown and the watch SHALL be out of reach (`a-fake-is-proved-by-its-seams-suite-alone`).
+
+#### Scenario: Each thing an open leaves
+
+- **WHEN** the test `the_fake_terminal_scripts_an_open_with_no_answer` opens three agents unanswered, brings up for the first its place with no program, for the second its agent working, and for the third answers that nothing runs
+- **THEN** each open answers unanswered, each state reads unknown and each watch out of reach before its script; after it the first reads stopped with its watch hearing no exit, the second working, and the third's watch hears it gone

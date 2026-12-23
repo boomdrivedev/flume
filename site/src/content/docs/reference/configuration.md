@@ -326,8 +326,11 @@ the agent asks or its program shows a dialog. A wait's span says whether
 a hold stood over it and whether it stalled.
 
 A record goes at each change: a start, an end, a wait begun or ended, a
-hold, a stall and a stuck stage. A backend so shows a place as it stands
-before its spans end.
+hold, a stall and a stuck stage. Under a start's span go `agent unknown`,
+once a watch on its agent's exit is out of reach, `agent exited`, and
+`agent holds room`, once a settle reads the agent of a start closed
+never begun not quiet. A backend so shows a place as it stands before
+its spans end.
 
 ```text
 place  fix--accounts   intent accounts
@@ -340,7 +343,10 @@ place  fix--accounts   intent accounts
 Every span and record names the place's repository, kind and its
 version, name, base, stream, intent and mark. It names the stage and
 start it concerns. A start's span also names its agent's program, the
-conversation the agent runs, as `session.id`, and its account.
+conversation the agent runs, as `session.id`, and its account. The
+records `agent unknown` and `agent holds room` name the room the start
+holds: the stream, its account as `flume.account`, `<pool>/<account>`,
+and its label as `flume.label`, each where it runs under one.
 
 While flume sends, each agent it starts gets the place's facts, its
 stage and its start in `OTEL_RESOURCE_ATTRIBUTES`, after the pairs its
@@ -357,9 +363,9 @@ shaped as a credential by `<set>`.
 flume's metrics give each start's time, each wait's time, the stalls
 and the stuck stages. A settle of every place adds the places standing
 by kind, state and whom they wait on, and each stream's agents and
-room. No metric names a place, an intent, a mark, a conversation or an
-account, so the metrics grow with the kinds a host runs and never with
-its places.
+room. No metric names a place, an intent, a mark, a conversation, an
+account or a label, so the metrics grow with the kinds a host runs and
+never with its places.
 
 flume reads nothing back. A command writes its answer, then sends what
 it holds, within three seconds. A collector that refuses or never
@@ -1042,7 +1048,7 @@ known fields fail, naming every field that does.
 |---|---|---|---|
 | `name` | a non-empty string | unique in its kind | refused |
 | `prompt` | a path | its prompt, relative to the declaring file's folder; for a repository, read from git at the same revision | refused |
-| `deliverables` | a list of one spelling | what ends it: `commits`, `change`, `tasks`, `archived`, `report:<path>` or `committed:<path>` | refused, unless a conversation |
+| `deliverables` | a list of one spelling | what ends it: `commits`, `change`, `tasks`, `archived`, `report:{{state}}/<path>` or `committed:<path>` | refused, unless a conversation |
 | `conversation` | `true`, `false` | a stage with no deliverable, ended by `flume finish` | `false` |
 | `agents` | a list of one table | its agent's settings: `program`, `model`, `effort`, `instructions`, `beside`, `mode`, `programs`, `model` and `effort` each a string or a table of programs; an `env`, a `keep_open`, a `hibernate_after` or a `drive_variables` refuses the launch | refused by flume, which runs one agent per stage |
 | `hibernate` | `true`, `false` | flume hibernates the stage: a conversation once it idles its `hibernate_after`, any such stage's agent kept open for an answer once its time passes, and either at `flume hibernate` | `false` |

@@ -168,6 +168,16 @@ impl AgentOn<'_> {
         closed
     }
 
+    /// One watch on the agent's exit, armed by its terminal; its sender
+    /// out of reach, naming why, where no profile answers for its terminal
+    /// (an-agent-lives-until-its-machine-sends-its-exit).
+    pub fn watch(&self, wake: Wake) -> Box<dyn Watch> {
+        match &self.terminal {
+            Ok(terminal) => terminal.watch(self.identity, wake),
+            Err(reason) => Box::new(crate::observe::Unreached(reason.clone())),
+        }
+    }
+
     /// The process the terminal reads running the agent's program, unknown
     /// where no profile answers for its terminal.
     pub fn program_process(&self) -> ProgramProcess {
@@ -208,6 +218,22 @@ impl Engine {
             host: self.host.clone(),
             terminal: self.terminal_of(start),
         }
+    }
+
+    /// What stands under the identity of `start`, a start of the place
+    /// `id`, as its terminal reads it: stopped where nothing does, and
+    /// unknown, which is something standing, where it cannot say. A
+    /// terminal that holds no agent holds nothing once the start's
+    /// observation is exited, whatever state it answers
+    /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    pub(crate) fn stands(&self, id: &PlaceId, start: &StartHeld) -> AgentState {
+        let holds_none = self
+            .terminal_of(start)
+            .is_ok_and(|terminal| !terminal.holds_agents());
+        if holds_none && self.observe(id, start, crate::Look::Life).exited() {
+            return AgentState::Stopped;
+        }
+        self.agent_on(start).state()
     }
 
     /// The terminal the stream `stream`'s agents open in as the host's
@@ -316,7 +342,7 @@ impl Engine {
             .map(|bound| crate::TerminalStatus {
                 profile: bound.profile.or_else(|| self.profile_of(&bound.terminal)),
                 kept: bound.terminal.kept(),
-                watch: Watch::None,
+                watch: HostWatch::None,
             })
             .collect()
     }
@@ -357,7 +383,7 @@ impl Engine {
     pub(crate) fn place_terminal(&self, held: &HeldState) -> Result<Arc<dyn Terminal>, String> {
         let starts = || held.stages.iter().filter_map(|stage| stage.start.as_ref());
         match starts()
-            .find(|start| start.live)
+            .find(|start| !start.exited())
             .or_else(|| starts().max_by_key(|start| start.started_at))
         {
             Some(start) => self.terminal_of(start),

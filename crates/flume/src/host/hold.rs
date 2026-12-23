@@ -11,6 +11,7 @@
 //! only what the agent started
 //! (an-agent-ends-only-the-processes-it-started).
 
+use super::mark::{carries, Mark};
 use super::process::{self, Bounded};
 use flume_seams::{HoldEnded, Secret, StartHold};
 use sha2::{Digest, Sha256};
@@ -19,10 +20,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
-
-/// The variable every start carries its secret in, which every process it
-/// starts inherits: the start's mark.
-pub const MARK: &str = "FLUME_SECRET";
 
 /// How long a marked process has to end on SIGTERM before SIGKILL. A
 /// process tidies what it holds on SIGTERM, as git removes its
@@ -237,7 +234,7 @@ fn stop(scoping: &Scoping, secret: &Secret, login: &BTreeMap<String, String>) ->
 /// the first listing that finds none, or the processes left, each by its
 /// ID and its program, or why the host's processes could not be read.
 pub fn end_marked(secret: &Secret) -> HoldEnded {
-    let mark = format!("{MARK}={}", secret.0);
+    let mark = Mark::of(secret);
     let left = |words: String| HoldEnded::Left { words };
     let deadline = Instant::now() + GRACE;
     let mut termed: BTreeSet<u32> = BTreeSet::new();
@@ -288,13 +285,13 @@ pub fn end_marked(secret: &Secret) -> HoldEnded {
 /// Each process of the host, this one aside, whose environment holds
 /// `mark`, by its ID and its program; or why the host's processes could
 /// not be read.
-fn marked(mark: &str) -> Result<Vec<(u32, String)>, String> {
+fn marked(mark: &Mark) -> Result<Vec<(u32, String)>, String> {
     let own = std::process::id();
     let listed =
         process::listed().ok_or_else(|| "the host's processes could not be read".to_string())?;
     Ok(listed
         .into_iter()
-        .filter(|listed| listed.pid != own && carries(listed.pid, mark))
+        .filter(|listed| listed.pid != own && carries(listed.pid, mark) == Some(true))
         .map(|listed| {
             let program = listed
                 .args
@@ -306,15 +303,10 @@ fn marked(mark: &str) -> Result<Vec<(u32, String)>, String> {
         .collect())
 }
 
-/// Whether the environment the process `pid` started with holds `mark`.
-fn carries(pid: u32, mark: &str) -> bool {
-    process::environment(pid).is_some_and(|environment| environment.iter().any(|word| word == mark))
-}
-
 /// `signal` sent to `pid` where its environment, read again now, still
 /// holds `mark`, and it is not this process.
-fn signal(pid: u32, mark: &str, signal: libc::c_int) {
-    if pid == std::process::id() || !carries(pid, mark) {
+fn signal(pid: u32, mark: &Mark, signal: libc::c_int) {
+    if pid == std::process::id() || carries(pid, mark) != Some(true) {
         return;
     }
     let Ok(pid) = libc::pid_t::try_from(pid) else {
