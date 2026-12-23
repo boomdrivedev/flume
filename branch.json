@@ -1,0 +1,31 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/a-script-can-make-its-change-again-after-a-conflict",
+  "log": "sluice/log@1",
+  "base": "07e9f0327d92a93f5af274c274599e83c57d8dbd",
+  "verified": true,
+  "covered_by": {
+    "at": "07e9f0327d92a93f5af274c274599e83c57d8dbd",
+    "result": "passed",
+    "ran": 7,
+    "replayed": 18
+  },
+  "window": 4,
+  "next_place": 7,
+  "next_candidate": 4,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "07e9f0327d92a93f5af274c274599e83c57d8dbd",
+  "made_from": "main",
+  "kept": "2026-12-23T18:24:34Z",
+  "pool_starts": {
+    "forge": [
+      4,
+      4,
+      4
+    ]
+  }
+}

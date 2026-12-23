@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 299,
+  "branch": "bolt/a-script-can-make-its-change-again-after-a-conflict",
+  "head": "78269c5c66450219711493e3a0edea863301bf33",
+  "from": {
+    "agent": "change/a-script-that-finds-nothing-left-to-do-ends-its-work",
+    "worktree": "change/a-script-that-finds-nothing-left-to-do-ends-its-work",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--a-script-that-finds-nothing-left-to-do-ends-its-work",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-23T17:40:22Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "3aca4f6f6eea06beb6904fd30b0eb174fe2a40ca",
+    "on": "2c7c2df257541fde3a46a87eb0ab11aeaa91c2d4",
+    "submissions": [
+      299
+    ]
+  },
+  "result": "passed",
+  "landed_as": "07e9f0327d92a93f5af274c274599e83c57d8dbd",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 164000,
+  "span": "00-a5dad4b0092142df379de5d07807098a-32ceab03ea7107a4-01"
+}
