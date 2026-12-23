@@ -2,7 +2,8 @@
 //! (a-settle-reads-only-the-places-where-something-is-pending): something
 //! is pending while a change that calls flume nothing may have moved the
 //! place. flume alone reads it, from the place's held state, the host's
-//! deliveries as one read of them gives them and the host's clock, asking
+//! deliveries as one read of them gives them and the host's clock, and for
+//! a base place from what the pass read of it ([`BaseRead`]), asking
 //! no seam: no merge queue, terminal, agent program, place or change. A
 //! watch's settle, and the settle an acting command or a wait runs first
 //! where none keeps watch, settle only the places it reads pending.
@@ -10,7 +11,8 @@
 //! Each reason mirrors the step of the settle that acts on it, and tests
 //! what that step tests before it acts: `step` for the phases, a live
 //! start and the submission, `settle_takes` for a take on a stop-short's
-//! answer, `forecast_base` for a base place, the stall's reading for the
+//! answer, `collect_take`, `contested` and `forecast_base` for a base
+//! place, the stall's reading for the
 //! times, and the recording of an end's delivery and of a notice's claim
 //! for the hand-overs. Handing a recipient its
 //! batch, and waking a role's address an end stands pending for, are the
@@ -20,11 +22,27 @@
 //! waiting for room, is pending too, so a state no reason foresaw is
 //! settled as before rather than left.
 
-use crate::base::{base_place, submission_in_flight};
-use crate::held::read_stall;
+use crate::base::{base_place, queue_has, submission_in_flight};
+use crate::held::{read_stall, wait_moved};
 use crate::start::Starts;
 use crate::status::waiting_on;
-use flume_seams::{is_address, EndHeld, EndOf, HeldState, Owing, Phase, Seconds, StageState};
+use flume_seams::{
+    is_address, EndHeld, EndOf, FixEnded, HeldState, Owing, Phase, Seconds, StageState,
+};
+
+/// What a pass read of a live base place from its one reading of the
+/// places.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct BaseRead {
+    /// How many places are being made or live on its branch.
+    pub on_branch: usize,
+    /// Whether a fix of it is written live and no place stands for it.
+    pub unlaunched: bool,
+    /// Whether its base may have moved since its last settle, or that
+    /// settle is too old to say; always, where no flume host remembers its
+    /// settles.
+    pub due: bool,
+}
 
 /// Why something is pending on a place, one of a closed set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,7 +72,12 @@ pub(crate) enum Pending {
     /// of it was cut off by flume host's end, whatever holds it, so the
     /// base's records say whether the merge queue made it.
     Submission,
-    /// It is a base place, forecast at each settle.
+    /// It is a base place whose base, branch or wait may have moved: its
+    /// repository changed or a minute passed since its last settle, or
+    /// flume host has not settled it; a take of it is open or its fix
+    /// waited for a branch that is now free; it waits on the entries a
+    /// conflict named; a fix of it is written live and does not stand; or
+    /// the wait it holds is not the one its branch's places give now.
     Base,
     /// A time it waits on has come: the move it waits on its caller for
     /// waited its stall's bound, a hold on that move passed its bound, or
@@ -78,10 +101,16 @@ pub(crate) enum Pending {
 }
 
 /// Why something is pending on `held` at `now`, as `owing` reads the
-/// host's deliveries; none where it waits only on an answer, its caller's
-/// word or a drop, its current stage hibernating among them, or on room
-/// the host's settle starts host-wide.
-pub(crate) fn pending(held: &HeldState, owing: &Owing, now: Seconds) -> Option<Pending> {
+/// host's deliveries and, for a live base place, `base` the places; none
+/// where it waits only on an answer, its caller's
+/// word or a drop, its current stage hibernating among them, on room
+/// the host's settle starts host-wide, or on the places on its branch.
+pub(crate) fn pending(
+    held: &HeldState,
+    owing: &Owing,
+    now: Seconds,
+    base: Option<&BaseRead>,
+) -> Option<Pending> {
     match &held.phase {
         Phase::Making { .. } => return Some(Pending::Making),
         Phase::Over { .. } | Phase::Gone { .. } => return Some(Pending::Over),
@@ -110,10 +139,11 @@ pub(crate) fn pending(held: &HeldState, owing: &Owing, now: Seconds) -> Option<P
     {
         return Some(Pending::Submission);
     }
-    if base_place(&held.place.kind) {
+    if base.is_some_and(|base| base_moved(held, base, now)) {
         return Some(Pending::Base);
     }
-    if time_come(held, now) {
+    let on_branch = base.map(|base| base.on_branch);
+    if time_come(held, now, on_branch) {
         return Some(Pending::Time);
     }
     // A stage that hibernates by the person's round has its round read at
@@ -135,10 +165,37 @@ pub(crate) fn pending(held: &HeldState, owing: &Owing, now: Seconds) -> Option<P
         .stages
         .iter()
         .any(|stage| stage.state == StageState::WaitingForRoom);
-    if waiting_on(held, None).is_none() && !room {
+    // A base place with places on its branch waits on them.
+    let places = on_branch.is_some_and(|places| places > 0);
+    if waiting_on(held, on_branch).is_none() && !room && !places {
         return Some(Pending::Nothing);
     }
     None
+}
+
+/// Whether the base, the branch or the wait of the live base place `held`
+/// may have moved, as `base` reads it: what `collect_take`, `contested`,
+/// `live_fix`, `forecast_base` and the stall's reading each test.
+fn base_moved(held: &HeldState, base: &BaseRead, now: Seconds) -> bool {
+    let take = &held.take;
+    base.due
+        || base.unlaunched
+        || take.open()
+        || take.cut_off
+        || (take.fix_waits && base.on_branch == 0)
+        || held.contested.is_some()
+        || wait_moved(held, base.on_branch, now)
+}
+
+/// Whether a settle of the live base place `held` would ask its forecast,
+/// with `on_branch` places on its branch, as `forecast_base` tests.
+pub(crate) fn forecasts(held: &HeldState, on_branch: usize) -> bool {
+    on_branch == 0
+        && held.place.fixes_as.is_some()
+        && !held.fixes.iter().any(|fix| fix.ended == FixEnded::Live)
+        && !queue_has(held)
+        && !held.take.open()
+        && held.contested.is_none()
 }
 
 /// Whether `end` of `held` waits to be handed on by a settle of its
@@ -210,11 +267,12 @@ fn kept_open_unclosed(held: &HeldState) -> bool {
 /// Whether a time the place waits on has come at `now`, as the settle's
 /// reading of the stall reads it: the move it waits on its caller for,
 /// read again at the clock, recorded stalled, a hold on that move lapsed,
-/// or a stall an earlier flume recorded read for its answerer. Read on a
+/// or a stall an earlier flume recorded read for its answerer; a base
+/// place's move read with `on_branch` places on its branch. Read on a
 /// copy, so nothing is written and no answerer is asked.
-fn time_come(held: &HeldState, now: Seconds) -> bool {
+fn time_come(held: &HeldState, now: Seconds, on_branch: Option<usize>) -> bool {
     let mut next = held.clone();
-    read_stall(&mut next, now, None, &|_| None);
+    read_stall(&mut next, now, on_branch, &|_| None);
     let stalled = |held: &HeldState| held.waiting.as_ref().is_some_and(|waiting| waiting.stalled);
     next.ends != held.ends || next.holds != held.holds || stalled(&next) != stalled(held)
 }
@@ -273,7 +331,7 @@ mod tests {
         let engine = world.engine();
         let now = world.host.now();
         assert_eq!(
-            pending(&held, &engine.owing(), now),
+            pending(&held, &engine.owing(), now, None),
             Some(Pending::Runs),
             "pending while its start's record holds no exit"
         );
@@ -288,7 +346,7 @@ mod tests {
             "the exit written"
         );
         assert_ne!(
-            pending(&held, &world.engine().owing(), world.host.now()),
+            pending(&held, &world.engine().owing(), world.host.now(), None),
             Some(Pending::Runs),
             "pending no more for its start"
         );
