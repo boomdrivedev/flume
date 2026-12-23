@@ -1975,7 +1975,7 @@ fn a_hold_on_a_stages_path(_: &()) -> Outcome {
 
 /// `bt` landing, its final state `passed` taking a failed submission back
 /// to `build` where `back`.
-fn landing(back: bool) -> Kind {
+pub fn landing(back: bool) -> Kind {
     let mut text = BUILD_TEST.replace(
         "title = \"Build and test\"\n",
         "title = \"Build and test\"\nlands = true\n",
@@ -1991,7 +1991,7 @@ fn landing(back: bool) -> Kind {
 
 /// `bt`'s place `a` run to its test stage's delivery and the run's end at
 /// `passed`, its submission made in that settle.
-fn to_passed(world: &World) -> Result<PlaceId, String> {
+pub fn to_passed(world: &World) -> Result<PlaceId, String> {
     let id = to_test(world, 1)?;
     world.commit("bt/a", &["report.md"]);
     world.settle(&id);

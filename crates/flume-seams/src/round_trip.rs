@@ -339,6 +339,11 @@ fn held() -> HeldState {
             name: "code".into(),
             state: StageState::Begun,
             starts: 2,
+            sent_back: Some("the checks failed".into()),
+            untaken: Some(Untaken {
+                question: Some("which design?".into()),
+                words: Some("the second".into()),
+            }),
             refused_part: Some("words".into()),
             refused_setting: Some("the program nothing-here, from host-kind".into()),
             end: Some(StageEnd {
@@ -6129,6 +6134,39 @@ fn a_stages_recorded_wait_round_trips() {
         serde_json::to_value(&recorded).unwrap()["wait_recorded"],
         serde_json::json!(1_765_184_160)
     );
+}
+
+/// stage-runs' "Round trips, and an older document": the words a stage was
+/// sent back with, and what a retry gave it that no agent has read
+/// (a-retry-runs-the-stage-it-names-afresh-with-its-words).
+#[test]
+fn a_stages_kept_words_round_trip() {
+    let whole = held().stages[0].clone();
+    assert!(whole.sent_back.is_some() && whole.untaken.is_some());
+    round_trips(whole.clone());
+    let question = Untaken {
+        question: Some("which design?".into()),
+        words: None,
+    };
+    assert_eq!(
+        serde_json::to_value(&question).unwrap(),
+        serde_json::json!({ "question": "which design?" }),
+        "a question alone"
+    );
+    let mut json = serde_json::to_value(whole).unwrap();
+    for field in ["sent_back", "untaken"] {
+        json.as_object_mut().unwrap().remove(field);
+    }
+    let before: StageHeld = serde_json::from_value(json).unwrap();
+    assert_eq!(
+        (&before.sent_back, &before.untaken),
+        (&None, &None),
+        "a stage held before"
+    );
+    let none = serde_json::to_value(before).unwrap();
+    for field in ["sent_back", "untaken"] {
+        assert!(none.get(field).is_none(), "{field} written with none");
+    }
 }
 
 #[test]

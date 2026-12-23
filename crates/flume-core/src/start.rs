@@ -290,6 +290,17 @@ fn then_words(first: String, words: Option<&str>) -> String {
     }
 }
 
+/// The words of a fresh start of `stage`: what the stage was sent back
+/// with, then `words`, the start's own. Each fresh start is given the first
+/// from the held stage alone, so no start and no wait for room keeps it
+/// (a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound).
+pub(crate) fn fresh_words(stage: &StageHeld, words: Option<&str>) -> Option<String> {
+    match &stage.sent_back {
+        Some(sent_back) => Some(then_words(sent_back.clone(), words)),
+        None => words.map(str::to_string),
+    }
+}
+
 /// Why a start after a spent agent carries no conversation when its
 /// agent profile offers no carry.
 pub(crate) const CARRIES_NONE: &str = "its agent profile carries no conversation";
@@ -1109,7 +1120,9 @@ impl Engine {
             // a lost conversation's retry's words after them, and the way
             // to stop short, nothing of the stage's prompt filled; a lost
             // conversation's fresh start is given flume's words before the
-            // retry's as its words. A lost carried start keeps the retry's
+            // retry's as its words. A fresh start's prompt has the words
+            // its stage was sent back with before all of them, and its
+            // record has them not. A lost carried start keeps the retry's
             // words, so a fresh start after it that did not begin is given
             // them again.
             let stream = &held.place.stream.name;
@@ -1147,7 +1160,7 @@ impl Engine {
                     held,
                     index,
                     &identity,
-                    fresh.as_deref(),
+                    fresh_words(&held.stages[index], fresh.as_deref()).as_deref(),
                     Some(agent),
                     group.as_ref().map(Option::as_ref),
                     &listed,
@@ -2047,7 +2060,8 @@ impl Engine {
         self.record_of(id, Some(identity));
     }
 
-    /// Changes the start under `identity`, if it is still the stage's.
+    /// Changes the start under `identity`, if it is still the stage's. A
+    /// start read begun has read what its stage's retry gave it.
     pub(crate) fn with_start(
         &self,
         id: &PlaceId,
@@ -2059,6 +2073,9 @@ impl Engine {
                 let stage = &mut held.stages[index];
                 if let Some(start) = stage.start.as_mut() {
                     change(start, &mut stage.state);
+                }
+                if stage.state == StageState::Begun {
+                    stage.begun();
                 }
             }
             Step::Write(())

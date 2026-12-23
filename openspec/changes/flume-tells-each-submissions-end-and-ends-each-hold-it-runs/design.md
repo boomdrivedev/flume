@@ -176,6 +176,8 @@ The report that a place on such a hold read `delivered` in the list was not repr
 | any of a statechart kind | `tick_chart`, which takes `ChartHeld.words` | each session of the first entry that runs agents |
 | a stage of a statechart kind entered again with no new words, its last entry not passed | `tick_chart` | each session of the new entry, from the last entry's |
 
+Where a hold names the stage that a simple kind's work goes back to, the same write leaves the stage on hold with its words, and nothing starts: only a retry that names the stage runs it (`a-stage-or-submission-on-hold-runs-only-on-a-retry-that-names-it`). `flume hold` refuses the current stage once it started, so the case is a change's code held while its submission is open, never a one-stage fix's.
+
 It stands until a later send-back replaces it, or until a retry of an earlier stage has the stage run again from nothing, which clears it. So each repetition of a repeating stage gets it, and a retry of the stage after it delivered does too.
 
 `claim` in `start.rs` puts it first in the prompt's `{{words}}` of every fresh start, whoever makes the start. `start_stage`'s words, `StartHeld.words` and `RoomWait.words` never hold it. So flume's own fresh starts, after a spent account, an unsettled agent or a conversation not carried, get it once and in its place, with `told` as it is. A start that resumes or carries a conversation is not given it, and neither is an agent kept open: `answer` in `open_sessions.rs` hands that one the question and the answer alone.
@@ -189,7 +191,7 @@ Not taken: put the words back into the retry's own from the last start's. A star
 - `question` is the stop-short's words where the stage ended short, and otherwise the `untaken` question.
 - `words` are the retry's own where it gives any, and otherwise the `untaken` words.
 
-So a second retry with other words replaces the first's, one with none keeps them, and the question stays through both. `answered` composes the two as it does today, and its result is what `start_stage` is given. The write that reads a start of the stage begun clears `untaken`, by one helper for the places that write it in `deliver.rs`, `end.rs` and `open_sessions.rs`. A send-back clears it, and so does a retry of an earlier stage. A hold put on a stage that waits for room leaves it, so the retry that ends the hold gives those words.
+So a second retry with other words replaces the first's, one with none keeps them, and the question stays through both. `answered` composes the two as it does today, and its result is what `start_stage` is given. The write that reads a start of the stage begun clears `untaken`, by one helper for the places that write it in `deliver.rs`, `end.rs` and `open_sessions.rs`. The write of a stop-short or of the stage's end clears it too, since that agent worked on it. A send-back clears it, and so does a retry of an earlier stage. An answer that resumes a hibernated agent writes it as any retry does, so it outlives a resume that never began. `flume prompt` shows `sent_back` and `untaken` as the stage's next fresh agent would get them. A hold put on a stage that waits for room leaves it, so the retry that ends the hold gives those words.
 
 A fresh agent's words are then, in order: `sent_back`, flume's own words where flume makes the start, `question`, `words`.
 

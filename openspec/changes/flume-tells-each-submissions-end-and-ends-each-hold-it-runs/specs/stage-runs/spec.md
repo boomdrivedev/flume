@@ -18,8 +18,8 @@ A stage that a failed or conflicting submission or found work sent back SHALL ke
 
 #### Scenario: A hold, and the send-back made under it
 
-- **WHEN** the engine scenario "fix round: a hold keeps the words of a send-back" holds a fix's code while its submission is open, fails the submission, and retries code by its name
-- **THEN** the fresh agent's prompt holds the merge queue's words
+- **WHEN** the engine scenario "fix round: a hold keeps the words of a send-back" holds a change's code while its submission is open, fails the submission, and retries code by its name
+- **THEN** code stays on hold with no agent opened until the retry, and the fresh agent's prompt holds the merge queue's words
 
 #### Scenario: flume's own fresh start
 

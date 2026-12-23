@@ -1357,18 +1357,15 @@ impl Engine {
                 held.submission.waiting = Some(format!("{cause}: {words}"));
                 return Step::Write(None);
             }
-            Step::Write(
-                fix_round(held, limit, cause, words)
-                    .map(|(target, words)| After::Back(target, words)),
-            )
+            Step::Write(fix_round(held, limit, cause, words).map(After::Back))
         });
         let Some(back) = back.filter(|_| !unended) else {
             return false;
         };
         confirm();
         match back {
-            Some(After::Back(target, words)) => {
-                self.start_stage(id, target, Some(words));
+            Some(After::Back(target)) => {
+                self.start_stage(id, target, None);
             }
             Some(After::Fix(number, found)) => self.launch_fix(id, number, Some(&found)),
             Some(After::Contested) => self.contested(id),
@@ -1432,8 +1429,8 @@ impl Engine {
             Step::Write(Some(fix_round(held, limit, &cause, &words)))
         });
         match back.flatten() {
-            Some(Some((target, words))) => {
-                self.start_stage(id, target, Some(words));
+            Some(Some(target)) => {
+                self.start_stage(id, target, None);
                 true
             }
             Some(None) => true,
@@ -1777,13 +1774,13 @@ pub(crate) fn fix_round_of(held: &HeldState) -> Option<usize> {
 /// (a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound).
 /// The fix round lets go of its stage's count, so it counts only what is
 /// made after it, and leaves every later stage's as it stands. The stage
-/// to start and its words.
-fn fix_round(
-    held: &mut HeldState,
-    limit: u32,
-    cause: &str,
-    words: &str,
-) -> Option<(usize, String)> {
+/// keeps `words`, which each fresh agent of it gets, past the bound too, so
+/// a caller's retry of it has the newest; every later stage's are cleared,
+/// and what a retry gave any of them that no agent read. The stage to
+/// start; none past the bound, or where a hold names the stage, which then
+/// waits on its caller's retry
+/// (a-stage-or-submission-on-hold-runs-only-on-a-retry-that-names-it).
+fn fix_round(held: &mut HeldState, limit: u32, cause: &str, words: &str) -> Option<usize> {
     let allowed = held
         .place
         .kind
@@ -1792,6 +1789,11 @@ fn fix_round(
         .send_back_limit
         .unwrap_or(limit);
     let target = fix_round_of(held)?;
+    for stage in held.stages.iter_mut().skip(target) {
+        stage.sent_back = None;
+        stage.untaken = None;
+    }
+    held.stages[target].sent_back = Some(words.to_string());
     if held.submission.send_backs >= allowed {
         held.submission.waiting = Some(format!(
             "{cause}: {words}. The place went back {} times, as many as its kind allows",
@@ -1807,7 +1809,12 @@ fn fix_round(
         stage.state = StageState::NotReached;
         stage.made_from = None;
     }
-    Some((target, words.to_string()))
+    if held.hold_on(&held.stages[target].name).is_some() {
+        held.stages[target].state = StageState::OnHold;
+        held.current = Some(target);
+        return None;
+    }
+    Some(target)
 }
 
 /// An outcome as the answer reports it: the merge queue removes nothing
@@ -1843,11 +1850,11 @@ fn verdict_of(outcome: SubmissionOutcome) -> Option<Verdict> {
 }
 
 /// What follows a verdict's write: the place's fix round started at a
-/// stage with the words, a base place's fix launched by its number for
+/// stage, a base place's fix launched by its number for
 /// what found it, or a base place's wait on the entries its conflict
 /// named read.
 enum After {
-    Back(usize, String),
+    Back(usize),
     Fix(u32, Found),
     Contested,
 }

@@ -2567,6 +2567,39 @@ pub struct StageHeld {
     /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub round: Option<RoundHeld>,
+    /// The words the stage was sent back with, a failed or conflicting
+    /// submission's or found work's, which each fresh agent of it gets
+    /// first in its words. It stands until a later send-back replaces it or
+    /// a retry of an earlier stage clears it; none in a held state written
+    /// before
+    /// (a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent_back: Option<String>,
+    /// What a retry gave the stage that no agent has read yet; none once a
+    /// start of it began, and in a held state written before
+    /// (a-retry-runs-the-stage-it-names-afresh-with-its-words).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub untaken: Option<Untaken>,
+}
+
+impl StageHeld {
+    /// The stage's start read begun: an agent has read what its retry gave
+    /// it.
+    pub fn begun(&mut self) {
+        self.state = StageState::Begun;
+        self.untaken = None;
+    }
+}
+
+/// What a retry gave a stage whose start has not begun: the question the
+/// stage's last agent stopped with, and the retry's own words
+/// (a-retry-runs-the-stage-it-names-afresh-with-its-words).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Untaken {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub question: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<String>,
 }
 
 /// The person's round a stage that proposes waits on: when the start that

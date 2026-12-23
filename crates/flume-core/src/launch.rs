@@ -1246,6 +1246,8 @@ impl Engine {
                     counts: None,
                     session: None,
                     round: None,
+                    sent_back: None,
+                    untaken: None,
                 })
                 .collect(),
             current: None,

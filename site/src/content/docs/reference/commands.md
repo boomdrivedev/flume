@@ -614,7 +614,7 @@ flume retry <place> --submission
 | Flag | |
 |---|---|
 | `--stage <stage>` | The stage to start again; the current one where none is named. The stages after it run again in order. |
-| `--words <words>` | Words for the stage's agent, after the question its stage stopped on; the answer, to an agent kept open for it. |
+| `--words <words>` | Words for the stage's agent, after the words its stage was sent back with and the question it stopped on; the answer, to an agent kept open for it. Kept until an agent has read them, and refused where none would. |
 | `--answers <key>` | The key of the stop-short the words answer, as the inbox and status give it. Taken only while the place waits on that stop-short, once, with words and naming its stage; refused otherwise, before any agent is ended, naming the answer taken, who gave it and when, or the move the place waits on now ([the answer's key](/guides/callers-and-holds/#the-answers-key)). |
 | `--force` | End an agent of the place that is not quiet. |
 | `--submission` | Submit the place's head again, starting no agent. |
@@ -659,6 +659,15 @@ or, where no entry works, the decision standing and its answer.
 of the place but its entry's sessions, ends the hold on that stage and
 starts each session it held. The statechart decides where the run goes
 next, never a retry.
+
+A retry with `--words` is refused, ending and changing nothing, where
+it names the submission, a stage whose prompt has no `{{words}}`, or a
+statechart stage's path that no run waits on hold at. Where readiness
+fails again, it is refused with the step that failed and its words are
+kept for the next retry with none
+([retrying](/guides/callers-and-holds/#retrying)). A retry of a path
+that could not start one of its runs is refused naming that run and why,
+and the others run.
 
 A retry with `--submission` answers by what became of the submit:
 

@@ -142,6 +142,14 @@ told yet: its number, `submit`, its entry's `id`, and `replaced` where
 flume's own later submit took its place. Each leaves the document in the
 write that records its end.
 
+Each stage of the document keeps the words it was told, each left out
+where there is none. `sent_back` is what the stage was last sent back
+with, which each fresh agent of it gets first. `untaken` is what a retry
+gave it that no agent has read yet: the `question` the last agent
+stopped with, and the retry's `words`. It leaves the document once a
+start of the stage began, or the stage is sent back or run again from an
+earlier one.
+
 The store of version 3 holds each wait for room of a stage too. The
 write that leaves a stage waiting for room commits `RoomWaitBegan`
 first: the stage, and `began_at`, when flume first read the wait. The

@@ -825,6 +825,8 @@ pub(crate) mod tests {
                 counts: None,
                 session: None,
                 round: None,
+                sent_back: None,
+                untaken: None,
             }],
             current: Some(0),
             submission: SubmissionHeld::default(),

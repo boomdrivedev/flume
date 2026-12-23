@@ -28,6 +28,7 @@ pub mod hibernation;
 pub mod host_layers;
 pub mod host_queue;
 pub mod kept_branches;
+pub mod kept_words;
 pub mod kind_sources;
 pub mod labels;
 pub mod late_opens;
@@ -81,6 +82,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     every.extend(settling::scenarios());
     every.extend(submissions::scenarios());
     every.extend(running_through::scenarios());
+    every.extend(kept_words::scenarios());
     every.extend(stage_runs::scenarios());
     every.extend(terminal_readings::scenarios());
     every.extend(starts::scenarios());

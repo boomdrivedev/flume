@@ -1,11 +1,14 @@
 //! A statechart kind's runs across its caller's acts: which holds a retry
-//! ends and which stand
-//! (a-stage-or-submission-on-hold-runs-only-on-a-retry-that-names-it).
+//! ends and which stand, and the words each run is given
+//! (a-stage-or-submission-on-hold-runs-only-on-a-retry-that-names-it,
+//! a-retry-runs-the-stage-it-names-afresh-with-its-words).
 
+use super::kept_words::{in_order, never_begins};
 use super::statecharts::*;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{Answer, Retry, Waits, WaitsOn};
+use flume_fakes::Plan;
 use flume_seams::*;
 use std::collections::BTreeMap;
 
@@ -32,11 +35,34 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["50", "175"],
             run: the_next_entry_on_hold_reads_held,
         },
+        Scenario {
+            name: "statechart: a retry by the stage's path gives each run it starts the words",
+            cites: &["42", "50", "175"],
+            run: a_paths_retry_gives_its_words,
+        },
+        Scenario {
+            name: "statechart: a retry with words of a stage with no run on hold is refused",
+            cites: &["42", "50", "175"],
+            run: words_with_no_run_on_hold,
+        },
+        Scenario {
+            name: "statechart: a run sent back keeps its words through a start that never began",
+            cites: &["117", "175"],
+            run: a_run_sent_back_keeps_its_words,
+        },
+        Scenario {
+            name: "statechart: a stage entered again after a stop keeps the words it was sent back with",
+            cites: &["117", "175"],
+            run: an_entry_after_a_stop_keeps_the_words,
+        },
     ]
 }
 
 /// The words of the scenarios' holds.
 const REVIEW: &str = "Wait for the review.";
+
+/// What test finds at its first entry.
+const FINDINGS: &str = "The parser drops a trailing comment.";
 
 /// `kind` launched as the place `a`, the stage at `path` on hold with
 /// [`REVIEW`].
@@ -93,7 +119,7 @@ fn build_again(world: &World) -> Outcome {
         world,
         ("bt", "a"),
         "main.test#1/1",
-        "The parser drops a trailing comment.",
+        FINDINGS,
         StopKind::FoundWork,
     )?;
     settles(world, &World::id("bt", "a"), 3);
@@ -224,4 +250,129 @@ fn the_next_entry_on_hold_reads_held(_: &()) -> Outcome {
         listed.line
     );
     Ok(())
+}
+
+/// The retry's words of the scenarios.
+const WORDS: &str = "Keep the public name.";
+
+/// The prompt of the last start of the run `session`.
+fn prompt_of(world: &World, id: &PlaceId, session: &str) -> Result<String, String> {
+    world
+        .held(id)
+        .ok_or("the place holds no state")?
+        .stages
+        .into_iter()
+        .find(|stage| stage.name == session)
+        .and_then(|stage| stage.start)
+        .map(|start| start.prompt.text)
+        .ok_or(format!("the run {session} has no start"))
+}
+
+/// [`listed_sessions`] of `n` agents, whose prompt asks for the words.
+fn worded_sessions(n: usize) -> Kind {
+    let mut kind = listed_sessions(n);
+    let chart = kind.statechart.as_mut().expect("a statechart kind");
+    for stage in chart.stages.values_mut() {
+        stage.prompt = Some("Work.{{#words}} {{words}}{{/words}}".into());
+    }
+    kind
+}
+
+fn a_paths_retry_gives_its_words(_: &()) -> Outcome {
+    for n in [1, 2] {
+        let world = World::new();
+        let id = launched_on_hold(&world, worded_sessions(n), "main.work")?;
+        retried(&world, &id, "main.work", Some(WORDS))?;
+        ensure_eq!(world.terminal.log.count("open"), n, "agents opened");
+        for session in 1..=n {
+            in_order(
+                &prompt_of(&world, &id, &format!("main.work#1/{session}"))?,
+                &[WORDS],
+            )?;
+        }
+        ensure_eq!(holds(&world, &id)?, vec![], "the holds after the retry");
+    }
+    Ok(())
+}
+
+fn words_with_no_run_on_hold(_: &()) -> Outcome {
+    let world = World::new();
+    world
+        .kinds
+        .set_kinds(REPOSITORY, vec![build_test(BUILD_TEST, 2, false)]);
+    launched(&world.engine.launch(&launch("bt", "a", None)))?;
+    let id = World::id("bt", "a");
+    world.settle(&id);
+    hold(&world, &id, "main.test")?;
+    let reason = refused(&retry(&world, &id, "main.test", Some(WORDS)))?;
+    ensure!(
+        reason.contains("no run of the stage main.test"),
+        "the refusal says not that no run is there: {reason}"
+    );
+    ensure_eq!(holds(&world, &id)?.len(), 1, "the holds after the refusal");
+    retried(&world, &id, "main.test", None)?;
+    ensure_eq!(holds(&world, &id)?, vec![], "the holds after the retry");
+    Ok(())
+}
+
+fn a_run_sent_back_keeps_its_words(_: &()) -> Outcome {
+    let world = World::new();
+    let mut kind = landing(true);
+    let chart = kind.statechart.as_mut().expect("a statechart kind");
+    chart.text = chart.text.replace("is = \"failed\"", "is = \"conflict\"");
+    world.kinds.set_kinds(REPOSITORY, vec![kind]);
+    let conflict = "the parser conflicts with main";
+    world.queue.plan_submits(vec![
+        Plan::Conflict(vec!["src/lib.rs".into()], conflict.into()),
+        Plan::Hold,
+    ]);
+    let run = "main.build#2/1";
+    let lost = World::identity("bt", "a", run, 1);
+    world.agent.receives_at(&lost, None);
+    let id = to_passed(&world)?;
+    settles(&world, &id, 2);
+    never_begins(&world, &id, &lost, run)?;
+    retried(&world, &id, run, Some(WORDS))?;
+    in_order(&prompt_of(&world, &id, run)?, &[conflict, WORDS])
+}
+
+fn an_entry_after_a_stop_keeps_the_words(_: &()) -> Outcome {
+    let world = World::new();
+    let text = BUILD_TEST
+        .replace(
+            "transitions = [{ when = { final = \"passed\" }, to = \"test\" }]",
+            "transitions = [{ when = { final = \"passed\" }, to = \"test\" }, { when = { final = \"stopped\" }, to = \"stalled\" }]",
+        )
+        .replace(
+            "[kinds.bt.regions.main.states.passed]",
+            "[kinds.bt.regions.main.states.stalled]\ndecision = { kind = \"stalled\", answers = [\"retry\", \"drop\"] }\ntransitions = [\n  { when = { response = \"retry\" }, to = \"build\" },\n  { when = { response = \"drop\" }, to = \"stopped\" },\n]\n\n[kinds.bt.regions.main.states.passed]",
+        );
+    let mut kind = build_test(&text, 2, false);
+    let chart = kind.statechart.as_mut().expect("a statechart kind");
+    if let Some(build) = chart.stages.get_mut("main.build") {
+        build.send_back_limit = Some(0);
+    }
+    world.kinds.set_kinds(REPOSITORY, vec![kind]);
+    let id = to_test(&world, 1)?;
+    build_again(&world)?;
+    let stuck = "The parser is another change's.";
+    stops_short(
+        &world,
+        ("bt", "a"),
+        "main.build#2/1",
+        stuck,
+        StopKind::FoundWork,
+    )?;
+    settles(&world, &id, 2);
+    ensure_eq!(
+        at(&world, &id, "main"),
+        Some("stalled".to_string()),
+        "the region main"
+    );
+    let answer = world
+        .engine
+        .answer_decision(&id, "main", "retry", "planner");
+    ensure!(answer.refusal().is_none(), "the answer: {answer:?}");
+    settles(&world, &id, 2);
+    in_order(&prompt_of(&world, &id, "main.build#3/1")?, &[FINDINGS])
 }
