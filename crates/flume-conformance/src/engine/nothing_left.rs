@@ -84,6 +84,31 @@ pub fn exits_read() -> Vec<Scenario<()>> {
             cites: &["176", "224"],
             run: a_guard_that_joins_the_exit_and_the_failure,
         },
+        Scenario {
+            name: "nothing left: a move whose bound of one is spent, run again after a conflict, takes its exit 4 to the kind's final state: the place is over as done, and nothing more is submitted",
+            cites: &["66", "176", "224"],
+            run: nothing_left_past_the_bound,
+        },
+        Scenario {
+            name: "nothing left: a move whose bound of one is spent and whose exit 4 leads to main.fix keeps its stage working, no agent opened for it, and the place waits on its caller",
+            cites: &["130", "224"],
+            run: an_exit_to_another_try_past_the_bound,
+        },
+        Scenario {
+            name: "nothing left: a move that reads its exit 4 to the final state and its exit 2 to main.fix waits on its caller where it exits 2 past its bound",
+            cites: &["130", "224"],
+            run: two_exits_past_the_bound,
+        },
+        Scenario {
+            name: "nothing left: a move that takes its failure to the final state waits on its caller where it fails past its bound",
+            cites: &["130", "224"],
+            run: a_failure_to_an_end_past_the_bound,
+        },
+        Scenario {
+            name: "nothing left: a command stage in a nested region, whose exit 4 leads to that region's final state, waits on its caller where it exits 4 past its bound",
+            cites: &["130", "224"],
+            run: a_nested_end_past_the_bound,
+        },
     ]
 }
 
@@ -298,6 +323,139 @@ fn a_guard_that_joins_the_exit_and_the_failure(_: &()) -> Outcome {
     let id = held_back(&world, moving(&[PASSED, both], Some(1)))?;
     ran_to(&world, &id, 1, 2);
     fixes_the_exit(&world, &id, 2)
+}
+
+/// The place `a` of update@1 whose move takes `transitions`, its bound one
+/// and its final state sending a conflict back to it, once its first run
+/// exited 2 and was fixed, the submission conflicted, and the move's second
+/// run took in the revision it conflicted with and exited `code`.
+fn spent_then(world: &World, transitions: &[&str], code: i32) -> Result<PlaceId, String> {
+    world.queue.plan_submits(vec![conflict(1), Plan::Hold]);
+    let id = due(world, moving_in(&conflict_to("move"), transitions, Some(1)))?;
+    ran_to(world, &id, 1, 2);
+    fixes_the_exit(world, &id, 2)?;
+    world.commit("update/a", &[PIN]);
+    let onto = world.git.commit(REPOSITORY, "main", &[PIN]);
+    settles(world, &id, 4);
+    ensure_eq!(
+        at(world, &id, "main"),
+        Some("move".into()),
+        "the place after the conflict"
+    );
+    let merge = world.git.merge(REPOSITORY, "update/a", &onto);
+    world.git.holds_files_of(&merge, &onto);
+    ran_to(world, &id, 2, code);
+    ensure_eq!(world.terminal.log.count("open"), 1, "agents opened");
+    Ok(id)
+}
+
+/// command-stages' "Nothing left to do past the bound".
+fn nothing_left_past_the_bound(_: &()) -> Outcome {
+    let world = World::new();
+    let id = spent_then(&world, &[PASSED, NOTHING, FAILED], 4)?;
+    over_with_nothing(&world, &id, 1)
+}
+
+/// command-stages' "Past the bound by its exit", of the kind whose exit 4
+/// would end the work were it to lead to a final state.
+fn an_exit_to_another_try_past_the_bound(_: &()) -> Outcome {
+    let world = World::new();
+    let again = NOTHING.replace(r#"to = "passed""#, r#"to = "fix""#);
+    let id = spent_then(&world, &[PASSED, &again, FAILED], 4)?;
+    waits_for_the_move(&world, &id, "main.move#2/1")
+}
+
+/// command-stages' "Two exits past the bound".
+fn two_exits_past_the_bound(_: &()) -> Outcome {
+    let world = World::new();
+    let id = spent_then(&world, &[PASSED, NOTHING, EXIT_TO_FIX], 2)?;
+    waits_for_the_move(&world, &id, "main.move#2/1")
+}
+
+/// command-stages' "A failure to a final state past the bound".
+fn a_failure_to_an_end_past_the_bound(_: &()) -> Outcome {
+    let world = World::new();
+    let ends = FAILED.replace(r#"to = "fix""#, r#"to = "passed""#);
+    let id = spent_then(&world, &[PASSED, EXIT_TO_FIX, &ends], 3)?;
+    waits_for_the_move(&world, &id, "main.move#2/1")
+}
+
+/// A kind whose command stage lies in a region nested in `main.work`: its
+/// exit 2 runs it again, and its exit 4 leads to that region's final state.
+const NESTED: &str = r#"[kinds.nested]
+title = "A move inside a state"
+lands = true
+
+[kinds.nested.regions.main]
+initial = "work"
+
+[kinds.nested.regions.main.states.work]
+transitions = [{ when = { region = { name = "main.work.inner", in = ["done"] } }, to = "passed" }]
+
+[kinds.nested.regions.main.states.work.regions.inner]
+initial = "move"
+
+[kinds.nested.regions.main.states.work.regions.inner.states.move]
+machine = "command"
+transitions = [
+  { when = { final = "passed" }, to = "done" },
+  { when = { ev = "stage.exit", is = 4 }, to = "done" },
+  { when = { ev = "stage.exit", is = 2 }, to = "again" },
+]
+
+[kinds.nested.regions.main.states.work.regions.inner.states.again]
+transitions = [{ when = { always = true }, to = "move" }]
+
+[kinds.nested.regions.main.states.work.regions.inner.states.done]
+final = true
+
+[kinds.nested.regions.main.states.passed]
+final = true
+"#;
+
+/// command-stages' "A nested region's final state past the bound".
+fn a_nested_end_past_the_bound(_: &()) -> Outcome {
+    let world = World::new();
+    let stage = "main.work.inner.move";
+    let runs = command_stage(CommandProgram::Repository(MOVE.into()), &[], Some(1));
+    let kind = chart_kind("nested", NESTED, vec![(stage, runs)]);
+    world.kinds.set_kinds(REPOSITORY, vec![kind]);
+    launched(
+        &world
+            .engine
+            .launch(&launch("nested", "a", Some("bump the pins"))),
+    )?;
+    let id = World::id("nested", "a");
+    for (entry, code) in [(1, 2), (2, 4)] {
+        let identity = World::identity("nested", "a", &format!("{stage}#{entry}/1"), 1);
+        let folder = flume_core::command::run_folder(&world.store.folder(&id), &identity);
+        let put = |file: &str, text: String| {
+            world
+                .store
+                .put_file(&id, &format!("{folder}/{file}"), &text)
+        };
+        put(
+            flume_core::command::LAUNCHED,
+            "{\"at\":1,\"matched\":true}\n".into(),
+        );
+        put(flume_core::command::EXIT, format!("{{\"exit\":{code}}}\n"));
+        settles(&world, &id, 3);
+    }
+    ensure_eq!(
+        at(&world, &id, "main.work.inner"),
+        Some("move".into()),
+        "the nested region"
+    );
+    let on = world
+        .status(&id)?
+        .waiting_on
+        .ok_or("the place waits on no move")?;
+    ensure_eq!(
+        (on.why, on.stage),
+        (Waits::Failed, Some(format!("{stage}#2/1"))),
+        "what the place waits for"
+    );
+    Ok(())
 }
 
 /// Every scenario of a landing place with no change.
