@@ -45,7 +45,7 @@ It departs from none of them. That the word needs no answer from flume host guid
 
 `Engine::open` adds one file to `command.files` where the profile builds started: `record.json` in the start's run folder, `ran/<identity>/` (`command::run_folder`), the `StartRecord` as JSON. It sets `FLUME_RECORD` to its path in `command.env`. `AgentClaim` carries the record out of the claim, so the file is what the held state records. `write_files` then writes it before the open, and refuses the start where it cannot. The identity names the resume too, so each resume has its own file.
 
-`start_record.rs` holds the variable's name, `RECORD_VARIABLE`, the path and the file's reader, so the writer and the reader share one form. The digests stay as they are: `FLUME_RECORD` is not among them, since the file cannot hold a digest of what names it to any use. Decision 2 says what a wrong path does.
+`start_record.rs` holds the variable's name, `RECORD_VARIABLE`, the path and the file's reader, so the writer and the reader share one form. The digests stay as they are: `FLUME_RECORD` is not among them, since the file cannot hold a digest of what names it to any use, and a variable of that name in the agent's own settings is left out of them too. Decision 2 says what a wrong path does.
 
 - Not taken: the hook writes its raw facts, and flume compares them at its look. The digests of a whole environment, or its values, would have to be written, and the agent seam would have to take the start's record and secret. The comparison at the hook is unchanged code.
 - Not taken: the hook writes its word where flume host does not answer in time, and asks as now where it does. It would be two paths for one word, the second used only under load.
@@ -55,7 +55,7 @@ It departs from none of them. That the word needs no answer from flume host guid
 
 ### 2. Both acks take the record from one function
 
-`recorded(start, build)` in `hook.rs` gives the place's own folder and the record. With `FLUME_RECORD` set it reads the file, and takes it only where the record's digest of `FLUME_AGENT` equals the digest that this process's `FLUME_AGENT` and `FLUME_SECRET` give. That one check is the secret's and the identity's both, so another secret, or another start's file, is refused before anything is written, as the core refuses it now. The place's own folder is the one that holds `ran/`.
+`recorded(start, build)` in `hook.rs` gives the place's own folder and the record. With `FLUME_RECORD` set it reads the file, and takes it only where the record's digest of `FLUME_AGENT` equals the digest that this process's `FLUME_AGENT` and `FLUME_SECRET` give. That one check is the secret's and the identity's both, so another secret, or another start's file, is refused before anything is written, as the core refuses it now. The place's own folder is the one that holds `ran/`: the reader takes it from the path, which must end in the agent's own `ran/<identity>/record.json`, so a path of any other form is refused before the file is read.
 
 A file that is gone refuses the ack. So a hook that runs after the tidy never makes the place's folder again. It does not fall back to flume host there: the start is over.
 
