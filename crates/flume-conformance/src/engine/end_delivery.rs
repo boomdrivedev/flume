@@ -976,7 +976,7 @@ fn a_landing_and_a_failure(_: &()) -> Outcome {
         .find(|end| matches!(end.end.of, EndOf::Submission { .. }))
         .ok_or("no submission end")?;
     ensure!(
-        matches!(&failed.end.of, EndOf::Submission { submit: 1, verdict: Verdict::Failed { words } }
+        matches!(&failed.end.of, EndOf::Submission { submit: 1, verdict: Verdict::Failed { words }, .. }
             if words.contains("test x failed")),
         "the failure: {:?}",
         failed.end.of

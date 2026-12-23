@@ -477,9 +477,9 @@ impl Engine {
             // decides anew
             // (a-base-place-whose-named-entries-left-the-queue-unlanded-waits-for-its-callers-retry).
             held.contested = None;
-            Step::Write(Some((held.place.clone(), prior)))
+            Step::Write(Some((held.place.clone(), prior, held.priority)))
         });
-        let Some(Some((place, prior))) = claimed else {
+        let Some(Some((place, prior, priority))) = claimed else {
             return false;
         };
         let head = if base_place(&place.kind) {
@@ -503,7 +503,7 @@ impl Engine {
                     .unwrap_or_else(|| place.base_revision.clone()),
             }
         };
-        match queue.submit(&place.place_ref(), &head) {
+        match queue.submit(&place.place_ref(), &head, priority) {
             Submitted::Submitted { submission } => {
                 self.submitted(id, Some(&submission), None, &prior, before, None)
             }

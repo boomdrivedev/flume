@@ -1182,7 +1182,7 @@ fn an_answered_stop_short_delivers(_: &()) -> Outcome {
     ensure_eq!(code.counts, None, "code's count once it delivered");
     ensure_eq!(
         world.queue.log.of("submit"),
-        vec![format!("submit fix/one {head} main")],
+        vec![format!("submit fix/one {head} main at 0")],
         "the submissions"
     );
     Ok(())
@@ -1625,7 +1625,7 @@ fn a_fix_round_counts_only_what_follows(_: &()) -> Outcome {
         retried.refusal().is_none(),
         "the retry of the submission was refused: {retried:?}"
     );
-    let submitted = format!("submit fix/one {head} main");
+    let submitted = format!("submit fix/one {head} main at 0");
     ensure_eq!(
         world.queue.log.of("submit"),
         vec![submitted.clone(), submitted],
@@ -1718,7 +1718,7 @@ fn the_start_after_a_spent_account(_: &()) -> Outcome {
     );
     ensure_eq!(
         world.queue.log.of("submit"),
-        vec![format!("submit spike/one {head} main")],
+        vec![format!("submit spike/one {head} main at 0")],
         "the submissions"
     );
     Ok(())

@@ -556,6 +556,8 @@ fn held() -> HeldState {
             }],
             landing_refused: false,
             cut_off: true,
+            earlier: vec![],
+            request_read: Some(125),
         },
         failures: vec!["the agent did not end".into()],
         priority: -3,
@@ -744,6 +746,7 @@ fn ends() -> Vec<EndHeld> {
                     place_removed: false,
                     branch_removed: false,
                 },
+                earlier: false,
             },
             read_at: 180,
             delivery_recorded: true,
@@ -3939,7 +3942,11 @@ fn every_ends_key_round_trips() {
         answered,
         end: Box::default(),
     };
-    let submission = |verdict| EndOf::Submission { submit: 2, verdict };
+    let submission = |verdict| EndOf::Submission {
+        submit: 2,
+        verdict,
+        earlier: false,
+    };
     let ends = [
         (
             stage(StageState::EndedShort, None, 0),
@@ -4919,6 +4926,7 @@ fn whom_each_end_is_pending_for() {
                 place_removed: false,
                 branch_removed: false,
             },
+            earlier: false,
         }),
         end(EndOf::Over {
             over: Over::Dropped,
@@ -6154,6 +6162,8 @@ fn a_submission_and_its_outcomes() {
                     target: "main".into(),
                     state: state.clone(),
                     request,
+                    head: None,
+                    priority: None,
                 },
             });
         }
@@ -6271,6 +6281,8 @@ fn a_submission() -> Submission {
         target: "main".into(),
         state: SubmissionState::UnderTest,
         request: None,
+        head: None,
+        priority: None,
     }
 }
 
@@ -8609,4 +8621,48 @@ fn a_start_whose_open_went_unanswered_round_trips() {
         serde_json::json!("the terminal did not answer its open within 10 seconds")
     );
     assert_eq!(serde_json::from_value::<StartHeld>(written).unwrap(), start);
+}
+
+/// seam-contracts' "Round trips, and an older document".
+#[test]
+fn an_earlier_submission_round_trips() {
+    let mut state = held();
+    state.submission.earlier = vec![
+        EarlierSubmission {
+            submit: 1,
+            id: "5".into(),
+            replaced: true,
+            verdict: None,
+        },
+        EarlierSubmission {
+            submit: 2,
+            id: "6".into(),
+            replaced: false,
+            verdict: Some(Verdict::Withdrawn),
+        },
+    ];
+    let end = EndOf::Submission {
+        submit: 2,
+        verdict: Verdict::Withdrawn,
+        earlier: true,
+    };
+    round_trips(state.clone());
+    round_trips(end.clone());
+
+    let mut older = serde_json::to_value(&state).unwrap();
+    for field in ["earlier", "request_read"] {
+        older["submission"].as_object_mut().unwrap().remove(field);
+    }
+    let read: HeldState = serde_json::from_value(older).unwrap();
+    assert_eq!(read.submission.earlier, vec![]);
+    assert_eq!(read.submission.request_read, None);
+    let none = serde_json::to_value(&read).unwrap();
+    assert!(none["submission"].get("earlier").is_none(), "{none}");
+
+    let mut older = serde_json::to_value(&end).unwrap();
+    older.as_object_mut().unwrap().remove("earlier");
+    let read: EndOf = serde_json::from_value(older.clone()).unwrap();
+    assert!(matches!(read, EndOf::Submission { earlier: false, .. }));
+    assert_eq!(serde_json::to_value(&read).unwrap(), older);
+    assert_eq!(read.key(), end.key(), "the key is the same either way");
 }

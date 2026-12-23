@@ -823,7 +823,9 @@ pub enum Waits {
     Stopped,
     /// The place went back as often as its kind allows.
     PastBound,
-    /// The merge queue withdrew or refused the submission.
+    /// The merge queue does not hold the submission: it withdrew or
+    /// refused it, or its records hold nothing of it. The wait's words say
+    /// which.
     Submission,
     /// The last stage delivered, and the kind does not land.
     Delivered,
@@ -1281,6 +1283,12 @@ pub enum EndOf {
         submit: u32,
         /// The outcome, the commit landed as or the merge queue's words.
         verdict: Verdict,
+        /// A later submission of the place was made since, so this end
+        /// moves the place no more. Its key is the same either way. False
+        /// in an end written before
+        /// (flume-confirms-an-outcome-only-once-it-acted-on-it).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        earlier: bool,
     },
     Stall {
         /// Since when the place waited on its caller under no hold's
@@ -1431,7 +1439,9 @@ impl EndOf {
                     format!("{key} {answered}")
                 }
             }
-            EndOf::Submission { submit, verdict } => {
+            EndOf::Submission {
+                submit, verdict, ..
+            } => {
                 format!("submission {submit} {}", KeyOutcome::of(verdict).word())
             }
             EndOf::Unread { stage, start, .. } => format!("unread {stage} {start}"),
@@ -1459,7 +1469,9 @@ impl EndOf {
                 state: *state,
                 answered: *answered,
             },
-            EndOf::Submission { submit, verdict } => EndKey::Submission {
+            EndOf::Submission {
+                submit, verdict, ..
+            } => EndKey::Submission {
                 submit: *submit,
                 outcome: KeyOutcome::of(verdict),
             },
@@ -3624,6 +3636,34 @@ pub struct SubmissionHeld {
     /// an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cut_off: bool,
+    /// The place's submissions before the last whose ends are not known
+    /// yet, or are known and not yet told, in the order they were made:
+    /// each leaves once its end is recorded, or once nobody is to be told
+    /// (flume-confirms-an-outcome-only-once-it-acted-on-it).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub earlier: Vec<EarlierSubmission>,
+    /// When the merge queue answered the last submit with its request, or
+    /// the request was last read since, by the host's clock, so a settle
+    /// reads it again only after a time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_read: Option<Seconds>,
+}
+
+/// One of the place's submissions that a later one followed before flume
+/// knew its end. It starts nothing and moves the place no more.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EarlierSubmission {
+    /// The number it was counted as.
+    pub submit: u32,
+    /// Its entry, by the merge queue's id.
+    pub id: String,
+    /// flume's own later submit took its place, so its withdrawal is
+    /// flume's own and told to nobody.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub replaced: bool,
+    /// Its end once read, until that end is recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verdict: Option<Verdict>,
 }
 
 impl SubmissionHeld {

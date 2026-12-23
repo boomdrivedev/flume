@@ -115,6 +115,31 @@ pub struct Submission {
     /// merge queue's record as well as the place's inbox.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request: Option<String>,
+    /// The head it was offered at, none where the merge queue's record
+    /// gives none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head: Option<Revision>,
+    /// The priority it was offered with, none where the merge queue's
+    /// record gives none (a-submission-carries-its-places-priority).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority: Option<i64>,
+}
+
+/// read-request: whether the merge queue still holds a request that a
+/// submit opened and that it has not taken in.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "read", rename_all = "snake_case")]
+pub enum RequestRead {
+    /// It waits to be taken in.
+    Held,
+    /// The merge queue takes it in no more as it stands, `words` naming it
+    /// and why.
+    NotHeld {
+        words: String,
+    },
+    CouldNotRead {
+        reason: String,
+    },
 }
 
 /// submit: the submission once the merge queue holds it, with no wait on
@@ -477,8 +502,10 @@ pub trait MergeQueue: Send + Sync {
     /// merge queue holds it, with no wait on its verdict: the place's
     /// branch at its worktree's head, from the place, or a branch named
     /// at its revision, from the repository
-    /// (the-merge-queue-seam-submits-and-reads-and-holds-no-wait).
-    fn submit(&self, place: &crate::PlaceRef, head: &SubmitHead) -> Submitted;
+    /// (the-merge-queue-seam-submits-and-reads-and-holds-no-wait). It goes
+    /// with `priority` as given, a higher one first, zero and a negative
+    /// one too (a-submission-carries-its-places-priority).
+    fn submit(&self, place: &crate::PlaceRef, head: &SubmitHead, priority: i64) -> Submitted;
 
     /// The outcomes of the place's submissions pending for it, each
     /// given again until the place confirms it.
@@ -520,6 +547,19 @@ pub trait MergeQueue: Send + Sync {
         SubmissionRead::CouldNotRead {
             reason: format!(
                 "its merge queue profile cannot read an entry by its id, so #{id} of {branch} is unread"
+            ),
+        }
+    }
+
+    /// The request `request` that a submit of the place opened, as the
+    /// merge queue reads it while it has not yet taken it in: held, not
+    /// held, or that it could not be read. It submits nothing. A profile
+    /// that opens no requests could not read one, saying so
+    /// (a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes).
+    fn read_request(&self, _place: &crate::PlaceRef, request: &str) -> RequestRead {
+        RequestRead::CouldNotRead {
+            reason: format!(
+                "its merge queue profile reads no request, so request {request} is unread"
             ),
         }
     }
@@ -623,10 +663,11 @@ pub trait MergeQueue: Send + Sync {
     /// The place's base, named by its branch at `revision`, submitted to
     /// the place's own branch, one the merge queue lands on, from the
     /// repository with no worktree as its submitter, answered as a submit
-    /// is answered, with no wait on its verdict
+    /// is answered, with no wait on its verdict, with `priority` as a
+    /// submit's
     /// (a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask).
     /// A profile that cannot take a base in refuses, saying so.
-    fn take(&self, place: &crate::PlaceRef, _revision: &Revision) -> Submitted {
+    fn take(&self, place: &crate::PlaceRef, _revision: &Revision, _priority: i64) -> Submitted {
         Submitted::Refused {
             reason: format!(
                 "its merge queue profile cannot take a base in, so {} takes nothing into {}",
@@ -677,7 +718,7 @@ mod tests {
     struct Required;
 
     impl MergeQueue for Required {
-        fn submit(&self, _place: &PlaceRef, _head: &SubmitHead) -> Submitted {
+        fn submit(&self, _place: &PlaceRef, _head: &SubmitHead, _priority: i64) -> Submitted {
             Submitted::Refused {
                 reason: "not asked".into(),
             }
@@ -736,6 +777,24 @@ mod tests {
                     reason.contains("cannot read an entry by its id"),
                     "{reason}"
                 );
+            }
+            other => panic!("the seam's default read {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_merge_queue_that_keeps_the_seams_default_reads_no_request() {
+        let place = PlaceRef {
+            repository: "r1".into(),
+            location: "/places/fix--one".into(),
+            branch: "fix/one".into(),
+            base: "main".into(),
+            drive: crate::local_drive(),
+        };
+        match Required.read_request(&place, "56") {
+            RequestRead::CouldNotRead { reason } => {
+                assert!(reason.contains("request 56"), "{reason}");
+                assert!(reason.contains("reads no request"), "{reason}");
             }
             other => panic!("the seam's default read {other:?}"),
         }

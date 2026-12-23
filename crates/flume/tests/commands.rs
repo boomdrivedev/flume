@@ -182,7 +182,7 @@ impl Agent for StandInAgent {
 struct StandInQueue;
 
 impl MergeQueue for StandInQueue {
-    fn submit(&self, _place: &PlaceRef, _head: &SubmitHead) -> Submitted {
+    fn submit(&self, _place: &PlaceRef, _head: &SubmitHead, _priority: i64) -> Submitted {
         Submitted::Refused {
             reason: "the stand-in queue takes nothing".into(),
         }
@@ -269,12 +269,14 @@ impl HoldingQueue {
             target: "main".into(),
             state: SubmissionState::Waiting,
             request: None,
+            head: None,
+            priority: None,
         }
     }
 }
 
 impl MergeQueue for HoldingQueue {
-    fn submit(&self, place: &PlaceRef, _head: &SubmitHead) -> Submitted {
+    fn submit(&self, place: &PlaceRef, _head: &SubmitHead, _priority: i64) -> Submitted {
         Self::record(&format!("submit {}", place.branch));
         Submitted::Submitted {
             submission: Self::submission(&place.branch),

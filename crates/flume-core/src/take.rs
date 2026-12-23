@@ -40,8 +40,9 @@ const CUT_OFF: &str =
 
 /// What the claim of a take found.
 enum Claim {
-    /// The take is claimed, its merge queue to be called.
-    Claimed,
+    /// The take is claimed, its merge queue to be called with the place's
+    /// priority as the claim read it.
+    Claimed(i64),
     /// A take is open, which the ask answers.
     Open,
     /// The ask is refused, with why.
@@ -59,7 +60,7 @@ impl Engine {
             place: place.clone(),
         }) {
             Some(Ok(())) => self.acted(Act::Take, place),
-            Some(Err(words)) => Answer::refused(words),
+            Some(Err(not_made)) => Answer::refused(not_made.to_string()),
             None => self.take_here(place),
         }
     }
@@ -110,10 +111,10 @@ impl Engine {
             take.verdict = None;
             take.held = None;
             take.fix_waits = false;
-            Step::Write(Claim::Claimed)
+            Step::Write(Claim::Claimed(held.priority))
         });
-        match claimed {
-            Some(Claim::Claimed) => {}
+        let priority = match claimed {
+            Some(Claim::Claimed(priority)) => priority,
             Some(Claim::Open) => return self.acted(Act::Take, place),
             Some(Claim::Refused(why)) => return Answer::refused(why),
             None => {
@@ -121,7 +122,7 @@ impl Engine {
                     "the base place {place}'s take could not be written"
                 ))
             }
-        }
+        };
         let record = &held.place;
         let (repository, branch, base) = (&record.repository, &record.branch, &record.base);
         // The newest take of the base into the branch now is never this
@@ -144,7 +145,7 @@ impl Engine {
         let revision = self.revision_of(repository, base, queue.as_ref(), HeadFor::Take);
         let asked = self.host.now();
         let answer = match &revision {
-            Ok(revision) => queue.take(&record.place_ref(), revision),
+            Ok(revision) => queue.take(&record.place_ref(), revision, priority),
             Err(reason) => Submitted::Refused {
                 reason: format!("the revision of {base} could not be read: {reason}"),
             },

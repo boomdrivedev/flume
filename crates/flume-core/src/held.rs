@@ -516,6 +516,7 @@ fn record_ends(next: &mut HeldState, now: Seconds) -> std::ops::Range<usize> {
         Some(verdict) => read.push(EndOf::Submission {
             submit,
             verdict: verdict.clone(),
+            earlier: false,
         }),
     }
     if let Phase::Over {
@@ -535,6 +536,7 @@ fn record_ends(next: &mut HeldState, now: Seconds) -> std::ops::Range<usize> {
                     place_removed: false,
                     branch_removed: false,
                 },
+                earlier: false,
             });
         }
     }
