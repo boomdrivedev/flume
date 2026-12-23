@@ -2,15 +2,14 @@
 
 ## Why
 
-A script can find that there is nothing left to do: the pin it moves already holds the newest version. Today flume reads that as a failure, so an agent starts or the place waits on its caller, though the work is complete. `a-bump-holds-one-version-and-its-script-makes-it-again-on-a-conflict` and `no-pin-goes-back-with-a-channel-and-a-fix-goes-out-as-a-new-version` say that such a bump ends with nothing to submit and that no agent runs.
+A script can find that there is nothing left to do: the pin it moves already holds the newest version. flume reads each exit but 0 as one failure, so an agent starts or the place waits on its caller. And a branch that took its base in and changed nothing is submitted, so a merge with nothing in it lands and can go out as a version. `a-bump-holds-one-version-and-its-script-makes-it-again-on-a-conflict` and `no-pin-goes-back-with-a-channel-and-a-fix-goes-out-as-a-new-version` say that such work ends with nothing to submit and no agent.
 
 ## What Changes
 
-- **A kind can name the exit that says so.** A command stage's `params` may give `nothing_exit`, an exit code from 3 to 123.
-- **The work ends by itself.** Where the command exits with that code and the place's branch holds no commit of its own, the place's work is done, also for a kind that lands. Nothing is submitted, no agent runs, and flume tidies the place.
-- **Whoever launched it reads why.** The run's end reads `finished`, and its words say that nothing was left to do. It reaches the place's recipients by a notice, a wait or the inbox, as any stage's end does.
-- **Work that holds a change is never ended this way.** There the exit is a failure, which the kind takes on or the place's caller answers, as today.
-- Every other exit, and every kind that names no `nothing_exit`, works as it does today.
+- **A kind's guard can read a command's exit**, as `{ ev = "stage.exit", is = 4 }`. The kind chooses the code and where it leads. A kind that does not read the exit takes each exit as it does today.
+- **A landing place with no change is not submitted.** Where a landing kind reaches its end and the files at the place's head are the files of the base's revision that it last took in, the place's work is done. flume submits nothing and tidies the place. This holds for each landing kind, whether or not it reads an exit.
+- **A change is read by content, never by commits.** A branch whose commits add up to the base's own files holds no change. A branch where an agent's repair is still in the files holds one, and is submitted as today.
+- **Whoever launched the place reads why**: an end of its own, `over/nothing`, says that nothing was left to do. It goes to every recipient by a notice, a wait or the inbox.
 
 ## Capabilities
 
@@ -18,15 +17,16 @@ A script can find that there is nothing left to do: the pin it moves already hol
 
 ### Modified Capabilities
 
-- `command-stages`: the parameter `nothing_exit`, what flume refuses of it, the end of the work where nothing was left to do, and the work that never ends so.
-- `kinds-profile`: `nothing_exit` read from a command stage's `params`.
-- `seam-contracts`: the type of a stage's parameters holds the exit.
+- `statechart-kinds`: `stage.exit` among the evidence that a kind may read, and a run's end that submits only a change.
+- `command-stages`: a failure that the kind takes on by its exit, within the same bound.
+- `settling`: a landing place with no change against its base ends in place of its submission.
+- `end-delivery`: the end `over/nothing`, and whom it reaches.
+- `seam-contracts`: the end's type, and git's history comparing two revisions' files.
 
 ## Impact
 
-- `crates/flume-seams/src/kinds.rs`: one optional field of a state's parameters.
-- `crates/flume/src/profiles/kinds/weir/mod.rs`: the profile reads it.
-- `crates/flume-core/src/launch.rs`, `command.rs` and `ends.rs`: the refusals, the end of the run and of the work, and the words of a notice.
+- `crates/flume-core`: `atoms.rs`, `launch.rs`, `chart.rs`, `submit.rs`, `held.rs`, `ends.rs`, `batch.rs` and `answer.rs`.
+- `crates/flume-seams`: `history.rs` and `held.rs`; git's history in `crates/flume` and in `crates/flume-fakes`.
 - `crates/flume-conformance`: the scenarios.
-- `site/src/content/docs/guides/kinds.mdx`, `guides/callers-and-holds.md` and `reference/state.md`.
-- No event, store version, terminal or merge queue profile changes. headwater's bump kind, which will name the exit, changes in headwater.
+- The site's guides on kinds and on callers, and its state reference.
+- It builds on the change `flume-gives-a-script-the-revision-that-its-change-conflicts-with`, on the same bolt. weir's format of a kind, flume's event schemas and the merge queue do not change.

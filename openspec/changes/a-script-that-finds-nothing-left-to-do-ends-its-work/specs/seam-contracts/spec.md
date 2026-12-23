@@ -2,11 +2,30 @@
 
 ## ADDED Requirements
 
-### Requirement: The type of the exit that says nothing was left to do
+### Requirement: Git's history compares two revisions' files
 
-The seams SHALL pass a state's `nothing_exit` with its other parameters as a type that round-trips through JSON, left out where the state gives none, so that a kind and a held state written before read unchanged (`a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them`).
+Git's history SHALL give the newest commit that two revisions both hold, and whether two revisions hold the same files, each file's path, content and mode. Each SHALL answer none where it cannot be read, call no remote and start no git process (`flumes-reads-start-no-git-process`).
 
-#### Scenario: Kept, and absent
+#### Scenario: The newest commit that both hold
 
-- **WHEN** the unit test `a_stages_nothing_exit_is_held` writes a held state whose kind's command stage names the exit 3, reads it back, and reads one written with no such field
-- **THEN** the first gives 3, and the second gives none and writes no `nothing_exit`
+- **WHEN** a branch is cut from a base, the base gains two commits, and the branch merges the first of them
+- **THEN** the newest commit that both heads hold is that first commit
+
+#### Scenario: A merge that takes the base's side
+
+- **WHEN** a branch and its base each change one file, and the branch commits a merge of the base that holds the base's files
+- **THEN** the merge and the base's revision hold the same files, and the branch's commit before the merge and that revision do not
+
+#### Scenario: A revision the repository lacks
+
+- **WHEN** either revision is one the repository does not hold
+- **THEN** both reads answer none
+
+### Requirement: The type of an end with nothing left to do
+
+The held state SHALL hold the end of a place with nothing left to do with its words, keyed `over/nothing`. It SHALL serialize to JSON and back unchanged, its key SHALL be read back from its token alone, its recipients SHALL be each of the place's, and a notice SHALL carry it.
+
+#### Scenario: The end round-trips
+
+- **WHEN** held state that holds the end, for the recipients `east/planner` and `boomdrive`, is written and read back
+- **THEN** it reads back equal, `over/nothing` reads back to its key, and the end is noticed and owed to both

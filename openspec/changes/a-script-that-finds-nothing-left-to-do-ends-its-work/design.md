@@ -4,86 +4,109 @@
 
 See proposal.md for the motivation. What stands today:
 
-- `Engine::read_run` in `crates/flume-core/src/command.rs` reads a run's `launched.json` and `exit.json`. It delivers on exit 0 with a commit made since the run started, and fails on every other exit, and on exit 0 with nothing committed.
-- The kinds profile reads `command` raw from a state's `params`, since weir names no parameter of the command template and keeps `params` whole. It ignores every other key that weir does not name.
-- `Engine::over_when` in `submit.rs` makes a place's work over in one write that a closure can change first. It commits `PlaceEnded` before the write.
-- `record_ends` in `held.rs` records a stage's end before the end of the place's work. A stage's end is noticed and wakes a role. The end of a drop or a done is not, and does not.
-- The outcomes of `v1.StageEnded` hold `finished`, and those of `v1.PlaceEnded` hold `done`. No command's run ends `finished` today, and flume refuses a caller's done of a place whose kind lands.
+- `snapshot_of` in `crates/flume-core/src/chart.rs` gives the engine its evidence, by region path. A kind's guard on the state `move` of the region `main` is read at the path `main`; the command template's own guards are read at `main.move.run`.
+- `stage_ends` gives a command stage's `stage.end`: `passed` for a run delivered, and `failed` for a run failed only where the state reads that end and the failures taken are within the bound.
+- The run's `Ran` in the held state keeps its exit.
+- `Engine::submit_here` in `submit.rs` makes each submit, a due one and a caller's retry. It reads the base's records first, then claims, then submits the head, with or without a change in it.
+- A settle makes a due submission only once no agent of the place is live.
+- `Engine::over_when` makes a place's work over in one write, `PlaceEnded` committed before it.
+- The change `flume-gives-a-script-the-revision-that-its-change-conflicts-with` holds the base's revision that a conflict was tested against as `SubmissionHeld::onto`, until the next submit's claim. The apply stage takes that change in with the bolt's newest head before its first task.
 
-The claims that this design relies on, from `boom query --path flume:<file>` of the files it touches:
+The claims that this design relies on:
 
-- `a-bump-holds-one-version-and-its-script-makes-it-again-on-a-conflict` and `no-pin-goes-back-with-a-channel-and-a-fix-goes-out-as-a-new-version`, which the change builds.
-- `a-command-stages-failure-goes-on-only-where-its-kind-reads-it`, `flume-defines-no-field-of-the-kind-format`, `a-statechart-kind-composes-the-templates-rules-and-atoms-flume-binds` and `flume-refuses-a-launch-that-asks-for-more-than-it-runs`.
-- `a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone`, `a-places-launch-and-end-are-facts-of-flumes-store-alone`, `an-act-is-done-only-after-its-event-is-committed`, `each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it` and `flume-removes-only-places-it-made-once-their-work-is-over-and-nothing-holds-them`.
+- `a-bump-holds-one-version-and-its-script-makes-it-again-on-a-conflict` and `no-pin-goes-back-with-a-channel-and-a-fix-goes-out-as-a-new-version`, which it builds.
+- `flume-runs-a-statechart-kind-on-the-familys-engine-and-decides-no-transition`, `flume-defines-no-field-of-the-kind-format` and `a-command-stage-runs-one-declared-command-in-place-of-an-agent`.
+- `a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound`, `an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it` and `a-host-fetches-only-for-an-act-even-under-load`.
+- `an-act-is-done-only-after-its-event-is-committed`, `every-act-of-flume-is-safe-to-repeat` and `flume-removes-only-places-it-made-once-their-work-is-over-and-nothing-holds-them`.
 
-It departs from the accepted versions of two claims, and proposes to Boom an amendment of each, whose cause is the accepted decision on bumps:
+It departs from the accepted words of these claims, and proposes an amendment of each to Boom:
 
-- `a-places-work-is-over-only-when-its-own-branch-landed-or-its-caller-dropped-it-or-declared-it-done` names no end by a script's word. The amendment adds it.
-- `a-command-stage-runs-one-declared-command-in-place-of-an-agent` fails every exit but success. The amendment excepts the exit that a kind names.
+- `a-places-work-is-over-only-when-its-own-branch-landed-or-its-caller-dropped-it-or-declared-it-done` names no end of a landing place that holds no change.
+- `flume-submits-a-landing-place-after-its-last-stage-and-holds-no-wait-on-the-verdict` submits each landing place.
+- `each-atom-is-bound-to-one-operation-of-one-seam` lists the evidence that a kind may name, without the exit.
+- `a-command-stages-failure-goes-on-only-where-its-kind-reads-it` lets a failure go on only by `failed`.
+- `each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it` gives a done no notice, and knows no done of flume's own.
 
 ## Goals / Non-Goals
 
-**Goals:** a script ends its work with one exit code, and the launcher learns it through the ends it already reads.
+**Goals:** a kind routes on its command's exit; a landing place that changes nothing ends by itself, and its launcher reads that.
 
 **Non-Goals:**
 
-- A meaning for an exit 0 with nothing committed. It stays a failure.
-- An end by a stage of agents, or in a kind of plain stages.
-- An end of work that holds commits, such as a bump whose conflict turns out to leave nothing to move. The kind's agent or the caller decides there.
-- A change to flume's own kinds, or to headwater's kind and script.
+- A key of weir's format, or a parameter of the command template.
+- A meaning of flume's own for any exit code.
+- A base place, which has no stages and no end of its own to reach, and is submitted at its caller's retry as today.
+- A drop of an open entry in the merge queue.
 
 ## Decisions
 
-### 1. An exit code, named in the command stage's `params`
+### 1. `stage.exit` is evidence at the region that holds the command stage
 
-`params = { command = [...], nothing_exit = 3 }`. The exit is what a script can always give and what flume already records. `nothing_exit` is a parameter of flume's command template, as `command` is, so it is no field of the kind format and weir does not change.
+`atoms.rs` gains `STAGE_EXIT`, `stage.exit`, in `KIND_EVIDENCE`. `snapshot_of` serves it, an integer, at the path of the region whose live state is the command stage, so only that state's transitions and what lies under it read it. It is served where the run of the stage's current entry ended and recorded an exit: 0 for a run delivered, and the exit as recorded for a run failed, an exit 0 with nothing committed among them. It is served for no stage of agents, no run that stopped with no exit, and no run that began otherwise than recorded, since that exit is the launcher's.
 
-`ChartStage` gains `nothing_exit: Option<i32>`, left out of the JSON where none and read as none from a kind held before. The kinds profile reads it raw beside `command`; a value that is no integer, or is more than an `i32`, is a problem that names `<path>.params.nothing_exit`.
+The run's state stays `failed` for each exit but 0, and its end and `v2.StageEnded` stay as they are.
 
-The core refuses a launch whose `nothing_exit` lies outside 3 to 123. 0 is success. 1 and 2 are what a broken script, a shell and most programs exit with, so a kind that named one would call a crash complete work. 124 is `timeout`'s, 125 and 127 are flume's launcher's, and 126 and above are the shell's and the signals'. The core refuses it on a stage of agents too, which does not read it.
+Paths not taken: a parameter that names one exit, which gives flume the meaning that the kind should give; and an end of the template for each exit, since `stage.end` names final states that the template would have to declare.
 
-Paths not taken: an exit 0 with no commit, which today catches a script that did nothing by mistake; a file or a word of the output, since flume reads no output of a command; a `{ final = "nothing" }` end of the template, since each kind would then have to route it, and a landing kind's final state submits.
+### 2. An exit that the kind reads is a failure taken, within the one bound
 
-### 2. The run ends `finished`, and the work ends `done`, in one write
+`stage.exit` of a failed run is served while the stage's failures taken are fewer than its bound, or once the template's region reads `failed`, which that bound let through. So a guard that joins the exit and `{ final = "failed" }` still reads both at the tick after.
 
-In `read_run`, a new arm comes before the failure of an exit that is not 0. It holds where the stage names `nothing_exit`, the exit equals it, the launcher's word stands and matched, and the branch holds no commit of its own (decision 3). It closes the run's pane as every end does. It then calls `over_when` with `Over::Done`, whose closure sets the session to `StageState::Finished` with a `StageEnd` that holds the exit, the output's path and the words:
+A tick takes a run's failure where it moves the template's region to `failed`, or where it moves the region out of the stage while the template's region still works. Either counts once and keeps the failure's words for the next stage of agents. Where both happen in one tick, it counts once.
 
-> `main.move#1/1` exited with 3: nothing was left to do, so the work of update--a is done and nothing is submitted; its output is at …
+A guard on the exit holds at the tick that reads the run's end, and `{ final = "failed" }` at the tick after. So a guard on the exit is always taken before one on `failed`, whatever their order, and `failed` takes each exit that no guard names. An exit that neither takes leaves the place waiting on its caller, as today.
 
-After the write, it records what the run's watch heard, as `end_start` does. One write leaves no moment at which the run ended and a settle could tick the statechart, start an agent or submit.
+One bound for both keeps a kind that sends an exit to an agent and back from going round without end.
 
-`record_ends` then records the run's end, and after it `over/done`. `finished` reaches the store as `v1.StageEnded`, so no store version is needed, and `done` as `v1.PlaceEnded`. A reader of the store alone can tell this end: a command's run ends `finished` in no other way.
+### 3. A landing place is read for a change where it would be submitted
 
-`what_ended` in `ends.rs` gives a `finished` end that holds a run as `<session> finished with nothing left to do`, so a notice of one line says it.
+`submit_here` reads it after the base's records and before the claim, so for a due submission and for a caller's retry alike. The read comes after the hold, the lease and the live agents were read, as a submit does. So an agent side by side is never ended for it.
 
-Paths not taken:
+Where the place holds no change, `over_when` makes its work over as `done` in one write, whose closure holds only while the place is live and its submission is due or retried. It records the end of decision 5. Nothing is claimed or counted. Where the store refuses the event, nothing is written, the submission stays due and the next settle reads it again.
 
-- `dropped` for the work: a reader takes a drop as work given up, and may plan it again.
-- A new outcome of the store, which the cloud must speak first.
-- A notice for `over/done`. `each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it` gives a done none, and the run's end already carries the news to panes and roles.
-- The run ended first and the work in a second step: flume host's end between the two could let a settle start another stage.
+It is not read for a base place, nor where an entry of the place's own is open in the queue: that place is submitted as today, so no open entry is left behind a place whose work is over. An entry that landed makes the work landed first, as today.
 
-### 3. A change of its own is a commit past the launch's base
+Paths not taken: ending the work at the run's exit, which would need a rule of its own for side-by-side stages, holds and commits; and leaving it to the merge queue to refuse an empty change, since the queue tests and lands a merge commit as any other.
 
-The place holds a change of its own where `holds_since(head, base_revision)` is true of its branch. `base_revision` is the base's revision that the place was cut from, so a branch taken up from an earlier place counts, and so does each commit of an earlier stage. A merge of the base counts too: flume then fails the run, which is the safe side.
+### 4. The files are compared with the base's revision last taken in
 
-With a change of its own, the run fails with the exit's words as today, with the reason added: its kind names the exit for nothing left to do, and the branch holds a change of its own.
+git's history gains two reads, which start no git process and call no remote:
 
-A file changed and not committed is no change here, as it delivers nothing today. The tidy never removes a worktree that holds work, and names it, so nothing is lost.
+- `merge_base(repository, a, b)`: the newest commit that both hold, none where there is none.
+- `same_files(repository, a, b)`: whether both revisions hold the same files, by their trees, so a file's mode counts; none where either cannot be read.
 
-### 4. The work ends only once nothing else of the place runs
+The base's revision that the place last took in is the newest of the merge bases of the place's head with each of these: the revision that the place was cut from, the revision that its last conflict was tested against (`onto`, read before the claim clears it), and the base's head as the host holds it. The last is the host's own branch where the merge queue says that the base lives there or where there is no `origin`, and `origin/<base>` as the copy holds it otherwise. No fetch is needed: a place takes in only a revision that the host holds, and `onto` covers the one that the copy's branch may lag behind.
 
-A statechart kind can run stages side by side. While another session's start is live, `read_run` changes nothing and leaves the run begun, and a later settle reads the same `exit.json`. Another command's run counts as live only while it recorded no exit, so two runs never wait on each other. If the other session commits meanwhile, the place holds a change of its own, and decision 3 fails the run. The check for a change of its own comes first, so a failure never waits.
+The place holds no change where `same_files` of its head and that revision is true. Where a read gives none, the place is submitted as today, so an unread history never ends work.
 
-Paths not taken: ending a working agent, which `flume-never-ends-an-agent-that-is-not-quiet-unless-forced` rules out; and refusing the parameter in kinds with side-by-side stages, which keeps a use from a kind for no need.
+A comparison with the base's newest head would be wrong: a base that moved on since differs from a place that changed nothing. A comparison with the first revision alone would be wrong too: after a merge, the base's own changes would read as the place's.
 
-### 5. The scenarios run alone
+A kept branch's commits are read the same way. A commit that changes no file is no change, so a kind that lands one on purpose ends in its place.
 
-`crates/flume-conformance/src/engine/nothing_left.rs` holds the scenarios on update@1's helpers of `command_stages.rs`. One test in `tests/engine.rs` runs them by name, and the engine's list of all scenarios holds them too, so `conformance:coverage` counts them.
+### 5. The end `over/nothing`
+
+`EndOf` gains `Nothing { words }`, keyed `over/nothing`, recorded in the write that makes the work over, in place of `over/done`. Its words:
+
+> nothing was left to do: update--a holds the files of main at 4f2a91c, so nothing is submitted
+
+Every recipient gets it, a role's address among them, by a notice as any stage's end. `of_an_over` in `batch.rs` names the two keys that no notice carries, `over/dropped` and `over/done`. `flume wait` exits 0 on it. `PlaceEnded` keeps its word `done`: the cloud speaks that schema, and the work is complete.
+
+`dropped` would tell a reader that the work was given up. A plain `over/done` would reach a pane with no notice and a role not at all, though nobody else declared it.
+
+### 6. What becomes of the branch
+
+Nothing changes. The tidy removes a branch that holds nothing its base lacks, and keeps and names one whose commits its base lacks. So a script that ran once leaves no branch, and one that merged its base over an older commit leaves its branch kept.
+
+### 7. The fakes hold a commit's files
+
+The fake git reads a commit's files as its own by default, so each scenario that commits holds a change. A test names a commit whose files are another revision's. An engine scenario that submits a place with nothing committed gives it a commit.
+
+`crates/flume-conformance/src/engine/nothing_left.rs` holds the scenarios on update@1's helpers. The case of two quick versions has a test of its own in `tests/engine.rs`. The history scenarios run over real git too.
 
 ## Risks / Trade-offs
 
-- [An older flume ignores `nothing_exit`] → It fails the run on that exit, as today. Nothing is lost, and an agent may run.
-- [A script exits with the code by mistake] → The range keeps out the common codes of a failure. The place's record gives the exit and the words while an end is pending.
-- [A base place's fix whose script finds nothing left to do] → The base place reads the fix as ended with no landing and waits on its caller, as for a caller's done.
-- [The change beside this one on the same bolt edits the same files] → It adds requirements and an arm of its own; neither changes a line of behavior that the other relies on. After a conflict the place holds commits, so decision 3 applies and the kind's agent takes over.
+- [A kind of plain stages that lands and committed nothing was submitted, and now ends] → The ruling asks it for each landing kind. The end says why.
+- [The launcher reads the run's `failed` end with its exit, then `over/nothing`] → A failure that the kind takes on is told today as well. The second end says how the work ended.
+- [A script exits with the kind's code by mistake after it changed files and committed them] → The files differ, so the place is submitted and its checks judge it.
+- [Files changed and not committed] → They are no part of the head, as at each submit. The tidy never removes a worktree that holds them.
+- [An older flume refuses a kind that reads `stage.exit`] → The launch names the evidence. A repository moves its flume first.
