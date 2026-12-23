@@ -40,7 +40,10 @@
 //! kind checked and no Program Status awaited: the run reads working while
 //! its block's child runs and stopped once its program exited or its block
 //! is gone
-//! (a-command-stage-runs-one-declared-command-in-place-of-an-agent).
+//! (a-command-stage-runs-one-declared-command-in-place-of-an-agent). An open
+//! or a run that Rex gives a call of no answer is unanswered: Rex is asked
+//! nothing more, nothing is closed, and its record stands, by which what it
+//! left is found late ([`late`]).
 //!
 //! send clears held input with one ctrl+c only while the agent waits, then
 //! hands the text over and presses Enter. Where the block's `modes` read
@@ -119,15 +122,30 @@
 //! as unknown or refused naming the bound, and a nonzero exit is a refusal
 //! in Rex's words
 //! (the-terminal-seam-opens-one-agent-per-identity-and-answers-within-its-bound).
+//!
+//! The profile settles nothing and keeps no watch over the host
+//! (no-terminal-settles-a-place). It arms one watch on each agent's exit,
+//! [`watch`]'s: the block's `process` read first, bounded, a block or a
+//! server gone heard gone and an exit already recorded heard with its code;
+//! else `rex wait` on the block, its payload the child's exit code, its
+//! status 3 the block gone, and its ending with no payload its sender out
+//! of reach. A block whose record names its server by no local socket is
+//! out of reach, no Rex command run, so no exit crosses machines
+//! (an-agent-lives-until-its-machine-sends-its-exit).
+
+mod late;
+mod watch;
 
 use super::common::{
-    asks, base_label, digest, focused, quoted, read_json, runs_program, write_json, Running,
+    asks, base_label, digest, focused, quoted, read_json, runs_program, write_json, FixedWatch,
+    Running,
 };
+use super::unanswered::{Left, NoAnswer, Silence};
 use crate::host::process::{listed, program_path};
 use flume_seams::{
-    AgentCommand, AgentState, AgentsIn, Attached, Closed, Clues, FolderTrust, Identity, Key,
-    KeyName, NamedAgent, OpenIn, Opened, PlaceRef, Relay, RelayScreen, Sent, SessionRuns, Shown,
-    ShownAt, Terminal, TerminalTidy, ToSession, Typed, View,
+    AgentCommand, AgentState, AgentsIn, Attached, Closed, Clues, Exit, FolderTrust, Heard,
+    Identity, Key, KeyName, NamedAgent, OpenIn, Opened, PlaceRef, Relay, RelayScreen, Sent,
+    SessionRuns, Shown, ShownAt, Terminal, TerminalTidy, ToSession, Typed, View, Wake, Watch,
 };
 use serde_json::{json, Value};
 #[cfg(test)]
@@ -327,8 +345,8 @@ pub enum Call {
     Answered(Value),
     /// Rex refused, in its words.
     Refused(String),
-    /// No answer within the bound, or Rex could not be run.
-    Unanswered(String),
+    /// No answer: past the bound, or Rex could not be run, told apart.
+    Unanswered(NoAnswer),
 }
 
 impl Call {
@@ -348,7 +366,7 @@ impl Call {
         match self {
             Call::Answered(value) => Ok(value),
             Call::Refused(words) => Err(format!("Rex refused: {words}")),
-            Call::Unanswered(words) => Err(words),
+            Call::Unanswered(no) => Err(no.into()),
         }
     }
 }
@@ -388,7 +406,7 @@ pub struct RexRan {
 /// flume's binary ([`Process`]), or as a test's recorded answers; what it
 /// came to, or why it gave no answer.
 pub trait RexRuns: Send + Sync + std::fmt::Debug {
-    fn run(&self, call: &RexCall<'_>) -> Result<RexRan, String>;
+    fn run(&self, call: &RexCall<'_>) -> Result<RexRan, NoAnswer>;
 }
 
 /// Rex run as a process of its program, autostarting no server, led to
@@ -409,6 +427,8 @@ pub struct Rex {
     caller: Option<Block>,
     login: Arc<OnceLock<BTreeMap<String, String>>>,
     runtime_root: Option<PathBuf>,
+    /// What the calls of the open under way have come to, while one is.
+    silence: Option<Arc<Silence>>,
 }
 
 impl Rex {
@@ -425,6 +445,7 @@ impl Rex {
             caller: None,
             login: Arc::default(),
             runtime_root: None,
+            silence: None,
         }
     }
 
@@ -726,16 +747,22 @@ impl Rex {
         located_in(&read_json(&self.agent_record(identity))?)
     }
 
-    /// The agent's state: stopped where no record stands, or where one
-    /// claims the identity for an open whose process is gone; unknown
-    /// while an open of a live process holds it; otherwise its block's.
+    /// The agent's state: stopped where no record stands, where one claims
+    /// the identity for an open whose process is gone, or where nothing of
+    /// an unanswered open runs; unknown while an open of a live process
+    /// holds it, or while what an unanswered one left is not known;
+    /// otherwise its block's.
     fn agent_state(&self, identity: &Identity) -> AgentState {
         let Some(record) = read_json(&self.agent_record(identity)) else {
             return AgentState::Stopped;
         };
-        match located_in(&record) {
-            Some(located) if record["ran"].as_bool() == Some(true) => self.run_state(&located),
-            Some(located) => self.block_state(&located),
+        match self.found(identity) {
+            Some(Left::At(located)) if record["ran"].as_bool() == Some(true) => {
+                self.run_state(&located)
+            }
+            Some(Left::At(located)) => self.block_state(&located),
+            Some(Left::Gone) => AgentState::Stopped,
+            Some(Left::Unknown(_)) => AgentState::Unknown,
             None => {
                 let claimer = record["claimed_by"]
                     .as_u64()
@@ -771,6 +798,53 @@ impl Rex {
         }
         args.extend(["-b", located.block.id.as_str(), method]);
         self.ask(&located.block.socket, &args)
+    }
+
+    /// The watch on the agent's exit, [`watch`]'s: gone where no record
+    /// names its block or nothing an unanswered open left runs, out of
+    /// reach for a server named by no local socket or while what that open
+    /// left is not known, its block's `process` read once, then `rex wait`
+    /// on it.
+    fn watch_of(&self, identity: &Identity, wake: Wake) -> Box<dyn Watch> {
+        let fixed = |heard: Heard| -> Box<dyn Watch> { Box::new(FixedWatch(heard)) };
+        let located = match self.found(identity) {
+            Some(Left::At(located)) => located,
+            Some(Left::Unknown(why)) => return fixed(Heard::Lost { why }),
+            Some(Left::Gone) | None => return fixed(Heard::Exited { exit: Exit::Gone }),
+        };
+        let socket = &located.block.socket;
+        if !watch::local(socket) {
+            return fixed(Heard::Lost {
+                why: watch::elsewhere(socket),
+            });
+        }
+        let call = self.block_call(&located, "process");
+        if call.block_gone(&located.block.id) || call.no_server() {
+            return fixed(Heard::Exited { exit: Exit::Gone });
+        }
+        match call {
+            Call::Answered(process) if !process["last_exit"].is_null() => fixed(Heard::Exited {
+                exit: match watch::code_of(&process["last_exit"]) {
+                    Some(code) => Exit::Code { code },
+                    None => Exit::Ended,
+                },
+            }),
+            Call::Answered(_) => match watch::WaitWatch::start(
+                &self.program,
+                socket,
+                &located.block.id,
+                located.session.as_deref(),
+                self.runtime_root.as_deref(),
+                wake,
+            ) {
+                Ok(watch) => Box::new(watch),
+                Err(why) => fixed(Heard::Lost { why }),
+            },
+            Call::Refused(words) => fixed(Heard::Lost {
+                why: format!("Rex refused: {words}"),
+            }),
+            Call::Unanswered(no) => fixed(Heard::Lost { why: no.into() }),
+        }
     }
 
     /// The block's state, as [`read_state`] reads it, or why it could not
@@ -924,12 +998,7 @@ impl Rex {
         let listed = self
             .ask(socket, &["api", "call", "session.list"])
             .answer()?;
-        Ok(listed["sessions"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|session| session["session_id"].as_str().map(str::to_string))
-            .collect())
+        Ok(listed_sessions(&listed))
     }
 
     /// The view of the Rex session `session`; Rex's refusal where it holds
@@ -1017,16 +1086,7 @@ impl Rex {
                 .as_str()
                 .ok_or_else(|| format!("Rex gave no session in {created}"))?
                 .to_string();
-            write_json(
-                &self.base_record(place, &socket),
-                &json!({
-                    "session": session,
-                    "socket": socket,
-                    "repository": place.repository,
-                    "base": place.base,
-                    "label": label,
-                }),
-            )?;
+            self.keep_session(place, &session, &socket)?;
             let window = &created["initial_windows"][0];
             let id = window["window_id"]
                 .as_str()
@@ -1081,6 +1141,19 @@ impl Rex {
         })
     }
 
+    fn keep_session(&self, place: &PlaceRef, session: &str, socket: &Path) -> Result<(), String> {
+        write_json(
+            &self.base_record(place, socket),
+            &json!({
+                "session": session,
+                "socket": socket,
+                "repository": place.repository,
+                "base": place.base,
+                "label": base_label(place),
+            }),
+        )
+    }
+
     fn keep_window(
         &self,
         place: &PlaceRef,
@@ -1117,7 +1190,7 @@ impl Rex {
         if self.sessions(socket)?.contains(&record.id) {
             return Ok(Some(record.id));
         }
-        let _ = fs::remove_file(&record.path);
+        self.forget_session(&record);
         Ok(None)
     }
 
@@ -1144,8 +1217,13 @@ impl Rex {
         ))
     }
 
-    /// The agent's record and the start's folder it names removed.
+    /// The agent's record and the start's folder it names removed; both
+    /// kept in an open Rex gave a call of no answer, whose block may yet
+    /// come up.
     fn forget(&self, identity: &Identity) {
+        if self.silent() {
+            return;
+        }
         let path = self.agent_record(identity);
         if let Some(start) = read_json(&path)
             .as_ref()
@@ -1157,8 +1235,12 @@ impl Rex {
     }
 
     /// The block closed, the start's folder and the identity's record
-    /// with it, for an open that failed after the block was made.
+    /// with it, for an open that failed after the block was made; nothing
+    /// where Rex gave a call of it no answer.
     fn abandon(&self, identity: &Identity, located: &Located) {
+        if self.silent() {
+            return;
+        }
         let _ = self.ask(
             &located.block.socket,
             &close_args(located)
@@ -1235,6 +1317,13 @@ impl Rex {
                     }
                 }
                 Err(_) => {}
+            }
+            // Nothing is asked after a call given no answer, and the open
+            // answers in that call's words.
+            if self.silent() {
+                return Err(Opened::NotComeUp {
+                    screen: String::new(),
+                });
             }
             if Instant::now() >= deadline {
                 return Err(never_begun(&format!(
@@ -1876,6 +1965,16 @@ pub fn read_state(process: &Value, status: &Value) -> AgentState {
     }
 }
 
+/// The Rex sessions an answer of `session.list` lists, by id.
+fn listed_sessions(listed: &Value) -> Vec<String> {
+    listed["sessions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|session| session["session_id"].as_str().map(str::to_string))
+        .collect()
+}
+
 /// The first block id an answer gives under `block_ids`.
 fn first_block(answer: &Value) -> Result<String, String> {
     answer["block_ids"][0]
@@ -2007,6 +2106,7 @@ impl Terminal for Rex {
             "named": session,
             "claimed_by": std::process::id(),
         });
+        self.asked(&mut record, place, command, at);
         if let Err(reason) = self.claim(identity, &record) {
             return refused(reason);
         }
@@ -2044,35 +2144,37 @@ impl Terminal for Rex {
             return refused(format!("{}: {error}", start.display()));
         }
         let layout = self.block_layout(&name, place, &script);
-        let located = match self.new_block(place, at, &layout) {
-            Ok(located) => located,
-            Err(reason) => {
-                self.forget(identity);
+        self.listened(identity, |rex| {
+            let located = match rex.new_block(place, at, &layout) {
+                Ok(located) => located,
+                Err(reason) => {
+                    rex.forget(identity);
+                    return refused(reason);
+                }
+            };
+            record["block"] = json!(located.block.id);
+            record["socket"] = json!(located.block.socket);
+            record["session"] = json!(located.session);
+            if let Err(reason) = write_json(&rex.agent_record(identity), &record) {
+                rex.abandon(identity, &located);
                 return refused(reason);
             }
-        };
-        record["block"] = json!(located.block.id);
-        record["socket"] = json!(located.block.socket);
-        record["session"] = json!(located.session);
-        if let Err(reason) = write_json(&self.agent_record(identity), &record) {
-            self.abandon(identity, &located);
-            return refused(reason);
-        }
-        let child = match self.ready(&located, trust.as_ref()) {
-            Ok(child) => child,
-            Err(answer) => {
-                self.abandon(identity, &located);
-                return answer;
+            let child = match rex.ready(&located, trust.as_ref()) {
+                Ok(child) => child,
+                Err(answer) => {
+                    rex.abandon(identity, &located);
+                    return answer;
+                }
+            };
+            if let Err(reason) = rex.runs(&located, child, &program) {
+                rex.abandon(identity, &located);
+                return refused(reason);
             }
-        };
-        if let Err(reason) = self.runs(&located, child, &program) {
-            self.abandon(identity, &located);
-            return refused(reason);
-        }
-        Opened::Opened {
-            carried: false,
-            printed: None,
-        }
+            Opened::Opened {
+                carried: false,
+                printed: None,
+            }
+        })
     }
 
     /// A command stage's run in a block of its own, made as an agent's
@@ -2137,6 +2239,7 @@ impl Terminal for Rex {
             "claimed_by": std::process::id(),
             "ran": true,
         });
+        self.asked(&mut record, place, command, at);
         if let Err(reason) = self.claim(identity, &record) {
             return refused(reason);
         }
@@ -2171,24 +2274,26 @@ impl Terminal for Rex {
             return refused(format!("{}: {error}", start.display()));
         }
         let layout = self.block_layout(&name, place, &script);
-        let located = match self.new_block(place, at, &layout) {
-            Ok(located) => located,
-            Err(reason) => {
-                self.forget(identity);
+        self.listened(identity, |rex| {
+            let located = match rex.new_block(place, at, &layout) {
+                Ok(located) => located,
+                Err(reason) => {
+                    rex.forget(identity);
+                    return refused(reason);
+                }
+            };
+            record["block"] = json!(located.block.id);
+            record["socket"] = json!(located.block.socket);
+            record["session"] = json!(located.session);
+            if let Err(reason) = write_json(&rex.agent_record(identity), &record) {
+                rex.abandon(identity, &located);
                 return refused(reason);
             }
-        };
-        record["block"] = json!(located.block.id);
-        record["socket"] = json!(located.block.socket);
-        record["session"] = json!(located.session);
-        if let Err(reason) = write_json(&self.agent_record(identity), &record) {
-            self.abandon(identity, &located);
-            return refused(reason);
-        }
-        Opened::Opened {
-            carried: false,
-            printed: None,
-        }
+            Opened::Opened {
+                carried: false,
+                printed: None,
+            }
+        })
     }
 
     fn send(&self, agent: &Identity, text: &str) -> Sent {
@@ -2328,14 +2433,19 @@ impl Terminal for Rex {
     }
 
     fn close(&self, agent: &Identity) -> Closed {
-        let Some(located) = self.located(agent) else {
-            if self.agent_state(agent) == AgentState::Stopped {
+        let located = match self.found(agent) {
+            Some(Left::At(located)) => located,
+            Some(Left::Gone) => return Closed::Closed,
+            Some(Left::Unknown(reason)) => return Closed::Refused { reason },
+            None if self.agent_state(agent) == AgentState::Stopped => {
                 self.forget(agent);
                 return Closed::Closed;
             }
-            return Closed::Refused {
-                reason: format!("an open of {agent} is under way"),
-            };
+            None => {
+                return Closed::Refused {
+                    reason: format!("an open of {agent} is under way"),
+                }
+            }
         };
         let args = close_args(&located);
         let call = self.ask(
@@ -2403,18 +2513,37 @@ impl Terminal for Rex {
         tidy
     }
 
+    /// Each window a tidy kept, with what held it then, and each Rex
+    /// session a tidy kept in which no live place's window is recorded on
+    /// its server, from the records alone: it asks Rex nothing. A window a
+    /// tidy marked before it recorded what held it is named as kept for a
+    /// block flume did not open
+    /// (an-agent-lives-until-its-machine-sends-its-exit).
     fn kept(&self) -> Vec<String> {
-        let opened = self.opened_blocks();
-        let mut kept: Vec<String> = self
-            .records_of("windows", "window")
+        let windows = self.records_of("windows", "window");
+        let mut kept: Vec<String> = windows
             .iter()
             .filter(|record| record.value["tidied"] == Value::Bool(true))
-            .filter_map(|record| self.held_window(record, &opened).err())
+            .map(|record| match record.value["kept"].as_str() {
+                Some(words) => words.to_string(),
+                None => format!(
+                    "the window {} ({}), kept by a tidy for a block flume did not open",
+                    record.label(),
+                    record.id
+                ),
+            })
             .collect();
         kept.extend(
             self.records_of("bases", "session")
                 .iter()
-                .filter_map(|record| self.held_session(record, &opened).ok().flatten()),
+                .filter(|base| {
+                    !windows.iter().any(|window| {
+                        window.socket == base.socket
+                            && window.value["tidied"] != Value::Bool(true)
+                            && window.value["session"].as_str() == Some(base.id.as_str())
+                    })
+                })
+                .filter_map(|base| base.value["kept"].as_str().map(str::to_string)),
         );
         kept
     }
@@ -2423,9 +2552,9 @@ impl Terminal for Rex {
     /// a block flume did not open, labelled `<kind>--<name> · <line>` by
     /// `session.set_window_label`, and each Rex session of its repository
     /// and base `<repository> <base> · <count>` by `session.set_label`, on
-    /// their recorded ids; a window or Rex session Rex answers not found,
-    /// or whose server does not run, passed over; no block relabelled and
-    /// no record written.
+    /// their recorded ids; a window or Rex session Rex answers not found
+    /// passed over and its record dropped, and one whose server does not
+    /// run passed over and kept; no block relabelled and no record written.
     fn show(&self, place: &PlaceRef, clues: &Clues) -> Shown {
         let windows = self.place_windows_of(place);
         let bases = self.base_records(place);
@@ -2451,8 +2580,15 @@ impl Terminal for Rex {
                     &args,
                 ],
             ) {
-                Ok(true) => shown = true,
-                Ok(false) => {}
+                Ok(Labelled::Set) => shown = true,
+                // A window Rex no longer has goes from the records, so
+                // nothing asks about it again; one whose server does not
+                // run is kept, as a server started again may hold it
+                // (an-agent-lives-until-its-machine-sends-its-exit).
+                Ok(Labelled::NotFound) => {
+                    let _ = fs::remove_file(&window.path);
+                }
+                Ok(Labelled::NoServer) => {}
                 Err(reason) => failures.push(format!(
                     "the window {} ({}) at {}: {reason}",
                     window.label(),
@@ -2468,8 +2604,9 @@ impl Terminal for Rex {
                 &base.socket,
                 &["api", "call", "-s", &base.id, "session.set_label", &args],
             ) {
-                Ok(true) => shown = true,
-                Ok(false) => {}
+                Ok(Labelled::Set) => shown = true,
+                Ok(Labelled::NotFound) => self.forget_session(base),
+                Ok(Labelled::NoServer) => {}
                 Err(reason) => failures.push(format!(
                     "the Rex session {} ({}) at {}: {reason}",
                     base.label(),
@@ -2581,6 +2718,11 @@ impl Terminal for Rex {
         })
     }
 
+    /// One watch on the agent's exit, [`watch`]'s.
+    fn watch(&self, agent: &Identity, wake: Wake) -> Box<dyn Watch> {
+        self.watch_of(agent, wake)
+    }
+
     /// A relay of the agent's block, found from its record with no call,
     /// refused with `no agent runs under <agent>` where no record names a
     /// block; a block gone by the time of the ask reads gone at the
@@ -2605,15 +2747,15 @@ impl Rex {
             .collect()
     }
 
-    /// A label set by the call `args` on the server at `socket`: whether
-    /// it was set, false where Rex answers the window or Rex session not
-    /// found or no server listens there; Rex's words or the bound where it
-    /// failed otherwise.
-    fn labelled(&self, socket: &Path, args: &[&str]) -> Result<bool, String> {
+    /// A label set by the call `args` on the server at `socket`: set, or
+    /// not, where Rex answers the window or Rex session not found, or where
+    /// no server listens there, the two told apart; Rex's words or the
+    /// bound where it failed otherwise.
+    fn labelled(&self, socket: &Path, args: &[&str]) -> Result<Labelled, String> {
         match self.ask(socket, args) {
-            Call::Answered(_) => Ok(true),
-            call if call.no_server() => Ok(false),
-            Call::Refused(words) if words.contains("not found") => Ok(false),
+            Call::Answered(_) => Ok(Labelled::Set),
+            call if call.no_server() => Ok(Labelled::NoServer),
+            Call::Refused(words) if words.contains("not found") => Ok(Labelled::NotFound),
             call => Err(call.answer().err().unwrap_or_default()),
         }
     }
@@ -2674,12 +2816,18 @@ impl Rex {
         let chosen = format!("session_id={}", newest.id);
         match self.ask(&socket, &["-C", &client, "do", "session.select", &chosen]) {
             Call::Answered(_) => Ok(()),
-            Call::Refused(words) | Call::Unanswered(words) => Err(format!(
-                "the Rex app was not shown the Rex session {} ({}) of the session {part}, at {at}: \
-                 {words}",
-                newest.label(),
-                newest.id
-            )),
+            call => {
+                let words = match call {
+                    Call::Refused(words) => words,
+                    call => call.answer().err().unwrap_or_default(),
+                };
+                Err(format!(
+                    "the Rex app was not shown the Rex session {} ({}) of the session {part}, at \
+                     {at}: {words}",
+                    newest.label(),
+                    newest.id
+                ))
+            }
         }
     }
 
@@ -2693,8 +2841,12 @@ impl Rex {
     ) -> Result<Option<String>, String> {
         let label = record.label().to_string();
         if let Err(kept) = self.held_window(record, opened) {
+            // The window kept is recorded with what holds it, which
+            // status's `kept` reads, asking Rex nothing
+            // (an-agent-lives-until-its-machine-sends-its-exit).
             let mut value = record.value.clone();
             value["tidied"] = Value::Bool(true);
+            value["kept"] = json!(kept);
             let _ = write_json(&record.path, &value);
             return Err(kept);
         }
@@ -2787,24 +2939,31 @@ impl Rex {
         let label = record.label().to_string();
         match self.held_session(record, opened) {
             Err(reason) => return Err(reason),
-            Ok(Some(kept)) => return Err(kept),
+            Ok(Some(kept)) => {
+                // The Rex session kept is recorded with what holds it,
+                // which status's `kept` reads, asking Rex nothing
+                // (an-agent-lives-until-its-machine-sends-its-exit).
+                mark_kept(record, Some(&kept));
+                return Err(kept);
+            }
             Ok(None) => {}
         }
         if self.live_windows(record)? {
+            mark_kept(record, None);
             return Ok(None);
         }
         let args = json!({"session_id": record.id}).to_string();
         match self.ask(&record.socket, &["api", "call", "session.destroy", &args]) {
             Call::Answered(_) => {
-                let _ = fs::remove_file(&record.path);
+                self.forget_session(record);
                 Ok(Some(format!("the Rex session {label}")))
             }
             call if call.no_server() => {
-                let _ = fs::remove_file(&record.path);
+                self.forget_session(record);
                 Ok(None)
             }
             Call::Refused(words) if words.contains("not found") => {
-                let _ = fs::remove_file(&record.path);
+                self.forget_session(record);
                 Ok(None)
             }
             call => Err(format!(
@@ -2812,6 +2971,28 @@ impl Rex {
                 record.id,
                 call.answer().err().unwrap_or_default()
             )),
+        }
+    }
+
+    /// The record of a Rex session Rex no longer has dropped, and that of
+    /// each window a tidy kept in it, so nothing names or asks about
+    /// either again.
+    fn forget_session(&self, record: &Record) {
+        let _ = fs::remove_file(&record.path);
+        self.forget_kept_windows(record, &BTreeSet::new());
+    }
+
+    /// The record of each window a tidy kept in the Rex session `record`
+    /// names dropped, but of those in `listed`.
+    fn forget_kept_windows(&self, record: &Record, listed: &BTreeSet<&str>) {
+        for window in self.records_of("windows", "window") {
+            if window.value["tidied"] == Value::Bool(true)
+                && window.socket == record.socket
+                && window.value["session"].as_str() == Some(record.id.as_str())
+                && !listed.contains(window.id.as_str())
+            {
+                let _ = fs::remove_file(&window.path);
+            }
         }
     }
 
@@ -2848,7 +3029,9 @@ impl Rex {
 
     /// The base's Rex session `record` names, named with what holds it,
     /// where it holds no window of a live place and a block flume did not
-    /// open stands in it; none otherwise; or why it could not be read.
+    /// open stands in it; none otherwise; or why it could not be read. The
+    /// record of a window a tidy kept in it goes once Rex no longer lists
+    /// that window.
     fn held_session(
         &self,
         record: &Record,
@@ -2872,6 +3055,11 @@ impl Rex {
         };
         let places = self.place_windows(&record.socket);
         let windows: Vec<&Value> = view["windows"].as_array().into_iter().flatten().collect();
+        let listed = windows
+            .iter()
+            .filter_map(|window| window["window_id"].as_str())
+            .collect();
+        self.forget_kept_windows(record, &listed);
         if windows
             .iter()
             .filter_map(|window| window["window_id"].as_str())
@@ -2895,6 +3083,42 @@ impl Rex {
     }
 }
 
+/// What a label's call came to: set, or not, the window or Rex session
+/// not found, or no server listening.
+enum Labelled {
+    Set,
+    NotFound,
+    NoServer,
+}
+
+/// `record` written again with `kept`, the words of what holds its Rex
+/// session, or with none, keeping when it was made, so the order of the
+/// records stays; nothing written where it holds them already.
+fn mark_kept(record: &Record, kept: Option<&str>) {
+    let mut value = record.value.clone();
+    match (kept, value.as_object_mut()) {
+        (Some(words), Some(map)) => {
+            map.insert("kept".into(), json!(words));
+        }
+        (None, Some(map)) => {
+            map.remove("kept");
+        }
+        (_, None) => return,
+    }
+    if value == record.value {
+        return;
+    }
+    let made = fs::metadata(&record.path).and_then(|meta| meta.modified());
+    if write_json(&record.path, &value).is_ok() {
+        if let Ok(made) = made {
+            let _ = fs::File::options()
+                .write(true)
+                .open(&record.path)
+                .and_then(|file| file.set_modified(made));
+        }
+    }
+}
+
 /// The names among `names` of the `REX_*` variables Rex reads its caller's
 /// block and server from, which no call of the profile's passes on.
 fn rex_variables(names: impl Iterator<Item = std::ffi::OsString>) -> Vec<std::ffi::OsString> {
@@ -2904,7 +3128,7 @@ fn rex_variables(names: impl Iterator<Item = std::ffi::OsString>) -> Vec<std::ff
 }
 
 impl RexRuns for Process {
-    fn run(&self, call: &RexCall<'_>) -> Result<RexRan, String> {
+    fn run(&self, call: &RexCall<'_>) -> Result<RexRan, NoAnswer> {
         let mut command = Command::new(call.program);
         command
             .arg("--autostart=false")
@@ -2923,7 +3147,7 @@ impl RexRuns for Process {
         std::os::unix::process::CommandExt::process_group(&mut command, 0);
         let mut child = match command.spawn() {
             Ok(child) => child,
-            Err(error) => return Err(format!("rex could not be run: {error}")),
+            Err(error) => return Err(NoAnswer::NotRun(format!("rex could not be run: {error}"))),
         };
         let read = |pipe: Option<Box<dyn Read + Send>>| {
             std::thread::spawn(move || {
@@ -2950,13 +3174,17 @@ impl RexRuns for Process {
                         unsafe { libc::kill(-group, libc::SIGKILL) };
                     }
                     let _ = child.wait();
-                    return Err(format!(
+                    return Err(NoAnswer::Late(format!(
                         "rex {} did not answer within {} seconds",
                         words(call.args),
                         call.bound.as_secs_f32()
-                    ));
+                    )));
                 }
-                Err(error) => return Err(format!("rex could not be waited on: {error}")),
+                Err(error) => {
+                    return Err(NoAnswer::Late(format!(
+                        "rex could not be waited on: {error}"
+                    )))
+                }
             }
         };
         Ok(RexRan {
@@ -2972,9 +3200,11 @@ impl RexRuns for Process {
 mod tests {
     use super::*;
 
+    mod unanswered;
+
     /// What a test's Rex answers a call: what it came to, or why no answer
     /// came.
-    type Answer = Result<RexRan, String>;
+    type Answer = Result<RexRan, NoAnswer>;
 
     /// Marks a test sets for its Rex's answers to read, by name.
     type Marks = std::sync::Mutex<BTreeMap<String, String>>;
@@ -3062,6 +3292,41 @@ mod tests {
             stdout: stdout.into(),
             stderr: String::new(),
         })
+    }
+
+    /// The terminal-profiles spec's scenario "A Rex record naming another
+    /// machine": its watch is out of reach, naming the address, and no Rex
+    /// command is run (an-agent-lives-until-its-machine-sends-its-exit).
+    #[test]
+    fn a_rex_watch_on_another_machines_server_is_out_of_reach() {
+        let (rex, scratch, answers) = over_records("elsewhere");
+        let record = rex.agent_record(&identity());
+        fs::create_dir_all(record.parent().expect("a folder")).expect("the records' folder");
+        write_json(
+            &record,
+            &json!({"block": "block:7", "socket": "tcp://host:7777", "session": "flume"}),
+        )
+        .expect("the agent's record");
+        let watch = rex.watch(&identity(), Arc::new(|| {}));
+        let Heard::Lost { why } = watch.heard() else {
+            panic!("the watch heard {:?}", watch.heard());
+        };
+        assert!(why.contains("tcp://host:7777"), "{why}");
+        assert!(answers.none(), "a Rex command was run");
+        assert!(!scratch.join("no-rex.ran").exists(), "rex itself was run");
+        assert_eq!(
+            rex.watch(
+                &Identity {
+                    start: 2,
+                    ..identity()
+                },
+                Arc::new(|| {})
+            )
+            .heard(),
+            Heard::Exited { exit: Exit::Gone },
+            "a watch on an identity never opened"
+        );
+        let _ = fs::remove_dir_all(scratch);
     }
 
     #[test]
@@ -3493,11 +3758,11 @@ mod tests {
         let reads = relay_reads(24);
         let (rex, scratch, answers, socket) = over_relay("bound", move |call, marks| {
             if marks.contains_key("slow") {
-                Err(format!(
+                Err(NoAnswer::Late(format!(
                     "rex {} did not answer within {} seconds",
                     words(call.args),
                     call.bound.as_secs_f32()
-                ))
+                )))
             } else {
                 reads(call, marks)
             }
@@ -3898,7 +4163,7 @@ mod tests {
                 .into(),
         );
         assert!(none.no_server() && !none.block_gone("block:1"));
-        assert!(!Call::Unanswered("rex did not answer".into()).no_server());
+        assert!(!Call::Unanswered(NoAnswer::Late("rex did not answer".into())).no_server());
     }
 
     #[test]
@@ -4135,6 +4400,188 @@ mod tests {
         }
         assert!(ran.none(), "a rex command was run");
         assert!(!scratch.join("terminal").exists(), "something was recorded");
+        let _ = fs::remove_dir_all(scratch);
+    }
+
+    /// The terminal-profiles spec's scenario "kept asks Rex nothing": a
+    /// window and a Rex session a tidy kept for a person's block, and a
+    /// Rex session a tidy kept in which a live place's window is now
+    /// recorded, over a stand-in that logs each call.
+    #[test]
+    fn rexs_kept_reads_its_records_and_asks_rex_nothing() {
+        let (rex, scratch, ran) = over_records("kept");
+        let socket = scratch.join("rex.sock");
+        let window = "the window fix--one (w1), held by the block b9 flume did not open";
+        let session = "the Rex session acme main (s1), held by the block b9 flume did not open";
+        recorded(
+            &rex.window_record(&place(), &socket),
+            json!({
+                "window": "w1",
+                "session": "s1",
+                "socket": socket,
+                "label": place_short(&place()),
+                "place": place().location,
+                "repository": place().repository,
+                "base": place().base,
+                "tidied": true,
+                "kept": window,
+            }),
+            1,
+        );
+        recorded(
+            &rex.base_record(&place(), &socket),
+            json!({
+                "session": "s1",
+                "socket": socket,
+                "repository": place().repository,
+                "base": place().base,
+                "label": base_label(&place()),
+                "kept": session,
+            }),
+            2,
+        );
+        let other = PlaceRef {
+            location: "/r/places/fix--two".into(),
+            branch: "fix/two".into(),
+            base: "dev".into(),
+            ..place()
+        };
+        recorded(
+            &rex.base_record(&other, &socket),
+            json!({
+                "session": "s2",
+                "socket": socket,
+                "repository": other.repository,
+                "base": other.base,
+                "label": base_label(&other),
+                "kept": "the Rex session acme dev (s2), held by the block b8 flume did not open",
+            }),
+            3,
+        );
+        recorded(
+            &rex.window_record(&other, &socket),
+            json!({
+                "window": "w2",
+                "session": "s2",
+                "socket": socket,
+                "label": place_short(&other),
+                "place": other.location,
+                "repository": other.repository,
+                "base": other.base,
+            }),
+            4,
+        );
+        assert_eq!(
+            Terminal::kept(&rex),
+            vec![window.to_string(), session.to_string()]
+        );
+        assert!(ran.none(), "kept called Rex");
+        let _ = fs::remove_dir_all(scratch);
+    }
+
+    /// The terminal-profiles spec's scenario "A window a person's block
+    /// held": the window `w1` a tidy kept is one the Rex session lists no
+    /// more, and `w3` one it still lists, when another place on the base is
+    /// tidied.
+    #[test]
+    fn a_window_a_tidy_kept_is_named_until_rex_lists_it_no_more() {
+        let (_, scratch, _) = over_records("window-kept");
+        let ran = RexAnswers::new(|call, _| {
+            if call.args.contains(&"session.view") {
+                return printed(
+                    r#"{"windows":[{"window_id":"w3","layers":[{"blocks":[{"block_id":"b9"}]}]}]}"#,
+                );
+            }
+            printed("{}")
+        });
+        let rex = Rex::new(scratch.join("terminal/rex"))
+            .with_program(scratch.join("no-rex"))
+            .with_runs(ran.clone());
+        let socket = scratch.join("s.sock");
+        window_recorded(&rex, "w1", "s1", &socket, 1, true);
+        base_recorded(&rex, &place(), "s1", &socket, 3);
+        let still = PlaceRef {
+            location: "/r/places/fix--three".into(),
+            ..place()
+        };
+        let words = "the window fix--three (w3), held by the block b9 flume did not open";
+        recorded(
+            &rex.window_record(&still, &socket),
+            json!({
+                "window": "w3",
+                "session": "s1",
+                "socket": socket,
+                "place": still.location,
+                "tidied": true,
+                "kept": words,
+            }),
+            2,
+        );
+        assert_eq!(Terminal::kept(&rex).len(), 2);
+        let other = PlaceRef {
+            location: "/r/places/fix--two".into(),
+            branch: "fix/two".into(),
+            ..place()
+        };
+        let _ = rex.tidy(&other);
+        let kept = Terminal::kept(&rex);
+        assert!(
+            kept.iter().any(|kept| kept == words) && kept.iter().all(|kept| !kept.contains("w1")),
+            "{kept:?}"
+        );
+        let _ = fs::remove_dir_all(scratch);
+    }
+
+    /// The terminal-profiles spec's scenario "A window Rex answers not
+    /// found": the place's recorded window `w1` is one the stand-in Rex
+    /// answers not found.
+    #[test]
+    fn a_rex_show_that_rex_answers_a_window_gone_drops_its_record() {
+        let (_, scratch, _) = over_records("window-gone");
+        let ran = RexAnswers::new(|call, _| {
+            if call.args.contains(&"session.set_window_label") {
+                return Ok(RexRan {
+                    success: false,
+                    status: "exit status: 1".into(),
+                    stdout: String::new(),
+                    stderr: "Error: window \"w1\" not found\n".into(),
+                });
+            }
+            printed("{}")
+        });
+        let rex = Rex::new(scratch.join("terminal/rex"))
+            .with_program(scratch.join("no-rex"))
+            .with_runs(ran.clone());
+        let socket = scratch.join("s.sock");
+        window_recorded(&rex, "w1", "s1", &socket, 1, false);
+        base_recorded(&rex, &place(), "s1", &socket, 2);
+        assert_eq!(
+            rex.show(&place(), &clues("code · working", 1)),
+            Shown::Shown
+        );
+        assert!(
+            !rex.window_record(&place(), &socket).exists(),
+            "the window Rex answered not found is still recorded"
+        );
+        assert!(
+            rex.base_record(&place(), &socket).exists(),
+            "the base's Rex session's record went"
+        );
+        let calls = ran.calls(&socket);
+        assert!(
+            calls.iter().any(|call| call.contains("session.set_label")),
+            "the base's Rex session was not labelled: {calls:?}"
+        );
+        ran.clear();
+        assert_eq!(
+            rex.show(&place(), &clues("code · waiting", 1)),
+            Shown::Shown
+        );
+        let later = ran.calls(&socket);
+        assert!(
+            !later.is_empty() && later.iter().all(|call| !call.contains("w1")),
+            "a later call names the window gone: {later:?}"
+        );
         let _ = fs::remove_dir_all(scratch);
     }
 

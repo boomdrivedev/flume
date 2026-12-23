@@ -101,7 +101,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: two_settles_at_once,
         },
         Scenario {
-            name: "let go: a research talk's agent kept open for its answer, brought back bare in its pane after a restart, reads let go agent_ended at the next settle, the bare agent left in its pane, sent nothing and not ended, and talk waits on its answer",
+            name: "let go: a research talk's agent kept open for its answer, brought back bare in its pane after a restart, reads let go agent_ended at the next settle, the bare agent left in its pane, sent nothing and not ended, its start observed exited, and talk waits on its answer",
             cites: &["77", "45", "42", "130", "198"],
             run: brought_back_bare_in_a_conversations_pane,
         },
@@ -114,6 +114,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "answer: a retry of code with the words notes.md while its asking agent is kept open hands the same agent the question then the answer as one prompt, code begun again under its first start and started once, and the stop-short's end holds the answer by retry with when it was sent and received",
             cites: &["S4", "42", "49", "50", "53", "54", "198"],
             run: a_retrys_answer,
+        },
+        Scenario {
+            name: "answer: an answer taken in its session moves the start's last ask",
+            cites: &["25", "198"],
+            run: an_answer_moves_the_last_ask,
         },
         Scenario {
             name: "answer: under a caller's watch, a code agent whose profile offers deliver takes its prompt and stops short needing an answer before any settle read the prompt received; a retry of code with the words notes.md is taken by its deliver part and read received in the same session, the stop-short reading the receipt from the agent",
@@ -287,7 +292,7 @@ fn answered_in_session(
             stage.state,
             stage.starts,
             start.n,
-            start.live,
+            !start.exited(),
             start.answered,
             stage.end.clone()
         ),
@@ -450,7 +455,7 @@ fn live(world: &World, id: &PlaceId, who: &Identity) -> Result<bool, String> {
         .into_iter()
         .filter_map(|stage| stage.start)
         .find(|start| &start.identity == who)
-        .map(|start| start.live)
+        .map(|start| !start.exited())
         .ok_or_else(|| format!("no start is {who}"))
 }
 
@@ -1037,7 +1042,7 @@ fn brought_back_bare_in_a_conversations_pane(_: &()) -> Outcome {
             live(&world, &id, &talk(1))?,
             world.stage_state(&id, "talk")
         ),
-        (vec![], sent, true, Some(StageState::EndedShort)),
+        (vec![], sent, false, Some(StageState::EndedShort)),
         "the agents closed, what talk's agent was sent, whether talk's start is live, and talk"
     );
     waits_on_answer(&world, &id, "talk", at)
@@ -1089,6 +1094,53 @@ fn a_retrys_answer(_: &()) -> Outcome {
         false,
     ))?;
     answered_in_session(&world, &id, &code("one", 1), Act::Retry, at)
+}
+
+fn an_answer_moves_the_last_ask(_: &()) -> Outcome {
+    let world = World::new();
+    world.queue.plan_submits(vec![Plan::Hold]);
+    let id = fix_begun(&world, "one")?;
+    let who = code("one", 1);
+    world.terminal.set_state(&who, AgentState::Working);
+    world
+        .store
+        .record_made(&id, r#"{"name":"notes","what":"the log's notes"}"#);
+    let head = world.commit("fix/one", &["fix.rs"]);
+    stops_short(&world, &id, 0, &who, QUESTION, StopKind::NeedsAnswer)?;
+    world.terminal.set_state(&who, AgentState::Waiting);
+    world.settle(&id);
+    world.host.advance(60);
+    let at = world.host.now();
+    world
+        .store
+        .record_made(&id, r#"{"name":"draft","what":"a draft"}"#);
+    taken(&world.engine.retry(
+        &id,
+        Retry::Stage("code".into()),
+        Some("notes.md".into()),
+        false,
+    ))?;
+    let start = world
+        .held(&id)
+        .and_then(|held| held.stages[0].start.clone())
+        .ok_or("code holds no start")?;
+    let ask = Ask {
+        at,
+        head,
+        made_from: 2,
+        boom: None,
+    };
+    ensure_eq!(
+        (
+            start.n,
+            start.answered,
+            start.asked.clone(),
+            start.last_ask()
+        ),
+        (1, 1, Some(ask.clone()), ask),
+        "code's first start, its answers, the ask it took and its last ask"
+    );
+    Ok(())
 }
 
 fn a_stop_short_before_its_prompt_was_read_received(_: &()) -> Outcome {
@@ -1182,14 +1234,13 @@ fn an_answer_taken_before_its_session_ended(_: &()) -> Outcome {
         agent.receives_at(&taker, Some(1));
         git.commit(REPOSITORY, "fix/one", &["fix.rs"]);
         terminal.kill(&taker);
-        agent.set_ended(&taker, Reading::Yes);
         settler.settle(Some(&place));
         let held = store.held(&place);
         let stage = held.as_ref().map(|held| &held.stages[0]);
         *seen.lock().expect("the settle's reading") = stage.map(|stage| {
             (
                 stage.end.as_ref().and_then(|end| end.closed),
-                stage.start.as_ref().is_some_and(|start| start.live),
+                stage.start.as_ref().is_some_and(|start| !start.exited()),
             )
         });
     });
@@ -1229,7 +1280,7 @@ fn an_answer_taken_before_its_session_ended(_: &()) -> Outcome {
         (
             stage.state,
             stage.starts,
-            stage.start.as_ref().map(|start| (start.n, start.live, start.answered)),
+            stage.start.as_ref().map(|start| (start.n, !start.exited(), start.answered)),
             world.terminal.log.count("open")
         ),
         (StageState::Delivered, 1, Some((1, false, 1)), 1),

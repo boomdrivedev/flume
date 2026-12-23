@@ -7,10 +7,10 @@
 //! stage's end keeps only what was reported at that moment.
 
 use crate::{
-    is_address, Binding, Declared, Forecast, Given, Holds, Identity, Kind, KindFrom, KindIdentity,
-    KindSettings, LabelHeld, PassedOver, PlaceId, PlaceRef, ProfileHeld, Prompt, Readiness,
-    RepositoryName, Revision, Seconds, Secret, SessionHeld, Settings, Stage, StopKind, StreamHeld,
-    Unsettled, Verdict,
+    is_address, Binding, Contester, Declared, Forecast, Given, Holds, Identity, Kind, KindFrom,
+    KindIdentity, KindSettings, LabelHeld, PassedOver, PlaceId, PlaceRef, ProfileHeld, Prompt,
+    Readiness, RepositoryName, Revision, Seconds, Secret, SessionHeld, Settings, Stage, StopKind,
+    StreamHeld, Unsettled, Verdict,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -103,6 +103,13 @@ pub struct HeldState {
     /// written before.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fixes: Vec<BaseFix>,
+    /// For a base place whose take's, forecast's or submission's conflict
+    /// named entries still in the merge queue, its wait on them, read and
+    /// ended by one step of the settle. None while it waits on no entry,
+    /// for any other place, and in a held state written before
+    /// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contested: Option<ContestedHeld>,
     /// The place's trace and its own span, named at its launch, or at the
     /// first write of a document written before. None until then
     /// (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
@@ -177,8 +184,17 @@ pub struct HoldHeld {
 /// submit, never read as this take; its outcome, or its refusal at
 /// submit; and the merge queue's words for a landing the forge refused,
 /// which keeps the take open
-/// (a-landing-the-forge-refused-is-held-and-neither-fails-nor-lands). It
-/// is a fact of the place's document alone.
+/// (a-landing-the-forge-refused-is-held-and-neither-fails-nor-lands);
+/// whether the base place follows every take of its branch, whoever made
+/// it, which its launch sets and a held state written before reads as
+/// not (a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask);
+/// and whether the fix of its conflicting or failed take waits for the
+/// places on its branch, decided at the first settle that finds none
+/// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time);
+/// and whether flume host ended before the merge queue answered the take
+/// it is still marked asking, so the next settle follows the take's entry
+/// or refuses the take (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+/// It is a fact of the place's document alone.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TakeHeld {
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -199,6 +215,12 @@ pub struct TakeHeld {
     pub verdict: Option<Verdict>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub follows: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fix_waits: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut_off: bool,
 }
 
 impl TakeHeld {
@@ -495,8 +517,11 @@ pub enum FixEnded {
 }
 
 /// One fix flume launched for a base place: its number from 1, its
-/// place's name, its place, why, when it was written to be launched, and
-/// how it ended.
+/// place's name, its place, why, when it was written to be launched, the
+/// base's revision it was launched against, none where it was unread and
+/// in a fix written before, and how it ended. The kind's bound counts the
+/// fixes against one revision
+/// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BaseFix {
     pub number: u32,
@@ -504,8 +529,33 @@ pub struct BaseFix {
     pub place: PlaceId,
     pub cause: FixCause,
     pub launched: Seconds,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub onto: Option<Revision>,
     #[serde(flatten)]
     pub ended: FixEnded,
+}
+
+/// A base place's wait on the entries its conflict named, still in the
+/// merge queue: what found the conflict, as a fix's cause names it; the
+/// branch whose queue holds the entries, the base for a submission or a
+/// forecast, the base place's own branch for a take; the entries, as the
+/// conflict named them; the base's revision tested against, where the
+/// merge queue gave one; the merge queue's files and words, for the fix's
+/// brief; and since when it waits
+/// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time,
+/// each-wait-on-an-agent-or-the-merge-queue-is-a-record).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContestedHeld {
+    pub cause: FixCause,
+    pub queue: String,
+    pub with: Vec<Contester>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub onto: Option<Revision>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub words: String,
+    pub since: Seconds,
 }
 
 /// The kind a base place's fixes run as, as its launch resolved the name
@@ -1002,6 +1052,14 @@ pub struct AnswerClaim {
     /// program to take. None while nothing was sent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sent: Option<Seconds>,
+    /// The ask the answer makes, read before its words are typed, for an
+    /// answer handed to the agent kept open or one that resumes a
+    /// hibernated stage: the write that records the answer moves its
+    /// start's last ask there. None for an answer a fresh agent carries,
+    /// and in a take written before
+    /// (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask: Option<Ask>,
 }
 
 /// An answer to a stop-short: the caller's words, the act they came by,
@@ -1049,8 +1107,8 @@ pub struct SessionClosed {
 }
 
 /// Why an agent kept open for its answer was let go: its time passed, its
-/// caller stopped it, it was read stopped, its session ended by its own
-/// record or an agent the terminal brought back bare stands in its pane,
+/// caller stopped it, it was read stopped, its watch having heard its
+/// exit, or an agent the terminal brought back bare stands in its pane,
 /// or its account was spent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1103,6 +1161,7 @@ impl EndHeld {
             | EndOf::Take { .. }
             | EndOf::Unread { .. }
             | EndOf::OwnWork { .. }
+            | EndOf::Outlives { .. }
             | EndOf::Stall { .. } => {}
         }
         let mut every = recipients.to_vec();
@@ -1189,7 +1248,8 @@ impl EndHeld {
 /// What ended: a stage's start, ended, lost, never begun or stuck; a
 /// submission's outcome from the merge queue; a stall; a start whose agent
 /// flume could not read past its stage's working limit, or whose agent
-/// waited on its own work past it, each with what flume read of it; or the
+/// waited on its own work past it, each with what flume read of it; a start
+/// closed never begun whose agent outlived it past that limit; or the
 /// place's work, by a drop or a done.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "of", rename_all = "snake_case")]
@@ -1292,6 +1352,20 @@ pub enum EndOf {
         #[serde(default)]
         tasks: Vec<crate::OwnTask>,
     },
+    /// A start closed never begun whose agent the settles have read not
+    /// quiet, or could not read, for its stage's working limit: its stage,
+    /// its start's number and since when a settle first read it so. The
+    /// agent holds its room and flume does not end it; this is the one
+    /// report of it for its start
+    /// (a-start-holds-room-only-while-its-agent-lives,
+    /// flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
+    Outlives {
+        stage: String,
+        /// The start's number.
+        start: u32,
+        /// When a settle first read its agent not quiet past its close.
+        since: Seconds,
+    },
     /// A base place's take of its base that did not land: its number, and
     /// the merge queue's verdict on it, failed, in conflict, refused or
     /// withdrawn. A landed take is no end.
@@ -1362,6 +1436,7 @@ impl EndOf {
             }
             EndOf::Unread { stage, start, .. } => format!("unread {stage} {start}"),
             EndOf::OwnWork { stage, start, .. } => format!("own work {stage} {start}"),
+            EndOf::Outlives { stage, start, .. } => format!("outlives {stage} {start}"),
             EndOf::Take { take, .. } => format!("take {take}"),
             EndOf::Stall { since, .. } => format!("stall {since}"),
             EndOf::Over { over, .. } => format!("over {}", over.word()),
@@ -1396,6 +1471,10 @@ impl EndOf {
                 stage: stage.clone(),
                 start: *start,
             },
+            EndOf::Outlives { stage, start, .. } => EndKey::Outlives {
+                stage: stage.clone(),
+                start: *start,
+            },
             EndOf::Take { take, .. } => EndKey::Take { take: *take },
             EndOf::Stall { since, .. } => EndKey::Stall { since: *since },
             EndOf::Over { over, .. } => EndKey::Over { over: over.clone() },
@@ -1411,6 +1490,8 @@ impl EndOf {
 /// not land; `unread/<stage>/<start>`, a start whose agent flume could not
 /// read past its stage's working limit; `own-work/<stage>/<start>`, a
 /// start whose agent waited on its own work past that limit;
+/// `outlives/<stage>/<start>`, a start closed never begun whose agent
+/// outlived it past that limit;
 /// `stall/<since>`; or
 /// `over/<dropped|done>`,
 /// a landing keyed by its submission alone. Each notice, collected
@@ -1441,6 +1522,10 @@ pub enum EndKey {
         stage: String,
         start: u32,
     },
+    Outlives {
+        stage: String,
+        start: u32,
+    },
     Stall {
         since: Seconds,
     },
@@ -1450,7 +1535,7 @@ pub enum EndKey {
 }
 
 /// The forms an end's key takes, as a refusal names them.
-pub const END_KEY_FORMS: &str = "stage/<stage>/<start>/<state>, with /<answered> after it where its start had taken answers in its session, submission/<n>/<outcome>, take/<n>, unread/<stage>/<start>, own-work/<stage>/<start>, stall/<since>, or over/<dropped|done>";
+pub const END_KEY_FORMS: &str = "stage/<stage>/<start>/<state>, with /<answered> after it where its start had taken answers in its session, submission/<n>/<outcome>, take/<n>, unread/<stage>/<start>, own-work/<stage>/<start>, outlives/<stage>/<start>, stall/<since>, or over/<dropped|done>";
 
 impl std::fmt::Display for EndKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -1473,6 +1558,7 @@ impl std::fmt::Display for EndKey {
             EndKey::Take { take } => write!(f, "take/{take}"),
             EndKey::Unread { stage, start } => write!(f, "unread/{stage}/{start}"),
             EndKey::OwnWork { stage, start } => write!(f, "own-work/{stage}/{start}"),
+            EndKey::Outlives { stage, start } => write!(f, "outlives/{stage}/{start}"),
             EndKey::Stall { since } => write!(f, "stall/{since}"),
             EndKey::Over { over } => write!(f, "over/{}", over.word()),
         }
@@ -1532,6 +1618,14 @@ impl std::str::FromStr for EndKey {
                 if !stage.is_empty() && stage.iter().all(|part| !part.is_empty()) =>
             {
                 EndKey::OwnWork {
+                    stage: stage.join("/"),
+                    start: small(start)?,
+                }
+            }
+            ["outlives", stage @ .., start]
+                if !stage.is_empty() && stage.iter().all(|part| !part.is_empty()) =>
+            {
+                EndKey::Outlives {
                     stage: stage.join("/"),
                     start: small(start)?,
                 }
@@ -2486,8 +2580,9 @@ pub struct RoundHeld {
 /// The start a stage's deliverable counts from, the first of the stage's
 /// starts since it last delivered, or for a repetition the first start
 /// given its group: its number, when it began, the branch's head it began
-/// at and how many lines `made.jsonl` held then
-/// (a-deliverable-counts-only-when-made-since-its-stage-started).
+/// at, how many lines `made.jsonl` held then and, for a stage that
+/// proposes, Boom's last log entry then. It is the stage's entry, its
+/// first ask (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Counted {
     /// The number of the start that began the count.
@@ -2502,6 +2597,54 @@ pub struct Counted {
     /// How many lines `made.jsonl` held when that start began: the lines
     /// after them count.
     pub made_from: usize,
+    /// Boom's last log entry on the place's drive when that start began,
+    /// for a stage that proposes through a claims profile; none for any
+    /// other stage, and in a count written before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boom: Option<BoomEntry>,
+}
+
+impl Counted {
+    /// The ask the count begins at, the stage's entry.
+    pub fn ask(&self) -> Ask {
+        Ask {
+            at: self.at,
+            head: self.head.clone(),
+            made_from: self.made_from,
+            boom: self.boom.clone(),
+        }
+    }
+}
+
+/// An ask of a stage, which its deliverable counts from: its entry, as its
+/// count holds it, or the newest answer its start took. When it was made,
+/// the branch's head then, how many lines `made.jsonl` held then and, for
+/// a stage that proposes through a claims profile, Boom's last log entry
+/// then, none for any other stage
+/// (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ask {
+    /// When it was made, which a report's write time is read against.
+    pub at: Seconds,
+    /// The branch's head then, else the place's base revision, which a
+    /// commit since, the newest commit touching the change and a committed
+    /// report are read against.
+    pub head: Revision,
+    /// How many lines `made.jsonl` held then: the lines after them count.
+    pub made_from: usize,
+    /// Boom's last log entry on the place's drive then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boom: Option<BoomEntry>,
+}
+
+/// Boom's last log entry at an ask, as one read of the claim store's sends
+/// found it: the entry read, or the words of a read that could not run
+/// (a-reader-keeps-its-own-position).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BoomEntry {
+    Read { entry: u64 },
+    Unread { reason: String },
 }
 
 /// A stage waiting for room on the host
@@ -2531,6 +2674,14 @@ pub struct RoomWait {
     /// never a path. None when it read, and in a wait written before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub live_unread: Option<String>,
+    /// For a conversation's stage retried while an agent the terminal
+    /// brought back stands in the pane of its never-begun start, that
+    /// start, whose pane the wait reads: it holds while the terminal reads
+    /// that agent standing, and ends once it exits
+    /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    /// None for any other wait, and in a wait written before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left: Option<Identity>,
 }
 
 /// A stage's wait to carry the conversation of a start whose agent
@@ -2717,7 +2868,13 @@ impl Made {
 }
 
 /// One start of a stage and its agent, or of a command stage's run.
+/// Whether its agent lives is never a flag of its own: it is the one
+/// observation of the agent, which [`StartHeld::observed`] caches
+/// (one-observation-says-whether-a-starts-agent-lives). A start written
+/// before with a `live` flag reads it once, as [`StartHeld::deserialize`]
+/// says, and is written back with none.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
 pub struct StartHeld {
     /// Whether it is a command stage's run, which is no agent: it took no
     /// room and no account, and its terminal runs its command; false for
@@ -2755,8 +2912,6 @@ pub struct StartHeld {
     /// The agent's own record, once a reading names it.
     pub record: Option<String>,
     pub prompt: Prompt,
-    /// Started and not yet read ended.
-    pub live: bool,
     pub begun_at: Option<Seconds>,
     /// flume's first reading of the agent quiet with nothing delivered.
     pub first_quiet: Option<Seconds>,
@@ -2843,6 +2998,19 @@ pub struct StartHeld {
     /// written before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub counts: Option<Counted>,
+    /// Boom's last log entry on the place's drive when it began, which its
+    /// own count holds, for a stage that proposes through a claims
+    /// profile; a resume's its start's. None for any other stage, and in a
+    /// start written before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boom: Option<BoomEntry>,
+    /// The ask of the newest answer it took, handed to its agent kept open
+    /// or resuming it hibernated, which its deliverable counts from; a
+    /// resume's its start's. None while it took none, for a retry's start,
+    /// whose prompt is no ask, and in a start written before
+    /// (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked: Option<Ask>,
     /// Its span in its place's trace, 16 hex digits, named as the write
     /// that claims it is made, before its agent's command is built; none
     /// in a start written before, until its next write.
@@ -2869,6 +3037,233 @@ pub struct StartHeld {
     /// (the-stop-check-sends-back-an-agent-that-would-go-quiet-with-nothing-done-and-nothing-said).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub own_work_since: Option<Seconds>,
+    /// Whether the terminal's open named its agent, answering opened or
+    /// holding it at its program's question: written once, where the open
+    /// answers; false while flume's opening command runs, and for a start
+    /// the terminal never opened
+    /// (one-observation-says-whether-a-starts-agent-lives).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub named: bool,
+    /// The terminal's words of its open, or its run, where the terminal
+    /// gave it no answer in time: what the open left may come up late, so
+    /// the start's watch says whether anything of it runs, as a named
+    /// one's does, and its stage is closed. None for an open the terminal
+    /// answered, and in a start written before
+    /// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one,
+    /// one-observation-says-whether-a-starts-agent-lives).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unanswered: Option<String>,
+    /// The last observation of its agent a settle wrote, with when: a cache
+    /// that the observation overrides, none until a settle wrote one
+    /// (flumes-record-of-an-agent-follows-what-it-reads-of-the-agent-now).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed: Option<Observed>,
+    /// When a settle first read the agent of the start, closed never
+    /// begun, not quiet, so it holds room past its close; none while no
+    /// settle has (a-start-holds-room-only-while-its-agent-lives).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outlives_since: Option<Seconds>,
+    /// When a settle ended the agent of the start, closed never begun,
+    /// read quiet, so no settle ends or reports it again before its exit;
+    /// none while none has
+    /// (flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_quiet_at: Option<Seconds>,
+}
+
+/// How a start's agent exited, as its watch heard it or its record
+/// holds it: its code read; ended with no code read, as an exit notice on
+/// a process that is not flume's child gives it; gone, the process,
+/// block or lease absent when its watch was armed; a lease lapsed with no
+/// renewal; never opened, no agent named once flume's opening command no
+/// longer ran; never renewed, a watch with no sender by its stage's
+/// limit; read from a record written with `live: false` before
+/// (an-agent-lives-until-its-machine-sends-its-exit); or rebooted, the
+/// start begun before the host's last boot, which no process outlives
+/// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "why", rename_all = "snake_case")]
+pub enum Exit {
+    Code { code: i32 },
+    Ended,
+    Gone,
+    Lapsed,
+    NeverOpened,
+    NeverRenewed,
+    RecordedBefore,
+    Rebooted,
+}
+
+impl Exit {
+    /// The exit in a person's words, as status gives it.
+    pub fn words(&self) -> String {
+        match self {
+            Exit::Code { code } => format!("exited with code {code}"),
+            Exit::Ended => "exited".into(),
+            Exit::Gone => "exited, gone".into(),
+            Exit::Lapsed => "exited, its lease lapsed".into(),
+            Exit::NeverOpened => "exited, never opened".into(),
+            Exit::NeverRenewed => "exited, never renewed".into(),
+            Exit::RecordedBefore => "exited, read from a record written before".into(),
+            Exit::Rebooted => "exited, the host rebooted".into(),
+        }
+    }
+}
+
+/// What a living agent does, as its terminal reads it: working, waiting,
+/// asking a person, or unknown, a reading of it stopped while its watch
+/// heard no exit among them, so it is never quiet by that reading
+/// (one-observation-says-whether-a-starts-agent-lives).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Doing {
+    Working,
+    Waiting,
+    Asking,
+    Unknown,
+}
+
+impl Doing {
+    pub fn name(self) -> &'static str {
+        match self {
+            Doing::Working => "working",
+            Doing::Waiting => "waiting",
+            Doing::Asking => "asking",
+            Doing::Unknown => "unknown",
+        }
+    }
+}
+
+/// What a living agent said, from its own record: whether it started
+/// under its start's identity, received its prompt, and asks a person
+/// (the-agent-seam-answers-from-the-programs-own-record-or-says-unknown).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Said {
+    pub started: crate::Reading,
+    pub received: crate::Reading,
+    pub asking: crate::Reading,
+}
+
+/// The one observation of a start's agent: coming up, while flume's
+/// opening command runs before the terminal names it or its watch has no
+/// sender yet; living until its watch hears its exit, with what it does
+/// and what it said where the observation read them whole; unknown, with
+/// why, while its watch's sender is out of reach; or exited, with how
+/// (one-observation-says-whether-a-starts-agent-lives).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "is", rename_all = "snake_case")]
+pub enum Observation {
+    ComingUp,
+    Lives {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        doing: Option<Doing>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        said: Option<Said>,
+    },
+    Unknown {
+        why: String,
+    },
+    Exited {
+        exit: Exit,
+    },
+}
+
+impl Observation {
+    /// A living agent, its doing and words unread.
+    pub fn lives() -> Observation {
+        Observation::Lives {
+            doing: None,
+            said: None,
+        }
+    }
+
+    /// The exit, where it exited.
+    pub fn exit(&self) -> Option<&Exit> {
+        match self {
+            Observation::Exited { exit } => Some(exit),
+            _ => None,
+        }
+    }
+
+    /// Whether it exited.
+    pub fn exited(&self) -> bool {
+        self.exit().is_some()
+    }
+
+    /// Whether it differs from `other` by its kind or why, never by what
+    /// a living agent does or said, so a record is written only where
+    /// it would say another thing
+    /// (flumes-record-of-an-agent-follows-what-it-reads-of-the-agent-now).
+    pub fn differs(&self, other: &Observation) -> bool {
+        match (self, other) {
+            (Observation::ComingUp, Observation::ComingUp)
+            | (Observation::Lives { .. }, Observation::Lives { .. }) => false,
+            (Observation::Unknown { why }, Observation::Unknown { why: other }) => why != other,
+            (Observation::Exited { exit }, Observation::Exited { exit: other }) => exit != other,
+            _ => true,
+        }
+    }
+
+    /// The observation in a person's words: `coming up`, `lives` and
+    /// what it does, `unknown` and why, or its exit.
+    pub fn words(&self) -> String {
+        match self {
+            Observation::ComingUp => "coming up".into(),
+            Observation::Lives { doing: None, .. } => "lives".into(),
+            Observation::Lives {
+                doing: Some(doing), ..
+            } => format!("lives, {}", doing.name()),
+            Observation::Unknown { why } => format!("unknown: {why}"),
+            Observation::Exited { exit } => exit.words(),
+        }
+    }
+}
+
+/// An observation a settle wrote, and when
+/// (flumes-record-of-an-agent-follows-what-it-reads-of-the-agent-now).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Observed {
+    pub observation: Observation,
+    pub at: Seconds,
+}
+
+impl Serialize for StartHeld {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        StartHeld::serialize(self, serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for StartHeld {
+    /// A start as written, a `live` flag of a start written before read
+    /// once: live as named by its terminal with no observation, which the
+    /// next settle observes, and not live as named and exited, read from a
+    /// record written before at its start's time; neither is written back
+    /// (flumes-record-of-an-agent-follows-what-it-reads-of-the-agent-now).
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        use serde::de::Error;
+        let mut written = serde_json::Value::deserialize(deserializer)?;
+        let live = written
+            .as_object_mut()
+            .and_then(|fields| fields.remove("live"))
+            .and_then(|live| live.as_bool());
+        let mut start = StartHeld::deserialize(written).map_err(D::Error::custom)?;
+        match live {
+            Some(true) => start.named = true,
+            Some(false) => {
+                start.named = true;
+                if !start.exited() {
+                    start.observed = Some(Observed {
+                        observation: Observation::Exited {
+                            exit: Exit::RecordedBefore,
+                        },
+                        at: start.started_at,
+                    });
+                }
+            }
+            None => {}
+        }
+        Ok(start)
+    }
 }
 
 /// When settles read a start's agent waiting: `since`, the first that did
@@ -2880,6 +3275,16 @@ pub struct WaitingRead {
 }
 
 impl StartHeld {
+    /// Whether its record holds its agent's exit, which is final: no
+    /// watch is armed for it again, and only a start whose record holds
+    /// none may still be live
+    /// (one-observation-says-whether-a-starts-agent-lives).
+    pub fn exited(&self) -> bool {
+        self.observed
+            .as_ref()
+            .is_some_and(|observed| observed.observation.exited())
+    }
+
     /// The start its deliverable counts from: its `counts`, or else its
     /// own number, time, head and lines of `made.jsonl`.
     pub fn counted(&self) -> Counted {
@@ -2893,7 +3298,16 @@ impl StartHeld {
             at: self.started_at,
             head: self.start_head.clone(),
             made_from: self.made_from,
+            boom: self.boom.clone(),
         }
+    }
+
+    /// The stage's last ask, which its deliverable counts from: the ask of
+    /// the newest answer this start took, else the stage's entry, the ask
+    /// its [`StartHeld::counted`] holds
+    /// (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
+    pub fn last_ask(&self) -> Ask {
+        self.asked.clone().unwrap_or_else(|| self.counted().ask())
     }
 }
 
@@ -3201,6 +3615,15 @@ pub struct SubmissionHeld {
     /// before (a-landing-the-forge-refused-is-held-and-neither-fails-nor-lands).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub landing_refused: bool,
+    /// flume host ended before the merge queue answered the submit it was
+    /// making, as its next start marked it: the submission is due, whatever
+    /// holds it, and the next settle takes the entry that the merge queue
+    /// made of it, or submits again where it made none. False in a state
+    /// written before
+    /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages,
+    /// an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut_off: bool,
 }
 
 impl SubmissionHeld {

@@ -135,6 +135,34 @@ given() {
     given+=(FLUME_BRANCH="$(word FLUME_BRANCH)")
   fi
 }
+# The start's lease, held as the printed line holds it while its agent
+# runs: `flume ack leased` in the start's environment (the words given),
+# its command standing in for Claude Code until `unleash` ends it, or the
+# scratch goes, so the start is heard living and then exited by its lease
+# (an-agent-lives-until-its-machine-sends-its-exit).
+lease() {
+  local held log=$scratch/lease-${#residents[@]}.log
+  unleashed=$scratch/unleashed-${#residents[@]}
+  # The command's own shell expands its arguments.
+  # shellcheck disable=SC2016
+  (cd "$place" && exec env "$@" "$flume" ack leased -- sh -c \
+    'while [ ! -e "$0" ] && [ -d "$1" ]; do sleep 0.1; done' "$unleashed" "$scratch") \
+    >"$log" 2>&1 &
+  holder=$!
+  residents+=("$holder")
+  for _ in $(seq 1 100); do
+    held=$(find "$XDG_STATE_HOME" -path "*$(basename "$place")*" -name '*.lease' | head -n 1)
+    [ -n "$held" ] && jq -e '.until != null' "$held" >/dev/null 2>&1 && return
+    sleep 0.1
+  done
+  fail "the start's lease was not held: $(cat "$log")"
+}
+# The agent's exit: the lease's command ends, and `ack leased` ends the
+# lease and asks flume host to settle the place.
+unleash() {
+  : >"$unleashed"
+  wait "$holder" || fail "flume ack leased exited $?"
+}
 plugin=$(printf '%s\n' "$printed" | tr ' ' '\n' | sed -n '/^--plugin-dir$/{n;p;}')
 given
 agent=("${given[@]}" CLAUDE_PLUGIN_ROOT="$plugin" PATH="$hookpath")
@@ -180,7 +208,8 @@ for _ in 1 2 3; do
 done
 [ "$(state)" = "$before" ] || fail "status-line wrote flume's state"
 
-# The started ack.
+# The started ack, its agent run under its lease.
+lease "${given[@]}"
 [ "$(status | jq -r .agent.started)" = no ] || fail "started before the ack"
 hook session-start session-start.json "${agent[@]}" >/dev/null || fail "session-start exited non-zero"
 [ "$(status | jq -r .agent.started)" = yes ] || fail "the started ack was not taken"
@@ -241,7 +270,8 @@ jq -e --argjson ran "$ran" '.error == "rate_limit"
   fail "the agent's record does not hold the failure's error, words and time: $(cat "${failure:-/dev/null}")"
 
 # On quiet: the prompt received, a commit made, the stop let through, and
-# once the session ended the place settles itself on to the next stage.
+# once the session ended and its agent exited the place settles itself on
+# to the next stage.
 prompt=$(cd "$repo" && "$flume" prompt "$place" code --json | jq -r .prompt.text)
 jq -c --arg prompt "$prompt" --arg transcript "$scratch/transcript.jsonl" --arg cwd "$place" \
   '.prompt = $prompt | .transcript_path = $transcript | .cwd = $cwd' \
@@ -252,6 +282,7 @@ git -C "$place" -c core.hooksPath=/dev/null commit --quiet -m "fix the parser"
 out=$(hook stop stop.json "${agent[@]}")
 [ -z "$out" ] || fail "a stop with the deliverable made was blocked: $out"
 hook session-end session-end.json "${agent[@]}" >/dev/null
+unleash
 for _ in $(seq 1 40); do
   [ "$(status | jq -r .current)" = review ] && break
   sleep 0.25
@@ -337,8 +368,8 @@ jq -e '.mode == {"asked": "bypassPermissions", "began": "manual"} and .different
 # A carried start in another session: a pool of two accounts whose homes
 # share one projects folder by a link. The fix's code agent under carry-1
 # takes its prompt in the fixtures' session, its transcript in carry-1's
-# home; its turn fails at the session limit and its session ends, and a
-# settle reads it spent and starts the stage under carry-2, resuming that
+# home; its turn fails at the session limit, its session ends and its agent
+# exits, and a settle reads it spent and starts the stage under carry-2, resuming that
 # session. That start's SessionStart names another session: no started
 # ack, and the agent's record says it came up in another session, naming
 # neither
@@ -365,6 +396,7 @@ given
 four=("${given[@]}" CLAUDE_PLUGIN_ROOT="$plugin" PATH="$hookpath" CLAUDE_CONFIG_DIR="$scratch/home-1")
 resumed=$scratch/home-1/projects/place/4e3c05c8-51c4-4449-8577-4f7038e394bf.jsonl
 cp "$fixtures/transcript.jsonl" "$resumed"
+lease "${given[@]}"
 transcript=$resumed hook session-start session-start.json "${four[@]}" >/dev/null
 [ "$(status | jq -r .agent.started)" = yes ] || fail "the first start under carry-1 was not acked"
 prompt=$(cd "$repo" && "$flume" prompt "$place" code --json | jq -r .prompt.text)
@@ -373,6 +405,7 @@ jq -c --arg prompt "$prompt" --arg transcript "$resumed" --arg cwd "$place" \
   "$fixtures/user-prompt-submit.json" | env "${four[@]}" "$flume" hook user-prompt-submit
 transcript=$resumed hook stop-failure stop-failure-limit.json "${four[@]}" >/dev/null
 transcript=$resumed hook session-end session-end.json "${four[@]}" >/dev/null
+unleash
 (cd "$repo" && "$flume" settle "$place" >/dev/null) || fail "the settle of the spent start"
 [ "$(status | jq -c .agent.conversation)" = '{"from":1,"carried":true}' ] ||
   fail "the start after the spent one does not carry its conversation: $(status | jq -c .agent)"

@@ -405,12 +405,6 @@ impl AgentHarness for Harness {
             .expect("the refusal");
     }
 
-    fn end_session(&self, identity: &Identity) {
-        self.record(identity)
-            .mark_ended("prompt_input_exit")
-            .expect("the mark");
-    }
-
     fn say_last(&self, identity: &Identity, words: &str) {
         let line = serde_json::json!({
             "type": "assistant",
@@ -670,7 +664,7 @@ fn claude_code_builds_every_part() {
     let harness = Harness::new();
     let seam = &harness.seam;
     let parts = seam.parts();
-    assert_eq!(Part::ALL.len(), 16);
+    assert_eq!(Part::ALL.len(), 15);
     for part in Part::ALL {
         assert!(
             parts.builds(part),

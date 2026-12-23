@@ -28,7 +28,7 @@ impl Engine {
         }
         let index = held.current?;
         let stage = &held.stages[index];
-        let agent = stage.start.as_ref().filter(|start| start.live);
+        let agent = stage.start.as_ref().filter(|start| !start.exited());
         let state = match agent {
             Some(_) if stage.state == StageState::Starting => "starting".to_string(),
             Some(start) => {
@@ -88,7 +88,9 @@ impl Engine {
 
     /// The state a live place's agent is counted by: none where the place
     /// waits or has no live agent, else the state in `agents` read for
-    /// the place, or read now where none was.
+    /// the place, or read now where none was, its life through the memo of
+    /// the status that reads it, so that status reads its watch once
+    /// (one-observation-says-whether-a-starts-agent-lives).
     fn counted_state(
         &self,
         held: &HeldState,
@@ -111,7 +113,9 @@ impl Engine {
     /// what a terminal names of it when that terminal names no workspace
     /// of each session. Each agent is counted by its state in `agents`, and
     /// an agent that status did not read is read once, the places side by
-    /// side (status-reads-each-fact-where-it-lives-and-changes-nothing).
+    /// side, its life through the status's one memo of each start's life
+    /// (status-reads-each-fact-where-it-lives-and-changes-nothing,
+    /// one-observation-says-whether-a-starts-agent-lives).
     pub(crate) fn bases(
         &self,
         every: &[HeldState],
