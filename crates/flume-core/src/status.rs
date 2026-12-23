@@ -162,7 +162,7 @@ impl Engine {
                 (*held, submission, copies)
             })
             .collect();
-        let places = side_by_side(&read, |(held, submission, copies)| {
+        let mut places = side_by_side(&read, |(held, submission, copies)| {
             let on_branch =
                 base_place(&held.place.kind).then(|| on_branch_in(&every.held, &held.place));
             self.place_status_read(held, submission.clone(), copies.clone(), on_branch, &owing)
@@ -171,9 +171,10 @@ impl Engine {
             .iter()
             .filter_map(|status| Some((status.place.clone(), status.agent.as_ref()?.state)))
             .collect();
+        let terminals = self.read_terminals(&held, &mut places, &every.held, &agents);
         Answer::Status {
             places,
-            host: self.host_status(&every, &agents, &owing),
+            host: self.host_status(&every, terminals, &owing),
             repositories: vec![],
         }
     }
@@ -275,14 +276,17 @@ impl Engine {
             .remove(&0)
             .unwrap_or_default();
         let on_branch = base_place(&held.place.kind).then(|| self.on_branch(&held.place));
-        self.place_status_read(held, submission, copies, on_branch, &self.owing())
+        let mut status = self.place_status_read(held, submission, copies, on_branch, &self.owing());
+        self.read_shown(held, &mut status);
+        status
     }
 
     /// Every fact of one place, as it stands when asked, its submission
     /// as `submission` read it where its repository's merge queue was
     /// read for it, the copies of its repository as `copies` read them,
     /// the places on a base place's branch as `on_branch` gives them, and
-    /// its ends' deliveries as `owing` read them.
+    /// its ends' deliveries as `owing` read them; but where its terminal
+    /// shows its clues, which the caller reads for all its places at once.
     fn place_status_read(
         &self,
         held: &HeldState,

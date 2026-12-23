@@ -201,8 +201,8 @@ use crate::host::process::program_path;
 use flume_seams::{
     AgentCommand, AgentState, AgentsIn, Attached, Closed, Clues, FolderTrust, Identity, Key,
     KeyName, NamedAgent, OpenIn, Opened, PlaceRef, ProgramProcess, Relay, RelayScreen, Sent,
-    SentWatching, SessionRuns, Shown, ShownAt, Terminal, TerminalTidy, ToSession, Typed, View,
-    ViewCommand,
+    SentWatching, SessionRuns, Shown, ShownAt, StatusAsk, StatusReading, Terminal, TerminalTidy,
+    ToSession, Typed, View, ViewCommand,
 };
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -904,15 +904,21 @@ impl Herdr {
     /// on each server, oldest first; one recorded before records were
     /// kept by server read as its server's.
     fn base_records(&self, place: &PlaceRef) -> Vec<Record> {
+        let of_base = self.of_base(place);
+        let mut records = self.records_of("workspaces", "workspace");
+        records.retain(of_base);
+        records
+    }
+
+    /// Whether a workspace's record is one of the place's repository and
+    /// base.
+    fn of_base<'a>(&self, place: &'a PlaceRef) -> impl Fn(&Record) -> bool + 'a {
         let before = self.workspace_record_before(place);
-        self.records_of("workspaces", "workspace")
-            .into_iter()
-            .filter(|record| {
-                record.path == before
-                    || (record.value["repository"].as_str() == Some(place.repository.as_str())
-                        && record.value["base"].as_str() == Some(place.base.as_str()))
-            })
-            .collect()
+        move |record| {
+            record.path == before
+                || (record.value["repository"].as_str() == Some(place.repository.as_str())
+                    && record.value["base"].as_str() == Some(place.base.as_str()))
+        }
     }
 
     /// The workspace recorded for the place's repository and base on the
@@ -927,14 +933,18 @@ impl Herdr {
     /// first; one recorded before records were kept by server read as its
     /// server's.
     fn tab_records(&self, place: &PlaceRef) -> Vec<Record> {
+        let of_place = self.of_place(place);
+        let mut records = self.records_of("tabs", "tab");
+        records.retain(of_place);
+        records
+    }
+
+    /// Whether a tab's record is one of the place's.
+    fn of_place<'a>(&self, place: &'a PlaceRef) -> impl Fn(&Record) -> bool + 'a {
         let before = self.tab_record_before(&place.location);
-        self.records_of("tabs", "tab")
-            .into_iter()
-            .filter(|record| {
-                record.path == before
-                    || record.value["place"].as_str() == Some(place.location.as_str())
-            })
-            .collect()
+        move |record| {
+            record.path == before || record.value["place"].as_str() == Some(place.location.as_str())
+        }
     }
 
     fn kept(&self, identity: &Identity) -> Option<Kept> {
@@ -993,15 +1003,6 @@ impl Herdr {
                     record.get("pane")?.as_str()?.to_string(),
                 ))
             })
-            .collect()
-    }
-
-    /// Every tab flume made for a place still recorded, by server and id.
-    fn place_tabs(&self) -> BTreeSet<(PathBuf, String)> {
-        self.records_of("tabs", "tab")
-            .into_iter()
-            .filter(|record| record.value.get("place").is_some())
-            .map(|record| (record.socket, record.id))
             .collect()
     }
 
@@ -1851,7 +1852,7 @@ impl Herdr {
             }
             Call::Unanswered(words) => return Err(words),
         };
-        let places = self.place_tabs();
+        let places = place_tabs(&self.records_of("tabs", "tab"));
         Ok(Some(
             tabs["tabs"]
                 .as_array()
@@ -1877,14 +1878,127 @@ impl Herdr {
         let foreign = self
             .foreign_panes(socket, workspace, opened, |_| true)
             .ok()?;
-        (!foreign.is_empty()).then(|| {
-            format!(
-                "the workspace {} ({workspace}), held by the pane {} flume did not open",
-                record.label(),
-                foreign.join(", ")
-            )
-        })
+        held_by(record, &foreign)
     }
+
+    /// Each tab or pane, as `kind` says, that the server at `socket` holds
+    /// in any workspace, by one call; none where it refuses or gives no
+    /// answer.
+    fn listed(&self, socket: &Path, kind: &str) -> Option<Vec<Value>> {
+        match self.ask(socket, &[kind, "list"]) {
+            Call::Answered(answer) => answer[format!("{kind}s")].as_array().cloned(),
+            Call::Refused { .. } | Call::Unanswered(_) => None,
+        }
+    }
+
+    /// Each of `workspaces` that `held_workspace` would name, in its words
+    /// and their order, from each server's tabs as `listed` holds them and
+    /// one listing of the panes of each server where one could be held. A
+    /// workspace of which its server lists no tab is one herdr no longer
+    /// has.
+    fn held_workspaces(
+        &self,
+        workspaces: &[Record],
+        listed: &BTreeMap<&Path, Vec<Value>>,
+        tabs: &[Record],
+        opened: &BTreeSet<(PathBuf, String)>,
+    ) -> Vec<String> {
+        let places = place_tabs(tabs);
+        let within = |record: &Record, part: &Value| {
+            part["workspace_id"].as_str() == Some(record.id.as_str())
+        };
+        let recorded = |among: &BTreeSet<(PathBuf, String)>, record: &Record, id: &str| {
+            among.contains(&(record.socket.clone(), id.to_string()))
+        };
+        let without_places: Vec<&Record> = workspaces
+            .iter()
+            .filter(|record| {
+                let mut tabs = listed
+                    .get(record.socket.as_path())
+                    .into_iter()
+                    .flatten()
+                    .filter(|tab| within(record, tab))
+                    .peekable();
+                tabs.peek().is_some()
+                    && !tabs
+                        .filter_map(|tab| tab["tab_id"].as_str())
+                        .any(|tab| recorded(&places, record, tab))
+            })
+            .collect();
+        let servers: BTreeSet<&Path> = without_places
+            .iter()
+            .map(|record| record.socket.as_path())
+            .collect();
+        let panes: BTreeMap<&Path, Vec<Value>> = servers
+            .into_iter()
+            .filter_map(|socket| Some((socket, self.listed(socket, "pane")?)))
+            .collect();
+        without_places
+            .into_iter()
+            .filter_map(|record| {
+                let foreign: Vec<String> = panes
+                    .get(record.socket.as_path())?
+                    .iter()
+                    .filter(|pane| within(record, pane))
+                    .filter_map(|pane| pane["pane_id"].as_str())
+                    .filter(|pane| !recorded(opened, record, pane))
+                    .map(str::to_string)
+                    .collect();
+                held_by(record, &foreign)
+            })
+            .collect()
+    }
+
+    /// Where the place's clues show, as `shown_at` gives it, from the
+    /// records of every workspace and every tab.
+    fn shown_among(
+        &self,
+        workspaces: &[Record],
+        tabs: &[Record],
+        place: &PlaceRef,
+        agent: Option<&Identity>,
+    ) -> ShownAt {
+        let pane = agent.and_then(|agent| self.pane(agent));
+        let (of_place, of_base) = (self.of_place(place), self.of_base(place));
+        let tabs: Vec<&Record> = tabs.iter().filter(|tab| of_place(tab)).collect();
+        let tab = pane
+            .as_ref()
+            .and_then(|pane| tabs.iter().find(|tab| tab.socket == pane.socket))
+            .or(tabs.last());
+        let bases: Vec<&Record> = workspaces.iter().filter(|base| of_base(base)).collect();
+        let base = match tab {
+            Some(tab) => bases.iter().find(|base| base.socket == tab.socket),
+            None => bases.last(),
+        };
+        ShownAt {
+            place: tab.map(|tab| tab.named()),
+            agent: pane.map(|pane| pane.session()),
+            base: base.map(|base| base.named()),
+            bases: bases.iter().map(|base| base.named()).collect(),
+        }
+    }
+}
+
+/// Every tab of `tabs` flume made for a place still recorded, by server
+/// and id.
+fn place_tabs(tabs: &[Record]) -> BTreeSet<(PathBuf, String)> {
+    tabs.iter()
+        .filter(|record| record.value.get("place").is_some())
+        .map(|record| (record.socket.clone(), record.id.clone()))
+        .collect()
+}
+
+/// The workspace `record` names, named with the panes `foreign` that hold
+/// it; none where there are none.
+fn held_by(record: &Record, foreign: &[String]) -> Option<String> {
+    (!foreign.is_empty()).then(|| {
+        format!(
+            "the workspace {} ({}), held by the pane {} flume did not open",
+            record.label(),
+            record.id,
+            foreign.join(", ")
+        )
+    })
 }
 
 /// The pane the calling command runs in, as herdr's environment names it.
@@ -2981,11 +3095,47 @@ impl Terminal for Herdr {
     }
 
     fn kept(&self) -> Vec<String> {
-        let opened = self.opened_panes();
-        self.records_of("workspaces", "workspace")
+        self.read_for_status(&StatusAsk {
+            kept: true,
+            shown: vec![],
+        })
+        .kept
+    }
+
+    /// The records of workspaces and of tabs read once for all that is
+    /// asked, and, where what is kept is asked, one `tab list` on each
+    /// server a workspace's record names and at most one `pane list`, none
+    /// naming a workspace: a server that refuses or gives no answer names
+    /// nothing. The panes flume opened are read before herdr's tabs, and
+    /// the tabs' records after them, so a place that goes meanwhile leaves
+    /// its panes known as flume's, and one that opens its tab.
+    fn read_for_status(&self, ask: &StatusAsk) -> StatusReading {
+        let workspaces = self.records_of("workspaces", "workspace");
+        let opened = if ask.kept {
+            self.opened_panes()
+        } else {
+            BTreeSet::new()
+        };
+        let servers: BTreeSet<&Path> = workspaces
             .iter()
-            .filter_map(|record| self.held_workspace(record, &opened))
-            .collect()
+            .filter(|_| ask.kept)
+            .map(|record| record.socket.as_path())
+            .collect();
+        let listed: BTreeMap<&Path, Vec<Value>> = servers
+            .into_iter()
+            .filter_map(|socket| Some((socket, self.listed(socket, "tab")?)))
+            .collect();
+        let tabs = self.records_of("tabs", "tab");
+        StatusReading {
+            kept: self.held_workspaces(&workspaces, &listed, &tabs, &opened),
+            shown: ask
+                .shown
+                .iter()
+                .map(|shown| {
+                    self.shown_among(&workspaces, &tabs, &shown.place, shown.agent.as_ref())
+                })
+                .collect(),
+        }
     }
 
     fn show(&self, place: &PlaceRef, clues: &Clues) -> Shown {
@@ -3051,23 +3201,12 @@ impl Terminal for Herdr {
     /// newest where the place has no tab; and each of the base's
     /// workspaces, on every server; each from the records alone.
     fn shown_at(&self, place: &PlaceRef, agent: Option<&Identity>) -> ShownAt {
-        let pane = agent.and_then(|agent| self.pane(agent));
-        let tabs = self.tab_records(place);
-        let tab = pane
-            .as_ref()
-            .and_then(|pane| tabs.iter().find(|tab| tab.socket == pane.socket))
-            .or(tabs.last());
-        let bases = self.base_records(place);
-        let base = match tab {
-            Some(tab) => bases.iter().find(|base| base.socket == tab.socket),
-            None => bases.last(),
-        };
-        ShownAt {
-            place: tab.map(Record::named),
-            agent: pane.map(|pane| pane.session()),
-            base: base.map(Record::named),
-            bases: bases.iter().map(Record::named).collect(),
-        }
+        self.shown_among(
+            &self.records_of("workspaces", "workspace"),
+            &self.records_of("tabs", "tab"),
+            place,
+            agent,
+        )
     }
 
     fn setup(&self) -> Vec<String> {
@@ -3447,6 +3586,7 @@ mod tests {
     use super::*;
 
     mod hand_off;
+    mod status_reading;
 
     #[test]
     fn the_callers_pane_is_named_by_herdrs_environment() {

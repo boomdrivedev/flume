@@ -1169,6 +1169,10 @@ impl Terminal for Counted {
         self.call().shown_at(place, agent)
     }
 
+    fn read_for_status(&self, ask: &StatusAsk) -> StatusReading {
+        self.call().read_for_status(ask)
+    }
+
     fn setup(&self) -> Vec<String> {
         self.call().setup()
     }

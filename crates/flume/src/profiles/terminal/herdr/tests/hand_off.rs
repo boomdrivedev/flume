@@ -384,9 +384,9 @@ impl Terminal for Handed {
 
 /// The world's resolver, each terminal profile it carries answered by
 /// `terminal`.
-struct Through {
-    fakes: Arc<FakeResolver>,
-    terminal: Arc<dyn Terminal>,
+pub(super) struct Through {
+    pub(super) fakes: Arc<FakeResolver>,
+    pub(super) terminal: Arc<dyn Terminal>,
 }
 
 impl Resolver for Through {
