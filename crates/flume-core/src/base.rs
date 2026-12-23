@@ -86,6 +86,14 @@ impl Engine {
         on_branch_in(&self.every_held(), place)
     }
 
+    /// How many places of `every`, one reading of the places, are being
+    /// made or live on a base place's branch; none for any other place. A
+    /// reader of many places gives each the reading it holds, so no base
+    /// place reads the places again.
+    pub(crate) fn on_branch_count_in(every: &[HeldState], held: &HeldState) -> Option<usize> {
+        base_place(&held.place.kind).then(|| on_branch_in(every, &held.place).len())
+    }
+
     /// How many places are being made or live on a base place's branch;
     /// none for any other place, whose wait reads no other place.
     pub(crate) fn on_branch_count(&self, held: &HeldState) -> Option<usize> {

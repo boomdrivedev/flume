@@ -1361,6 +1361,15 @@ The drive store seam (`each-tool-keeps-its-own-store-for-each-drive`) SHALL give
 - **WHEN** the drive store scenarios commit a place's `PlaceLaunched`, a `QuestionAsked` and a `MoveMade` of that question, and then the move's `MoveAnswered`
 - **THEN** after the move, `places` gives the question with its id, its time and its moves and the place's move with no answer, and the moves with no answer give it; after its answer, `places` gives the move with its answer, and the moves with no answer give none
 
+### Requirement: The drive store gives the places of some ids
+
+The drive store seam SHALL give, by a set of ids, those of its places that the ids name, in order of id and with the facts that `places` gives, and none for an id that it does not hold, or why they cannot be read.
+
+#### Scenario: Some places read by their ids
+
+- **WHEN** the drive store scenarios commit two places, and read them by both ids, by one of their ids beside an id that the store does not hold, and by no id
+- **THEN** the first read equals `places`, the second gives the one place, and the third gives none
+
 ### Requirement: The types of the drive store
 
 The seam SHALL pass flume's events, each of one version of flume's store's schema, and a place as the store gives it: its id, its lease, the facts it was launched with, its end with its outcome and commit, its stages by their names, each with its runs and each run's ends, its questions with their ids, times, moves, holds and answers, and each move made on its questions with its answer. The place seam's reference to a place SHALL carry the place's drive.

@@ -98,16 +98,17 @@ impl crate::Engine {
     /// Hands on the host's reading at a settle of every place: the places
     /// standing, counted by kind, state in the list's words and whom they
     /// wait on, a tidied place's kept document none of them; and each
-    /// stream's agents running and room, as status reads the room.
+    /// stream's agents running and room, as status reads the room. One
+    /// reading of the places gives it all.
     pub(crate) fn read_host(&self) {
         let mut counted: std::collections::BTreeMap<(String, String, Option<String>), u64> =
             std::collections::BTreeMap::new();
-        for read in self.store.read_every() {
-            let held = &read.state;
+        let every = self.every_held();
+        for held in &every {
             if matches!(held.phase, Phase::Tidied { .. }) {
                 continue;
             }
-            let (state, on) = self.state_of_place(held);
+            let (state, on) = self.state_of_place(&every, held);
             let on = on.map(|on| party_of(on).to_string());
             *counted
                 .entry((held.place.kind.name.clone(), state, on))
@@ -123,7 +124,7 @@ impl crate::Engine {
             })
             .collect();
         let streams = self
-            .queue()
+            .queue_seen(&every, &crate::observe::Seen::default())
             .streams
             .iter()
             .map(|(stream, room)| StreamAgents {
@@ -1814,6 +1815,76 @@ pub(crate) mod tests {
         assert_eq!(encode("fix/one"), "fix/one");
         assert_eq!(encode("a,b=c d"), "a%2Cb%3Dc%20d");
     }
+
+    #[test]
+    fn the_hosts_reading_and_the_list_read_the_places_once() {
+        // 20 base places, each with one live place on its branch.
+        let world = World::new();
+        for n in 0..20 {
+            let branch = format!("train/{n}");
+            let mut base = held();
+            base.place.id = flume_seams::PlaceId::new(format!("/data/places/x/train--{n}"));
+            base.place.name = n.to_string();
+            base.place.branch = branch.clone();
+            base.place.kind.name = "train".into();
+            base.place.kind.lands = true;
+            base.place.kind.stages = vec![];
+            base.stages = vec![];
+            base.current = None;
+            let mut on_it = held();
+            on_it.place.id = flume_seams::PlaceId::new(format!("/data/places/x/fix--{n}"));
+            on_it.place.name = n.to_string();
+            on_it.place.branch = format!("fix/{n}");
+            on_it.place.base = branch;
+            for state in [base, on_it] {
+                let state = crate::tests::seeded(&world.drive, state);
+                world.store.put(&state.place.id.clone(), state);
+            }
+        }
+        let engine = world.engine();
+        let read_once = |by: &str| {
+            assert_eq!(
+                (
+                    world.store.log.count("read_every"),
+                    world.drive.log.count("places_of"),
+                    world.drive.log.count("places"),
+                ),
+                (1, 1, 0),
+                "the readings of the places by {by}"
+            );
+            world.store.log.clear();
+            world.drive.log.clear();
+        };
+        world.store.log.clear();
+        world.drive.log.clear();
+        world.telemetry.clear();
+        engine.read_host();
+        read_once("the host's reading");
+        let signals = world.telemetry.signals();
+        let [Signal::Host(reading)] = signals.as_slice() else {
+            panic!("no one reading of the host: {signals:?}");
+        };
+        let on_places: Vec<_> = reading
+            .places
+            .iter()
+            .filter(|standing| standing.kind == "train")
+            .map(|standing| (standing.on.as_deref(), standing.count))
+            .collect();
+        assert_eq!(on_places, [(Some("places"), 20)]);
+
+        let crate::Answer::List { places, .. } = engine.list(false) else {
+            panic!("the list answered otherwise");
+        };
+        read_once("the list");
+        assert_eq!(places.len(), 40);
+        for base in places
+            .iter()
+            .filter(|place| place.name.starts_with("train"))
+        {
+            assert!(base.line.contains("1 on its branch"), "{}", base.line);
+        }
+    }
+
     #[test]
     fn the_hosts_reading_names_no_place() {
         // A settle of the watch's hands on one reading of the host: the
