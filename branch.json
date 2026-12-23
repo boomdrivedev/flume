@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/flumes-test-programs-are-smaller",
+  "log": "sluice/log@1",
+  "base": "be24780c663e299b1337eee9f111a8335e376393",
+  "verified": true,
+  "covered_by": {
+    "at": "be24780c663e299b1337eee9f111a8335e376393",
+    "result": "passed",
+    "ran": 6,
+    "replayed": 44
+  },
+  "window": 4,
+  "next_place": 3,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "be24780c663e299b1337eee9f111a8335e376393",
+  "made_from": "main",
+  "kept": "2026-12-23T17:47:41Z",
+  "pool_starts": {
+    "forge": [
+      3
+    ]
+  }
+}

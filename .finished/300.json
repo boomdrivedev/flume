@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 300,
+  "branch": "bolt/flumes-test-programs-are-smaller",
+  "head": "12b0452ea081435fbab67f54af771e73d86d53b4",
+  "from": {
+    "agent": "chore/flumes-dev-profile-keeps-line-tables-alone",
+    "worktree": "chore/flumes-dev-profile-keeps-line-tables-alone",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/chore--flumes-dev-profile-keeps-line-tables-alone",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-23T17:44:41Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "984e369b5bc377a0b1e400a7dea9479dd75e1ac9",
+    "on": "e9e53f8ca773800e733c1e71a2d057d09a4c0c31",
+    "submissions": [
+      300
+    ]
+  },
+  "result": "passed",
+  "landed_as": "be24780c663e299b1337eee9f111a8335e376393",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 161000,
+  "span": "00-7cb39c6e810cd149d0f8ed6c27b02cda-2ec4dbc093c4a736-01"
+}
