@@ -18,6 +18,7 @@
 //! stands pending, and it goes once every end is delivered or its caller
 //! drops it.
 
+use crate::acts::unanswered_start;
 use crate::answer::and_list;
 use crate::prompt::group_name;
 use crate::{Engine, Step};
@@ -30,7 +31,9 @@ pub const NOTICE_BRIEF: usize = 60;
 /// place, its brief's first line cut at [`NOTICE_BRIEF`] characters, what
 /// ended, until when a stop-short's agent is kept open for its answer,
 /// the end's key, for a stage flume ended short for its quiet agent the
-/// one command that clears it ([`clear_command`]), and the command that
+/// one command that clears it ([`clear_command`]), for an agent that
+/// outlives its start the one that ends it by force, where flume would take
+/// it ([`unanswered_start`]), and the command that
 /// reads it whole: `flume inbox` where the place, as `held` gives it when
 /// the end's delivery is recorded, waits on a move of its caller's, which
 /// gives the question and how to answer it, and `flume status <place>`
@@ -55,7 +58,7 @@ pub fn notice(held: &HeldState, of: &EndOf) -> String {
     // (a-stuck-stage-ends-short-in-flumes-words-with-one-notice,
     // a-stage-that-proposes-waits-on-the-persons-round-in-boom).
     let clear = match of {
-        EndOf::Outlives { stage, .. } => {
+        EndOf::Outlives { stage, .. } if unanswered_in(held).is_none() => {
             format!("; end it by force: {}", force_command(held, stage))
         }
         EndOf::Stage { stage, end, .. }
@@ -75,11 +78,24 @@ pub fn notice(held: &HeldState, of: &EndOf) -> String {
     )
 }
 
+/// The start of the place for which flume refuses every act that ends its
+/// agents, as flume last recorded each start's observation.
+fn unanswered_in(held: &HeldState) -> Option<&StartHeld> {
+    unanswered_start(held, |start| {
+        start
+            .observed
+            .as_ref()
+            .map(|observed| observed.observation.clone())
+    })
+    .map(|(start, _)| start)
+}
+
 /// The words of the end of the start `start` of `stage`, closed never
 /// begun, whose agent outlived it past its limit: the agent, that it holds
 /// room and that flume does not end it, or, where the last observation of
-/// it is unknown, that the terminal has not answered whether it runs, so
-/// none can be ended yet
+/// it is unknown, that the terminal has not answered whether it runs. Where
+/// flume refuses the forced end, for this start or another of the place,
+/// they say that there is nothing to run, and until when
 /// (a-start-holds-room-only-while-its-agent-lives,
 /// flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
 fn outlives_words(held: &HeldState, stage: &str, start: u32) -> String {
@@ -96,7 +112,12 @@ fn outlives_words(held: &HeldState, stage: &str, start: u32) -> String {
     let unread = start
         .and_then(|start| start.observed.as_ref())
         .is_some_and(|observed| matches!(observed.observation, Observation::Unknown { .. }));
-    if unread {
+    if unread && start.is_some_and(|start| start.unanswered.is_some()) {
+        return format!(
+            "{stage} was closed never begun, and past its limit the terminal has not answered whether {agent} runs. It is unknown, and holds its room until the terminal answers. There is nothing to run: until then flume refuses a stop, a retry or a drop of this place, forced or not."
+        );
+    }
+    let words = if unread {
         format!(
             "{stage} was closed never begun, and past its limit the terminal has not answered whether {agent} runs: it holds room until the terminal answers, and flume ends nothing before"
         )
@@ -104,6 +125,13 @@ fn outlives_words(held: &HeldState, stage: &str, start: u32) -> String {
         format!(
             "{stage} was closed never begun, and {agent} outlives it past its limit: it is not quiet, so it holds room until it exits, and flume does not end it"
         )
+    };
+    match unanswered_in(held) {
+        Some(other) => format!(
+            "{words}. There is nothing to run: the terminal has not answered whether anything of {} runs, and until it does flume refuses a stop, a retry or a drop of this place, forced or not.",
+            other.identity
+        ),
+        None => words,
     }
 }
 
