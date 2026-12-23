@@ -4116,6 +4116,46 @@ fn every_ends_key_round_trips() {
     assert!(!end.noticed(), "a notice carries the drop");
 }
 
+/// seam-contracts' "The end round-trips": the end of a place with nothing
+/// left to do reads back equal from held state and its key from its token
+/// alone, and is noticed and owed to every recipient, a role's address
+/// among them (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
+#[test]
+fn an_end_with_nothing_left_round_trips() {
+    let nothing = EndOf::Nothing {
+        words: "nothing was left to do".into(),
+    };
+    assert_eq!(
+        serde_json::to_value(&nothing).expect("written"),
+        serde_json::json!({"of": "nothing", "words": "nothing was left to do"})
+    );
+    assert_eq!(nothing.key(), "over nothing");
+    let key = nothing.end_key();
+    assert_eq!(key.to_string(), "over/nothing");
+    assert_eq!("over/nothing".parse::<EndKey>(), Ok(key.clone()));
+    round_trips(key);
+    let mut state = held();
+    state.place.recipients = vec!["east/planner".into(), "boomdrive".into()];
+    state.ends.push(EndHeld {
+        of: nothing,
+        read_at: 500,
+        delivery_recorded: false,
+        answer: None,
+        claim: None,
+    });
+    round_trips(state.clone());
+    let end = state.ends.last().expect("the end");
+    assert_eq!(
+        end.recipients(&state.place.recipients),
+        ["east/planner", "boomdrive"]
+    );
+    assert_eq!(
+        end.pending(&state.place, &Owing::default()),
+        ["east/planner", "boomdrive"]
+    );
+    assert!(end.noticed(), "no notice carries the end");
+}
+
 #[test]
 fn a_key_in_another_form_is_refused() {
     // Any other form is refused, naming the forms, the held key's among

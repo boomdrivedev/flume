@@ -239,7 +239,13 @@ impl Engine {
     /// run turned over submitted or ended, a run over taken back into a
     /// stage on its submission's failure counted one going-back of the
     /// submission, and a failure no transition takes left waiting on the
-    /// caller. While the place's newest submission stands in conflict and no
+    /// caller. A command stage's failure is taken where the tick ends its
+    /// template's region `failed`, or leaves the stage while that region
+    /// still works, as a transition on the run's exit does. Either counts
+    /// one failure taken and keeps the failure's words, once where one
+    /// tick does both
+    /// (a-command-stages-failure-goes-on-only-where-its-kind-reads-it).
+    /// While the place's newest submission stands in conflict and no
     /// agent was given the merge queue's words of it, a command stage's
     /// failure is kept after those words, for the agent that takes over,
     /// and a command stage's pass clears them, since its command took the
@@ -289,7 +295,9 @@ impl Engine {
             self.defaults.send_backs,
             &charts.chart,
         );
-        let snapshot = snapshot_of(&held, chart, &state, &ends, now);
+        let commands = crate::launch::command_paths(&charts.chart);
+        let runs = self.runs_ended(id, &held, statechart, chart, &state, &commands);
+        let snapshot = snapshot_of(&held, chart, &state, &ends, &runs, now);
         let proofs = BTreeMap::from([(
             atoms::START_SESSIONS.to_string(),
             atoms::STAGE_STARTED.to_string(),
@@ -344,7 +352,6 @@ impl Engine {
         // Each stage `start_sessions` was planned at, by its path, with the
         // entry it records and the sessions of that entry: a command stage's
         // one, its command's run.
-        let commands = crate::launch::command_paths(&charts.chart);
         let planned: Vec<(String, u32, Vec<ChartSession>)> = tick
             .fired
             .iter()
@@ -366,7 +373,7 @@ impl Engine {
         // Each stage the tick sent back, by its path, with the words of the
         // session that found work, and each command stage whose failure the
         // tick took, with the failure's words.
-        let sent_back: Vec<(String, Option<String>)> = tick
+        let mut sent_back: Vec<(String, Option<String>)> = tick
             .fired
             .iter()
             .filter(|fired| {
@@ -379,6 +386,16 @@ impl Engine {
                 (path, words)
             })
             .collect();
+        // A failure taken by the run's exit, or by any other transition out
+        // of its stage while the template's region still works.
+        for fired in tick.fired.iter().filter(|fired| fired.from != fired.to) {
+            let path = format!("{}.{}", fired.region, fired.from);
+            if let Some(run) = runs.get(&path).filter(|run| run.untaken) {
+                if !sent_back.iter().any(|(taken, _)| *taken == path) {
+                    sent_back.push((path, run.words.clone()));
+                }
+            }
+        }
         // Whether the tick passed a command stage.
         let command_passed = tick
             .fired
@@ -550,6 +567,77 @@ impl Engine {
         } else {
             Ticked::Fired
         }
+    }
+
+    /// The run of each of the `commands` stages that is live, at the entry
+    /// it is recorded for, once that run delivered or failed. Its exit is
+    /// given where the run recorded one and its launcher does not say that
+    /// it began otherwise than recorded, since that exit is the launcher's.
+    /// A failed run's is given only while its stage's failures taken are
+    /// fewer than its bound, or once its failure was taken and the
+    /// template's region reads `failed`
+    /// (a-command-stages-failure-goes-on-only-where-its-kind-reads-it).
+    fn runs_ended(
+        &self,
+        id: &PlaceId,
+        held: &HeldState,
+        statechart: &KindStatechart,
+        chart: &ChartHeld,
+        state: &weir_engine::ObjectState,
+        commands: &[String],
+    ) -> BTreeMap<String, RunEnded> {
+        let mut runs = BTreeMap::new();
+        for path in commands {
+            let region = template_region(path);
+            let Some(recorded) = chart
+                .stages
+                .get(path)
+                .filter(|recorded| recorded.entry == entry_of(state, path))
+                .filter(|_| state.is_live(&region))
+            else {
+                continue;
+            };
+            let Some(run) = held.stages.iter().find(|stage| {
+                stage.session.as_ref().is_some_and(|session| {
+                    session.stage == *path && session.entry == recorded.entry
+                })
+            }) else {
+                continue;
+            };
+            let failed = match run.state {
+                StageState::Delivered => false,
+                StageState::Failed => true,
+                _ => continue,
+            };
+            let limit = statechart
+                .stages
+                .get(path)
+                .and_then(|stage| stage.send_back_limit)
+                .unwrap_or(self.defaults.send_backs);
+            let at = state.regions.get(&region).map(String::as_str);
+            let served = !failed || recorded.send_backs < limit || at == Some(atoms::FAILED);
+            let exit = run
+                .end
+                .as_ref()
+                .and_then(|end| end.ran.as_ref())
+                .and_then(|ran| ran.exit)
+                .filter(|_| served)
+                .filter(|_| {
+                    run.start
+                        .as_ref()
+                        .and_then(|start| self.launched_word(id, &start.identity))
+                        .is_none_or(|word| word.matched)
+                });
+            runs.insert(
+                path.clone(),
+                RunEnded {
+                    exit,
+                    untaken: failed && at == Some(atoms::WORKING),
+                    words: run.end.as_ref().and_then(|end| end.words.clone()),
+                },
+            );
+        }
+        runs
     }
 
     /// The sessions of the stage at `path` for its entry `entry`: one for
@@ -953,6 +1041,16 @@ pub(crate) struct StageEnded {
     pub words: Option<String>,
 }
 
+/// A command stage's run that ended, as a tick reads it.
+struct RunEnded {
+    /// The exit that `stage.exit` reads, none where it reads nothing.
+    exit: Option<i32>,
+    /// Whether it failed and its kind took the failure on by nothing yet.
+    untaken: bool,
+    /// The failure's words.
+    words: Option<String>,
+}
+
 /// `stage.end` of each stage whose template region is live and working at
 /// the entry its sessions were recorded for, from those sessions' held
 /// states: sent back where one ended short having found work and the
@@ -1070,7 +1168,9 @@ pub(crate) fn state_at<'a>(
 
 /// Whether the state at `path` of `chart` has a transition whose guard
 /// reads its command's failure, `{ final = "failed" }` or its region's
-/// `{ final = "run.failed" }`, as the kind takes a failure on.
+/// `{ final = "run.failed" }`, as the kind takes a failure on whatever its
+/// exit. A transition that reads the run's exit alone is not one: it takes
+/// the failure by leaving the stage, while the template's region works.
 pub(crate) fn takes_failure(chart: &weir_engine::Statechart, path: &str) -> bool {
     fn reads(guard: &weir_engine::Guard) -> bool {
         match guard {
@@ -1097,7 +1197,9 @@ pub(crate) fn takes_failure(chart: &weir_engine::Statechart, path: &str) -> bool
 /// stage template's region, `stage.started`, whether the entry it runs is
 /// recorded, read true where the region is not live, so nothing is
 /// started for a stage its region has left, and `stage.end` as
-/// [`stage_ends`] reads it; and for the object,
+/// [`stage_ends`] reads it; at each region whose state runs a command
+/// stage, `stage.exit`, the exit of its run in `runs`, so the transitions
+/// of that state alone read it; and for the object,
 /// `place.submission`, its newest submission's outcome as flume confirmed
 /// it, `open` while one is in flight and none before the first, and
 /// `place.submissions`, how many times flume submitted it.
@@ -1106,6 +1208,7 @@ fn snapshot_of(
     chart: &ChartHeld,
     state: &weir_engine::ObjectState,
     ends: &BTreeMap<String, StageEnded>,
+    runs: &BTreeMap<String, RunEnded>,
     now: Seconds,
 ) -> weir_engine::Snapshot {
     let mut regions: BTreeMap<String, BTreeMap<String, Value>> = BTreeMap::new();
@@ -1136,6 +1239,14 @@ fn snapshot_of(
         values.insert(atoms::STAGE_STARTED.into(), Value::Boolean(started));
         if let Some(end) = ends.get(&path) {
             values.insert(atoms::STAGE_END.into(), Value::String(end.end.into()));
+        }
+    }
+    for (path, run) in runs {
+        if let (Some((region, _)), Some(exit)) = (path.rsplit_once('.'), run.exit) {
+            regions
+                .entry(region.to_string())
+                .or_default()
+                .insert(atoms::STAGE_EXIT.into(), Value::Integer(i64::from(exit)));
         }
     }
     let submission = &held.submission;
