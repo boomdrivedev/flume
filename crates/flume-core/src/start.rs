@@ -18,7 +18,7 @@ use crate::prompt::{
 };
 use crate::room::Admit;
 use crate::settings::{cannot_run, kind_started, program_name, with_drive, Resolution, RunsOn};
-use crate::start_record::start_record;
+use crate::start_record::{record_path, start_record, RECORD_VARIABLE};
 use crate::{repository_id, Engine, Step};
 use flume_seams::*;
 use std::collections::BTreeMap;
@@ -62,6 +62,8 @@ pub(crate) struct AgentClaim {
     /// The environment its account gives, each value read against the
     /// login environment.
     env: BTreeMap<String, String>,
+    /// The start's record as the held state keeps it.
+    record: StartRecord,
     agent: Arc<dyn Agent>,
     /// The session name the agent carries: a role's run's address.
     session: Option<String>,
@@ -1364,7 +1366,7 @@ impl Engine {
                 // nothing keeps them.
                 from: flume_seams::unvalued_from(&from),
                 account: account.clone(),
-                start_record,
+                start_record: start_record.clone(),
                 record: None,
                 prompt: Prompt {
                     text: text.clone(),
@@ -1427,6 +1429,7 @@ impl Engine {
                 place: held.place.place_ref(),
                 settings: resolution.command_settings(),
                 env: env.clone(),
+                record: start_record,
                 agent: resolution.agent.clone(),
                 session: held.role.clone(),
                 terminal: terminal.clone(),
@@ -1697,6 +1700,7 @@ impl Engine {
             place,
             settings,
             env,
+            record,
             agent,
             session,
             terminal,
@@ -1720,11 +1724,20 @@ impl Engine {
             &secret,
             &text,
         );
-        // A profile that does not build started has its program run
-        // through flume's launcher, which checks the start, writes its word
-        // with the process it becomes, and becomes the program
+        // An agent whose profile builds started compares itself with its
+        // start's record, which stands in a file before the agent opens, so
+        // its word waits on no answer of flume host
+        // (flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it).
+        // Any other has its program run through flume's launcher, which
+        // checks the start, writes its word with the process it becomes, and
+        // becomes the program
         // (flume-runs-every-program-its-terminal-can-start-under-a-profile).
-        if !agent.parts().builds(Part::Started) {
+        if agent.parts().builds(Part::Started) {
+            let path = record_path(&folder, &identity);
+            let text = serde_json::to_string(&record).expect("a start's record is JSON");
+            command.env.insert(RECORD_VARIABLE.into(), path.clone());
+            command.files.insert(path, text);
+        } else {
             command.launcher = vec![
                 self.host.launcher(),
                 "ack".into(),
