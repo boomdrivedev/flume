@@ -12,6 +12,7 @@
 //! keeps no copy in its store.
 
 use crate::base::base_place;
+use crate::submit::refusal;
 use crate::{lock, Answer, Engine};
 use flume_seams::*;
 use std::collections::BTreeMap;
@@ -137,12 +138,13 @@ impl Engine {
                 _ => Ok(()),
             },
             SubmitterAct::Submit { place, retried } => {
-                if self.submit_here(place, *retried) {
-                    Ok(())
-                } else {
-                    Err(format!(
-                        "the place {place} has no submission to make: it is not live, or none is due"
-                    ))
+                self.submit_here(place, *retried)?;
+                // A caller waits on a retry's answer, so the merge queue's
+                // refusal is one; a settle's own submit was made, and its
+                // refusal is the place's verdict.
+                match self.store.read(place) {
+                    Some(read) if *retried => refusal(&read.state).map_or(Ok(()), Err),
+                    _ => Ok(()),
                 }
             }
             SubmitterAct::Take { place } => match self.take_here(place) {

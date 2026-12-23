@@ -82,6 +82,7 @@ happens:
 | `submission failed` | the merge queue's checks failed, or the work conflicts with its base, with the merge queue's words and any contested files |
 | `submission withdrawn` | the submission left the merge queue without landing |
 | `submission refused` | the merge queue refused the submission |
+| `earlier submission <n> <outcome>, submission <n+1> made since` | a submission before the place's last one landed, failed, conflicted or was withdrawn, and moves the place no more |
 | `stalled: <move>` | the place waited on its caller under no hold's words past its bound |
 | `dropped`, `done` | the place was dropped, or declared done; sent as no notice, it waits for each recipient that is no role's address ([the end of a place's work](#the-end-of-a-places-work)) |
 

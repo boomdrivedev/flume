@@ -1,0 +1,570 @@
+//! What became of each submission a place made: the end of an earlier one
+//! told once, by its own number, as the next submit sets it aside or once a
+//! settle reads it, moving the place no more; nothing submitted while the
+//! last one's end cannot be read; and a decided record of the place's own
+//! acted on where no inbox gives it
+//! (flume-confirms-an-outcome-only-once-it-acted-on-it,
+//! an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it).
+
+use super::base_places::spring_mended;
+use super::settling::{archive, change_at_verify, deliver_fix};
+use super::world::*;
+use crate::{ensure, ensure_eq, Outcome, Scenario};
+use flume_core::{Answer, Retry};
+use flume_fakes::Plan;
+use flume_seams::*;
+
+pub fn scenarios() -> Vec<Scenario<()>> {
+    vec![
+        Scenario {
+            name: "submit: a withdrawal no settle read is told before the next submit",
+            cites: &["111", "117", "133"],
+            run: a_withdrawal_no_settle_read,
+        },
+        Scenario {
+            name: "submit: a failure or a conflict no settle read is told before the next submit and moves the place no more",
+            cites: &["111", "117", "133"],
+            run: a_failure_or_a_conflict_no_settle_read,
+        },
+        Scenario {
+            name: "submit: the withdrawal that flume's own submit makes is told to nobody",
+            cites: &["111", "117"],
+            run: flumes_own_withdrawal,
+        },
+        Scenario {
+            name: "submit: an earlier submission decided as the next is made is told once",
+            cites: &["111", "117", "133"],
+            run: decided_as_the_next_is_made,
+        },
+        Scenario {
+            name: "submit: a withdrawal beside a refused submit is told",
+            cites: &["111", "117"],
+            run: a_withdrawal_beside_a_refused_submit,
+        },
+        Scenario {
+            name: "submit: an earlier submission that cannot be read is kept",
+            cites: &["111", "117"],
+            run: an_earlier_one_that_cannot_be_read,
+        },
+        Scenario {
+            name: "submit: nothing is submitted while the last submission's end cannot be read",
+            cites: &["111", "117"],
+            run: nothing_submitted_while_unread,
+        },
+        Scenario {
+            name: "submit: an inbox's outcome of an earlier submission is told and then confirmed",
+            cites: &["111", "124", "133"],
+            run: an_inboxs_outcome_of_an_earlier_one,
+        },
+        Scenario {
+            name: "submit: an outcome of a submission the place never made is confirmed and told to nobody",
+            cites: &["111", "124", "133"],
+            run: an_outcome_of_no_submission_of_the_places,
+        },
+        Scenario {
+            name: "submit: a decided record is acted on where the inbox gives nothing of it",
+            cites: &["111", "112", "133"],
+            run: a_decided_record_no_inbox_gives,
+        },
+        Scenario {
+            name: "submit: an entry decided after a lost answer is acted on",
+            cites: &["111", "117", "133"],
+            run: an_entry_decided_after_a_lost_answer,
+        },
+    ]
+}
+
+/// The words the scenarios' failures carry.
+const FAILED: &str = "check test-x failed";
+
+/// A fix whose recipient is `ops`, a session that asks nothing, its
+/// submission 1 made as `plans` first plans it and the later ones by the
+/// rest, under a watch that settles nothing.
+fn submitted(world: &World, plans: Vec<Plan>) -> Result<PlaceId, String> {
+    world.keep_watch();
+    world.terminal.add_session("ops", AgentState::Waiting);
+    let mut fix = launch("fix", "one", Some("mend it"));
+    fix.recipients = vec!["ops".into()];
+    launched(&world.engine.launch(&fix))?;
+    let id = World::id("fix", "one");
+    world.settle(&id);
+    world.queue.plan_submits(plans);
+    deliver_fix(world, &id);
+    world.settle(&id);
+    ensure_eq!(world.queue.log.count("submit"), 1, "the first submission");
+    Ok(id)
+}
+
+/// The caller's retry of the submission.
+fn retry(world: &World, id: &PlaceId) -> Answer {
+    world.engine().retry(id, Retry::Submission, None, false)
+}
+
+/// [`retry`], which must be taken.
+fn retried(world: &World, id: &PlaceId) -> Outcome {
+    match retry(world, id).refusal() {
+        Some(reason) => Err(format!("the retry was refused: {reason}")),
+        None => Ok(()),
+    }
+}
+
+/// The entries the fake merge queue holds of the branch `fix/one`.
+fn entries(world: &World) -> Vec<Submission> {
+    world.queue.submissions(REPOSITORY, "fix/one")
+}
+
+/// The place's held submission.
+fn ours(world: &World, id: &PlaceId) -> Result<SubmissionHeld, String> {
+    Ok(world.held(id).ok_or("the place is gone")?.submission)
+}
+
+/// Every end recorded of a submission of the place, by its key.
+fn ends(world: &World, id: &PlaceId) -> Vec<String> {
+    world
+        .held(id)
+        .map(|held| held.ends)
+        .unwrap_or_default()
+        .iter()
+        .filter(|end| matches!(end.of, EndOf::Submission { .. }))
+        .map(|end| end.of.end_key().to_string())
+        .collect()
+}
+
+/// How many notices to `ops` say `words`.
+fn notices(world: &World, words: &str) -> usize {
+    world
+        .notice_items("ops")
+        .iter()
+        .filter(|item| item.contains(words))
+        .count()
+}
+
+/// The place's last submission is its `submits`th, open: with no verdict,
+/// nothing due and no wait.
+fn open(world: &World, id: &PlaceId, submits: u32) -> Outcome {
+    let ours = ours(world, id)?;
+    ensure_eq!(
+        (ours.submits, &ours.verdict, &ours.waiting, ours.due),
+        (submits, &None, &None, false),
+        "the submits, the verdict, the wait and what is due"
+    );
+    ensure!(ours.id.is_some(), "the submission has no entry: {ours:?}");
+    Ok(())
+}
+
+fn a_withdrawal_no_settle_read(_: &()) -> Outcome {
+    let world = World::new();
+    let id = submitted(&world, vec![Plan::Hold, Plan::Hold])?;
+    world.queue.decide(REPOSITORY, "fix/one", Plan::Withdraw);
+    retried(&world, &id)?;
+    for settle in ["the retry's settle", "a later settle"] {
+        open(&world, &id, 2)?;
+        ensure_eq!(
+            ends(&world, &id),
+            vec!["submission/1/withdrawn".to_string()],
+            format!("the submissions' ends after {settle}")
+        );
+        world.settle(&id);
+    }
+    ensure_eq!(
+        notices(
+            &world,
+            "earlier submission 1 withdrawn, submission 2 made since"
+        ),
+        1,
+        "the notices of the withdrawal"
+    );
+    ensure_eq!(world.queue.log.count("submit"), 2, "submissions");
+    Ok(())
+}
+
+fn a_failure_or_a_conflict_no_settle_read(_: &()) -> Outcome {
+    for (plan, key) in [
+        (Plan::Fail(FAILED.into()), "submission/2/failed"),
+        (
+            Plan::Conflict(
+                vec!["src/lib.rs".into()],
+                "src/lib.rs conflicts with main".into(),
+            ),
+            "submission/2/conflict",
+        ),
+    ] {
+        let world = World::new();
+        world.keep_watch();
+        let spring = spring_mended(&world, None)?;
+        world
+            .queue
+            .plan_submits(vec![Plan::Hold, Plan::Hold, Plan::Hold]);
+        retried(&world, &spring)?;
+        world
+            .queue
+            .decide(REPOSITORY, "train/spring", Plan::Withdraw);
+        world.settle(&spring);
+        retried(&world, &spring)?;
+        open(&world, &spring, 2)?;
+        let places = world.store.places();
+        world.queue.decide(REPOSITORY, "train/spring", plan);
+        retried(&world, &spring)?;
+        for _ in 0..2 {
+            open(&world, &spring, 3)?;
+            ensure_eq!(
+                ends(&world, &spring),
+                vec!["submission/1/withdrawn".to_string(), key.to_string()],
+                "the submissions' ends"
+            );
+            world.settle(&spring);
+        }
+        ensure_eq!(
+            notices(
+                &world,
+                "earlier submission 2 failed, submission 3 made since"
+            ),
+            1,
+            format!("{key}: the notices of it")
+        );
+        let held = world.held(&spring).ok_or("the place is gone")?;
+        ensure_eq!(held.submission.send_backs, 0, "goings-back");
+        ensure!(held.fixes.is_empty(), "a fix counted: {:?}", held.fixes);
+        ensure_eq!(world.store.places(), places, "the places held");
+    }
+    Ok(())
+}
+
+fn flumes_own_withdrawal(_: &()) -> Outcome {
+    let world = World::new();
+    let id = submitted(&world, vec![Plan::Hold, Plan::Hold])?;
+    world.commit("fix/one", &["more.rs"]);
+    retried(&world, &id)?;
+    world.settle(&id);
+    let states: Vec<bool> = entries(&world)
+        .iter()
+        .map(|entry| entry.state == SubmissionState::Withdrawn)
+        .collect();
+    ensure_eq!(states, vec![true, false], "whether each entry is withdrawn");
+    open(&world, &id, 2)?;
+    ensure_eq!(ends(&world, &id), Vec::<String>::new(), "the ends");
+    ensure_eq!(notices(&world, "withdrawn"), 0, "notices of a withdrawal");
+    ensure_eq!(
+        ours(&world, &id)?.earlier,
+        vec![],
+        "the earlier submissions kept"
+    );
+    Ok(())
+}
+
+fn decided_as_the_next_is_made(_: &()) -> Outcome {
+    for (plan, word) in [
+        (Plan::Fail(FAILED.into()), "failed"),
+        (Plan::Land, "landed"),
+    ] {
+        let world = World::new();
+        let id = submitted(&world, vec![Plan::Hold, Plan::Hold])?;
+        world.commit("fix/one", &["more.rs"]);
+        world.queue.decide_at_next_submit(plan);
+        retried(&world, &id)?;
+        for _ in 0..2 {
+            world.settle(&id);
+            open(&world, &id, 2)?;
+            ensure_eq!(
+                ends(&world, &id),
+                vec![format!("submission/1/{word}")],
+                "the submissions' ends"
+            );
+        }
+        ensure_eq!(
+            notices(&world, &format!("earlier submission 1 {word}")),
+            1,
+            format!("the notices of submission 1 {word}")
+        );
+        let ours = ours(&world, &id)?;
+        ensure_eq!(ours.send_backs, 0, "goings-back");
+        ensure_eq!(ours.earlier, vec![], "the earlier submissions kept");
+        let entries = entries(&world);
+        ensure_eq!(
+            ours.id,
+            entries.last().map(|entry| entry.id.clone()),
+            "the place's own submission"
+        );
+    }
+    Ok(())
+}
+
+fn a_withdrawal_beside_a_refused_submit(_: &()) -> Outcome {
+    let world = World::new();
+    let id = submitted(
+        &world,
+        vec![Plan::Hold, Plan::Refuse("the queue is closed".into())],
+    )?;
+    world.queue.decide_at_next_submit(Plan::Withdraw);
+    let reason = refused(&retry(&world, &id))?;
+    ensure!(
+        reason.contains("the queue is closed"),
+        "the refusal gives not the merge queue's words: {reason}"
+    );
+    for _ in 0..2 {
+        world.settle(&id);
+        let ends = ends(&world, &id);
+        ensure_eq!(
+            ends.iter()
+                .filter(|end| *end == "submission/1/withdrawn")
+                .count(),
+            1,
+            format!("submission 1's withdrawal among {ends:?}")
+        );
+    }
+    ensure_eq!(
+        notices(&world, "earlier submission 1 withdrawn"),
+        1,
+        "the notices of the withdrawal"
+    );
+    Ok(())
+}
+
+/// A base place's, since no inbox gives an outcome of a submission by
+/// name: its entry's read alone tells it.
+fn an_earlier_one_that_cannot_be_read(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_watch();
+    let spring = spring_mended(&world, None)?;
+    world.queue.plan_submits(vec![Plan::Hold, Plan::Hold]);
+    retried(&world, &spring)?;
+    world.queue.decide_at_next_submit(Plan::Fail(FAILED.into()));
+    world
+        .queue
+        .refuse_entry_reads(Some("the records are locked"));
+    // The retry settles the place once, and the next settle is the second.
+    retried(&world, &spring)?;
+    for settle in ["first", "second"] {
+        ensure_eq!(
+            ends(&world, &spring),
+            Vec::<String>::new(),
+            format!("the ends after the {settle} settle")
+        );
+        let kept: Vec<u32> = ours(&world, &spring)?
+            .earlier
+            .iter()
+            .map(|earlier| earlier.submit)
+            .collect();
+        ensure_eq!(kept, vec![1], format!("kept after the {settle} settle"));
+        if settle == "first" {
+            world.settle(&spring);
+        }
+    }
+    world.queue.refuse_entry_reads(None);
+    for _ in 0..2 {
+        world.settle(&spring);
+        ensure_eq!(
+            ends(&world, &spring),
+            vec!["submission/1/failed".to_string()],
+            "the ends once it is read"
+        );
+    }
+    open(&world, &spring, 2)?;
+    ensure_eq!(
+        ours(&world, &spring)?.earlier,
+        vec![],
+        "the earlier submissions kept"
+    );
+    Ok(())
+}
+
+fn nothing_submitted_while_unread(_: &()) -> Outcome {
+    let world = World::new();
+    let id = submitted(&world, vec![Plan::Hold])?;
+    let was = ours(&world, &id)?;
+    let words = "the records are locked";
+    world.queue.unreadable(words);
+    let reason = refused(&retry(&world, &id))?;
+    ensure!(
+        reason.contains("cannot be read") && reason.contains(words),
+        "the refusal names not the read and its words: {reason}"
+    );
+    ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
+    let now = ours(&world, &id)?;
+    ensure_eq!(
+        (now.id, now.submits, now.verdict, now.earlier),
+        (was.id, was.submits, was.verdict, was.earlier),
+        "submission 1"
+    );
+    world.queue.readable();
+    world.settle(&id);
+    open(&world, &id, 1)
+}
+
+fn an_inboxs_outcome_of_an_earlier_one(_: &()) -> Outcome {
+    let world = World::new();
+    let id = submitted(&world, vec![Plan::Hold, Plan::Hold])?;
+    let first = ours(&world, &id)?.id.ok_or("no first entry")?;
+    let location = world.held(&id).ok_or("no place")?.place.location;
+    world.commit("fix/one", &["more.rs"]);
+    // The inbox alone gives it: no read of the entry by its id answers.
+    world
+        .queue
+        .refuse_entry_reads(Some("the records are locked"));
+    retried(&world, &id)?;
+    world.queue.leave_pending(
+        &location,
+        &first,
+        SubmissionOutcome::Failed {
+            words: FAILED.into(),
+        },
+    );
+    world.queue.log.clear();
+    world.store.refuse_writes_of(&id, true);
+    world.settle(&id);
+    world.store.refuse_writes_of(&id, false);
+    ensure_eq!(world.queue.log.count("confirm"), 0, "confirms of no act");
+    ensure_eq!(
+        world.queue.pending(&location).len(),
+        1,
+        "the failure left pending"
+    );
+    world.settle(&id);
+    ensure_eq!(
+        ends(&world, &id),
+        vec!["submission/1/failed".to_string()],
+        "the submissions' ends"
+    );
+    ensure_eq!(
+        world.queue.log.of("confirm"),
+        vec![format!("confirm {first}:failed")],
+        "the confirms"
+    );
+    ensure_eq!(world.queue.pending(&location), vec![], "left pending");
+    open(&world, &id, 2)?;
+    ensure_eq!(ours(&world, &id)?.send_backs, 0, "goings-back");
+    Ok(())
+}
+
+fn an_outcome_of_no_submission_of_the_places(_: &()) -> Outcome {
+    let world = World::new();
+    let id = submitted(&world, vec![Plan::Hold])?;
+    let location = world.held(&id).ok_or("no place")?.place.location;
+    world.queue.leave_pending(
+        &location,
+        "999",
+        SubmissionOutcome::Failed {
+            words: FAILED.into(),
+        },
+    );
+    world.settle(&id);
+    ensure_eq!(
+        world.queue.log.of("confirm"),
+        vec!["confirm 999:failed".to_string()],
+        "the confirms"
+    );
+    ensure_eq!(world.queue.pending(&location), vec![], "left pending");
+    ensure_eq!(ends(&world, &id), Vec::<String>::new(), "the ends");
+    ensure_eq!(notices(&world, "submission"), 0, "notices of a submission");
+    open(&world, &id, 1)
+}
+
+fn a_decided_record_no_inbox_gives(_: &()) -> Outcome {
+    let world = World::new();
+    let id = change_at_verify(&world, "plan")?;
+    world.queue.plan_submits(vec![Plan::Hold, Plan::Hold]);
+    archive(&world, "plan");
+    world.settle(&id);
+    let place = world.held(&id).ok_or("the place is gone")?.place;
+    let entry = ours(&world, &id)?.id.ok_or("no entry")?;
+    // The record alone holds the failure: its outcome is off the inbox.
+    let key = format!("{entry}:failed");
+    world
+        .queue
+        .decide(REPOSITORY, "change/plan", Plan::Fail(FAILED.into()));
+    world.queue.confirm(&place.place_ref(), &key);
+    world.queue.log.clear();
+    world.settle(&id);
+    let held = world.held(&id).ok_or("the place is gone")?;
+    ensure_eq!(held.submission.send_backs, 1, "goings-back");
+    ensure_eq!(held.stages[1].starts, 2, "code's starts");
+    let code = World::identity("change", "plan", "code", 2);
+    let prompt = world.prompt(&id, &code).ok_or("no second code")?;
+    ensure!(prompt.contains(FAILED), "the words are not in {prompt}");
+    ensure_eq!(world.queue.log.count("confirm"), 0, "confirms");
+
+    // The next inbox flume asks, as it submits the change anew, gives it.
+    world.queue.leave_pending(
+        &place.location,
+        &entry,
+        SubmissionOutcome::Failed {
+            words: FAILED.into(),
+        },
+    );
+    world.tick("change/plan", "plan", 2, 2);
+    world.settle(&id);
+    archive(&world, "plan");
+    world.settle(&id);
+    ensure_eq!(
+        world.queue.log.of("confirm"),
+        vec![format!("confirm {key}")],
+        "the confirms"
+    );
+    open(&world, &id, 2)?;
+    let held = world.held(&id).ok_or("the place is gone")?;
+    ensure_eq!(held.submission.send_backs, 1, "goings-back after it");
+    ensure_eq!(held.stages[1].starts, 2, "code's starts after it");
+    ensure_eq!(
+        ends(&world, &id),
+        vec!["submission/1/failed".to_string()],
+        "the submissions' ends"
+    );
+    Ok(())
+}
+
+fn an_entry_decided_after_a_lost_answer(_: &()) -> Outcome {
+    for (plan, word) in [
+        (Plan::Fail(FAILED.into()), "failed"),
+        (Plan::Withdraw, "withdrawn"),
+    ] {
+        let world = World::new();
+        world.queue.moves_on_its_own();
+        let id = submitted(
+            &world,
+            vec![Plan::AnswerLost(Box::new(Plan::Request {
+                then: Box::new(plan),
+                to_place: false,
+            }))],
+        )?;
+        ensure!(
+            matches!(ours(&world, &id)?.verdict, Some(Verdict::Refused { .. })),
+            "the submit is not read refused"
+        );
+        world
+            .queue
+            .take_in(REPOSITORY, "fix/one")
+            .ok_or("no request to take in")?;
+        world.queue.run_round(REPOSITORY, "main");
+        world.settle(&id);
+        let key = format!("submission/1/{word}");
+        ensure_eq!(
+            ends(&world, &id)
+                .into_iter()
+                .filter(|end| *end == key)
+                .count(),
+            1,
+            format!("the ends {key}")
+        );
+        let held = world.held(&id).ok_or("the place is gone")?;
+        match word {
+            "failed" => ensure_eq!(
+                (held.submission.send_backs, held.stages[0].starts),
+                (1, 2),
+                "goings-back and code's starts"
+            ),
+            _ => ensure!(
+                held.submission.verdict == Some(Verdict::Withdrawn) && held.waiting.is_some(),
+                "the fix waits not with the withdrawal: {:?}",
+                held.submission
+            ),
+        }
+        world.settle(&id);
+        ensure_eq!(
+            notices(&world, &format!("submission {word}")),
+            1,
+            format!("the notices of it {word}")
+        );
+        ensure_eq!(world.queue.given().len(), 1, "submits the queue was given");
+    }
+    Ok(())
+}

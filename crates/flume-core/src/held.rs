@@ -461,6 +461,9 @@ impl Engine {
 ///   The end holds what flume read.
 /// - Each outcome of a submission that the merge queue gave, and a landing
 ///   read from the place's record.
+/// - The end of each earlier submission, once read. The write that records
+///   it lets go of that submission, so no later write tells it again
+///   (flume-confirms-an-outcome-only-once-it-acted-on-it).
 /// - A base place's take that failed, conflicted, was refused or was
 ///   withdrawn.
 /// - A drop or a done, as the end of the place's work
@@ -510,6 +513,17 @@ fn record_ends(next: &mut HeldState, now: Seconds) -> std::ops::Range<usize> {
             end: Box::new(stage.end.clone().unwrap_or_default()),
         });
     }
+    next.submission.earlier.retain(|earlier| {
+        let Some(verdict) = &earlier.verdict else {
+            return true;
+        };
+        read.push(EndOf::Submission {
+            submit: earlier.submit,
+            verdict: verdict.clone(),
+            earlier: true,
+        });
+        false
+    });
     let submit = next.submission.submits;
     match &next.submission.verdict {
         Some(Verdict::Refused { .. }) | None => {}
@@ -810,4 +824,47 @@ pub(crate) fn stop_short_waited(held: &HeldState, waiting: &WaitingOn) -> Option
         }),
         _ => None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use flume_seams::EarlierSubmission;
+
+    /// end-delivery's "Recorded once".
+    #[test]
+    fn an_earlier_submissions_end_is_recorded_once() {
+        let mut held = crate::telemetry::tests::held();
+        held.submission.submits = 2;
+        let withdrawn = EarlierSubmission {
+            submit: 1,
+            id: "5".into(),
+            replaced: false,
+            verdict: Some(Verdict::Withdrawn),
+        };
+        let open = EarlierSubmission {
+            submit: 2,
+            id: "6".into(),
+            verdict: None,
+            ..withdrawn.clone()
+        };
+        held.submission.earlier = vec![withdrawn.clone(), open.clone()];
+        assert_eq!(record_ends(&mut held, 100).len(), 1);
+        assert_eq!(
+            held.submission.earlier,
+            vec![open.clone()],
+            "the one told goes, and the one with no end stays"
+        );
+        held.submission.earlier = vec![withdrawn, open];
+        assert_eq!(record_ends(&mut held, 200).len(), 0, "told again");
+        let ends: Vec<EndOf> = held.ends.iter().map(|end| end.of.clone()).collect();
+        assert_eq!(
+            ends,
+            vec![EndOf::Submission {
+                submit: 1,
+                verdict: Verdict::Withdrawn,
+                earlier: true,
+            }]
+        );
+    }
 }

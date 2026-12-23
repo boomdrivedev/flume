@@ -714,9 +714,9 @@ impl Engine {
             Step::Write(())
         });
         let Some(index) = index else {
-            self.submit(place, true);
+            let made = self.submit(place, true);
             self.settle_place(place);
-            return self.acted(Act::Retry, place);
+            return self.submit_answered(place, held.submission.submits, made);
         };
         // A simple kind's first stage, or a statechart place's session,
         // waiting on readiness runs it again
@@ -1800,6 +1800,32 @@ impl Engine {
                 continue;
             }
             self.host.sleep(POLL);
+        }
+    }
+
+    /// The answer to a retry of the submission, from what became of it:
+    /// `made`, how its submit was answered, and the place as the settle
+    /// after it left it, `submits` its count before. Done where the merge
+    /// queue took it, gave its entry back or holds it landed; refused with
+    /// the words where the merge queue refused it or it was not made; and
+    /// where no answer came and the place does not show it, refused as not
+    /// known yet
+    /// (flume-confirms-an-outcome-only-once-it-acted-on-it).
+    fn submit_answered(&self, place: &PlaceId, submits: u32, made: Result<(), NotMade>) -> Answer {
+        let after = self.store.read(place).map(|read| read.state);
+        let refused = after.as_ref().and_then(crate::submit::refusal);
+        // A place gone or over by now had its work landed.
+        let shown = after
+            .as_ref()
+            .is_none_or(|held| held.phase != Phase::Live || held.submission.submits > submits);
+        match (made, refused) {
+            (Ok(()), Some(words)) => Answer::refused(words),
+            (Ok(()), None) => self.acted(Act::Retry, place),
+            (Err(_), None) if shown => self.acted(Act::Retry, place),
+            (Err(NotMade::Refused(words)), _) => Answer::refused(words),
+            (Err(NotMade::Unanswered(words)), _) => Answer::refused(format!(
+                "whether the submission of the place {place} was made is not known yet, read `flume status {place}`: {words}"
+            )),
         }
     }
 

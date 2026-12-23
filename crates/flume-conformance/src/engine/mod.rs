@@ -63,6 +63,7 @@ pub mod starts;
 pub mod statecharts;
 pub mod stream_terminals;
 pub mod streams;
+pub mod submissions;
 pub mod submitters;
 pub mod telemetry;
 pub mod terminal_readings;
@@ -77,6 +78,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     every.extend(held_state::scenarios());
     every.extend(launching::scenarios());
     every.extend(settling::scenarios());
+    every.extend(submissions::scenarios());
     every.extend(running_through::scenarios());
     every.extend(stage_runs::scenarios());
     every.extend(terminal_readings::scenarios());

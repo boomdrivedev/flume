@@ -98,13 +98,19 @@ impl Engine {
         if ours.cut_off && held.live_start().is_none() {
             return self.due(held, queue.as_ref());
         }
+        if self.read_earlier(held, queue.as_ref()) {
+            return true;
+        }
         let base = base_place(&place.kind);
+        let mut inbox_read = false;
         if !base && submission_open(held) {
             let version = || self.store.read(id).map(|read| read.version);
             let before = version();
-            if self.collect(id, queue.as_ref(), &place.place_ref()) && version() != before {
+            let collected = self.collect(id, queue.as_ref(), &place.place_ref());
+            if collected.changed && version() != before {
                 return true;
             }
+            inbox_read = collected.read;
         }
         match own_read(
             held,
@@ -127,6 +133,18 @@ impl Engine {
                 {
                     self.read_after_refusal(id, &submission)
                 }
+                // An entry the refused submit made, its answer lost, and
+                // the merge queue decided before a settle read it: the
+                // place's submission too, its end acted on next.
+                SubmissionState::Failed { .. }
+                | SubmissionState::Conflict { .. }
+                | SubmissionState::Withdrawn
+                    if submission.target == place.base
+                        && waits_after_refusal(held)
+                        && !ours.earlier.iter().any(|one| one.id == submission.id) =>
+                {
+                    self.read_after_refusal(id, &submission)
+                }
                 // A landing the forge refused, which the merge queue
                 // holds: the place waits on its caller, or, once a retry
                 // of its caller's has delivered its stages again, its
@@ -144,22 +162,15 @@ impl Engine {
                     self.verdict(id, Verdict::Withdrawn);
                     true
                 }
-                // A base place's failure or conflict is read from the
-                // record, since no inbox gives an outcome of a submission
-                // by name.
+                // The place's own failure or conflict is read from the
+                // record where no inbox gives it: of a submission by name,
+                // a base place's; of a request's entry, whose outcome is
+                // the request's; and where this settle's inbox was read
+                // and gave nothing of it. A later inbox's outcome of it is
+                // confirmed with no act, since the place holds its verdict
+                // (flume-confirms-an-outcome-only-once-it-acted-on-it).
                 SubmissionState::Failed { .. } | SubmissionState::Conflict { .. }
-                    if base && is_ours(&held.submission, &submission) && ours.verdict.is_none() =>
-                {
-                    match recorded(queue.as_ref(), place, &submission.state) {
-                        Some(outcome) => {
-                            self.outcome(id, outcome, || {});
-                            true
-                        }
-                        None => false,
-                    }
-                }
-                SubmissionState::Failed { .. } | SubmissionState::Conflict { .. }
-                    if submission.request.is_some()
+                    if (base || submission.request.is_some() || inbox_read)
                         && is_ours(&held.submission, &submission)
                         && ours.verdict.is_none() =>
                 {
@@ -191,25 +202,27 @@ impl Engine {
     /// the order given, confirming each to the merge queue once the
     /// place's state holds what it decided and before the stage it sends
     /// the place back to starts, so a later settle is given only what is
-    /// new; an outcome of a submission before the one flume last made
-    /// decides nothing and is confirmed with no act, and one whose act
+    /// new; an outcome told already, or of a submission the place never
+    /// made, is confirmed with no act and told to nobody, and one whose act
     /// was not written is left unconfirmed for the next settle
-    /// (flume-confirms-an-outcome-only-once-it-acted-on-it). An inbox
+    /// (flume-confirms-an-outcome-only-once-it-acted-on-it). One of an
+    /// earlier submission whose end is not told has that end written first,
+    /// which records it, and moves the place no more. An inbox
     /// that cannot be read is named in status and acts on nothing, and a
     /// branch it passed over is named in status and decides nothing of
     /// the outcomes it gave. The outcome of a request's entry, which the
     /// merge queue's record gives as well, is acted on only where neither
     /// gave it since flume's submit. A confirm the merge queue could not
     /// take leaves the outcome pending, given again by the next inbox and
-    /// acted on there no more than once. True when it changed something.
-    fn collect(&self, id: &PlaceId, queue: &dyn MergeQueue, place: &PlaceRef) -> bool {
+    /// acted on there no more than once.
+    fn collect(&self, id: &PlaceId, queue: &dyn MergeQueue, place: &PlaceRef) -> Collected {
         match queue.inbox(place) {
             Inbox::CouldNotRead { reason } => {
                 self.update(id, |held| {
                     held.submission.unread = Some(reason.clone());
                     Step::Write(())
                 });
-                false
+                Collected::default()
             }
             Inbox::Outcomes {
                 outcomes,
@@ -230,21 +243,129 @@ impl Engine {
                     };
                     let ours = &read.state.submission;
                     let acted = ours.request.is_some() && ours.verdict.is_some();
+                    let earlier = ours.earlier.iter().any(|one| one.id == handed.submission);
                     let confirm = || {
                         if let Some(key) = &handed.key {
                             let _ = queue.confirm(place, key);
                         }
                     };
-                    if !decides(ours, &handed.submission) || acted {
+                    if earlier {
+                        let told = match verdict_of(handed.outcome) {
+                            Some(verdict) => {
+                                self.end_earlier(id, &handed.submission, Some(verdict))
+                            }
+                            // A landing the forge refused ends nothing.
+                            None => true,
+                        };
+                        if told {
+                            confirm();
+                        }
+                    } else if !decides(ours, &handed.submission) || acted {
                         confirm();
                     } else {
                         self.outcome(id, handed.outcome, confirm);
                     }
                     changed = true;
                 }
-                changed
+                Collected {
+                    changed,
+                    read: !passed_over.iter().any(|over| over.branch == place.base),
+                }
             }
         }
+    }
+
+    /// Reads each earlier submission whose end is not known, by its id on
+    /// the place's base, and writes what became of it: a landing, a failure
+    /// or a conflict as its end, which that write records; a withdrawal so
+    /// too, but one that flume's own later submit made, which goes and is
+    /// told to nobody; and one the records hold no more goes as well. An
+    /// entry still live, or that could not be read, stays for a later
+    /// settle. True when it wrote something
+    /// (flume-confirms-an-outcome-only-once-it-acted-on-it).
+    fn read_earlier(&self, held: &HeldState, queue: &dyn MergeQueue) -> bool {
+        let place = &held.place;
+        let mut changed = false;
+        for one in &held.submission.earlier {
+            let end = match queue.read_entry(&place.repository, &place.base, &one.id) {
+                SubmissionRead::CouldNotRead { .. } => continue,
+                SubmissionRead::None => None,
+                SubmissionRead::Found { submission } => {
+                    match ended_as(queue, place, &submission.state) {
+                        Some(Verdict::Withdrawn) if one.replaced => None,
+                        Some(verdict) => Some(verdict),
+                        None => continue,
+                    }
+                }
+            };
+            changed |= self.end_earlier(&place.id, &one.id, end);
+        }
+        changed
+    }
+
+    /// The earlier submission `entry` ended as `verdict`, which the same
+    /// write records as its end and lets go of; or let go of with nothing
+    /// told, where none is given. True when that write was made.
+    fn end_earlier(&self, id: &PlaceId, entry: &str, verdict: Option<Verdict>) -> bool {
+        self.update(id, |held| {
+            let earlier = &mut held.submission.earlier;
+            let Some(at) = earlier.iter().position(|one| one.id == entry) else {
+                return Step::Keep(false);
+            };
+            match &verdict {
+                Some(_) => earlier[at].verdict = verdict.clone(),
+                None => {
+                    earlier.remove(at);
+                }
+            }
+            Step::Write(true)
+        })
+        .unwrap_or(false)
+    }
+
+    /// What stands of the place's submission that has no verdict, as the
+    /// read before a submit gives it: `newest`, the branch's newest entry,
+    /// where that is it, and otherwise its entry read by its id. The words
+    /// of a read with no answer are the error.
+    fn standing(
+        &self,
+        held: &HeldState,
+        queue: &dyn MergeQueue,
+        newest: Option<&Submission>,
+    ) -> Result<Standing, String> {
+        let (ours, place) = (&held.submission, &held.place);
+        if !submission_open(held) {
+            return Ok(Standing::None);
+        }
+        let entry = match (&ours.id, newest) {
+            (_, Some(newest)) if is_ours(ours, newest) => Some(newest.clone()),
+            (Some(id), _) => match queue.read_entry(&place.repository, &place.base, id) {
+                SubmissionRead::Found { submission } => Some(submission),
+                SubmissionRead::None => None,
+                SubmissionRead::CouldNotRead { reason } => return Err(reason),
+            },
+            // A request that no intake took in has no entry.
+            (None, _) => return Ok(Standing::None),
+        };
+        if let Some(commit) = entry
+            .as_ref()
+            .and_then(|entry| landed_on(entry, &place.base))
+        {
+            return Ok(Standing::Landed(commit));
+        }
+        let Some(id) = ours
+            .id
+            .clone()
+            .or_else(|| entry.as_ref().map(|entry| entry.id.clone()))
+        else {
+            return Ok(Standing::None);
+        };
+        Ok(Standing::Earlier(EarlierSubmission {
+            submit: ours.submits,
+            id,
+            replaced: false,
+            verdict: entry.and_then(|entry| ended_as(queue, place, &entry.state)),
+        }))
     }
 
     /// The place's submission read held, its landing refused by the forge
@@ -346,7 +467,7 @@ impl Engine {
             && (ours.cut_off || held.submission_hold().is_none())
             && held.live_start().is_none()
         {
-            return self.submit(&place.id, false);
+            return self.submit(&place.id, false).is_ok();
         }
         if ours.request.is_some() && ours.id.is_none() && ours.verdict.is_none() {
             return self.step_base(queue, &place.repository, &place.base);
@@ -356,15 +477,15 @@ impl Engine {
 
     /// Submits the place's branch at its head to its base, by flume host:
     /// asked of the engine's submitter where it holds one, a retry's with
-    /// `retried`, else made here; true when it changed something
+    /// `retried`, else made here; or why it is not known to be made
     /// (a-worktree-names-its-one-submitter).
-    pub(crate) fn submit(&self, id: &PlaceId, retried: bool) -> bool {
+    pub(crate) fn submit(&self, id: &PlaceId, retried: bool) -> Result<(), NotMade> {
         match self.ask_submitter(SubmitterAct::Submit {
             place: id.clone(),
             retried,
         }) {
-            Some(answer) => answer.is_ok(),
-            None => self.submit_here(id, retried),
+            Some(answer) => answer,
+            None => self.submit_here(id, retried).map_err(NotMade::Refused),
         }
     }
 
@@ -392,6 +513,14 @@ impl Engine {
     /// submission; and a refusal is read against the base's records
     /// again, as [`Engine::refused_at_submit`] reads it.
     ///
+    /// The same read says what became of the place's submission before this
+    /// one, where flume holds no verdict of it: the claim's write tells the
+    /// end it came to, and keeps one still live among the earlier ones,
+    /// each read by its id until its end is known. Where that read gives no
+    /// answer, nothing is claimed and nothing submitted: a due submission
+    /// stays due
+    /// (flume-confirms-an-outcome-only-once-it-acted-on-it).
+    ///
     /// The claim's write keeps the branch's newest entry as the one before
     /// this submit. So a submit that flume host's end cut off goes on from
     /// the records: an entry of the place's there, which the cut-off submit
@@ -400,13 +529,24 @@ impl Engine {
     /// cannot be read, nothing is done, and the next settle reads them
     /// again
     /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
-    pub(crate) fn submit_here(&self, id: &PlaceId, retried: bool) -> bool {
+    ///
+    /// The error is why nothing was submitted. A submit that the merge
+    /// queue refused was made, its refusal the place's verdict.
+    pub(crate) fn submit_here(&self, id: &PlaceId, retried: bool) -> Result<(), String> {
+        let none =
+            || format!("the place {id} has no submission to make: it is not live, or none is due");
+        let unwritten = || format!("the submission of the place {id} could not be written");
+        let unread = |reason: String| {
+            format!(
+                "nothing of the place {id} is submitted while what became of its last submission cannot be read: {reason}"
+            )
+        };
         let Some(read) = self.store.read(id) else {
-            return false;
+            return Err(none());
         };
         let held = read.state;
         if held.phase != Phase::Live || !(retried || held.submission.due) {
-            return false;
+            return Err(none());
         }
         // A place past its lease's expiry submits nothing, its submission
         // left due until a renewal moves the expiry; an entry that a submit
@@ -414,15 +554,16 @@ impl Engine {
         // (a-place-past-its-leases-expiry-by-its-hosts-clock-starts-and-submits-nothing).
         let cut_off = held.submission.cut_off;
         let lapsed = self.lease_lapsed(&held).is_some();
+        let past = || format!("the place {id} is past its lease's expiry, so it submits nothing");
         if lapsed && !cut_off {
-            return false;
+            return Err(past());
         }
         let Some(queue) = self
             .bound(&held.place)
             .ok()
             .and_then(|bound| bound.merge_queue)
         else {
-            return false;
+            return Err(format!("the place {id}'s merge queue is not bound"));
         };
         // The branch's newest entry now is never this submission, whose
         // entry is the one the submit makes, or the one an intake takes
@@ -432,7 +573,9 @@ impl Engine {
             queue.read_submission(&held.place.repository, &held.place.branch),
         ) {
             SubmissionRead::Found { submission } => Some(submission),
-            SubmissionRead::CouldNotRead { .. } if cut_off => return false,
+            SubmissionRead::CouldNotRead { reason } if cut_off || submission_open(&held) => {
+                return Err(unread(reason))
+            }
             SubmissionRead::None | SubmissionRead::CouldNotRead { .. } => None,
         };
         let own = newest
@@ -442,16 +585,36 @@ impl Engine {
             .as_ref()
             .and_then(|own| landed_on(own, &held.place.base))
         {
-            return self.over(id, Over::Landed { commit });
+            return self
+                .over(id, Over::Landed { commit })
+                .then_some(())
+                .ok_or_else(unwritten);
         }
         if cut_off {
             if let Some(made) = own.as_ref().filter(|own| own.target == held.place.base) {
-                return self.made_before_the_end(id, made);
+                return self
+                    .made_before_the_end(id, made)
+                    .then_some(())
+                    .ok_or_else(unwritten);
             }
             if lapsed {
-                return false;
+                return Err(past());
             }
         }
+        let earlier = match self
+            .standing(&held, queue.as_ref(), newest.as_ref())
+            .map_err(unread)?
+        {
+            Standing::None => None,
+            Standing::Landed(commit) => {
+                return self
+                    .over(id, Over::Landed { commit })
+                    .then_some(())
+                    .ok_or_else(unwritten);
+            }
+            Standing::Earlier(earlier) => Some(earlier),
+        };
+        let was = held.submission.id.clone();
         let before = newest.map(|newest| newest.id);
         self.collect_before(id, retried);
         let claimed = self.update(id, |held| {
@@ -459,6 +622,16 @@ impl Engine {
                 return Step::Keep(None);
             }
             let prior = held.submission.clone();
+            // The submission before, where no settle wrote its verdict
+            // meanwhile: its end told by this write where it is known.
+            if let Some(earlier) = &earlier {
+                if submission_open(held)
+                    && held.submission.id == was
+                    && !prior.earlier.iter().any(|one| one.id == earlier.id)
+                {
+                    held.submission.earlier.push(earlier.clone());
+                }
+            }
             held.submission.due = false;
             held.submission.cut_off = false;
             held.submission.submitting = true;
@@ -480,7 +653,7 @@ impl Engine {
             Step::Write(Some((held.place.clone(), prior, held.priority)))
         });
         let Some(Some((place, prior, priority))) = claimed else {
-            return false;
+            return Err(claimed.map_or_else(unwritten, |_| none()));
         };
         let head = if base_place(&place.kind) {
             match self.base_place_head(&place, queue.as_ref()) {
@@ -492,7 +665,7 @@ impl Engine {
                     let reason =
                         format!("the head of {} could not be read: {reason}", place.branch);
                     self.submitted(id, None, None, &prior, before, Some(reason));
-                    return true;
+                    return Ok(());
                 }
             }
         } else {
@@ -531,7 +704,7 @@ impl Engine {
                 self.refused_at_submit(id, queue.as_ref(), &place, &prior, before, reason)
             }
         }
-        true
+        Ok(())
     }
 
     /// The merge queue's refusal of a submit, read against the base's
@@ -595,6 +768,7 @@ impl Engine {
             ours.submits += 1;
             ours.id = Some(made.id.clone());
             ours.request = made.request.clone();
+            replaced_by(ours, Some(&made.id));
             Step::Write(true)
         })
         .unwrap_or(false)
@@ -649,6 +823,7 @@ impl Engine {
             ours.id = Some(open.id.clone());
             ours.request = open.request.clone().or_else(|| prior.request.clone());
             ours.before = prior.before.clone();
+            ours.earlier.retain(|one| one.id != open.id);
             Step::Write(())
         });
     }
@@ -701,8 +876,12 @@ impl Engine {
         self.update(id, |held| {
             held.submission.submitting = false;
             held.submission.submits += 1;
-            if let Some(reason) = &refused {
-                refuse(&mut held.submission, reason);
+            match &refused {
+                Some(reason) => refuse(&mut held.submission, reason),
+                None => replaced_by(
+                    &mut held.submission,
+                    submission.map(|submission| submission.id.as_str()),
+                ),
             }
             held.submission.id = submission.map(|submission| submission.id.clone());
             held.submission.request = submission
@@ -1073,6 +1252,34 @@ pub(crate) fn own_read(held: &HeldState, across: ReadAcross) -> SubmissionRead {
     }
 }
 
+/// What one read of the place's inbox came to.
+#[derive(Default)]
+struct Collected {
+    /// It changed something.
+    changed: bool,
+    /// It answered, and passed over no branch the place is submitted to.
+    read: bool,
+}
+
+/// What stands of the submission before the one being made.
+enum Standing {
+    /// There is none, or it has its verdict, or it has no entry.
+    None,
+    Landed(Revision),
+    Earlier(EarlierSubmission),
+}
+
+/// Each earlier submission with no end known replaced by the one the merge
+/// queue answered flume's submit with, so its withdrawal is flume's own;
+/// the one whose entry `entry` the merge queue gave back is no earlier one,
+/// and goes.
+fn replaced_by(ours: &mut SubmissionHeld, entry: Option<&str>) {
+    ours.earlier.retain(|one| Some(one.id.as_str()) != entry);
+    for one in &mut ours.earlier {
+        one.replaced = true;
+    }
+}
+
 /// The commit `submission` landed as, where the merge queue landed it on
 /// `base`.
 fn landed_on(submission: &Submission, base: &str) -> Option<Revision> {
@@ -1090,6 +1297,14 @@ fn refuse(ours: &mut SubmissionHeld, reason: &str) {
         reason: reason.into(),
     });
     ours.waiting = Some(format!("the merge queue refused the submission: {reason}"));
+}
+
+/// The merge queue's refusal the place waits on its caller after, in the
+/// wait's words; none where it waits on none.
+pub(crate) fn refusal(held: &HeldState) -> Option<String> {
+    waits_after_refusal(held)
+        .then(|| held.submission.waiting.clone())
+        .flatten()
 }
 
 /// Ends the wait on a held landing, where the place waits on one, its
@@ -1180,6 +1395,19 @@ fn recorded(
         | SubmissionState::UnderTest
         | SubmissionState::Withdrawn
         | SubmissionState::Held { .. } => None,
+    }
+}
+
+/// The end an entry in `state` came to, in the words an outcome of it has:
+/// none while it is live, or while a conflict's base cannot be read.
+fn ended_as(
+    queue: &dyn MergeQueue,
+    place: &PlaceRecord,
+    state: &SubmissionState,
+) -> Option<Verdict> {
+    match state {
+        SubmissionState::Withdrawn => Some(Verdict::Withdrawn),
+        state => recorded(queue, place, state).and_then(verdict_of),
     }
 }
 
