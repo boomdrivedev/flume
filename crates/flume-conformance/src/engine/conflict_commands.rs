@@ -93,12 +93,12 @@ fn passed_sends(transitions: &[(String, &str)]) -> String {
 }
 
 /// update@1's text, its final state `passed` sending a conflict to `to`.
-fn conflict_to(to: &str) -> String {
+pub(super) fn conflict_to(to: &str) -> String {
     passed_sends(&[(CONFLICT.to_string(), to)])
 }
 
 /// The merge queue's plan of the place's submission `n`: a conflict.
-fn conflict(n: u32) -> Plan {
+pub(super) fn conflict(n: u32) -> Plan {
     Plan::Conflict(vec![CONTESTED.into()], said(n))
 }
 

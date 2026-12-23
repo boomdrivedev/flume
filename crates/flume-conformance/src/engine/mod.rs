@@ -129,6 +129,9 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     every.extend(command_stages::scenarios());
     every.extend(conflict_commands::scenarios());
     every.extend(nothing_left::exits_read());
+    every.extend(nothing_left::not_submitted());
+    every.extend(nothing_left::quick_versions());
+    every.extend(nothing_left::told());
     every.extend(question_moves::scenarios());
     every.extend(clones::scenarios());
     every

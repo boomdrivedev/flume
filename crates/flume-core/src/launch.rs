@@ -563,7 +563,7 @@ impl Engine {
     /// take reads its base now, so a decision the copy got wrong is a take
     /// its launch refuses or a decline the next run of the lead decides
     /// again.
-    fn base_held(
+    pub(crate) fn base_held(
         &self,
         repository: &str,
         base: &str,
