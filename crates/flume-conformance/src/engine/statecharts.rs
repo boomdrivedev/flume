@@ -204,6 +204,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_file_no_rule_gives,
         },
         Scenario {
+            name: "statechart: a stage-template state main.work delivering report:out/notes.md, inside the place, refuses the launch naming the state and the path, nothing made",
+            cites: &["4", "24", "175"],
+            run: a_statechart_stages_report_inside_the_place,
+        },
+        Scenario {
             name: "statechart: a join by a count above the agents listed refuses the launch naming the state and its join",
             cites: &["4", "175"],
             run: a_count_above_the_agents_listed,
@@ -321,7 +326,7 @@ fn a_statechart_kind_launched(_: &()) -> Outcome {
     let start = session
         .start
         .as_ref()
-        .filter(|start| start.live)
+        .filter(|start| !start.exited())
         .ok_or("the session's start is not live")?;
     ensure_eq!(
         start.identity.stage.as_str(),
@@ -628,6 +633,27 @@ fn a_file_no_rule_gives(_: &()) -> Outcome {
     Ok(())
 }
 
+/// launching's "A statechart stage's report inside the place": a report
+/// lies in the place's own folder, for a statechart stage as for a simple
+/// one (a-steps-report-is-written-where-no-gate-reads).
+fn a_statechart_stages_report_inside_the_place(_: &()) -> Outcome {
+    let world = World::new();
+    let mut kind = one(&one_stage(false, "stage", ON_PASSED), listed(1));
+    if let Some(chart) = kind.statechart.as_mut() {
+        chart.stages.values_mut().for_each(|stage| {
+            stage.deliverables = vec![Deliverable::Report {
+                path: "out/notes.md".into(),
+            }]
+        });
+    }
+    let reason = refused_whole(&world, kind)?;
+    ensure!(
+        reason.contains("main.work") && reason.contains("report out/notes.md,"),
+        "the refusal names not the state and the path: {reason}"
+    );
+    Ok(())
+}
+
 fn a_count_above_the_agents_listed(_: &()) -> Outcome {
     let world = World::new();
     let mut kind = one(&one_stage(false, "stage", ON_PASSED), listed(2));
@@ -729,7 +755,7 @@ fn one_session_per_persona(_: &()) -> Outcome {
                 stage
                     .start
                     .as_ref()
-                    .filter(|start| start.live)
+                    .filter(|start| !start.exited())
                     .map(|start| start.identity.stage.clone()),
             )
         })
@@ -873,7 +899,7 @@ pub fn stops_short(
 pub fn session(world: &World, id: &PlaceId, name: &str) -> Option<(StageState, bool)> {
     world.held(id)?.stages.into_iter().find_map(|stage| {
         (stage.name == name).then(|| {
-            let live = stage.start.as_ref().is_some_and(|start| start.live);
+            let live = stage.start.as_ref().is_some_and(|start| !start.exited());
             (stage.state, live)
         })
     })
@@ -1365,7 +1391,7 @@ fn a_lost_session_retried(_: &()) -> Outcome {
         retried
             .start
             .as_ref()
-            .is_some_and(|start| start.live && start.n == 2),
+            .is_some_and(|start| !start.exited() && start.n == 2),
         "the session's second start is not live"
     );
     ensure_eq!(
@@ -1437,7 +1463,7 @@ fn live_sessions(world: &World, id: &PlaceId) -> Vec<String> {
         .map(|held| {
             held.stages
                 .into_iter()
-                .filter(|stage| stage.start.as_ref().is_some_and(|start| start.live))
+                .filter(|stage| stage.start.as_ref().is_some_and(|start| !start.exited()))
                 .map(|stage| stage.name)
                 .collect()
         })

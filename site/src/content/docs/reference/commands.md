@@ -36,6 +36,7 @@ sidebar:
 | `flume needs <words>` | From an agent flume started: its stage cannot deliver without an answer, or found work; `--to` names the role the words are for. |
 | `flume ack started`, `flume ack received` | From an agent flume started: it started, or it received a prompt. |
 | `flume ack launched`, `flume ack exited` | From a command stage's run flume started: check its start and become its command, or record its command's exit. `flume ack launched` is also how a terminal starts a program with no profile of its own, in the program's place: it checks the agent's start and becomes the program. |
+| `flume ack leased` | From a line the printed command printed: hold the start's lease while its command runs, so flume hears the command's exit. |
 | `flume hook <event>` | From an agent program's hook: what flume does with the hook's input. |
 
 `flume --help` and `flume <command> --help` print each command's own
@@ -224,9 +225,47 @@ the socket it asked. Each place gives:
 - its holds, priority, recipients and ends, and what flume could not
   read.
 
+What the merge queue holds is read at each ask, within 10 seconds for
+the whole answer. Where the merge queue gives no answer by then, a place,
+a checkout or a repository gives that part as it was last read, under a
+line that says so:
+
+```text
+the merge queue's part is as last read 60s ago: sluice overview: sluice host did not give its answer within 10s, the most a client waits on its socket
+```
+
+With `--json` that part carries `last_read`: `at`, when it was read, in
+seconds since 1970, `age`, how many seconds ago that was, and `words`,
+why there is none newer. It is left out where the merge queue answered.
+Where flume host has read nothing since it started, the part could not
+be read, and says why.
+
 The host part gives the agents running, the bound, the room and the
-queue. Each stream's part gives its session, its multiplexer, view,
-terminal app and title, each with where it came from, and its labels.
+queue, with the starts behind each count, `holding` with `--json`: each
+start's place, stage, identity, its stage's state, its stream, label and
+account, and its observation. Each count is the number of its starts,
+from one reading of the host's starts, so a start closed delivered or
+never begun whose agent still runs is among them until its agent exits.
+Each stream's part gives its session, its multiplexer, view, terminal
+app and title, each with where it came from, and its labels, each with
+its starts under it, then the starts of no label its stream declares,
+each by its place and stage, its account and its observation:
+
+```text
+    label operation: owed 2, reserved 0, 2 agents running, 0 waiting
+      deploy--d1 work on work/work-1: lives, working
+      deploy--d2 work on work/work-2: lives, waiting
+    no label: 1 agents running
+      research--r1 work on no account: lives, working
+```
+
+Each account's line in its pool's part names the starts on it:
+
+```text
+    work-1 (agent): 1 agents running of 3
+      holding deploy--d1 work
+```
+
 Under it comes a line for each drive for which a live control paused
 the stream or drains it, each with its control and since when; with
 `--json`, the stream's `controls`, each with its `drive`, its `paused`
@@ -1856,7 +1895,8 @@ flume host answers, each tool then refusing as it does.
 
 These run inside an agent flume started, where `FLUME_AGENT` and
 `FLUME_SECRET` name its start, `flume ack launched` also in the
-program's place where a terminal starts an agent through it, and `flume
+program's place where a terminal starts an agent through it, `flume ack
+leased` from each line the printed command prints, and `flume
 ack launched` and `flume ack exited` inside a command stage's run, from
 its script
 ([command stages](/guides/kinds/#command-stages)). Elsewhere they
@@ -1870,6 +1910,7 @@ collects for the session
 | `flume ack started --session <id> --transcript <path> --plugin-version <v> [--source <how>]` | The agent started under its identity and secret, in a session with a transcript. `--source` says how the session began, `startup` where none is given. flume takes it only where the agent runs the program its start recorded and every variable of the record matches. Otherwise it refuses, naming each variable that differed and whether the program did, and starts a settle of the place. |
 | `flume ack received --digest <hex> [--mode <mode>]` | The agent received a prompt, by the SHA-256 digest of its text with paste tags taken off and whitespace collapsed. At the start's first prompt, where its start passed a mode, flume takes it only where `--mode` names that mode as the program names it. Otherwise it refuses, naming the mode asked and the one given, records the start begun without its settings and starts a settle of the place. A later prompt compares no mode. |
 | `flume ack launched -- <program> [<argument>…]` | flume's launcher, of a command stage's run and of an agent whose program has no profile of its own, which a terminal runs in the program's place under the start's `FLUME_AGENT` and `FLUME_SECRET`. It finds the program as a command does, a path as given or the first file of that name on `PATH` that is not flume itself, and compares the start with its environment, each variable of the start's record and the program, found the same way. It writes its word once, in `ran/<identity>/launched.json` of the place's own folder: when, whether the start matched, each variable that differed, by its name alone, whether the program differed, and `pid`, its own process. Where the start matched, it becomes the program in that same process, its arguments whole: a command with `FLUME_AGENT` and `FLUME_SECRET` unset, so it runs as its own process and cannot speak as its start; an agent with both kept, so it can stop short through flume, its start taken once the terminal reads its program running in that process and waiting. Otherwise it runs nothing, an agent's place is settled through flume host, and it exits `125`, saying how the start began otherwise. A second launcher under one start, as one a person runs by hand in the pane, writes nothing, runs nothing and exits `125`, naming the process the first became; with no live start under its identity and secret, it writes nothing and runs nothing. |
+| `flume ack leased -- <command> [<argument>…]` | The lease of a start the printed command printed, which each line it prints runs first, before the hold's and the launcher's words. One whose secret is not its start's is refused, running nothing. Otherwise it writes the start's lease, `printed/<identity>.lease` in the place's own folder, runs its command as its one child, renews the lease every twenty seconds for sixty while the child runs, and at the child's exit writes the lease ended with its code, 128 and the signal for a child a signal ended, asks flume host to settle the place, and exits with that code. A lease whose holder is itself ended lapses once its time passes, and the start is read exited ([how flume hears an agent's exit](/guides/places-and-herdr/#how-flume-hears-an-agents-exit)). |
 | `flume ack exited <code>` | The command of a command stage's run exited with `<code>`: it records `{"exit": <code>}` in `ran/<identity>/exit.json` of the place's own folder and asks flume host to settle the place, as an agent's quiet does. One whose secret is not its start's is refused, and writes nothing. |
 | `flume hook <event>` | What the hook for the event does with the input on standard input: `session-start`, `user-prompt-submit`, `pre-tool-use`, `permission-request`, `post-tool-use`, `stop`, `stop-failure` or `session-end`. Any other event does nothing. It always exits `0`. |
 | `flume hook deliver` | Prints what the agent `FLUME_AGENT` names, under the secret `FLUME_SECRET` gives, takes at its wait in the place `FLUME_PLACE` names: a message to its place waiting on its start, else every end and message pending at a role's run's address as one prompt, each recorded handed. Only where the agent's program takes words by its own channel; it prints nothing where nothing waits, the agent asks or its prompt is not yet received, reads no standard input and always exits `0`. |

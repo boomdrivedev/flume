@@ -223,8 +223,8 @@ the three, each of the three missing, and each that installs Nix
 #### Scenario: The pool's workflows
 
 - **WHEN** sluice dispatches a claimed run of the pool `forge` of `.config/sluice.toml`, or a pull request is opened
-- **THEN** `sluice.yml`'s job `run`, or `sluice-pr.yml`'s, runs it by one step of `boomdrivedev/sluice-action` at the commit the pool names, which installs sluice's fix build `sluice-a70d071`, with timber-action's push step between `sluice.yml`'s two `# sluice:` lines
-- **AND** its jobs `sign` and `sign-head` sign and record each run, each installing `sluice-a70d071` checked by its SHA-256 and taking the App's id and key from the environment `sluice` (`a-tools-workflows-run-its-release-or-a-stuck-releases-fix-build@dead0e25f435`)
+- **THEN** `sluice.yml`'s job `checks`, or `sluice-pr.yml`'s, runs it by one step of `boomdrivedev/sluice-action` at the commit the pool's `action` names, with timber-action's push step between `sluice.yml`'s two `# sluice:` lines
+- **AND** `sluice.yml`'s one job `sign` signs each run by one step, `boomdrivedev/sluice-action/sign` at the same commit, with no secret and no environment, and the host that leads the branch records the signed result (`a-tool-runs-in-a-workflow-only-as-one-step-of-its-own-action@4eca4291451e`, `the-leading-host-records-a-pools-signed-result@493f8781b50e`)
 
 #### Scenario: The workflows as they land
 

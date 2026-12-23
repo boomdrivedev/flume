@@ -715,12 +715,12 @@ fn the_terminals_in_status(_: &()) -> Outcome {
             flume_core::TerminalStatus {
                 profile: Some("fake".into()),
                 kept: vec![],
-                watch: Watch::None,
+                watch: HostWatch::None,
             },
             flume_core::TerminalStatus {
                 profile: Some("other".into()),
                 kept: vec![],
-                watch: Watch::None,
+                watch: HostWatch::None,
             },
         ],
         "the host's terminals"

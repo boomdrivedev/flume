@@ -250,6 +250,11 @@ fn held(id: &str, branch: &str, words: &str) -> SubmissionRead {
     }
 }
 
+/// The moment a status begun now needs its answers by.
+fn within() -> std::time::Instant {
+    std::time::Instant::now() + std::time::Duration::from_secs(10)
+}
+
 /// The landing the inbox fixtures give, #6 on main.
 fn landed() -> SubmissionOutcome {
     SubmissionOutcome::Landed {
@@ -301,7 +306,9 @@ fn a_repositorys_submissions_and_copies_are_read_from_one_overview() {
         ("status-train-x.json", "status-train-x.json"),
     ]);
     let repository = stand_in.repository.dir.to_string_lossy().into_owned();
-    let read = stand_in.seam.read_repository(&repository, &["fix/one"]);
+    let read = stand_in
+        .seam
+        .read_repository(&repository, &["fix/one"], within());
     assert_eq!(
         read.submissions,
         stand_in.read(&["fix/one"]),
@@ -325,7 +332,7 @@ fn a_repositorys_submissions_and_copies_are_read_from_one_overview() {
     let alone = StandIn::new(&[("overview.json", "overview-copies.json")]);
     let read = alone
         .seam
-        .read_repository(&alone.repository.dir.to_string_lossy(), &[]);
+        .read_repository(&alone.repository.dir.to_string_lossy(), &[], within());
     assert_eq!(read.submissions, vec![], "no branch asked");
     assert!(
         matches!(&read.copies, CopiesRead::Read { copies } if copies.len() == 1),

@@ -53,7 +53,7 @@ impl Engine {
             return false;
         };
         let declared = held.declared(index).clone();
-        let Some(start) = held.stages[index].start.clone().filter(|start| start.live) else {
+        let Some(start) = held.stages[index].start.clone() else {
             return false;
         };
         let Ok(bound) = self.bound(&held.place) else {
@@ -62,8 +62,12 @@ impl Engine {
         let identity = start.identity.clone();
         let reading = self.read_agent(id, &start);
         if held.stages[index].state == StageState::Lost {
+            // An agent a conversation's lost stage left in its pane is a
+            // person's, sent nothing and never ended by a settle; its
+            // caller's stop, drop or done ends it
+            // (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
             if declared.conversation {
-                return self.left_stopped(id, &start, &reading);
+                return false;
             }
             return self.end_foreign(id, &start, &reading);
         }
@@ -99,11 +103,14 @@ impl Engine {
             return true;
         }
         if gone {
-            let stopped = reading.state == AgentState::Stopped;
+            // What stands under the start's identity once its agent exited,
+            // or is not the start's, is read from its terminal: an agent the
+            // terminal brought back is never the start's, whose exit its
+            // watch heard (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+            let stands = self.stands(id, &start) != AgentState::Stopped;
             // An agent the terminal brought back in a conversation's pane is
-            // left there, sent nothing: a person may be at it
-            // (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
-            let left = !stopped && declared.conversation;
+            // left there, sent nothing: a person may be at it.
+            let left = stands && declared.conversation;
             let end = StageEnd {
                 left_in_pane: left,
                 ..self.read_out(&held, &start, false)
@@ -111,13 +118,12 @@ impl Engine {
             self.end_start(
                 id,
                 &identity,
-                |start, state| {
-                    start.live = !stopped;
+                |_, state| {
                     *state = StageState::Lost;
                 },
                 Some(end),
             );
-            if !stopped && !left {
+            if stands && !left {
                 self.end_foreign(id, &start, &reading);
             }
             return true;
@@ -255,7 +261,7 @@ impl Engine {
                 return Step::Keep(());
             };
             let stage = &held.stages[index];
-            let Some(start) = stage.start.as_ref().filter(|start| start.live) else {
+            let Some(start) = stage.start.as_ref().filter(|start| !start.exited()) else {
                 return Step::Keep(());
             };
             let Some(since) = start.unread_since else {
@@ -312,7 +318,7 @@ impl Engine {
                 return Step::Keep(());
             };
             let stage = &held.stages[index];
-            let Some(start) = stage.start.as_ref().filter(|start| start.live) else {
+            let Some(start) = stage.start.as_ref().filter(|start| !start.exited()) else {
                 return Step::Keep(());
             };
             let Some(since) = start.own_work_since else {
@@ -367,7 +373,7 @@ impl Engine {
         let since = stage
             .start
             .as_ref()
-            .filter(|start| start.live)
+            .filter(|start| !start.exited())
             .and_then(|start| start.first_quiet);
         let Some(since) = since.filter(|since| now.saturating_sub(*since) >= limit) else {
             return false;
@@ -395,7 +401,7 @@ impl Engine {
                 && stage
                     .start
                     .as_ref()
-                    .is_some_and(|start| start.live && start.first_quiet == Some(since));
+                    .is_some_and(|start| !start.exited() && start.first_quiet == Some(since));
             if !same {
                 return Step::Keep(false);
             }
@@ -473,39 +479,148 @@ impl Engine {
         });
     }
 
-    /// Ends, once quiet, the agent of a lost stage that is no agent of the
-    /// stage's, a session the terminal brought back with no word that it
-    /// started among them
+    /// The step after `begun_after` for the never-begun stage at `at`, else
+    /// the current one: where its start's observation is exited and its
+    /// terminal reads something other than stopped under the start's
+    /// identity, what stands there is never the stage's agent, a process
+    /// the terminal brought back or restored after its own restart among
+    /// them (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    /// For a stage that is not a conversation, it is ended once quiet, as
+    /// a lost stage's is; in a conversation's pane it is left for a person,
+    /// the stage's end saying so once, sent nothing and never ended. True
+    /// when it changed something.
+    pub(crate) fn brought_back(&self, id: &PlaceId, at: Option<usize>) -> bool {
+        let Some(read) = self.store.read(id) else {
+            return false;
+        };
+        let held = read.state;
+        let Some(index) = at.or(held.current) else {
+            return false;
+        };
+        let stage = &held.stages[index];
+        if stage.state != StageState::NeverBegun {
+            return false;
+        }
+        let Some(start) = stage.start.clone() else {
+            return false;
+        };
+        // The stage's own agent is observed first: a start whose agent
+        // lives is the stage's, and this step leaves it.
+        if !self.observe(id, &start, crate::Look::Life).exited() {
+            return false;
+        }
+        if self.stands(id, &start) == AgentState::Stopped {
+            return false;
+        }
+        if held.declared(index).conversation {
+            let identity = &start.identity;
+            return self
+                .update(id, |held| {
+                    let Some(index) = held.index_of(identity) else {
+                        return Step::Keep(false);
+                    };
+                    let stage = &mut held.stages[index];
+                    if stage.state != StageState::NeverBegun {
+                        return Step::Keep(false);
+                    }
+                    match stage.end.as_mut() {
+                        Some(end) if !end.left_in_pane => {
+                            end.left_in_pane = true;
+                            Step::Write(true)
+                        }
+                        _ => Step::Keep(false),
+                    }
+                })
+                .unwrap_or(false);
+        }
+        let reading = self.read_agent(id, &start);
+        self.end_foreign(id, &start, &reading)
+    }
+
+    /// Ends, once quiet, what stands under a lost stage's start's identity
+    /// that is no agent of the stage's, a session the terminal brought back
+    /// with no word that it started among them, read from its terminal
     /// (flume-never-ends-an-agent-that-is-not-quiet-unless-forced). True
-    /// when it was ended.
+    /// when it was ended; false where nothing stands.
     fn end_foreign(&self, id: &PlaceId, start: &StartHeld, reading: &AgentReading) -> bool {
         let identity = &start.identity;
-        if reading.state != AgentState::Stopped {
-            if !reading.quiet() {
-                return false;
-            }
-            if let Closed::Refused { reason } = self.agent_on(start).close() {
-                self.failed_end(id, identity, &reason);
-                return false;
-            }
+        let stands = self.stands(id, start);
+        if stands == AgentState::Stopped || !reading.quiet_as(stands) {
+            return false;
         }
-        self.with_start(id, identity, |start, _| start.live = false);
+        if let Closed::Refused { reason } = self.agent_on(start).close() {
+            self.failed_end(id, identity, &reason);
+            return false;
+        }
         true
     }
 
-    /// The agent a conversation's lost stage left in its pane, one the
-    /// terminal brought back that is no agent of the stage's: sent
-    /// nothing and never ended by flume. Its start goes not live once the
-    /// terminal reads it stopped, as when a person ends it. True when it
-    /// went not live
-    /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
-    /// Its caller's stop, drop or done ends it as the place's agent.
-    fn left_stopped(&self, id: &PlaceId, start: &StartHeld, reading: &AgentReading) -> bool {
-        if reading.state != AgentState::Stopped {
-            return false;
+    /// Before the start of the stage at `index` opens, ends each copy the
+    /// terminal brought back in the place: what its terminal reads
+    /// standing under the identity of a stage's start that ran an agent,
+    /// one whose open went unanswered among them, and whose observation is
+    /// exited, as a terminal's restore leaves a
+    /// plain resume in a pane. Such a copy is never that start's agent,
+    /// whose exit its watch heard, and counts in no room. None
+    /// stands on a terminal that holds no agent, as [`Engine::stands`]
+    /// reads it. One read quiet, as
+    /// [`AgentReading::quiet_as`] reads it from its terminal's state, is
+    /// ended as a stop with no force ends it, a refusal recorded as a
+    /// failed end. One that stands not quiet, unread, in a conversation's
+    /// pane, where a person may be talking, or not ended is left, and the
+    /// start waits for room while it stands: the answer names it, none
+    /// where nothing stands
+    /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages,
+    /// each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one,
+    /// flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
+    pub(crate) fn end_copies(
+        &self,
+        id: &PlaceId,
+        held: &HeldState,
+        index: usize,
+    ) -> Option<crate::live::LiveRead> {
+        let mut holds = None;
+        for (at, stage) in held.stages.iter().enumerate() {
+            let Some(start) = stage
+                .start
+                .as_ref()
+                .filter(|start| !start.command && (start.named || start.unanswered.is_some()))
+            else {
+                continue;
+            };
+            if !self.observe(id, start, crate::Look::Life).exited() {
+                continue;
+            }
+            let on = self.agent_on(start);
+            let stands = self.stands(id, start);
+            if stands == AgentState::Stopped {
+                continue;
+            }
+            let identity = &start.identity;
+            let why = if held.declared(at).conversation {
+                Some("in its conversation's pane".to_string())
+            } else if !self.read_agent(id, start).quiet_as(stands) {
+                Some("not quiet".to_string())
+            } else if let Closed::Refused { reason } = on.close() {
+                self.failed_end(id, identity, &reason);
+                Some(format!("not ended: {reason}"))
+            } else {
+                self.log(&format!(
+                    "flume ended the agent the terminal brought back under {identity} in {id}, before the start of {}",
+                    held.stages[index].name
+                ));
+                None
+            };
+            if let Some(why) = why {
+                holds.get_or_insert(crate::live::LiveRead {
+                    processes: vec![],
+                    unread: Some(format!(
+                        "the agent the terminal brought back under {identity} still stands, {why}"
+                    )),
+                });
+            }
         }
-        self.with_start(id, &start.identity, |start, _| start.live = false);
-        true
+        holds
     }
 
     /// The stage under `identity` ended as `state`, with what it
@@ -552,11 +667,13 @@ impl Engine {
             let stage = &mut held.stages[index];
             // A lost or hibernating stage has no agent to end, and ends at
             // its caller's finish (a-conversation-ends-only-on-its-callers-finish).
+            // A stage ends once: only while it runs, waits on its answer, or
+            // is lost or hibernating, never again once ended.
             let lost = matches!(stage.state, StageState::Lost | StageState::Hibernating);
-            let Some(start) = stage.start.as_mut().filter(|start| start.live || lost) else {
+            let ends = lost || stage.state.running() || stage.state == StageState::EndedShort;
+            let Some(start) = stage.start.as_mut().filter(|_| ends) else {
                 return Step::Keep(false);
             };
-            start.live = false;
             start.first_quiet = None;
             start.past_limit = false;
             stage.state = state;
@@ -590,6 +707,7 @@ impl Engine {
             // at a session's delivery.
             if index + 1 == held.stages.len() && held.place.kind.lands && held.chart.is_none() {
                 held.submission.due = true;
+                held.submission.cut_off = false;
             }
             Step::Write(true)
         })

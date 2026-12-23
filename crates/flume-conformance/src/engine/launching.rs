@@ -55,6 +55,21 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_stage_with_two_agents,
         },
         Scenario {
+            name: "launch: a repository's kind notes whose stage write delivers report:notes.md, inside the place, is refused naming the kind, the stage, the path and {{state}}, nothing made",
+            cites: &["4", "24"],
+            run: a_report_inside_the_place,
+        },
+        Scenario {
+            name: "launch: a kind whose stage delivers report:{{state}}/../notes.md, and another's report:{{state}}, are each refused naming the stage and the path, nothing made",
+            cites: &["4", "24", "128"],
+            run: a_report_that_leaves_the_places_own_folder,
+        },
+        Scenario {
+            name: "launch: a repository's kind whose stage delivers committed:notes.md makes its place and begins its stage",
+            cites: &["24"],
+            run: a_committed_report_inside_the_place,
+        },
+        Scenario {
             name: "launch: a brief a later stage asks for and the launch lacks refuses it",
             cites: &["S22", "4", "27"],
             run: a_brief_a_later_stage_asks_for,
@@ -115,9 +130,14 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_change_name_taken,
         },
         Scenario {
-            name: "launch: a change launched naming no version runs change@11, the newest of flume's own, its region main at propose with one session whose agent is in full from the kind, and status names flume/change@11",
+            name: "launch: a change launched naming no version runs change@12, the newest of flume's own, its region main at propose with one session whose agent is in full from the kind, and status names flume/change@12",
             cites: &["22", "154", "19", "162"],
             run: no_version_named,
+        },
+        Scenario {
+            name: "launch: a change launched as change@11 runs change@11, its region main at propose with one session whose agent is in full from the kind, and status names flume/change@11",
+            cites: &["22", "154", "19", "162"],
+            run: change_11_named,
         },
         Scenario {
             name: "launch: a change launched as change@10 runs change@10, its region main at propose with one session whose agent is in full from the kind, and status names flume/change@10",
@@ -165,7 +185,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: change_1_named,
         },
         Scenario {
-            name: "launch: a launch naming change@12 is refused naming it and the versions flume holds, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 11, nothing made",
+            name: "launch: a launch naming change@13 is refused naming it and the versions flume holds, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 and 12, nothing made",
             cites: &["4", "22", "154"],
             run: a_version_flume_does_not_hold,
         },
@@ -175,7 +195,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_version_the_repository_does_not_hold,
         },
         Scenario {
-            name: "launch: a change named with no version, in a repository that locks nothing, is named flume/change@11 by status, one named change@10 flume/change@10, one named change@9 flume/change@9, one named change@8 flume/change@8, one named change@7 flume/change@7, one named change@6 flume/change@6, one named change@5 flume/change@5, one named change@3 flume/change@3, one named change@2 flume/change@2, and one named change@1 flume/change@1",
+            name: "launch: a change named with no version, in a repository that locks nothing, is named flume/change@12 by status, one named change@11 flume/change@11, one named change@10 flume/change@10, one named change@9 flume/change@9, one named change@8 flume/change@8, one named change@7 flume/change@7, one named change@6 flume/change@6, one named change@5 flume/change@5, one named change@3 flume/change@3, one named change@2 flume/change@2, and one named change@1 flume/change@1",
             cites: &["22", "154", "19"],
             run: the_identity_status_names,
         },
@@ -574,11 +594,17 @@ fn a_place_held_with_no_address(_: &()) -> Outcome {
 
 fn the_identity_status_names(_: &()) -> Outcome {
     let world = World::with_every_own_version();
-    let eleven = launched_as(&world, "change", "eleven")?;
+    let twelve = launched_as(&world, "change", "twelve")?;
+    ensure_eq!(
+        twelve.identity.as_deref(),
+        Some("flume/change@12"),
+        "the identity of a change named with no version"
+    );
+    let eleven = launched_as(&world, "change@11", "eleven")?;
     ensure_eq!(
         eleven.identity.as_deref(),
         Some("flume/change@11"),
-        "the identity of a change named with no version"
+        "the identity of change@11"
     );
     let ten = launched_as(&world, "change@10", "ten")?;
     ensure_eq!(
@@ -670,7 +696,11 @@ fn launched_as(world: &World, kind: &str, name: &str) -> Result<flume_core::Plac
 }
 
 fn no_version_named(_: &()) -> Outcome {
-    a_chart_change_launched("change", 11)
+    a_chart_change_launched("change", 12)
+}
+
+fn change_11_named(_: &()) -> Outcome {
+    a_chart_change_launched("change@11", 11)
 }
 
 fn change_10_named(_: &()) -> Outcome {
@@ -859,10 +889,10 @@ fn change_1_named(_: &()) -> Outcome {
 
 fn a_version_flume_does_not_hold(_: &()) -> Outcome {
     let world = World::with_every_own_version();
-    let reason = refused(&world.engine.launch(&launch("change@12", "plan", Some("x"))))?;
+    let reason = refused(&world.engine.launch(&launch("change@13", "plan", Some("x"))))?;
     ensure!(
-        reason.contains("change@12")
-            && reason.contains("versions 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11"),
+        reason.contains("change@13")
+            && reason.contains("versions 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12"),
         "the refusal names not the version and the versions held: {reason}"
     );
     nothing_made(&world)
@@ -1160,6 +1190,106 @@ fn a_stage_with_two_agents(_: &()) -> Outcome {
         "the refusal names no kind: {reason}"
     );
     nothing_made(&world)
+}
+
+/// A repository's kind named `name` whose one stage `stage`, which does not
+/// land, delivers `deliverable`.
+fn delivering(name: &str, stage_name: &str, deliverable: Deliverable) -> Kind {
+    kind(
+        name,
+        false,
+        vec![stage(stage_name, Some(deliverable), "write {{brief}}")],
+    )
+}
+
+/// launching's "A report inside the place": a report lies in the place's
+/// own folder, so a stage that delivers one inside the place refuses the
+/// launch whole (a-steps-report-is-written-where-no-gate-reads).
+fn a_report_inside_the_place(_: &()) -> Outcome {
+    let world = World::new();
+    world.kinds.set_kinds(
+        REPOSITORY,
+        vec![delivering(
+            "notes",
+            "write",
+            Deliverable::Report {
+                path: "notes.md".into(),
+            },
+        )],
+    );
+    let reason = refused(&world.engine.launch(&launch("notes", "one", Some("x"))))?;
+    ensure!(
+        reason.contains("the kind repo/notes@1")
+            && reason.contains("stage write")
+            && reason.contains("report notes.md,")
+            && reason.contains("{{state}}"),
+        "the refusal names not the kind, the stage, the path and {{state}}: {reason}"
+    );
+    nothing_made(&world)
+}
+
+/// launching's "A report that leaves the place's own folder": a path under
+/// `{{state}}` that climbs out of it by `..`, or names the folder itself,
+/// refuses its launch (a-steps-report-is-written-where-no-gate-reads).
+fn a_report_that_leaves_the_places_own_folder(_: &()) -> Outcome {
+    let world = World::new();
+    world.kinds.set_kinds(
+        REPOSITORY,
+        vec![
+            delivering(
+                "climbs",
+                "write",
+                Deliverable::Report {
+                    path: "{{state}}/../notes.md".into(),
+                },
+            ),
+            delivering(
+                "folder",
+                "read",
+                Deliverable::Report {
+                    path: "{{state}}".into(),
+                },
+            ),
+        ],
+    );
+    for (name, stage, path) in [
+        ("climbs", "write", "{{state}}/../notes.md"),
+        ("folder", "read", "{{state}}"),
+    ] {
+        let reason = refused(&world.engine.launch(&launch(name, "one", Some("x"))))?;
+        ensure!(
+            reason.contains(&format!("stage {stage}"))
+                && reason.contains(&format!("report {path},")),
+            "the refusal of {name} names not its stage and its path: {reason}"
+        );
+        nothing_made(&world)?;
+    }
+    Ok(())
+}
+
+/// launching's "A committed report inside the place": a committed report
+/// lies inside the place, in a commit, so its launch is made and its stage
+/// begins (a-steps-report-is-written-where-no-gate-reads).
+fn a_committed_report_inside_the_place(_: &()) -> Outcome {
+    let world = World::new();
+    world.kinds.set_kinds(
+        REPOSITORY,
+        vec![delivering(
+            "notes",
+            "write",
+            Deliverable::CommittedReport {
+                path: "notes.md".into(),
+            },
+        )],
+    );
+    let place = launched(&world.engine.launch(&launch("notes", "one", Some("x"))))?;
+    ensure_eq!(makes(&world.place.log), 1, "makes");
+    ensure_eq!(
+        place.stages[0].state,
+        StageState::Begun,
+        "the stage, its prompt sent at the launch"
+    );
+    Ok(())
 }
 
 fn a_brief_a_later_stage_asks_for(_: &()) -> Outcome {

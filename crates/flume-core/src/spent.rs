@@ -234,7 +234,6 @@ impl Engine {
                 };
                 let stage = &mut held.stages[at];
                 if let Some(start) = stage.start.as_mut() {
-                    start.live = false;
                     start.first_quiet = None;
                     start.past_limit = false;
                 }
@@ -255,6 +254,9 @@ impl Engine {
                 Step::Write(())
             });
         }
+        // The ended agent's exit its watch heard is written once its stage
+        // no longer runs it, so it holds no room and no place.
+        self.record_of(id, Some(identity));
         self.start_stage(id, index, Some(words));
         true
     }

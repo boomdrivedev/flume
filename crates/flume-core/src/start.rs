@@ -123,6 +123,10 @@ pub(crate) enum Start {
     Over(String),
     /// The terminal refused to open the agent.
     NotOpened(String),
+    /// The terminal gave the open, or the run, no answer in time, with
+    /// the words that say so: the stage is closed, and the start holds
+    /// what its open may have left until the terminal answers for it.
+    Unanswered(String),
     /// flume's store refused the start's run, with its words: no start is
     /// written and nothing opened, and the stage waits to start again at
     /// the next settle, its words kept
@@ -199,11 +203,23 @@ impl StartReason {
 /// state: for a simple kind's place, its live start, whichever stage's,
 /// or its current stage, another than `index`, while it waits for room;
 /// for a statechart kind's place, the session's own live start, since its
-/// sessions run side by side as their join says. None where no run holds
-/// it (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+/// sessions run side by side as their join says, or the start of any
+/// session of the same stage whose open went unanswered and is not exited,
+/// since what it left may be an agent of that stage. None where no run
+/// holds it (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
 pub(crate) fn holding(held: &HeldState, index: usize) -> Option<(usize, String)> {
     let live = if held.place.kind.is_statechart() {
-        held.live_starts().find(|(at, _)| *at == index)
+        let path = |at: usize| {
+            held.stages[at]
+                .session
+                .as_ref()
+                .map(|session| session.stage.as_str())
+        };
+        held.live_starts().find(|(at, _)| *at == index).or_else(|| {
+            held.live_starts().find(|(at, start)| {
+                start.unanswered.is_some() && path(*at).is_some() && path(*at) == path(index)
+            })
+        })
     } else {
         held.live_starts().next()
     };
@@ -228,6 +244,22 @@ pub(crate) fn holding(held: &HeldState, index: usize) -> Option<(usize, String)>
         }
     };
     let stage = &held.stages[at];
+    // An unanswered start holds its stage for what its open left, which the
+    // stage's own state does not say.
+    if let Some(words) = stage
+        .start
+        .as_ref()
+        .filter(|start| !start.exited())
+        .and_then(|start| start.unanswered.as_ref())
+    {
+        return Some((
+            at,
+            format!(
+                "the stage {}'s run {run} holds the place {}: {words}, and no other try of the stage opens until nothing of it runs",
+                stage.name, held.place.id
+            ),
+        ));
+    }
     Some((
         at,
         format!(
@@ -309,18 +341,25 @@ fn another_program(account: &str, program: &str, earlier: &str) -> String {
 
 /// Begins the count of `stage` at its entry where it holds none: a stage
 /// that waits to make the start `start`, at `at`, the branch's head then
-/// `head` and `made_from` lines of `made.jsonl` held then. So what is made
-/// in the place while the stage waits for room counts as its own, and a
+/// `head`, `made_from` lines of `made.jsonl` held then and, for a stage
+/// that proposes, Boom's last log entry then, `boom`. So what is made in
+/// the place while the stage waits for room counts as its own, and a
 /// stage that started at once counts from that start, as
 /// [`carried_count`] begins it
-/// (a-deliverable-counts-only-when-made-since-its-stage-started).
-fn entered(stage: &mut StageHeld, start: u32, at: Seconds, head: &Revision, made_from: usize) {
+/// (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
+fn entered(
+    stage: &mut StageHeld,
+    start: u32,
+    at: Seconds,
+    (head, made_from, boom): (&Revision, usize, Option<&BoomEntry>),
+) {
     if stage.counts.is_none() {
         stage.counts = Some(Counted {
             start,
             at,
             head: head.clone(),
             made_from,
+            boom: boom.cloned(),
         });
     }
 }
@@ -377,7 +416,11 @@ fn unready(readiness: &Readiness) -> String {
 
 impl Engine {
     /// A report's path: under the place's own folder for `{{state}}`, or
-    /// inside the place.
+    /// inside the place. Only a place launched before a report had to lie
+    /// in the place's own folder holds one inside it, and it reads it there
+    /// as its launch read its kind
+    /// (a-steps-report-is-written-where-no-gate-reads,
+    /// a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them).
     pub(crate) fn report_path(&self, place: &PlaceRecord, path: &str) -> String {
         match path.strip_prefix("{{state}}") {
             Some(rest) => format!("{}{rest}", self.store.folder(&place.id)),
@@ -615,6 +658,11 @@ impl Engine {
     /// whether one does, or while the agent that the terminal brought back
     /// in the lost start's pane stands
     /// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+    /// Every agent's start first ends, once quiet, each copy the terminal
+    /// brought back under an earlier start of the place whose exit was
+    /// heard, and waits for room while one stands not quiet, unread or in
+    /// a conversation's pane, its wait naming it
+    /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
     /// A resume of a hibernated start is read as a lost conversation's
     /// retry is: the account its agent ran under comes first while it is
     /// usable, the profile is asked, and the wait holds while a process
@@ -659,6 +707,12 @@ impl Engine {
         {
             return self.claim_run(id, index, admit.queue());
         }
+        // Before an agent's start opens, each copy the terminal brought
+        // back under an earlier start of the place whose exit was heard is
+        // ended once quiet, and one that stands holds the start, after
+        // what holds a carried conversation
+        // (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+        let copies = self.end_copies(id, &read.state, index);
         let place = &read.state.place;
         let queue = admit.queue();
         // A stream whose labels are at fault, or whose multiplexer names a
@@ -873,7 +927,7 @@ impl Engine {
             (&after, &chosen, &resolution),
             (Some(_), Choice::Chose { .. } | Choice::NoPool, Ok(_))
         ) && (resume.is_some() || lost || hibernated);
-        let (session, standing) = match &after {
+        let session = match &after {
             Some(after) => self.session_holds(
                 id,
                 after,
@@ -885,9 +939,11 @@ impl Engine {
                 queue,
                 ask,
             ),
-            None => (None, None),
-        };
-        let lost_identity = lost_start.as_ref().map(|start| start.identity.clone());
+            // A conversation's retry beside an agent left in its
+            // never-begun start's pane waits while that agent stands.
+            None => self.left_holds(id, &read.state.stages[index]),
+        }
+        .or(copies);
         let fresh = if lost {
             Some(then_words(StartReason::Lost.words(), words.as_deref()))
         } else if hibernated {
@@ -909,6 +965,14 @@ impl Engine {
             .and_then(|after| after.resumed_by)
             .unwrap_or(ResumedBy::Caller);
         let made_from = self.store.made(id).len();
+        // Boom's last log entry, read beside the lines of `made.jsonl`
+        // before the claim's write, for a stage that proposes; a resume
+        // takes over its start's
+        // (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
+        let boom = resumes
+            .is_none()
+            .then(|| self.boom_entry(&read.state, index))
+            .flatten();
         let label = self.label_of(place);
         // The roles a stop-short may name, read once for the start before
         // its claim, so a claim written again reads no file again.
@@ -943,14 +1007,6 @@ impl Engine {
                     return Step::Keep(Err(Start::NoPlace));
                 }
             }
-            if let Some(lost) = lost_identity.as_ref().filter(|_| standing == Some(false)) {
-                if let Some(start) = held
-                    .index_of(lost)
-                    .and_then(|at| held.stages[at].start.as_mut())
-                {
-                    start.live = false;
-                }
-            }
             match (&session, admit) {
                 (Some(session), Admit::Waiting(_)) => {
                     let room = held.stages[index]
@@ -962,10 +1018,12 @@ impl Engine {
                 (Some(session), Admit::Queue(queue)) => {
                     let stage = &mut held.stages[index];
                     stage.state = StageState::WaitingForRoom;
+                    let left = stage.room.as_ref().and_then(|room| room.left.clone());
                     let mut room = RoomWait {
                         order: queue.next_order(),
                         words: words.clone(),
                         carry: after.clone(),
+                        left,
                         ..RoomWait::default()
                     };
                     session.hold(&mut room);
@@ -986,7 +1044,12 @@ impl Engine {
             // the run that holds the place, and a wait for room that is not
             // that run ends, so no wait outlives the start it would make
             // (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
-            if let Some((holder, words)) = holding(held, index) {
+            // A statechart session beside an unanswered start of its stage
+            // waits for its exit instead, as beside an over entry's agent.
+            let chart = held.place.kind.is_statechart();
+            let holder = holding(held, index);
+            let beside = chart && holder.as_ref().is_some_and(|(holder, _)| *holder != index);
+            if let Some((holder, words)) = holder.filter(|_| !beside) {
                 if holder != index {
                     end_wait(&mut held.stages[index]);
                 }
@@ -998,10 +1061,11 @@ impl Engine {
             // counts as this session's
             // (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one,
             // a-deliverable-counts-only-when-made-since-its-stage-started).
-            if held.place.kind.is_statechart()
-                && held
-                    .live_starts()
-                    .any(|(at, _)| !crate::chart::works(held, at))
+            if beside
+                || chart
+                    && held
+                        .live_starts()
+                        .any(|(at, _)| !crate::chart::works(held, at))
             {
                 if let Admit::Queue(queue) = admit {
                     let stage = &mut held.stages[index];
@@ -1127,7 +1191,12 @@ impl Engine {
                         ..RoomWait::default()
                     });
                     if resumes.is_none() {
-                        entered(stage, identity.start, now, &head, made_from);
+                        entered(
+                            stage,
+                            identity.start,
+                            now,
+                            (&head, made_from, boom.as_ref()),
+                        );
                     }
                     held.current = Some(index);
                     return Step::Write(Err(Start::WaitingForRoom));
@@ -1151,7 +1220,12 @@ impl Engine {
                             carry: after.clone(),
                             ..RoomWait::default()
                         });
-                        entered(stage, identity.start, now, &head, made_from);
+                        entered(
+                            stage,
+                            identity.start,
+                            now,
+                            (&head, made_from, boom.as_ref()),
+                        );
                         held.current = Some(index);
                     }
                     return Step::Write(Err(Start::Unrecorded(format!(
@@ -1213,7 +1287,9 @@ impl Engine {
                 )
             };
             // A resume takes over its start's number, its head and lines,
-            // its group and its answers, and appends itself to its resumes.
+            // its group, its answers and the ask of the newest it took, and
+            // appends itself to its resumes; every other start begins with
+            // no ask (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
             let (n, start_head, made_from, answered, group, resumed) = match &resumes {
                 Some(from) => {
                     let mut resumed = from.resumes.clone();
@@ -1263,6 +1339,7 @@ impl Engine {
                         at: now,
                         head: head.clone(),
                         made_from,
+                        boom: boom.clone(),
                     },
                 ),
             };
@@ -1293,7 +1370,6 @@ impl Engine {
                     text: text.clone(),
                     ..Prompt::default()
                 },
-                live: true,
                 begun_at: None,
                 first_quiet: None,
                 last_head: head,
@@ -1318,11 +1394,21 @@ impl Engine {
                 handing: None,
                 messages: vec![],
                 counts,
+                boom: match &resumes {
+                    Some(from) => from.boom.clone(),
+                    None => boom.clone(),
+                },
+                asked: resumes.as_ref().and_then(|from| from.asked.clone()),
                 span: None,
                 asking_since: None,
                 waiting_read: None,
                 unread_since: None,
                 own_work_since: None,
+                named: false,
+                unanswered: None,
+                observed: None,
+                outlives_since: None,
+                ended_quiet_at: None,
             });
             if !held
                 .terminals
@@ -1410,8 +1496,8 @@ impl Engine {
             if held.phase != Phase::Live {
                 return Step::Keep(Err(Start::NoPlace));
             }
-            if let Some((_, words)) = holding(held, index).filter(|(at, _)| *at == index) {
-                return Step::Write(Err(Start::Holds(words)));
+            if let Some((_, words)) = holding(held, index) {
+                return Step::Keep(Err(Start::Holds(words)));
             }
             let Some(words) = held.stages[index]
                 .session
@@ -1473,6 +1559,7 @@ impl Engine {
                     at: now,
                     head: head.clone(),
                     made_from,
+                    boom: None,
                 },
             );
             stage.state = StageState::Starting;
@@ -1497,7 +1584,6 @@ impl Engine {
                 start_record,
                 record: None,
                 prompt: Prompt::default(),
-                live: true,
                 begun_at: None,
                 first_quiet: None,
                 last_head: head,
@@ -1519,11 +1605,18 @@ impl Engine {
                 handing: None,
                 messages: vec![],
                 counts,
+                boom: None,
+                asked: None,
                 span: None,
                 asking_since: None,
                 waiting_read: None,
                 unread_since: None,
                 own_work_since: None,
+                named: false,
+                unanswered: None,
+                observed: None,
+                outlives_since: None,
+                ended_quiet_at: None,
             });
             if !held
                 .terminals
@@ -1669,8 +1762,17 @@ impl Engine {
             &at,
             session.as_deref(),
         );
+        if let Opened::Unanswered { why } = opened {
+            let words = format!("the terminal did not answer the open of {identity}: {why}");
+            self.unanswered(id, &identity, StageState::NeverBegun, &words, passed);
+            return Start::Unanswered(words);
+        }
         self.with_start(id, &identity, |start, _| {
             start.opening = None;
+            // The terminal names the agent where it opened it or holds it
+            // at its program's question; from now on its watch says
+            // whether it lives (one-observation-says-whether-a-starts-agent-lives).
+            start.named = matches!(opened, Opened::Opened { .. } | Opened::Held { .. });
             if let Some(own) = start.own.as_mut() {
                 own.passed.clone_from(&passed);
             }
@@ -1703,6 +1805,7 @@ impl Engine {
                 self.not_opened(id, &identity, failure);
                 Start::NotOpened(reason)
             }
+            Opened::Unanswered { why } => Start::Unanswered(why),
         }
     }
 
@@ -1768,8 +1871,14 @@ impl Engine {
             _ => OpenIn::Own,
         };
         let opened = terminal.run(&place, &folder, &command, &identity, &at, None);
+        if let Opened::Unanswered { why } = opened {
+            let words = format!("the terminal did not answer the run of {identity}: {why}");
+            self.unanswered(id, &identity, StageState::Failed, &words, None);
+            return Start::Unanswered(words);
+        }
         self.with_start(id, &identity, |start, _| {
             start.opening = None;
+            start.named = matches!(opened, Opened::Opened { .. } | Opened::Held { .. });
             if let Opened::Opened { printed, .. } = &opened {
                 start.printed.clone_from(printed);
             }
@@ -1792,6 +1901,7 @@ impl Engine {
                 );
                 Start::NotOpened(reason)
             }
+            Opened::Unanswered { why } => Start::Unanswered(why),
         }
     }
 
@@ -1809,9 +1919,6 @@ impl Engine {
             if let Some(index) = held.index_of(identity) {
                 let stage = &mut held.stages[index];
                 stage.state = StageState::Failed;
-                if let Some(start) = stage.start.as_mut() {
-                    start.live = false;
-                }
                 stage.end = Some(StageEnd {
                     words: Some(words.to_string()),
                     ran: Some(Ran {
@@ -1826,6 +1933,55 @@ impl Engine {
         });
     }
 
+    /// The start under `identity`, whose open or run the terminal gave no
+    /// answer in time, kept with the terminal's `words`, and its stage
+    /// closed as `state` at once in the same write, so no settle takes up
+    /// an agent that comes up late: an agent's stage never begun, a
+    /// command's failed with its output's path. The words are the stage's
+    /// end's and are kept with the place. The start is not over: its watch
+    /// says whether anything of it runs, and it holds its room until then
+    /// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one,
+    /// one-observation-says-whether-a-starts-agent-lives).
+    fn unanswered(
+        &self,
+        id: &PlaceId,
+        identity: &Identity,
+        state: StageState,
+        words: &str,
+        passed: Option<String>,
+    ) {
+        let ran = (state == StageState::Failed).then(|| Ran {
+            exit: None,
+            output: format!(
+                "{}/{}",
+                crate::command::run_folder(&self.store.folder(id), identity),
+                crate::command::OUTPUT
+            ),
+        });
+        self.update(id, |held| {
+            let Some(index) = held.index_of(identity) else {
+                return Step::Keep(());
+            };
+            let stage = &mut held.stages[index];
+            let Some(start) = stage.start.as_mut() else {
+                return Step::Keep(());
+            };
+            start.opening = None;
+            start.unanswered = Some(words.to_string());
+            if let Some(own) = start.own.as_mut() {
+                own.passed.clone_from(&passed);
+            }
+            stage.state = state;
+            stage.end = Some(StageEnd {
+                words: Some(words.to_string()),
+                ran: ran.clone(),
+                ..StageEnd::default()
+            });
+            held.failures.push(words.to_string());
+            Step::Write(())
+        });
+    }
+
     /// The start under `identity` ended never begun, its room freed, and
     /// `failure` kept with the place and written as the stage's end, so
     /// status and the end delivered give why it never opened.
@@ -1834,9 +1990,6 @@ impl Engine {
             if let Some(index) = held.index_of(identity) {
                 let stage = &mut held.stages[index];
                 stage.state = StageState::NeverBegun;
-                if let Some(start) = stage.start.as_mut() {
-                    start.live = false;
-                }
                 stage.end = Some(StageEnd {
                     words: Some(failure.clone()),
                     ..StageEnd::default()
@@ -1890,6 +2043,8 @@ impl Engine {
             }
             Step::Write(())
         });
+        // What the start's watch heard of the close is written with it.
+        self.record_of(id, Some(identity));
     }
 
     /// Changes the start under `identity`, if it is still the stage's.
@@ -1960,9 +2115,13 @@ fn passed(command: &AgentCommand) -> Option<String> {
 pub(crate) trait Starts {
     fn index_of(&self, identity: &Identity) -> Option<usize>;
     fn live_start(&self) -> Option<(usize, &StartHeld)>;
-    /// Every live start of the place, by its stage's index, in order: one
-    /// at most for a simple kind's place, one per session for a statechart
+    /// Every start of the place whose record holds no exit of its agent,
+    /// read from held state alone, by its stage's index, in order: one at
+    /// most for a simple kind's place, one per session for a statechart
     /// kind's (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+    /// A start whose exit its watch heard stays among them until a settle
+    /// writes that exit (flumes-record-of-an-agent-follows-what-it-reads-of-the-agent-now);
+    /// [`Engine::live_starts`] keeps those whose observation is not exited.
     fn live_starts(&self) -> impl Iterator<Item = (usize, &StartHeld)>;
 }
 
@@ -1985,7 +2144,7 @@ impl Starts for HeldState {
             stage
                 .start
                 .as_ref()
-                .filter(|start| start.live)
+                .filter(|start| !start.exited())
                 .map(|start| (index, start))
         })
     }

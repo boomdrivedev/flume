@@ -190,6 +190,14 @@ impl Engine {
         let kept = handed
             .as_ref()
             .and_then(|(index, ..)| Kept::at(held, Some(*index)));
+        // The ask the take holds, or, for a take written before that holds
+        // none, the ask read at the write that records its answer
+        // (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
+        let ask = match (&take.ask, &kept) {
+            (Some(ask), _) => Some(ask.clone()),
+            (None, Some(kept)) => Some(self.ask_now(held, kept.index)),
+            (None, None) => None,
+        };
         self.update(id, |held| {
             let Some(end) = held.ends.iter_mut().find(|end| {
                 end.of.end_key() == *key && end.claim.as_ref().is_some_and(|held| held == take)
@@ -213,8 +221,8 @@ impl Engine {
                     }
                 }
             }
-            if let (Some(sent), Some(kept)) = (sent, &kept) {
-                kept.carry_on(held, answer_of(take, sent, now));
+            if let (Some(sent), Some(kept), Some(ask)) = (sent, &kept, &ask) {
+                kept.carry_on(held, answer_of(take, sent, now), ask.clone());
             }
             Step::Write(true)
         })
@@ -234,10 +242,10 @@ impl Engine {
                 return Reached::Yes(sent);
             }
         }
-        if !start.live {
+        if start.exited() {
             return Reached::No;
         }
-        let state = self.state_of(agent.as_deref(), &folder, start);
+        let state = self.state_of(agent.as_deref(), id, start);
         let left = matches!(state, AgentState::Working | AgentState::Asking);
         if recorded.is_none() && left {
             return Reached::Yes(sent);

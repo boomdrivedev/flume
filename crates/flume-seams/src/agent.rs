@@ -329,9 +329,11 @@ pub enum Offered {
 /// program's own record, or degrade, flume then reading it a lesser way,
 /// each written as its word and any other word refused naming it
 /// (flume-runs-every-program-its-terminal-can-start-under-a-profile).
-/// Started, received, asking, own work, ended and last words, where the
-/// profile does not build them, the core reads from flume's launcher and
-/// the agent's terminal, asking the profile nothing of them.
+/// Started, received, asking, own work and last words, where the profile
+/// does not build them, the core reads from flume's launcher and the
+/// agent's terminal, asking the profile nothing of them. No part says
+/// whether the agent's session ended: every agent's exit is its
+/// terminal's watch's (one-observation-says-whether-a-starts-agent-lives).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Part {
@@ -339,7 +341,6 @@ pub enum Part {
     Received,
     Asking,
     OwnWork,
-    Ended,
     LastWords,
     Spent,
     Windows,
@@ -354,13 +355,12 @@ pub enum Part {
 }
 
 impl Part {
-    /// The sixteen, in their order.
-    pub const ALL: [Part; 16] = [
+    /// The fifteen, in their order.
+    pub const ALL: [Part; 15] = [
         Part::Started,
         Part::Received,
         Part::Asking,
         Part::OwnWork,
-        Part::Ended,
         Part::LastWords,
         Part::Spent,
         Part::Windows,
@@ -381,7 +381,6 @@ impl Part {
             Part::Received => "received",
             Part::Asking => "asking",
             Part::OwnWork => "own work",
-            Part::Ended => "ended",
             Part::LastWords => "last words",
             Part::Spent => "spent",
             Part::Windows => "windows",
@@ -413,7 +412,6 @@ impl Part {
             Part::OwnWork => {
                 "read from the terminal, none once two settles a minute or more apart read the agent waiting, and running until then"
             }
-            Part::Ended => "read from the terminal, ended once it reads the agent stopped",
             Part::LastWords => "read from the terminal, what it shows of the agent",
             Part::Spent => "unknown, so the account it runs under is never recorded spent",
             Part::Windows => "unknown, so the account it runs under has no reading",
@@ -590,9 +588,6 @@ pub trait Agent: Send + Sync {
     fn own_tasks(&self, _folder: &str, _agent: &Identity) -> Vec<OwnTask> {
         vec![]
     }
-
-    /// Whether the agent's own record shows its session ended.
-    fn ended(&self, folder: &str, agent: &Identity) -> Reading;
 
     /// The agent's last words as its own record holds them, which a stuck,
     /// lost or never-begun end carries; none when the record holds none

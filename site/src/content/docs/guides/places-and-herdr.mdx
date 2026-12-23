@@ -241,6 +241,32 @@ call states none, with the calling session's `HERDR_*` variables
 stripped and the recorded server's socket passed. A call that does not
 answer in time reads as unknown, never as an answer.
 
+### When herdr does not answer a start
+
+herdr may get a call that opens an agent, give no answer in time and
+still do what it was asked, late. So flume does not say that the agent
+failed to open. At the first such call it asks herdr nothing more and
+closes nothing. The stage ends never begun, in words that name the call
+and its bound, and the start keeps its room.
+
+At each settle after, flume looks for what the open left:
+
+- **Something came up.** flume finds the pane by the agent's herdr name,
+  or by the secret that every process of the start carries, never by a
+  label. It counts the agent, and ends it once it is quiet. An agent at
+  work is never ended for you.
+- **Nothing came up.** Two answers of herdr's that list nothing, one
+  call's bound apart, free the room. So does a herdr server that no
+  longer runs.
+- **herdr still does not answer.** The start keeps its room, and `flume
+  status` says why.
+
+No other agent of that stage starts meanwhile, so one stage never runs
+two. A retry or a stop looks first, and is refused while herdr does not
+answer, with `--force` too. An agent that is still there past the stage's
+working limit gives the place's recipients one end,
+[`outlives/<stage>/<start>`](/guides/callers-and-holds/#the-answers-key).
+
 ### Programs herdr starts
 
 flume runs every program herdr starts, each by herdr's kind for it:
@@ -298,8 +324,8 @@ no record flume can read:
 - **Its own work** is done once two settles a minute or more apart read
   it waiting, so its stage delivers no sooner than a minute after it
   goes quiet.
-- **It ended** once herdr reads it stopped, and **its last words** are
-  what its pane shows.
+- **It ended** once its watch hears its exit, and **its last words**
+  are what its pane shows.
 
 Usage limits, send-backs, guards and carrying a session over are not
 offered for such a program. `flume status` names each part so read with
@@ -307,6 +333,119 @@ the agent, `degraded` in its JSON form, with how flume reads it:
 
 ```text
     own work degraded: read from the terminal, none once two settles a minute or more apart read the agent waiting, and running until then
+```
+
+### How flume hears an agent's exit
+
+Every agent's exit comes from the machine it runs on, never from a
+flag flume keeps or a word the agent writes. Once the terminal names
+the agent, flume arms one watch on it, and the agent lives until that
+watch hears its exit:
+
+- **herdr** keeps, as it opens the agent, the process it checked
+  running the agent's program, by its id and the time it started, and
+  watches that process alone with the operating system's exit notice:
+  kqueue on macOS and a pidfd on Linux. A process of the same id that
+  started at another time, or the program run again in the pane, is
+  never watched. Where the agent's record keeps no process, as one an
+  earlier release wrote, the watch hears herdr's `pane.exited` and
+  `pane.closed` for its pane instead, by one subscription to each
+  server's socket, and reads no process.
+- **Rex** reads the block's `process` once, then runs `rex wait` on the
+  block, which gives the exit code of the program in it.
+- **The printed command** runs the agent under `flume ack leased`, which
+  holds a lease in the place's own folder while the command runs
+  ([commands run by agents](/reference/commands/#run-by-agents)).
+
+A watch reaches only the terminal's server on flume host's own machine.
+An exit it hears wakes flume host, which settles at once. A pane read
+stopped before its watch hears the exit is not quiet, and flume ends
+nothing for it. A watch whose server does not answer leaves its agent
+unknown: the start holds its room, and status says why and since when.
+
+### When flume host starts
+
+When flume host starts, after a reboot too, it opens its stores and
+binds its socket. Then, before it watches for anything else, it observes
+every live start of every place, from the terminal and its own records
+alone, and waits on no merge queue:
+
+- a start whose agent exited closes as it stood, never begun, delivered,
+  lost or let go, and its room is free;
+- a start whose watch's server does not answer holds its room, and
+  flume says once what it cannot observe;
+- a living start has its watch armed.
+
+The stages waiting for room start next, on the room those closes freed.
+Only then does flume host claim its places' worktrees and start its
+socket to the cloud, its keepers and its watch, with the merge queue's
+subscription and its settles. Each place's submission and the rest of
+what its merge queue answers wait for that place's own settle. flume
+host says in one line how many live starts it observed, closed and read
+unknown.
+
+A reboot ends every start begun before it: no process flume recorded
+outlives one. A start that began before the host's last boot is exited,
+`rebooted`, whatever its terminal brought back under its identity, and
+no watch is armed for it.
+
+### What the terminal brings back
+
+Whatever the terminal brings back in a start's pane after a restart, of
+herdr's or of the host, is never the stage's agent. herdr's restore runs
+a plain `claude --resume` in the pane, with no Flume plugin and no
+prompt; flume reads the stage's own agent gone, and that session holds
+no room:
+
+- in a pane that is not a conversation's, flume ends it once it is
+  quiet, whether the start was lost or never begun;
+- in a conversation's pane, flume leaves it where it stands for you,
+  sends it nothing, and status gives it; your stop, drop or done ends
+  it, and each retry of yours waits while it stands;
+- a retry of a stage that is not a conversation ends what stands in its
+  last start's pane before its next start, as it ends a live agent: once
+  quiet unless you force it, and refused naming it while it works.
+
+No start of a later stage opens beside such a session either. Before one
+opens, flume ends each that waits in an earlier start's pane, as
+`flume stop` with no force ends an agent, and flume host's log says so:
+
+```text
+flume ended the agent the terminal brought back under flume:f5f5e14159a8:fix--the-parser-reads-tabs:code:1 in ~/.local/share/flume/places/f5f5e14159a8/fix--the-parser-reads-tabs, before the start of review
+```
+
+While one works, asks or cannot be read, or stands in a conversation's
+pane, the start waits for room. `flume status` gives the wait under
+`waits_on_session`, naming it, and the start opens at the first settle
+after it goes quiet or you close it:
+
+```text
+the agent the terminal brought back under flume:f5f5e14159a8:fix--the-parser-reads-tabs:code:1 still stands, not quiet
+```
+
+The printed command holds no pane, so nothing is left in one there, and
+neither a retry nor a later stage's start waits on it.
+
+flume makes no change to herdr: herdr has no setting that skips its
+restore.
+
+A start holds its room and its account until its agent exits, whatever
+its close. A start closed never begun whose agent still runs is ended
+once a settle reads it quiet, as `flume stop` with no force ends an
+agent, and holds its room until its exit is heard. One that works, asks
+or cannot be read is never ended: the first settle that reads it so says
+it once, with its stream, its label and its account, as the one report
+of an unknown does, and `flume status` gives it under the agent's
+observation:
+
+```text
+    holds room past its close since 10:12
+```
+
+flume host's log names the room in the same words:
+
+```text
+the agent flume:f5f5e14159a8:fix--the-parser-reads-tabs:code:1 of ~/.local/share/flume/places/f5f5e14159a8/fix--the-parser-reads-tabs, closed never begun, is not quiet: it holds room in the stream default, the label operation, on the account work/work-1, until it exits
 ```
 
 ### Programs herdr reads through its integration
@@ -344,7 +483,8 @@ answer and carries its stage on in the same session, with everything
 it had read. Once its time passes, it stops or its account is spent, a
 settle lets it go and closes its pane once it is quiet, never forced.
 An agent herdr brought back in a conversation's pane after a restart is
-left as it stands.
+left as it stands ([what the terminal brings
+back](#what-the-terminal-brings-back)).
 
 Under the printed command flume can type nothing into the session you
 ran, so it keeps no agent open. A stage that stops short waits on a
@@ -440,7 +580,10 @@ name a command run in that block gives its own session, from Rex's
 Every Rex call flume makes runs under a bound, ten seconds where the
 call states none, with your session's `REX_*` variables stripped. It
 passes `--autostart=false` and the session's socket, so no call starts
-a server of Rex's choosing. flume closes a place's window once the place
+a server of Rex's choosing. A start that Rex does not answer in time is
+kept and looked for as [under
+herdr](#when-herdr-does-not-answer-a-start), its block found by its
+label, the agent's Rex name. flume closes a place's window once the place
 goes, and its base's Rex session once nothing of a live place and
 nothing you opened is in it.
 
@@ -775,9 +918,14 @@ place or all. flume:
 4. closes the place's tab in each multiplexer its agents opened in,
    under herdr in each session it has a tab in. It closes its base's
    workspace there once that holds no tab of a live place and no pane
-   flume did not open. A workspace where you opened a pane of your own
-   stays open, and status names it under the host's `terminal_kept`,
-   or that multiplexer's `kept` in `terminals`.
+   flume did not open. A tab or a workspace where you opened a pane of
+   your own stays open, and status names each under the host's `terminal_kept`,
+   or that multiplexer's `kept` in `terminals`. The tidy records what
+   held it, and status reads that record and asks herdr and Rex nothing,
+   so it names what the last tidy found: a pane you closed since is
+   named until a later tidy on that base, or a launch's open there, finds
+   it gone. A show that herdr answers a workspace gone, or Rex a window or Rex
+   session not found, drops its record, so nothing asks about it again.
 
 flume removes nothing it did not make: no worktree made by hand, no
 repository's main worktree, and no herdr workspace, tab or pane of
