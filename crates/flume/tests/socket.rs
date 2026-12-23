@@ -2604,6 +2604,144 @@ async fn the_accounts_drives_are_kept_in_its_host_toml() {
     host.stop().await;
 }
 
+/// Drives by their ids, names and stores, as an attach writes them.
+fn drives_storing(drives: &[(&str, &str, &[&str])]) -> Vec<Drive> {
+    drives
+        .iter()
+        .map(|(id, name, stores)| Drive {
+            id: id.to_string(),
+            name: Some(name.to_string()),
+            stores: stores.iter().map(|store| store.to_string()).collect(),
+        })
+        .collect()
+}
+
+/// The account `acct-1`'s `host.toml` under `host`, attached to `origin`,
+/// its drives `atlas` and `boreas` each with stores in an order of its
+/// own, a tool's own key beside them and its time a minute back, so that
+/// each write moves it; and those drives.
+fn attached_with_stores(host: &ScratchHost, origin: &str) -> (PathBuf, Vec<Drive>) {
+    let drives = drives_storing(&[
+        ("drv-a", "atlas", &["timber", "flume", "notes"]),
+        ("drv-b", "boreas", &["tasks", "boom"]),
+    ]);
+    let path = host.attach("acct-1", origin);
+    let mut attachment = read_attachment(&path).unwrap().unwrap();
+    attachment.drives = drives.clone();
+    attachment.tools = toml::Table::from_iter([("a-tool".to_string(), "fast".into())]);
+    write_attachment(&path, &attachment).expect("host.toml written");
+    std::fs::File::options()
+        .write(true)
+        .open(&path)
+        .and_then(|file| file.set_modified(std::time::SystemTime::now() - Duration::from_secs(60)))
+        .expect("host.toml's time");
+    (path, drives)
+}
+
+/// A `v2.Drives` names no drive's stores, so one that names the file's
+/// drives alike in id, name and order writes nothing, whatever stores the
+/// file gives them
+/// (a-store-syncs-with-its-object-while-host-toml-names-its-drive).
+#[test]
+fn drives_alike_leave_each_drives_stores_unwritten() {
+    let host = ScratchHost::new("stores-alike");
+    let (path, _) = attached_with_stores(&host, "https://cloud.example");
+    let before = files_under(&host.root);
+    let kept = socket::keep_drives(
+        &path,
+        drives_named(&[("drv-a", Some("atlas")), ("drv-b", Some("boreas"))]),
+    )
+    .expect("the drives kept");
+    assert_eq!(kept.written, None, "a write for drives alike");
+    assert_eq!(kept.drives, ["drv-a", "drv-b"]);
+    assert_eq!(files_under(&host.root), before, "a file written");
+}
+
+/// A drive renamed, the drives in another order and a drive new to the
+/// file are written once: each drive that the file named keeps its own
+/// stores by its id, in the file's order, and the new one has none
+/// (a-store-syncs-with-its-object-while-host-toml-names-its-drive,
+/// flume-host-keeps-each-attachments-drives-the-same-as-its-accounts).
+#[test]
+fn drives_changed_keep_each_drives_stores_by_its_id() {
+    let host = ScratchHost::new("stores-changed");
+    let (path, _) = attached_with_stores(&host, "https://cloud.example");
+    let before = read_attachment(&path).unwrap().unwrap();
+    let told = drives_named(&[
+        ("drv-c", Some("corus")),
+        ("drv-b", Some("boreas")),
+        ("drv-a", Some("Atlas")),
+    ]);
+    let kept = socket::keep_drives(&path, told.clone()).expect("the drives kept");
+    assert!(kept.written.is_some(), "no write for drives that differ");
+    let after = read_attachment(&path).unwrap().unwrap();
+    assert_eq!(
+        after.drives,
+        drives_storing(&[
+            ("drv-c", "corus", &[]),
+            ("drv-b", "boreas", &["tasks", "boom"]),
+            ("drv-a", "Atlas", &["timber", "flume", "notes"]),
+        ])
+    );
+    assert_eq!(after.tools, before.tools, "the tool's own key");
+    let once = files_under(&host.root);
+    let again = socket::keep_drives(&path, told).expect("the drives kept again");
+    assert_eq!(again.written, None, "a second write");
+    assert_eq!(files_under(&host.root), once, "host.toml written again");
+}
+
+/// A drive that a `v2.Drives` leaves out goes from the file, and each
+/// other keeps its stores
+/// (a-store-syncs-with-its-object-while-host-toml-names-its-drive,
+/// flume-host-keeps-each-attachments-drives-the-same-as-its-accounts).
+#[test]
+fn a_drive_left_out_goes_and_the_others_keep_their_stores() {
+    let host = ScratchHost::new("stores-left-out");
+    let (path, _) = attached_with_stores(&host, "https://cloud.example");
+    let kept = socket::keep_drives(&path, drives_named(&[("drv-b", Some("boreas"))]))
+        .expect("the drives kept");
+    assert!(kept.written.is_some(), "no write for a drive left out");
+    assert_eq!(
+        read_attachment(&path).unwrap().unwrap().drives,
+        drives_storing(&[("drv-b", "boreas", &["tasks", "boom"])])
+    );
+}
+
+/// A socket that opens twice, each time with the cloud's `v2.Drives`,
+/// leaves each drive's stores as the attach wrote them, and the file
+/// unwritten
+/// (a-store-syncs-with-its-object-while-host-toml-names-its-drive).
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_socket_opened_again_leaves_each_drives_stores() {
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("stores-reconnect");
+    let (path, drives) = attached_with_stores(&host, &cloud.origin());
+    let before = files_under(&host.root);
+    cloud.greet(vec![drives_frame(&[
+        ("drv-a", Some("atlas")),
+        ("drv-b", Some("boreas")),
+    ])]);
+    let (_capacities, follow) = read_once(running(1));
+    let _held = host.hold("acct-1", follow);
+    for opened in 1..=2 {
+        until("the socket", Duration::from_secs(5), || {
+            (cloud.connections() == opened).then_some(())
+        })
+        .await;
+        host.read_all(&cloud).await;
+        assert_eq!(
+            read_attachment(&path).unwrap().unwrap().drives,
+            drives,
+            "the drives at open {opened}"
+        );
+        if opened == 1 {
+            cloud.act(Act::Drop);
+        }
+    }
+    assert_eq!(files_under(&host.root), before, "a file written");
+    host.stop().await;
+}
+
 /// A `host.toml` that does not begin with the attach's line is a person's:
 /// at each `v2.Drives` and each `v3.DriveRepositories` it stays as the
 /// person wrote it, and one line for the connection, whichever message met
