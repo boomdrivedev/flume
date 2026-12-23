@@ -338,9 +338,9 @@ enum Command {
     /// `--confirm` the end is confirmed as it is answered, unless a
     /// delivery owed to the recipient before it was not given, and
     /// otherwise it stays pending until `flume confirm` names its key or a
-    /// later one's. Exits 0 for a stage delivered or finished or a
-    /// submission landed, 2 for any other end, 3 for still waiting at the
-    /// timeout.
+    /// later one's. Exits 0 for a stage delivered or finished, a
+    /// submission landed or a place that ended with nothing left to
+    /// submit, 2 for any other end, 3 for still waiting at the timeout.
     Wait {
         /// A location, or `<kind>--<name>` in the repository.
         place: String,

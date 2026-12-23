@@ -64,7 +64,9 @@ One bound for both keeps a kind that sends an exit to an agent and back from goi
 
 Where the place holds no change, `over_when` makes its work over as `done` in one write, whose closure holds only while the place is live and its submission is due or retried. It records the end of decision 5. Nothing is claimed or counted. Where the store refuses the event, nothing is written, the submission stays due and the next settle reads it again.
 
-It is not read for a base place, nor where an entry of the place's own is open in the queue: that place is submitted as today, so no open entry is left behind a place whose work is over. An entry that landed makes the work landed first, as today.
+It is not read for a base place, nor where an entry of the place's own is open in the queue: that place is submitted as today, so no open entry is left behind a place whose work is over. An entry that landed makes the work landed first, as today. An entry whose landing the forge refused counts as open, since the queue still holds it, and so does a place whose records cannot be read.
+
+A landing that the forge refused waits on the caller once the run of the place is over. A statechart place's run is over by its statechart, not by its last session, since a kind may take a failed command's exit to its end.
 
 Paths not taken: ending the work at the run's exit, which would need a rule of its own for side-by-side stages, holds and commits; and leaving it to the merge queue to refuse an empty change, since the queue tests and lands a merge commit as any other.
 
@@ -89,7 +91,7 @@ A kept branch's commits are read the same way. A commit that changes no file is 
 
 > nothing was left to do: update--a holds the files of main at 4f2a91c, so nothing is submitted
 
-Every recipient gets it, a role's address among them, by a notice as any stage's end. `of_an_over` in `batch.rs` names the two keys that no notice carries, `over/dropped` and `over/done`. `flume wait` exits 0 on it. `PlaceEnded` keeps its word `done`: the cloud speaks that schema, and the work is complete.
+Every recipient gets it, a role's address among them, by a notice as any stage's end. `of_an_over` in `batch.rs` names the two keys that no notice carries, `over/dropped` and `over/done`. A wait on the submission answers it, in place of a refusal that the work is over, and `flume wait` exits 0 on it. A base place whose fix ends so waits on its caller, as after a dropped fix, with words that say the fix held nothing to submit. `PlaceEnded` keeps its word `done`: the cloud speaks that schema, and the work is complete.
 
 `dropped` would tell a reader that the work was given up. A plain `over/done` would reach a pane with no notice and a role not at all, though nobody else declared it.
 
