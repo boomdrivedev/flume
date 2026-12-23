@@ -49,7 +49,10 @@ const REPOSITORY: &str = "/repository";
 /// propose writes tasks that cover all its change names or stops short
 /// naming each part it cannot cover; then change@12, change@11 at version
 /// 12 whose verify adds one line, that it writes nothing inside the place
-/// while the checks run, the report among it
+/// while the checks run, the report among it; then change@13, change@12
+/// at version 13, whose windows are its agent's program's own and so its
+/// profile's to give
+/// (each-stage-of-a-kind-declares-its-agents-window)
 /// (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands,
 /// each-next-version-of-a-family-kind-is-a-statechart-kind,
 /// flumes-own-kinds-give-their-agents-full-and-one-way-to-ask,
@@ -325,7 +328,13 @@ pub fn flumes_own() -> Vec<Kind> {
             });
         }
     }
-    own.push(waiting);
+    own.push(waiting.clone());
+    let mut windowed = waiting;
+    windowed.version = 13;
+    if let Some(chart) = windowed.statechart.as_mut() {
+        chart.text = CHANGE_6.replacen("version = 6", "version = 13", 1);
+    }
+    own.push(windowed);
     own
 }
 
