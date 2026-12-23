@@ -27,4 +27,4 @@ These tests stand in `crates/flume/tests/profiles/hooks_claude.rs` (design 4). I
 
 ## 4. The site
 
-- [ ] 4.1 `guides/claude-code.mdx` gives `FLUME_RECORD` among the agent's variables and says that both acks need no answer from flume host, `reference/state.md` gives `ran/<identity>/record.json`, `reference/configuration.md` gives the variable, and `reference/commands.md` says where `flume ack started` and `flume ack received` read the start's record. Check: `sluice exec <base> -- moon run site:build`.
+- [x] 4.1 `guides/claude-code.mdx` gives `FLUME_RECORD` among the agent's variables and says that both acks need no answer from flume host, `reference/state.md` gives `ran/<identity>/record.json`, `reference/configuration.md` gives the variable, and `reference/commands.md` says where `flume ack started` and `flume ack received` read the start's record. Check: `sluice exec <base> -- moon run site:build`.
