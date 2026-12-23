@@ -2,7 +2,7 @@
 
 ## Context
 
-The motivation is in proposal.md. File names are those of the tree that this change is applied on, which holds the change `flume-host-answers-and-stops-within-its-bounds-while-sluice-host-is-silent` ("the running change") and the bolt `flume-follows-each-agent-by-one-observation`.
+The motivation is in proposal.md. File names are those of the place's tree, which holds flume's main.
 
 What stands today, in `crates/flume-core/src/`:
 
@@ -13,8 +13,11 @@ What stands today, in `crates/flume-core/src/`:
 - `acts.rs`, `retry_answering`, drops what its submit did. For a stage it ends the hold on the name it resolved, a run's, and leaves the hold on the stage's path.
 - `status.rs`, `chart_waiting_on`, has no arm for a statechart place's submission that is due and on hold.
 - The merge queue seam's `submit` and `take` are given no priority.
+- `acts.rs`, `retry_answering`, hands a stage's path to `chart.rs`, `retry_chart_stage`, with no words, and that starts each held session with none. It ignores what each start came to, and answers done where the hold kept no session at all.
+- A send-back's words go into the one start that follows it, `submit.rs`, `fix_round`, and `chart.rs`, `tick_chart`. Nothing else holds them. A start that never began, a wait for room that a retry ends, a session made on hold and a stage retried after a stop-short each lose them.
+- `acts.rs`, `retry_answering`, takes `--words` with the submission and drops them.
 
-The running change covers a submit that a stop cut off, an entry given back at one head, and a client that waits while flume host works. This change adds to those paths and changes none of their outcomes.
+The change `flume-host-answers-and-stops-within-its-bounds-while-sluice-host-is-silent`, on main, covers a submit that a stop cut off (`mark_cut_off`, `made_before_the_end`), an entry given back at one head (`stays_open`), and a client that waits while flume host works. This change adds to those paths and changes none of their outcomes.
 
 Seams reached: the merge queue seam, `crates/flume-seams/src/merge_queue.rs`, by its sluice profile, `crates/flume/src/profiles/merge_queue/sluice/`; and the submitter seam, `crates/flume-seams/src/submitter.rs`, by flume host's socket client, `crates/flume/src/served.rs`. The core names no tool.
 
@@ -24,12 +27,14 @@ Seams reached: the merge queue seam, `crates/flume-seams/src/merge_queue.rs`, by
 
 - One place in the core decides what a read of the merge queue means for a place, for its newest submission and for its earlier ones.
 - One predicate says that the merge queue has a submission, and the line, the list and the telemetry read it.
+- The words of a send-back and of a retry are held on the stage until they are out of date, and one place composes a fresh agent's words from them.
 - A held document of any earlier flume reads as it did, and a place left wrong by one is put right at its next settle.
 
 **Non-Goals:**
 
 - sluice's own part: it keeps the priority that a pull request was sent with in its bolt `sluice-keeps-the-priority-a-pull-request-was-sent-with`.
-- The hold on the submission of a place with stages, which `a-stage-or-submission-on-hold-runs-only-on-a-retry-that-names-it@503cd8d1e166` no longer wants. This change makes such a hold read `held` and leaves whether it can be put as it is.
+- The hold on the submission of a place with stages, which `a-stage-or-submission-on-hold-runs-only-on-a-retry-that-names-it@503cd8d1e166` names as a break. This change makes such a hold read `held` and leaves whether it can be put as it is.
+- A kind whose fix stage has a prompt with no `{{words}}`. Its agent reads no send-back's words, and the kind's own text is what puts that right.
 - A place whose submission the merge queue withdrew follows no entry that a hand sends later. It waits on its caller, as now.
 
 ## Decisions
@@ -50,7 +55,7 @@ Seams reached: the merge queue seam, `crates/flume-seams/src/merge_queue.rs`, by
 
 Where the newest entry is not the place's own and the place knows its own id, the same read asks `read_entry` for that id.
 
-The write that records the submit's answer sets `replaced` on the undecided item where the merge queue made an entry or answered with a request. It drops the item where the merge queue gave the same entry back or the entry stays open, and changes nothing at a refusal.
+The write that records the submit's answer sets `replaced` on the undecided item where the merge queue made an entry or answered with a request. `made_before_the_end`, which takes the entry of a submit that a stop cut off, sets it in the same way. The answer's write drops the item where the merge queue gave the same entry back or the entry stays open, and changes nothing at a refusal.
 
 At each settle, `submission` reads each item with no verdict by `MergeQueue::read_entry`, the seam's read of one entry by its id, on the place's base:
 
@@ -115,7 +120,7 @@ Where the newest entry is `before`, landed on the base, with `Submission.head` t
 
 ### 7. One predicate says that the merge queue has the submission
 
-`SubmissionHeld::in_merge_queue` is true while `submitting` or `cut_off` stands, or while a submission is made with nothing due, no verdict and no wait. `line.rs`, `telemetry.rs` and `on_a_places_branch` in `base.rs` read it in place of their own, and `list.rs` follows the line's state. A statechart's evidence `place.submission` is unchanged.
+`SubmissionHeld::in_merge_queue` is true while `submitting` or `cut_off` stands, or while a submission is made with nothing due, no verdict and no wait. `line.rs`, `list.rs`, `telemetry.rs`, a launch on a base place's branch and a forecast in `base.rs`, and a take's refusal in `take.rs` read it in place of their own. A take keeps its refusal while the submit is being asked or was cut off, which the predicate holds. `submission_in_flight` stays as it is, since a settle still reads a place that waits. A statechart's evidence `place.submission` is unchanged.
 
 ### 8. A request with no entry is read once in five minutes, by a settle alone
 
@@ -123,7 +128,7 @@ Where the newest entry is `before`, landed on the base, with `Submission.head` t
 
 The sluice profile asks sluice host's `submit` with `status` and `json`, which submits nothing, and reads `state`, `draft` and the error's `kind`. No other read of sluice gives a request that it has not taken in. A draft is not held: sluice takes no draft in, and it makes a request a draft when its submission left the queue without landing. The submit itself marks the request ready, and the five minutes let that show.
 
-That ask can have sluice host read the forge. It is for an act, the submit whose request is still out, and sluice host makes the call under its own budget (`a-host-fetches-only-for-an-act-even-under-load`, `one-github-client-per-host`). flume's own count of calls stays zero.
+That ask can have sluice host read the forge. It is for an act, the submit whose request is still out, and sluice host makes the call under its own budget (`a-host-fetches-only-for-an-act-even-under-load@63287dfe65c7`, `one-github-client-per-host@786dccccffe1`). flume's own count of calls stays zero.
 
 Not taken: treat a request with no entry as not held after a time. A request can wait for its conditions for days, and sluice holds it all that time.
 
@@ -145,7 +150,7 @@ flume host's socket answers a retried submit that the merge queue refused with a
 
 ### 10. A retry ends the holds that kept the run
 
-In `retry_answering`, where the stage at `index` is `OnHold`, the write that starts it removes the hold on its name and the hold on its session's path. For each other session of that entry that is `OnHold` with no hold of its own, the same write puts `HoldOn::Stage` of its name with the path hold's words, since and maker. Otherwise that session would be on hold with nothing that a retry could end. Where the stage is not `OnHold`, a hold on the path kept something later, and it stands. A retry by the path is as now (`chart.rs`, `retry_chart_stage`).
+In `retry_answering`, where the stage at `index` is `OnHold`, the write that starts it removes the hold on its name and the hold on its session's path. For each other session of that entry that is `OnHold` with no hold of its own, the same write puts `HoldOn::Stage` of its name with the path hold's words, since and maker. Otherwise that session would be on hold with nothing that a retry could end. Where the stage is not `OnHold`, a hold on the path kept something later, and it stands. A retry by the path ends the path's hold and starts each session that it alone kept, with the words of decision 14.
 
 `chart_waiting_on` gives a due submission on hold the wait that a simple kind's has.
 
@@ -157,9 +162,70 @@ The report that a place on such a hold read `delivered` in the list was not repr
 
 `Submission` gains `head` and `priority`, both optional, from the record. Where the read before a submit gave a live entry of the place's own at the head that the submit sends, the submit names that entry's priority: sluice gives an entry back only at the same priority, and otherwise makes a new one behind those already queued (`a-submission-carries-its-places-priority`, `a-submit-at-its-live-entrys-head-gives-that-entry-back`). A record with no priority leaves the place's own.
 
+### 12. A stage keeps the words that it was sent back with
+
+`StageHeld` gains `sent_back`, the words that the stage was sent back with, none by default and left out of the JSON where none. It is written in the write that sends the work back, before any start:
+
+| The send-back | The write | The stage that gets it |
+|---|---|---|
+| a failed or conflicting submission, or found work, of a simple kind | `fix_round` | the stage it goes back to; every later stage's is cleared |
+| the same past the kind's bound, where nothing starts | `fix_round` | the same stage, so that a caller's retry of it has the newest words |
+| any of a statechart kind | `tick_chart`, which takes `ChartHeld.words` | each session of the first entry that runs agents |
+| a stage of a statechart kind entered again with no new words, its last entry not passed | `tick_chart` | each session of the new entry, from the last entry's |
+
+It stands until a later send-back replaces it, or until a retry of an earlier stage has the stage run again from nothing, which clears it. So each repetition of a repeating stage gets it, and a retry of the stage after it delivered does too.
+
+`claim` in `start.rs` puts it first in the prompt's `{{words}}` of every fresh start, whoever makes the start. `start_stage`'s words, `StartHeld.words` and `RoomWait.words` never hold it. So flume's own fresh starts, after a spent account, an unsettled agent or a conversation not carried, get it once and in its place, with `told` as it is. A start that resumes or carries a conversation is not given it, and neither is an agent kept open: `answer` in `open_sessions.rs` hands that one the question and the answer alone.
+
+Not taken: put the words back into the retry's own from the last start's. A start that waited for room, was made on hold or was cut off before its claim has no such record, and each path would need its own rule.
+
+### 13. A stage keeps what a retry gave it until an agent has read it
+
+`StageHeld` gains `untaken`, `{ question, words }`: the question that the last agent stopped with and the retry's words, each optional, both of a retry whose start has not begun. A retry that starts a stage afresh writes it in the write that ends the stage's hold and its wait:
+
+- `question` is the stop-short's words where the stage ended short, and otherwise the `untaken` question.
+- `words` are the retry's own where it gives any, and otherwise the `untaken` words.
+
+So a second retry with other words replaces the first's, one with none keeps them, and the question stays through both. `answered` composes the two as it does today, and its result is what `start_stage` is given. The write that reads a start of the stage begun clears `untaken`, by one helper for the places that write it in `deliver.rs`, `end.rs` and `open_sessions.rs`. A send-back clears it, and so does a retry of an earlier stage. A hold put on a stage that waits for room leaves it, so the retry that ends the hold gives those words.
+
+A fresh agent's words are then, in order: `sent_back`, flume's own words where flume makes the start, `question`, `words`.
+
+### 14. A retry by a stage's path gives its words to each run it starts
+
+`retry_chart_stage` is given the words. The write that ends the path's hold writes `untaken` of each session it starts, composed as decision 13 has it for a run, and each is started with that. One function maps what a start came to onto an answer, for a run's retry and for a path's. A path's retry is refused where a start was refused, naming each such session and why, and the others run.
+
+### 15. Words that can reach no agent are refused
+
+A retry with words is refused before it ends or changes anything, the hold and the wait standing, where:
+
+| The retry names | The words say |
+|---|---|
+| the submission, of any kind, a base place's too | a submission runs no agent; retry the stage that the words are for |
+| a stage's path whose hold keeps no session yet, or only sessions held by their own names | no run of the stage is there to read them; retry with no words, or name the session |
+| a stage whose prompt has no `{{words}}`, by `prompt::asks`, where the start is a fresh one | the stage's prompt takes no words |
+| a command stage, as today | a command takes no prompt |
+
+A stage that waits on readiness is known to reach no agent only once readiness ran again. Where it fails again, a retry with words is refused with the failed step and its words, and says that the retry's words are kept: `untaken` holds them, and the next retry with none gives them. A retry with no words answers as now.
+
+A retry with no words is refused for none of these.
+
 ### Claims relied on
 
-The four of proposal.md, and `an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it`, `a-worktree-names-its-one-submitter`, `every-act-of-flume-is-safe-to-repeat`, `an-ends-delivery-is-committed-with-the-write-that-records-the-end`, `a-settle-reads-only-the-places-where-something-is-pending`, `code-outside-a-profile-names-no-tool`, `residents-ask-each-other-by-socket` and `entries-are-ordered-by-priority-then-by-submission`. The design departs from none, and proposes none.
+Each was read in Boom at its newest accepted version. The six of proposal.md, and:
+
+- `an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it@a66b0255766e`
+- `a-submit-at-its-live-entrys-head-gives-that-entry-back@83d49c4fb240`
+- `a-worktree-names-its-one-submitter@96aa65590c64`
+- `every-act-of-flume-is-safe-to-repeat@ce357261788a`
+- `an-ends-delivery-is-committed-with-the-write-that-records-the-end@f53af4a657c3`
+- `a-settle-reads-only-the-places-where-something-is-pending@1e47ce977420`
+- `a-host-fetches-only-for-an-act-even-under-load@63287dfe65c7`
+- `one-github-client-per-host@786dccccffe1`
+- `code-outside-a-profile-names-no-tool@b5d4362bd9a3`
+- `residents-ask-each-other-by-socket@1c25d836b9e1`
+- `entries-are-ordered-by-priority-then-by-submission@0b89e50a40f1`
+
+The design departs from none, and proposes none.
 
 ## Risks / Trade-offs
 
@@ -169,6 +235,10 @@ The four of proposal.md, and `an-open-submission-is-read-again-at-each-settle-an
 - [An earlier landing told while a later submission is open can surprise its reader] → The notice says that it is the earlier one, and which is the later.
 - [A script that relied on `flume retry --submission` exiting 0 at a refusal now fails] → The exit was wrong, and `reference/commands.md` gives the new one.
 - [Existing engine scenarios can assert the old silence for an earlier outcome or a record that no inbox gave] → The task that changes the behavior changes them with it, by the spec it names.
+
+- [A conflict's words stay with a stage whose agent merged the base already, so a later fresh agent of it reads them again] → The merge of a revision that the branch holds changes nothing, and an agent with no words of the conflict is the break that the rule names.
+- [A lost conversation whose stage's prompt has no `{{words}}` is retried with words, and its conversation then cannot be carried] → Whether it can is known only at the start. The words stay in `untaken` and in the start's record.
+- [A place that an older flume sent back, whose start never began, has its words in that start alone] → A retry of it after the update loses them, as today. Its caller gives them again from status, which still holds the submission's outcome.
 
 ## Migration Plan
 
