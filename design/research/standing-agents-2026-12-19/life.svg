@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 250" role="img" aria-label="A standing agent's life: asleep, woken by work, working, waiting on you on the rail, back to work, asleep again">
+<style>
+  :root { --ink:#1d1d1b; --muted:#6b6a66; --line:#dedbd3; --panel:#ffffff; --bg:#fbfaf7; --acc:#2f5fd0; --acc-soft:#e6edfb; --warm:#c0621b; --warm-soft:#fbeee3; --good:#2e7d4f; --good-soft:#e3f3e9; }
+  @media (prefers-color-scheme: dark) { :root { --ink:#ecebe6; --muted:#a3a19a; --line:#3a3934; --panel:#1f1f1c; --bg:#161614; --acc:#86a8ff; --acc-soft:#23304d; --warm:#f0a062; --warm-soft:#3d2b1c; --good:#6fd19a; --good-soft:#1d3326; } }
+  text { fill: var(--ink); font-family: -apple-system, "Segoe UI", Inter, sans-serif; font-size: 13px; }
+  .bg { fill: var(--bg); }
+  .muted { fill: var(--muted); } .b { font-weight: 600; } .s { font-size: 11px; } .l { font-size: 15px; }
+  .box { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; }
+  .drive { fill: var(--panel); stroke: var(--ink); stroke-width: 1.2; }
+  .role { fill: var(--acc-soft); stroke: var(--acc); stroke-width: 1.2; }
+  .op { fill: var(--warm-soft); stroke: var(--warm); stroke-width: 1.2; }
+  .goodbox { fill: var(--good-soft); stroke: var(--good); stroke-width: 1.2; }
+  .a-warm { stroke: var(--warm); fill: none; stroke-width: 2; }
+  .a-acc { stroke: var(--acc); fill: none; stroke-width: 2; }
+  .a-good { stroke: var(--good); fill: none; stroke-width: 2; }
+  .a-mute { stroke: var(--muted); fill: none; stroke-width: 1.5; stroke-dasharray: 5 4; }
+  .hw { fill: var(--warm); } .ha { fill: var(--acc); } .hg { fill: var(--good); } .hm { fill: var(--muted); }
+  .line { stroke: var(--line); stroke-width: 1; }
+  .btnp { fill: var(--acc); } .btnt { fill: var(--panel); font-size: 11px; }
+  .btn { fill: var(--panel); stroke: var(--line); }
+  .dot-y { fill: var(--warm); } .dot-w { fill: var(--good); } .dot-s { fill: var(--muted); }
+</style>
+<defs>
+  <marker id="hw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hw"/></marker>
+  <marker id="ha" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ha"/></marker>
+  <marker id="hg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hg"/></marker>
+  <marker id="hm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hm"/></marker>
+</defs>
+<rect class="bg" x="0" y="0" width="900" height="250"/>
+<text x="20" y="22" class="b l">A standing agent sleeps between pieces of work</text>
+<rect x="20" y="100" width="150" height="56" rx="28" class="box"/><text x="95" y="133" text-anchor="middle" class="b">Asleep</text>
+<rect x="300" y="100" width="150" height="56" rx="28" class="role"/><text x="375" y="133" text-anchor="middle" class="b">Working</text>
+<rect x="600" y="100" width="170" height="56" rx="28" class="op"/><text x="685" y="126" text-anchor="middle" class="b">Asks you</text><text x="685" y="144" text-anchor="middle" class="muted s">on the rail</text><text x="685" y="176" text-anchor="middle" class="muted s">other work still wakes it</text>
+<path d="M 170 118 L 298 118" class="a-acc" marker-end="url(#ha)"/>
+<text x="234" y="80" text-anchor="middle">work comes to it:</text>
+<text x="234" y="96" text-anchor="middle" class="muted s">a message, an end, an event</text>
+<path d="M 298 142 L 172 142" class="a-acc" marker-end="url(#ha)"/>
+<text x="234" y="166" text-anchor="middle">nothing left to do</text>
+<path d="M 450 118 L 598 118" class="a-acc" marker-end="url(#ha)"/>
+<text x="524" y="106" text-anchor="middle">needs your word</text>
+<path d="M 598 142 L 452 142" class="a-acc" marker-end="url(#ha)"/>
+<text x="524" y="166" text-anchor="middle">your answer</text>
+<path d="M 95 156 C 95 225, 375 225, 375 158" class="a-mute" marker-end="url(#hm)"/>
+<text x="235" y="238" text-anchor="middle" class="muted s">you write to it from the drive page</text>
+<rect x="790" y="40" width="100" height="44" rx="8" class="box"/><text x="840" y="60" text-anchor="middle" class="s">Finished</text><text x="840" y="76" text-anchor="middle" class="muted s">next work: fresh</text>
+<path d="M 770 116 C 800 100, 820 90, 836 86" class="a-mute" marker-end="url(#hm)"/>
+</svg>
