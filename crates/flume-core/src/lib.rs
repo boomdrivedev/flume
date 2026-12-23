@@ -82,6 +82,7 @@ pub use acts::{Answering, Retry};
 pub use agent_acts::ANSWER_RECORDED_WITHIN;
 pub use answer::*;
 pub use answer_takes::take_words;
+pub use deliveries::DeliveriesRead;
 pub use ends::{confirm_command, end_words, notice, notice_to, what_ended};
 pub use fixes::cause_words;
 pub use held::Step;
@@ -206,11 +207,12 @@ pub struct Engine {
     /// engine over the fakes and each command's do
     /// (a-readiness-runs-beside-its-places-task).
     beside: Option<Beside>,
-    /// Each store's delivery events as this engine last read them, and
-    /// what one reading of them owes
+    /// Each store's delivery events as they were last read, and what one
+    /// reading of them owes: flume host's one memory, which it gives every
+    /// engine it builds, or the engine's own
     /// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it,
     /// a-reader-keeps-its-own-position).
-    reading: Mutex<deliveries::Reading>,
+    reading: Arc<DeliveriesRead>,
     /// The claims of the hand-overs in flight, which flume host holds and
     /// every other process reaches through its socket; an engine built
     /// with none holds its own in its memory
@@ -351,7 +353,7 @@ impl Engine {
             stepped: Stepped::default(),
             settling: Mutex::default(),
             beside: None,
-            reading: Mutex::default(),
+            reading: Arc::default(),
             claims: Arc::new(HeldClaims::default()),
             submitter: None,
             worktree_claims: Arc::default(),
@@ -440,6 +442,14 @@ impl Engine {
     /// one settle is read by the next.
     pub fn with_watches(self, watches: Arc<Watches>) -> Engine {
         Engine { watches, ..self }
+    }
+
+    /// The engine keeping what it read of each store's deliveries, and what
+    /// they owe, in `reading`, flume host's one memory, shared by every
+    /// engine it builds, so each store is read from 0 once
+    /// (a-reader-keeps-its-own-position).
+    pub fn with_deliveries_read(self, reading: Arc<DeliveriesRead>) -> Engine {
+        Engine { reading, ..self }
     }
 
     /// The engine reaching the claims of the hand-overs in flight through
