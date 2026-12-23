@@ -39,6 +39,7 @@ $XDG_STATE_HOME/flume/              ~/.local/state/flume by default
         unsettled.json              the agent began otherwise than its start recorded: each variable by name, whether the program differed, its session and transcript
         windows.json                the usage windows Claude Code last reported in the session, and when flume hook usage took them
         ended                       the SessionEnd hook's mark, Claude Code's own record, which flume reads nothing of
+      ran/<identity>/record.json    an agent's start's record, written before its terminal opens it, which `FLUME_RECORD` names and its acks compare it with: its program, its account's name, its mode, the session it resumes, and each variable by name with a digest keyed by the start's secret, never a value
       ran/<identity>/launched.json  flume's launcher's word of a start, a command's run or an agent's, written once: `at`, `matched`, `differed`, each variable that differed by name, `program`, whether the program differed, and `pid`, the process it became
       printed/<identity>            a mark: this start's command was printed once
       printed/<identity>.lease      the start's lease, which flume ack leased holds while its command runs: renewed, until, renewals, then ended with its code

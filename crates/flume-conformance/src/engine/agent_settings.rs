@@ -175,19 +175,20 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     ]
 }
 
-/// Each variable of `command`'s environment that the fake agent's own
-/// variables, `AGENT_`, leave, with its value.
-fn beside_the_agents(command: &AgentCommand) -> BTreeMap<String, String> {
+/// Each variable of `command`'s environment beside the fake agent's own,
+/// `AGENT_`, and the file of its start's record, which every agent is
+/// given, with its value.
+pub(super) fn beside_the_agents(command: &AgentCommand) -> BTreeMap<String, String> {
     command
         .env
         .iter()
-        .filter(|(name, _)| !name.starts_with("AGENT_"))
+        .filter(|(name, _)| !name.starts_with("AGENT_") && *name != flume_core::RECORD_VARIABLE)
         .map(|(name, value)| (name.clone(), value.clone()))
         .collect()
 }
 
 /// `pairs` as an environment.
-fn env_of(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+pub(super) fn env_of(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
     pairs
         .iter()
         .map(|(name, value)| (name.to_string(), value.to_string()))
