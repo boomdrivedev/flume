@@ -27,8 +27,8 @@
 //! A prompt is a path relative to its declaration's file, read beside it:
 //! at the same revision for a repository's, on disk for a launch's, and
 //! from the binary for flume's own, whose versions are each a declaration
-//! of its own with its prompts beside it, change@1 to change@11, chore@1
-//! and chore@2, and fix@1 and fix@2 side by side, change@6 to change@11
+//! of its own with its prompts beside it, change@1 to change@12, chore@1
+//! and chore@2, and fix@1 and fix@2 side by side, change@6 to change@12
 //! statechart kinds.
 //!
 //! A statechart kind, a table holding `regions`, is read by weir-kinds into
@@ -141,13 +141,13 @@ const KIND_TOML: &str = "kind.toml";
 
 /// flume's own kinds, one declaration per version, each in a directory of
 /// its own under `own/`, `<name>@<version>/kind.toml` with its prompts
-/// beside it under `prompts/`: change@1 to change@11 side by side, then
+/// beside it under `prompts/`: change@1 to change@12 side by side, then
 /// chore@1 and chore@2, then fix@1 and fix@2, each name's versions in
-/// ascending order so its last is its newest. change@4 to change@11, chore@2
+/// ascending order so its last is its newest. change@4 to change@12, chore@2
 /// and fix@2 give each stage's agent `full` and say in each prompt that
 /// stopping short is its one way to ask
 /// (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask), change@5
-/// to change@11 work each change through OpenSpec's own commands,
+/// to change@12 work each change through OpenSpec's own commands,
 /// change@6 is change@5 as a statechart kind, its stages propose, apply and
 /// verify
 /// (each-next-version-of-a-family-kind-is-a-statechart-kind), change@7
@@ -165,11 +165,14 @@ const KIND_TOML: &str = "kind.toml";
 /// change names, or stops short naming each part it cannot do, and begins
 /// its last words `partial:` where the change allows a partial result
 /// (a-stage-of-flumes-own-kinds-delivers-all-its-place-names-or-stops-short),
-/// and change@11 is change@10 whose apply carries no `partial:` line and
+/// change@11 is change@10 whose apply carries no `partial:` line and
 /// whose propose writes a change whose tasks cover all the change names, or
 /// stops short naming each part it cannot cover: a delivery is all its
 /// place's name says, never a part of it (the person, 2026-12-18, "It seems
-/// unambiguous to me").
+/// unambiguous to me"), and change@12 is change@11 whose stages each give
+/// their agent's program its own auto-compact window, a larger one for
+/// propose and verify, which compare, than for apply, which builds
+/// (each-stage-of-a-kind-declares-its-agents-window).
 /// A released version's content never changes
 /// (a-kinds-content-matches-its-locks-hash-at-each-launch).
 const OWN: &[Own] = &[
@@ -372,6 +375,24 @@ const OWN: &[Own] = &[
         ],
     },
     Own {
+        identity: "flume/change@12",
+        declaration: include_str!("own/change@12/kind.toml"),
+        prompts: &[
+            (
+                "prompts/propose.md",
+                include_str!("own/change@12/prompts/propose.md"),
+            ),
+            (
+                "prompts/apply.md",
+                include_str!("own/change@12/prompts/apply.md"),
+            ),
+            (
+                "prompts/verify.md",
+                include_str!("own/change@12/prompts/verify.md"),
+            ),
+        ],
+    },
+    Own {
         identity: "flume/chore@1",
         declaration: include_str!("own/chore@1/kind.toml"),
         prompts: &[(
@@ -451,7 +472,7 @@ impl Kinds for Weir {
     /// Each version of flume's own kinds as a package, read through
     /// weir-kinds' package reader over its declaration and prompts by
     /// their paths within its version's directory, at the identity it is
-    /// held at, with its content's hash over those paths and bytes; eleven
+    /// held at, with its content's hash over those paths and bytes; twelve
     /// versions of `change` and two each of `chore` and `fix` among them.
     fn flumes_own(&self) -> Vec<Packaged> {
         OWN.iter()
