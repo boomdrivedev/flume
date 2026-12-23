@@ -75,6 +75,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["43", "98", "70"],
             run: a_terminal_that_never_answers,
         },
+        Scenario {
+            name: "late opens: an answered start whose watch is lost is said with the forced end, which flume takes",
+            cites: &["43", "31", "98"],
+            run: an_answered_start_whose_watch_is_lost,
+        },
+        Scenario {
+            name: "late opens: a busy agent beside an unanswered start is said with no command",
+            cites: &["43", "49", "98"],
+            run: a_busy_agent_beside_an_unanswered_start,
+        },
     ]
 }
 
@@ -665,8 +675,138 @@ fn a_terminal_that_never_answers(_: &()) -> Outcome {
     ensure!(
         notice.contains("the terminal has not answered whether")
             && notice.contains(&code.to_string())
-            && notice.contains("holds room"),
+            && notice.contains("holds its room")
+            && notice.contains("There is nothing to run")
+            && notice.contains("[outlives/code/1]; read: flume ")
+            && !notice.contains("--force"),
         "the notice: {notice}"
     );
+    refused_naming("a forced stop", &world.engine().stop(&one, true), &code)
+}
+
+fn an_answered_start_whose_watch_is_lost(_: &()) -> Outcome {
+    let world = World::new();
+    world.terminal.add_session("ops", AgentState::Waiting);
+    let one = World::id("fix", "one");
+    let code = World::identity("fix", "one", "code", 1);
+    world.agent.receives_at(&code, None);
+    let mut fix = launch("fix", "one", Some("x"));
+    fix.recipients = vec!["ops".into()];
+    launched(&world.engine.launch(&fix))?;
+    // It works once its prompt's second sending is typed, so its stage
+    // closes never begun while it works.
+    world
+        .terminal
+        .schedule(&code, world.host.now() + 61, AgentState::Working);
+    settles_all(&world, 3);
+    ensure_eq!(
+        world.stage_state(&one, "code"),
+        Some(StageState::NeverBegun),
+        "the fix's code"
+    );
+    world.terminal.lose(&code);
+    settles_all(&world, 40);
+    let start = start_of(&world, &one, "code")?;
+    ensure!(
+        start.unanswered.is_none()
+            && matches!(
+                start
+                    .observed
+                    .as_ref()
+                    .map(|observed| &observed.observation),
+                Some(Observation::Unknown { .. })
+            ),
+        "the start's open was not answered, or its watch is not lost: {start:?}"
+    );
+    let notices = outlives_notices(&world);
+    ensure!(
+        notices.len() == 1
+            && notices[0].contains("flume stop fix--one --force")
+            && !notices[0].contains("There is nothing to run"),
+        "the notices: {notices:?}"
+    );
+    let answer = world.engine().stop(&one, true);
+    ensure!(
+        answer.refusal().is_none(),
+        "the forced stop that the notice names was refused: {answer:?}"
+    );
+    ensure_eq!(
+        world.terminal.log.of("close"),
+        vec![format!("close {code}")],
+        "the agents closed"
+    );
     Ok(())
+}
+
+fn a_busy_agent_beside_an_unanswered_start(_: &()) -> Outcome {
+    let world = World::new();
+    world.terminal.add_session("ops", AgentState::Waiting);
+    world.kinds.set_kinds(
+        REPOSITORY,
+        vec![chart_kind(
+            "again",
+            AGAIN,
+            vec![(
+                "main.work",
+                chart_stage(listed(2), Deliverable::Commits, "Work."),
+            )],
+        )],
+    );
+    let id = World::id("again", "a");
+    let busy = World::identity("again", "a", "main.work#1/1", 1);
+    let unanswered = World::identity("again", "a", "main.work#1/2", 1);
+    // The first session's agent never takes its prompt, and works once the
+    // second sending of it is typed; the second's open, the one after the
+    // first's, goes unanswered.
+    let (terminal, first) = (world.terminal.clone(), busy.clone());
+    let works_at = world.host.now() + 61;
+    world.terminal.before_next_open(move || {
+        let second = terminal.clone();
+        terminal.before_next_open(move || {
+            second.schedule(&first, works_at, AgentState::Working);
+            second.leave_next_unanswered(SILENT);
+        });
+    });
+    world.agent.receives_at(&busy, None);
+    let mut again = launch("again", "a", None);
+    again.recipients = vec!["ops".into()];
+    launched(&world.engine.launch(&again))?;
+    world.settle(&id);
+    ensure_eq!(opens_of(&world, "main.work"), 2, "the sessions opened");
+    settles_all(&world, 45);
+    ensure_eq!(
+        (
+            session(&world, &id, "main.work#1/1"),
+            session(&world, &id, "main.work#1/2")
+        ),
+        (
+            Some((StageState::NeverBegun, true)),
+            Some((StageState::NeverBegun, true))
+        ),
+        "both sessions"
+    );
+    let notices = outlives_notices(&world);
+    let of_busy: Vec<&String> = notices
+        .iter()
+        .filter(|notice| notice.contains("[outlives/main.work#1/1/1]"))
+        .collect();
+    ensure!(
+        of_busy.len() == 1
+            && of_busy[0].contains("it is not quiet")
+            && of_busy[0].contains("There is nothing to run")
+            && of_busy[0].contains(&unanswered.to_string())
+            && !of_busy[0].contains("--force"),
+        "the notices of the busy session: {notices:?}"
+    );
+    refused_naming(
+        "a forced stop",
+        &world.engine().stop(&id, true),
+        &unanswered,
+    )?;
+    let retry = Retry::Stage("main.work#1/1".into());
+    refused_naming(
+        "a forced retry",
+        &world.engine().retry(&id, retry, None, true),
+        &unanswered,
+    )
 }

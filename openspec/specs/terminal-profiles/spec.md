@@ -1675,6 +1675,11 @@ herdr nothing (138; `an-agent-lives-until-its-machine-sends-its-exit`).
 - **WHEN** the unit test `herdrs_kept_reads_its_records_and_asks_herdr_nothing` records, over a stand-in herdr that logs each call, one workspace a tidy kept for a person's pane, one recorded with no tidy's words, and one a tidy kept in which a live place's tab is now recorded, and asks `kept`
 - **THEN** `kept` names the first with the person's pane and neither other, and the stand-in logs no call (138)
 
+#### Scenario: One status of 60 workspaces on each of two servers
+
+- **WHEN** the unit test `one_status_names_what_tidies_kept_of_60_workspaces_and_lists_nothing` records 60 workspaces on each of two servers, one on each kept by a tidy for a person's pane, and asks status over a stand-in herdr that logs each call
+- **THEN** status names the two with the person's panes, and the stand-in logs no `tab list` and no `pane list` (138)
+
 ### Requirement: The record of a tab that herdr's tidy kept goes with the tab
 
 The record of a tab that a tidy kept SHALL go once a later tidy finds

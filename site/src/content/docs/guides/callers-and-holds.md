@@ -665,8 +665,12 @@ flume stop change--plan --force
 
 Where the start is that of a statechart's session at work, the notice
 gives `flume retry <place> --stage <stage> --force`, which ends that
-agent alone. While the terminal does not answer whether the agent runs,
-either is refused, since there is no agent yet to end.
+agent alone.
+
+While the terminal has not answered for a start whose open it gave no
+answer, flume refuses a stop, a retry or a drop of the place, forced or
+not. The notice then names no command and says there is nothing to run,
+even where another agent of the place is the one that outlives its start.
 
 ## The answer's key
 

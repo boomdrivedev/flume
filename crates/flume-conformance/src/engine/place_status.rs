@@ -2124,7 +2124,7 @@ fn one_reading_of_the_places(_: &()) -> Outcome {
         ensure_eq!(
             (
                 world.store.log.count("read_every"),
-                world.drive.log.count("places")
+                world.drive.log.count("places_of")
             ),
             (1, 1),
             format!("the readings of every place, and of the drive's, asked {asked:?}")

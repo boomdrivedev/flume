@@ -41,7 +41,10 @@
 //! drives whole: flume host keeps them in the account's `host.toml`, where
 //! they differ from the file's, every other key as written, and drops the
 //! registered repositories of each drive they leave out
-//! (flume-host-keeps-each-attachments-drives-the-same-as-its-accounts).
+//! (flume-host-keeps-each-attachments-drives-the-same-as-its-accounts). It
+//! names no drive's stores, so each drive that the file named keeps those
+//! that the attach wrote
+//! (a-store-syncs-with-its-object-while-host-toml-names-its-drive).
 //! `v3.DriveRepositories` gives one drive's registered repositories whole:
 //! flume host keeps them in the same file, beside its drives, in the
 //! top-level table [`REGISTERED_REPOSITORIES`] keyed by the drive's id, each
@@ -453,7 +456,8 @@ pub const REGISTERED_REPOSITORIES: &str = "registered_repositories";
 /// What a frame of the cloud's that flume host takes tells it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Told {
-    /// `v2.Drives`: the account's drives whole, in the account's order.
+    /// `v2.Drives`: the account's drives whole, in the account's order,
+    /// each with no stores, as the message names none.
     Drives(Vec<weir_attach::Drive>),
     /// `v3.DriveRepositories`: one drive's registered repositories whole,
     /// taken as a set.
@@ -560,7 +564,8 @@ pub fn told_of(text: &str) -> Result<Told, String> {
             .map(|drive| weir_attach::Drive {
                 id: drive.id.0,
                 name: drive.name,
-                // `v2.Drives` names no drive's stores.
+                // `v2.Drives` names no drive's stores: `keep_drives` gives
+                // each drive those of the file.
                 stores: vec![],
             })
             .collect(),
@@ -608,7 +613,11 @@ pub struct Kept {
     pub written: Option<SystemTime>,
 }
 
-/// Keeps `drives`, the account's, in the `host.toml` at `path`: nothing
+/// Keeps `drives`, the account's as a `v2.Drives` names them, in the
+/// `host.toml` at `path`, each with the stores that the file gives the
+/// drive of its id, and none where the file names no such drive, whatever
+/// stores `drives` hold, since only an attach writes a drive's stores
+/// (a-store-syncs-with-its-object-while-host-toml-names-its-drive): nothing
 /// written where the file's drives are alike in id, name and order and its
 /// registered repositories name no drive that `drives` leaves out, or where
 /// the file is a person's; else the file written by weir's attachment
@@ -618,7 +627,7 @@ pub struct Kept {
 /// (flume-host-keeps-each-attachments-drives-the-same-as-its-accounts,
 /// flume-host-keeps-only-the-repositories-its-drives-name). No file is no
 /// attachment, and nothing is written.
-pub fn keep_drives(path: &Path, drives: Vec<weir_attach::Drive>) -> Result<Kept, String> {
+pub fn keep_drives(path: &Path, mut drives: Vec<weir_attach::Drive>) -> Result<Kept, String> {
     let ids = |drives: &[weir_attach::Drive]| -> Vec<String> {
         drives.iter().map(|drive| drive.id.clone()).collect()
     };
@@ -631,6 +640,15 @@ pub fn keep_drives(path: &Path, drives: Vec<weir_attach::Drive>) -> Result<Kept,
             written: None,
         });
     };
+    // Before the comparison, so that stores alone never make a write.
+    for drive in &mut drives {
+        drive.stores = attachment
+            .drives
+            .iter()
+            .find(|held| held.id == drive.id)
+            .map(|held| held.stores.clone())
+            .unwrap_or_default();
+    }
     let named: BTreeSet<&str> = drives.iter().map(|drive| drive.id.as_str()).collect();
     let tools = dropping_unnamed(&attachment.tools, &named);
     if attachment.drives == drives && tools.is_none() {

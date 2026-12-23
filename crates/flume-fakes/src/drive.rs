@@ -262,6 +262,20 @@ impl DriveStore for FakeDriveStore {
         Ok(Places::of(state.copy()).places())
     }
 
+    fn places_of(&self, ids: &BTreeSet<String>) -> Result<Vec<PlaceFacts>, String> {
+        let asked: Vec<&str> = ids.iter().map(String::as_str).collect();
+        self.log.push(format!("places_of {}", asked.join(" ")));
+        let state = lock(&self.state);
+        if let Some(reason) = &state.unreadable {
+            return Err(reason.clone());
+        }
+        let places = Places::of(state.copy());
+        Ok(ids
+            .iter()
+            .filter_map(|id| places.get(id).cloned())
+            .collect())
+    }
+
     fn place(&self, id: &str) -> Result<Option<PlaceFacts>, String> {
         self.log.push(format!("place {id}"));
         let state = lock(&self.state);
@@ -563,6 +577,10 @@ impl DriveStore for Unopened {
     }
 
     fn places(&self) -> Result<Vec<PlaceFacts>, String> {
+        self.refused()
+    }
+
+    fn places_of(&self, _: &BTreeSet<String>) -> Result<Vec<PlaceFacts>, String> {
         self.refused()
     }
 

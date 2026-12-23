@@ -213,7 +213,7 @@ impl Engine {
             .enumerate()
             .map(|(at, held)| (*held, reads.remove(&at).unwrap_or_default()))
             .collect();
-        let places = side_by_side(&read, |(held, read)| {
+        let mut places = side_by_side(&read, |(held, read)| {
             let on_branch =
                 base_place(&held.place.kind).then(|| on_branch_in(&every.held, &held.place));
             self.place_status_read(held, read.clone(), on_branch, &owing, until)
@@ -222,6 +222,7 @@ impl Engine {
             .iter()
             .filter_map(|status| Some((status.place.clone(), status.agent.as_ref()?.state)))
             .collect();
+        let terminals = self.read_terminals(&held, &mut places, &every.held, &agents);
         let whole: BTreeMap<String, Observation> = places
             .iter()
             .filter_map(|status| {
@@ -231,7 +232,7 @@ impl Engine {
             .collect();
         Answer::Status {
             places,
-            host: self.host_status(&every, &agents, &whole, &seen, &owing),
+            host: self.host_status(&every, terminals, &whole, &seen, &owing),
             repositories: vec![],
         }
     }
@@ -357,14 +358,18 @@ impl Engine {
             .remove(&0)
             .unwrap_or_default();
         let on_branch = base_place(&held.place.kind).then(|| self.on_branch(&held.place));
-        self.place_status_read(held, read, on_branch, &self.owing(), until)
+        let mut status = self.place_status_read(held, read, on_branch, &self.owing(), until);
+        self.read_shown(held, &mut status);
+        status
     }
 
     /// Every fact of one place, as it stands when asked, its submission
     /// and the copies of its repository as `read` gives them where its
     /// repository was read for it, the places on a base place's branch as
     /// `on_branch` gives them, its ends' deliveries as `owing` read them,
-    /// and what is asked of the merge queue here answered by `until`.
+    /// and what is asked of the merge queue here answered by `until`; but
+    /// where its terminal shows its clues, which the caller reads for all
+    /// its places at once.
     fn place_status_read(
         &self,
         held: &HeldState,

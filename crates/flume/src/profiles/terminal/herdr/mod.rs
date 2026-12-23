@@ -224,8 +224,8 @@ use crate::host::process::program_path;
 use flume_seams::{
     AgentCommand, AgentState, AgentsIn, Attached, Closed, Clues, Exit, FolderTrust, Heard,
     Identity, Key, KeyName, NamedAgent, OpenIn, Opened, PlaceRef, ProgramProcess, Relay,
-    RelayScreen, Sent, SentWatching, SessionRuns, Shown, ShownAt, Terminal, TerminalTidy,
-    ToSession, Typed, View, ViewCommand, Wake, Watch,
+    RelayScreen, Sent, SentWatching, SessionRuns, Shown, ShownAt, StatusAsk, StatusReading,
+    Terminal, TerminalTidy, ToSession, Typed, View, ViewCommand, Wake, Watch,
 };
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -930,15 +930,21 @@ impl Herdr {
     /// on each server, oldest first; one recorded before records were
     /// kept by server read as its server's.
     fn base_records(&self, place: &PlaceRef) -> Vec<Record> {
+        let of_base = self.of_base(place);
+        let mut records = self.records_of("workspaces", "workspace");
+        records.retain(of_base);
+        records
+    }
+
+    /// Whether a workspace's record is one of the place's repository and
+    /// base.
+    fn of_base<'a>(&self, place: &'a PlaceRef) -> impl Fn(&Record) -> bool + 'a {
         let before = self.workspace_record_before(place);
-        self.records_of("workspaces", "workspace")
-            .into_iter()
-            .filter(|record| {
-                record.path == before
-                    || (record.value["repository"].as_str() == Some(place.repository.as_str())
-                        && record.value["base"].as_str() == Some(place.base.as_str()))
-            })
-            .collect()
+        move |record| {
+            record.path == before
+                || (record.value["repository"].as_str() == Some(place.repository.as_str())
+                    && record.value["base"].as_str() == Some(place.base.as_str()))
+        }
     }
 
     /// The workspace recorded for the place's repository and base on the
@@ -953,14 +959,18 @@ impl Herdr {
     /// first; one recorded before records were kept by server read as its
     /// server's.
     fn tab_records(&self, place: &PlaceRef) -> Vec<Record> {
+        let of_place = self.of_place(place);
+        let mut records = self.records_of("tabs", "tab");
+        records.retain(of_place);
+        records
+    }
+
+    /// Whether a tab's record is one of the place's.
+    fn of_place<'a>(&self, place: &'a PlaceRef) -> impl Fn(&Record) -> bool + 'a {
         let before = self.tab_record_before(&place.location);
-        self.records_of("tabs", "tab")
-            .into_iter()
-            .filter(|record| {
-                record.path == before
-                    || record.value["place"].as_str() == Some(place.location.as_str())
-            })
-            .collect()
+        move |record| {
+            record.path == before || record.value["place"].as_str() == Some(place.location.as_str())
+        }
     }
 
     fn kept(&self, identity: &Identity) -> Option<Kept> {
@@ -2037,6 +2047,39 @@ impl Herdr {
             }
         }
     }
+
+    /// Where the place's clues show, as `shown_at` gives it, from the
+    /// records of every workspace and every tab.
+    fn shown_among(
+        &self,
+        workspaces: &[Record],
+        tabs: &[Record],
+        place: &PlaceRef,
+        agent: Option<&Identity>,
+    ) -> ShownAt {
+        let pane = agent.and_then(|agent| self.pane(agent));
+        let (of_place, of_base) = (self.of_place(place), self.of_base(place));
+        // A tab a tidy kept is no longer the place's.
+        let tabs: Vec<&Record> = tabs
+            .iter()
+            .filter(|tab| of_place(tab) && tab.kept().is_none())
+            .collect();
+        let tab = pane
+            .as_ref()
+            .and_then(|pane| tabs.iter().find(|tab| tab.socket == pane.socket))
+            .or(tabs.last());
+        let bases: Vec<&Record> = workspaces.iter().filter(|base| of_base(base)).collect();
+        let base = match tab {
+            Some(tab) => bases.iter().find(|base| base.socket == tab.socket),
+            None => bases.last(),
+        };
+        ShownAt {
+            place: tab.map(|tab| tab.named()),
+            agent: pane.map(|pane| pane.session()),
+            base: base.map(|base| base.named()),
+            bases: bases.iter().map(|base| base.named()).collect(),
+        }
+    }
 }
 
 /// `record` written again with `kept`, the words of what holds its
@@ -2065,6 +2108,23 @@ fn mark_kept(record: &Record, kept: Option<&str>) {
                 .and_then(|file| file.set_modified(made));
         }
     }
+}
+
+/// Each tab of `tabs` and workspace of `workspaces` that a tidy kept, in
+/// that tidy's words, but a workspace in which a live place's tab is
+/// recorded on its server.
+fn kept_among(workspaces: &[Record], tabs: &[Record]) -> Vec<String> {
+    let standing = workspaces.iter().filter(|record| {
+        !tabs.iter().any(|tab| {
+            tab.kept().is_none()
+                && tab.socket == record.socket
+                && tab.value["workspace"].as_str() == Some(record.id.as_str())
+        })
+    });
+    tabs.iter()
+        .chain(standing)
+        .filter_map(|record| record.kept().map(str::to_string))
+        .collect()
 }
 
 /// The pane the calling command runs in, as herdr's environment names it.
@@ -3223,19 +3283,31 @@ impl Terminal for Herdr {
     /// recorded on its server: it asks herdr nothing
     /// (an-agent-lives-until-its-machine-sends-its-exit).
     fn kept(&self) -> Vec<String> {
-        let tabs = self.records_of("tabs", "tab");
+        kept_among(
+            &self.records_of("workspaces", "workspace"),
+            &self.records_of("tabs", "tab"),
+        )
+    }
+
+    /// The records of workspaces and of tabs read once for all that is
+    /// asked: herdr is asked nothing of what it keeps.
+    fn read_for_status(&self, ask: &StatusAsk) -> StatusReading {
         let workspaces = self.records_of("workspaces", "workspace");
-        let standing = workspaces.iter().filter(|record| {
-            !tabs.iter().any(|tab| {
-                tab.kept().is_none()
-                    && tab.socket == record.socket
-                    && tab.value["workspace"].as_str() == Some(record.id.as_str())
-            })
-        });
-        tabs.iter()
-            .chain(standing)
-            .filter_map(|record| record.kept().map(str::to_string))
-            .collect()
+        let tabs = self.records_of("tabs", "tab");
+        StatusReading {
+            kept: if ask.kept {
+                kept_among(&workspaces, &tabs)
+            } else {
+                vec![]
+            },
+            shown: ask
+                .shown
+                .iter()
+                .map(|shown| {
+                    self.shown_among(&workspaces, &tabs, &shown.place, shown.agent.as_ref())
+                })
+                .collect(),
+        }
     }
 
     fn show(&self, place: &PlaceRef, clues: &Clues) -> Shown {
@@ -3312,25 +3384,12 @@ impl Terminal for Herdr {
     /// newest where the place has no tab; and each of the base's
     /// workspaces, on every server; each from the records alone.
     fn shown_at(&self, place: &PlaceRef, agent: Option<&Identity>) -> ShownAt {
-        let pane = agent.and_then(|agent| self.pane(agent));
-        let mut tabs = self.tab_records(place);
-        // A tab a tidy kept is no longer the place's.
-        tabs.retain(|tab| tab.kept().is_none());
-        let tab = pane
-            .as_ref()
-            .and_then(|pane| tabs.iter().find(|tab| tab.socket == pane.socket))
-            .or(tabs.last());
-        let bases = self.base_records(place);
-        let base = match tab {
-            Some(tab) => bases.iter().find(|base| base.socket == tab.socket),
-            None => bases.last(),
-        };
-        ShownAt {
-            place: tab.map(Record::named),
-            agent: pane.map(|pane| pane.session()),
-            base: base.map(Record::named),
-            bases: bases.iter().map(Record::named).collect(),
-        }
+        self.shown_among(
+            &self.records_of("workspaces", "workspace"),
+            &self.records_of("tabs", "tab"),
+            place,
+            agent,
+        )
     }
 
     fn setup(&self) -> Vec<String> {
@@ -3715,6 +3774,7 @@ mod tests {
     use super::*;
 
     mod hand_off;
+    mod status_reading;
     mod unanswered;
 
     #[test]
