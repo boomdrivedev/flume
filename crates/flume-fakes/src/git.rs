@@ -42,6 +42,8 @@ struct GitState {
     /// repository, the remote and the branch, as the last fetch of it left
     /// it.
     copies: BTreeMap<(String, String, String), Revision>,
+    /// The commits whose files no read gives.
+    unread: BTreeSet<Revision>,
 }
 
 /// A remote's branches, or why a fetch of it fails.
@@ -50,6 +52,9 @@ type Remote = Result<BTreeMap<String, Revision>, String>;
 struct Node {
     parents: Vec<Revision>,
     touches: Vec<String>,
+    /// The commit whose files it holds: its own, but where a test names
+    /// another's.
+    files_of: Revision,
 }
 
 impl FakeGit {
@@ -65,6 +70,7 @@ impl FakeGit {
             Node {
                 parents,
                 touches: touches.iter().map(|path| path.to_string()).collect(),
+                files_of: revision.clone(),
             },
         );
         revision
@@ -195,6 +201,23 @@ impl FakeGit {
         let revision = Self::node(&mut state, parents, touches);
         state.branches.insert(key, revision.clone());
         revision
+    }
+
+    /// `commit` made to hold the files of `of`, as a commit that takes a
+    /// change back, or a merge that takes one side whole, does.
+    pub fn holds_files_of(&self, commit: &Revision, of: &Revision) {
+        let mut state = lock(&self.state);
+        let Some(files_of) = state.commits.get(of).map(|node| node.files_of.clone()) else {
+            return;
+        };
+        if let Some(node) = state.commits.get_mut(commit) {
+            node.files_of = files_of;
+        }
+    }
+
+    /// The files of `commit` made such that no read gives them.
+    pub fn files_unread(&self, commit: &Revision) {
+        lock(&self.state).unread.insert(commit.clone());
     }
 
     /// `branch` made to point at `revision`, made or moved.
@@ -403,6 +426,34 @@ impl FakeGit {
         Self::since_in(&state, head, start)
     }
 
+    /// The newest commit that both `a` and `b` reach; none where they
+    /// reach none in common, or where the repository lacks either.
+    fn merge_base(&self, a: &Revision, b: &Revision) -> Option<Revision> {
+        let state = lock(&self.state);
+        if ![a, b]
+            .iter()
+            .all(|named| state.commits.contains_key(*named))
+        {
+            return None;
+        }
+        let of_b = Self::reachable(&state, b);
+        Self::reachable(&state, a)
+            .into_iter()
+            .filter(|revision| of_b.contains(revision))
+            .max_by_key(Self::number)
+    }
+
+    /// Whether `a` and `b` hold the same files; none where the repository
+    /// lacks either, or no read gives its files.
+    fn same_files(&self, a: &Revision, b: &Revision) -> Option<bool> {
+        let state = lock(&self.state);
+        let files = |named: &Revision| {
+            let node = state.commits.get(named)?;
+            (!state.unread.contains(named)).then(|| node.files_of.clone())
+        };
+        Some(files(a)? == files(b)?)
+    }
+
     fn since_in(state: &GitState, head: &Revision, start: &Revision) -> Vec<Revision> {
         let before = Self::reachable(state, start);
         let mut commits: Vec<Revision> = Self::reachable(state, head)
@@ -584,6 +635,16 @@ impl History for FakeHistory {
     fn files(&self, repository: &str, revision: &Revision) -> Vec<String> {
         self.log.push(format!("files {repository} {revision}"));
         self.git.files(revision)
+    }
+
+    fn merge_base(&self, repository: &str, a: &Revision, b: &Revision) -> Option<Revision> {
+        self.log.push(format!("merge_base {repository} {a} {b}"));
+        self.git.merge_base(a, b)
+    }
+
+    fn same_files(&self, repository: &str, a: &Revision, b: &Revision) -> Option<bool> {
+        self.log.push(format!("same_files {repository} {a} {b}"));
+        self.git.same_files(a, b)
     }
 
     /// The repository's own `.git`, as for a repository with its main

@@ -1420,7 +1420,7 @@ takes.
 
 | Exit | |
 |---|---|
-| `0` | a stage delivered or finished, or a submission landed |
+| `0` | a stage delivered or finished, a submission landed, or the place ended with nothing left to submit |
 | `2` | any other end |
 | `3` | still waiting when the timeout passed |
 | `1` | refused |

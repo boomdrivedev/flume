@@ -75,6 +75,18 @@ pub trait History: Send + Sync {
     /// The path of every file `revision` holds, in path order; nothing
     /// for a revision the repository does not hold.
     fn files(&self, repository: &str, revision: &Revision) -> Vec<String>;
+
+    /// The newest commit that both `a` and `b` hold; none where they hold
+    /// none in common, or where either cannot be read. A read, which calls
+    /// no remote and starts no git process
+    /// (flumes-reads-start-no-git-process).
+    fn merge_base(&self, repository: &str, a: &Revision, b: &Revision) -> Option<Revision>;
+
+    /// Whether `a` and `b` hold the same files, each file's path, content
+    /// and mode, however their commits differ; none where either cannot be
+    /// read. A read, as [`History::merge_base`] is.
+    fn same_files(&self, repository: &str, a: &Revision, b: &Revision) -> Option<bool>;
+
     /// Whether `path` is in a commit at `head` made since `start`.
     fn in_commit_since(
         &self,

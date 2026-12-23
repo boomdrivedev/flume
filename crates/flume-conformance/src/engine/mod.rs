@@ -19,6 +19,7 @@ pub mod calls;
 pub mod carried_conversations;
 pub mod clones;
 pub mod command_stages;
+pub mod conflict_commands;
 pub mod default_branch;
 pub mod deliveries;
 pub mod drive_store;
@@ -38,6 +39,7 @@ pub mod list;
 pub mod live_controls;
 pub mod made_things;
 pub mod messages;
+pub mod nothing_left;
 pub mod observations;
 pub mod open;
 pub mod open_sessions;
@@ -125,6 +127,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     every.extend(telemetry::scenarios());
     every.extend(statecharts::scenarios());
     every.extend(command_stages::scenarios());
+    every.extend(conflict_commands::scenarios());
+    every.extend(nothing_left::exits_read());
+    every.extend(nothing_left::not_submitted());
+    every.extend(nothing_left::quick_versions());
+    every.extend(nothing_left::told());
     every.extend(question_moves::scenarios());
     every.extend(clones::scenarios());
     every

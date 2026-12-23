@@ -428,7 +428,8 @@ impl Answer {
     }
 
     /// The exit a command gives the answer: 1 for a refusal; for a wait,
-    /// 0 for a stage delivered or finished or a submission landed, 2 for
+    /// 0 for a stage delivered or finished, a submission landed or a place
+    /// that ended with nothing left to do, 2 for
     /// any other end, and 3 for still waiting at its timeout; 0 for every
     /// other answer.
     pub fn exit(&self) -> u8 {
@@ -443,7 +444,8 @@ impl Answer {
                 | EndOf::Submission {
                     verdict: Verdict::Landed { .. },
                     ..
-                } => 0,
+                }
+                | EndOf::Nothing { .. } => 0,
                 _ => 2,
             },
             _ => 0,

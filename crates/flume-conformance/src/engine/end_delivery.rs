@@ -490,7 +490,7 @@ fn delivered(name: &str) -> String {
 }
 
 /// The tidied documents standing on the host.
-fn tidied(world: &World) -> Vec<HeldState> {
+pub(crate) fn tidied(world: &World) -> Vec<HeldState> {
     world
         .store
         .every_versioned()
@@ -1419,7 +1419,7 @@ fn launched_again(_: &()) -> Outcome {
 }
 
 /// The ends an inbox's answer collected, by what ended.
-fn collected(answer: &Answer) -> Result<Vec<String>, String> {
+pub(crate) fn collected(answer: &Answer) -> Result<Vec<String>, String> {
     match answer {
         Answer::Inbox { ends, .. } => Ok(ends
             .iter()
@@ -2746,7 +2746,7 @@ fn a_restarted_sessions_words(_: &()) -> Outcome {
 }
 
 /// A fix named `name` launched for `recipients`, and begun.
-fn fix_with(world: &World, name: &str, recipients: &[&str]) -> Result<PlaceId, String> {
+pub(crate) fn fix_with(world: &World, name: &str, recipients: &[&str]) -> Result<PlaceId, String> {
     let mut launch = launch("fix", name, Some("mend it"));
     launch.recipients = recipients.iter().map(|name| name.to_string()).collect();
     launched(&world.engine.launch(&launch))?;
@@ -2780,7 +2780,7 @@ fn landing_notices(world: &World, to: &str) -> usize {
 }
 
 /// The end of the place keyed `key`, as status gives it.
-fn end_keyed(world: &World, id: &PlaceId, key: &str) -> Result<EndStatus, String> {
+pub(crate) fn end_keyed(world: &World, id: &PlaceId, key: &str) -> Result<EndStatus, String> {
     ends(world, id)?
         .into_iter()
         .find(|end| end.key.to_string() == key)
@@ -2788,7 +2788,7 @@ fn end_keyed(world: &World, id: &PlaceId, key: &str) -> Result<EndStatus, String
 }
 
 /// Whom the one tidied document on the host waits on.
-fn kept_pending_for(world: &World) -> Result<Vec<String>, String> {
+pub(crate) fn kept_pending_for(world: &World) -> Result<Vec<String>, String> {
     let kept = tidied(world);
     ensure_eq!(kept.len(), 1, "tidied documents");
     match &kept[0].phase {
@@ -2798,7 +2798,7 @@ fn kept_pending_for(world: &World) -> Result<Vec<String>, String> {
 }
 
 /// Whether any role's run stands on the host.
-fn any_run(world: &World) -> bool {
+pub(crate) fn any_run(world: &World) -> bool {
     world
         .store
         .places()
