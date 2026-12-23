@@ -269,6 +269,10 @@ pub enum Stepped {
 /// none, or that the merge queue could not be read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "one read is held at a time, never a list of them"
+)]
 pub enum SubmissionRead {
     None,
     Found { submission: Submission },

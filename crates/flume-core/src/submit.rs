@@ -590,15 +590,15 @@ impl Engine {
     /// read before a submit gives it: `newest`, the branch's newest entry,
     /// where that is it, and otherwise its entry read by its id. The words
     /// of a read with no answer are the error.
-    fn standing(
+    fn previous(
         &self,
         held: &HeldState,
         queue: &dyn MergeQueue,
         newest: Option<&Submission>,
-    ) -> Result<Standing, String> {
+    ) -> Result<Previous, String> {
         let (ours, place) = (&held.submission, &held.place);
         if !submission_open(held) {
-            return Ok(Standing::None);
+            return Ok(Previous::None);
         }
         let entry = match (&ours.id, newest) {
             (_, Some(newest)) if is_ours(ours, newest) => Some(newest.clone()),
@@ -608,22 +608,22 @@ impl Engine {
                 SubmissionRead::CouldNotRead { reason } => return Err(reason),
             },
             // A request that no intake took in has no entry.
-            (None, _) => return Ok(Standing::None),
+            (None, _) => return Ok(Previous::None),
         };
         if let Some(commit) = entry
             .as_ref()
             .and_then(|entry| landed_on(entry, &place.base))
         {
-            return Ok(Standing::Landed(commit));
+            return Ok(Previous::Landed(commit));
         }
         let Some(id) = ours
             .id
             .clone()
             .or_else(|| entry.as_ref().map(|entry| entry.id.clone()))
         else {
-            return Ok(Standing::None);
+            return Ok(Previous::None);
         };
-        Ok(Standing::Earlier(EarlierSubmission {
+        Ok(Previous::Earlier(EarlierSubmission {
             submit: ours.submits,
             id,
             replaced: false,
@@ -880,17 +880,17 @@ impl Engine {
             }
         }
         let earlier = match self
-            .standing(&held, queue.as_ref(), newest.as_ref())
+            .previous(&held, queue.as_ref(), newest.as_ref())
             .map_err(unread)?
         {
-            Standing::None => None,
-            Standing::Landed(commit) => {
+            Previous::None => None,
+            Previous::Landed(commit) => {
                 return self
                     .over(id, Over::Landed { commit })
                     .then_some(())
                     .ok_or_else(unwritten);
             }
-            Standing::Earlier(earlier) => Some(earlier),
+            Previous::Earlier(earlier) => Some(earlier),
         };
         let was = held.submission.id.clone();
         // An entry of the place's own that the queue holds, one whose
@@ -1641,7 +1641,7 @@ struct Collected {
 }
 
 /// What stands of the submission before the one being made.
-enum Standing {
+enum Previous {
     /// There is none, or it has its verdict, or it has no entry.
     None,
     Landed(Revision),
@@ -1756,10 +1756,13 @@ fn decides(ours: &SubmissionHeld, submission: &str) -> bool {
 }
 
 /// Whether the entry read is the place's submission: the one flume's
-/// submit made, or one an intake took in from the request it opened.
+/// submit made, or one an intake took in from the request it opened. The
+/// entry before that submit is none, though it came of the same request.
 fn is_ours(ours: &SubmissionHeld, submission: &Submission) -> bool {
     ours.id.as_ref() == Some(&submission.id)
-        || (ours.request.is_some() && submission.request == ours.request)
+        || (ours.request.is_some()
+            && submission.request == ours.request
+            && ours.before.as_ref() != Some(&submission.id))
 }
 
 /// A decided entry's outcome as the merge queue's record gives it; a

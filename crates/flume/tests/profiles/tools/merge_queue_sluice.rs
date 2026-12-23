@@ -866,6 +866,7 @@ fn a_base_places_branch_over_a_scratch_repository() {
             branch: "train/a".into(),
             revision: Revision::new(train.clone()),
         },
+        0,
     ) {
         Submitted::Submitted { submission } => submission,
         other => panic!("train/a's submit by name answered {other:?}"),

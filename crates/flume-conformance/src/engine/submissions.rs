@@ -760,7 +760,7 @@ fn a_hands_entry_ends_the_wait(_: &()) -> Outcome {
     let held = world.held(&id).ok_or("the place is gone")?;
     world.queue.decide(REPOSITORY, "fix/one", Plan::Land);
     world.settle(&id);
-    ensure_eq!(world.ended(&held).as_deref(), Some("landed"), "its end");
+    ensure_eq!(world.ended(&held), Some("landed".to_string()), "its end");
     ensure_eq!(world.queue.log.count("submit"), 1, "flume's submissions");
     Ok(())
 }
@@ -778,8 +778,8 @@ fn a_submission_a_hands_replaced(_: &()) -> Outcome {
         world.settle(&id);
         open(&world, &id, 2)?;
         ensure_eq!(
-            ours(&world, &id)?.id.as_ref(),
-            Some(&entry.id),
+            ours(&world, &id)?.id,
+            Some(entry.id.clone()),
             "its submission"
         );
         ensure_eq!(
@@ -820,7 +820,7 @@ fn a_landing_set_aside(_: &()) -> Outcome {
         world.store.put(&id, held.clone());
         world.settle(&id);
         if at_its_head {
-            ensure_eq!(world.ended(&held).as_deref(), Some("landed"), "its end");
+            ensure_eq!(world.ended(&held), Some("landed".to_string()), "its end");
         } else {
             waits_on_its_caller(
                 &world,

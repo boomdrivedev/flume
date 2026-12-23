@@ -676,7 +676,7 @@ fn an_agents_repair_is_still_in_the_files(_: &()) -> Outcome {
             .queue
             .log
             .calls()
-            .contains(&format!("submit update/a {head} main")),
+            .contains(&format!("submit update/a {head} main at 0")),
         "no submission at the head {head}: {:?}",
         world.queue.log.calls()
     );

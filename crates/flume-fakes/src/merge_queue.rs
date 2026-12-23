@@ -1157,14 +1157,17 @@ impl FakeMergeQueue {
             return Submitted::Refused { reason };
         }
         // A later submission of the branch to its base withdraws its live
-        // one there, held or open.
+        // one there, held or open; a request is no entry yet, so it leaves
+        // an open one.
+        let requests = matches!(plan, Plan::Request { .. });
         if let Some(held) = queue
             .submissions
             .get_mut(&(place.repository.clone(), branch.to_string()))
             .and_then(|all| all.last_mut())
             .filter(|newest| {
                 newest.target == place.base
-                    && (newest.state.open() || matches!(newest.state, SubmissionState::Held { .. }))
+                    && ((newest.state.open() && !requests)
+                        || matches!(newest.state, SubmissionState::Held { .. }))
             })
         {
             held.state = SubmissionState::Withdrawn;

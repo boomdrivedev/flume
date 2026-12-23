@@ -1412,7 +1412,8 @@ fn base_waiting_on(held: &HeldState, on_branch: usize) -> Option<WaitingOn> {
     if let Some(hold) = held.submission_hold() {
         return waits(Waits::OnHold, Some(hold.since), hold.words.clone());
     }
-    if submission_open(held) {
+    // One being submitted for the first time is the merge queue's too.
+    if submission_open(held) || submission.in_merge_queue() {
         return None;
     }
     waits(Waits::Unsubmitted, None, None)
