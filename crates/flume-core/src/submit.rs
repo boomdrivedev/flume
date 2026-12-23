@@ -392,8 +392,9 @@ impl Engine {
     /// submission; and a refusal is read against the base's records
     /// again, as [`Engine::refused_at_submit`] reads it.
     ///
-    /// The claim's write keeps the branch's newest entry as the one before
-    /// this submit. So a submit that flume host's end cut off goes on from
+    /// The claim's write clears the verdict of the submission before, and
+    /// with it the revision its conflict was tested against. It keeps the
+    /// branch's newest entry as the one before this submit. So a submit that flume host's end cut off goes on from
     /// the records: an entry of the place's there, which the cut-off submit
     /// made, becomes the place's submission, and nothing is submitted;
     /// where there is none, the place is submitted again; and where they
@@ -470,6 +471,7 @@ impl Engine {
             }
             held.submission.request = None;
             held.submission.verdict = None;
+            held.submission.onto = None;
             held.submission.waiting = None;
             held.submission.landing_refused = false;
             // A caller's retry while a base place waits on the entries its
@@ -770,8 +772,11 @@ impl Engine {
         self.verdict_at(id, verdict, onto, with, confirm)
     }
 
-    /// Acts on a verdict, a conflict's at `onto` where it is known; a
-    /// base place's failure or conflict, where its kind names a fix,
+    /// Acts on a verdict, a conflict's at `onto` where it is known, which
+    /// the write that holds the verdict holds beside it, each other verdict
+    /// holding none
+    /// (a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound);
+    /// a base place's failure or conflict, where its kind names a fix,
     /// launches that fix as a conflict with its base does, decided in the
     /// write that holds the verdict, so it is acted on once
     /// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time).
@@ -823,6 +828,9 @@ impl Engine {
             // writing the place's next.
             end_held_wait(&mut held.submission);
             held.submission.verdict = Some(verdict.clone());
+            held.submission.onto = onto
+                .clone()
+                .filter(|_| matches!(verdict, Verdict::Conflict { .. }));
             let (cause, words) = match &verdict {
                 Verdict::Landed { commit, .. } => {
                     // The landing's end is committed before the write that

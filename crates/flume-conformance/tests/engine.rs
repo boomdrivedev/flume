@@ -96,6 +96,18 @@ fn a_launch_takes_up_the_branch_flume_kept() {
     pass_all("kept branches", &engine::kept_branches::scenarios(), || ());
 }
 
+/// A command stage after a conflict, run alone as the drive store's
+/// scenarios are
+/// (a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound).
+#[test]
+fn a_script_makes_its_change_again_after_a_conflict() {
+    pass_all(
+        "conflict commands",
+        &engine::conflict_commands::scenarios(),
+        || (),
+    );
+}
+
 /// seam-fakes' "A world's stores": a world that opens no store holds the
 /// store of `local` alone among its drives, the fake a scenario of one
 /// store reads, beside the fake store of the host, `flume_host`, which is
