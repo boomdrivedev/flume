@@ -93,11 +93,15 @@ The third covers an outcome that flume told already and one of a submission that
 
 Where the place has a submission with no verdict and the read before a submit gives no answer, `submit_here` makes no claim. A due submit stays due. A retry is refused with the read's words. To submit there would set aside an end that nobody has read. A place with no submission, or with its verdict held, submits as now.
 
+A place whose branch holds nothing against its base ends as done with nothing submitted only past that same read, so an earlier submission whose end is not known is never set aside by it.
+
 ### 5. A decided record of the place's own is acted on
 
 `submission` acts on a failed or conflicting record of the place's own submission where that settle's inbox was read, passed over no branch of the place's and gave nothing of it. Today it does so only for a base place and for an entry taken in from a request. The place's state holds the verdict, so a later inbox's outcome falls under decision 3's third case.
 
 An entry that the records hold decided after a refusal, newer than `before`, is one that the refused submit made: its answer was lost. It becomes the place's submission as an open one does today, and its end is acted on in the same settle.
+
+An entry of the place's request is its submission, except the entry that stood before the submit. A forge gives the same request to a branch submitted again, so the earlier entry carries the same request and has its own end.
 
 ### 6. A place that the merge queue holds nothing of waits on its caller
 
@@ -116,11 +120,13 @@ A live entry of the branch on the base, read during this wait, becomes the place
 
 Where the newest entry is `before`, landed on the base, with `Submission.head` the place's own head and `submits` above zero, the work is over, landed. It is an entry that the merge queue itself landed, of the very work that the place holds. An older flume set it aside unread. An entry of another head can be of an earlier place on the same branch name, and is left.
 
+The words of this wait are written once and stand until it ends. Those of a request that is not held are written at each read of it (decision 8), since the reason sluice gives can change.
+
 `Waits::Submission` is the wait's reason, whose meaning widens from "withdrew or refused" to "does not hold". No new reason is added: an older flume or a plugin that reads the document or the JSON would not know it, and the move is the same, a retry of the submission. Its words say why.
 
 ### 7. One predicate says that the merge queue has the submission
 
-`SubmissionHeld::in_merge_queue` is true while `submitting` or `cut_off` stands, or while a submission is made with nothing due, no verdict and no wait. `line.rs`, `list.rs`, `telemetry.rs`, a launch on a base place's branch and a forecast in `base.rs`, and a take's refusal in `take.rs` read it in place of their own. A take keeps its refusal while the submit is being asked or was cut off, which the predicate holds. A landing that the forge refused is held by the merge queue while the place waits on its caller, so a launch on the branch, a forecast and a take refuse for it as for an open submission, and the line and the list give its own words. `submission_in_flight` stays as it is, since a settle still reads a place that waits. A statechart's evidence `place.submission` is unchanged.
+`SubmissionHeld::in_merge_queue` is true while `submitting` or `cut_off` stands, or while a submission is made with nothing due, no verdict and no wait. `line.rs`, `list.rs`, `telemetry.rs`, a launch on a base place's branch and a forecast in `base.rs`, and a take's refusal in `take.rs` read it in place of their own. A base place whose first submit is being asked waits on no move of its caller by the same reading. `forecasts` in `pending.rs`, by which a pass tells that a base place's forecast would be asked, reads as `forecast_base` does. A take keeps its refusal while the submit is being asked or was cut off, which the predicate holds. A landing that the forge refused is held by the merge queue while the place waits on its caller, so a launch on the branch, a forecast and a take refuse for it as for an open submission, and the line and the list give its own words. `submission_in_flight` stays as it is, since a settle still reads a place that waits. A statechart's evidence `place.submission` is unchanged.
 
 ### 8. A request with no entry is read once in five minutes, by a settle alone
 
@@ -136,7 +142,7 @@ Not taken: treat a request with no entry as not held after a time. A request can
 
 ### 9. A retry of the submission answers by what became of it
 
-`submit_here` returns whether it submitted, had nothing to submit, or could not, with words. `Submitter::act` answers `Err(NotMade::Refused(words))` or `Err(NotMade::Unanswered(words))`. The socket's `{"error":…}` line is the first, and a socket that gives no answer is the second.
+`submit_here` returns whether it submitted, had nothing to submit, or could not, with words. `Submitter::act` answers `Err(NotMade::Refused(words))` or `Err(NotMade::Unanswered(words))`. The socket's `{"error":…}` line is the first, and so is an ask that was never sent, as where no flume host answers its hello. An ask that was sent and got no answer is the second.
 
 `retry_answering` submits, settles the place as now and then answers:
 
