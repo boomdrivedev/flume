@@ -132,7 +132,7 @@ a caller's command runs it (46, 176).
 
 #### Scenario: A stage's end carries the place into the next entry in one settle
 
-- **WHEN** change@11's apply session stops short with found work, its verify session does, or its propose session delivers, and its agent's going quiet settles the place once
+- **WHEN** change@13's apply session stops short with found work, its verify session does, or its propose session delivers, and its agent's going quiet settles the place once
 - **THEN** that settle ends the stage, moves the region `main` to the stage the kind enters next and starts that stage's next entry's sessions, a found work's words in their prompt (22, 46, 176)
 
 #### Scenario: A statechart that fires at every tick
