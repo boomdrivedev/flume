@@ -450,6 +450,8 @@ impl SocketDrive {
 /// a-hosts-own-bookkeeping-stays-apart-from-every-drive).
 pub struct SocketDrives {
     socket: Result<PathBuf, String>,
+    /// Each store given, by its drive, so each call gives the same one.
+    stores: Mutex<BTreeMap<String, Arc<SocketDrive>>>,
 }
 
 impl SocketDrives {
@@ -457,13 +459,21 @@ impl SocketDrives {
     /// `socket` holds the words that say why, and each read and commit answers
     /// with those words.
     pub fn new(socket: Result<PathBuf, String>) -> SocketDrives {
-        SocketDrives { socket }
+        SocketDrives {
+            socket,
+            stores: Mutex::default(),
+        }
     }
 }
 
 impl DriveStores for SocketDrives {
     fn store(&self, drive: &str) -> Arc<dyn DriveStore> {
-        Arc::new(SocketDrive::new(self.socket.clone(), drive))
+        self.stores
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(drive.to_string())
+            .or_insert_with(|| Arc::new(SocketDrive::new(self.socket.clone(), drive)))
+            .clone()
     }
 
     fn drives(&self) -> Result<Vec<String>, String> {

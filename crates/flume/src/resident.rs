@@ -888,6 +888,10 @@ pub struct Opened {
     /// shares, so a watch one settle armed is read by the next
     /// (an-agent-lives-until-its-machine-sends-its-exit).
     watches: Arc<flume_core::Watches>,
+    /// Each open store's deliveries as flume host last read them, which
+    /// every core it builds shares, so each opening of a store is read from
+    /// 0 once (a-reader-keeps-its-own-position).
+    deliveries_read: Arc<flume_core::DeliveriesRead>,
 }
 
 /// Each open store by its drive, and why each drive whose store did not
@@ -923,6 +927,7 @@ impl Opened {
             worktree_claims: Arc::default(),
             lease_lapses: Arc::default(),
             watches: Arc::default(),
+            deliveries_read: Arc::default(),
         }
     }
 
@@ -1031,8 +1036,9 @@ impl Opened {
 
     /// The cores of `build`. Each core takes the stores of the slots as
     /// they stand when it reads them, flume host's claims, flume host's
-    /// memory of each worktree's claim, and its memory of each lease's
-    /// expiry it said a place waits on. Each makes every claim, submit,
+    /// memory of each worktree's claim, its memory of each lease's expiry
+    /// it said a place waits on, and its memory of each store's deliveries.
+    /// Each makes every claim, submit,
     /// take and release itself, with no submitter to ask, since flume host
     /// is the submitter (a-worktree-names-its-one-submitter).
     pub fn cores(self: &Arc<Opened>, build: Build) -> Build {
@@ -1044,6 +1050,7 @@ impl Opened {
                     .with_worktree_claims(opened.worktree_claims.clone())
                     .with_lease_lapses(opened.lease_lapses.clone())
                     .with_watches(opened.watches.clone())
+                    .with_deliveries_read(opened.deliveries_read.clone())
                     .without_submitter()
             })
         })
@@ -5219,6 +5226,52 @@ mod tests {
                     "{line} names not {id} and {words}"
                 );
             }
+        });
+    }
+
+    /// Commits to `store` a delivery under `key` for `ops`, as an act of
+    /// flume's that recorded it would have.
+    fn delivered(store: &dyn DriveStore, key: &str) {
+        let Ok(weir_delivery::Recorded::Add(delivery)) = weir_delivery::record(
+            &[],
+            key,
+            "an end",
+            &["ops"],
+            "2026-11-08T15:02:00Z",
+            604_800,
+        ) else {
+            panic!("{key} was not recorded");
+        };
+        let event = flume_seams::event_of_delivery(&delivery.into()).expect("a delivery's event");
+        store.commit(&[event]).expect("the delivery taken");
+    }
+
+    /// Two settles of a place, each by a core of its own that flume host
+    /// builds, read the drive's delivery events from 0 once between them:
+    /// the second asks only after the last number the first read
+    /// (a-reader-keeps-its-own-position).
+    #[test]
+    fn flume_hosts_settles_read_a_stores_deliveries_from_0_once() {
+        use weir_resident::kit::{self, Setup};
+        kit::run(Setup::default(), |kit| async move {
+            let world = Arc::new(flume_conformance::engine::world::World::new());
+            let id = launched_refused(&kit, &world, &world_cores(&world), NO_QUEUE).await;
+            delivered(&*world.drive, "fix--two/0a1b2c3d/stage/code/1/delivered");
+            let cores = hosts_cores(&world);
+            world.drive.log.clear();
+            for _ in 0..2 {
+                let (cores, id) = (cores.clone(), id.clone());
+                kit.tasks()
+                    .core(move || cores().expect("a core").settle_beside(&id).is_some())
+                    .await;
+            }
+            let asked = world.drive.log.of("deliveries");
+            assert!(asked.len() > 1, "{asked:?}");
+            assert_eq!(
+                asked.iter().filter(|ask| *ask == "deliveries 0").count(),
+                1,
+                "{asked:?}"
+            );
         });
     }
 
