@@ -102,7 +102,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: opened_by_another_command,
         },
         Scenario {
-            name: "state: an agent the terminal cannot read reads stopped once its record says its session ended",
+            name: "state: an agent the terminal cannot read reads lost once its program ends",
             cites: &["134", "96", "45"],
             run: ended_where_the_terminal_reads_nothing,
         },
@@ -348,6 +348,10 @@ fn never_begun_then_started(_: &()) -> Outcome {
     let code = World::identity("fix", "one", "code", 1);
     world.agent.set_started(&code, Reading::No);
     launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    // Something holds the agent at work, so it is not quiet and no settle
+    // ends it once never begun
+    // (flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
+    world.terminal.set_state(&code, AgentState::Working);
     world.host.advance(QUIET_LIMIT);
     world.settle(&id);
     ensure_eq!(
@@ -360,9 +364,10 @@ fn never_begun_then_started(_: &()) -> Outcome {
         Some(Waits::NeverBegun),
         "what the place waits on"
     );
-    // A person answers what held the agent, and it says it started, with
-    // no settle since: the retry reads it so itself.
+    // A person answers what held the agent, and it says it started and
+    // waits, with no settle since: the retry reads it so itself.
     world.agent.set_started(&code, Reading::Yes);
+    world.terminal.set_state(&code, AgentState::Waiting);
     let reason = refused(&world.engine().retry(&id, Retry::Current, None, true))?;
     ensure!(
         reason.contains(&code.to_string()) && reason.contains("flume stop"),
@@ -399,6 +404,12 @@ fn never_begun_then_received(_: &()) -> Outcome {
     let code = World::identity("fix", "one", "code", 1);
     world.agent.receives_at(&code, None);
     launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    // The agent works once its prompt's second sending is typed, a minute
+    // after the first, so it is not quiet and no settle ends it once never
+    // begun (flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
+    world
+        .terminal
+        .schedule(&code, world.host.now() + 61, AgentState::Working);
     for _ in 0..3 {
         world.host.advance(60);
         world.settle(&id);
@@ -510,7 +521,7 @@ fn s41_brought_back_bare(_: &()) -> Outcome {
         world.held(&id).is_some_and(|held| held
             .stages
             .iter()
-            .all(|stage| stage.start.as_ref().is_none_or(|start| !start.live))),
+            .all(|stage| stage.start.as_ref().is_none_or(|start| start.exited()))),
         "a start stays live after its agent was ended"
     );
     Ok(())
@@ -672,12 +683,12 @@ fn ended_where_the_terminal_reads_nothing(_: &()) -> Outcome {
         Some(StageState::Begun),
         "a stage whose agent the terminal cannot read"
     );
-    world.agent.set_ended(&code, Reading::Yes);
+    world.terminal.kill(&code);
     world.settle(&id);
     ensure_eq!(
         world.stage_state(&id, "code"),
         Some(StageState::Lost),
-        "a stage whose agent's record says its session ended"
+        "a stage whose agent's program ended"
     );
     match world.engine.status(Some(&id)) {
         Answer::Status { places, .. } => ensure!(

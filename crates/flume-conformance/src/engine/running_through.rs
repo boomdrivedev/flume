@@ -70,9 +70,19 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_bare_change_runs_change_10_through,
         },
         Scenario {
-            name: "run through: a bare change in a repository that locks nothing runs change@11, propose writing a change of four task groups, apply's one agent ticking every task and verify archiving it, the sessions main.propose#1/1, main.apply#1/1 and main.verify#1/1 each started once with one agent in full from the kind, verify's prompt holding the fake merge queue's checks, queue-checks main, and the place submitted once, after verify delivers",
-            cites: &["22", "154", "162", "27"],
+            name: "run through: a bare change in a repository whose lock records flume/change@11 runs change@11, propose writing a change of four task groups, apply's one agent ticking every task and verify archiving it, the sessions main.propose#1/1, main.apply#1/1 and main.verify#1/1 each started once with one agent in full from the kind, verify's prompt holding the fake merge queue's checks, queue-checks main, and the place submitted once, after verify delivers",
+            cites: &["22", "154", "155", "162", "27"],
             run: a_bare_change_runs_change_11_through,
+        },
+        Scenario {
+            name: "run through: a bare change in a repository whose lock records flume/change@12 runs change@12, propose writing a change of four task groups, apply's one agent ticking every task and verify archiving it, the sessions main.propose#1/1, main.apply#1/1 and main.verify#1/1 each started once with one agent in full from the kind, verify's prompt holding the fake merge queue's checks, queue-checks main, and the place submitted once, after verify delivers",
+            cites: &["22", "154", "155", "162", "27"],
+            run: a_bare_change_runs_change_12_through,
+        },
+        Scenario {
+            name: "run through: a bare change in a repository that locks nothing runs change@13, propose writing a change of four task groups, apply's one agent ticking every task and verify archiving it, the sessions main.propose#1/1, main.apply#1/1 and main.verify#1/1 each started once with one agent in full from the kind, verify's prompt holding the fake merge queue's checks, queue-checks main, and the place submitted once, after verify delivers",
+            cites: &["22", "154", "162", "27"],
+            run: a_bare_change_runs_change_13_through,
         },
         Scenario {
             name: "fix round: change@6's verify finding work enters apply again, its session main.apply#2/1 prompted with the found words, and propose is not entered again",
@@ -90,17 +100,17 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: change_6s_apply_finding_goes_back_to_propose,
         },
         Scenario {
-            name: "fix round: change@10's and change@11's apply stopping short with found work starts main.propose#2/1, prompted with the found words, in the one settle its agent's going quiet runs",
+            name: "fix round: change@10's, change@11's, change@12's and change@13's apply stopping short with found work starts main.propose#2/1, prompted with the found words, in the one settle its agent's going quiet runs",
             cites: &["22", "46", "176"],
             run: apply_finding_starts_propose_in_one_settle,
         },
         Scenario {
-            name: "fix round: change@10's and change@11's verify stopping short with found work starts main.apply#2/1, prompted with the found words, in the one settle its agent's going quiet runs",
+            name: "fix round: change@10's, change@11's, change@12's and change@13's verify stopping short with found work starts main.apply#2/1, prompted with the found words, in the one settle its agent's going quiet runs",
             cites: &["22", "46", "176"],
             run: verify_finding_starts_apply_in_one_settle,
         },
         Scenario {
-            name: "run through: change@10's and change@11's propose delivering starts main.apply#1/1 in the one settle its agent's going quiet runs",
+            name: "run through: change@10's, change@11's, change@12's and change@13's propose delivering starts main.apply#1/1 in the one settle its agent's going quiet runs",
             cites: &["46", "176"],
             run: propose_delivering_starts_apply_in_one_settle,
         },
@@ -411,7 +421,7 @@ pub fn chart_change_at_apply(world: &World, kind: &str, version: u32) -> Result<
     Ok(id)
 }
 
-/// The place `plan` of change@6 or of a version after it, to change@11, run
+/// The place `plan` of change@6 or of a version after it, to change@13, run
 /// on from apply's session at `entry` to verify's next session begun,
 /// apply's agent ticking every task.
 pub fn change_6_to_verify(world: &World, id: &PlaceId, entry: u32) -> Outcome {
@@ -470,12 +480,30 @@ fn a_bare_change_runs_change_10_through(_: &()) -> Outcome {
 }
 
 fn a_bare_change_runs_change_11_through(_: &()) -> Outcome {
-    // A repository that locks nothing runs change@11, flume's newest, for a
+    // A repository whose lock records change@11 runs it for a bare change,
+    // as released (a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them).
+    let world = World::with_every_own_version();
+    lock_own_change(&world, 11)?;
+    runs_through(&world, "change", 11)?;
+    verify_prompted_with_the_checks(&world)
+}
+
+fn a_bare_change_runs_change_12_through(_: &()) -> Outcome {
+    // A repository whose lock records change@12 runs it for a bare change,
+    // as released (a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them).
+    let world = World::with_every_own_version();
+    lock_own_change(&world, 12)?;
+    runs_through(&world, "change", 12)?;
+    verify_prompted_with_the_checks(&world)
+}
+
+fn a_bare_change_runs_change_13_through(_: &()) -> Outcome {
+    // A repository that locks nothing runs change@13, flume's newest, for a
     // bare change, its verify prompted with the merge queue's checks,
     // formed and never run
     // (an-agent-checks-its-places-changes-with-the-merge-queues-own-command).
     let world = World::with_every_own_version();
-    runs_through(&world, "change", 11)?;
+    runs_through(&world, "change", 13)?;
     verify_prompted_with_the_checks(&world)
 }
 
@@ -670,9 +698,14 @@ fn change_6s_apply_finding_goes_back_to_propose(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The kinds flume holds as change@10 and change@11, by the name a launch
+/// The kinds flume holds as change@10 to change@13, by the name a launch
 /// gives and the version it runs.
-const CHANGE_10_AND_11: [(&str, u32); 2] = [("change@10", 10), ("change@11", 11)];
+const CHANGE_10_TO_13: [(&str, u32); 4] = [
+    ("change@10", 10),
+    ("change@11", 11),
+    ("change@12", 12),
+    ("change@13", 13),
+];
 
 /// Settles the place once, as its agent's going quiet does, and nothing
 /// more; then the session `session` has a live start, and, where `words`
@@ -697,7 +730,7 @@ fn one_settle_starts(world: &World, id: &PlaceId, session: &str, words: Option<&
 }
 
 fn apply_finding_starts_propose_in_one_settle(_: &()) -> Outcome {
-    for (kind, version) in CHANGE_10_AND_11 {
+    for (kind, version) in CHANGE_10_TO_13 {
         let world = World::with_every_own_version();
         let id = chart_change_at_apply(&world, kind, version)?;
         let findings = "Task 1.2 asks for a seam the design rules out.";
@@ -709,7 +742,7 @@ fn apply_finding_starts_propose_in_one_settle(_: &()) -> Outcome {
 }
 
 fn verify_finding_starts_apply_in_one_settle(_: &()) -> Outcome {
-    for (kind, version) in CHANGE_10_AND_11 {
+    for (kind, version) in CHANGE_10_TO_13 {
         let world = World::with_every_own_version();
         let id = chart_change_at_apply(&world, kind, version)?;
         change_6_to_verify(&world, &id, 1)?;
@@ -722,7 +755,7 @@ fn verify_finding_starts_apply_in_one_settle(_: &()) -> Outcome {
 }
 
 fn propose_delivering_starts_apply_in_one_settle(_: &()) -> Outcome {
-    for (kind, version) in CHANGE_10_AND_11 {
+    for (kind, version) in CHANGE_10_TO_13 {
         let world = World::with_every_own_version();
         launched(&world.engine.launch(&launch(kind, "plan", Some("plan it"))))?;
         let id = World::id("change", "plan");
@@ -2462,7 +2495,7 @@ fn the_retry_that_answers_a_fixs_found_in_its_session(_: &()) -> Outcome {
         (
             stage.state,
             stage.starts,
-            stage.start.as_ref().map(|start| (start.n, start.live)),
+            stage.start.as_ref().map(|start| (start.n, !start.exited())),
             world.terminal.log.count("open"),
         ),
         (StageState::Begun, 1, Some((1, true)), 1),

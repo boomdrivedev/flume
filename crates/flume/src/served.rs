@@ -106,7 +106,7 @@
 //!   "at"}, ...]` and answer `{"taken": true}`
 //!   (flume-host-holds-the-claims-of-hand-overs-in-flight).
 //!
-//! `{"ask":"submitter","act":"claim"|"submit"|"take"|"release","place":<location>,"retried":<bool>}`
+//! `{"ask":"submitter","act":"claim"|"submit"|"take"|"release","place":<location>,"retried":<bool>,"lines":<bool>}`
 //! asks flume host for one act of a place's submitter: the claim of the
 //! place's worktree in the merge queue for flume host's socket, its
 //! submission, a caller's retry with `"retried":true`, the take of a base
@@ -116,7 +116,15 @@
 //! `{"error": <words>}` line where it could not make it, and closes the
 //! connection. So the merge queue takes a place's work only from flume
 //! host, whatever process asks for it
-//! (a-worktree-names-its-one-submitter). A connection that closes before
+//! (a-worktree-names-its-one-submitter). An act can take longer than a
+//! client's bound for a line, since a submit waits its turn in the merge
+//! queue. So where the ask carries `"lines":true`, flume host sends one
+//! `{"waiting": <words>}` line each [`LINE_EVERY`] until it answers, whose
+//! words name the act, its place and how long since the ask. The client
+//! bounds each line, and never the whole answer. A client that leaves stops
+//! nothing: flume host makes the act to its end
+//! (no-wait-on-another-tool-holds-a-resident-past-its-bounds,
+//! a-client-waits-on-a-busy-flume-host). A connection that closes before
 //! its hello, as the merge queue's check of which process serves the
 //! socket does, asked nothing, and flume host says nothing of it.
 //!
@@ -139,18 +147,16 @@
 //! (a-connected-host-registers-the-repositories-its-configuration-gives-each-drive).
 
 use crate::host::repositories::Repositories;
+use crate::line::{Bounds, Lines};
 use crate::resident::LeadAsk;
 use crate::resident::{Say, GATHER};
 use flume_core::{Answer, Engine};
 use flume_seams::{DriveStore, DriveStores, Event, PlaceFacts, PlaceId};
-use nix::errno::Errno;
-use nix::poll::{poll, PollFd, PollFlags, PollTimeout};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::future::Future;
-use std::os::fd::AsFd as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -160,6 +166,7 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::watch;
 use tokio::time::{sleep, timeout, Instant};
 use tokio_util::sync::CancellationToken;
+use weir_bounded::GRACE;
 use weir_resident::tasks::Tasks;
 
 /// The variable that names the user's own directory, where flume host's
@@ -179,12 +186,26 @@ pub const USER_SCRATCH: &str = "FLUME_USER_SCRATCH";
 /// too: an older client asks none of them and reads no answer that
 /// changed, so the protocol stays at 4
 /// (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
+/// The `lines` of a `submitter` ask, and the `waiting` lines that it asks
+/// for, came after it as well. An older client sends no `lines` and gets its
+/// one answer alone, and an older flume host passes the field over and
+/// sends no `waiting` line, so the protocol stays at 4
+/// (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
 pub const PROTOCOL: u32 = 4;
 
 /// How long each side waits for the other's hello or ask. A client also
 /// waits this long for its answer, and for flume host to take each line
 /// that the client sends.
 pub const WITHIN: Duration = Duration::from_secs(60);
+
+/// How often flume host sends its client a `waiting` line while it makes a
+/// submitter's act: the pace of the merge queue's resident's own lines while
+/// it makes a change
+/// (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
+pub const LINE_EVERY: Duration = Duration::from_secs(10);
+
+/// flume host as the words of its client's refusals name it.
+const PEER: &str = "flume host";
 
 /// What a client asks after its hello.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -229,9 +250,15 @@ pub enum Ask {
     },
     /// One act of a place's submitter, which flume host makes in its own
     /// engine and answers once it is made, one `taken` line or one `error`
-    /// line. Then the connection closes
+    /// line. Where `lines` is true, flume host sends a `waiting` line each
+    /// [`LINE_EVERY`] until then. Then the connection closes
     /// (a-worktree-names-its-one-submitter).
-    Submitter(flume_seams::SubmitterAct),
+    Submitter {
+        #[serde(flatten)]
+        act: flume_seams::SubmitterAct,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        lines: bool,
+    },
 }
 
 /// A call of the claims seam that a client asks flume host for, by its
@@ -458,6 +485,14 @@ impl DriveStore for SocketDrive {
         })?;
         serde_json::from_value(answer["places"].clone())
             .map_err(|error| format!("flume host's places, {answer}, are not flume's: {error}"))
+    }
+
+    /// Those of flume host's answer of every place that `ids` names: the
+    /// socket has no ask for some of a store's places.
+    fn places_of(&self, ids: &BTreeSet<String>) -> Result<Vec<PlaceFacts>, String> {
+        let mut places = self.places()?;
+        places.retain(|place| ids.contains(&place.id));
+        Ok(places)
     }
 
     fn place(&self, id: &str) -> Result<Option<PlaceFacts>, String> {
@@ -689,10 +724,14 @@ impl flume_seams::Claims for SocketClaims {
 
 /// The submitter seam over flume host's socket: each act asks flume host,
 /// which makes it in its own engine with the core's checks, and the client
-/// waits for its answer as a client of flume host waits
-/// (a-worktree-names-its-one-submitter, each-command-of-flume-asks-flume-host).
+/// waits for its answer as a client of flume host waits: at most its bound
+/// for each line, with no bound on the whole act while flume host's
+/// `waiting` lines come
+/// (a-worktree-names-its-one-submitter, each-command-of-flume-asks-flume-host,
+/// a-client-waits-on-a-busy-flume-host).
 pub struct SocketSubmitter {
     socket: Result<PathBuf, String>,
+    within: Duration,
 }
 
 impl SocketSubmitter {
@@ -700,16 +739,21 @@ impl SocketSubmitter {
     /// socket, `socket` holds the words that say why, and each act answers
     /// with those words.
     pub fn new(socket: Result<PathBuf, String>) -> SocketSubmitter {
-        SocketSubmitter { socket }
+        SocketSubmitter {
+            socket,
+            within: WITHIN,
+        }
     }
 }
 
 impl flume_seams::Submitter for SocketSubmitter {
     fn act(&self, act: &flume_seams::SubmitterAct) -> Result<(), String> {
-        let answer = ask_at(
-            self.socket.as_ref().map_err(Clone::clone)?,
-            Some(&Ask::Submitter(act.clone())),
-        )?;
+        let socket = self.socket.as_ref().map_err(Clone::clone)?;
+        let ask = Ask::Submitter {
+            act: act.clone(),
+            lines: true,
+        };
+        let answer = asked_at(socket, Some(&ask), self.within)?;
         match answer.get("taken") {
             Some(Value::Bool(true)) => Ok(()),
             _ => Err(format!(
@@ -776,13 +820,20 @@ pub fn version() -> Result<String, String> {
 }
 
 /// Sends the hello to the flume host on `socket`, and asks `ask` where it is
-/// given. It gives the first line of the answer, or the hello where it asks
-/// nothing. Otherwise it gives the words that say why no answer came, or
-/// flume host's refusal.
+/// given, as [`asked_at`] does, each line waited for at most [`WITHIN`].
 fn ask_at(socket: &Path, ask: Option<&Ask>) -> Result<Value, String> {
-    let stream =
-        std::os::unix::net::UnixStream::connect(socket).map_err(|e| unanswered(socket, e))?;
-    let mut host = Asking::on(stream, WITHIN)?;
+    asked_at(socket, ask, WITHIN)
+}
+
+/// Sends the hello to the flume host on `socket`, and asks `ask` where it is
+/// given. It gives the first line of the answer that is no `waiting` line,
+/// or the hello where it asks nothing. Otherwise it gives the words that say
+/// why no answer came, or flume host's refusal. It waits at most `within`
+/// for each line, and puts no bound on the whole answer.
+fn asked_at(socket: &Path, ask: Option<&Ask>, within: Duration) -> Result<Value, String> {
+    let mut host = Lines::connect(socket, PEER, Bounds::each(within), |error| {
+        unanswered(socket, error)
+    })?;
     host.send(&crate::version::hello(), "the hello")?;
     let named = host.line("its hello")?;
     if named.get("version").and_then(Value::as_str).is_none() {
@@ -795,7 +846,10 @@ fn ask_at(socket: &Path, ask: Option<&Ask>) -> Result<Value, String> {
         &serde_json::to_value(ask).map_err(|e| e.to_string())?,
         "the ask",
     )?;
-    let answer = host.line("its answer")?;
+    let mut answer = host.line("its answer")?;
+    while answer.get("waiting").is_some() {
+        answer = host.line("its answer")?;
+    }
     if let Some(words) = answer.get("error") {
         let words = words
             .as_str()
@@ -803,123 +857,6 @@ fn ask_at(socket: &Path, ask: Option<&Ask>) -> Result<Value, String> {
         return Err(format!("flume host refused the ask: {words}"));
     }
     Ok(answer)
-}
-
-/// A client's connection to flume host. Its socket does not block. A read
-/// or a write that would block (`EAGAIN`, `EWOULDBLOCK`) means that flume
-/// host is busy, so the client waits until the socket is ready and tries
-/// again. It waits at most `within` for each line that it sends or reads.
-/// It refuses the ask only where that bound passes, and its words name the
-/// bound, or where the socket fails.
-struct Asking {
-    stream: std::os::unix::net::UnixStream,
-    within: Duration,
-    /// The bytes read after the last whole line.
-    kept: Vec<u8>,
-}
-
-impl Asking {
-    /// The connection on `stream`, which waits at most `within` for each line.
-    fn on(stream: std::os::unix::net::UnixStream, within: Duration) -> Result<Asking, String> {
-        stream
-            .set_nonblocking(true)
-            .map_err(|error| format!("asking flume host: {error}"))?;
-        Ok(Asking {
-            stream,
-            within,
-            kept: Vec::new(),
-        })
-    }
-
-    /// Sends `line` and its newline. `what` names the line in the words of a
-    /// refusal.
-    fn send(&mut self, line: &Value, what: &str) -> Result<(), String> {
-        use std::io::Write as _;
-        let bytes = format!("{line}\n").into_bytes();
-        let until = std::time::Instant::now() + self.within;
-        let mut sent = 0;
-        while sent < bytes.len() {
-            match (&self.stream).write(&bytes[sent..]) {
-                Ok(0) => return Err(format!("writing to flume host: it took none of {what}")),
-                Ok(written) => sent += written,
-                Err(error) => match self.wait(error, PollFlags::POLLOUT, until) {
-                    Ok(true) => {}
-                    Ok(false) => {
-                        return Err(format!(
-                            "flume host did not take {what} within {}, the most a client waits on its socket",
-                            weir_bounded::span(self.within)
-                        ))
-                    }
-                    Err(error) => return Err(format!("writing to flume host: {error}")),
-                },
-            }
-        }
-        Ok(())
-    }
-
-    /// The next line that flume host sends, as JSON. `what` names the line in
-    /// the words of a refusal.
-    fn line(&mut self, what: &str) -> Result<Value, String> {
-        use std::io::Read as _;
-        let until = std::time::Instant::now() + self.within;
-        let mut chunk = [0; 8192];
-        let mut searched = 0;
-        loop {
-            if let Some(at) = self.kept[searched..].iter().position(|&byte| byte == b'\n') {
-                let end = searched + at;
-                let line: Vec<u8> = self.kept.drain(..=end).collect();
-                let line = &line[..end];
-                return serde_json::from_slice(line).map_err(|error| {
-                    let line = String::from_utf8_lossy(line);
-                    format!("flume host's {what}, {line}, is not JSON: {error}")
-                });
-            }
-            searched = self.kept.len();
-            match (&self.stream).read(&mut chunk) {
-                Ok(0) => return Err(format!("flume host closed the connection before {what}")),
-                Ok(read) => self.kept.extend_from_slice(&chunk[..read]),
-                Err(error) => match self.wait(error, PollFlags::POLLIN, until) {
-                    Ok(true) => {}
-                    Ok(false) => {
-                        return Err(format!(
-                            "flume host did not give {what} within {}, the most a client waits on its socket",
-                            weir_bounded::span(self.within)
-                        ))
-                    }
-                    Err(error) => return Err(format!("reading {what} from flume host: {error}")),
-                },
-            }
-        }
-    }
-
-    /// Waits after a read or a write that gave `error`. Where the socket
-    /// would block, it waits until the socket is ready for `ready`, but not
-    /// after `until`. Where a signal cut the call short, it waits for nothing.
-    /// It gives true to try the call again, and false once `until` has
-    /// passed. Any other error is the socket's failure, and it gives that.
-    fn wait(
-        &self,
-        error: std::io::Error,
-        ready: PollFlags,
-        until: std::time::Instant,
-    ) -> std::io::Result<bool> {
-        match error.kind() {
-            std::io::ErrorKind::Interrupted => return Ok(true),
-            std::io::ErrorKind::WouldBlock => {}
-            _ => return Err(error),
-        }
-        let left = until.saturating_duration_since(std::time::Instant::now());
-        if left.is_zero() {
-            return Ok(false);
-        }
-        // poll counts whole milliseconds. The wait rounds up, so that the
-        // last part of a millisecond is waited and not spun.
-        let timeout = PollTimeout::try_from(left.as_millis() + 1).unwrap_or(PollTimeout::MAX);
-        match poll(&mut [PollFd::new(self.stream.as_fd(), ready)], timeout) {
-            Ok(_) | Err(Errno::EINTR) => Ok(true),
-            Err(errno) => Err(errno.into()),
-        }
-    }
 }
 
 /// The status that `asked` names, from this host's flume host. Where no
@@ -1425,7 +1362,10 @@ pub fn bind(socket: &Path) -> Result<UnixListener, String> {
 /// [`GATHER`] of the first one make one read. A settle runs on its
 /// connection's task. `repositories` keeps the repositories that a client
 /// gives. `serve` returns once the task of each connection has ended
-/// (workers-end-with-their-owner).
+/// (workers-end-with-their-owner). A stop waits for no idle client: a
+/// connection that waits for its client's line ends there, and a client
+/// that takes no line is given [`GRACE`] more
+/// (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
 pub async fn serve<R: Reads + Settles + Drives>(
     listener: UnixListener,
     reads: Arc<R>,
@@ -1479,13 +1419,21 @@ async fn connection<R: Reads + Settles + Drives>(
     mut changed: watch::Receiver<u64>,
     stop: CancellationToken,
 ) -> Result<(), String> {
-    let (reader, mut writer) = stream.into_split();
+    let (reader, writer) = stream.into_split();
+    let mut writer = Writer {
+        writer,
+        stop: stop.clone(),
+    };
     let mut lines = BufReader::new(reader).lines();
+    // The client's next line; none where it closed the connection, and none
+    // at a stop, which ends the connection with nothing said.
     let mut next = async || -> Result<Option<String>, String> {
-        timeout(WITHIN, lines.next_line())
-            .await
-            .map_err(|_| format!("no line within {} seconds", WITHIN.as_secs()))?
-            .map_err(|error| format!("reading a client: {error}"))
+        tokio::select! {
+            _ = stop.cancelled() => Ok(None),
+            line = timeout(WITHIN, lines.next_line()) => line
+                .map_err(|_| format!("no line within {} seconds", WITHIN.as_secs()))?
+                .map_err(|error| format!("reading a client: {error}")),
+        }
     };
     // A connection closed before any hello is the merge queue's check of
     // which process serves flume host's socket, which writes nothing
@@ -1576,7 +1524,7 @@ async fn connection<R: Reads + Settles + Drives>(
             Ok(answer) => send(&mut writer, &answer).await,
             Err(words) => send(&mut writer, &json!({ "error": words })).await,
         },
-        Ask::Submitter(act) => match reads.submitter(act).await {
+        Ask::Submitter { act, lines } => match submitting(reads, act, lines, &mut writer).await {
             Ok(()) => send(&mut writer, &json!({ "taken": true })).await,
             Err(words) => send(&mut writer, &json!({ "error": words })).await,
         },
@@ -1623,6 +1571,44 @@ async fn connection<R: Reads + Settles + Drives>(
     }
 }
 
+/// Makes `act` of a place's submitter, and answers once it is made or why
+/// not. Where the client asked for `lines`, it gets a `waiting` line each
+/// [`LINE_EVERY`] until then. The act runs to its end whatever its client
+/// does: a line the client does not take ends the lines, and never the act,
+/// so an answer that reaches no client is still said in flume host's log
+/// (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
+async fn submitting<S: Settles>(
+    settles: &S,
+    act: flume_seams::SubmitterAct,
+    lines: bool,
+    writer: &mut Writer,
+) -> Result<(), String> {
+    let asked = Instant::now();
+    let (word, place) = (act.word(), act.place().clone());
+    let making = settles.submitter(act);
+    if !lines {
+        return making.await;
+    }
+    let mut making = std::pin::pin!(making);
+    let mut every = tokio::time::interval_at(asked + LINE_EVERY, LINE_EVERY);
+    loop {
+        tokio::select! {
+            // The act is polled first, so its answer ends the lines at once.
+            biased;
+            made = &mut making => return made,
+            _ = every.tick() => {}
+        }
+        let words = format!(
+            "flume host still makes the {word} of {place}, {}s since the ask",
+            asked.elapsed().as_secs()
+        );
+        if send(writer, &json!({ "waiting": words })).await.is_err() {
+            // The client left. The lines end, and the act goes on.
+            return making.await;
+        }
+    }
+}
+
 /// Runs the settle that a client asked for. Where the agent's quiet asked
 /// for it, it first reads the agent each [`QUIET_EVERY`] until the agent is
 /// quiet or [`ON_QUIET_WITHIN`] passes. A stop in that time ends it with no
@@ -1651,14 +1637,38 @@ fn document_line(answer: &str) -> Value {
     json!({ "document": document })
 }
 
-/// Writes `line` and a newline to the client.
-async fn send(writer: &mut tokio::net::unix::OwnedWriteHalf, line: &Value) -> Result<(), String> {
+/// The writing half of a client's connection, with flume host's stop, which
+/// shortens the bound of a write.
+struct Writer {
+    writer: tokio::net::unix::OwnedWriteHalf,
+    stop: CancellationToken,
+}
+
+/// Writes `line` and a newline to the client, which takes them within
+/// [`WITHIN`], and once the stop has come within [`GRACE`] of it
+/// (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
+async fn send(writer: &mut Writer, line: &Value) -> Result<(), String> {
     let mut bytes = line.to_string().into_bytes();
     bytes.push(b'\n');
-    writer
-        .write_all(&bytes)
-        .await
-        .map_err(|error| format!("writing to a client: {error}"))
+    let Writer { writer, stop } = writer;
+    let stopped = async {
+        stop.cancelled().await;
+        sleep(GRACE).await;
+    };
+    let untaken = |bound: Duration| {
+        Err(format!(
+            "a client did not take flume host's line within {}",
+            weir_bounded::span(bound)
+        ))
+    };
+    tokio::select! {
+        biased;
+        written = writer.write_all(&bytes) => {
+            written.map_err(|error| format!("writing to a client: {error}"))
+        }
+        _ = sleep(WITHIN) => untaken(WITHIN),
+        _ = stopped => untaken(GRACE),
+    }
 }
 
 /// Moves `changed` at each event in flume's state folder `state` that
@@ -1749,6 +1759,9 @@ mod tests {
         gate: Mutex<Option<Arc<tokio::sync::Notify>>>,
         /// The claims the test's flume host holds in its memory.
         claims: Arc<flume_seams::HeldClaims>,
+        /// How long each act of a place's submitter takes, and those made.
+        making: Mutex<Duration>,
+        made: Mutex<Vec<flume_seams::SubmitterAct>>,
         /// The store of the host the test's flume host holds open.
         host: HostSlot,
     }
@@ -1868,6 +1881,13 @@ mod tests {
                 .unwrap()
                 .push((place.to_string(), on_quiet, Instant::now()));
             self.settled.notify_one();
+        }
+
+        async fn submitter(&self, act: flume_seams::SubmitterAct) -> Result<(), String> {
+            let making = *self.making.lock().unwrap();
+            sleep(making).await;
+            self.made.lock().unwrap().push(act);
+            Ok(())
         }
     }
 
@@ -2102,9 +2122,12 @@ mod tests {
 
     /// A client's connection on one end of a pair of sockets, which waits at
     /// most `within` for each line, and flume host's end of the pair.
-    fn paired(within: Duration) -> (Asking, std::os::unix::net::UnixStream) {
+    fn paired(within: Duration) -> (Lines, std::os::unix::net::UnixStream) {
         let (client, host) = std::os::unix::net::UnixStream::pair().expect("a pair of sockets");
-        (Asking::on(client, within).expect("the client's end"), host)
+        (
+            Lines::on(client, PEER, Bounds::each(within)).expect("the client's end"),
+            host,
+        )
     }
 
     #[test]
@@ -3142,6 +3165,34 @@ mod tests {
         });
     }
 
+    /// A command reads those of a store's places that it names through the
+    /// socket's one ask of every place.
+    #[test]
+    fn the_socket_drive_reads_the_places_of_some_ids() {
+        kit::run(Setup::default(), |kit| async move {
+            let held = [a_place(ONE, "fix/one"), a_place(TWO, "fix/two")];
+            let (served, local) = over_a_store(&kit, &held);
+            let drives = SocketDrives::new(Ok(served.socket.clone()));
+            let asked = local.clone();
+            let (read, direct, none) = kit
+                .tasks()
+                .core(move || {
+                    let two = BTreeSet::from([TWO.to_string()]);
+                    let drive = drives.store("local");
+                    (
+                        drive.places_of(&two),
+                        asked.places_of(&two),
+                        drive.places_of(&BTreeSet::from(["f".repeat(32)])),
+                    )
+                })
+                .await;
+            assert_eq!(read, Ok(vec![held[1].clone()]));
+            assert_eq!(read, direct);
+            assert_eq!(none, Ok(vec![]));
+            assert_eq!(local.log.count("places"), 2, "{:?}", local.log.calls());
+        });
+    }
+
     /// A `drives` ask gives each drive whose store is open. flume host serves
     /// the stores of `local` and of one attached drive.
     #[test]
@@ -3517,5 +3568,142 @@ mod tests {
             assert_eq!(world.queue.log.count("submit"), 1, "flume host's submits");
             assert_eq!(own.log.count("submit"), 0, "the command's submits");
         });
+    }
+
+    /// place-submitter's "A submit that takes long" and "A client that
+    /// reads one line", and a client that leaves before its answer.
+    #[tokio::test(start_paused = true)]
+    async fn a_long_submit_sends_its_client_a_line_every_ten_seconds() {
+        let served = served("lines");
+        *served.held.making.lock().unwrap() = Duration::from_secs(95);
+        let ask = |lines: bool| {
+            let mut ask = json!({"ask": "submitter", "act": "submit", "place": "/p"});
+            if lines {
+                ask["lines"] = json!(true);
+            }
+            ask.to_string()
+        };
+
+        let mut lines = client(&served.socket, &ask(true)).await;
+        assert!(line(&mut lines).await.expect("the hello")["version"].is_string());
+        let mut at = vec![];
+        for n in 1..=9u64 {
+            let sent = line(&mut lines).await.expect("a line");
+            at.push(Instant::now());
+            assert_eq!(
+                sent,
+                json!({ "waiting": format!(
+                    "flume host still makes the submit of /p, {}s since the ask", n * 10
+                ) })
+            );
+        }
+        for pair in at.windows(2) {
+            assert_eq!((pair[1] - pair[0]).as_secs(), 10, "ten seconds apart");
+        }
+        assert_eq!(line(&mut lines).await, Some(json!({ "taken": true })));
+        assert_eq!(line(&mut lines).await, None);
+
+        let mut alone = client(&served.socket, &ask(false)).await;
+        assert!(line(&mut alone).await.expect("the hello")["version"].is_string());
+        let asked = Instant::now();
+        assert_eq!(line(&mut alone).await, Some(json!({ "taken": true })));
+        assert_eq!(asked.elapsed().as_secs(), 95, "once the submit is made");
+        assert_eq!(line(&mut alone).await, None);
+
+        let mut leaves = client(&served.socket, &ask(true)).await;
+        line(&mut leaves).await.expect("the hello");
+        line(&mut leaves).await.expect("the first line");
+        drop(leaves);
+        sleep(Duration::from_secs(100)).await;
+        assert_eq!(
+            served.held.made.lock().unwrap().len(),
+            3,
+            "the act goes on where its client left"
+        );
+        served.stop.cancel();
+        served.handle.await.unwrap();
+    }
+
+    /// place-submitter's "An answer past the bound for a line" and "Lines
+    /// that stop".
+    #[test]
+    fn a_submit_answered_past_the_bound_for_a_line_is_taken() {
+        use flume_seams::{Submitter as _, SubmitterAct};
+        use std::io::{BufRead as _, Write as _};
+        let dir = scratch("past");
+        for (n, answers) in [(0, true), (1, false)] {
+            let socket = dir.join(format!("h{n}.sock"));
+            let listener =
+                std::os::unix::net::UnixListener::bind(&socket).expect("the stand-in's socket");
+            let host = std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().expect("a connection");
+                let mut lines = std::io::BufReader::new(stream.try_clone().unwrap()).lines();
+                lines.next();
+                writeln!(stream, "{}", json!({ "version": "1.0.0" })).unwrap();
+                let ask: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
+                let waits = if answers { 12 } else { 1 };
+                for _ in 0..waits {
+                    writeln!(stream, "{}", json!({ "waiting": "it still makes it" })).unwrap();
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                if answers {
+                    writeln!(stream, "{}", json!({ "taken": true })).unwrap();
+                }
+                // The client closes the connection once it has its answer.
+                while let Some(Ok(_)) = lines.next() {}
+                ask
+            });
+            let submitter = SocketSubmitter {
+                within: Duration::from_millis(200),
+                ..SocketSubmitter::new(Ok(socket))
+            };
+            let made = submitter.act(&SubmitterAct::Submit {
+                place: PlaceId::new("/p"),
+                retried: true,
+            });
+            match answers {
+                true => assert_eq!(made, Ok(())),
+                false => {
+                    let words = made.expect_err("an act with no answer was taken");
+                    assert!(words.contains("200ms"), "the bound: {words}");
+                }
+            }
+            let ask = host.join().expect("the stand-in");
+            assert_eq!(
+                ask,
+                json!({"ask": "submitter", "act": "submit", "place": "/p", "retried": true, "lines": true})
+            );
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// settling's "A client that says nothing", on the system's clock.
+    #[tokio::test]
+    async fn a_stop_waits_for_no_idle_client() {
+        let served = served("idle");
+        *served.held.answer.lock().unwrap() = json!({ "status": "a".repeat(8 << 20) }).to_string();
+        let _silent = UnixStream::connect(&served.socket)
+            .await
+            .expect("connected");
+        let mut said = UnixStream::connect(&served.socket)
+            .await
+            .expect("connected");
+        said.write_all(b"{\"hello\":\"test/1\"}\n").await.unwrap();
+        let mut said = BufReader::new(said).lines();
+        line(&mut said).await.expect("the hello's answer");
+        let mut reads_none = client(&served.socket, r#"{"ask":"status"}"#).await;
+        line(&mut reads_none).await.expect("the hello's answer");
+        // The status is read, and flume host writes it to a client that
+        // reads none of it.
+        while served.held.reads.lock().unwrap().is_empty() {
+            sleep(Duration::from_millis(5)).await;
+        }
+        sleep(Duration::from_millis(100)).await;
+        assert!(!served.handle.is_finished());
+        served.stop.cancel();
+        timeout(Duration::from_secs(3), served.handle)
+            .await
+            .expect("the server ends within 3 seconds")
+            .unwrap();
     }
 }

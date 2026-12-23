@@ -166,6 +166,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: s34_a_restart_while_under_test,
         },
         Scenario {
+            name: "submit: a submit a stop cut off is taken from the merge queue's records, or asked again where they hold none",
+            cites: &["124", "120", "77", "111"],
+            run: a_submit_cut_off,
+        },
+        Scenario {
+            name: "submit: an entry the merge queue gives back stays the place's submission",
+            cites: &["124", "111", "117"],
+            run: an_entry_given_back,
+        },
+        Scenario {
             name: "submit: one settle of two places open on one base steps that base once",
             cites: &["125", "124", "111"],
             run: two_places_one_base,
@@ -965,6 +975,127 @@ fn s34_a_restart_while_under_test(_: &()) -> Outcome {
     Ok(())
 }
 
+/// The settle that submits the fix `id`, its stage delivered, stopped at
+/// the fake merge queue, which makes its entry all the same where `makes`,
+/// and flume host started again.
+fn stopped_at_its_submit(world: &World, id: &PlaceId, makes: bool) -> Outcome {
+    const STOPPED: &str = "submit: flume host stops";
+    world.queue.plan_submits(vec![Plan::Hold]);
+    world.queue.halted_makes_its_entry(makes);
+    world.queue.hold_submits().halt(STOPPED);
+    let words = halted(|| world.settle(id))?;
+    ensure_eq!(words, STOPPED, "the words the settle ended with");
+    let ours = world.held(id).ok_or("the place is gone")?.submission;
+    ensure!(
+        ours.submitting && ours.submits == 0 && ours.verdict.is_none(),
+        "what the stop left: {ours:?}"
+    );
+    world.restart_after_a_halt();
+    Ok(())
+}
+
+/// settling's "The merge queue made the entry" and "The merge queue never
+/// got it".
+fn a_submit_cut_off(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    deliver_fix(&world, &id);
+    stopped_at_its_submit(&world, &id, true)?;
+    let marked = world.held(&id).ok_or("the place is gone")?;
+    ensure!(marked.submission.cut_off, "the submit is not marked");
+    world.queue.unreadable("the merge queue is down");
+    world.settle(&id);
+    ensure_eq!(
+        world.held(&id).map(|held| held.submission),
+        Some(marked.submission),
+        "the fix's submission, its records unread"
+    );
+    world.queue.readable();
+    world.settle(&id);
+    let entry = world
+        .queue
+        .submissions(REPOSITORY, "fix/one")
+        .pop()
+        .ok_or("no entry")?;
+    let ours = world.held(&id).ok_or("the place is gone")?.submission;
+    ensure_eq!(ours.id, Some(entry.id), "the fix's submission");
+    ensure_eq!(
+        (ours.submits, ours.cut_off, ours.due, ours.submitting),
+        (1, false, false, false),
+        "its submits and its marks"
+    );
+    ensure_eq!(world.queue.log.count("submit"), 1, "submits given");
+    world.queue.decide(REPOSITORY, "fix/one", Plan::Land);
+    world.settle(&id);
+    ensure!(world.held(&id).is_none(), "the landed fix is kept");
+    ensure_eq!(world.queue.log.count("submit"), 1, "submits given");
+
+    let two = fix_begun(&world, "two")?;
+    deliver_fix(&world, &two);
+    stopped_at_its_submit(&world, &two, false)?;
+    ensure!(
+        world.queue.submissions(REPOSITORY, "fix/two").is_empty(),
+        "an entry of a submit the merge queue never got"
+    );
+    world.settle(&two);
+    let held = world.held(&two).ok_or("the place is gone")?;
+    let ours = &held.submission;
+    let entries = world.queue.submissions(REPOSITORY, "fix/two");
+    ensure_eq!(entries.len(), 1, "entries");
+    ensure_eq!(ours.id.as_ref(), Some(&entries[0].id), "its submission");
+    ensure_eq!(
+        (ours.submits, ours.cut_off, ours.verdict.clone()),
+        (1, false, None),
+        "its submits, its mark and its verdict"
+    );
+    ensure_eq!(ours.waiting, None, "its wait on its caller");
+    Ok(())
+}
+
+/// settling's "A submit asked again at one head".
+fn an_entry_given_back(_: &()) -> Outcome {
+    let world = World::new();
+    world.queue.plan_submits(vec![Plan::Hold]);
+    world.queue.give_open_entries_back();
+    let id = fix_begun(&world, "one")?;
+    deliver_fix(&world, &id);
+    world.settle(&id);
+    let entry = world
+        .queue
+        .submissions(REPOSITORY, "fix/one")
+        .pop()
+        .ok_or("no entry")?;
+    match world.engine().retry(&id, Retry::Submission, None, false) {
+        flume_core::Answer::Acted { .. } => {}
+        other => return Err(format!("the retry answered {other:?}")),
+    }
+    ensure_eq!(world.queue.log.count("submit"), 2, "submits");
+    ensure_eq!(
+        world.queue.submissions(REPOSITORY, "fix/one").len(),
+        1,
+        "entries"
+    );
+    let read = world.status(&id)?.submission.map(|ours| ours.read);
+    ensure_eq!(
+        read,
+        Some(SubmissionRead::Found {
+            submission: entry.clone()
+        }),
+        "the fix's submission after the retry"
+    );
+    world.queue.decide(REPOSITORY, "fix/one", Plan::Land);
+    let place = world
+        .held(&id)
+        .ok_or("the place is gone")?
+        .place
+        .place_ref();
+    world.queue.confirm(&place, &format!("{}:landed", entry.id));
+    ensure!(world.queue.pending(&id.0).is_empty(), "an outcome is owed");
+    world.settle(&id);
+    ensure!(world.held(&id).is_none(), "the landed fix is kept");
+    Ok(())
+}
+
 /// A fix launched as `name` with its code stage begun.
 pub fn fix_begun(world: &World, name: &str) -> Result<PlaceId, String> {
     launched(&world.engine.launch(&launch("fix", name, Some("x"))))?;
@@ -1394,7 +1525,7 @@ fn no_agent_live(world: &World, id: &PlaceId) -> bool {
         held.stages
             .iter()
             .filter_map(|stage| stage.start.as_ref())
-            .all(|start| !start.live)
+            .all(|start| start.exited())
     })
 }
 
@@ -1943,7 +2074,7 @@ fn s118_a_host_with_no_watch_runs_attended(_: &()) -> Outcome {
     let host = host_status(&world)?;
     ensure_eq!(
         (host.watch, host.watch_settled, host.watch_lapsed),
-        (Watch::None, None, None),
+        (HostWatch::None, None, None),
         "status before any caller keeps watch"
     );
     launched(&world.engine.launch(&launch("fix", "other", Some("x"))))?;
@@ -1992,7 +2123,7 @@ fn s118_a_host_with_no_watch_runs_attended(_: &()) -> Outcome {
     let host = host_status(&world)?;
     ensure_eq!(
         (host.watch, host.watch_settled, host.watch_lapsed),
-        (Watch::Bound { seconds: 120 }, Some(first), None),
+        (HostWatch::Bound { seconds: 120 }, Some(first), None),
         "status under the runner's watch"
     );
     world.queue.decide(REPOSITORY, "chore/one", Plan::Land);
@@ -2021,7 +2152,7 @@ fn s118_a_host_with_no_watch_runs_attended(_: &()) -> Outcome {
     let host = host_status(&world)?;
     ensure_eq!(
         (host.watch, host.watch_settled, host.watch_lapsed),
-        (Watch::None, Some(last), Some(last + 4 * 60)),
+        (HostWatch::None, Some(last), Some(last + 4 * 60)),
         "status four minutes after the last pass ended"
     );
     ensure_eq!(

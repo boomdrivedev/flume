@@ -29,7 +29,7 @@ flume carries three kinds in its binary:
 All three land: once the last stage delivers, flume submits the place
 to the merge queue. A failed or conflicting submission goes back to
 `code`, the stage each kind names for a failure, with the merge queue's
-words in its prompt. The newest `change`, `change@11`, runs the same
+words in its prompt. The newest `change`, `change@13`, runs the same
 three stages as a statechart kind, named `propose`, `apply` and
 `verify`, and goes back to `apply`
 ([the versions of `change`](#where-kinds-come-from)).
@@ -112,8 +112,8 @@ that resolves to nothing refuses the launch, naming what each source
 holds, and makes nothing.
 
 flume's own kinds are `flume/fix@1`, `flume/fix@2`, `flume/chore@1`,
-`flume/chore@2` and `flume/change@1` to `flume/change@11`. A bare name
-takes the newest, `change@11`, `chore@2` or `fix@2`, unless a lock
+`flume/chore@2` and `flume/change@1` to `flume/change@13`. A bare name
+takes the newest, `change@13`, `chore@2` or `fix@2`, unless a lock
 records another. `change@1` to `change@5` share their stages,
 `construct`, `code` and `verify`, and differ in how they code a change:
 
@@ -181,6 +181,20 @@ what blocks it. A delivery is all that its place's name says, never a
 part of it: a caller that wants a part launches a place named for that
 part.
 
+`change@12` is `change@11` whose `verify` writes nothing inside the
+place while the checks run, its report among it, and writes the report
+once their run ends. The merge queue records a run of the checks only
+where the place holds exactly the head that the run read, so a file
+written inside the place while they run leaves the run unrecorded.
+
+`change@13` is `change@12` whose stages each give their agent Claude
+Code's own `autoCompactWindow`, the size its context reaches before
+Claude Code compacts it: 600000 tokens for `propose` and `verify`, which
+read and compare, and 400000 for `apply`, which builds. A host that
+wants another gives it for the kind or one stage, as
+`[kinds.change.agents.stages.apply.programs.claude.settings]`
+([a program's own settings](/guides/agent-settings/#a-programs-own-settings)).
+
 A repository that wants to stay on `change@5` or `change@6` locks
 `flume/change@5` or `flume/change@6`
 ([the version a launch takes](#the-version-a-launch-takes)).
@@ -189,7 +203,7 @@ A repository that wants to stay on `change@5` or `change@6` locks
 that they give their agents `full`
 ([flume's own kinds](/guides/agent-settings/#flumes-own-kinds))
 and say in each prompt that stopping short is the agent's one way to
-ask. `change@5` to `change@11` do both too.
+ask. `change@5` to `change@13` do both too.
 
 A place keeps the kind its launch read for its whole life
 ([a place keeps its kind](#a-place-keeps-its-kind)). `flume status`
@@ -403,26 +417,36 @@ what its earlier place proposed.
 
 ### Deliverables
 
-| Spelling | The stage ends when, since it started |
+| Spelling | The stage ends when, since its last ask |
 |---|---|
-| `commits` | a commit is on the place's branch |
+| `commits` | a commit is on the place's branch, and no file that git tracks differs from the head |
 | `change` | the place's OpenSpec change is written, its planning complete, in a commit |
 | `tasks` | every task of the change is ticked, in a commit |
 | `archived` | the change is archived on the place's branch, in a commit |
-| `report:<path>` | the file at the path is written; a path starting `{{state}}` lies in the place's own folder on the host, outside the worktree |
+| `report:{{state}}/<path>` | the file at the path is written, in the place's own folder on the host, outside the worktree, where no gate reads it; a launch whose stage's report lies anywhere else, inside the worktree, at an absolute path or out of the own folder by `..`, is refused, naming the kind, the stage and the path |
 | `committed:<path>` | a commit touches the file at the path |
 
 flume reads a deliverable at one head of the place's branch and counts
-it only when made since the stage started. Once it exists flume waits
-until the agent is quiet, then ends the agent.
+it only when made since the stage's last ask: its entry, or the newest
+answer its start took. A `commits` deliverable never counts while a
+file that git tracks differs from the head, staged or not, which flume
+reads through the place in its own process; an untracked file holds
+nothing, and a report may stand uncommitted. Once it exists flume waits
+until the agent is quiet, then ends the agent. A line of `made.jsonl`
+counts from the last ask too, and the stage's end still carries every
+line written since the stage was entered.
 
-A stage started, for its deliverable, at the first of its starts since
-it last delivered, so a retry counts what an earlier start made. Where
-an agent commits its work and then stops short to ask, the retry's
-agent finds the work done and ends its turn, and the stage delivers
-with no commit of its own. A repetition counts from the first start
-given its group. A fix round, and a retry of a stage that has
-delivered, count only what is made after them.
+A stage is entered, for its deliverable, at the first of its starts
+since it last delivered. A retry's prompt is no ask, so a retry counts
+what an earlier start made. Where an agent commits its work and then
+stops short to ask, and its caller retries once the agent was let go,
+the retry's agent finds the work done and ends its turn, and the stage
+delivers with no commit of its own. An answer the agent takes in its
+session, or one that resumes its hibernated session, is an ask: the
+stage then owes new work, a commit past the head at the answer, a
+report written since, or a new stop-short. A repetition counts from
+the first start given its group. A fix round, and a retry of a stage
+that has delivered, count only what is made after them.
 
 ### What a stage makes
 

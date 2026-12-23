@@ -73,6 +73,15 @@ The store's end SHALL run on flume host's tracker, under a child of its stop tok
 - **WHEN** the test `the_store_ends_with_its_token_and_lets_its_lock_go` commits a place through the profile, then stops the tasks the store was opened on as flume host's stop does, cancelling their token and waiting on each of their tasks
 - **THEN** a call on the profile answers that the store is shut, and the store opens again over the same folder with the place
 
+### Requirement: The profile reads some places in one query of each table
+
+The profile SHALL give the places of a set of ids, as `places` gives them, with one query of each table for the whole set, however many ids it holds, under one hold of the lock of the store's connection. It SHALL read no other place's rows for them, since the store keeps every place that ended.
+
+#### Scenario: Five places among fifty that ended
+
+- **WHEN** the unit test `some_places_are_read_in_the_queries_of_one` commits 50 places that ended and 5 that stand through the profile, reads one of the 5 by its id and then the 5 by theirs, ends one of them and reads the 5 again
+- **THEN** each read gives those places alone, equal to `places`' own, the read of 5 in as many queries as the read of 1, and the last read gives the end
+
 ### Requirement: The profile reads one place
 
 The profile SHALL give one place's facts by its id from its tables, as `places` gives that place, or none where the store does not hold it.

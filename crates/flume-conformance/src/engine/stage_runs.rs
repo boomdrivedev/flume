@@ -133,6 +133,36 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_answered_stop_short_delivers,
         },
         Scenario {
+            name: "end: an answered code agent that changes a file and goes quiet is kept at work",
+            cites: &["25", "110", "198"],
+            run: an_answered_agent_that_changes_a_file,
+        },
+        Scenario {
+            name: "end: a report written before an answer is owed again after it",
+            cites: &["24", "25", "110"],
+            run: a_report_written_before_an_answer,
+        },
+        Scenario {
+            name: "end: a report:{{state}}/notes.md is read at the path the prompt's {{report}} names, under the place's own folder and outside the place, and its stage delivers with it",
+            cites: &["24", "25", "128"],
+            run: a_report_in_the_places_own_folder,
+        },
+        Scenario {
+            name: "end: a place held with a stage delivering report:notes.md, as an earlier flume launched it, delivers with the report inside the place",
+            cites: &["21", "24"],
+            run: a_place_launched_before_its_report_inside_it,
+        },
+        Scenario {
+            name: "end: a commits deliverable counts only once no tracked file differs from the head",
+            cites: &["25", "110"],
+            run: a_tracked_file_left_changed,
+        },
+        Scenario {
+            name: "end: a change written counts with a tracked file changed",
+            cites: &["24", "25"],
+            run: a_change_written_with_a_tracked_file_changed,
+        },
+        Scenario {
             name: "end: a retry of a stage that has delivered starts afresh, and is not delivered with no commit of its own",
             cites: &["25", "49", "110"],
             run: a_delivered_stages_retry_starts_afresh,
@@ -1125,6 +1155,7 @@ fn an_answered_stop_short_delivers(_: &()) -> Outcome {
     let world = World::new();
     let (id, head) = a_fix_answered_after_its_commit(&world, vec![Plan::Hold])?;
     world.settle(&id);
+    a_retrys_start_holds_no_ask(&world, &id)?;
     ensure_eq!(
         world.terminal.log.count("open"),
         2,
@@ -1153,6 +1184,295 @@ fn an_answered_stop_short_delivers(_: &()) -> Outcome {
         world.queue.log.of("submit"),
         vec![format!("submit fix/one {head} main")],
         "the submissions"
+    );
+    Ok(())
+}
+
+/// The retry's start of [`an_answered_stop_short_delivers`] holds no ask:
+/// a retry's prompt is no ask.
+fn a_retrys_start_holds_no_ask(world: &World, id: &PlaceId) -> Outcome {
+    let start = stage_held(world, id, 0)?
+        .start
+        .ok_or("code holds no start")?;
+    ensure_eq!(
+        (start.n, start.asked),
+        (2, None),
+        "the retry's start and the ask it holds"
+    );
+    Ok(())
+}
+
+/// The place `id` holds `uncommitted`, each a file git tracks that differs
+/// from the head, and `untracked`, as the fake place reads it.
+fn holds(world: &World, id: &PlaceId, uncommitted: &[&str], untracked: &[&str]) -> Outcome {
+    let location = world.held(id).ok_or("no held state")?.place.location;
+    world.place.set_holds(
+        &location,
+        Holds {
+            uncommitted: uncommitted.iter().map(|path| (*path).to_string()).collect(),
+            untracked: untracked.iter().map(|path| (*path).to_string()).collect(),
+            lock: None,
+        },
+    );
+    Ok(())
+}
+
+/// The caller's answer to the agent `at` of the place's stage at `index`,
+/// handed to it kept open: the stage begun again under the same start.
+fn answered_in_session(world: &World, id: &PlaceId, at: &Identity, stage: &str) -> Outcome {
+    let answered = world.engine.retry(
+        id,
+        Retry::Stage(stage.into()),
+        Some(COMMITTED_ANSWER.into()),
+        false,
+    );
+    ensure!(
+        answered.refusal().is_none(),
+        "the answer was refused: {answered:?}"
+    );
+    let start = world
+        .held(id)
+        .and_then(|held| held.stages.into_iter().find(|held| held.name == stage))
+        .and_then(|stage| stage.start)
+        .ok_or("the stage holds no start")?;
+    ensure_eq!(
+        (&start.identity, start.answered),
+        (at, 1),
+        "the start that took the answer, and its answers"
+    );
+    Ok(())
+}
+
+fn an_answered_agent_that_changes_a_file(_: &()) -> Outcome {
+    let world = World::new();
+    world.queue.plan_submits(vec![Plan::Hold]);
+    let id = fix_begun(&world, "one")?;
+    let first = World::identity("fix", "one", "code", 1);
+    world.terminal.set_state(&first, AgentState::Working);
+    let asked_at = world.commit("fix/one", &["fix.rs"]);
+    asks(&world, &id, &first, 0, COMMITTED_ASKS)?;
+    answered_in_session(&world, &id, &first, "code")?;
+    holds(&world, &id, &["lock.rs"], &[])?;
+    world.terminal.set_state(&first, AgentState::Waiting);
+    world.settle(&id);
+    let code = stage_held(&world, &id, 0)?;
+    ensure_eq!(
+        (code.state, code.start.as_ref().map(|start| start.n)),
+        (StageState::Begun, Some(1)),
+        "code, answered with lock.rs changed and no commit since, and its start"
+    );
+    let words = stop_words(&world, &first).ok_or("the agent was not sent back")?;
+    ensure!(
+        words.contains("commits")
+            && words.contains("since the answer it took")
+            && words.contains(&asked_at.0),
+        "the words name not a commit past the head at the answer, {asked_at}: {words}"
+    );
+    ensure!(
+        words.contains("flume needs"),
+        "the words name not the way to stop short: {words}"
+    );
+    let head = world.commit("fix/one", &["lock.rs"]);
+    holds(&world, &id, &[], &[])?;
+    world.settle(&id);
+    let code = stage_held(&world, &id, 0)?;
+    ensure_eq!(
+        (code.state, code.end.and_then(|end| end.head)),
+        (StageState::Delivered, Some(head)),
+        "code once its agent committed lock.rs, and the head it delivered at"
+    );
+    Ok(())
+}
+
+fn a_report_written_before_an_answer(_: &()) -> Outcome {
+    let world = World::new();
+    let id = world.begun(
+        "report",
+        Some(Deliverable::Report {
+            path: "{{state}}/notes.md".into(),
+        }),
+        "one",
+    )?;
+    let work = World::identity("report", "one", "work", 1);
+    let path = format!("{}/notes.md", world.store.folder(&id));
+    world.terminal.set_state(&work, AgentState::Working);
+    world.host.advance(1);
+    world.host.write_file(&path);
+    world.host.advance(1);
+    asks(
+        &world,
+        &id,
+        &work,
+        0,
+        "The notes are written. Should they name each test?",
+    )?;
+    answered_in_session(&world, &id, &work, "work")?;
+    world.terminal.set_state(&work, AgentState::Waiting);
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "work"),
+        Some(StageState::Begun),
+        "work, answered and writing nothing since"
+    );
+    let words = stop_words(&world, &work).ok_or("the agent was not sent back")?;
+    ensure!(
+        words.contains(&path) && words.contains("since the answer it took"),
+        "the words name not the report since the answer: {words}"
+    );
+    world.host.advance(1);
+    world.host.write_file(&path);
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "work"),
+        Some(StageState::Delivered),
+        "work once its agent wrote the report again, uncommitted"
+    );
+    Ok(())
+}
+
+/// stage-runs' "A report in the place's own folder": the prompt's
+/// `{{report}}` names the path under the place's own folder, outside the
+/// place, where the stage reads its report
+/// (a-steps-report-is-written-where-no-gate-reads).
+fn a_report_in_the_places_own_folder(_: &()) -> Outcome {
+    let world = World::new();
+    world.kinds.set_kinds(
+        REPOSITORY,
+        vec![kind(
+            "notes",
+            false,
+            vec![stage(
+                "write",
+                Some(Deliverable::Report {
+                    path: "{{state}}/notes.md".into(),
+                }),
+                "write {{report}}",
+            )],
+        )],
+    );
+    launched(&world.engine.launch(&launch("notes", "one", Some("x"))))?;
+    let id = World::id("notes", "one");
+    let write = World::identity("notes", "one", "write", 1);
+    let prompt = world.prompt(&id, &write).ok_or("no prompt was sent")?;
+    let path = prompt
+        .lines()
+        .next()
+        .and_then(|line| line.strip_prefix("write "))
+        .ok_or_else(|| format!("the prompt names no report: {prompt}"))?
+        .to_string();
+    let location = world.held(&id).ok_or("no held state")?.place.location;
+    ensure_eq!(
+        path,
+        format!("{}/notes.md", world.store.folder(&id)),
+        "the path {{report}} names"
+    );
+    ensure!(
+        !path.starts_with(&format!("{location}/")),
+        "the report lies inside the place {location}: {path}"
+    );
+    world.terminal.set_state(&write, AgentState::Working);
+    world.host.advance(1);
+    world.host.write_file(&path);
+    world.terminal.set_state(&write, AgentState::Waiting);
+    world.settle(&id);
+    let held = stage_held(&world, &id, 0)?;
+    ensure_eq!(
+        (held.state, held.end.and_then(|end| end.report)),
+        (StageState::Delivered, Some(path)),
+        "write once its agent wrote the report, and the report it delivered"
+    );
+    Ok(())
+}
+
+/// stage-runs' "A place launched before, its report inside it": a place
+/// keeps its kind as its launch read it, so a held stage that delivers a
+/// report inside the place, as an earlier flume launched it, reads it there
+/// (a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them).
+fn a_place_launched_before_its_report_inside_it(_: &()) -> Outcome {
+    let world = World::new();
+    let id = world.begun(
+        "notes",
+        Some(Deliverable::Report {
+            path: "{{state}}/notes.md".into(),
+        }),
+        "one",
+    )?;
+    // Its held state as an earlier flume launched it, its report inside
+    // the place.
+    let mut before = world.held(&id).ok_or("no held state")?;
+    before.place.kind.stages[0].deliverables = vec![Deliverable::Report {
+        path: "notes.md".into(),
+    }];
+    let path = format!("{}/notes.md", before.place.location);
+    world.store.put(&id, before);
+    let work = World::identity("notes", "one", "work", 1);
+    world.terminal.set_state(&work, AgentState::Working);
+    world.host.advance(1);
+    world.host.write_file(&path);
+    world.terminal.set_state(&work, AgentState::Waiting);
+    world.settle(&id);
+    let held = stage_held(&world, &id, 0)?;
+    ensure_eq!(
+        (held.state, held.end.and_then(|end| end.report)),
+        (StageState::Delivered, Some(path)),
+        "work once its agent wrote notes.md in the place, and the report it delivered"
+    );
+    Ok(())
+}
+
+fn a_tracked_file_left_changed(_: &()) -> Outcome {
+    let world = World::new();
+    world.queue.plan_submits(vec![Plan::Hold]);
+    let id = fix_begun(&world, "one")?;
+    let code = World::identity("fix", "one", "code", 1);
+    let head = world.commit("fix/one", &["fix.rs"]);
+    holds(&world, &id, &["lock.rs"], &[])?;
+    world.terminal.set_state(&code, AgentState::Waiting);
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Begun),
+        "code, committed with lock.rs changed"
+    );
+    let words = stop_words(&world, &code).ok_or("the agent was not sent back")?;
+    ensure!(
+        words.contains("lock.rs") && words.contains("commit or restore"),
+        "the words name not lock.rs to commit or restore: {words}"
+    );
+    holds(&world, &id, &[], &[])?;
+    world.settle(&id);
+    let held = stage_held(&world, &id, 0)?;
+    ensure_eq!(
+        (held.state, held.end.and_then(|end| end.head)),
+        (StageState::Delivered, Some(head)),
+        "code once the place holds nothing uncommitted, and the head it delivered at"
+    );
+    // An untracked file holds nothing.
+    let world = World::new();
+    world.queue.plan_submits(vec![Plan::Hold]);
+    let id = fix_begun(&world, "two")?;
+    let head = world.commit("fix/two", &["fix.rs"]);
+    holds(&world, &id, &[], &["notes.txt"])?;
+    world.settle(&id);
+    let held = stage_held(&world, &id, 0)?;
+    ensure_eq!(
+        (held.state, held.end.and_then(|end| end.head)),
+        (StageState::Delivered, Some(head)),
+        "code, committed with notes.txt untracked, and the head it delivered at"
+    );
+    Ok(())
+}
+
+fn a_change_written_with_a_tracked_file_changed(_: &()) -> Outcome {
+    let world = World::new();
+    let id = construct_begun(&world, "one")?;
+    write_change(&world, "one");
+    holds(&world, &id, &["README.md"], &[])?;
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "construct"),
+        Some(StageState::Delivered),
+        "construct, its change written and README.md changed"
     );
     Ok(())
 }
@@ -1361,7 +1681,7 @@ fn the_start_after_a_spent_account(_: &()) -> Outcome {
     let code = stage_held(&world, &id, 0)?;
     let next = code.start.ok_or("code never started")?;
     ensure_eq!(
-        (next.n, next.live, code.state),
+        (next.n, !next.exited(), code.state),
         (2, true, StageState::Begun),
         "code's next start"
     );
@@ -2263,7 +2583,7 @@ fn a_second_wait_beside_the_places_run(_: &()) -> Outcome {
         held.stages[0]
             .start
             .as_ref()
-            .is_some_and(|start| start.live),
+            .is_some_and(|start| !start.exited()),
         "a did not start: {:?}",
         held.stages[0].state
     );

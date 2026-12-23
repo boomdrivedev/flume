@@ -77,13 +77,7 @@ fn the_fake_agent_passes_the_agent_scenarios() {
         (
             "reading_from_its_terminal",
             FakeAgentHarness::reading_from_its_terminal,
-            &[
-                Part::Received,
-                Part::Asking,
-                Part::OwnWork,
-                Part::Ended,
-                Part::LastWords,
-            ],
+            &[Part::Received, Part::Asking, Part::OwnWork, Part::LastWords],
         ),
         (
             "reading_asking_from_its_terminal",

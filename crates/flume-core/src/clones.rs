@@ -21,7 +21,8 @@ impl Engine {
         let folder = self.host.clone_of(repository);
         let copies = folder
             .as_deref()
-            .and_then(|folder| self.fetcher_copies(folder, self.host.now()));
+            .and_then(|folder| Some(self.fetcher().ok()?.copies(folder)))
+            .map(|copies| CopiesStatus::of(copies, self.host.now()));
         Answer::CloneRead(CloneStatus {
             repository: repository.to_string(),
             fetched: copies.as_ref().and_then(last_fetched),

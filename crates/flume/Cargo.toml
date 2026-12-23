@@ -110,8 +110,10 @@ livestore-core.workspace = true
 livestore-sqlite.workspace = true
 # The machine's name, which an attach gives the cloud and telemetry gives as
 # `host.name`, through nix's own gethostname; and nix's poll, on which a
-# client of flume host's socket waits until its socket is ready.
-nix = { version = "0.31", features = ["hostname", "poll"] }
+# client of a resident's socket waits until its socket is ready, its
+# socket, whose connect does not block, and its fcntl, which keeps that
+# socket from each process flume starts.
+nix = { version = "0.31", features = ["fs", "hostname", "poll", "socket"] }
 
 [features]
 # The profiles' tests against the tools the tree pins, the check-tools

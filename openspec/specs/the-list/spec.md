@@ -106,6 +106,15 @@ whether every place is asked or not (57, 58, 199, 200, 201; core.52).
 - **WHEN** the list is asked over the fakes of fifty places in three repositories: places whose agents work, one whose agent asks a person, one held, one waiting for room, one submitted, one landed and tidied whose document stays for an end pending, and one landed whose teardown failed at `sluice release` with forty lines of words; the streams `work` and `office` declared, the fake terminal reading `work` running and `office` not
 - **THEN** it gives forty-eight places' lines under their repositories, the two landed left out, each waiting place's with whom it waits on, and the lines of `default`, `work` and `office`; the fake change, merge queue and history log no read, the fake terminal logs three runs and nothing else, no session is started, and every document's version is the one it had; and, asked for every place, it gives fifty places' lines, the tidied one's reading `landed · tidied` and the failed teardown's with `kept by sluice release` alone, the store read once and written never (57, 62, 63, 66, 70, 130, 200, 201, S108)
 
+### Requirement: The list reads the places once
+
+The list SHALL read the places once, and SHALL count the live places on each base place's branch from that reading.
+
+#### Scenario: Twenty base places in the list
+
+- **WHEN** the unit test `the_hosts_reading_and_the_list_read_the_places_once` takes the list over 20 base places, each with one live place on its branch
+- **THEN** it reads every document once and the drive's store once, and each base place's line says that 1 place is on its branch
+
 ### Requirement: The list gives none of a place's long words
 
 Neither the list's lines nor its JSON SHALL hold a stop-short's words,

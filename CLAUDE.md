@@ -33,7 +33,7 @@ cause is that the tools differ.
 the fix. It writes no OpenSpec change: no proposal, no design, no tasks
 and no archive. An OpenSpec change stays the way a change, new behavior
 designed as one, alters the specs: a proposal, a delta spec and tasks,
-validated with `openspec validate --strict` and archived with
+validated with `sluice exec <base> -- check-openspec` and archived with
 `openspec archive`, so the spec reconciles. The person ruled so on
 2026-12-18, after a timber fix wrote a whole OpenSpec change for a
 version-rule fix: "It just seems ridiculous to write an OpenSpec change
@@ -63,8 +63,8 @@ sluice instead, `sluice exec <base> -- <command>`, whose run has the
 devenv shell's tools
 (`every-build-and-test-of-an-agent-counts-in-its-hosts-room`). moon runs the checks
 (`.moon/workspace.yml`). sluice's gate on every branch requires
-`check-static` and `check-fast` (`.config/sluice.toml`), for the
-projects a candidate affects: the person, 2026-12-18, "Agents shouldn't
+`check-static`, `check-fast` and `check-openspec` (`.config/sluice.toml`),
+for the projects a candidate affects: the person, 2026-12-18, "Agents shouldn't
 be running by hand. They need to be part of the merge sluice gate and
 then they could run by hand using `sluice exec`". The slow layers,
 `check-tools` and `check-live`, stay out of every gate (the user,
@@ -75,8 +75,9 @@ is tagged with its layer too:
 
 | tag | what | who runs it |
 |---|---|---|
-| `check-static` | every check that reads only what a change declares, with no key and no network (`a-check-that-reads-only-a-changes-declaration-is-in-the-static-layer`): each project's format and lint, the root's lint among them (cargo-deny's read of the license of each crate that the workspace's build resolves, against `deny.toml`), the typecheck of the flake (an evaluation against no store, which builds nothing), of the design models and of the Claude Code plugin, `events:schema-generated` and `host-socket:schema-generated` (weir's check that flume-events' generated Rust is what weir writes from its schema, and flume-host-socket's from the pinned copy of the published schemas that the devenv shell names, each of which runs no test and writes nothing), `root:fence` (ast-grep's scan, which fails where a file that `.config/ast-grep/rules/git-remote-calls.yml` does not list runs git's `fetch`, `ls-remote`, `pull` or `remote update`), the root's reads of the declarations, `root:targets`, `root:release`, `root:marketplace`, `root:specs`, `root:changes` and `root:commits`, `plugin-claude:validate`, `plugin-herdr:manifest` and `conformance:coverage`, and `conformance:calls` and `flume:calls` (the count of the calls to a remote under load, over the fakes and over real git), each keeping its layer's tag beside it | every branch's gate |
-| `check-fast` | the site's build; each crate's format (rustfmt), lint (clippy) and tests over the fakes, and every profile over real git and files on scratch repositories; the Claude Code plugin's hooks against the built binary; the herdr plugin's manifest, its lint (shellcheck) and its scripts against stand-in herdr and flume under sh and dash; the conformance suite's clause coverage; the flake's format (nixfmt), lint (statix, deadnix), evaluation and tests against no store; the root's format (treefmt), lint (its crates' licenses), specs, open changes and their check's cases, the commits' messages since the last release (git-cliff), target folders and that check's cases, and timber's policy for flume, the three workflows and that check's cases | every branch's gate, on deneb; a task tagged `devenv` beside it needs a tool or a variable only the devenv shell gives |
+| `check-static` | every check that reads only what a change declares, with no key and no network (`a-check-that-reads-only-a-changes-declaration-is-in-the-static-layer`): each project's format and lint, the root's lint among them (cargo-deny's read of the license of each crate that the workspace's build resolves, against `deny.toml`), the typecheck of the flake (an evaluation against no store, which builds nothing), of the design models and of the Claude Code plugin, `events:schema-generated` and `host-socket:schema-generated` (weir's check that flume-events' generated Rust is what weir writes from its schema, and flume-host-socket's from the pinned copy of the published schemas that the devenv shell names, each of which runs no test and writes nothing), `root:fence` (ast-grep's scan, which fails where a file that `.config/ast-grep/rules/git-remote-calls.yml` does not list runs git's `fetch`, `ls-remote`, `pull` or `remote update`), the root's reads of the declarations, `root:targets`, `root:release`, `root:marketplace` and `root:commits`, `plugin-claude:validate`, `plugin-herdr:manifest` and `conformance:coverage`, and `conformance:calls` and `flume:calls` (the count of the calls to a remote under load, over the fakes and over real git), each keeping its layer's tag beside it | every branch's gate |
+| `check-fast` | the site's build; each crate's format (rustfmt), lint (clippy) and tests over the fakes, and every profile over real git and files on scratch repositories; the Claude Code plugin's hooks against the built binary; the herdr plugin's manifest, its lint (shellcheck) and its scripts against stand-in herdr and flume under sh and dash; the conformance suite's clause coverage; the flake's format (nixfmt), lint (statix, deadnix), evaluation and tests against no store; the root's format (treefmt), lint (its crates' licenses), the commits' messages since the last release (git-cliff), target folders and that check's cases, and timber's policy for flume, the three workflows and that check's cases | every branch's gate, on deneb; a task tagged `devenv` beside it needs a tool or a variable only the devenv shell gives |
+| `check-openspec` | the root's `openspec`: plugin-openspec's program `check-openspec`, pinned in `devenv.yaml`, over the specs and each open change, validated as it would archive | every branch's gate, on deneb |
 | `check-tools` | the sluice and herdr profiles against the pinned tools, the herdr plugin linked into the pinned herdr, and the walkthroughs with the stand-in for Claude Code (`crates/flume/tests/profiles/stand-in/`) | by hand |
 | `check-live` | the walkthroughs with the pinned Claude Code under herdr (`crates/flume/tests/profiles/live/`) | by hand in the devenv shell, outside sluice, `FLUME_LIVE_CLAUDE_CODE_OAUTH_TOKEN=<token> devenv shell -- moon run flume:live`, the token a test account's from `claude setup-token` |
 
@@ -96,8 +97,10 @@ run :#check-tools`. A task line names the base the same way, `sluice exec <base>
 names it, and beside it a quick, narrow call, `cargo check` or one unit
 test, runs through sluice as well, `sluice exec <base> -- cargo check`
 (`every-build-and-test-of-an-agent-counts-in-its-hosts-room`).
-`sluice exec <base> -- moon run :#check-static :#check-fast` runs the
-gate's checks, `:#check-tools` the tools layer; `sluice exec <base> --
+`sluice exec <base> -- moon run :#check-static :#check-fast
+:#check-openspec` runs the gate's checks, `sluice exec <base> --
+check-openspec` the check of the specs and the open changes,
+`:#check-tools` the tools layer; `sluice exec <base> --
 site-build` runs the site's build, `sluice exec <base> -- cargo clippy
 --workspace --all-targets -- -D warnings` the workspace's clippy, and `sluice exec <base> -- moon run <crate>:test` one
 crate's tests (`events`, `host-socket`, `seams`, `core`, `fakes`,
@@ -125,9 +128,14 @@ applies an installation, flume's GitHub release or the site's Worker
 `flume-site` at https://flume.boomdrive.dev. `sluice.yml` runs main's
 gate's runs that no host takes, on the pool `forge` of
 `.config/sluice.toml`, by sluice's action: `site:release` on linux-x64,
-whose cache entry timber's push step sends to timber's store, and its
-sign job signs and records each. `sluice-pr.yml` runs a pull request's
-head on the pool's runner. No workflow installs Nix, and no job runs a
+whose cache entry timber's push step sends to timber's store. Its one
+sign job, one step of sluice's action, signs a dispatched run and a pull
+request's head alike and holds no secret; the host that leads the branch
+records the signed result (`the-leading-host-records-a-pools-signed-result`).
+`sluice-pr.yml` runs a pull request's head on the pool's runner. `sluice
+init actions --force` writes the two from `.config/sluice.toml`, whose
+`action` under `[pools.forge]` names the version of sluice's action, and
+keeps timber's push step. No workflow installs Nix, and no job runs a
 check or builds the site by steps of its own: a check is a moon task the
 gate requires.
 

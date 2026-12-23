@@ -1,8 +1,9 @@
 //! The merge queue seam's answers, the branches it opens and closes for
 //! base places, and the takes of their bases into them.
 
-use crate::Revision;
+use crate::{Revision, Seconds};
 use serde::{Deserialize, Serialize};
+use std::time::Instant;
 
 /// The outcome of a submission as an answer reports it.
 /// `place_removed` and `branch_removed` are always false under a merge
@@ -33,6 +34,29 @@ pub enum Verdict {
     },
 }
 
+/// An entry a conflict names as contesting it: its id in the merge
+/// queue, and what submitted it in the merge queue's words, the branch,
+/// else the worktree it came from, empty where the merge queue says
+/// neither
+/// (a-conflict-names-what-is-contested-and-every-entry-it-is-contested-with).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Contester {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub from: String,
+}
+
+impl Contester {
+    /// The entry as words name it: `#<id> (<from>)`, or `#<id>` where
+    /// the merge queue says nothing of what submitted it.
+    pub fn named(&self) -> String {
+        match self.from.is_empty() {
+            true => format!("#{}", self.id),
+            false => format!("#{} ({})", self.id, self.from),
+        }
+    }
+}
+
 /// A submission's state as the merge queue records it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -45,14 +69,17 @@ pub enum SubmissionState {
     Failed {
         words: String,
     },
-    /// It conflicted with its base, naming the files contested, and the
+    /// It conflicted with its base, naming the files contested, the
     /// base's revision it was tested against when the merge queue
-    /// records one.
+    /// records one, and each entry it was contested with, none where it
+    /// met the base itself.
     Conflict {
         files: Vec<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         base: Option<Revision>,
         words: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        with: Vec<Contester>,
     },
     Withdrawn,
     /// The forge refused its landing, which the merge queue holds, with
@@ -134,11 +161,15 @@ pub enum SubmissionOutcome {
         words: String,
     },
     /// The files contested, the base's revision the merge queue tested
-    /// against, and its words.
+    /// against, its words, and each entry it was contested with, none
+    /// where it met the base itself
+    /// (a-conflict-names-what-is-contested-and-every-entry-it-is-contested-with).
     Conflict {
         files: Vec<String>,
         base: Revision,
         words: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        with: Vec<Contester>,
     },
     /// The forge refused the submission's landing, which the merge queue
     /// holds, with the merge queue's words. It is no decided outcome: it
@@ -295,11 +326,26 @@ pub enum CopiesRead {
 /// What status reads of one repository's merge queue in one read: the
 /// newest submission of each branch asked, as read-submission gives them
 /// in their order, and the copies of the repository, as copies gives
-/// them (a-host-fetches-only-for-an-act-even-under-load).
+/// them (a-host-fetches-only-for-an-act-even-under-load). Where the merge
+/// queue did not answer in time, both are its last whole read's, which
+/// `last_read` says; none where it answered, and where they could not be
+/// read (a-read-holds-each-change-before-its-ask-and-waits-for-no-pass).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RepositoryRead {
     pub submissions: Vec<ReadAcross>,
     pub copies: CopiesRead,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_read: Option<LastRead>,
+}
+
+/// That a read is the last one another tool answered whole, not one made
+/// for the ask: when it was read, by the host's clock, and the words
+/// saying why none is newer
+/// (a-read-holds-each-change-before-its-ask-and-waits-for-no-pass).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LastRead {
+    pub at: Seconds,
+    pub words: String,
 }
 
 /// lands-on: whether the merge queue lands `base` in a repository, read
@@ -358,8 +404,11 @@ pub enum Forecast {
     /// ahead of it.
     Clear { head: Revision, onto: Revision },
     /// It does not: the files contested, the base's revision, each entry
-    /// ahead it meets, none where it meets the base itself, and the merge
-    /// queue's words.
+    /// ahead it meets as words name it, none where it meets the base
+    /// itself, the merge queue's words, and each of those entries by its
+    /// id and what submitted it, which the engine decides on. A forecast
+    /// held before names no entry by its id
+    /// (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
     Conflict {
         head: Revision,
         onto: Revision,
@@ -367,6 +416,8 @@ pub enum Forecast {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         with: Vec<String>,
         words: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        entries: Vec<Contester>,
     },
     /// The merge queue could not form it, and why.
     CouldNotRead { reason: String },
@@ -416,6 +467,11 @@ pub enum WorktreeReleased {
 /// landed, never inferred from what the base holds. The merge queue
 /// removes nothing of a place
 /// (a-landed-submission-makes-the-work-over-and-flume-tidies-the-place-itself).
+///
+/// A call that waits on the merge queue once its process's halt is set
+/// gives no answer: it ends through [`crate::Halted::end`], and so ends
+/// its caller's whole call
+/// (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
 pub trait MergeQueue: Send + Sync {
     /// What `head` names submitted to the place's base, answered once the
     /// merge queue holds it, with no wait on its verdict: the place's
@@ -453,6 +509,21 @@ pub trait MergeQueue: Send + Sync {
             })
     }
 
+    /// The entry `id` of `branch`'s queue, one a conflict named, with its
+    /// state, whoever made it: none where the merge queue holds no such
+    /// entry, or that it could not be read. It reads that entry alone,
+    /// never the queue around it, and moves nothing
+    /// (a-conflict-names-what-is-contested-and-every-entry-it-is-contested-with).
+    /// A profile that cannot read an entry by its id could not read it,
+    /// saying so.
+    fn read_entry(&self, _repository: &str, branch: &str, id: &str) -> SubmissionRead {
+        SubmissionRead::CouldNotRead {
+            reason: format!(
+                "its merge queue profile cannot read an entry by its id, so #{id} of {branch} is unread"
+            ),
+        }
+    }
+
     /// One round of `base`'s queue, so it moves when nothing else drives
     /// it.
     fn step(&self, repository: &str, base: &str) -> Stepped;
@@ -483,13 +554,27 @@ pub trait MergeQueue: Send + Sync {
     /// the merge queue, so a status of every place reads each repository
     /// once; with no branch, no submission is read. A profile whose two
     /// reads ask one thing asks it once here.
-    fn read_repository(&self, repository: &str, branches: &[&str]) -> RepositoryRead {
+    ///
+    /// It answers by `until`, the moment by which status needs it: a
+    /// profile that waits on another process gives, where that process did
+    /// not answer in time, its last whole read with when and why, or could
+    /// not read where it holds none
+    /// (no-wait-on-another-tool-holds-a-resident-past-its-bounds). This
+    /// form is of a profile whose reads wait on none, so it reads no
+    /// bound.
+    fn read_repository(
+        &self,
+        repository: &str,
+        branches: &[&str],
+        _until: Instant,
+    ) -> RepositoryRead {
         RepositoryRead {
             submissions: match branches {
                 [] => vec![],
                 branches => self.read_submissions(repository, branches),
             },
             copies: self.copies(repository),
+            last_read: None,
         }
     }
 
@@ -639,6 +724,20 @@ mod tests {
         }
         fn checks(&self, _place: &PlaceRef) -> String {
             "checks".into()
+        }
+    }
+
+    #[test]
+    fn a_merge_queue_that_keeps_the_seams_default_reads_no_entry() {
+        match Required.read_entry("r1", "main", "1205") {
+            SubmissionRead::CouldNotRead { reason } => {
+                assert!(reason.contains("#1205 of main"), "{reason}");
+                assert!(
+                    reason.contains("cannot read an entry by its id"),
+                    "{reason}"
+                );
+            }
+            other => panic!("the seam's default read {other:?}"),
         }
     }
 

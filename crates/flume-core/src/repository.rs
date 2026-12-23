@@ -11,12 +11,14 @@
 //! flume-reads-whether-a-host-runs-sluice-from-one-fact).
 
 use crate::reading::reads_change;
+use crate::status::{merge_queue_by, CopiesReading};
 use crate::{side_by_side, Answer, Engine};
 use flume_seams::{
     BindingHeld, Kind, KindIdentity, KindsRead, LandsOn, Launch, LockRead, PlaceId, Revision,
     LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
 };
 use serde::{Deserialize, Serialize};
+use std::time::Instant;
 
 /// One repository a caller named, as status reads it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,6 +42,12 @@ pub struct RepositoryStatus {
     /// (a-host-fetches-only-for-an-act-even-under-load).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copies: Option<crate::CopiesStatus>,
+    /// That the merge queue's part, the copies, is as last read, with
+    /// its age at the ask and why none is newer; none where it answered
+    /// in time, and where nothing was read before
+    /// (a-read-holds-each-change-before-its-ask-and-waits-for-no-pass).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_read: Option<crate::LastReadStatus>,
 }
 
 /// The merge queue a repository binds: its profile's name, none where it
@@ -67,9 +75,12 @@ pub struct KindLands {
 
 impl Engine {
     /// Status of one place or every place, and of the host, with each of
-    /// `repositories` read beside them.
+    /// `repositories` read beside them, all that it asks of the merge
+    /// queue and the host's fetcher answered by one moment
+    /// (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
     pub fn status_of(&self, place: Option<&PlaceId>, repositories: &[String]) -> Answer {
-        match self.status(place) {
+        let until = merge_queue_by();
+        match self.status_by(place, until) {
             Answer::Status {
                 places,
                 host,
@@ -77,19 +88,28 @@ impl Engine {
             } => Answer::Status {
                 places,
                 host,
-                repositories: self.repositories(repositories),
+                repositories: self.repositories(repositories, until),
             },
             refused => refused,
         }
     }
 
-    /// Each of `repositories` read side by side, in their order.
-    pub fn repositories(&self, repositories: &[String]) -> Vec<RepositoryStatus> {
-        side_by_side(repositories, |repository| self.repository(repository))
+    /// Each of `repositories` read side by side, in their order, the merge
+    /// queue answering by `until`.
+    fn repositories(&self, repositories: &[String], until: Instant) -> Vec<RepositoryStatus> {
+        side_by_side(repositories, |repository| {
+            self.repository_by(repository, until)
+        })
     }
 
-    /// `repository` as it holds its default branch.
+    /// `repository` as it holds its default branch, asked alone.
     pub fn repository(&self, repository: &str) -> RepositoryStatus {
+        self.repository_by(repository, merge_queue_by())
+    }
+
+    /// `repository` as it holds its default branch, its merge queue's
+    /// copies answered by `until`.
+    fn repository_by(&self, repository: &str, until: Instant) -> RepositoryStatus {
         let kinds = self.resolver.kinds();
         let binding = kinds.read_binding_held(repository);
         let merge_queue = self.merge_queue_bound(repository, &binding);
@@ -117,36 +137,37 @@ impl Engine {
                 },
             })
             .collect();
-        let copies = self.repository_copies(repository, &binding);
+        let read = self.repository_copies(repository, &binding, until);
         RepositoryStatus {
             repository: repository.to_string(),
             binding,
             merge_queue,
             kinds,
-            copies,
+            copies: read.copies,
+            last_read: read.last_read,
         }
     }
 
     /// The copies of `repository` that the merge queue `binding` names
-    /// keeps, with their age at the ask, or the host's fetcher where it
+    /// keeps, answered by `until`, with their age at the ask, or the host's fetcher where it
     /// names none; none where it names one that flume does not carry
     /// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
     fn repository_copies(
         &self,
         repository: &str,
         binding: &BindingHeld,
-    ) -> Option<crate::CopiesStatus> {
+        until: Instant,
+    ) -> CopiesReading {
         let BindingHeld::Read { binding, .. } = binding else {
-            return None;
+            return CopiesReading::default();
         };
         let Some(profile) = binding.merge_queue.as_ref() else {
-            return self.fetcher_copies(repository, self.host.now());
+            return self.fetcher_copies(repository, until);
         };
-        let queue = self.resolver.merge_queue(profile)?;
-        Some(crate::CopiesStatus::of(
-            queue.copies(repository),
-            self.host.now(),
-        ))
+        match self.resolver.merge_queue(profile) {
+            Some(queue) => self.queue_copies(queue.as_ref(), repository, until),
+            None => CopiesReading::default(),
+        }
     }
 
     /// The merge queue `binding` names, and whether it lands the default

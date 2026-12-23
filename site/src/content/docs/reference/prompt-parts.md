@@ -22,7 +22,7 @@ anything.
 | `{{base}}` | the base the place was cut from, as in `main` | always filled |
 | `{{place}}` | the place's location | always filled |
 | `{{change}}` | the place's change, `openspec/changes/<name>` | refused where the repository binds no change tool |
-| `{{report}}` | the path of the stage's report: for `report:<path>`, the path in the place, or in the place's own folder where it starts `{{state}}`; for `committed:<path>`, the path | refused for a stage with neither deliverable |
+| `{{report}}` | the path of the stage's report: for `report:{{state}}/<path>`, the path in the place's own folder; for `committed:<path>`, the path in the place | refused for a stage with neither deliverable |
 | `{{words}}` | the words the stage was started with: a retry's question and answer, or a failed submission's or a finding's words | refused; put it inside `{{#words}}…{{/words}}` |
 | `{{unready}}` | what readiness came to: the step that failed and what it printed, that it passed, or that the repository declares none | always filled |
 | `{{needs}}` | the way to stop short, `flume needs` and `flume needs --found`, and that it is the agent's one way to ask | always filled |

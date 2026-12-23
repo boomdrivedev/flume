@@ -39,6 +39,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_line_an_earlier_start_wrote,
         },
         Scenario {
+            name: "made things: a line written before an answer is owed again after it",
+            cites: &["25", "110", "129", "198"],
+            run: a_line_written_before_an_answer,
+        },
+        Scenario {
             name: "made things: the line written, the stage is delivered at its head with the line in its end",
             cites: &["129", "43", "44"],
             run: the_line_written,
@@ -270,6 +275,77 @@ fn a_line_an_earlier_start_wrote(_: &()) -> Outcome {
         end.made,
         vec![Made::read(&line)],
         "the made lines, the first start's"
+    );
+    Ok(())
+}
+
+fn a_line_written_before_an_answer(_: &()) -> Outcome {
+    let world = World::new();
+    world.queue.plan_submits(vec![Plan::Hold]);
+    let id = begun(&world, "one", &["preview"], &[])?;
+    let code = World::identity("spike", "one", "code", 1);
+    world.terminal.set_state(&code, AgentState::Working);
+    let first = world.commit("spike/one", &["spike.rs"]);
+    let line = |head: &Revision| {
+        format!(
+            r#"{{"name":"preview","what":"preview","branch":"spike/one","revision":"{}"}}"#,
+            head.0
+        )
+    };
+    world.store.record_made(&id, &line(&first));
+    let secret = world
+        .held(&id)
+        .and_then(|held| held.stages[0].start.clone())
+        .ok_or("code never started")?
+        .secret;
+    let asked = world.engine.needs(
+        &code.to_string(),
+        &secret.0,
+        "The preview is up. Should it stay up once the spike lands?",
+        StopKind::NeedsAnswer,
+    );
+    ensure!(
+        asked.refusal().is_none(),
+        "the stop-short was refused: {asked:?}"
+    );
+    world.terminal.set_state(&code, AgentState::Waiting);
+    world.settle(&id);
+    let answered = world.engine.retry(
+        &id,
+        Retry::Stage("code".into()),
+        Some("Take it down once it lands.".into()),
+        false,
+    );
+    ensure!(
+        answered.refusal().is_none(),
+        "the answer was refused: {answered:?}"
+    );
+    let second = world.commit("spike/one", &["spike.rs"]);
+    world.terminal.set_state(&code, AgentState::Waiting);
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Begun),
+        "code, answered and committed again with no new line for preview"
+    );
+    let words = stop_words(&world, &code).ok_or("the agent was not sent back")?;
+    ensure!(
+        words.contains("preview"),
+        "the words name not preview: {words}"
+    );
+    world.store.record_made(&id, &line(&second));
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Delivered),
+        "code once its agent wrote the line again"
+    );
+    let end = code_end(&world, &id)?;
+    ensure_eq!(end.head, Some(second.clone()), "the head delivered at");
+    ensure_eq!(
+        end.made,
+        vec![Made::read(&line(&first)), Made::read(&line(&second))],
+        "the made lines, both carried"
     );
     Ok(())
 }

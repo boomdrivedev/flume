@@ -111,6 +111,14 @@ in
     type = "basic";
     retain_line_breaks_single = true;
   };
+  # The pool's two workflows stay as `sluice init actions` writes them:
+  # yamlfmt moves the comments that open and close the room for the
+  # repository's own steps, and sluice then reads the workflow as one it
+  # does not write. actionlint still reads both.
+  settings.formatter.yamlfmt.excludes = [
+    ".github/workflows/sluice.yml"
+    ".github/workflows/sluice-pr.yml"
+  ];
 
   # Biome formats and lints the TypeScript, JavaScript, CSS and JSON in
   # one pass (`biome check`), its recommended rules and nothing more; a

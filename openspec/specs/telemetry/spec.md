@@ -229,6 +229,15 @@ While flume sends, each agent it starts SHALL be given `OTEL_RESOURCE_ATTRIBUTES
 - **WHEN** the agent runs a command that reads `TRACEPARENT` and sends a span to the host's collector
 - **THEN** that span's parent is the start's span in the place's trace (219, S129)
 
+### Requirement: The host's reading reads the places once
+
+The host's reading, at a settle of the watch's, SHALL give the places standing and each stream's agents and room from one reading of the places, and SHALL count the live places on each base place's branch from it.
+
+#### Scenario: Twenty base places read the places once
+
+- **WHEN** the unit test `the_hosts_reading_and_the_list_read_the_places_once` takes the host's reading over 20 base places, each with one live place on its branch
+- **THEN** it reads every document once and the drive's store once, and counts the 20 base places as waiting on the places on their branches
+
 ### Requirement: Metrics by kind and stage, never by place
 
 flume's metrics SHALL name a repository, a kind, a stage, a stream, how

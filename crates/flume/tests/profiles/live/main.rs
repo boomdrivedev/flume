@@ -435,7 +435,7 @@ impl Live {
             .into_iter()
             .flatten()
             .filter_map(|stage| serde_json::from_value::<StartHeld>(stage["start"].clone()).ok())
-            .find(|start| start.live)
+            .find(|start| !start.exited())
             .unwrap_or_else(|| panic!("no live start in {place}"))
     }
 
