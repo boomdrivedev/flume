@@ -41,7 +41,8 @@ impl HistoryHarness for Harness {
         )
     }
 
-    fn commit(&self, _repository: &str, _branch: &str, path: &str) -> Revision {
+    fn commit(&self, _repository: &str, branch: &str, path: &str) -> Revision {
+        self.repository.git(&["checkout", "--quiet", branch]);
         let count = self.repository.git(&["rev-list", "--count", "HEAD"]);
         self.repository.write(path, &format!("commit {count}\n"));
         Revision::new(self.repository.commit(path))
@@ -50,6 +51,38 @@ impl HistoryHarness for Harness {
     fn reset(&self, _repository: &str, _branch: &str, revision: &Revision) {
         self.repository
             .git(&["reset", "--quiet", "--hard", &revision.0]);
+    }
+
+    fn cut(&self, _repository: &str, branch: &str, from: &Revision) {
+        self.repository.git(&["branch", branch, &from.0]);
+    }
+
+    fn merge(&self, _repository: &str, branch: &str, from: &Revision) -> Revision {
+        self.repository.git(&["checkout", "--quiet", branch]);
+        self.repository
+            .git(&["merge", "--quiet", "--no-ff", "-m", "merged", &from.0]);
+        Revision::new(self.repository.head())
+    }
+
+    /// The merge's commit made of `from`'s tree, over the branch's head and
+    /// `from`.
+    fn merge_taking(&self, _repository: &str, branch: &str, from: &Revision) -> Revision {
+        self.repository.git(&["checkout", "--quiet", branch]);
+        let tree = format!("{}^{{tree}}", from.0);
+        let head = self.repository.head();
+        let merged = self.repository.git(&[
+            "commit-tree",
+            &tree,
+            "-p",
+            &head,
+            "-p",
+            &from.0,
+            "-m",
+            "merged",
+        ]);
+        self.repository
+            .git(&["reset", "--quiet", "--hard", merged.trim()]);
+        Revision::new(self.repository.head())
     }
 
     fn made_default(&self) -> String {
