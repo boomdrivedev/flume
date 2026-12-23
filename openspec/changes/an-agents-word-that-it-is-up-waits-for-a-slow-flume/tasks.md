@@ -20,10 +20,10 @@ Each task names the narrowest check that shows it done, run as written. The veri
 
 These tests stand in `crates/flume/tests/profiles/hooks_claude.rs` (design 4). Its `Host` gains a watch's bound of the test's own, and a hold on flume host's process: SIGSTOP when made, SIGCONT when dropped.
 
-- [ ] 3.1 With flume host stopped by SIGSTOP once the start's command is printed, both hooks exit 0 within 20 seconds with an empty error stream, and `started.json` and `received` stand before flume host runs again. flume host stays stopped for 21 seconds from the first hook's start. Once it runs again, the code stage reads begun with no settle, retry or other act asked. Check: `sluice exec <base> -- cargo test -p flume --test profiles a_start_goes_on_by_itself_after_flume_host_was_silent`.
-- [ ] 3.2 With flume host ended, the SessionStart hook exits 0 with an empty error stream and `started.json` stands. Once flume host is served again over the same state, the code stage reads started with no act asked, and is not never begun. Check: `sluice exec <base> -- cargo test -p flume --test profiles a_start_goes_on_by_itself_after_flume_host_was_away`.
-- [ ] 3.3 With flume host stopped by SIGSTOP, the UserPromptSubmit hook at a first prompt in another mode answers the block naming both modes within 20 seconds, and writes no received ack. Check: `sluice exec <base> -- cargo test -p flume --test profiles a_prompt_in_another_mode_is_blocked_while_flume_host_is_silent`.
-- [ ] 3.4 The crate's code and tests pass its lint. Check: `sluice exec <base> -- moon run flume:lint`.
+- [x] 3.1 With flume host stopped by SIGSTOP once the start's command is printed, both hooks exit 0 within 20 seconds with an empty error stream, and `started.json` and `received` stand before flume host runs again. flume host stays stopped for 21 seconds from the first hook's start. Once it runs again, the code stage reads begun with no settle, retry or other act asked. Check: `sluice exec <base> -- cargo test -p flume --test profiles a_start_goes_on_by_itself_after_flume_host_was_silent`.
+- [x] 3.2 With flume host ended, the SessionStart hook exits 0 with an empty error stream and `started.json` stands. Once flume host is served again over the same state, the code stage reads started with no act asked, and is not never begun. Check: `sluice exec <base> -- cargo test -p flume --test profiles a_start_goes_on_by_itself_after_flume_host_was_away`.
+- [x] 3.3 With flume host stopped by SIGSTOP, the UserPromptSubmit hook at a first prompt in another mode answers the block naming both modes within 20 seconds, and writes no received ack. Check: `sluice exec <base> -- cargo test -p flume --test profiles a_prompt_in_another_mode_is_blocked_while_flume_host_is_silent`.
+- [x] 3.4 The crate's code and tests pass its lint. Check: `sluice exec <base> -- moon run flume:lint`.
 
 ## 4. The site
 
