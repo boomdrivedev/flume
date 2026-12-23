@@ -268,8 +268,10 @@ pub struct ChartHeld {
     /// Each stage entered, by its state's path.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub stages: BTreeMap<String, ChartStageHeld>,
-    /// Found work's or the merge queue's words, given the first sessions
-    /// recorded after them.
+    /// Found work's, a failed command's or the merge queue's words, given
+    /// the first sessions of agents recorded after them. A command stage
+    /// entered on a conflict leaves the merge queue's here: a failure of
+    /// its command goes after them, and its pass clears them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub words: Option<String>,
     /// Whether every top region held a final state at the last tick.

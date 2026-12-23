@@ -12,8 +12,8 @@ Each task names the narrowest check that shows it done; `<base>` is the branch t
 
 ## 3. The agent takes over, and the limits hold
 
-- [ ] 3.1 `tick_chart` in `crates/flume-core/src/chart.rs` appends a command stage's failure to the conflict's words still held, and clears them once a command stage passes, each only while `conflict_revision()` gives one, and in the tick's own write before a stage it enters takes words (design 3). The docs of `tick_chart` and of `ChartHeld.words` say so. `conflict_commands.rs` gains the scenarios "The move fails after a conflict", "A move that fails before any conflict" and "A stage of agents after the move". Check: `sluice exec <base> -- moon run conformance:test-files -- --test engine a_script_makes_its_change_again_after_a_conflict`.
-- [ ] 3.2 `conflict_commands.rs` gains the scenarios "Conflicts past the kind's limit" and "A kind that sends a conflict to its agent" (design 4). Check: `sluice exec <base> -- moon run conformance:test-files -- --test engine a_script_makes_its_change_again_after_a_conflict`.
+- [x] 3.1 `tick_chart` in `crates/flume-core/src/chart.rs` appends a command stage's failure to the conflict's words still held, and clears them once a command stage passes, each only while `conflict_revision()` gives one, and in the tick's own write before a stage it enters takes words (design 3). The docs of `tick_chart` and of `ChartHeld.words` say so. `conflict_commands.rs` gains the scenarios "The move fails after a conflict", "A move that fails before any conflict" and "A stage of agents after the move". Check: `sluice exec <base> -- moon run conformance:test-files -- --test engine a_script_makes_its_change_again_after_a_conflict`.
+- [x] 3.2 `conflict_commands.rs` gains the scenarios "Conflicts past the kind's limit" and "A kind that sends a conflict to its agent" (design 4). Check: `sluice exec <base> -- moon run conformance:test-files -- --test engine a_script_makes_its_change_again_after_a_conflict`.
 
 ## 4. The guide
 

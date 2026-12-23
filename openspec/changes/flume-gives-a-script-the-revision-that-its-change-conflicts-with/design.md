@@ -4,7 +4,7 @@
 
 See proposal.md for the motivation. What stands today:
 
-- A statechart kind's final state can hold a transition that reads `place.submission` in conflict and goes to any stage, a command stage among them. flume's change@6 to change@11 send it to an agent this way. So a kind can already name a command stage for a conflict, in weir's format as it is.
+- A statechart kind's final state can hold a transition that reads `place.submission` in conflict and goes to any stage, a command stage among them. flume's change@6 to change@13 send it to an agent this way. So a kind can already name a command stage for a conflict, in weir's format as it is.
 - `Engine::outcome` in `crates/flume-core/src/submit.rs` has the conflict's revision as a value, and passes it to `verdict_at` as `onto`. For a place with stages it survives only inside the text that `verdict_of` writes, and `Verdict::Conflict` holds files and words.
 - `claim_run` and `open_run` in `start.rs` give a command's run `FLUME_AGENT`, `FLUME_SECRET`, `FLUME_PLACE`, `FLUME_PLACE_ID` and `FLUME_STAGE`. The launcher compares each variable that the start's record names, and removes only the identity and the secret before it becomes the command.
 - `ChartHeld.words` keeps the merge queue's words until a stage of agents is entered. A command stage takes none, so they stay held while it runs. When its failure is taken, `tick_chart` in `chart.rs` replaces them with the failure's words, and the conflict's are lost. When it passes, they stay, and reach the next agent.
@@ -34,7 +34,7 @@ It departs from none.
 
 ### 1. The place's submission holds the revision
 
-`SubmissionHeld` gains `onto: Option<Revision>`, left out of the JSON where none and read as none from a state written before. `verdict_at` writes it in the write that holds the verdict, so each verdict replaces it, and the submit that clears the verdict clears it. One method of `SubmissionHeld`, `conflict_revision()`, gives it only while the verdict is a conflict and no submission is due, which is when `place.submission` reads `conflict`. `start.rs` and `chart.rs` both ask that method.
+`SubmissionHeld` gains `onto: Option<Revision>`, left out of the JSON where none and read as none from a state written before. `verdict_at` writes it in the write that holds the verdict, a conflict's alone, so each verdict replaces it: a base place's failure, whose revision is the base as the host's copy holds it and not one that was tested, holds none, and the submit that clears the verdict clears it. One method of `SubmissionHeld`, `conflict_revision()`, gives it only while the verdict is a conflict and no submission is due, which is when `place.submission` reads `conflict`. `start.rs` and `chart.rs` both ask that method.
 
 Paths not taken: reading the revision back out of the words, which are for a reader and can change; and a field on `Verdict::Conflict`, which answers and base places' takes also carry, so each of its makers would change for a fact that only the held submission needs.
 
@@ -52,8 +52,10 @@ The variable is recorded in this design and the spec, and no claim is proposed: 
 
 In the write of `tick_chart`, while `conflict_revision()` gives one:
 
-- **A command stage's failure is taken.** Where `chart.words` still holds words, the failure's words are appended to them after a blank line. Where an agent has taken them, the failure's words stand alone. With no conflict standing, the failure replaces them as today.
-- **A command stage passes.** `chart.words` is cleared in the same write, before any stage that the tick enters takes words. The command took the conflict in, as its kind says it does.
+- **A command stage's failure is taken.** Where `chart.words` still holds the conflict's words, it becomes those words and then the failure's, after a blank line, so of several failures the newest stands. Where an agent has taken the conflict's words, the failure's words stand alone. With no conflict standing, the failure replaces what is held as today.
+- **A command stage passes.** Where `chart.words` still holds the conflict's words, it is cleared in the same write, before any stage that the tick enters takes words. The command took the conflict in, as its kind says it does. Found work's words that an agent left for a later stage are not the conflict's, and stay.
+
+`chart.words` holds the conflict's words where it begins with what `failure_words` gives of the held submission, the text that the verdict's write put there. `conflict_revision()` is read before the tick marks a new submission due, since the tick that passes the last command can turn the run over.
 
 The conflict comes first in the joined words, since the revision must be merged before the rest, as each agent's prompt says today.
 

@@ -11,7 +11,7 @@ use super::command_stages::{
     command_stage, exits, launcher_says, ran_file, the_move, update_launch, update_of, MOVE,
     PARAMS, UPDATE,
 };
-use super::statecharts::settles;
+use super::statecharts::{at, settles};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::CONFLICT_REVISION_VARIABLE;
@@ -51,6 +51,31 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "command stages: the start's record of a move run after a conflict holds FLUME_CONFLICT_REVISION's digest and no value, and a launcher with every variable of the run but it reads not matched, naming it alone",
             cites: &["102", "223"],
             run: a_run_that_lost_its_revision,
+        },
+        Scenario {
+            name: "command stages: a move run after a conflict that exits 2 starts main.fix's one agent with the merge queue's words, the files contested and the base's revision tested against, and then the move's failure and its output's path",
+            cites: &["112", "223"],
+            run: the_move_fails_after_a_conflict,
+        },
+        Scenario {
+            name: "command stages: a move that exits 2 before its place was ever submitted starts main.fix with the move's failure and no word of a conflict",
+            cites: &["112", "223"],
+            run: a_move_that_fails_before_any_conflict,
+        },
+        Scenario {
+            name: "command stages: a move that took a conflict in and passed starts the stage of agents after it with no word of the conflict",
+            cites: &["112", "223"],
+            run: a_stage_of_agents_after_the_move,
+        },
+        Scenario {
+            name: "command stages: a kind that sends a conflict to main.move while place.submissions is at most 2 runs the move three times over three conflicts, its goings-back two, and then waits on its caller with the third conflict's words",
+            cites: &["112", "223"],
+            run: conflicts_past_the_kinds_limit,
+        },
+        Scenario {
+            name: "command stages: a kind that sends a conflict to main.fix starts its agent with the merge queue's words, the files contested and the revision, and runs the move no second time",
+            cites: &["112", "223"],
+            run: a_kind_that_sends_a_conflict_to_its_agent,
         },
     ]
 }
@@ -282,6 +307,170 @@ fn a_run_that_lost_its_revision(_: &()) -> Outcome {
     ensure!(
         !text.contains(&base.to_string()),
         "the launcher's word holds the revision: {text}"
+    );
+    Ok(())
+}
+
+/// The prompt of `session`'s start 1 in the place `a`.
+fn prompt_of(world: &World, id: &PlaceId, session: &str) -> Result<String, String> {
+    world
+        .prompt(id, &World::identity("update", "a", session, 1))
+        .ok_or(format!("{session} was given no prompt"))
+}
+
+/// Where `prompt` holds each of `parts`, each found after the one before.
+fn holds_in_order(prompt: &str, parts: &[String]) -> Outcome {
+    let mut from = 0;
+    for part in parts {
+        let found = prompt[from..]
+            .find(part.as_str())
+            .ok_or(format!("no \"{part}\" in its place: {prompt}"))?;
+        from += found + part.len();
+    }
+    Ok(())
+}
+
+/// What an agent is told of the conflict of submission `n`, tested
+/// against `base`: the merge queue's words, the files contested and the
+/// revision.
+fn told_of(n: u32, base: &Revision) -> Vec<String> {
+    vec![
+        said(n),
+        format!("The files contested: {CONTESTED}."),
+        format!("The base's revision the merge queue tested against: {base}."),
+    ]
+}
+
+/// command-stages' "The move fails after a conflict".
+fn the_move_fails_after_a_conflict(_: &()) -> Outcome {
+    let world = World::new();
+    let kind = update_of(&conflict_to("move"), moves(None));
+    let id = launched_as(&world, kind, vec![conflict(1), Plan::Hold])?;
+    let (base, _) = moved(&world, &id, 1);
+    launcher_says(&world, "a", 2, 1, true);
+    exits(&world, "a", 2, 1, 2);
+    settles(&world, &id, 3);
+    ensure_eq!(
+        at(&world, &id, "main"),
+        Some("fix".to_string()),
+        "the place once the move failed"
+    );
+    let mut parts = told_of(1, &base);
+    parts.extend([
+        "main.move#2/1".to_string(),
+        "exited with 2".to_string(),
+        ran_file(&world, "a", 2, 1, flume_core::command::OUTPUT),
+    ]);
+    holds_in_order(&prompt_of(&world, &id, "main.fix#1/1")?, &parts)?;
+    ensure_eq!(world.terminal.log.count("open"), 1, "agents opened");
+    Ok(())
+}
+
+/// command-stages' "A move that fails before any conflict".
+fn a_move_that_fails_before_any_conflict(_: &()) -> Outcome {
+    let world = World::new();
+    let kind = update_of(&conflict_to("move"), moves(None));
+    let id = launched_as(&world, kind, vec![Plan::Hold])?;
+    launcher_says(&world, "a", 1, 1, true);
+    exits(&world, "a", 1, 1, 2);
+    settles(&world, &id, 3);
+    let prompt = prompt_of(&world, &id, "main.fix#1/1")?;
+    holds_in_order(
+        &prompt,
+        &["main.move#1/1".to_string(), "exited with 2".to_string()],
+    )?;
+    ensure!(
+        !prompt.contains("conflict"),
+        "the fix is told of a conflict: {prompt}"
+    );
+    Ok(())
+}
+
+/// command-stages' "A stage of agents after the move".
+fn a_stage_of_agents_after_the_move(_: &()) -> Outcome {
+    let world = World::new();
+    let text = conflict_to("move")
+        .replace(
+            r#"{ when = { final = "passed" }, to = "passed" },"#,
+            r#"{ when = { final = "passed" }, to = "check" },"#,
+        )
+        .replace("states.fix]", "states.check]")
+        .replace(
+            r#"  { when = { final = "failed" }, to = "fix" },
+"#,
+            "",
+        );
+    let check = chart_stage(
+        listed(1),
+        Deliverable::Commits,
+        "Check the move: {{brief}}.{{#words}} {{words}}{{/words}}",
+    );
+    let kind = chart_kind(
+        "update",
+        &text,
+        vec![("main.move", moves(None)), ("main.check", check)],
+    );
+    let id = launched_as(&world, kind, vec![conflict(1), Plan::Hold])?;
+    moved(&world, &id, 1);
+    world.commit("update/a", &["checked.rs"]);
+    settles(&world, &id, 4);
+    ensure!(
+        given(&world, 2, 1)?.is_some(),
+        "the move after the conflict was given no revision"
+    );
+    moved(&world, &id, 2);
+    let prompt = prompt_of(&world, &id, "main.check#2/1")?;
+    ensure!(
+        prompt.contains("bump the pins") && !prompt.contains("conflict"),
+        "the check after the move is told of the conflict: {prompt}"
+    );
+    Ok(())
+}
+
+/// command-stages' "Conflicts past the kind's limit".
+fn conflicts_past_the_kinds_limit(_: &()) -> Outcome {
+    let world = World::new();
+    let within = format!(r#"{{ all = [{CONFLICT}, {{ ev = "place.submissions", lte = 2 }}] }}"#);
+    let kind = update_of(&passed_sends(&[(within, "move")]), moves(None));
+    let id = launched_as(&world, kind, (1..=3).map(conflict).collect())?;
+    for entry in 1..=3 {
+        moved(&world, &id, entry);
+    }
+    ensure_eq!(world.terminal.log.count("run"), 3, "the move's runs");
+    ensure!(
+        the_move(&world, "a", 4).is_err(),
+        "the move was entered past the limit"
+    );
+    ensure_eq!(
+        counts(&world, &id)?,
+        (3, 2),
+        "the submits and the goings-back past the limit"
+    );
+    let on = world
+        .status(&id)?
+        .waiting_on
+        .ok_or("the place waits on no caller past the limit")?;
+    ensure!(
+        on.words
+            .as_deref()
+            .is_some_and(|words| words.contains(&said(3))),
+        "the wait's words: {:?}",
+        on.words
+    );
+    Ok(())
+}
+
+/// command-stages' "A kind that sends a conflict to its agent".
+fn a_kind_that_sends_a_conflict_to_its_agent(_: &()) -> Outcome {
+    let world = World::new();
+    let kind = update_of(&conflict_to("fix"), moves(None));
+    let id = launched_as(&world, kind, vec![conflict(1), Plan::Hold])?;
+    let (base, _) = moved(&world, &id, 1);
+    holds_in_order(&prompt_of(&world, &id, "main.fix#1/1")?, &told_of(1, &base))?;
+    ensure_eq!(world.terminal.log.count("run"), 1, "the move's runs");
+    ensure!(
+        the_move(&world, "a", 2).is_err(),
+        "the move was entered again"
     );
     Ok(())
 }
