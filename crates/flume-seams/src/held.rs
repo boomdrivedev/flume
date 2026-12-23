@@ -268,8 +268,10 @@ pub struct ChartHeld {
     /// Each stage entered, by its state's path.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub stages: BTreeMap<String, ChartStageHeld>,
-    /// Found work's or the merge queue's words, given the first sessions
-    /// recorded after them.
+    /// Found work's, a failed command's or the merge queue's words, given
+    /// the first sessions of agents recorded after them. A command stage
+    /// entered on a conflict leaves the merge queue's here: a failure of
+    /// its command goes after them, and its pass clears them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub words: Option<String>,
     /// Whether every top region held a final state at the last tick.
@@ -1162,6 +1164,7 @@ impl EndHeld {
             | EndOf::Unread { .. }
             | EndOf::OwnWork { .. }
             | EndOf::Outlives { .. }
+            | EndOf::Nothing { .. }
             | EndOf::Stall { .. } => {}
         }
         let mut every = recipients.to_vec();
@@ -1239,7 +1242,9 @@ impl EndHeld {
 
     /// Whether a notice carries it to a recipient a pane holds, and a wake
     /// is owed for it: every end but a drop's or a done's, which stands
-    /// pending until its recipient collects it by the inbox or a wait.
+    /// pending until its recipient collects it by the inbox or a wait. The
+    /// end of a place with nothing left to do is noticed, since flume
+    /// itself read it and no caller declared it.
     pub fn noticed(&self) -> bool {
         !matches!(self.of, EndOf::Over { .. })
     }
@@ -1250,7 +1255,7 @@ impl EndHeld {
 /// flume could not read past its stage's working limit, or whose agent
 /// waited on its own work past it, each with what flume read of it; a start
 /// closed never begun whose agent outlived it past that limit; or the
-/// place's work, by a drop or a done.
+/// place's work, by a drop, by a done or with nothing left to do.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "of", rename_all = "snake_case")]
 pub enum EndOf {
@@ -1389,6 +1394,13 @@ pub enum EndOf {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         words: Option<String>,
     },
+    /// The end of the work of a landing place that held no change against
+    /// its base, so flume submitted nothing: flume's words of it, naming
+    /// the base and its revision. It is recorded in the write that makes
+    /// the work over as done, in place of a done's end. A notice carries
+    /// it, and it is owed to each of the place's recipients
+    /// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
+    Nothing { words: String },
 }
 
 /// The stop-short a stalled place waits on, as the stall read it: its
@@ -1440,6 +1452,7 @@ impl EndOf {
             EndOf::Take { take, .. } => format!("take {take}"),
             EndOf::Stall { since, .. } => format!("stall {since}"),
             EndOf::Over { over, .. } => format!("over {}", over.word()),
+            EndOf::Nothing { .. } => "over nothing".into(),
         }
     }
 
@@ -1478,6 +1491,7 @@ impl EndOf {
             EndOf::Take { take, .. } => EndKey::Take { take: *take },
             EndOf::Stall { since, .. } => EndKey::Stall { since: *since },
             EndOf::Over { over, .. } => EndKey::Over { over: over.clone() },
+            EndOf::Nothing { .. } => EndKey::Nothing,
         }
     }
 }
@@ -1493,8 +1507,8 @@ impl EndOf {
 /// `outlives/<stage>/<start>`, a start closed never begun whose agent
 /// outlived it past that limit;
 /// `stall/<since>`; or
-/// `over/<dropped|done>`,
-/// a landing keyed by its submission alone. Each notice, collected
+/// `over/<dropped|done|nothing>`, `nothing` where a landing place held no
+/// change to submit, and a landing keyed by its submission alone. Each notice, collected
 /// end, waiting place and status gives it, and an answer names the
 /// stop-short it answers by it. It is read back from that token alone,
 /// refused in any other form, naming the forms.
@@ -1532,10 +1546,11 @@ pub enum EndKey {
     Over {
         over: Over,
     },
+    Nothing,
 }
 
 /// The forms an end's key takes, as a refusal names them.
-pub const END_KEY_FORMS: &str = "stage/<stage>/<start>/<state>, with /<answered> after it where its start had taken answers in its session, submission/<n>/<outcome>, take/<n>, unread/<stage>/<start>, own-work/<stage>/<start>, outlives/<stage>/<start>, stall/<since>, or over/<dropped|done>";
+pub const END_KEY_FORMS: &str = "stage/<stage>/<start>/<state>, with /<answered> after it where its start had taken answers in its session, submission/<n>/<outcome>, take/<n>, unread/<stage>/<start>, own-work/<stage>/<start>, outlives/<stage>/<start>, stall/<since>, or over/<dropped|done|nothing>";
 
 impl std::fmt::Display for EndKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -1561,6 +1576,7 @@ impl std::fmt::Display for EndKey {
             EndKey::Outlives { stage, start } => write!(f, "outlives/{stage}/{start}"),
             EndKey::Stall { since } => write!(f, "stall/{since}"),
             EndKey::Over { over } => write!(f, "over/{}", over.word()),
+            EndKey::Nothing => write!(f, "over/nothing"),
         }
     }
 }
@@ -1637,6 +1653,7 @@ impl std::str::FromStr for EndKey {
                 over: Over::Dropped,
             },
             ["over", "done"] => EndKey::Over { over: Over::Done },
+            ["over", "nothing"] => EndKey::Nothing,
             _ => return Err(refused()),
         };
         if key.to_string() != given {
@@ -3595,6 +3612,13 @@ pub struct SubmissionHeld {
     pub before: Option<String>,
     /// The last outcome flume collected, or its refusal at submit.
     pub verdict: Option<Verdict>,
+    /// The base's revision that the merge queue tested against, where the
+    /// verdict is a conflict at one, held and cleared with the verdict:
+    /// [`SubmissionHeld::conflict_revision`] gives it. None in a state
+    /// written before
+    /// (a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub onto: Option<Revision>,
     /// Why the place waits for its caller's retry or drop.
     pub waiting: Option<String>,
     /// Since when it has waited so.
@@ -3630,5 +3654,16 @@ impl SubmissionHeld {
     /// Whether flume submitted the place or is submitting it now.
     pub fn made(&self) -> bool {
         self.submits > 0 || self.submitting
+    }
+
+    /// The base's revision that the merge queue tested against, while the
+    /// place's newest submission stands in conflict: none for any other
+    /// verdict, and none once a submission is due, which is then the
+    /// newest.
+    pub fn conflict_revision(&self) -> Option<&Revision> {
+        match self.verdict {
+            Some(Verdict::Conflict { .. }) if !self.due => self.onto.as_ref(),
+            _ => None,
+        }
     }
 }

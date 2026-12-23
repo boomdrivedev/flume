@@ -690,7 +690,8 @@ fn waits_on(held: &HeldState, recipient: &str) -> Option<WaitingPlace> {
 
 /// The key of the newest end of what a wait waits on: of the stage's
 /// current start since the last answer it took in its session, or of the
-/// place's current submission; none where it has none yet, refused where
+/// place's current submission, or that the place ended with nothing left
+/// to submit; none where it has none yet, refused where
 /// the place has no such stage or its kind does not land.
 fn newest(held: &HeldState, of: &WaitFor) -> Result<Option<String>, String> {
     let place = &held.place.id;
@@ -723,9 +724,11 @@ fn newest(held: &HeldState, of: &WaitFor) -> Result<Option<String>, String> {
                 ));
             }
             let submit = held.submission.submits;
-            ends.iter()
-                .rev()
-                .find(|end| matches!(&end.of, EndOf::Submission { submit: n, .. } if *n == submit))
+            ends.iter().rev().find(|end| match &end.of {
+                EndOf::Submission { submit: n, .. } => *n == submit,
+                EndOf::Nothing { .. } => true,
+                _ => false,
+            })
         }
     };
     Ok(found.map(|end| end.of.key()))

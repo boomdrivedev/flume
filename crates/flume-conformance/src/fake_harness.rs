@@ -1794,6 +1794,20 @@ impl HistoryHarness for FakeHistoryHarness {
         self.git.set_branch(repository, branch, revision);
     }
 
+    fn cut(&self, repository: &str, branch: &str, from: &Revision) {
+        self.git.set_branch(repository, branch, from);
+    }
+
+    fn merge(&self, repository: &str, branch: &str, from: &Revision) -> Revision {
+        self.git.merge(repository, branch, from)
+    }
+
+    fn merge_taking(&self, repository: &str, branch: &str, from: &Revision) -> Revision {
+        let merged = self.git.merge(repository, branch, from);
+        self.git.holds_files_of(&merged, from);
+        merged
+    }
+
     fn made_default(&self) -> String {
         "fix/one".into()
     }
