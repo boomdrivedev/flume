@@ -1,0 +1,33 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/flume-hears-each-agent-that-is-up",
+  "log": "sluice/log@1",
+  "base": "bafbd45eaec444fc12f8bc5b5ba5415d24a95c8e",
+  "verified": true,
+  "covered_by": {
+    "at": "bafbd45eaec444fc12f8bc5b5ba5415d24a95c8e",
+    "result": "passed",
+    "ran": 19,
+    "replayed": 6
+  },
+  "window": 4,
+  "next_place": 12,
+  "next_candidate": 6,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "bafbd45eaec444fc12f8bc5b5ba5415d24a95c8e",
+  "made_from": "main",
+  "kept": "2026-12-23T19:59:22Z",
+  "pool_starts": {
+    "forge": [
+      3,
+      3,
+      4,
+      4,
+      5
+    ]
+  }
+}

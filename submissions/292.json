@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 292,
+  "branch": "bolt/flume-hears-each-agent-that-is-up",
+  "head": "28a0f58f2359a55ad6ce36182d37d8bf9d90e2ca",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-23T05:04:32Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "conflict",
+  "conflict": {
+    "paths": [
+      "openspec/specs/stage-runs/spec.md"
+    ],
+    "with": []
+  },
+  "span": "00-411c7ac413c66d4abfbe4c0b367bfaab-1d119de85e2041c1-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-23T05:05:05Z"
+  }
+}

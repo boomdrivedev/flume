@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 289,
+  "branch": "bolt/flume-hears-each-agent-that-is-up",
+  "head": "3226d01417dcd2a44e72f778ad64d1c86004125e",
+  "from": {
+    "agent": "change/an-agents-word-that-it-is-up-waits-for-a-slow-flume",
+    "worktree": "change/an-agents-word-that-it-is-up-waits-for-a-slow-flume",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--an-agents-word-that-it-is-up-waits-for-a-slow-flume",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-23T04:36:42Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "47afb2cf5d861caa5601aa35b886d7016f1d30ce",
+    "on": "87a0525f801b1cabc6690b67a7686fb7c9bc4130",
+    "submissions": [
+      289
+    ]
+  },
+  "result": "passed",
+  "landed_as": "a784e1f0559802c070ffbad9509af2ceb2a7a232",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 773000,
+  "span": "00-881f88df59142d6230eeeaf0c7dc0f1e-d0f45181f89b472b-01"
+}

@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 296,
+  "branch": "bolt/flume-hears-each-agent-that-is-up",
+  "head": "e9e53f8ca773800e733c1e71a2d057d09a4c0c31",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-23T13:39:13Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "landed",
+  "tested": {
+    "combination": "545de0c1f86f15af0be34b7521d964dd6eb1da29",
+    "on": "f6f6cd62bf5013907baa93409cd49c3d3ceda648",
+    "submissions": [
+      296
+    ]
+  },
+  "result": "passed",
+  "landed_as": "070ed6dacc7a1353e22d6366400125ad71cc5678",
+  "under_test_ms": 188000,
+  "span": "00-ccdd7d3c7d518423e0e72b8ed391d4f4-ee60e73cbbe31513-01"
+}
