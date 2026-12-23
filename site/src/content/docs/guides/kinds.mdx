@@ -885,7 +885,13 @@ transitions = [
   exit. A failure taken by its exit counts toward `max_send_backs` once,
   as one taken by `failed` does, and a stage of agents that starts next
   has it in its `{{words}}`. Once the bound is reached, neither takes a
-  failure, and the place waits on you.
+  failure on to another try, and the place waits on you.
+- **An exit that ends the work has no bound.** A transition on
+  `stage.exit` to a final state of one of the kind's own regions is taken
+  however many failures came before, since it asks for no other try. So
+  the exit 4 above goes to `passed` even after `max_send_backs` is spent.
+  The bound still holds for `failed`, and for the final state of a region
+  nested in a state.
 - **Only the command stage's own state reads it.** `stage.exit` reads
   nothing in any other state, for a stage of agents, for a run that
   stopped with no exit recorded, or for one that began otherwise than its

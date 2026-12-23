@@ -29,6 +29,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_hibernating_code_stage,
         },
         Scenario {
+            name: "stage runs: an agent waiting at its empty prompt is sent its prompt once, at the settle after its word is written",
+            cites: &["35", "37", "38"],
+            run: a_word_written_late,
+        },
+        Scenario {
             name:
                 "prompt: the brief whole and the way to stop short, rendered with nothing started",
             cites: &["5", "28", "29", "119"],
@@ -549,6 +554,44 @@ fn s5_a_slow_start(_: &()) -> Outcome {
         world.stage_state(&id, "code"),
         Some(StageState::Begun),
         "the code stage"
+    );
+    Ok(())
+}
+
+/// stage-runs' "The prompt is typed once the word is read".
+fn a_word_written_late(_: &()) -> Outcome {
+    let world = World::new();
+    let id = World::id("fix", "one");
+    let code = World::identity("fix", "one", "code", 1);
+    world.agent.set_started(&code, Reading::No);
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    world.engine().settle_every(60);
+    ensure_eq!(
+        (
+            world.stage_state(&id, "code"),
+            world.terminal.sent_to(&code)
+        ),
+        (Some(StageState::Starting), vec![]),
+        "code with no word of its agent, and what the agent was sent"
+    );
+    world.agent.set_started(&code, Reading::Yes);
+    world.host.advance(60);
+    world.engine().settle_every(60);
+    let prompt = world.prompt(&id, &code).ok_or("no prompt")?;
+    ensure_eq!(
+        world.terminal.sent_to(&code),
+        vec![prompt.clone()],
+        "the sendings at the settle after the word"
+    );
+    world.host.advance(60);
+    world.engine().settle_every(60);
+    ensure_eq!(
+        (
+            world.stage_state(&id, "code"),
+            world.terminal.sent_to(&code)
+        ),
+        (Some(StageState::Begun), vec![prompt]),
+        "code once its prompt is received, and the sendings"
     );
     Ok(())
 }

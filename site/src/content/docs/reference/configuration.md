@@ -1089,6 +1089,7 @@ lists what a prompt may ask for.
 | `FLUME_RECIPIENT` | `launch`, `wait`, `inbox` | the recipient where a command names none |
 | `FLUME_AGENT`, `FLUME_SECRET` | `needs`, `ack`, `hook` | the identity and secret of the agent's start, set by flume on each agent |
 | `FLUME_PLACE`, `FLUME_STAGE` | `hook`, `wait`, `inbox` | the agent's place and stage; a command run in a role's run takes its role from `FLUME_PLACE` |
+| `FLUME_RECORD` | `hook`, `ack started`, `ack received` | the file of the start's record in the place's own folder, set by flume on each agent whose profile reads that it started; where it is unset, the acks ask flume host for the record |
 | `FLUME_BRANCH` | `hook` | the place's branch, set by flume on an agent only where its place has one; the guard refuses a submit, merge or push only where it is set, never in a standing role's session |
 | `HERDR_*` | the herdr terminal | the pane a command runs in, read as its session; stripped from every herdr call flume makes and from every `sluice` command it runs |
 | `REX_BLOCK`, `REX_SERVER` | the Rex terminal | the block a command runs in, on its server, read as its session; every `REX_*` stripped from every Rex call flume makes and from every `sluice` command it runs |

@@ -126,7 +126,7 @@ A failed run SHALL be an end, `failed`, recorded once and delivered to the place
 
 ### Requirement: A failure no stage takes waits on its caller
 
-Where a command stage's run failed and its `stage.end` reads nothing, because no transition of its state reads `failed` or its failures taken reached its bound, and no transition takes its exit, the stage SHALL keep working and the place SHALL wait on its caller for a failed command stage, with the failure's words, and stall after five minutes as any wait does (`a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes`).
+Where a command stage's run failed, no transition of its state reads `failed` or its failures taken reached its bound, and no transition takes its exit within the bound or to an end of the kind, the stage SHALL keep working and the place SHALL wait on its caller for a failed command stage, with the failure's words, and stall after five minutes as any wait does (`a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes`).
 
 #### Scenario: Past its bound
 
@@ -260,7 +260,7 @@ A conflict that a kind sends to a command stage SHALL count as one going-back of
 
 ### Requirement: A kind takes a failure on by its exit
 
-A failed run's exit SHALL be read by its state's transitions only while the stage's failures taken are fewer than its bound, or once its failure was taken. A failure taken by its exit SHALL count once as one taken by `failed` does, and its words SHALL go to the stage that runs agents next (`a-command-stages-failure-goes-on-only-where-its-kind-reads-it`).
+A failed run's exit SHALL be read by its state's transitions within the stage's bound, while its failures taken are fewer than it, or once its failure was taken. A failure taken by its exit SHALL count once as one taken by `failed` does, and its words SHALL go to the stage that runs agents next (`a-command-stages-failure-goes-on-only-where-its-kind-reads-it`).
 
 #### Scenario: An exit sent to an agent
 
@@ -276,3 +276,27 @@ A failed run's exit SHALL be read by its state's transitions only while the stag
 
 - **WHEN** that kind's move exits 5
 - **THEN** the place waits on its caller for the failed command stage at once
+
+### Requirement: An exit that ends the work has no bound
+
+Past the stage's bound, a failed run's exit SHALL be read where the tick that reads it takes the stage to a final state of a top region of the kind, since such an exit asks for no other try. A transition on `failed`, and one to the final state of a nested region, SHALL keep the bound (`a-command-stages-failure-goes-on-only-where-its-kind-reads-it`).
+
+#### Scenario: Nothing left to do past the bound
+
+- **WHEN** update@1's `main.move` gives `max_send_backs = 1`, reads exit 4 to its final state `passed` and any other failure to `main.fix`, `passed` sends a conflict to `main.move`, the move's first run fails and is fixed, the submission conflicts, and the move's next run takes the conflict in, leaves no change and exits 4
+- **THEN** the place's work is over as `done`, and nothing more is submitted
+
+#### Scenario: Two exits past the bound
+
+- **WHEN** a kind's `main.move` gives `max_send_backs = 1`, reads exit 4 to its final state `passed` and exit 2 to `main.fix`, its one failure was taken, and its run exits 2
+- **THEN** no agent starts, and the place waits on its caller for the failed command stage
+
+#### Scenario: A failure to a final state past the bound
+
+- **WHEN** a kind's `main.move` gives `max_send_backs = 1`, reads `{ final = "failed" }` to a final state, its one failure was taken, and its run fails again
+- **THEN** the place waits on its caller for the failed command stage
+
+#### Scenario: A nested region's final state past the bound
+
+- **WHEN** a command stage in a region nested in a state gives `max_send_backs = 1`, reads exit 4 to that region's final state, its one failure was taken, and its run exits 4
+- **THEN** the stage keeps working, and the place waits on its caller for the failed command stage

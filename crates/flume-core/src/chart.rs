@@ -296,26 +296,31 @@ impl Engine {
             &charts.chart,
         );
         let commands = crate::launch::command_paths(&charts.chart);
-        let runs = self.runs_ended(id, &held, statechart, chart, &state, &commands);
-        let snapshot = snapshot_of(&held, chart, &state, &ends, &runs, now);
+        let mut runs = self.runs_ended(id, &held, statechart, chart, &state, &commands);
         let proofs = BTreeMap::from([(
             atoms::START_SESSIONS.to_string(),
             atoms::STAGE_STARTED.to_string(),
         )]);
-        let tick =
-            match weir_engine::tick(&charts.chart, &charts.templates, &proofs, &state, &snapshot) {
-                Ok(tick) => tick,
-                Err(refusal) => {
-                    self.chart_failed(
-                        id,
-                        format!(
-                            "the statechart of {} did not tick at {}: {} (176)",
-                            place.id, refusal.path, refusal.reason
-                        ),
-                    );
-                    return Ticked::Nothing;
-                }
-            };
+        let tick_over = |runs: &BTreeMap<String, RunEnded>| {
+            let snapshot = snapshot_of(&held, chart, &state, &ends, runs, now);
+            weir_engine::tick(&charts.chart, &charts.templates, &proofs, &state, &snapshot)
+        };
+        serve_last_exits(&mut runs, |path, runs| {
+            tick_over(runs).is_ok_and(|tick| goes_to_an_end(&charts.chart, &tick, path))
+        });
+        let tick = match tick_over(&runs) {
+            Ok(tick) => tick,
+            Err(refusal) => {
+                self.chart_failed(
+                    id,
+                    format!(
+                        "the statechart of {} did not tick at {}: {} (176)",
+                        place.id, refusal.path, refusal.reason
+                    ),
+                );
+                return Ticked::Nothing;
+            }
+        };
         // The run is over once every top region holds a final state, as the
         // tick leaves it.
         let over = charts.chart.regions.iter().all(|(name, region)| {
@@ -602,7 +607,8 @@ untaken: None,
     /// it began otherwise than recorded, since that exit is the launcher's.
     /// A failed run's is given only while its stage's failures taken are
     /// fewer than its bound, or once its failure was taken and the
-    /// template's region reads `failed`
+    /// template's region reads `failed`; past the bound it is withheld,
+    /// for [`serve_last_exits`] to give where it ends the work
     /// (a-command-stages-failure-goes-on-only-where-its-kind-reads-it).
     fn runs_ended(
         &self,
@@ -648,7 +654,6 @@ untaken: None,
                 .as_ref()
                 .and_then(|end| end.ran.as_ref())
                 .and_then(|ran| ran.exit)
-                .filter(|_| served)
                 .filter(|_| {
                     run.start
                         .as_ref()
@@ -658,7 +663,8 @@ untaken: None,
             runs.insert(
                 path.clone(),
                 RunEnded {
-                    exit,
+                    exit: exit.filter(|_| served),
+                    withheld: exit.filter(|_| !served),
                     untaken: failed && at == Some(atoms::WORKING),
                     words: run.end.as_ref().and_then(|end| end.words.clone()),
                 },
@@ -1115,10 +1121,60 @@ pub(crate) struct StageEnded {
 struct RunEnded {
     /// The exit that `stage.exit` reads, none where it reads nothing.
     exit: Option<i32>,
+    /// The exit of a run that failed past its stage's bound, which
+    /// `stage.exit` reads only where it ends the work.
+    withheld: Option<i32>,
     /// Whether it failed and its kind took the failure on by nothing yet.
     untaken: bool,
     /// The failure's words.
     words: Option<String>,
+}
+
+/// Gives `stage.exit` each exit of `runs` withheld past its stage's bound
+/// where `ends`, asked of the run's path with that exit given, says that
+/// the kind then takes its stage to a final state: such an exit asks for
+/// no other try, which is what the bound counts. Any other stays withheld
+/// (a-command-stages-failure-goes-on-only-where-its-kind-reads-it).
+fn serve_last_exits(
+    runs: &mut BTreeMap<String, RunEnded>,
+    ends: impl Fn(&str, &BTreeMap<String, RunEnded>) -> bool,
+) {
+    let withheld: Vec<(String, i32)> = runs
+        .iter()
+        .filter_map(|(path, run)| Some((path.clone(), run.withheld?)))
+        .collect();
+    for (path, exit) in withheld {
+        let give = |runs: &mut BTreeMap<String, RunEnded>, exit| {
+            if let Some(run) = runs.get_mut(&path) {
+                run.exit = exit;
+            }
+        };
+        give(runs, Some(exit));
+        if !ends(&path, runs) {
+            give(runs, None);
+        }
+    }
+}
+
+/// Whether `tick` took the stage at `path` to a final state of `chart`'s
+/// own: out of its state and into a final one of a top region. A final
+/// state of a region nested in a state ends that state's work alone.
+fn goes_to_an_end(chart: &weir_engine::Statechart, tick: &weir_engine::Tick, path: &str) -> bool {
+    let Some((name, stage)) = path.rsplit_once('.') else {
+        return false;
+    };
+    let Some(region) = chart.regions.get(name) else {
+        return false;
+    };
+    tick.fired
+        .iter()
+        .any(|fired| fired.region == name && fired.from == stage && fired.to != stage)
+        && tick
+            .next
+            .regions
+            .get(name)
+            .and_then(|held| region.states.get(held))
+            .is_some_and(|state| state.is_final)
 }
 
 /// `stage.end` of each stage whose template region is live and working at
