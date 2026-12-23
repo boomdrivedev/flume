@@ -132,6 +132,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["111", "117"],
             run: a_retry_the_merge_queue_takes,
         },
+        Scenario {
+            name: "submit: each submission carries its place's priority",
+            cites: &["111", "117"],
+            run: each_submission_carries_its_priority,
+        },
+        Scenario {
+            name: "submit: a submit at a live entry's head names that entry's priority",
+            cites: &["111", "117"],
+            run: a_live_entrys_priority,
+        },
     ]
 }
 
@@ -142,10 +152,16 @@ const FAILED: &str = "check test-x failed";
 /// submission 1 made as `plans` first plans it and the later ones by the
 /// rest, under a watch that settles nothing.
 fn submitted(world: &World, plans: Vec<Plan>) -> Result<PlaceId, String> {
+    submitted_at(world, 0, plans)
+}
+
+/// [`submitted`], the fix launched at `priority`.
+fn submitted_at(world: &World, priority: i64, plans: Vec<Plan>) -> Result<PlaceId, String> {
     world.keep_watch();
     world.terminal.add_session("ops", AgentState::Waiting);
     let mut fix = launch("fix", "one", Some("mend it"));
     fix.recipients = vec!["ops".into()];
+    fix.priority = priority;
     launched(&world.engine.launch(&fix))?;
     let id = World::id("fix", "one");
     world.settle(&id);
@@ -990,5 +1006,78 @@ fn a_retry_the_merge_queue_takes(_: &()) -> Outcome {
         1,
         "goings-back once it is decided at once"
     );
+    Ok(())
+}
+
+/// The priority each submit the fake merge queue logged was made at, in
+/// order.
+fn submitted_priorities(world: &World) -> Vec<String> {
+    world
+        .queue
+        .log
+        .of("submit")
+        .iter()
+        .filter_map(|line| Some(line.rsplit_once(" at ")?.1.to_string()))
+        .collect()
+}
+
+/// The place's caller sets its priority.
+fn prioritised(world: &World, id: &PlaceId, priority: i64) -> Outcome {
+    match world.engine().priority(id, priority).refusal() {
+        Some(reason) => Err(format!("the priority {priority} was refused: {reason}")),
+        None => Ok(()),
+    }
+}
+
+fn each_submission_carries_its_priority(_: &()) -> Outcome {
+    let world = World::new();
+    let id = submitted_at(&world, 5, vec![Plan::Hold, Plan::Hold])?;
+    prioritised(&world, &id, -2)?;
+    world.commit("fix/one", &["more.rs"]);
+    retried(&world, &id)?;
+    ensure_eq!(
+        submitted_priorities(&world),
+        vec!["5", "-2"],
+        "the fix's submits"
+    );
+    let world = World::new();
+    world.keep_watch();
+    let spring = spring(&world)?;
+    prioritised(&world, &spring, 3)?;
+    world.queue.plan_submits(vec![Plan::Refuse(CLOSED.into())]);
+    refused(&retry(&world, &spring))?;
+    ensure_eq!(
+        world.queue.log.of("submit"),
+        vec!["submit train/spring named at 3".to_string()],
+        "the base place's submit"
+    );
+    let answer = take(&world, &spring);
+    ensure!(
+        answer.refusal().is_none(),
+        "the take was refused: {answer:?}"
+    );
+    ensure_eq!(
+        takes(&world),
+        vec!["take main into train/spring at 3".to_string()],
+        "the base place's take"
+    );
+    Ok(())
+}
+
+fn a_live_entrys_priority(_: &()) -> Outcome {
+    let world = World::new();
+    world.queue.give_open_entries_back();
+    let id = submitted_at(&world, 5, vec![Plan::Hold])?;
+    let first = ours(&world, &id)?.id;
+    prioritised(&world, &id, 9)?;
+    retried(&world, &id)?;
+    ensure_eq!(
+        submitted_priorities(&world),
+        vec!["5", "5"],
+        "the submits' priorities"
+    );
+    ensure_eq!(entries(&world).len(), 1, "the entries of the branch");
+    ensure_eq!(ours(&world, &id)?.id, first, "the fix's submission");
+    ensure_eq!(ends(&world, &id), Vec::<String>::new(), "the ends told");
     Ok(())
 }

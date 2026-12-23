@@ -784,7 +784,9 @@ flume priority <place> <n>
 
 Sets the place's priority, a whole number, negative allowed. A settle
 starts waiting stages by their stream's priority, then their place's,
-highest first, equals in the order they came to wait.
+highest first, equals in the order they came to wait. The merge queue is
+given the priority too: a change of it goes with the place's next
+submission, and the one already queued keeps its own.
 
 ## `flume tidy`
 

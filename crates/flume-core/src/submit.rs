@@ -942,6 +942,20 @@ impl Engine {
                     .unwrap_or_else(|| place.base_revision.clone()),
             }
         };
+        // The place's own live entry at this head keeps its priority, which
+        // its record gives: a merge queue gives an entry back only at the
+        // priority it was made at, and otherwise makes a new one behind
+        // those already queued (a-submission-carries-its-places-priority,
+        // a-submit-at-its-live-entrys-head-gives-that-entry-back).
+        let sent = match &head {
+            SubmitHead::Worktree { head } => head,
+            SubmitHead::Branch { revision, .. } => revision,
+        };
+        let priority = own
+            .as_ref()
+            .filter(|own| own.state.open() && own.head.as_ref() == Some(sent))
+            .and_then(|own| own.priority)
+            .unwrap_or(priority);
         match queue.submit(&place.place_ref(), &head, priority) {
             Submitted::Submitted { submission } => {
                 self.submitted(id, Some(&submission), None, &prior, before, None)

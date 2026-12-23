@@ -56,8 +56,14 @@ flume host submit the place. flume host sends sluice host one `submit`
 ask on sluice host's socket, as this command in the place would ask it:
 
 ```sh
-sluice submit <base> --drive <drive> --no-wait --json
+sluice submit <base> --drive <drive> --priority <n> --no-wait --json
 ```
+
+`<n>` is the place's [priority](/reference/commands/#flume-priority) as
+the submit is made, zero and negative numbers too; flume chooses none. A
+submit again at the head of the place's live entry names that entry's own
+priority instead, so the entry keeps its turn. A take of a base place's
+base names its priority the same way.
 
 flume runs no `sluice` command to submit. `<drive>` is the place's
 drive, the one status gives it, `local` among them, so sluice keeps the
