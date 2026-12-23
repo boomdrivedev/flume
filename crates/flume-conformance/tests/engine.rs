@@ -108,6 +108,18 @@ fn a_script_makes_its_change_again_after_a_conflict() {
     );
 }
 
+/// A kind that reads its command's exit, run alone as the drive store's
+/// scenarios are
+/// (a-command-stages-failure-goes-on-only-where-its-kind-reads-it).
+#[test]
+fn a_kind_reads_its_commands_exit() {
+    pass_all(
+        "a command's exit",
+        &engine::nothing_left::exits_read(),
+        || (),
+    );
+}
+
 /// seam-fakes' "A world's stores": a world that opens no store holds the
 /// store of `local` alone among its drives, the fake a scenario of one
 /// store reads, beside the fake store of the host, `flume_host`, which is

@@ -10,7 +10,7 @@ See proposal.md for the motivation. What stands today:
 - `Engine::submit_here` in `submit.rs` makes each submit, a due one and a caller's retry. It reads the base's records first, then claims, then submits the head, with or without a change in it.
 - A settle makes a due submission only once no agent of the place is live.
 - `Engine::over_when` makes a place's work over in one write, `PlaceEnded` committed before it.
-- The change `flume-gives-a-script-the-revision-that-its-change-conflicts-with` holds the base's revision that a conflict was tested against as `SubmissionHeld::onto`, until the next submit's claim. The apply stage takes that change in with the bolt's newest head before its first task.
+- The change `flume-gives-a-script-the-revision-that-its-change-conflicts-with` holds the base's revision that a conflict was tested against as `SubmissionHeld::onto`, until the next submit's claim. The apply stage takes that change's branch in by a merge as its first task.
 
 The claims that this design relies on:
 

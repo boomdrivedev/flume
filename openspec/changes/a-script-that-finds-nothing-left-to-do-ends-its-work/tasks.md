@@ -1,11 +1,11 @@
 # Tasks
 
-Each task names the narrowest check that shows it done; `<base>` is the branch that the place running it was cut from and lands on. The verify stage runs the repository's whole checks once. The first task needs `flume-gives-a-script-the-revision-that-its-change-conflicts-with` on `<base>`.
+Each task names the narrowest check that shows it done; `<base>` is the branch that the place running it was cut from and lands on. The verify stage runs the repository's whole checks once. The first task needs the branch of `flume-gives-a-script-the-revision-that-its-change-conflicts-with`, which lands on `<base>` before this change does.
 
 ## 1. A guard reads the exit
 
-- [ ] 1.1 The branch takes in `<base>`'s newest head by a merge, which holds `SubmissionHeld::onto`. Check: `sluice exec <base> -- moon run seams:test-files -- a_conflicts_revision_is_held`.
-- [ ] 1.2 `atoms.rs` binds `stage.exit` in `KIND_EVIDENCE`, and `snapshot_of` in `chart.rs` serves it at the region that holds the command stage (design 1), within the bound (design 2). A tick that leaves the stage by the exit counts one failure taken and keeps its words, once. The docs of `atoms.rs`, `takes_failure` and `tick_chart` say so. A new `crates/flume-conformance/src/engine/nothing_left.rs`, in the engine's scenarios, and a new test `a_kind_reads_its_commands_exit` in `tests/engine.rs` hold the scenarios of `statechart-kinds`' "A command's exit is evidence" and `command-stages`' "A kind takes a failure on by its exit". Check: `sluice exec <base> -- moon run conformance:test-files -- --test engine a_kind_reads_its_commands_exit`.
+- [x] 1.1 The branch takes in the branch of `flume-gives-a-script-the-revision-that-its-change-conflicts-with` at `650549eb0` by a merge, which holds `SubmissionHeld::onto`. Check: `sluice exec <base> -- moon run seams:test-files -- a_conflicts_revision_is_held`.
+- [x] 1.2 `atoms.rs` binds `stage.exit` in `KIND_EVIDENCE`, and `snapshot_of` in `chart.rs` serves it at the region that holds the command stage (design 1), within the bound (design 2). A tick that leaves the stage by the exit counts one failure taken and keeps its words, once. The docs of `atoms.rs`, `takes_failure` and `tick_chart` say so. A new `crates/flume-conformance/src/engine/nothing_left.rs`, in the engine's scenarios, and a new test `a_kind_reads_its_commands_exit` in `tests/engine.rs` hold the scenarios of `statechart-kinds`' "A command's exit is evidence" and `command-stages`' "A kind takes a failure on by its exit". Check: `sluice exec <base> -- moon run conformance:test-files -- --test engine a_kind_reads_its_commands_exit`.
 
 ## 2. A place with no change ends
 
