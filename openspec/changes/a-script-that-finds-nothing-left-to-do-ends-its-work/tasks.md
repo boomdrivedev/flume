@@ -1,0 +1,23 @@
+# Tasks
+
+Each task names the narrowest check that shows it done; `<base>` is the branch that the place running it was cut from and lands on. The verify stage runs the repository's whole checks once.
+
+## 1. The kind names the exit
+
+- [ ] 1.1 `ChartStage` in `crates/flume-seams/src/kinds.rs` has `nothing_exit: Option<i32>`, left out where none and defaulted where absent (design 1), and every place that builds a `ChartStage`, in the seams, the profile and its tests, and the conformance crate, gives it. A new test `a_stages_nothing_exit_is_held` in `round_trip.rs` holds `seam-contracts`' scenario "Kept, and absent". Check: `sluice exec <base> -- moon run seams:test-files -- a_stages_nothing_exit_is_held`.
+- [ ] 1.2 `map_chart_stage` in `crates/flume/src/profiles/kinds/weir/mod.rs` reads `nothing_exit` raw from the state's `params`, a value that is no integer or more than an `i32` a problem that names its path (design 1). The module's docs name it beside `command`. A new test `a_command_stages_nothing_exit_is_read` in `crates/flume/tests/profiles/kinds_weir.rs` holds both scenarios of `kinds-profile`. Check: `sluice exec <base> -- moon run flume:test-files -- a_command_stages_nothing_exit_is_read`.
+- [ ] 1.3 `chart_command_runs` in `crates/flume-core/src/launch.rs` refuses a `nothing_exit` outside 3 to 123, and `chart_stage_runs` refuses any, each naming the stage, the parameter and, for a code, the range (design 1). A new `crates/flume-conformance/src/engine/nothing_left.rs`, in the engine's scenarios, and a new test `a_script_that_finds_nothing_left_to_do_ends_its_work` in `tests/engine.rs`, which runs that module alone (design 5), hold the three scenarios of "A command stage may name the exit that says nothing was left to do". Check: `sluice exec <base> -- moon run conformance:test-files -- --test engine a_script_that_finds_nothing_left_to_do_ends_its_work`.
+
+## 2. The work ends by itself
+
+- [ ] 2.1 `read_run` in `crates/flume-core/src/command.rs` ends the run `finished` and the place's work `done` in one write through `over_when`, where the exit is the stage's `nothing_exit`, the launcher's word matched and the branch holds no commit past `base_revision` (designs 2 and 3); with such a commit the run fails with the words of design 3. The docs of `read_run` and of `over_when` say so. `nothing_left.rs` gains the scenarios of "A script that finds nothing left to do ends its place's work", "Work that holds a change of its own is never ended by its script" and "Any other end of a command stays as it was". Check: `sluice exec <base> -- moon run conformance:test-files -- --test engine a_script_that_finds_nothing_left_to_do_ends_its_work`.
+- [ ] 2.2 `read_run` leaves the run begun while another session of the place has a live start, but for a command's run that recorded its exit, once the branch is read to hold no commit of its own (design 4). `nothing_left.rs` gains the three scenarios of "The work ends once nothing else of the place runs". Check: `sluice exec <base> -- moon run conformance:test-files -- --test engine a_script_that_finds_nothing_left_to_do_ends_its_work`.
+
+## 3. The launcher reads it
+
+- [ ] 3.1 `what_ended` in `crates/flume-core/src/ends.rs` gives a `finished` end that holds a command's run as `<session> finished with nothing left to do`, and a conversation's finish as before (design 2), which a new unit test there, `a_run_with_nothing_left_to_do_says_so`, shows. Check: `sluice exec <base> -- moon run core:test-files -- a_run_with_nothing_left_to_do_says_so`.
+- [ ] 3.2 `nothing_left.rs` gains the scenarios of "Whoever launched the place reads that nothing was left to do": the notice, the inbox and the store for a launcher in a pane, the wait, and a role alone. Check: `sluice exec <base> -- moon run conformance:test-files -- --test engine a_script_that_finds_nothing_left_to_do_ends_its_work`.
+
+## 4. The guide
+
+- [ ] 4.1 "Command stages" in `site/src/content/docs/guides/kinds.mdx` lists `nothing_exit` in the table of parameters, with the codes it may be and that left out no exit ends the work. "Its end" shows a script that exits with it where the pin already holds the newest version, and says what then happens, what the launcher reads, that work with a commit of its own fails instead, and that stages side by side end first. The list of refused launches names the parameter. `guides/callers-and-holds.md` says that a script can end the work `over/done`, which its run's end `finished` announces. `reference/state.md` says when flume itself commits `done`, and when a command's run ends `finished`. Check: `sluice exec <base> -- moon run site:build`.
