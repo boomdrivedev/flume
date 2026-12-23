@@ -30,7 +30,7 @@ The seams SHALL give a place's agent's address, `place/<kind>--<name>/<token>`, 
 
 ### Requirement: The store holds the times of a recipient's notices
 
-The store seam's host documents SHALL hold, by recipient, when its last notice was posted, how many were posted since something was first unread, and when its agent last ended a turn since, written by compare-and-set on its version and removed as every host document is, a host's state written before reading as holding none (`a-hosts-own-bookkeeping-stays-apart-from-every-drive`).
+The store seam's host documents SHALL hold, by recipient, when its last notice was posted, how often it was posted again since one covered something new, and when its agent last ended a turn since, written by compare-and-set on its version and removed as every host document is, a host's state written before reading as holding none (`a-hosts-own-bookkeeping-stays-apart-from-every-drive`).
 
 #### Scenario: Two recipients' times
 

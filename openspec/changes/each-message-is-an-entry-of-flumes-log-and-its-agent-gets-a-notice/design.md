@@ -55,30 +55,32 @@ Three readings decide every step, each a function of `deliveries.rs` over `Owing
 
 - **Unconfirmed**: owed to the recipient, whatever its age. No reading here asks the expiry, which only labels a delivery as expired (`a-deliverys-expiry-is-fixed-when-recorded-and-an-expired-one-stays-shown@2b19422319e1`).
 - **Unread**: unconfirmed, and handed to the recipient by nothing but notices. An inbox, a wait, a session's start and a hand-over that an earlier release recorded by `message` are reads.
-- **Due**: something is unread, and either none of it was noticed, or the wait since the last notice has passed and the agent waits now or ended a turn since that notice.
+- **Due**: something is unread, and either none of it was noticed, or the wait since the last notice has passed, nothing reads the agent asking a person, and the agent waits now or ended a turn since that notice.
 
-The wait is ten minutes after the first notice and twice as long after each later one, a day at most: 10, 20, 40, 80, 160, 320, 640 and 1,280 minutes, then a day. A delivery left unread for a week draws about 14 lines. A notice covers everything unread when it is posted.
+The wait is ten minutes after a notice that covered something new, and twice as long after each one posted again, a day at most: 10, 20, 40, 80, 160, 320, 640 and 1,280 minutes, then a day. A delivery left unread for a week draws about 14 lines. A notice covers everything unread when it is posted.
+
+A new delivery sets the wait back to ten minutes, counted from the last notice. So one that comes within ten minutes of a notice is told when they pass, and one that comes later is told at the next settle that finds the agent at rest. The notice that covers it starts the doubling again. However many come, one line is posted in ten minutes at most, and a new message never waits out a day behind a notice that was lost.
 
 So one notice stands at a time, and what comes while it stands waits for the next one. Once the agent reads its inbox nothing noticed is unread, the count starts again, and the next delivery is noticed at once.
 
-An agent that asks a person all night waits at no settle and ends no turn, so the one line stands until morning. An agent on a long turn gets no second line before the turn ends.
+An agent that asks a person is posted nothing again, whatever came and whether or not it ended a turn before it asked, so one line stands until morning. An agent on a long turn gets no second line before the turn ends.
 
 `of_an_over` names the two ends that no notice carries by their keys, `over/dropped` and `over/done`, a caller's own acts. Every other end is told and wakes a role, `over/nothing` among them, whichever of the two changes lands first (`each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it@fdd3edb4ad56`).
 
 Alternatives:
 
 - One notice for each delivery. Not taken: `a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch` rules one notice for all.
-- A new delivery starts the count again. Not taken: an agent that reads nothing would then get a line for each message, which is the pile that the rule forbids.
+- The ten minutes counted from the new delivery. Not taken: it holds a message back for no reason where the last notice is hours old.
 
 ### 3a. The times of the repeats stay on the host
 
-The first notice that covers a delivery is its one hand-over by `notice`, an event of the delivery's store. A repeat writes no event for it. An end's delivery is in the store of its drive, which syncs, so a repeat recorded there would go to the cloud each time.
+The first notice that covers a delivery is its one hand-over by `notice`, an event of the delivery's store. A notice posted again hands nothing over: it only reminds the agent, and is no event of any store. An end's delivery is in the store of its drive, which syncs, so a repeat recorded there would go to the cloud each time.
 
-`HostKey::Notices { recipient }` names a document of the host, `NoticeTimes { at, posted, turn_ended }`: when the last notice was posted, how many were since something was first unread, and when the agent last ended a turn since. It is written by compare-and-set after each post, and removed by the settle that reads nothing noticed unread, or that finds the address's place ended.
+`HostKey::Notices { recipient }` names a document of the host, `NoticeTimes { at, again, turn_ended }`: when the last notice was posted, how often it was posted again since one covered something new, and when the agent last ended a turn since. It is written by compare-and-set after each post, and removed by the settle that reads nothing noticed unread, or that finds the address's place ended.
 
 `turn_ended` is set by the settle that the agent's on-quiet hook runs, and by a settle that reads the agent waiting, each only while a notice stands and once for each notice. No timer is added: `settle_host` already runs `hand_batches(None)` at each settle of the watch.
 
-With no document, or one older than the newest hand-over by `notice` of something unread, the last notice is that hand-over and the count is one. So a lost document costs one early line and no silence.
+With no document, or one older than the newest hand-over by `notice` of something unread, the last notice is that hand-over, posted again no time. So a lost document costs one early line and no silence.
 
 A settle claims each delivery of a repeat at flume host as it does for a first notice, then reads the store and the document again, and posts only where the notice is still due. So two settles post one. A crash between the post and the write costs one extra line.
 
@@ -125,7 +127,7 @@ The profile's `SessionStart` and `UserPromptSubmit` hooks, after the secret chec
 
 A write taken whole is `Posted`. No address, no socket, a refusal or the bound passed is `NotReached`. The socket answers nothing, so flume never knows from it that the agent read the line; the agent's `flume inbox` says that.
 
-Each start's `own-settings.json` holds `crossSessionInbound` as `accept` with the agent's resolved keys, and `--settings` always names the file. The key joins the profile's reserved keys, owned by flume's notices, so no layer can hold them back. `a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key@936f63ba9647` gives flume this key at each start. A setting of the program's managed policy comes first and may still refuse; then the notice is never read, is posted again as decision 3 gives, and status shows it unread.
+Each start's `own-settings.json` holds `crossSessionInbound` as `accept` with the agent's resolved keys, and `--settings` always names the file. The key joins the profile's reserved keys, owned by flume's notices, so no layer can hold them back. `a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key@5775c8cd4155` has the profile reserve this one key and flume give it at each start, where no layer gives a key too. A setting of the program's managed policy comes first and may still refuse; then the notice is never read, is posted again as decision 3 gives, and status shows it unread.
 
 The variable's name, the setting's schema and the frame's fields are fragments that the `check-tools` layer finds in the pinned release.
 
@@ -137,7 +139,7 @@ Each item says when it was recorded and how long ago, and gives the command that
 
 ### 9. Hibernation, and waking
 
-No settle hibernates an idle stage, or one that waits on its round, while its address has an unread delivery or an unconfirmed message, and `flume hibernate` unforced is refused naming the message. An agent kept open for an answer hibernates at the end of its time, since nothing is posted to it while it waits, and its next session's prompt gives it the message (`each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice@e887a29e4e74`).
+No settle hibernates an idle stage, or one that waits on its round, while its address has an unread delivery or an unconfirmed message, and `flume hibernate` unforced is refused naming the message. A message never lengthens the time that an agent is kept open for an answer, since nothing is posted to that agent. It hibernates at the end of that time, and its next session's prompt gives it the message (`each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice@e83ce2b78f33`).
 
 A hibernating stage that waits on no answer is resumed by a settle that reads something unread at its address, and a role with no run is woken then, whether or not a notice covered it before. The new session's prompt reads it, so this runs once. A delivery that a run read and never confirmed wakes nothing.
 
@@ -149,14 +151,14 @@ The ended place's document is not kept for a message: it goes once its ends are 
 
 ### 11. Status
 
-`PendingMessage` gains `state`, `waiting`, `noticed` or `confirmed`, `since`, `noticed_at`, the last notice's time with the repeats, `notices`, how many were posted, both from decision 3a's document or else the log, `read`, when and by what, and `waits`, what a waiting message waits on, the next notice and when it is due among them, worked out at the ask from the held state and the agent's readings. A message read with no notice before it is `noticed`. A place's status gains `messages`, those at its agent's address in the order recorded, the confirmed among them; a role's address keeps its own list. An agent's list of messages goes with the start's.
+`PendingMessage` gains `state`, `waiting`, `noticed` or `confirmed`, `since`, `noticed_at`, when the last notice was posted, from decision 3a's document or else the log, `read`, when and by what, and `waits`, what a waiting message waits on, the next notice and when it is due among them, worked out at the ask from the held state and the agent's readings. A message read with no notice before it is `noticed`. A place's status gains `messages`, those at its agent's address in the order recorded, the confirmed among them; a role's address keeps its own list. An agent's list of messages goes with the start's.
 
 ### Claims this design relies on
 
 Each of these three is cited at a version that waits for the person's yes, and the build waits for that yes:
 
-- `each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice@e887a29e4e74`
-- `a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key@936f63ba9647`
+- `each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice@e83ce2b78f33`
+- `a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key@5775c8cd4155`
 - `each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it@fdd3edb4ad56`
 
 The others stand accepted: `a-message-reaches-its-agent-or-waits-and-never-answers-its-question`, `a-message-is-a-delivery-of-flumes-store-of-the-host`, `a-deliverys-expiry-is-fixed-when-recorded-and-an-expired-one-stays-shown`, `a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch`, `a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares`, `a-launch-carries-its-callers-settings-holds-recipients-and-mark`, `flume-host-holds-the-claims-of-hand-overs-in-flight`, `a-hosts-own-bookkeeping-stays-apart-from-every-drive`, `flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt`, `a-settle-reads-only-the-places-where-something-is-pending`, `a-place-moves-on-as-soon-as-a-settle-reads-that-it-may`, `a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume`, `a-resume-goes-on-with-the-hibernating-stages-own-session`, `flumes-store-keeps-each-place-after-its-document-goes`, `flume-runs-every-program-its-terminal-can-start-under-a-profile`, `code-outside-a-profile-names-no-tool`, `an-agent-gets-only-its-prompts-settings-identity-and-place-in-its-login-environment`, `each-surface-answers-from-one-core-in-one-form-that-only-gains-fields`, `status-gives-each-fact-of-each-place-with-where-it-came-from`, `no-terminal-settles-a-place` and `a-fake-is-proved-by-its-seams-suite-alone`.
@@ -164,8 +166,8 @@ The others stand accepted: `a-message-reaches-its-agent-or-waits-and-never-answe
 ## Risks / Trade-offs
 
 - [Claude Code's docs give the inbox and not the full form of a post, so a release may change it] → The live walkthrough posts one notice to the pinned release and reads it back, and a `check-tools` test finds each fragment the post rests on, so a moved pin that breaks it fails.
-- [A session holds or drops the notice, and the socket says nothing] → It stays unread, is posted again, and status says when and how often.
-- [A message that comes while a notice stands waits for the next one, up to a day where the agent has read none for days] → The standing line already names the inbox that gives it, one read of the inbox starts the count again, and status says when the next notice is due.
+- [A session holds or drops the notice, and the socket says nothing] → It stays unread, is posted again, and status says when the last was.
+- [A message that comes while the agent asks a person, or in a long turn after a notice, waits until the question or the turn ends] → The standing line already names the inbox that gives it, and status says what the message waits on.
 - [An agent never reads its inbox] → About 14 lines in the first week and one a day after, and one event for each delivery.
 - [A place's agent launches a place and ends before it does] → The launched place's ends stay owed to an address no agent reads, as they did to a session that was gone. Status gives them, and `flume confirm --recipient <address>` ends them.
 - [An address with a long unconfirmed backlog makes a long first prompt] → Each item says its age and its confirm, and one confirm of the last ends them all.

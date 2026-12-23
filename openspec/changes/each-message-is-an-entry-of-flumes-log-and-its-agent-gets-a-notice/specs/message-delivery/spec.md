@@ -44,7 +44,7 @@ A message to a place SHALL be recorded as one delivery at the address of the pla
 
 ### Requirement: One notice stands for all that waits
 
-A settle that reads a delivery unread at an address, with nothing unread there noticed before, SHALL post one notice for everything unread, however old. A delivery is unread until its recipient confirms it, or an inbox, a wait or a session's start hands it over. While a notice stands over anything unread, what comes SHALL wait for the next (`a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch`).
+A settle that reads a delivery unread at an address, with nothing unread there noticed before, SHALL post one notice for everything unread, however old. A delivery is unread until its recipient confirms it, or an inbox, a wait or a session's start hands it over. While a notice stands over anything unread, what comes SHALL wait for the next one (`a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch`).
 
 #### Scenario: Two messages at once
 
@@ -63,12 +63,17 @@ A settle that reads a delivery unread at an address, with nothing unread there n
 
 ### Requirement: A notice with no read after it is posted again
 
-While anything a notice covered is unread, a settle SHALL post one notice again for all that is unread: ten minutes after the first, then after twice as long each time, a day at most. It SHALL post again only to an agent that waits, or that ended a turn since the last notice. Once nothing noticed is unread, the next delivery SHALL be noticed at once (`each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice`).
+While anything a notice covered is unread, a settle SHALL post one notice again for all that is unread: ten minutes after the last, then after twice as long each time, a day at most. A new delivery SHALL set that wait back to ten minutes. It SHALL post again only to an agent that waits, or that ended a turn since the last notice, and never to one that asks a person (`each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice`).
 
 #### Scenario: Each repeat waits twice as long
 
 - **WHEN** the engine scenario `messages: an unread notice is posted again after twice as long each time` leaves a message unread by an agent that waits, and settles each minute for a week of the fake clock
 - **THEN** the posts come at once, then 10, 20, 40, 80, 160, 320, 640 and 1,280 minutes after the one before, and then a day after the one before
+
+#### Scenario: A new message sets the wait back
+
+- **WHEN** the engine scenario `messages: a new message sets the wait back to ten minutes` leaves a message unread by an agent that waits until the wait is 320 minutes, records a second message a minute after the last notice, and a third 30 minutes after a notice whose wait is 80 minutes
+- **THEN** the second is noticed ten minutes after that last notice and the waits after it are 10, 20 and 40 minutes, and the third is noticed at the settle that follows it, with ten minutes to the next
 
 #### Scenario: An agent that asks all night
 
@@ -79,6 +84,11 @@ While anything a notice covered is unread, a settle SHALL post one notice again 
 
 - **WHEN** the engine scenario `messages: a long turn takes no second notice until it ends` posts a notice to an agent that works for an hour, and the agent then ends that turn, reads nothing and works again
 - **THEN** nothing is posted in the hour, and the first settle after the turn's end posts one notice while the agent works
+
+#### Scenario: A turn that ended, then a question
+
+- **WHEN** the engine scenario `messages: an agent that asks is posted nothing again` posts a notice to an agent that ends a turn, reads nothing, works again and asks a person, and settles for an hour
+- **THEN** nothing is posted while it asks, and the first settle that reads the question answered posts one notice
 
 #### Scenario: Read and not confirmed
 
@@ -184,9 +194,9 @@ Once a message to a place is recorded, `flume message` SHALL ask flume host to s
 - **WHEN** the end-to-end test `a_message_asks_flume_host_to_settle_its_place` in `crates/flume/tests/commands.rs` runs `flume message` to a place under a caller's watch over the host, a listener of the test's at the socket the command reaches
 - **THEN** the listener reads one ask to settle the place, and the command exits 0 with the message's key and the message waiting in the status it gives
 
-### Requirement: A repeated notice is a fact of the host alone
+### Requirement: A notice posted again hands nothing over
 
-The first notice that covers a delivery SHALL be recorded as its one hand-over by `notice` in the delivery's store. A repeat SHALL record nothing there for a delivery noticed before. When a recipient's last notice was posted, how many were, and when its agent last ended a turn since SHALL be kept in a document of the host, removed once nothing noticed is unread there (`each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice`, `a-hosts-own-bookkeeping-stays-apart-from-every-drive`).
+The first notice that covers a delivery SHALL be its one hand-over by `notice`, an event of the delivery's store. A notice posted again SHALL hand over nothing and be no event of any store. The host SHALL keep, in a document of its own, when a recipient's last notice was posted, how often again, and when its agent last ended a turn since, removed once nothing noticed is unread (`a-hosts-own-bookkeeping-stays-apart-from-every-drive`).
 
 #### Scenario: An end unread for a week
 

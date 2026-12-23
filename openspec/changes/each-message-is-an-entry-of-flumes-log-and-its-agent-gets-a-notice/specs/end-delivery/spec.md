@@ -115,7 +115,7 @@ An end's delivery SHALL keep, as its message, one line naming the place, the fir
 
 ### Requirement: A hand-over delivers nothing
 
-An end SHALL stay owed to a recipient until that recipient confirms its delivery's key or the key of a delivery numbered after it in the same store: a notice, a wait, the inbox, a session's start, a timeout and an expiry SHALL confirm nothing. Each hand-over, a repeated notice apart, SHALL be an event of its delivery's store, with to whom, when and by what, and a notice SHALL go to a recipient only while nothing but a notice has handed it the end (43; weir 103; core.25).
+An end SHALL stay owed to a recipient until that recipient confirms its delivery's key or the key of a delivery numbered after it in the same store: a notice, a wait, the inbox, a session's start, a timeout and an expiry SHALL confirm nothing. Each hand-over SHALL be an event of its delivery's store, with to whom, when and by what, and a notice posted again SHALL be none. A notice SHALL go to a recipient only while nothing but a notice has handed it the end (43; weir 103; core.25).
 
 #### Scenario: Handed and stopped before acting
 

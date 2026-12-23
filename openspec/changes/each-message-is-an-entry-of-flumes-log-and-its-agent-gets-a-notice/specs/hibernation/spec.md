@@ -103,12 +103,12 @@ What is unread at the address of a place whose current stage hibernates, a role'
 
 ### Requirement: A role's place holding a batch is not hibernated on its idling
 
-A place whose address, a role's or its agent's own, holds something unread or a message unconfirmed SHALL NOT be hibernated on its idling, since its agent has yet to act on it; the end of an agent's time kept open for an answer SHALL hibernate it all the same (198, 212, 214; `each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice`).
+A place whose address, a role's or its agent's own, holds something unread or a message unconfirmed SHALL NOT be hibernated on its idling, since its agent has yet to act on it; a message SHALL never lengthen the time that an agent is kept open for an answer, whose end hibernates it (198, 212, 214; `each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice`).
 
 #### Scenario: Kept open for an answer
 
-- **WHEN** a code agent kept open for its answer has a message unconfirmed at its address, and its time kept open ends
-- **THEN** the settle hibernates it, and status gives the message waiting on the stage's answer
+- **WHEN** a code agent kept open for its answer has a message come to its address and stay unconfirmed, and its time kept open ends
+- **THEN** its end gives the same time kept open until as before the message, the settle at that time hibernates it, and status gives the message waiting on the stage's answer
 
 #### Scenario: A batch the terminal could not hand
 

@@ -2,12 +2,12 @@
 
 ### Requirement: Status gives each message at a place's agent's address
 
-With a place, status SHALL give its agent's address and each message there in the order recorded: its key, first line, sender and time, whether it is waiting, noticed or confirmed and since when, when its last notice was posted and how many were, when and by what it was read, whether it is expired, and what a waiting one waits on. The person's form SHALL give the same (`a-message-reaches-its-agent-or-waits-and-never-answers-its-question`).
+With a place, status SHALL give its agent's address and each message there in the order recorded: its key, first line, sender and time, whether it is waiting, noticed or confirmed and since when, when its last notice was posted, when and by what it was read, whether it is expired, and what a waiting one waits on. The person's form SHALL give the same (`a-message-reaches-its-agent-or-waits-and-never-answers-its-question`).
 
 #### Scenario: A message in each state
 
 - **WHEN** the engine scenario `place status: status gives each message at a place's address` asks status of a begun fix, its agent working and giving no channel, with one message confirmed, one noticed twice and unread, and one waiting
-- **THEN** status gives the three in that order, the second with two notices and the later one's time, and the third waiting on its agent's work
+- **THEN** status gives the three in that order, the second with the later notice's time, and the third waiting on its agent's work
 
 #### Scenario: A message behind a standing notice
 
