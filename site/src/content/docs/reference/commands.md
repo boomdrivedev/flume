@@ -1046,7 +1046,9 @@ The cloud sends the account's drives on the socket, whole, as
 when the socket opens and again when a drive is made, renamed or
 removed. While the socket is open, flume host keeps those drives in the
 account's `host.toml` where they differ from the file's, and keeps every
-other key of the file as it is. It writes no other file. A `host.toml`
+other key of the file as it is. The message names no stores, so each
+drive that the file already names keeps its `stores` as the attach wrote
+them, and a drive new to the file has none. It writes no other file. A `host.toml`
 that does not begin with the attach's line is a person's: flume host
 leaves it as it is, and says so in one line on each connection.
 
