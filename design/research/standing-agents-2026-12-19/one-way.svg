@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 380" role="img" aria-label="One way up a follow: shop and warehouse follow toolkit; their agents start conversations with the agents of toolkit; toolkit publishes versions and claims to every follower">
+<style>
+  :root { --ink:#1d1d1b; --muted:#6b6a66; --line:#dedbd3; --panel:#ffffff; --bg:#fbfaf7; --acc:#2f5fd0; --acc-soft:#e6edfb; --warm:#c0621b; --warm-soft:#fbeee3; --good:#2e7d4f; --good-soft:#e3f3e9; }
+  @media (prefers-color-scheme: dark) { :root { --ink:#ecebe6; --muted:#a3a19a; --line:#3a3934; --panel:#1f1f1c; --bg:#161614; --acc:#86a8ff; --acc-soft:#23304d; --warm:#f0a062; --warm-soft:#3d2b1c; --good:#6fd19a; --good-soft:#1d3326; } }
+  text { fill: var(--ink); font-family: -apple-system, "Segoe UI", Inter, sans-serif; font-size: 13px; }
+  .bg { fill: var(--bg); }
+  .muted { fill: var(--muted); } .b { font-weight: 600; } .s { font-size: 11px; } .l { font-size: 15px; }
+  .box { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; }
+  .drive { fill: var(--panel); stroke: var(--ink); stroke-width: 1.2; }
+  .role { fill: var(--acc-soft); stroke: var(--acc); stroke-width: 1.2; }
+  .op { fill: var(--warm-soft); stroke: var(--warm); stroke-width: 1.2; }
+  .goodbox { fill: var(--good-soft); stroke: var(--good); stroke-width: 1.2; }
+  .a-warm { stroke: var(--warm); fill: none; stroke-width: 2; }
+  .a-acc { stroke: var(--acc); fill: none; stroke-width: 2; }
+  .a-good { stroke: var(--good); fill: none; stroke-width: 2; }
+  .a-mute { stroke: var(--muted); fill: none; stroke-width: 1.5; stroke-dasharray: 5 4; }
+  .hw { fill: var(--warm); } .ha { fill: var(--acc); } .hg { fill: var(--good); } .hm { fill: var(--muted); }
+  .line { stroke: var(--line); stroke-width: 1; }
+  .btnp { fill: var(--acc); } .btnt { fill: var(--panel); font-size: 11px; }
+  .btn { fill: var(--panel); stroke: var(--line); }
+  .dot-y { fill: var(--warm); } .dot-w { fill: var(--good); } .dot-s { fill: var(--muted); }
+</style>
+<defs>
+  <marker id="hw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hw"/></marker>
+  <marker id="ha" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ha"/></marker>
+  <marker id="hg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hg"/></marker>
+  <marker id="hm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hm"/></marker>
+</defs>
+<rect class="bg" x="0" y="0" width="900" height="380"/>
+<text x="20" y="22" class="b l">An agent starts a conversation only up a follow; the rest comes down as what is published</text>
+<rect x="300" y="40" width="300" height="110" rx="12" class="drive"/>
+<text x="316" y="64" class="b">toolkit</text><text x="316" y="81" class="muted s">a drive that others follow</text>
+<circle cx="400" cy="112" r="24" class="role"/><text x="400" y="116" text-anchor="middle" class="s">design</text>
+<circle cx="500" cy="112" r="24" class="role"/><text x="500" y="116" text-anchor="middle" class="s">ops</text>
+<rect x="30" y="240" width="300" height="110" rx="12" class="drive"/>
+<text x="46" y="264" class="b">shop</text><text x="46" y="281" class="muted s">follows toolkit</text>
+<circle cx="130" cy="312" r="24" class="role"/><text x="130" y="316" text-anchor="middle" class="s">design</text>
+<circle cx="230" cy="312" r="24" class="role"/><text x="230" y="316" text-anchor="middle" class="s">ops</text>
+<rect x="570" y="240" width="300" height="110" rx="12" class="drive"/>
+<text x="586" y="264" class="b">warehouse</text><text x="586" y="281" class="muted s">follows toolkit</text>
+<circle cx="670" cy="312" r="24" class="role"/><text x="670" y="316" text-anchor="middle" class="s">design</text>
+<circle cx="770" cy="312" r="24" class="role"/><text x="770" y="316" text-anchor="middle" class="s">ops</text>
+<path d="M 236 288 C 280 220, 470 210, 495 138" class="a-acc" marker-end="url(#ha)"/>
+<text x="290" y="214">a message to toolkit/ops</text>
+<text x="290" y="230" class="muted s">both then write in it</text>
+<path d="M 664 288 C 620 220, 430 210, 405 138" class="a-acc" marker-end="url(#ha)"/>
+<text x="610" y="200" text-anchor="end">message naming no role</text>
+<text x="610" y="216" text-anchor="end" class="muted s">taken by design</text>
+<path d="M 300 90 C 150 100, 80 170, 70 236" class="a-good" marker-end="url(#hg)"/>
+<path d="M 600 90 C 750 100, 820 170, 830 236" class="a-good" marker-end="url(#hg)"/>
+<text x="30" y="140">published to</text><text x="30" y="156">every follower:</text>
+<text x="30" y="172" class="muted s">versions and claims</text>
+<text x="870" y="140" text-anchor="end">the same for</text><text x="870" y="156" text-anchor="end">each follower</text>
+<path d="M 332 330 L 568 330" class="a-mute"/>
+<text x="450" y="322" text-anchor="middle" class="muted s">no follow between them: only a connection</text>
+</svg>
