@@ -147,7 +147,7 @@
 //! (a-connected-host-registers-the-repositories-its-configuration-gives-each-drive).
 
 use crate::host::repositories::Repositories;
-use crate::line::{Bounds, Lines};
+use crate::line::{Bounds, Lines, Until};
 use crate::resident::LeadAsk;
 use crate::resident::{Say, GATHER};
 use flume_core::{Answer, Engine};
@@ -762,7 +762,23 @@ impl flume_seams::Submitter for SocketSubmitter {
 /// say why. It waits for no settle, builds no core and starts no process
 /// (nothing-detached).
 pub fn settle_at(socket: &Path, settling: &Settling) -> Result<(), String> {
-    let answer = ask_at(socket, Some(&Ask::Settle(settling.clone())))?;
+    settle_bounded(socket, settling, Bounds::each(WITHIN))
+}
+
+/// Asks as [`settle_at`] does, and waits at most `within` in all, for the
+/// connection, the hello and the answer together. A hook that an agent
+/// waits on asks so
+/// (each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up).
+pub fn settle_within(socket: &Path, settling: &Settling, within: Duration) -> Result<(), String> {
+    let bounds = Bounds {
+        until: Some(Until::new(std::time::Instant::now() + within)),
+        ..Bounds::each(within)
+    };
+    settle_bounded(socket, settling, bounds)
+}
+
+fn settle_bounded(socket: &Path, settling: &Settling, bounds: Bounds) -> Result<(), String> {
+    let answer = asked_within(socket, Some(&Ask::Settle(settling.clone())), bounds)?;
     match answer.get("taken") {
         Some(Value::Bool(true)) => Ok(()),
         _ => Err(format!("flume host did not take the settle: {answer}")),
@@ -823,9 +839,12 @@ fn ask_at(socket: &Path, ask: Option<&Ask>) -> Result<Value, String> {
 /// why no answer came, or flume host's refusal. It waits at most `within`
 /// for each line, and puts no bound on the whole answer.
 fn asked_at(socket: &Path, ask: Option<&Ask>, within: Duration) -> Result<Value, String> {
-    let mut host = Lines::connect(socket, PEER, Bounds::each(within), |error| {
-        unanswered(socket, error)
-    })?;
+    asked_within(socket, ask, Bounds::each(within))
+}
+
+/// Asks as [`asked_at`] does, its waits bounded by `bounds`.
+fn asked_within(socket: &Path, ask: Option<&Ask>, bounds: Bounds) -> Result<Value, String> {
+    let mut host = Lines::connect(socket, PEER, bounds, |error| unanswered(socket, error))?;
     host.send(&crate::version::hello(), "the hello")?;
     let named = host.line("its hello")?;
     if named.get("version").and_then(Value::as_str).is_none() {
@@ -2515,6 +2534,30 @@ mod tests {
         assert_eq!(served.held.settles.lock().unwrap()[0].0, "/p");
         served.stop.cancel();
         served.handle.await.unwrap();
+    }
+
+    #[test]
+    fn a_hooks_settle_ask_ends_at_its_moment() {
+        // flume host accepts the connection and answers nothing.
+        let socket = scratch("settle-silent").join("host.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        let accepted = std::thread::spawn(move || listener.accept().unwrap());
+        let asked = Settling {
+            place: "/p".into(),
+            on_quiet: false,
+        };
+        let began = std::time::Instant::now();
+        let words = settle_within(&socket, &asked, Duration::from_millis(300)).unwrap_err();
+        let took = began.elapsed();
+        assert_eq!(
+            words,
+            "flume host did not give its hello within 300ms, the most a client waits on its socket"
+        );
+        assert!(
+            took >= Duration::from_millis(300) && took < Duration::from_secs(5),
+            "the ask ended after {took:?}"
+        );
+        drop(accepted.join().unwrap());
     }
 
     /// command-line's "A read with a control": a `read` ask gives the
