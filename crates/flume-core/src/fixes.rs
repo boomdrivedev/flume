@@ -727,7 +727,8 @@ impl Engine {
     /// Writes how the fix `held` ended onto its base place's fixes, by
     /// compare-and-set, once its work is over: landed with its commit, or
     /// dropped, the base place then waiting on its caller with words
-    /// naming the fix; a base place whose document is gone takes nothing.
+    /// naming the fix and whether it held nothing to submit; a base place
+    /// whose document is gone takes nothing.
     /// True once written or nothing is to be written, so the fix is tidied
     /// only after.
     pub(crate) fn fix_ended(&self, held: &HeldState, over: &Over) -> bool {
@@ -742,6 +743,15 @@ impl Engine {
         };
         let short = held.place.short();
         let id = &held.place.id;
+        let nothing = held
+            .ends
+            .iter()
+            .any(|end| matches!(end.of, EndOf::Nothing { .. }));
+        let how = if nothing {
+            "ended with nothing to submit"
+        } else {
+            "was dropped"
+        };
         let written = self.update(&of.place, |base| {
             let Some(fix) = base
                 .fixes
@@ -756,7 +766,7 @@ impl Engine {
             fix.ended = ended.clone();
             if ended == FixEnded::Dropped && base.phase == Phase::Live {
                 base.submission.waiting = Some(format!(
-                    "its fix {short}, launched for {}, was dropped",
+                    "its fix {short}, launched for {}, {how}",
                     cause_words(&of.cause)
                 ));
             }
