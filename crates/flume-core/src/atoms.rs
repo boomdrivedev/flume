@@ -48,8 +48,19 @@ pub const PLACE_SUBMISSION: &str = "place.submission";
 /// How many times flume submitted the place.
 pub const PLACE_SUBMISSIONS: &str = "place.submissions";
 
+/// The exit of a command stage's run, an integer, read from the held
+/// state by the transitions of the state that runs it once the run ended
+/// with an exit recorded. Its kind gives each exit its meaning
+/// (a-command-stages-failure-goes-on-only-where-its-kind-reads-it).
+pub const STAGE_EXIT: &str = "stage.exit";
+
 /// The evidence a kind may read.
-pub const KIND_EVIDENCE: [&str; 3] = [REGION_ENTERED, PLACE_SUBMISSION, PLACE_SUBMISSIONS];
+pub const KIND_EVIDENCE: [&str; 4] = [
+    REGION_ENTERED,
+    PLACE_SUBMISSION,
+    PLACE_SUBMISSIONS,
+    STAGE_EXIT,
+];
 
 /// The stage template's effect: its stage's sessions written into the
 /// place's held state.

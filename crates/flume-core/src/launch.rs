@@ -563,7 +563,7 @@ impl Engine {
     /// take reads its base now, so a decision the copy got wrong is a take
     /// its launch refuses or a decline the next run of the lead decides
     /// again.
-    fn base_held(
+    pub(crate) fn base_held(
         &self,
         repository: &str,
         base: &str,
@@ -2123,7 +2123,7 @@ impl Engine {
     /// statechart's own place is designed; and a held text that the kinds
     /// seam cannot read back. By `weir_engine::names` over the statechart,
     /// it refuses a template other than `stage` and `command`, an evidence
-    /// other than the kind's three, and any effect
+    /// other than the kind's four, and any effect
     /// (each-atom-is-bound-to-one-operation-of-one-seam). For each state
     /// that runs the stage template, it refuses no stage parameters, no
     /// prompt, no agent listed, no deliverable or one that flume cannot
