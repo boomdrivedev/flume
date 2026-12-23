@@ -154,7 +154,7 @@ use flume_core::{Answer, Engine};
 use flume_seams::{DriveStore, DriveStores, Event, PlaceFacts, PlaceId};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -485,6 +485,14 @@ impl DriveStore for SocketDrive {
         })?;
         serde_json::from_value(answer["places"].clone())
             .map_err(|error| format!("flume host's places, {answer}, are not flume's: {error}"))
+    }
+
+    /// Those of flume host's answer of every place that `ids` names: the
+    /// socket has no ask for some of a store's places.
+    fn places_of(&self, ids: &BTreeSet<String>) -> Result<Vec<PlaceFacts>, String> {
+        let mut places = self.places()?;
+        places.retain(|place| ids.contains(&place.id));
+        Ok(places)
     }
 
     fn place(&self, id: &str) -> Result<Option<PlaceFacts>, String> {
@@ -3154,6 +3162,34 @@ mod tests {
             // A drive with no socket refuses each call with the words that say why.
             let unsocketed = SocketDrive::new(Err("no state folder".into()), "local");
             assert_eq!(unsocketed.places(), Err("no state folder".to_string()));
+        });
+    }
+
+    /// A command reads those of a store's places that it names through the
+    /// socket's one ask of every place.
+    #[test]
+    fn the_socket_drive_reads_the_places_of_some_ids() {
+        kit::run(Setup::default(), |kit| async move {
+            let held = [a_place(ONE, "fix/one"), a_place(TWO, "fix/two")];
+            let (served, local) = over_a_store(&kit, &held);
+            let drives = SocketDrives::new(Ok(served.socket.clone()));
+            let asked = local.clone();
+            let (read, direct, none) = kit
+                .tasks()
+                .core(move || {
+                    let two = BTreeSet::from([TWO.to_string()]);
+                    let drive = drives.store("local");
+                    (
+                        drive.places_of(&two),
+                        asked.places_of(&two),
+                        drive.places_of(&BTreeSet::from(["f".repeat(32)])),
+                    )
+                })
+                .await;
+            assert_eq!(read, Ok(vec![held[1].clone()]));
+            assert_eq!(read, direct);
+            assert_eq!(none, Ok(vec![]));
+            assert_eq!(local.log.count("places"), 2, "{:?}", local.log.calls());
         });
     }
 

@@ -412,6 +412,29 @@ flume host SHALL open the store of a drive other than `local` with the first `ho
 - **WHEN** the unit test `a_drives_store_syncs_only_where_its_drive_lists_flumes_store` gives one account's `host.toml` naming a drive whose stores are `flume` and `timber`, one whose stores are `timber` alone, and one with none
 - **THEN** the first drive's opening takes the file with the cloud at its origin as its backend, and each other drive's takes the file with no backend
 
+### Requirement: A reading of every place asks each store for its documents' places alone
+
+A reading of every place SHALL ask the store of each drive that a document names once, for the places of the traces that the drive's documents name, and for no other place that the store holds. The held states that it gives SHALL be those that a reading of each whole store gives. flume SHALL keep no such reading for a later ask (`status-reads-each-fact-where-it-lives-and-changes-nothing`).
+
+#### Scenario: Five that stand among fifty that ended
+
+- **WHEN** the unit test `a_reading_of_every_place_asks_for_the_documents_places_alone` reads every place over a fake store that holds 50 places that ended, with no document, and 5 that stand
+- **THEN** the fake store logs one read, of the 5 places' ids, and the reading gives the 5
+
+#### Scenario: The same held states
+
+- **WHEN** the unit test `a_reading_by_ids_gives_what_a_reading_of_whole_stores_gives` reads places of each phase in two drives, beside one whose drive's store cannot be read, one whose store holds no launch of it and one whose document names no trace
+- **THEN** the reading equals, version for version and field for field, the join of the documents with each whole store that can be read
+
+### Requirement: A command takes the places of some ids from the answer of every place
+
+A command, which reads through flume host's socket, SHALL take the places of some ids from the answer of the socket's `places` ask, which gives every place of a store.
+
+#### Scenario: Through the socket
+
+- **WHEN** the unit test `the_socket_drive_reads_the_places_of_some_ids` reads one of the two places of a store by its id through flume host's socket
+- **THEN** it gets what the store itself gives for that id
+
 ### Requirement: One run reads each store once
 
 One run of flume host's SHALL read each store's places once, and every place's document once, and split the places by their drive.
