@@ -105,6 +105,19 @@ places, and SHALL keep that reading for no other ask
 - **WHEN** status is asked of three base places together, one with a fix on its branch, then of that one alone, then of it again once another fix was launched on its branch, then of a landed place kept for its pending end
 - **THEN** each ask reads every place's document once and the fake drive store's places once, and the third gives both fixes on the branch (56, 58, 203)
 
+### Requirement: One status takes one reading of each terminal
+
+One status SHALL read each terminal once for all that it gives of it:
+what the terminal keeps, wherever the answer names it, and where it shows
+each place's clues and each base's count, whatever the count of places and
+of bases. It SHALL keep that reading for no other ask
+(status-reads-each-fact-where-it-lives-and-changes-nothing).
+
+#### Scenario: Many bases in one status
+
+- **WHEN** status is asked while 20 live places stand on 20 bases, each base with a workspace on five herdr servers, under the herdr profile
+- **THEN** each record of a tab and each record of a workspace is read once, and the host's part gives each of the 100 workspaces with its base's count
+
 ### Requirement: One answer from one core
 
 Every act's answer SHALL come from the one core, the same for the same
