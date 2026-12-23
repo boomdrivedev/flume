@@ -1029,7 +1029,7 @@ impl Engine {
 
     /// The host's queue as [`Engine::queue`] gives it, over `every`, one
     /// reading of the places.
-    fn queue_of(&self, every: &[HeldState]) -> Queue {
+    pub(crate) fn queue_of(&self, every: &[HeldState]) -> Queue {
         let mut streams: BTreeMap<String, StreamRoom> = self
             .host_streams()
             .into_iter()

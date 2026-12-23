@@ -124,7 +124,7 @@ impl crate::Engine {
             })
             .collect();
         let streams = self
-            .queue_seen(&every, &crate::observe::Seen::default())
+            .queue_of(&every)
             .streams
             .iter()
             .map(|(stream, room)| StreamAgents {
