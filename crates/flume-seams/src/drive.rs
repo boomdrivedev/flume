@@ -3,6 +3,7 @@
 //! passes flume's events, and the places that the events make, as
 //! flume-events gives them. It names no tool.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -29,6 +30,13 @@ pub trait DriveStore: Send + Sync {
     /// why when the store cannot be read. The store keeps a place from its
     /// launch on.
     fn places(&self) -> Result<Vec<PlaceFacts>, String>;
+
+    /// Each place whose id is one of `ids`, as `places` gives it, in order
+    /// of id. A place that the store does not hold is not among them. It
+    /// answers why when the store cannot be read. A store reads those
+    /// places alone where it can, since it keeps every place that ended. A
+    /// store that wraps another forwards it.
+    fn places_of(&self, ids: &BTreeSet<String>) -> Result<Vec<PlaceFacts>, String>;
 
     /// The place whose id is `id`, as `places` gives it. It is none when the
     /// store does not hold the place. It answers why when the store cannot
@@ -243,6 +251,9 @@ mod tests {
             "flume_drv-a"
         }
         fn places(&self) -> Result<Vec<PlaceFacts>, String> {
+            Ok(vec![])
+        }
+        fn places_of(&self, _ids: &BTreeSet<String>) -> Result<Vec<PlaceFacts>, String> {
             Ok(vec![])
         }
         fn place(&self, _id: &str) -> Result<Option<PlaceFacts>, String> {

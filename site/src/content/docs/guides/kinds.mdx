@@ -29,7 +29,7 @@ flume carries three kinds in its binary:
 All three land: once the last stage delivers, flume submits the place
 to the merge queue. A failed or conflicting submission goes back to
 `code`, the stage each kind names for a failure, with the merge queue's
-words in its prompt. The newest `change`, `change@12`, runs the same
+words in its prompt. The newest `change`, `change@13`, runs the same
 three stages as a statechart kind, named `propose`, `apply` and
 `verify`, and goes back to `apply`
 ([the versions of `change`](#where-kinds-come-from)).
@@ -112,8 +112,8 @@ that resolves to nothing refuses the launch, naming what each source
 holds, and makes nothing.
 
 flume's own kinds are `flume/fix@1`, `flume/fix@2`, `flume/chore@1`,
-`flume/chore@2` and `flume/change@1` to `flume/change@12`. A bare name
-takes the newest, `change@12`, `chore@2` or `fix@2`, unless a lock
+`flume/chore@2` and `flume/change@1` to `flume/change@13`. A bare name
+takes the newest, `change@13`, `chore@2` or `fix@2`, unless a lock
 records another. `change@1` to `change@5` share their stages,
 `construct`, `code` and `verify`, and differ in how they code a change:
 
@@ -187,6 +187,14 @@ once their run ends. The merge queue records a run of the checks only
 where the place holds exactly the head that the run read, so a file
 written inside the place while they run leaves the run unrecorded.
 
+`change@13` is `change@12` whose stages each give their agent Claude
+Code's own `autoCompactWindow`, the size its context reaches before
+Claude Code compacts it: 600000 tokens for `propose` and `verify`, which
+read and compare, and 400000 for `apply`, which builds. A host that
+wants another gives it for the kind or one stage, as
+`[kinds.change.agents.stages.apply.programs.claude.settings]`
+([a program's own settings](/guides/agent-settings/#a-programs-own-settings)).
+
 A repository that wants to stay on `change@5` or `change@6` locks
 `flume/change@5` or `flume/change@6`
 ([the version a launch takes](#the-version-a-launch-takes)).
@@ -195,7 +203,7 @@ A repository that wants to stay on `change@5` or `change@6` locks
 that they give their agents `full`
 ([flume's own kinds](/guides/agent-settings/#flumes-own-kinds))
 and say in each prompt that stopping short is the agent's one way to
-ask. `change@5` to `change@12` do both too.
+ask. `change@5` to `change@13` do both too.
 
 A place keeps the kind its launch read for its whole life
 ([a place keeps its kind](#a-place-keeps-its-kind)). `flume status`

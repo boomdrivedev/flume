@@ -3,8 +3,8 @@
 ## Purpose
 The checks a change to flume is held to and how they run: treefmt, the
 root project and each crate's and part's moon
-project, the tools the tree pins, the layers `check-fast`, `check-tools`
-and `check-live` and the branches that require each, and the checks that
+project, the tools the tree pins, the layers `check-fast`,
+`check-openspec`, `check-tools` and `check-live` and the branches that require each, and the checks that
 main's gate adds on the pool and on deneb.
 
 ## Requirements
@@ -13,13 +13,26 @@ main's gate adds on the pool and on deneb.
 
 treefmt SHALL fail on a tracked file no formatter claims and no exclude
 names, every exclude SHALL carry a comment saying why, and the root
-project's `format` task SHALL run `treefmt --ci` over the tree in the
-check-fast layer (core.21).
+project's `format` task SHALL run treefmt over the tree in the check-fast
+layer (core.21).
 
 #### Scenario: A file of a new type
 
 - **WHEN** `root:format` runs over a tree holding a tracked file of a type no formatter claims
 - **THEN** it fails naming the file
+
+### Requirement: A format check writes nothing in the checkout
+
+`root:format` and `plugin-claude:format` SHALL run `treefmt --ci` in a
+copy of the tracked files, as they are on the disk. Where treefmt would
+change a file, the task SHALL fail, name the file and print the change,
+and SHALL leave each file of the checkout as it found it
+(`a-check-leaves-each-tracked-file-as-it-found-it`).
+
+#### Scenario: A badly formatted file
+
+- **WHEN** `root:format` runs over a tree holding a tracked file that treefmt would change
+- **THEN** it fails and prints that file's name and the change, and `git status --porcelain` prints what it printed before
 
 ### Requirement: The tree's tools are the versions it pins
 
@@ -42,18 +55,18 @@ among them. The devenv shell SHALL refuse to evaluate where
 
 ### Requirement: Three layers and the gate
 
-Each check SHALL carry one layer, `check-fast`, `check-tools` or
-`check-live`, and each that reads only what a change declares, with no
+Each check SHALL carry one layer, `check-fast`, `check-openspec`,
+`check-tools` or `check-live`, and each that reads only what a change declares, with no
 key and no network, and each calls task, `check-static` beside it.
-`.config/sluice.toml` SHALL require `#check-static` and `#check-fast` of
-every branch, and no other tag
+`.config/sluice.toml` SHALL require `#check-static`, `#check-fast` and
+`#check-openspec` of every branch, and no other tag
 (`a-check-that-reads-only-a-changes-declaration-is-in-the-static-layer`;
 core.21, core.22).
 
 #### Scenario: A candidate's checks
 
 - **WHEN** main's gate or a bolt's tests a candidate
-- **THEN** it runs each task that carries `check-static` or `check-fast` of the projects the candidate affects, and none that carries `check-tools` or `check-live`
+- **THEN** it runs each task that carries `check-static`, `check-fast` or `check-openspec` of the projects the candidate affects, and none that carries `check-tools` or `check-live`
 
 ### Requirement: The live walkthroughs pass under the pinned Claude Code
 
@@ -117,7 +130,7 @@ SHALL install Nix to build it
 #### Scenario: A candidate of main
 
 - **WHEN** main's gate tests a candidate
-- **THEN** it runs `nix:build` on deneb, beside `#check-static` and `#check-fast`, and the candidate lands only once the package builds
+- **THEN** it runs `nix:build` on deneb, beside `#check-static`, `#check-fast` and `#check-openspec`, and the candidate lands only once the package builds
 
 ### Requirement: The flake's tools are the versions the tree pins
 
@@ -180,7 +193,7 @@ build, frozen, with the pool's network, build the site, and pack
 ### Requirement: Cheap checks run on the hosts and the pool's on proto
 
 `.config/sluice.toml`'s `[place]` SHALL run `#check-static`,
-`#check-fast` and `nix:*` on the hosts, and `site:release` in the pool
+`#check-fast`, `#check-openspec` and `nix:*` on the hosts, and `site:release` in the pool
 `forge` alone, as the person ruled on 2026-12-20: "Cheap on the host;
 Linux and heavy tests on GitHub's pool"
 (`a-policy-lists-where-a-check-may-run`). `forge` SHALL name the setup
@@ -189,7 +202,7 @@ Linux and heavy tests on GitHub's pool"
 #### Scenario: Where a candidate's checks run
 
 - **WHEN** main's gate or a bolt's tests a candidate
-- **THEN** the hosts run `#check-static`, `#check-fast` and main's `nix:build`, and the pool `forge`, set up by proto, runs `site:release`
+- **THEN** the hosts run `#check-static`, `#check-fast`, `#check-openspec` and main's `nix:build`, and the pool `forge`, set up by proto, runs `site:release`
 
 ### Requirement: The gate checks the commits' messages with git-cliff
 
@@ -213,45 +226,30 @@ a merge commit and a commit `git revert` wrote, its first line starting
 ### Requirement: The root project checks what spans the tree and reads no Markdown
 
 The root project SHALL hold one check-fast task per check that spans
-the tree: `format`, `commits`, `specs` and `changes` (`openspec
-validate --strict` of the specs and the open changes) and `marketplace`
-(the marketplace manifest and each plugin it lists); no task SHALL read
+the tree, `format`, `commits` and `marketplace` (the marketplace manifest
+and each plugin it lists) among them, and `openspec`, tagged
+`check-openspec`, for the specs and the open changes; no task SHALL read
 a Markdown file for its words or its form, a record's number among them
 (core.21; record 0074).
 
 #### Scenario: An open change that does not validate
 
-- **WHEN** `root:changes` runs over an open change whose requirement has no scenario
+- **WHEN** `root:openspec` runs over an open change whose requirement has no scenario
 - **THEN** it fails naming the change and the requirement
 
-### Requirement: Each open change is validated as it would archive
+### Requirement: check-openspec checks the specs and the open changes
 
-`root:changes` SHALL run `openspec validate --changes --strict`, then
-archive each open change alone, by `openspec archive`, into a scratch
-copy of the tree's specs and configuration, every spec that archive
-writes passing `openspec validate --strict`. It SHALL fail naming each
-change that fails, with OpenSpec's words, fail none for a task left
-unchecked, and write nothing in the tree (core.59).
+`root:openspec`, tagged `check-openspec`, SHALL run plugin-openspec's
+program `check-openspec`, which `devenv.yaml` pins at a version, with the
+`openspec` that `devenv.nix` pins. The repository SHALL keep no script,
+case or task of its own for what the program checks
+(`the-specs-check-is-one-plugins-check-that-sluice-runs`,
+`the-open-changes-check-is-one-plugins-check-that-sluice-runs`).
 
-#### Scenario: A change archive refuses
+#### Scenario: An open change that would not archive
 
-- **WHEN** `root:changes` runs over an open change that adds a requirement its spec already holds
-- **THEN** it fails naming the change and saying `openspec archive` refuses it, with OpenSpec's words naming the requirement
-
-#### Scenario: A new capability with no Purpose
-
-- **WHEN** `root:changes` runs over an open change that adds a capability whose delta gives no `## Purpose`
-- **THEN** it fails naming the change and the spec its archive writes, with OpenSpec's warning that the Purpose is a placeholder
-
-#### Scenario: A modified requirement past OpenSpec's length
-
-- **WHEN** `root:changes` runs over an open change that modifies a requirement to more than 500 characters of text
-- **THEN** it fails naming the change and the spec its archive writes, with OpenSpec's warning that the requirement's text is very long
-
-#### Scenario: Each change alone, its tasks open
-
-- **WHEN** `root:changes` runs over two open changes that each add a requirement of one name to one spec, each with a task left unchecked
-- **THEN** it passes, and the tree's specs and changes are as they were before it ran
+- **WHEN** `root:openspec` runs over an open change that adds a requirement its spec already holds
+- **THEN** it fails naming the change, with OpenSpec's words, and writes nothing in the tree
 
 ### Requirement: The tools layer runs its tests all at once
 

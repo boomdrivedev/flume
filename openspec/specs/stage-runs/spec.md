@@ -797,7 +797,7 @@ Where the agent of a start closed never begun has stayed not quiet, or unread, f
 #### Scenario: A terminal that never answers
 
 - **WHEN** the engine scenario `late opens: a terminal that never answers is said once` runs the same fix while the fake terminal never answers for the start
-- **THEN** `ops` gets one notice past the limit, saying that the terminal has not answered whether the agent runs, and the start still holds its room
+- **THEN** `ops` gets one notice past the limit, saying that the terminal has not answered whether the agent runs and that there is nothing to run, and naming no command that ends it; a forced stop is refused, and the start still holds its room
 
 #### Scenario: An agent that goes quiet before its limit
 
@@ -822,3 +822,17 @@ Where an agent said that it is up while flume host was slow or away, flume host 
 
 - **WHEN** a fix's fake agent waits at its empty prompt with no started word through a settle, its word is then written, and the host is settled at its watch's bound
 - **THEN** the first settle sends nothing, the next sends the prompt once, and the stage reads begun once the prompt is received
+
+### Requirement: A notice names a forced end only where flume takes it
+
+The notice of an agent that outlives its start SHALL name the command that ends the agent by force only where flume would take it. While the terminal has not answered for an unanswered start of the place, whichever start the end is of, it SHALL name none and say that there is nothing to run (`each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one`).
+
+#### Scenario: An answered start whose watch is lost
+
+- **WHEN** the engine scenario `late opens: an answered start whose watch is lost is said with the forced end, which flume takes` closes a fix's code never begun while its agent works, its open answered, and then loses the watch on the agent past the limit
+- **THEN** `ops` gets one notice naming `flume stop fix--one --force`, and flume takes that command and closes the agent
+
+#### Scenario: A busy agent beside an unanswered start
+
+- **WHEN** the engine scenario `late opens: a busy agent beside an unanswered start is said with no command` runs a statechart stage of two sessions past the limit, the agent of one working after its start closed never begun and the open of the other unanswered
+- **THEN** the notice of the working agent says that there is nothing to run, naming the unanswered start and no command that ends the agent, and a forced stop and a forced retry are each refused naming the unanswered start

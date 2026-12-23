@@ -20,6 +20,25 @@ use crate::status::waiting_on;
 use crate::{Act, Answer, Engine, Step, Tidied, MESSAGE_BOUND, POLL, RECEIVED_WITHIN};
 use flume_seams::*;
 
+/// The first start of the place whose open went unanswered and which
+/// `observed` gives as unknown, with why: while there is one, flume refuses
+/// each act that ends the place's agents, forced or not, whichever start
+/// the act is for. The refusal observes each start as it is asked, and an
+/// end's notice reads the observation flume recorded, so a notice names a
+/// forced end only where flume takes it
+/// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+pub(crate) fn unanswered_start(
+    held: &HeldState,
+    observed: impl Fn(&StartHeld) -> Option<Observation>,
+) -> Option<(&StartHeld, String)> {
+    held.live_starts()
+        .filter(|(_, start)| start.unanswered.is_some())
+        .find_map(|(_, start)| match observed(start) {
+            Some(Observation::Unknown { why }) => Some((start, why)),
+            _ => None,
+        })
+}
+
 /// What a retry names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Retry {
@@ -152,17 +171,13 @@ impl Engine {
     /// terminal answered for each
     /// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
     fn unread_start(&self, held: &HeldState) -> Option<String> {
-        held.live_starts()
-            .filter(|(_, start)| start.unanswered.is_some())
-            .find_map(|(_, start)| {
-                match self.observe(&held.place.id, start, crate::Look::Life) {
-                    Observation::Unknown { why } => Some(format!(
-                        "the terminal did not answer the open of {} and has not answered since whether anything of it runs: {why}; the place {} is left as it is until it answers, and force ends nothing before",
-                        start.identity, held.place.id
-                    )),
-                    _ => None,
-                }
-            })
+        let (start, why) = unanswered_start(held, |start| {
+            Some(self.observe(&held.place.id, start, crate::Look::Life))
+        })?;
+        Some(format!(
+            "the terminal did not answer the open of {} and has not answered since whether anything of it runs: {why}; the place {} is left as it is until it answers, and force ends nothing before",
+            start.identity, held.place.id
+        ))
     }
 
     /// Ends the place's live agent, one that is not quiet only when
