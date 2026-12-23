@@ -602,6 +602,12 @@ pub(crate) fn refresh_waiting(next: &mut HeldState, now: Seconds, on_branch: Opt
     }
 }
 
+/// Whether the wait that the base place `held` holds is not the one that
+/// `on_branch` places on its branch give at `now`.
+pub(crate) fn wait_moved(held: &HeldState, on_branch: usize, now: Seconds) -> bool {
+    waiting_read(held, Some(on_branch), Some(now)) != held.waiting
+}
+
 /// The move that the place waits on its caller for, as status, the place's
 /// line and the list give it: none while a take on the answer to the
 /// stop-short it waits on holds, as the last settle or act left it. It is
