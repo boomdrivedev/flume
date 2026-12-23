@@ -19,6 +19,7 @@ pub mod calls;
 pub mod carried_conversations;
 pub mod clones;
 pub mod command_stages;
+pub mod conflict_commands;
 pub mod default_branch;
 pub mod deliveries;
 pub mod drive_store;
@@ -125,6 +126,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     every.extend(telemetry::scenarios());
     every.extend(statecharts::scenarios());
     every.extend(command_stages::scenarios());
+    every.extend(conflict_commands::scenarios());
     every.extend(question_moves::scenarios());
     every.extend(clones::scenarios());
     every
