@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 265,
+  "branch": "bolt/flumes-checks-of-specs-and-format",
+  "head": "22a236315311995cff48f85e6319cacd0e816230",
+  "from": {
+    "agent": "chore/flume-runs-check-openspec-and-checks-its-format-in-a-copy",
+    "worktree": "chore/flume-runs-check-openspec-and-checks-its-format-in-a-copy",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/chore--flume-runs-check-openspec-and-checks-its-format-in-a-copy",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-22T21:38:00Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "8b1a58949a5ecb0d22ae2cf4678127e6d5da8266",
+    "on": "993407c2c163613f93b76fad91352117cde4cb82",
+    "submissions": [
+      265
+    ]
+  },
+  "result": "passed",
+  "landed_as": "1a919f2c55d92b0f4773de7947a3e281b6b1823e",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 988000,
+  "span": "00-6c289b5aa911415159aff16db18e7084-0e12cdc3324e2111-01"
+}

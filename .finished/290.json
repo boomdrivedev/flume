@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 290,
+  "branch": "bolt/flumes-checks-of-specs-and-format",
+  "head": "c82fd9cdd67855c23f3a321edd333894916a16a1",
+  "from": {
+    "agent": "fix/flumes-checks-of-specs-and-format-1",
+    "worktree": "fix/flumes-checks-of-specs-and-format-1",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/fix--flumes-checks-of-specs-and-format-1",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-23T04:48:21Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "landed_as": "776a066990dd3cbd1740c6f961858efa2850ab89",
+  "beside": true,
+  "covered_by": {
+    "at": "171bd60c5ae131d5ef8b58a1876c03c78f9a3d8b",
+    "result": "passed",
+    "ran": 18,
+    "replayed": 0
+  },
+  "drive": "local",
+  "span": "00-68e842624cca3dcc70b53d0668e8113f-a97c4eb48a29a857-01"
+}

@@ -1,0 +1,37 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/flumes-checks-of-specs-and-format",
+  "log": "sluice/log@1",
+  "base": "776a066990dd3cbd1740c6f961858efa2850ab89",
+  "verified": true,
+  "covered_by": {
+    "at": "171bd60c5ae131d5ef8b58a1876c03c78f9a3d8b",
+    "result": "passed",
+    "ran": 18,
+    "replayed": 0
+  },
+  "window": 4,
+  "next_place": 17,
+  "next_candidate": 8,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "776a066990dd3cbd1740c6f961858efa2850ab89",
+  "made_from": "main",
+  "kept": "2026-12-23T04:48:59Z",
+  "pool_starts": {
+    "forge": [
+      4,
+      4,
+      3,
+      4,
+      3,
+      4,
+      4,
+      4,
+      4
+    ]
+  }
+}

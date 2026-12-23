@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 277,
+  "branch": "bolt/flumes-checks-of-specs-and-format",
+  "head": "6339811754b702b24a4095a377f69fe9abfdc2b0",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-23T02:35:22Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "landed",
+  "tested": {
+    "combination": "3d7f859c8eca972bced16458ee44688a9b2d8088",
+    "on": "fd51f3f6aa76ad7e3a77684e956d6554df1db72d",
+    "submissions": [
+      277
+    ]
+  },
+  "result": "passed",
+  "landed_as": "78bded3803305c9ee98a31afc4c208156a27081d",
+  "under_test_ms": 734000,
+  "span": "00-668e8c2c3b5e0a2c39ac5895ff92ac5d-5d31b710ad956764-01"
+}
