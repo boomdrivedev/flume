@@ -275,13 +275,24 @@ impl Subscribes for Subscription {
             Ok(socket) => socket,
             Err(words) => return words,
         };
-        let mut held = match connect(&socket).await {
+        // The stop ends the hold wherever it waits: at the connect, the
+        // hello and each line flume writes too
+        // (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
+        let connected = tokio::select! {
+            _ = stop.cancelled() => return "stopped".into(),
+            connected = connect(&socket) => connected,
+        };
+        let mut held = match connected {
             Ok(held) => held,
             Err(words) => return words,
         };
         loop {
             let wanted = follow.borrow_and_update().clone();
-            if let Err(words) = held.follow(&wanted).await {
+            let followed = tokio::select! {
+                _ = stop.cancelled() => return "stopped".into(),
+                followed = held.follow(&wanted) => followed,
+            };
+            if let Err(words) = followed {
                 return words;
             }
             tokio::select! {
@@ -515,6 +526,40 @@ mod tests {
             words.contains("answers on no socket") && words.contains(&*socket.to_string_lossy()),
             "{words}"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// merge-queue-profile's "The subscription stopped at its hello".
+    #[tokio::test]
+    async fn a_stop_ends_the_subscription_at_its_hello() {
+        let dir = scratch("hello");
+        let socket = dir.join("h.sock");
+        let listener = UnixListener::bind(&socket).expect("the stand-in's socket");
+        let (_follow, following) = watch::channel(BTreeSet::from(["/repository".to_string()]));
+        let stop = CancellationToken::new();
+        let holding = {
+            let stop = stop.clone();
+            tokio::spawn(async move {
+                Subscription::at(socket)
+                    .hold(following, Arc::new(Notify::new()), stop)
+                    .await
+            })
+        };
+        // The stand-in takes the connection and flume's hello, and says
+        // nothing.
+        let (stream, _) = listener.accept().await.expect("the connection");
+        let mut lines = BufReader::new(stream).lines();
+        let hello = lines.next_line().await.unwrap().expect("flume's hello");
+        assert_eq!(
+            serde_json::from_str::<Value>(&hello).unwrap(),
+            crate::version::hello()
+        );
+        stop.cancel();
+        let words = tokio::time::timeout(Duration::from_secs(1), holding)
+            .await
+            .expect("the hold ended within a second")
+            .unwrap();
+        assert_eq!(words, "stopped");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

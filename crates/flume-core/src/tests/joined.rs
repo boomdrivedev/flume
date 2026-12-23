@@ -139,6 +139,25 @@ fn a_document_the_store_lacks_reads_as_no_place() {
 }
 
 #[test]
+fn a_reading_names_the_drive_of_a_store_it_could_not_read() {
+    let state = landed(TRACE);
+    let store = Arc::new(FakeStore::default());
+    store.put(&state.place.id, state.clone());
+    let drive = Arc::new(FakeDriveStore::default());
+    drive.seed(&launch_and_end(&state));
+    let joined = Joined::new(
+        store.clone(),
+        Arc::new(FakeDriveStores::with_local(drive.clone())),
+    );
+    assert_eq!(joined.every_place().held, vec![state]);
+    drive.unreadable(Some("shut"));
+    let every = joined.every_place();
+    assert!(every.held.is_empty());
+    assert_eq!(every.drives, joined.drives());
+    assert_eq!(every.drives.len(), 1);
+}
+
+#[test]
 fn a_joined_read_gives_no_blank() {
     // A live place and a landed one, each read through the join, are the
     // states written, blank in nothing.

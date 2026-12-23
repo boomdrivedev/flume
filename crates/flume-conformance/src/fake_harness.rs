@@ -48,15 +48,19 @@ const REPOSITORY: &str = "/repository";
 /// part it cannot do; then change@11, change@10 at version 11 whose
 /// propose writes tasks that cover all its change names or stops short
 /// naming each part it cannot cover; then change@12, change@11 at version
-/// 12, whose windows are its agent's program's own and so its profile's to
-/// give (each-stage-of-a-kind-declares-its-agents-window)
+/// 12 whose verify adds one line, that it writes nothing inside the place
+/// while the checks run, the report among it; then change@13, change@12
+/// at version 13, whose windows are its agent's program's own and so its
+/// profile's to give
+/// (each-stage-of-a-kind-declares-its-agents-window)
 /// (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands,
 /// each-next-version-of-a-family-kind-is-a-statechart-kind,
 /// flumes-own-kinds-give-their-agents-full-and-one-way-to-ask,
 /// a-stage-of-flumes-own-kinds-runs-the-checks-its-head-affects-once,
 /// a-question-for-the-caller-needs-an-answer-and-found-work-is-what-a-stage-before-settles,
 /// a-rule-two-tools-apply-has-one-owner,
-/// a-stage-of-flumes-own-kinds-delivers-all-its-place-names-or-stops-short).
+/// a-stage-of-flumes-own-kinds-delivers-all-its-place-names-or-stops-short,
+/// a-steps-report-is-written-where-no-gate-reads).
 pub fn flumes_own() -> Vec<Kind> {
     let stage = |name: &str, deliverable: Deliverable, prompt: &str| Stage {
         name: name.into(),
@@ -312,10 +316,23 @@ pub fn flumes_own() -> Vec<Kind> {
         }
     }
     own.push(covering.clone());
-    let mut windowed = covering;
-    windowed.version = 12;
-    if let Some(chart) = windowed.statechart.as_mut() {
+    let mut waiting = covering;
+    waiting.version = 12;
+    if let Some(chart) = waiting.statechart.as_mut() {
         chart.text = CHANGE_6.replacen("version = 6", "version = 12", 1);
+        if let Some(stage) = chart.stages.get_mut("main.verify") {
+            stage.prompt = stage.prompt.as_ref().map(|prompt| {
+                format!(
+                    "{prompt}\n\nWhile the checks run, write nothing inside the place, the report among it, and write the report once they end."
+                )
+            });
+        }
+    }
+    own.push(waiting.clone());
+    let mut windowed = waiting;
+    windowed.version = 13;
+    if let Some(chart) = windowed.statechart.as_mut() {
+        chart.text = CHANGE_6.replacen("version = 6", "version = 13", 1);
     }
     own.push(windowed);
     own
@@ -721,7 +738,7 @@ impl FakeAgentHarness {
         harness
     }
 
-    /// The fake scripted to read received, asking, own work, ended and last
+    /// The fake scripted to read received, asking, own work and last
     /// words from its terminal, each degraded.
     pub fn reading_from_its_terminal() -> Self {
         let harness = FakeAgentHarness::default();
@@ -964,10 +981,6 @@ impl AgentHarness for FakeAgentHarness {
         self.agent.refuse_act(identity, "push of fix/one");
     }
 
-    fn end_session(&self, identity: &Identity) {
-        self.agent.set_ended(identity, Reading::Yes);
-    }
-
     fn say_last(&self, identity: &Identity, words: &str) {
         self.agent.set_last_words(identity, words);
     }
@@ -1136,6 +1149,20 @@ impl FakeTerminalHarness {
 
 impl TerminalHarness for FakeTerminalHarness {
     type Seam = FakeTerminal;
+
+    /// The fake's program killed, its watch hearing its exit at once.
+    fn end_program(&self, identity: &Identity) {
+        self.terminal.kill(identity);
+    }
+
+    fn leaves_unanswered(&self, why: &str) -> bool {
+        self.terminal.leave_next_unanswered(why);
+        true
+    }
+
+    fn comes_up_late(&self, identity: &Identity) {
+        self.terminal.came_up(identity, AgentState::Waiting);
+    }
 
     fn seam(&self) -> &FakeTerminal {
         &self.terminal
@@ -1397,6 +1424,32 @@ impl MergeQueueHarness for FakeMergeQueueHarness {
         )]);
     }
 
+    fn will_conflict_with_entry_ahead(&self, place: &PlaceRef, file: &str) -> Submission {
+        let base = self
+            .git
+            .branch_head(&place.repository, &place.base)
+            .expect("the base");
+        self.git.set_branch(&place.repository, "bolt/ahead", &base);
+        self.git.commit(&place.repository, "bolt/ahead", &[file]);
+        self.git.commit(&place.repository, &place.branch, &[file]);
+        let ahead = self.queue.hand_submission(
+            &place.repository,
+            "bolt/ahead",
+            &place.base,
+            SubmissionState::Waiting,
+        );
+        self.queue.plan_entry(&ahead.id, Plan::Hold);
+        self.queue.plan_submits(vec![Plan::ConflictWith(
+            vec![file.into()],
+            format!("conflict on {}: {file} with #{}", place.base, ahead.id),
+            vec![Contester {
+                id: ahead.id.clone(),
+                from: "bolt/ahead".into(),
+            }],
+        )]);
+        ahead
+    }
+
     fn will_hold(&self) {
         self.queue.plan_submits(vec![Plan::Hold]);
         self.queue.plan_takes(vec![Plan::Hold]);
@@ -1501,6 +1554,7 @@ impl MergeQueueHarness for FakeMergeQueueHarness {
                 files: vec![file.into()],
                 with: vec![],
                 words: format!("would conflict: {file} with {base}"),
+                entries: vec![],
             },
         );
         moved

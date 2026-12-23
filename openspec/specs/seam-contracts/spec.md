@@ -44,11 +44,11 @@ each outcome once (117, 133).
 
 ### Requirement: What the agent and terminal seams read
 
-The agent seam SHALL say whether the agent's record shows its session
-ended (134) and whether the agent has said it started under its start's
-identity (135); the terminal seam SHALL name the session a command runs
-in, for a launch's default recipient (7), and give what it shows of an
-agent (136).
+The agent seam SHALL say whether the agent has said it started under its
+start's identity (135); the terminal seam SHALL name the session a
+command runs in, for a launch's default recipient (7), give what it
+shows of an agent (136), and arm a watch on its exit. No seam SHALL say
+from the agent's own record whether its session ended.
 
 #### Scenario: Started and screen
 
@@ -1504,21 +1504,21 @@ The agent seam SHALL give, for its program, which of the parts a profile may deg
 #### Scenario: A profile that builds no part
 
 - **WHEN** the unit test `a_profile_that_keeps_the_seams_defaults_builds_no_part` asks an agent profile that keeps the seam's defaults for its parts
-- **THEN** each of the sixteen is degraded, in their order, each with how flume reads it; and it offers neither send-back, on-quiet nor deliver, reports no windows and reads no mode back
+- **THEN** each of the fifteen is degraded, in their order, each with how flume reads it; and it offers neither send-back, on-quiet nor deliver, reports no windows and reads no mode back
 
 #### Scenario: A profile's answers agree with its parts
 
-- **WHEN** the agent seam's scenarios run against a profile: the fake agent building every part, starting through the launcher, reading the five from its terminal, carrying none, taking no own settings, passing no instructions, reporting no windows and offering no hooks
-- **THEN** its parts name each of the sixteen once; send-back, on-quiet, deliver, windows and the mode's read-back are offered exactly where its parts build them; and each part it does not build answers the lesser way: started, received, asking, own work, ended, spent and windows unknown, last words none, guard and carry not offered, own settings given refused and no key reserved
+- **WHEN** the agent seam's scenarios run against a profile: the fake agent building every part, starting through the launcher, reading the four from its terminal, carrying none, taking no own settings, passing no instructions, reporting no windows and offering no hooks
+- **THEN** its parts name each of the fifteen once; send-back, on-quiet, deliver, windows and the mode's read-back are offered exactly where its parts build them; and each part it does not build answers the lesser way: started, received, asking, own work, spent and windows unknown, last words none, guard and carry not offered, own settings given refused and no key reserved
 
 ### Requirement: The type of a part
 
-The seams SHALL pass one type for a part a profile may degrade, which SHALL serialize to its word and back unchanged: `started`, `received`, `asking`, `own_work`, `ended`, `last_words`, `spent`, `windows`, `send_back`, `guard`, `on_quiet`, `deliver`, `mode`, `instructions`, `carry` or `own_settings`. A word that is no part SHALL be refused naming it. Each part SHALL give its name and how flume reads it where its profile does not build it, naming no tool (`code-outside-a-profile-names-no-tool`).
+The seams SHALL pass one type for a part a profile may degrade, which SHALL serialize to its word and back unchanged: `started`, `received`, `asking`, `own_work`, `last_words`, `spent`, `windows`, `send_back`, `guard`, `on_quiet`, `deliver`, `mode`, `instructions`, `carry` or `own_settings`. A word that is no part SHALL be refused naming it. Each part SHALL give its name and how flume reads it where its profile does not build it, naming no tool (`code-outside-a-profile-names-no-tool`).
 
 #### Scenario: Each part written and read
 
-- **WHEN** the unit test `each_part_reads_back_from_its_word` writes each of the sixteen parts to JSON and reads it back, and reads the word `colour` as a part
-- **THEN** each reads back unchanged from its word, and `colour` is refused naming it
+- **WHEN** the unit test `each_part_reads_back_from_its_word` writes each of the fifteen parts to JSON and reads it back, and reads the words `colour` and `ended` as parts
+- **THEN** each reads back unchanged from its word, and `colour` and `ended` are each refused naming it
 
 #### Scenario: A part's name and its lesser reading
 
@@ -2047,3 +2047,174 @@ The drive store seam SHALL take the names of the events that its read of launche
 
 - **WHEN** the unit test `the_launch_and_end_events_are_held_to_the_definition` checks the seam's launch and end events as read
 - **THEN** they are `v1.PlaceLaunched`, `v3.PlaceLaunched` and `v1.PlaceEnded`, and the check names nothing
+
+### Requirement: A conflict names the entries it was contested with
+
+The merge-queue seam SHALL give a submission's or a take's conflict, on
+its record and its outcome, with each entry it was contested with, by
+its id and what submitted it, none where it met its base itself; and a
+forecast's conflict SHALL give each entry ahead it meets the same way,
+beside the words that name them (112, 203, 210; sluice 65).
+
+#### Scenario: A conflict with an entry ahead
+
+- **WHEN** the merge queue seam's scenario "a conflict's outcome names the entries it was contested with" submits a place behind another branch's entry, held open ahead of it, that changes a file the place's branch changes too, and the scenario "a conflict's outcome names the files contested and the base tested against" submits a place whose work meets the base itself
+- **THEN** the first outcome and its record name that entry by its id and what submitted it, and the second names none (112, 203)
+
+### Requirement: The merge queue's read-entry
+
+The merge-queue seam SHALL give read-entry: given a repository, a
+branch and the id of an entry of that branch's queue, the entry with
+its state, whoever made it, or none where the merge queue holds no such
+entry, or that it could not be read. It SHALL read that entry alone and
+move nothing. A profile that cannot read an entry by its id SHALL say
+it could not (203; core.2; sluice 65).
+
+#### Scenario: An entry read by its id
+
+- **WHEN** the merge queue seam's scenario "read-entry gives an entry by its id until it is decided" submits a branch to its base, reads it by its id, lands it and reads it again, then reads an id no entry holds
+- **THEN** the first read gives the entry waiting or under test, the second gives it landed with its commit, and the third gives none (203)
+
+#### Scenario: A profile that keeps the seam's default
+
+- **WHEN** the unit test `a_merge_queue_that_keeps_the_seams_default_reads_no_entry` asks read-entry of a merge queue that implements none
+- **THEN** it answers could not read, naming the entry and that its profile cannot read an entry by its id (203)
+
+### Requirement: The types of a conflict's entries and a base place's wait on them
+
+`flume-seams` SHALL hold the entry a conflict names, the entries on a
+conflict's state, outcome and forecast, the base place's wait on its
+contested entries on `HeldState`, each fix's revision of the base on
+`BaseFix`, and whether a base place follows every take of its branch on
+`TakeHeld`, each written and read back by its round trip. A held state
+written before SHALL read waiting on no entry, its fixes holding no
+revision and following no take (61, 203, 212).
+
+#### Scenario: Round trips
+
+- **WHEN** `round_trip.rs`'s test `a_conflicts_entries_round_trip` writes a conflict's state and outcome naming two entries and a forecast naming one, and its test `a_base_places_wait_on_its_entries_round_trips` a held state waiting on an entry, a fix holding its revision and a take followed, each reading them back and reading what was written before this change
+- **THEN** each reads as written; a conflict and a forecast written before name no entry, and a held state written before reads waiting on no entry, its fixes holding no revision, and following no take (61)
+
+### Requirement: The terminal seam arms one watch on an agent's exit
+
+The terminal seam SHALL arm, for an agent or a run by its identity, one watch that answers what it heard: nothing, no sender yet, the exit with why, or its sender out of reach with why. Arming SHALL be one read within the terminal's bound, so an agent already gone is heard exited at once, and the watch SHALL call the wake it is given once when it hears the exit or loses its sender. It SHALL settle nothing (`an-agent-lives-until-its-machine-sends-its-exit`, `no-terminal-settles-a-place`).
+
+#### Scenario: A watch hears its agent's exit
+
+- **WHEN** the terminal seam's scenario `a watch hears its agent's exit` opens an agent, arms its watch, and its harness ends the agent's program
+- **THEN** the watch answered nothing before the end, calls its wake once, and then answers the exit
+
+#### Scenario: A watch armed on an agent already gone
+
+- **WHEN** the terminal seam's scenario `a watch armed on an agent already gone hears its exit at once` opens an agent, its harness ends its program, and a watch is armed only then
+- **THEN** the watch answers the exit at its first answer, gone or with its code
+
+#### Scenario: A watch armed on an identity never opened
+
+- **WHEN** the terminal seam's scenario `a watch on an identity never opened hears it gone` arms a watch on an identity the terminal never opened
+- **THEN** the watch answers it exited, gone
+
+### Requirement: A terminal that builds no watch keeps none
+
+A terminal that builds no watch SHALL answer each watch's sender out of reach, saying the terminal keeps no watch: the seam's default, which no terminal profile of flume's keeps, so a start under it is observed unknown and holds room (`one-observation-says-whether-a-starts-agent-lives`).
+
+#### Scenario: The seam's default
+
+- **WHEN** the unit test `a_terminal_that_keeps_the_seams_default_keeps_no_watch` arms a watch on a terminal that answers only the seam's required operations
+- **THEN** the watch answers its sender out of reach, saying the terminal keeps no watch, and never calls its wake
+
+### Requirement: The types of an exit and an observation
+
+The seams SHALL pass one type for an agent's exit, its code, ended with no code read, gone when its watch was armed, lapsed, never opened, never renewed, or read from a record written before; one for what a watch heard; and one for an observation, coming up, living with its doing and what it said, unknown with why, or exited with its exit. Each SHALL serialize to JSON and back unchanged.
+
+#### Scenario: Round trips
+
+- **WHEN** the unit test `an_observation_round_trips` writes and reads each exit, each answer of a watch, and each observation, a living one working with its start's word, its receipt and its asking read
+- **THEN** each reads back unchanged
+
+### Requirement: The host gives when it booted
+
+The host seam SHALL give the time of the host's last boot by the host's clock, none by default, for a host that gives none. An exit's why SHALL include `rebooted`, serialized in snake case, which a held state and status give as any other exit (`flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages`).
+
+#### Scenario: The real host's boot
+
+- **WHEN** the unit test `the_real_host_booted_before_this_process_started` asks the real host for its boot time
+- **THEN** it answers a time before the start of the test's own process and before now
+
+#### Scenario: An exit by a reboot round trips
+
+- **WHEN** the unit test `an_observation_round_trips` writes and reads an observation exited with the why `rebooted`
+- **THEN** it reads the same, written as `"rebooted"`
+
+### Requirement: The terminal seam says whether it holds its agents
+
+The terminal seam SHALL say whether it holds what it opened, true by default, asking the terminal nothing: the printed command SHALL say it does not, its agents running where a person ran them. The core SHALL read nothing standing under an exited start's identity in a terminal that holds no agent, whatever state it answers, and SHALL read any state but stopped as something standing in one that does (`flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages`).
+
+#### Scenario: A terminal that keeps the seam's default holds its agents
+
+- **WHEN** the unit test `a_terminal_that_keeps_the_seams_default_holds_its_agents` asks a terminal that answers only the seam's required operations
+- **THEN** it says it holds them
+
+#### Scenario: The printed command holds no agent
+
+- **WHEN** the profile test `the_printed_command_holds_no_agent` asks the printed command's profile
+- **THEN** it says it holds none
+
+### Requirement: The seams' reads for status answer within the bound they are given
+
+The merge queue seam's `read_repository` and the fetcher seam's read of a repository's copies for status SHALL take the moment by which status needs their answer, and SHALL answer by it. An answer that the merge queue did not give in time SHALL be the last one that the profile read whole, with when it read it and the words saying why none is newer, or could not read where it holds none. A profile whose reads wait on no other process SHALL answer them as it reads them, with no such time.
+
+#### Scenario: The seam's own read
+
+- **WHEN** the unit test `a_read_that_waits_on_no_other_process_is_never_a_last_read` reads a repository through the fake merge queue and the fake fetcher, which keep the seams' own forms, with a bound already past
+- **THEN** each answers what it holds, with no last read's time
+
+### Requirement: A halted call of a seam ends its caller's call
+
+A merge queue's or a fetcher's call that its process's halt ends SHALL give its caller no answer. It SHALL end the core's whole call there, by an unwinding that names what was asked, and flume host SHALL take that end as the call's refusal and serve on. So nothing after the halted call runs, and no answer that the merge queue did not give is written (`no-wait-on-another-tool-holds-a-resident-past-its-bounds`).
+
+#### Scenario: A halted call's end is words
+
+- **WHEN** the unit test `a_halted_call_ends_its_core_call_with_its_words` runs two calls of the core whose fake merge queue halts them: a settle at its submit, on the call's own thread, and a status at its reads of two repositories, side by side
+- **THEN** each call ends with the halt's words, which name no panic, no step after the submit ran, so the place holds the submit's claim and no answer, and the panic hook was not called
+
+### Requirement: The terminal seam's kept answers from what its tidies recorded
+
+The terminal seam's `kept` SHALL name each thing the terminal made and keeps for what flume did not make, with what holds it, as the terminal's tidies recorded it, and SHALL ask the terminal's program nothing. A record SHALL go once the terminal answers its thing gone, so nothing asks about it again (138; `when-a-place-goes-what-the-terminal-made-for-it-goes-and-nothing-a-person-put-there`, `one-observation-says-whether-a-starts-agent-lives`).
+
+#### Scenario: What a tidy kept
+
+- **WHEN** the terminal seam's scenario `terminal: tidy keeps what a person's pane holds, named, and closes nothing it did not make` runs against the fake terminal in `the_fake_terminal_passes_the_terminal_scenarios`
+- **THEN** after the tidy keeps the workspace a person's pane holds, `kept` names it with that pane (138)
+
+#### Scenario: A profile's kept asks nothing
+
+- **WHEN** the unit tests `herdrs_kept_reads_its_records_and_asks_herdr_nothing` and `rexs_kept_reads_its_records_and_asks_rex_nothing` ask each profile's `kept` over a stand-in that logs each call
+- **THEN** each names what its tidy recorded, and its stand-in logs no call (138)
+
+### Requirement: The terminal's open answers unanswered where a call of it went unanswered
+
+The terminal seam's open and run SHALL answer unanswered, with the call and its bound in words, where the terminal gave a call of it no answer in time, and SHALL NOT answer refused then. After it, the seam's state, close and watch for that identity SHALL answer for what the open left: unknown until the terminal answers, what was found once it is found, and gone once nothing of it runs (`the-terminal-seam-opens-one-agent-per-identity-and-answers-within-its-bound`).
+
+#### Scenario: An open with no answer
+
+- **WHEN** the terminal seam's scenario `terminal: an open with no answer is unanswered and answers for what it left` runs against the fake terminal, scripted to give an open no answer and to bring its agent up later
+- **THEN** the open answers unanswered with words, the state reads unknown and the watch is out of reach before the agent is up, and after it the state reads the agent, the close ends it and the watch hears its exit
+
+### Requirement: The held start keeps its unanswered open
+
+A held start whose open went unanswered SHALL hold `unanswered`, the terminal's words of it, left out while there is none; a start written before SHALL read with none (`each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one`).
+
+#### Scenario: A start with an unanswered open
+
+- **WHEN** the unit test `a_start_whose_open_went_unanswered_round_trips` writes and reads a start with `unanswered`, one without, and one written before the field existed
+- **THEN** each reads back unchanged, and the last two hold no `unanswered` in their JSON and read with none
+
+### Requirement: The type of an end for an agent that outlives its start
+
+The held state SHALL hold an end `of` `outlives`, with its stage, its start's number and `since`, when a settle first read the agent not quiet past its start's close. It SHALL key as `outlives/<stage>/<start>`, a stage's path kept whole in it (`each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it`).
+
+#### Scenario: An outlives end and its key
+
+- **WHEN** the unit test `an_outlives_end_reads_back` writes and reads such an end of `code`'s start 2 and one of the stage `talk/ease`, and the unit test `a_key_in_another_form_is_refused` reads `outlives/construct`, `outlives//1` and `outlives/construct/01`
+- **THEN** each end reads back unchanged, the first keys as `outlives/code/2`, the second key names the stage `talk/ease`, and each of the three other keys is refused naming the forms a key takes

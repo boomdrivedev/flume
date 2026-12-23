@@ -408,6 +408,31 @@ impl Host {
         (ran, left)
     }
 
+    /// The start under `agent` run as its printed line runs it, under
+    /// `flume ack leased`: its lease written renewed, as the holder writes
+    /// it before its command starts, so its watch hears it living
+    /// (an-agent-lives-until-its-machine-sends-its-exit).
+    fn hold_lease(&self, agent: &Agent) {
+        super::hooks::hold_lease(&self.lease(agent));
+    }
+
+    /// The start's command ended with 0 where its session ends, as
+    /// `flume ack leased` writes its lease ended at its command's exit, so
+    /// the watch flume host keeps on it hears it exited and wakes flume
+    /// host.
+    fn end_lease(&self, agent: &Agent) {
+        super::hooks::end_lease(&self.lease(agent));
+    }
+
+    /// Where `flume ack leased` keeps the start's lease.
+    fn lease(&self, agent: &Agent) -> PathBuf {
+        super::hooks::lease_of(
+            &StateDir::at(self.path("state/flume")),
+            &agent.place,
+            &agent.identity,
+        )
+    }
+
     /// Every file under flume's state directory and its text.
     fn state(&self) -> Vec<(PathBuf, Vec<u8>)> {
         let mut found = vec![];
@@ -478,13 +503,25 @@ fn commit_in(place: &str, file: &str) {
 }
 
 /// The place's status once `holds` holds, read again each quarter of a
-/// second, with no bound on the time it waits.
-fn until_it_holds(host: &Host, place: &str, holds: impl Fn(&Value) -> bool) -> Value {
+/// second for at most `within`. Panics with the last status read where
+/// `within` passes first, so a status that never holds fails the test in
+/// seconds.
+fn until_it_holds(
+    host: &Host,
+    place: &str,
+    within: Duration,
+    holds: impl Fn(&Value) -> bool,
+) -> Value {
+    let until = std::time::Instant::now() + within;
     loop {
         let status = host.status(place);
         if holds(&status) {
             return status;
         }
+        assert!(
+            std::time::Instant::now() < until,
+            "the status did not hold within {within:?}: {status}"
+        );
         std::thread::sleep(Duration::from_millis(250));
     }
 }
@@ -547,10 +584,13 @@ fn the_stop_asks_flume_host_and_leaves_no_process() {
     // flume host to settle the place and starts no process: when the hook
     // ends, no process that it started runs (nothing-detached;
     // a-session-in-a-herdr-pane-is-herdrs-child-and-flume-owns-its-place).
-    // flume host settles the place, and the next stage starts with no
-    // settle of the test's.
+    // Once its session ended, and the lease its printed line holds with
+    // it, flume host hears the exit and settles the place, and the next
+    // stage starts with no settle of the test's
+    // (an-agent-lives-until-its-machine-sends-its-exit).
     let host = Host::new("stop-host");
     let agent = host.launch("fix");
+    host.hold_lease(&agent);
     host.hook(&agent, "session-start", json!({ "source": "startup" }));
     host.hook(
         &agent,
@@ -566,7 +606,8 @@ fn the_stop_asks_flume_host_and_leaves_no_process() {
         "session-end",
         json!({ "reason": "prompt_input_exit" }),
     );
-    let status = until_it_holds(&host, &agent.place, |status| {
+    host.end_lease(&agent);
+    let status = until_it_holds(&host, &agent.place, Duration::from_secs(30), |status| {
         status["places"][0]["current"] == "review"
     });
     assert_eq!(
