@@ -23,6 +23,7 @@
 
 use crate::accounts::{spent_until, AccountRoom, PoolRoom, Programs, Readings, Usable, THRESHOLD};
 use crate::answer::and_list;
+use crate::clues::TerminalsRead;
 use crate::joined::EveryPlace;
 use crate::live::waits_on_session;
 use crate::spent::account_document;
@@ -1304,14 +1305,13 @@ impl Engine {
 
     /// The host's part of status: the agents running, the bound, the room
     /// and the queue in the order it would start, each stage waiting with
-    /// the room it is short of, and the same for each stream. Each base's
-    /// count takes the state of each agent in `agents` as status read it
-    /// for its place. `every` is the one reading of the places the whole
+    /// the room it is short of, and the same for each stream. What the
+    /// terminals show and keep is as `terminals` read it. `every` is the one reading of the places the whole
     /// status takes.
     pub(crate) fn host_status(
         &self,
         every: &EveryPlace,
-        agents: &BTreeMap<PlaceId, AgentState>,
+        terminals: TerminalsRead,
         owing: &Owing,
     ) -> HostStatus {
         let queue = self.queue_of(&every.held);
@@ -1440,14 +1440,14 @@ impl Engine {
             queue: queued,
             streams,
             pools,
-            terminal_kept: self.terminal.kept(),
+            terminal_kept: terminals.kept,
             addresses: self.addresses(&every.held, &roles, owing),
             watch,
             watch_settled,
             watch_ended,
             watch_lapsed,
-            terminals: self.terminals_status(),
-            bases: self.bases(&every.held, agents),
+            terminals: terminals.terminals,
+            bases: terminals.bases,
             terminal_setup: self.terminal.setup(),
             configuration,
             sources: self.host_sources(&roles),

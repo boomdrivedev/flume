@@ -57,6 +57,50 @@ fn put(terminals: &mut Vec<PlaceTerminal>, profile: Option<String>, terminal: Ar
     }
 }
 
+/// All that one status asks of the terminals, gathered first, so each is
+/// read once however many places and bases it shows.
+#[derive(Default)]
+pub(crate) struct TerminalAsks(Vec<(Arc<dyn Terminal>, StatusAsk)>);
+
+/// Where the answer to one place's ask stands in the terminals' readings:
+/// its terminal's, and its own among those the terminal shows.
+pub(crate) type ShownIn = (usize, usize);
+
+impl TerminalAsks {
+    fn of(&mut self, terminal: &Arc<dyn Terminal>) -> usize {
+        match self.0.iter().position(|(other, _)| same(other, terminal)) {
+            Some(index) => index,
+            None => {
+                self.0.push((terminal.clone(), StatusAsk::default()));
+                self.0.len() - 1
+            }
+        }
+    }
+
+    /// Asks what `terminal` keeps: which reading gives it.
+    pub fn kept(&mut self, terminal: &Arc<dyn Terminal>) -> usize {
+        let index = self.of(terminal);
+        self.0[index].1.kept = true;
+        index
+    }
+
+    /// Asks where `terminal` shows `shown`'s clues.
+    pub fn shown(&mut self, terminal: &Arc<dyn Terminal>, shown: ShownFor) -> ShownIn {
+        let index = self.of(terminal);
+        let asked = &mut self.0[index].1.shown;
+        asked.push(shown);
+        (index, asked.len() - 1)
+    }
+
+    /// Each terminal's one reading.
+    pub fn read(self) -> Vec<StatusReading> {
+        self.0
+            .iter()
+            .map(|(terminal, ask)| terminal.read_for_status(ask))
+            .collect()
+    }
+}
+
 /// A stream's setting that names a profile, and the seam whose profiles
 /// it names.
 #[derive(Clone, Copy)]
@@ -306,16 +350,22 @@ impl Engine {
         })
     }
 
-    /// The terminals the host binds as status gives them, the host's own
-    /// named by the profile the resolver gives it by where no stream
-    /// takes it, each with its watch none, since no terminal keeps one or
-    /// settles (no-terminal-settles-a-place).
-    pub(crate) fn terminals_status(&self) -> Vec<crate::TerminalStatus> {
-        self.host_terminals()
+    /// The terminals `bound`, those the host binds, as status gives them,
+    /// each with what it keeps as `kept` read it: the host's own named by
+    /// the profile the resolver gives it by where no stream takes it, each
+    /// with its watch none, since no terminal keeps one or settles
+    /// (no-terminal-settles-a-place).
+    pub(crate) fn terminals_status(
+        &self,
+        bound: Vec<HostTerminal>,
+        kept: Vec<Vec<String>>,
+    ) -> Vec<crate::TerminalStatus> {
+        bound
             .into_iter()
-            .map(|bound| crate::TerminalStatus {
+            .zip(kept)
+            .map(|(bound, kept)| crate::TerminalStatus {
                 profile: bound.profile.or_else(|| self.profile_of(&bound.terminal)),
-                kept: bound.terminal.kept(),
+                kept,
                 watch: Watch::None,
             })
             .collect()

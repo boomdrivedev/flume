@@ -215,6 +215,26 @@ not make (137, 138, C.5; record 0018).
 - **WHEN** a person has opened a pane in a base's workspace and the last place on that base is dropped
 - **THEN** the place's tab is closed, the workspace left open, and status names it with the person's pane (S48)
 
+### Requirement: herdr names what it keeps from one listing of each server
+
+For the workspaces that a pane flume did not open holds, the herdr
+profile SHALL ask each server that a workspace's record names for one
+`tab list` and at most one `pane list`, neither naming a workspace, and
+SHALL ask a server that no record names nothing. It SHALL read a
+workspace of which the listing gives no tab as one herdr no longer has,
+and SHALL name nothing of a server that refuses or gives no answer. A
+tidy keeps its own calls for the one workspace it acts on.
+
+#### Scenario: 60 workspaces recorded, 58 of them gone
+
+- **WHEN** status is asked while the records name 60 workspaces of one server, of which herdr has two, one with a live place's tab and one with none and a pane flume did not open
+- **THEN** the server is asked one `tab list` and one `pane list`, and status names the last workspace with that pane
+
+#### Scenario: One server of two refuses
+
+- **WHEN** status is asked while one of two servers refuses every call, and the other has a workspace held by a pane flume did not open
+- **THEN** status names the other's workspace, and nothing of the first
+
 ### Requirement: herdr shows clues
 
 The herdr profile SHALL show, by `pane report-metadata` and `workspace

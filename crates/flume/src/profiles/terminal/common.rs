@@ -128,6 +128,8 @@ pub fn quoted(text: &str) -> String {
 
 /// The JSON record at `path`; none where it is missing or not JSON.
 pub fn read_json(path: &Path) -> Option<Value> {
+    #[cfg(test)]
+    reads::note(path);
     serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
 }
 
@@ -138,6 +140,33 @@ pub fn write_json(path: &Path, value: &Value) -> Result<(), String> {
         .map_or(Ok(()), fs::create_dir_all)
         .and_then(|()| fs::write(path, value.to_string()))
         .map_err(|error| format!("{}: {error}", path.display()))
+}
+
+/// Each read of a record, counted by its file, for a test that holds how
+/// often one is read.
+#[cfg(test)]
+pub mod reads {
+    use std::collections::BTreeMap;
+    use std::path::{Path, PathBuf};
+    use std::sync::{Mutex, PoisonError};
+
+    static READS: Mutex<BTreeMap<PathBuf, usize>> = Mutex::new(BTreeMap::new());
+
+    pub fn note(path: &Path) {
+        let mut reads = READS.lock().unwrap_or_else(PoisonError::into_inner);
+        *reads.entry(path.to_path_buf()).or_default() += 1;
+    }
+
+    /// Each file under `folder` read since this was last asked of it, with
+    /// how often.
+    pub fn taken(folder: &Path) -> BTreeMap<PathBuf, usize> {
+        let mut reads = READS.lock().unwrap_or_else(PoisonError::into_inner);
+        let (under, others) = std::mem::take(&mut *reads)
+            .into_iter()
+            .partition(|(path, _)| path.starts_with(folder));
+        *reads = others;
+        under
+    }
 }
 
 #[cfg(test)]
