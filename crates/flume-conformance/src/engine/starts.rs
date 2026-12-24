@@ -27,6 +27,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: s40_held_at_a_dialog,
         },
         Scenario {
+            name: "start: at a question flume does not answer that the terminal reads on the screen of an agent it reads waiting, the place waits on a person with its words at the first settle and never begun at no limit, nothing typed; once answered, the start goes on",
+            cites: &["S40", "34", "35", "44", "130"],
+            run: s40_a_question_read_off_a_waiting_agents_screen,
+        },
+        Scenario {
             name: "start: held at the bypass warning by a terminal that says so, starting and waiting on a person with the warning's words, never begun, no prompt sent",
             cites: &["S40", "34", "35", "43", "94"],
             run: s40_held_waits_on_a_person,
@@ -314,6 +319,52 @@ fn s40_held_at_a_dialog(_: &()) -> Outcome {
         status.agent.and_then(|agent| agent.dialog),
         None,
         "the agent's dialog"
+    );
+    Ok(())
+}
+
+fn s40_a_question_read_off_a_waiting_agents_screen(_: &()) -> Outcome {
+    let world = World::new();
+    let id = World::id("fix", "one");
+    let code = World::identity("fix", "one", "code", 1);
+    world.agent.set_started(&code, Reading::No);
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    world.terminal.set_state(&code, AgentState::Waiting);
+    let words = "Trust another folder?\n\u{276f} No\n  Yes";
+    world.terminal.hold_at_question(&code, Some(words));
+    world.settle(&id);
+    let since = world.host.now();
+    waits_on_a_dialog(&world.status(&id)?, "code", words)?;
+    world.host.advance(QUIET_LIMIT + 1);
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Starting),
+        "the start past the stage's limit"
+    );
+    let status = world.status(&id)?;
+    waits_on_a_dialog(&status, "code", words)?;
+    ensure_eq!(
+        status.waiting_on.and_then(|on| on.since),
+        Some(since),
+        "since when the place waits"
+    );
+    ensure!(
+        world.terminal.sent_to(&code).is_empty(),
+        "flume typed into the question"
+    );
+    world.terminal.hold_at_question(&code, None);
+    world.agent.set_started(&code, Reading::Yes);
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Begun),
+        "the stage once a person answered"
+    );
+    ensure_eq!(
+        world.status(&id)?.waiting_on,
+        None,
+        "what the place waits on"
     );
     Ok(())
 }

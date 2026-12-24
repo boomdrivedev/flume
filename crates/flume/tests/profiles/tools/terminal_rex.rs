@@ -10,6 +10,7 @@
 use flume::host::config::HostConfig;
 use flume::host::process::listed;
 use flume::host::RealHost;
+use flume::profiles::agent::claude::trust_forms;
 use flume::profiles::store::state_dir::StateDir;
 use flume::profiles::terminal::common::quoted;
 use flume::profiles::terminal::rex::{
@@ -348,12 +349,30 @@ if [ -n "$STAND_IN_TRUST" ]; then
   # time. STAND_IN_TRUST=after reports idle first and draws the dialog
   # only once open has returned.
   focus=no
+  # STAND_IN_FORM names the form, the folder's of 2.1.322 where it is
+  # unset; the others name STAND_IN_REPOSITORY and the folder it runs in, in
+  # rows of 40 led by a bar, as 2.1.355 wraps a path. STAND_IN_NO is the
+  # refusing choice's words.
+  title='Accessing workspace:' yes='Yes, I trust this folder' no=${STAND_IN_NO:-No, exit}
+  case $STAND_IN_FORM in
+    repository) title='Trust this repository?' yes='Yes, I trust this repository' ;;
+    home) title='Trust this repository and your home folder?' yes='Yes, I trust this repository and my home folder' ;;
+    worktrees) title='Trust every worktree listed in this folder, now or later?' yes='Yes, trust every listed worktree' ;;
+    unknown) title='Choose the text style' yes='Dark mode' no='Light mode' ;;
+  esac
+  mark=$(printf '\342\235\257') bar=$(printf '\342\224\202')
   draw() {
-    printf '\033[2J\033[H Accessing workspace:\n Quick safety check\n'
-    if [ "$focus" = no ]; then
-      printf ' \342\235\257 No, exit\n   Yes, I trust this folder\n'
+    printf '\033[2J\033[H %s\n\n' "$title"
+    if [ -z "$STAND_IN_FORM" ]; then
+      printf ' %s\n' "$PWD"
     else
-      printf '   No, exit\n \342\235\257 Yes, I trust this folder\n'
+      printf '%s\nOpened from %s\n' "$STAND_IN_REPOSITORY" "$PWD" | fold -w 40 | sed "s/^/ $bar /"
+    fi
+    printf '\n Files here can run code\n\n'
+    if [ "$focus" = no ]; then
+      printf ' %s %s\n   %s\n' "$mark" "$no" "$yes"
+    else
+      printf '   %s\n %s %s\n' "$no" "$mark" "$yes"
     fi
   }
   case $STAND_IN_TRUST in
@@ -489,9 +508,6 @@ while :; do
   draw
 done
 "#;
-
-/// The folder-trust question as the stand-in shows it, and its answer.
-const TRUST: &str = "Yes, I trust this folder";
 
 /// The tight bound the tests give Rex's calls: Rex answers a local call
 /// in milliseconds, and a frozen server is read within it.
@@ -639,7 +655,10 @@ impl Fixture {
             env: variables,
             prompt_args: vec![],
             folder_trust: Some(FolderTrust {
-                question: TRUST.into(),
+                forms: trust_forms(),
+                folders: ["repository/places/fix--one", "repository"]
+                    .map(|folder| self.path(folder).to_string_lossy().into_owned())
+                    .to_vec(),
                 focus: "\u{276f}".into(),
                 next: "down".into(),
                 confirm: "enter".into(),
@@ -1604,13 +1623,14 @@ fn s39_a_folder_trust_question_drawn_after_the_open_is_answered_at_a_settle_unde
         matches!(opened, Opened::Opened { .. }),
         "open gave {opened:?}"
     );
-    assert!(
-        !profile.answer_trust(&who),
-        "a question not yet asked was answered"
+    assert_eq!(
+        profile.answer_trust(&who),
+        TrustAnswer::NotAsked,
+        "a question not yet asked"
     );
     let block = profile.block(&who).expect("the block recorded");
     let deadline = Instant::now() + Duration::from_secs(30);
-    while !profile.answer_trust(&who) {
+    while profile.answer_trust(&who) != TrustAnswer::Answered {
         assert!(Instant::now() < deadline, "the question was never answered");
         std::thread::sleep(Duration::from_millis(500));
     }
@@ -1618,6 +1638,79 @@ fn s39_a_folder_trust_question_drawn_after_the_open_is_answered_at_a_settle_unde
         fixture.kept(&block.id, "events"),
         vec!["trusted".to_string()]
     );
+}
+
+#[test]
+fn s39_the_repositorys_form_of_the_question_is_answered_under_rex() {
+    // (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place)
+    let fixture = Fixture::new();
+    let command = fixture.command(&[
+        ("STAND_IN_TRUST", "1"),
+        ("STAND_IN_FORM", "repository"),
+        (
+            "STAND_IN_REPOSITORY",
+            &fixture.path("repository").to_string_lossy(),
+        ),
+    ]);
+    let block = opened(&fixture, &fixture.profile(), &identity(1), &command);
+    assert_eq!(
+        fixture.kept(&block.id, "events"),
+        vec!["trusted".to_string()]
+    );
+}
+
+#[test]
+fn s40_a_question_flume_does_not_answer_holds_the_start_under_rex() {
+    // Each form that asks for more, a known form that names another
+    // repository and a question flume does not know: the start is held with
+    // why and the words within a minute, no key sent and the block kept for
+    // a person (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place).
+    let fixture = Fixture::new();
+    let profile = fixture.profile();
+    let own = fixture.path("repository");
+    let own = own.to_string_lossy();
+    for (start, (form, repository, why)) in [
+        ("home", &*own, "and your home folder?"),
+        ("worktrees", &*own, "Trust every worktree"),
+        (
+            "repository",
+            "/another/repository",
+            "it names /another/repository",
+        ),
+        ("unknown", &*own, "Choose the text style"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let who = identity(start as u32 + 1);
+        let began = Instant::now();
+        let answer = profile.open(
+            &fixture.place("fix--one"),
+            &fixture.folder("fix--one"),
+            &fixture.command(&[
+                ("STAND_IN_TRUST", "1"),
+                ("STAND_IN_FORM", form),
+                ("STAND_IN_REPOSITORY", repository),
+            ]),
+            &who,
+            &OpenIn::Own,
+            None,
+        );
+        let Opened::Held { screen } = answer else {
+            panic!("open at the form {form} gave {answer:?}");
+        };
+        assert!(began.elapsed() < Duration::from_secs(60), "{form}");
+        assert!(screen.contains(why), "{form}: {screen}");
+        assert!(
+            matches!(profile.answer_trust(&who), TrustAnswer::Held { screen } if screen.contains(why)),
+            "the settle's answer at the form {form}"
+        );
+        let block = profile.block(&who).expect("the block kept");
+        assert!(
+            fixture.kept(&block.id, "events").is_empty(),
+            "a key was sent at the form {form}"
+        );
+    }
 }
 
 #[test]

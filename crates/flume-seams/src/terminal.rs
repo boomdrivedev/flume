@@ -56,6 +56,22 @@ pub enum Opened {
     },
 }
 
+/// answer_trust: what came of the question a start's program shows before
+/// its agent says it started
+/// (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TrustAnswer {
+    /// The terminal shows no question.
+    NotAsked,
+    /// The question whether the agent may work in the place was answered
+    /// yes and is gone.
+    Answered,
+    /// The terminal shows a question flume does not answer, `screen` why
+    /// and what it shows: nothing was typed, and a person answers it.
+    Held { screen: String },
+}
+
 /// Where the terminal opens an agent: a split beside the pane the
 /// settings name; in the terminal's part of the name given, a session
 /// under a terminal that keeps sessions; or in the terminal's own
@@ -731,10 +747,10 @@ pub trait Terminal: Send + Sync {
     /// For a start whose agent has not said it started: the folder-trust
     /// question its open was given, answered as open answers it when the
     /// terminal shows it now, since the program may ask it after open has
-    /// returned; whether it was answered. A terminal that reads no screen
-    /// answers nothing.
-    fn answer_trust(&self, _agent: &crate::Identity) -> bool {
-        false
+    /// returned; or any other question the terminal shows, answered
+    /// nothing. A terminal that reads no screen reads none asked.
+    fn answer_trust(&self, _agent: &crate::Identity) -> TrustAnswer {
+        TrustAnswer::NotAsked
     }
 
     /// The agent's end. After an open left unanswered it ends what the
@@ -986,8 +1002,8 @@ mod tests {
         fn screen(&self, _: &crate::Identity) -> Option<String> {
             Some("ready".into())
         }
-        fn answer_trust(&self, _: &crate::Identity) -> bool {
-            true
+        fn answer_trust(&self, _: &crate::Identity) -> TrustAnswer {
+            TrustAnswer::Answered
         }
         fn close(&self, _: &crate::Identity) -> Closed {
             Closed::Closed

@@ -28,7 +28,9 @@
 //! (an-agent-gets-only-its-prompts-settings-identity-and-place-in-its-login-environment).
 //! Rex's ready is the program's first Program Status report, a second
 //! signal and never the start; the folder-trust question is answered from
-//! the screen while it waits
+//! the screen while it waits, where it is one of the forms the command names
+//! and names the place or its repository, and a start at any other question
+//! is held with why and the screen, its block kept for a person
 //! (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place). Once
 //! ready, the block's program is read from the host's process table and
 //! must be the one the settings name
@@ -137,15 +139,16 @@ mod late;
 mod watch;
 
 use super::common::{
-    asks, base_label, digest, focused, quoted, read_json, runs_program, write_json, FixedWatch,
-    Running,
+    asked, base_label, digest, held_at, quoted, read_json, runs_program, write_json, Asked,
+    FixedWatch, Running,
 };
 use super::unanswered::{Left, NoAnswer, Silence};
 use crate::host::process::{listed, program_path};
 use flume_seams::{
     AgentCommand, AgentState, AgentsIn, Attached, Closed, Clues, Exit, FolderTrust, Heard,
     Identity, Key, KeyName, NamedAgent, OpenIn, Opened, PlaceRef, Relay, RelayScreen, Sent,
-    SessionRuns, Shown, ShownAt, Terminal, TerminalTidy, ToSession, Typed, View, Wake, Watch,
+    SessionRuns, Shown, ShownAt, Terminal, TerminalTidy, ToSession, TrustAnswer, Typed, View, Wake,
+    Watch,
 };
 use serde_json::{json, Value};
 #[cfg(test)]
@@ -216,6 +219,14 @@ pub const TRUST_WAIT: Duration = Duration::from_secs(30);
 /// the screen before it is sent again, as one sent before the program
 /// read its keys is lost.
 const TRUST_REDRAW: Duration = Duration::from_secs(2);
+
+/// How long a question a settle reads holds still on the screen before
+/// the start is held at it.
+const TRUST_STILL: Duration = Duration::from_secs(1);
+
+/// How long a question flume does not answer holds still on the screen
+/// before the start is held at it.
+const ASKED_STILL: Duration = Duration::from_secs(3);
 
 /// The session flume opens its places' blocks in where the settings name
 /// no block and the core names no session of its own
@@ -1283,8 +1294,9 @@ impl Rex {
 
     /// Reads the block until the program's first Program Status report,
     /// or until the bound: the folder-trust question on its screen
-    /// answered meanwhile, an exit or the bound passing with no report the
-    /// start never begun with the screen; the block's child, by its pid,
+    /// answered meanwhile, any other question that holds still there the
+    /// start held with the screen, an exit or the bound passing with no
+    /// report the start never begun with the screen; the block's child, by its pid,
     /// once ready.
     fn ready(&self, located: &Located, trust: Option<&FolderTrust>) -> Result<u32, Opened> {
         let deadline = Instant::now() + self.start_timeout;
@@ -1294,6 +1306,8 @@ impl Rex {
                 Err(reason) => format!("{words}\n{reason}"),
             },
         };
+        // The screen of a question flume does not answer, and since when.
+        let mut other: Option<(String, Instant)> = None;
         loop {
             match self.process(located) {
                 Ok(None) => {
@@ -1333,10 +1347,25 @@ impl Rex {
             }
             if let Some(trust) = trust {
                 if let Ok(screen) = self.visible(located) {
-                    if asks(&screen, trust) {
-                        if let Trusted::Unanswered(screen) = self.trust(located, trust, screen) {
-                            return Err(Opened::NotComeUp { screen });
+                    match asked(&screen, trust) {
+                        Asked::Trust { .. } => {
+                            other = None;
+                            if let Trusted::Unanswered(screen) = self.trust(located, trust, screen)
+                            {
+                                return Err(Opened::NotComeUp { screen });
+                            }
                         }
+                        Asked::Other { why } => match &other {
+                            Some((at, since)) if *at == screen => {
+                                if since.elapsed() >= ASKED_STILL {
+                                    return Err(Opened::Held {
+                                        screen: held_at(&why, &screen),
+                                    });
+                                }
+                            }
+                            _ => other = Some((screen, Instant::now())),
+                        },
+                        Asked::Nothing => other = None,
                     }
                 }
             }
@@ -1354,7 +1383,7 @@ impl Rex {
         let deadline = Instant::now() + TRUST_WAIT;
         let mut sent: Option<(String, Instant)> = None;
         loop {
-            let Some(focused) = focused(&screen, trust) else {
+            let Asked::Trust { focused } = asked(&screen, trust) else {
                 return Trusted::Answered;
             };
             if Instant::now() >= deadline {
@@ -2096,7 +2125,7 @@ impl Terminal for Rex {
         let trust = command
             .folder_trust
             .clone()
-            .filter(|trust| !trust.question.is_empty());
+            .filter(|trust| !trust.forms.is_empty());
         let mut record = json!({
             "identity": identity,
             "name": name,
@@ -2161,6 +2190,8 @@ impl Terminal for Rex {
             }
             let child = match rex.ready(&located, trust.as_ref()) {
                 Ok(child) => child,
+                // A person answers it in the block, so the block stands.
+                Err(held @ Opened::Held { .. }) => return held,
                 Err(answer) => {
                     rex.abandon(identity, &located);
                     return answer;
@@ -2413,23 +2444,40 @@ impl Terminal for Rex {
     }
 
     /// The folder-trust question the open was given, answered from the
-    /// block's screen as open answers it, where the screen shows it now
+    /// block's screen as open answers it, where the screen shows it now, or
+    /// any other question the screen holds still at
     /// (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place).
-    fn answer_trust(&self, agent: &Identity) -> bool {
+    fn answer_trust(&self, agent: &Identity) -> TrustAnswer {
         let Some(record) = read_json(&self.agent_record(agent)) else {
-            return false;
+            return TrustAnswer::NotAsked;
         };
         let Some(trust) = serde_json::from_value::<FolderTrust>(record["trust"].clone()).ok()
         else {
-            return false;
+            return TrustAnswer::NotAsked;
         };
         let Some(located) = located_in(&record) else {
-            return false;
+            return TrustAnswer::NotAsked;
         };
         let Ok(screen) = self.visible(&located) else {
-            return false;
+            return TrustAnswer::NotAsked;
         };
-        asks(&screen, &trust) && matches!(self.trust(&located, &trust, screen), Trusted::Answered)
+        match asked(&screen, &trust) {
+            Asked::Nothing => TrustAnswer::NotAsked,
+            // A dialog still being drawn is read at the next settle.
+            Asked::Other { why } => {
+                std::thread::sleep(TRUST_STILL);
+                match self.visible(&located).is_ok_and(|now| now == screen) {
+                    true => TrustAnswer::Held {
+                        screen: held_at(&why, &screen),
+                    },
+                    false => TrustAnswer::NotAsked,
+                }
+            }
+            Asked::Trust { .. } => match self.trust(&located, &trust, screen) {
+                Trusted::Answered => TrustAnswer::Answered,
+                Trusted::Unanswered(screen) => TrustAnswer::Held { screen },
+            },
+        }
     }
 
     fn close(&self, agent: &Identity) -> Closed {

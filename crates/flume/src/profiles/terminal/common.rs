@@ -1,7 +1,7 @@
 //! What the terminal profiles read alike, kept once so no two of them
-//! drift apart: the folder-trust question read off a screen, the program
-//! a terminal runs checked over the host's process table, the label of
-//! the part that holds a repository's places on one base, the digest an
+//! drift apart: the question a start's program shows read off a screen,
+//! the program a terminal runs checked over the host's process table, the
+//! label of the part that holds a repository's places on one base, the digest an
 //! identity's records are named by, a word quoted for a POSIX shell, the
 //! JSON records a profile keeps in the host's state, and what a watch on an
 //! agent's exit heard for good. It is no profile
@@ -10,24 +10,163 @@
 //! (a-profile-implements-its-seams-interface-and-nothing-of-the-core).
 
 use crate::host::process::{executable, parent, wrapped};
-use flume_seams::{FolderTrust, Heard, PlaceRef, Wake, Watch};
+use flume_seams::{FolderTrust, Heard, PlaceRef, TrustForm, Wake, Watch};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Whether `screen` shows the folder-trust question: its yes choice.
-pub fn asks(screen: &str, trust: &FolderTrust) -> bool {
-    screen.lines().any(|line| line.contains(&trust.question))
+/// What a screen asks before a start's agent has said it started.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Asked {
+    /// No question.
+    Nothing,
+    /// The question whether the agent may work in the place, in a form
+    /// flume answers and naming the place or its repository, and whether
+    /// its yes choice has the focus.
+    Trust { focused: bool },
+    /// Any other question, and why flume does not answer it.
+    Other { why: String },
 }
 
-/// Whether the yes choice has the focus on `screen`, or none where the
-/// question is not shown.
-pub fn focused(screen: &str, trust: &FolderTrust) -> Option<bool> {
-    screen
-        .lines()
-        .find(|line| line.contains(&trust.question))
-        .map(|line| !trust.focus.is_empty() && line.contains(&trust.focus))
+/// What `screen` asks, read by whole lines and never by a part of one,
+/// less the focus mark and the spaces around it: `trust`'s question only
+/// where a form's title and its yes choice both stand, and every path the
+/// form names is one of `trust.folders`
+/// (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place).
+/// A yes choice that runs on into the next row is another choice, wrapped.
+pub fn asked(screen: &str, trust: &FolderTrust) -> Asked {
+    let rows: Vec<&str> = screen.lines().map(str::trim_end).collect();
+    let choice = |at: &usize| {
+        let row = unmarked(rows[*at], &trust.focus);
+        trust.forms.iter().any(|form| form.choice == row) && !runs_on(&rows, *at, trust)
+    };
+    let Some(at) = (0..rows.len()).rev().find(choice) else {
+        return match lists_choices(&rows, &trust.focus) {
+            true => other("flume does not know this question"),
+            false => Asked::Nothing,
+        };
+    };
+    let titled = rows[..at]
+        .iter()
+        .enumerate()
+        .rev()
+        .find_map(|(title, row)| {
+            let form = trust.forms.iter().find(|form| form.title == row.trim())?;
+            Some((title, form))
+        });
+    let shown = unmarked(rows[at], &trust.focus);
+    let Some((title, form)) = titled.filter(|(_, form)| form.choice == shown) else {
+        return other("flume does not know this question by its title");
+    };
+    let paths = named(&rows[title + 1..at], form);
+    if paths.is_empty() {
+        return other("the question names no path");
+    }
+    if let Some(path) = paths.iter().find(|path| !is_one_of(path, &trust.folders)) {
+        return other(&format!(
+            "it names {path}, which is neither the place nor the repository it was cut from"
+        ));
+    }
+    Asked::Trust {
+        focused: !trust.focus.is_empty() && rows[at].trim_start().starts_with(&trust.focus),
+    }
+}
+
+/// The words a start held at a question flume does not answer is given:
+/// `why`, then what the terminal shows.
+pub fn held_at(why: &str, screen: &str) -> String {
+    format!("flume leaves this question to a person: {why}\n\n{screen}")
+}
+
+fn other(why: &str) -> Asked {
+    Asked::Other { why: why.into() }
+}
+
+/// `row` less the focus mark and the spaces around it.
+fn unmarked<'a>(row: &'a str, focus: &str) -> &'a str {
+    let row = row.trim();
+    match row.strip_prefix(focus) {
+        Some(rest) => rest.trim_start(),
+        None => row,
+    }
+}
+
+/// The column the text of `row` begins at.
+fn column(row: &str) -> usize {
+    row.chars().take_while(|char| char.is_whitespace()).count()
+}
+
+/// Whether the choice at `at` runs on into the row under it: a row that
+/// begins no further left than the choice's text.
+fn runs_on(rows: &[&str], at: usize, trust: &FolderTrust) -> bool {
+    let Some(next) = rows.get(at + 1).filter(|row| !row.is_empty()) else {
+        return false;
+    };
+    let text = rows[at].chars().count() - unmarked(rows[at], &trust.focus).chars().count();
+    column(next) >= text
+}
+
+/// Whether the last row of `rows` the focus mark leads is one of a list of
+/// choices: a row beside it begins right of the mark. A prompt's own row
+/// stands between rules or blank rows, which begin no further right.
+fn lists_choices(rows: &[&str], focus: &str) -> bool {
+    if focus.is_empty() {
+        return false;
+    }
+    let Some(at) = rows
+        .iter()
+        .rposition(|row| row.trim_start().starts_with(focus))
+    else {
+        return false;
+    };
+    let beside = |row: Option<&&str>| {
+        row.is_some_and(|row| !row.is_empty() && column(row) > column(rows[at]))
+    };
+    !unmarked(rows[at], focus).is_empty()
+        && (beside(rows.get(at + 1)) || (at > 0 && beside(rows.get(at - 1))))
+}
+
+/// The paths a question of `form` names in `rows`, those under its title:
+/// the first, and the folder the program was opened in where the form names
+/// one, each put together where the screen was too narrow for it.
+fn named(rows: &[&str], form: &TrustForm) -> Vec<String> {
+    let rows = rows.iter().map(|row| row.trim());
+    let rows = rows.skip_while(|row| row.is_empty());
+    if form.wrapped.is_empty() {
+        let path: String = rows.take_while(|row| !row.is_empty()).collect();
+        return Some(path)
+            .filter(|path| !path.is_empty())
+            .into_iter()
+            .collect();
+    }
+    let opened = |row: &str| {
+        (!form.opened.is_empty())
+            .then(|| row.strip_prefix(&form.opened))
+            .flatten()
+            .map(|path| path.trim_start().to_string())
+    };
+    let mut paths: Vec<String> = vec![];
+    for row in rows {
+        let bare = row.strip_prefix(&form.wrapped).map(str::trim_start);
+        let text = bare.unwrap_or(row);
+        match (paths.last_mut(), opened(text)) {
+            (None, _) => paths.push(text.into()),
+            (Some(_), Some(path)) => paths.push(path),
+            (Some(path), None) if bare.is_some() => path.push_str(text),
+            _ => break,
+        }
+    }
+    paths
+}
+
+/// Whether `path` is one of `folders`, whole and equal once links are
+/// resolved.
+fn is_one_of(path: &str, folders: &[String]) -> bool {
+    let resolved = Path::new(path).canonicalize().ok();
+    folders.iter().any(|folder| {
+        path == folder || (resolved.is_some() && Path::new(folder).canonicalize().ok() == resolved)
+    })
 }
 
 /// A process a terminal says may run the agent's program: its id, its
@@ -228,33 +367,6 @@ mod tests {
     use super::*;
     use serde_json::json;
     use std::process::{Command, Stdio};
-
-    fn trust() -> FolderTrust {
-        FolderTrust {
-            question: "Yes, I trust this folder".into(),
-            focus: "\u{276f}".into(),
-            next: "down".into(),
-            confirm: "enter".into(),
-        }
-    }
-
-    #[test]
-    fn the_folder_trust_question_and_its_focus_are_read_off_a_screen() {
-        // 34: the question by its yes choice, and the focus on it only
-        // where its line carries the focus mark.
-        let asked = " Quick safety check\n \u{276f} No, exit\n   Yes, I trust this folder\n";
-        let focused_yes = " Quick safety check\n   No, exit\n \u{276f} Yes, I trust this folder\n";
-        assert!(asks(asked, &trust()));
-        assert_eq!(focused(asked, &trust()), Some(false));
-        assert_eq!(focused(focused_yes, &trust()), Some(true));
-        assert!(!asks("$ claude\n", &trust()));
-        assert_eq!(focused("$ claude\n", &trust()), None);
-        let unmarked = FolderTrust {
-            focus: String::new(),
-            ..trust()
-        };
-        assert_eq!(focused(focused_yes, &unmarked), Some(false));
-    }
 
     #[test]
     fn the_program_is_found_by_its_file_or_its_script_and_else_named() {

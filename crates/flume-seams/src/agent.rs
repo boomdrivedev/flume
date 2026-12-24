@@ -56,13 +56,20 @@ impl fmt::Display for Identity {
 pub struct Secret(pub String);
 
 /// The question the agent program asks before it works in a folder new
-/// to it, and how its choices show and are chosen, which the terminal
-/// reads off the screen and answers yes
+/// to it, each form flume answers, and how its choices show and are
+/// chosen, which the terminal reads off the screen and answers yes only
+/// where the question names one of `folders`
 /// (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FolderTrust {
-    /// The yes choice's text, which the program shows while it asks.
-    pub question: String,
+    /// The forms of the question flume answers, none in a record written
+    /// before the question had forms, which is answered nothing.
+    #[serde(default)]
+    pub forms: Vec<TrustForm>,
+    /// The paths the question may name: the place, and the repository it
+    /// was cut from as the program may name it.
+    #[serde(default)]
+    pub folders: Vec<String>,
     /// The mark the program shows on the line of the choice in focus.
     pub focus: String,
     /// The key that moves the focus to the next choice.
@@ -70,6 +77,22 @@ pub struct FolderTrust {
     /// The key that confirms the choice in focus, sent only while the
     /// yes choice has it.
     pub confirm: String,
+}
+
+/// One form of the question whether the agent may work in the place, each
+/// text a whole line as the program shows it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrustForm {
+    /// The line above the path the question names.
+    pub title: String,
+    /// The yes choice's text.
+    pub choice: String,
+    /// The words before the second path the question names, the folder the
+    /// program was opened in; empty where it names one path alone.
+    pub opened: String,
+    /// The mark that leads each row of a path too long for the screen;
+    /// empty where such a path runs on, unmarked, to the next blank row.
+    pub wrapped: String,
 }
 
 /// command: how to start an agent so it works in its place under its
