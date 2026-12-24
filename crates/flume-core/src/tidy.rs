@@ -5,6 +5,10 @@
 //! (flume-removes-only-places-it-made-once-their-work-is-over-and-nothing-holds-them).
 //! Its branch goes only through remove-branch's judgement, and is named
 //! once when kept (a-branch-goes-only-when-its-base-holds-each-change-of-it).
+//! Where the place ended with nothing left to do, remove-branch is given
+//! the commit that its end recorded, and removes the branch while its head
+//! is that commit, whatever commits it holds. It is given none for a place
+//! that ended in any other way, and where an older flume recorded the end.
 //! A branch that remove-branch keeps is recorded among the host's own
 //! documents, by its repository and branch, with the place's kind and
 //! name, the place, the branch's head and the time, so a later launch of
@@ -50,6 +54,15 @@ use crate::{
     Answer, BranchKept, Engine, KeptPlace, Step, TerminalTidied, Tidied, WorktreeClaimKept,
 };
 use flume_seams::*;
+
+/// The commit that the place's work ended at with nothing left to do; none
+/// where it ended in any other way, or its end recorded none.
+fn ended_at(held: &HeldState) -> Option<&Revision> {
+    held.ends.iter().find_map(|end| match &end.of {
+        EndOf::Nothing { head, .. } => head.as_ref(),
+        _ => None,
+    })
+}
 
 impl Engine {
     /// Tidies the place, or every place on the host: each whose work is
@@ -256,9 +269,12 @@ impl Engine {
             (true, None) => BranchRemoved::Refused {
                 reason: format!("{} binds no merge queue to close it", place.repository),
             },
-            (false, _) => bound
-                .place
-                .remove_branch(&place.repository, &place.branch, &place.base),
+            (false, _) => bound.place.remove_branch(
+                &place.repository,
+                &place.branch,
+                &place.base,
+                ended_at(&held),
+            ),
         };
         // remove-branch's answer, and none for a base place or a standing
         // role's place, whose branch it never judged.

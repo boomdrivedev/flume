@@ -76,7 +76,7 @@ fn key(branch: &str) -> HostKey {
 
 /// The record of the branch `branch` of the world's repository, as the
 /// host's store holds it.
-fn record(world: &World, branch: &str) -> Option<KeptBranch> {
+pub(super) fn record(world: &World, branch: &str) -> Option<KeptBranch> {
     match world.store.host_document(&key(branch))? {
         HostDocument::Kept(kept) => Some(kept),
         _ => None,

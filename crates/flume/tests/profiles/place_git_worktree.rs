@@ -159,8 +159,15 @@ impl Place for Bound {
         self.profile().remove(place)
     }
 
-    fn remove_branch(&self, repository: &str, branch: &str, base: &str) -> BranchRemoved {
-        self.profile().remove_branch(repository, branch, base)
+    fn remove_branch(
+        &self,
+        repository: &str,
+        branch: &str,
+        base: &str,
+        ended_at: Option<&Revision>,
+    ) -> BranchRemoved {
+        self.profile()
+            .remove_branch(repository, branch, base, ended_at)
     }
 
     fn make_checkouts(&self, location: &str, checkouts: &[Checkout]) -> MakeOutcome {
@@ -236,7 +243,10 @@ impl PlaceHarness for Harness {
 
     fn commit(&self, place: &PlaceRef) -> Revision {
         let dir = Path::new(&place.location);
-        std::fs::write(dir.join("work.rs"), "fn work() {}\n").expect("the work written");
+        // Each commit adds to the file, so a second holds a change too.
+        let mut work = std::fs::read_to_string(dir.join("work.rs")).unwrap_or_default();
+        work.push_str("fn work() {}\n");
+        std::fs::write(dir.join("work.rs"), work).expect("the work written");
         git(dir, &["add", "work.rs"]);
         git(dir, &["commit", "--quiet", "-m", "the work"]);
         Revision::new(git(dir, &["rev-parse", "HEAD"]))
@@ -611,13 +621,75 @@ fn a_branch_is_judged_against_the_base_where_it_lands() {
     repository.fetch("origin", &[]);
 
     assert!(matches!(
-        local.remove_branch(&repository.name(), "fix/landed", "main"),
+        local.remove_branch(&repository.name(), "fix/landed", "main", None),
         BranchRemoved::Kept { .. }
     ));
     assert_eq!(
-        landing.remove_branch(&repository.name(), "fix/landed", "main"),
+        landing.remove_branch(&repository.name(), "fix/landed", "main", None),
         BranchRemoved::Removed
     );
+}
+
+/// place-profile's "The branch made again from the commit": the branch of
+/// ended work, holding a commit its base lacks, goes at that commit, and
+/// `git branch` makes it again from it
+/// (a-branch-goes-only-when-its-base-holds-each-change-of-it).
+#[test]
+fn a_branch_of_ended_work_is_made_again_from_its_commit() {
+    let repository = Repository::new("ended");
+    let profile = profile(PlaceData::default(), &repository.scratch);
+    let place = made(&profile, &repository, "ended");
+    let at = work(&place, "ended.rs");
+    assert_eq!(profile.remove(&place), Removed::Removed);
+    let branches = || repository.git(&["branch", "--list", &place.branch]);
+    assert_eq!(
+        profile.remove_branch(
+            &place.repository,
+            &place.branch,
+            &place.base,
+            Some(&Revision::new(at.clone())),
+        ),
+        BranchRemoved::Removed
+    );
+    assert_eq!(branches(), "", "the branch stands");
+
+    repository.git(&["branch", &place.branch, &at]);
+    assert_eq!(repository.git(&["rev-parse", &place.branch]), at);
+    assert_eq!(
+        repository.git(&["ls-tree", "--name-only", &place.branch, "ended.rs"]),
+        "ended.rs"
+    );
+}
+
+/// place-profile's "A branch checked out elsewhere": git refuses to delete
+/// a branch that another worktree has checked out, so it stays though its
+/// head is the commit its work ended at
+/// (a-branch-goes-only-when-its-base-holds-each-change-of-it).
+#[test]
+fn a_branch_of_ended_work_checked_out_elsewhere_is_kept() {
+    let repository = Repository::new("ended-elsewhere");
+    let profile = profile(PlaceData::default(), &repository.scratch);
+    let place = made(&profile, &repository, "ended");
+    let at = work(&place, "ended.rs");
+    assert_eq!(profile.remove(&place), Removed::Removed);
+    let elsewhere = repository.scratch.path("elsewhere");
+    repository.git(&[
+        "worktree",
+        "add",
+        "--quiet",
+        &elsewhere.to_string_lossy(),
+        &place.branch,
+    ]);
+    assert!(matches!(
+        profile.remove_branch(
+            &place.repository,
+            &place.branch,
+            &place.base,
+            Some(&Revision::new(at.clone())),
+        ),
+        BranchRemoved::Kept { .. }
+    ));
+    assert_eq!(repository.git(&["rev-parse", &place.branch]), at);
 }
 
 /// place-profile's "A branch kept by remove-branch taken up at its head":
@@ -635,7 +707,7 @@ fn a_kept_branch_is_taken_up_at_its_head() {
     let head = Revision::new(work(&place, "kept.rs"));
     assert_eq!(profile.remove(&place), Removed::Removed);
     assert!(matches!(
-        profile.remove_branch(&place.repository, &place.branch, &place.base),
+        profile.remove_branch(&place.repository, &place.branch, &place.base, None),
         BranchRemoved::Kept { .. }
     ));
     let ran = repository.scratch.path("hook-ran");
@@ -993,7 +1065,7 @@ fn a_bare_repositorys_places_go_under_flumes_own_data_directory() {
     assert_eq!(profile.remove(&place), Removed::Removed);
     assert_eq!(profile.read(&place), PlaceRead::Gone);
     assert_eq!(
-        profile.remove_branch(&name, "fix/beside", "main"),
+        profile.remove_branch(&name, "fix/beside", "main", None),
         BranchRemoved::Removed
     );
 }
@@ -1041,7 +1113,7 @@ fn a_working_trees_places_go_under_flumes_own_data_directory() {
     assert_eq!(profile.remove(&place), Removed::Removed);
     assert_eq!(profile.read(&place), PlaceRead::Gone);
     assert_eq!(
-        profile.remove_branch(&repository.name(), "fix/clone", "main"),
+        profile.remove_branch(&repository.name(), "fix/clone", "main", None),
         BranchRemoved::Removed
     );
 }
@@ -1084,7 +1156,7 @@ fn a_place_made_inside_the_main_worktree_is_read_and_removed_where_it_stands() {
     assert_eq!(profile.read(&place), PlaceRead::Gone);
     assert!(!Path::new(&place.location).exists());
     assert!(matches!(
-        profile.remove_branch(&place.repository, &place.branch, "main"),
+        profile.remove_branch(&place.repository, &place.branch, "main", None),
         BranchRemoved::Kept { .. }
     ));
 }
@@ -1138,7 +1210,7 @@ fn a_place_made_beside_a_bare_repositorys_worktrees_is_read_and_removed_where_it
     assert_eq!(profile.read(&place), PlaceRead::Gone);
     assert!(!Path::new(&place.location).exists());
     assert!(matches!(
-        profile.remove_branch(&name, &place.branch, "main"),
+        profile.remove_branch(&name, &place.branch, "main", None),
         BranchRemoved::Kept { .. }
     ));
 }
@@ -1477,9 +1549,15 @@ impl Place for Asked {
         self.ask("remove").remove(place)
     }
 
-    fn remove_branch(&self, repository: &str, branch: &str, base: &str) -> BranchRemoved {
+    fn remove_branch(
+        &self,
+        repository: &str,
+        branch: &str,
+        base: &str,
+        ended_at: Option<&Revision>,
+    ) -> BranchRemoved {
         self.ask("remove_branch")
-            .remove_branch(repository, branch, base)
+            .remove_branch(repository, branch, base, ended_at)
     }
 
     fn make_checkouts(&self, location: &str, checkouts: &[Checkout]) -> MakeOutcome {

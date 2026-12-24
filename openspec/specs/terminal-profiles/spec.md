@@ -110,8 +110,8 @@ screen whatever `agent start` answered, and SHALL read
 `agent_name_not_found` from it as `timeout`. After `agent_not_ready` it
 SHALL wait within its bound until herdr reads the agent idle, a screen
 with no folder-trust question by ten seconds held with the screen; a
-`timeout` with no folder-trust question SHALL be not come up with the
-screen (34, 35, 94, C.5; record 0018).
+`timeout` with no question SHALL be not come up with the screen (34, 35,
+94, C.5; record 0018).
 
 #### Scenario: The folder-trust question at the start
 
@@ -162,6 +162,37 @@ it shows the question or holds still a second, up to ten seconds (34,
 
 - **WHEN** the pane shows the folder-trust question with "No, exit" holding the focus
 - **THEN** the profile sends the next key, reads the screen until the yes choice holds the focus, and only then sends the confirming key (S39)
+
+### Requirement: A question flume does not answer is a person's
+
+A terminal profile SHALL answer the folder-trust question only where a
+form's title and yes choice each stand as a whole line, less the focus mark
+and the spaces around it, and each path named is, links resolved, one the
+command names. At any other list of choices with the focus mark on one it
+SHALL send no key, and SHALL hold the start with why and the screen, at the
+open or by `answer_trust` at a settle
+(`flume-answers-for-an-agent-only-whether-it-may-work-in-the-place`).
+
+#### Scenario: A form that asks for more, or another path
+
+- **WHEN** the program asks to trust the home folder or every worktree too, or names a repository that is not the place's
+- **THEN** no key is sent, and the start is held with why and the question's words
+
+#### Scenario: A first question flume does not know
+
+- **WHEN** the program's first screen is a question flume does not know, and herdr reads the program ready, or neither ready nor held
+- **THEN** within a minute the profile answers the question's words, and no key is sent
+
+### Requirement: herdr's start is read at a question it does not see
+
+Where herdr has not answered `agent start` within 15 seconds and a question
+holds still on the pane's screen, the herdr profile SHALL read the start as
+one herdr answered `timeout`, and wait no longer (34, 35).
+
+#### Scenario: A question before herdr's own bound
+
+- **WHEN** the program stands at a question herdr reads neither ready nor held, in a start bound at two minutes
+- **THEN** the start is held with the question's words within a minute
 
 ### Requirement: herdr runs the program the settings name
 
@@ -750,7 +781,9 @@ agent has not said it started, the Rex profile SHALL read the block's
 screen for the command's folder-trust question and answer it yes by
 `send-key`, the focus moved to the yes choice with the command's next
 key and confirmed only there, read again until it is gone within 30
-seconds; it SHALL answer nothing else on a screen (34, C.5; core.12).
+seconds; it SHALL answer nothing else on a screen, and SHALL hold the start
+at any other question that holds still there three seconds (34, C.5;
+core.12).
 
 #### Scenario: The folder-trust question at the start
 

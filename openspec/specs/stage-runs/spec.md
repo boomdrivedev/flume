@@ -192,6 +192,11 @@ record 0016).
 - **WHEN** a code stage's agent shows the folder-trust question, flume answers it, and the agent's started word comes
 - **THEN** only then is the prompt sent, and the stage begins once it is received (S39)
 
+#### Scenario: A question the terminal reads and flume does not answer
+
+- **WHEN** a starting stage's terminal reads on its agent's screen a question flume does not answer, whatever state it reads the agent in
+- **THEN** the settle holds the start at it, the place waits on a person with the question's words and since when, the start is never begun at no limit, and it goes on once a person answered it and its agent says it started (35, 44, 130)
+
 #### Scenario: Held at a dialog a terminal cannot name
 
 - **WHEN** a code stage's agent stops at a dialog under a terminal whose open cannot read a start held, and nobody answers it

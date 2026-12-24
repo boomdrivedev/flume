@@ -185,10 +185,11 @@ impl AgentOn<'_> {
         self.terminal.as_ref().ok()?.screen(self.identity)
     }
 
-    pub fn answer_trust(&self) -> bool {
-        self.terminal
-            .as_ref()
-            .is_ok_and(|terminal| terminal.answer_trust(self.identity))
+    pub fn answer_trust(&self) -> TrustAnswer {
+        match &self.terminal {
+            Ok(terminal) => terminal.answer_trust(self.identity),
+            Err(_) => TrustAnswer::NotAsked,
+        }
     }
 
     /// The agent closed in its terminal. Once the terminal answers it

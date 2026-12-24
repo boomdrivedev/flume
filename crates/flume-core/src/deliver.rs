@@ -149,15 +149,21 @@ impl Engine {
                 // (every-step-of-a-start-reads-whether-its-agent-lives-first).
                 let stopped =
                     self.state_of(Some(agent.as_ref()), id, &start) == AgentState::Stopped;
-                let answered = !stopped
-                    && stage.state == StageState::Starting
-                    && self.agent_on(&start).answer_trust();
+                let trust = if !stopped && stage.state == StageState::Starting {
+                    self.agent_on(&start).answer_trust()
+                } else {
+                    TrustAnswer::NotAsked
+                };
                 // Any other question it shows a person holds the start,
-                // which waits on them however long.
-                let dialog = match (answered, stopped) {
-                    (_, true) => false,
-                    (true, false) => start.dialog.is_some(),
-                    (false, false) => self.read_dialog(id, &start),
+                // which waits on them however long, whatever state the
+                // terminal reads the agent in.
+                let dialog = match trust {
+                    _ if stopped => false,
+                    TrustAnswer::Answered => start.dialog.is_some(),
+                    TrustAnswer::Held { screen } => {
+                        self.keep_dialog(id, &start, Some(shown(&screen)))
+                    }
+                    TrustAnswer::NotAsked => self.read_dialog(id, &start),
                 };
                 let limit = held.declared(index).quiet_limit.unwrap_or(QUIET_LIMIT);
                 let waited = self.host.now().saturating_sub(start.started_at);
@@ -338,22 +344,32 @@ impl Engine {
     /// held. Answers whether a dialog holds the start.
     fn read_dialog(&self, id: &PlaceId, start: &StartHeld) -> bool {
         let on = self.agent_on(start);
-        let dialog = match on.state() {
-            AgentState::Asking => Some(Dialog {
-                words: on
-                    .screen()
+        let held = || start.dialog.as_ref().map(|dialog| dialog.words.clone());
+        let words = match on.state() {
+            AgentState::Asking => Some(
+                on.screen()
                     .map(|screen| shown(&screen))
                     .filter(|words| !words.is_empty())
-                    .or_else(|| start.dialog.as_ref().map(|dialog| dialog.words.clone()))
+                    .or_else(held)
                     .unwrap_or_default(),
-                since: start
-                    .dialog
-                    .as_ref()
-                    .map_or_else(|| self.host.now(), |dialog| dialog.since),
-            }),
-            AgentState::Unknown => start.dialog.clone(),
+            ),
+            AgentState::Unknown => held(),
             _ => None,
         };
+        self.keep_dialog(id, start, words)
+    }
+
+    /// Keeps `words` with the start as the dialog its agent's program shows
+    /// a person, since when it was first read so, or none where it shows
+    /// none. Answers whether a dialog holds the start.
+    fn keep_dialog(&self, id: &PlaceId, start: &StartHeld, words: Option<String>) -> bool {
+        let dialog = words.map(|words| Dialog {
+            words,
+            since: start
+                .dialog
+                .as_ref()
+                .map_or_else(|| self.host.now(), |dialog| dialog.since),
+        });
         if dialog != start.dialog {
             self.with_start(id, &start.identity, |start, _| {
                 start.dialog.clone_from(&dialog);

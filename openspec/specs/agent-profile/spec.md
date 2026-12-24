@@ -763,6 +763,37 @@ settings pre-approve tools (34, C.4; core.22, core.39; record 0018).
 - **WHEN** the test reads the program devenv.nix pins
 - **THEN** each fragment the folder-trust question rests on is found in it, and the test names any that is not (34, C.4)
 
+### Requirement: The trust question answered in the forms flume knows
+
+The profile SHALL name the forms of Claude Code's trust question that a
+terminal answers yes, each by its whole lines: "Yes, I trust this folder"
+under "Accessing workspace:" (2.1.322) or "Trust this folder?" (2.1.355),
+and "Yes, I trust this repository" under "Trust this repository?". It SHALL
+name no other form
+(`flume-answers-for-an-agent-only-whether-it-may-work-in-the-place`).
+
+#### Scenario: Each form, with and without the warning
+
+- **WHEN** a screen of 2.1.322 or 2.1.355 asks in one of these forms, with or without its warning about pre-approved tools, whole or wrapped by a narrow pane, naming the place or its repository
+- **THEN** it reads as the question, its yes choice in focus only once its line carries the mark
+
+#### Scenario: A form that asks for more
+
+- **WHEN** the screen asks "Trust this repository and your home folder?" or whether to trust every worktree listed, whole or wrapped
+- **THEN** it reads as a question flume does not answer
+
+### Requirement: The paths a trust question may name
+
+The profile SHALL name the paths the trust question may name: the place,
+and the repository the place was cut from, by the path flume holds and by
+the folder of its common git directory, a bare clone's own
+(`flume-answers-for-an-agent-only-whether-it-may-work-in-the-place`).
+
+#### Scenario: A place cut from a bare clone, or reached through a link
+
+- **WHEN** the question names a bare clone's git directory, or the resolved path of a repository or a place that flume holds through a link
+- **THEN** it reads as the question
+
 ### Requirement: The guard names the commands it refuses
 
 The PreToolUse hook SHALL refuse a shell command that runs `sluice

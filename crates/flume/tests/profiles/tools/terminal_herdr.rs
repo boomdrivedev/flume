@@ -46,6 +46,7 @@ use crate::common::system_startup::{self, Stood};
 use crate::common::*;
 use flume::host::config::HostConfig;
 use flume::host::RealHost;
+use flume::profiles::agent::claude::trust_forms;
 use flume::profiles::store::state_dir::StateDir;
 use flume::profiles::terminal::common::quoted;
 use flume::profiles::terminal::herdr::{
@@ -98,15 +99,34 @@ if [ -n "$STAND_IN_TRUST" ]; then
   # time. STAND_IN_TRUST=late tells herdr it is held at a question and
   # draws the choices only a while later; =ready tells herdr it is ready
   # and draws the dialog a while later, =after only once open has
-  # returned; =silent draws the dialog and
+  # returned; =unseen draws the dialog in a process herdr reads as no
+  # agent, so it answers neither ready nor held; =silent draws the dialog and
   # tells herdr nothing, as a dialog herdr does not know.
   focus=no
+  # STAND_IN_FORM names the form, the folder's of 2.1.322 where it is
+  # unset; the others name STAND_IN_REPOSITORY and the folder it runs in, in
+  # rows of 40 led by a bar, as 2.1.355 wraps a path. STAND_IN_NO is the
+  # refusing choice's words.
+  title='Accessing workspace:' yes='Yes, I trust this folder' no=${STAND_IN_NO:-No, exit}
+  case $STAND_IN_FORM in
+    repository) title='Trust this repository?' yes='Yes, I trust this repository' ;;
+    home) title='Trust this repository and your home folder?' yes='Yes, I trust this repository and my home folder' ;;
+    worktrees) title='Trust every worktree listed in this folder, now or later?' yes='Yes, trust every listed worktree' ;;
+    unknown) title='May it start?' yes='Yes, go on' ;;
+  esac
+  mark=$(printf '\342\235\257') bar=$(printf '\342\224\202')
   draw() {
-    printf '\033[2J\033[H Accessing workspace:\n Quick safety check\n'
-    if [ "$focus" = no ]; then
-      printf ' \342\235\257 No, exit\n   Yes, I trust this folder\n'
+    printf '\033[2J\033[H %s\n\n' "$title"
+    if [ -z "$STAND_IN_FORM" ]; then
+      printf ' %s\n' "$PWD"
     else
-      printf '   No, exit\n \342\235\257 Yes, I trust this folder\n'
+      printf '%s\nOpened from %s\n' "$STAND_IN_REPOSITORY" "$PWD" | fold -w 40 | sed "s/^/ $bar /"
+    fi
+    printf '\n Files here can run code\n\n'
+    if [ "$focus" = no ]; then
+      printf ' %s %s\n   %s\n' "$mark" "$no" "$yes"
+    else
+      printf '   %s\n %s %s\n' "$no" "$mark" "$yes"
     fi
   }
   case $STAND_IN_TRUST in
@@ -114,6 +134,7 @@ if [ -n "$STAND_IN_TRUST" ]; then
     ready) report idle; sleep 1; draw ;;
     after) report idle; sleep 12; draw ;;
     silent) draw ;;
+    unseen) draw; exec sleep 600 ;;
     *) draw; report blocked ;;
   esac
   stty -icanon -echo min 1 2>/dev/null
@@ -181,9 +202,6 @@ while :; do
   esac
 done
 "#;
-
-/// The folder-trust question as the stand-in shows it, and its answer.
-const TRUST: &str = "Yes, I trust this folder";
 
 /// The tight bound the tests give herdr's calls: herdr answers a local
 /// call in milliseconds, and a frozen server is read within it.
@@ -641,7 +659,10 @@ impl TestServer {
             env: variables,
             prompt_args: vec![],
             folder_trust: Some(FolderTrust {
-                question: TRUST.into(),
+                forms: trust_forms(),
+                folders: ["repository/places/fix--one", "repository"]
+                    .map(|folder| self.scratch.path(folder).to_string_lossy().into_owned())
+                    .to_vec(),
                 focus: "\u{276f}".into(),
                 next: "down".into(),
                 confirm: "enter".into(),
@@ -1592,13 +1613,14 @@ fn s39_a_folder_trust_question_drawn_after_the_open_is_answered_at_a_settle() {
         matches!(opened, Opened::Opened { .. }),
         "open gave {opened:?}"
     );
-    assert!(
-        !profile.answer_trust(&who),
-        "a question not yet asked was answered"
+    assert_eq!(
+        profile.answer_trust(&who),
+        TrustAnswer::NotAsked,
+        "a question not yet asked"
     );
     let pane = profile.pane(&who).expect("the pane recorded");
     let deadline = Instant::now() + Duration::from_secs(20);
-    while !profile.answer_trust(&who) {
+    while profile.answer_trust(&who) != TrustAnswer::Answered {
         assert!(Instant::now() < deadline, "the question was never answered");
         std::thread::sleep(Duration::from_millis(500));
     }
@@ -1631,6 +1653,124 @@ fn s39_a_folder_trust_question_herdr_does_not_see_is_answered_from_the_screen() 
         vec!["trusted".to_string()],
         "the stand-in read yes to its question"
     );
+}
+
+/// The repository's form of the question, naming the repository by a path
+/// that goes through no link where flume holds it by one, is answered yes,
+/// and so is one whose refusing choice reads otherwise
+/// (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place).
+#[test]
+fn s39_the_repositorys_form_of_the_question_is_answered() {
+    let server = TestServer::start("herdr-trust-repository");
+    let repository = server.scratch.path("repository");
+    fs::create_dir_all(&repository).expect("the repository");
+    let link = server.scratch.path("linked");
+    std::os::unix::fs::symlink(&repository, &link).expect("a link");
+    let mut command = server.command(&[
+        ("STAND_IN_TRUST", "1"),
+        ("STAND_IN_FORM", "repository"),
+        ("STAND_IN_REPOSITORY", &repository.to_string_lossy()),
+        ("STAND_IN_NO", "No, continue without its permissions"),
+    ]);
+    let trust = command.folder_trust.as_mut().expect("the question");
+    trust.folders = vec![
+        link.join("places/fix--one").to_string_lossy().into(),
+        link.to_string_lossy().into(),
+    ];
+    let pane = opened(&server, &server.profile(), &identity(1), &command);
+    assert_eq!(server.kept(&pane.id, "events"), vec!["trusted".to_string()]);
+}
+
+/// A form flume never confirms, and one it knows that names another
+/// repository, are sent no key: the start is held with why and the screen
+/// (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place).
+#[test]
+fn s40_a_wider_question_or_another_path_is_sent_no_key() {
+    let server = TestServer::start("herdr-trust-wider");
+    let own = server.scratch.path("repository");
+    let own = own.to_string_lossy();
+    for (start, (form, repository, why)) in [
+        ("home", &*own, "does not know this question"),
+        ("worktrees", &*own, "does not know this question"),
+        (
+            "repository",
+            "/another/repository",
+            "it names /another/repository",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let profile = server.profile();
+        let who = identity(start as u32 + 1);
+        let answer = profile.open(
+            &server.place("fix--one"),
+            &server.folder(),
+            &server.command(&[
+                ("STAND_IN_TRUST", "1"),
+                ("STAND_IN_FORM", form),
+                ("STAND_IN_REPOSITORY", repository),
+            ]),
+            &who,
+            &OpenIn::Own,
+            None,
+        );
+        let Opened::Held { screen } = answer else {
+            panic!("open at the form {form} gave {answer:?}");
+        };
+        assert!(
+            screen.contains(why) && screen.contains("Opened from"),
+            "{screen}"
+        );
+        assert!(
+            matches!(profile.answer_trust(&who), TrustAnswer::Held { screen } if screen.contains(why)),
+            "the settle's answer at the form {form}"
+        );
+        let pane = profile.pane(&who).expect("the pane recorded");
+        assert!(
+            server.kept(&pane.id, "events").is_empty()
+                && profile
+                    .screen(&who)
+                    .is_some_and(|screen| screen.contains("\u{276f} No, exit")),
+            "a key was sent at the form {form}"
+        );
+        // The next start's pane is as wide as this one's.
+        assert_eq!(profile.close(&who), Closed::Closed);
+    }
+}
+
+/// A question flume does not know, before a program herdr reads ready and
+/// before one herdr reads as no agent, neither ready nor held: each is
+/// named with its words within a minute, the start's own bound of two
+/// notwithstanding.
+#[test]
+fn s40_an_unknown_first_question_is_named_within_a_minute() {
+    let server = TestServer::start("herdr-unknown");
+    let profile = server.profile().with_start_timeout(START_TIMEOUT);
+    for (start, seen) in [(1, "ready"), (2, "unseen")] {
+        let who = identity(start);
+        let command = server.command(&[("STAND_IN_TRUST", seen), ("STAND_IN_FORM", "unknown")]);
+        let place = server.place("fix--one");
+        let began = Instant::now();
+        let opened = profile.open(&place, &server.folder(), &command, &who, &OpenIn::Own, None);
+        let screen = match (seen, opened) {
+            ("unseen", Opened::Held { screen }) => screen,
+            ("ready", Opened::Opened { .. }) => match profile.answer_trust(&who) {
+                TrustAnswer::Held { screen } => screen,
+                other => panic!("the settle's answer: {other:?}"),
+            },
+            (_, other) => panic!("open of a program {seen} gave {other:?}"),
+        };
+        let took = began.elapsed();
+        assert!(took < Duration::from_secs(60), "{seen}: {took:?}");
+        assert!(
+            screen.contains("May it start?") && screen.contains("Yes, go on"),
+            "the words of the question: {screen}"
+        );
+        let pane = profile.pane(&who).expect("the pane recorded");
+        assert!(server.kept(&pane.id, "events").is_empty(), "a key was sent");
+        assert_eq!(profile.close(&who), Closed::Closed);
+    }
 }
 
 #[test]

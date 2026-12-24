@@ -820,14 +820,17 @@ or is done and whose agent stopped:
   of its folder. flume removes a folder so only where it is in a
   `places/` folder flume makes places in and holds nothing of another
   repository's;
-- its branch, where the base holds every commit of it;
+- its branch, where the base holds every commit of it, or where the
+  place ended with
+  [nothing left to do](/guides/kinds/#nothing-left-to-do) and nothing
+  was committed to the branch since;
 - in each multiplexer its agents opened in, under herdr its tab, and
   its base's workspace once that holds nothing else of flume's or
   yours.
 
 It keeps a place
-holding uncommitted or unignored work, and a branch with commits the
-base lacks, naming each. A branch it keeps is recorded on the host, with
+holding uncommitted or unignored work, and any other branch with commits
+the base lacks, naming each. A branch it keeps is recorded on the host, with
 its place's repository, kind and name and its head, so that a later
 launch of the same kind and name takes it up by naming its head,
 [`flume launch --take-up`](#flume-launch); a tidy that removes the
