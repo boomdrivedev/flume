@@ -21,6 +21,8 @@ tidies the place.
 - **The Claude Code plugin:** `/plugin marketplace add boomdrivedev/flume#v<version>`,
   at the tag of the flume you run, then `/plugin install flume@flume`.
 
+`14d68be96` is v0.66.3 with the landings #328, #362 and #363.
+
 ## What it does
 
 - **One launch, one place.** `flume launch` makes a worktree of the
