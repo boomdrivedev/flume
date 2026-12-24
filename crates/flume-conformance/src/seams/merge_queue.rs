@@ -1030,6 +1030,13 @@ fn a_take_read_until_it_lands<H: MergeQueueHarness>(harness: &H) -> Outcome {
         },
         "the take once decided"
     );
+    ensure_eq!(
+        harness
+            .seam()
+            .read_take(repository, OPENED, &place.base, &take.id),
+        SubmissionRead::Found { submission: landed },
+        "the take read by its id"
+    );
     ensure!(
         head != moved,
         "{OPENED} stands at the base's revision itself, merged into nothing"

@@ -497,7 +497,9 @@ impl Engine {
     /// holds it, once it holds each landing on the base, taken by the fix
     /// its kind names, decided by compare-and-set in the write that ends
     /// the wait, or no fix where the branch's head holds that revision
-    /// already, the base place then waiting on its caller's retry; where
+    /// already, or, for a take's conflict, the one it was found at, the
+    /// base place then waiting on its caller's retry, and the next settle
+    /// asking again where that head could not be read; where
     /// none landed, the base place waiting on its caller, a forecast's
     /// wait ending with no words
     /// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time,
@@ -586,12 +588,20 @@ impl Engine {
         {
             return;
         }
-        let Ok(head) = self.base_place_held(place, queue.as_ref()) else {
+        // A take's conflict is over once the branch holds the revision it
+        // was found at. A submission's or a forecast's met the entry, so
+        // only the revision that holds the entry's landing ends it.
+        let of_take = matches!(
+            wait.cause,
+            FixCause::TakeConflicted { .. } | FixCause::TakeFailed { .. }
+        );
+        let ends_it = match &wait.onto {
+            Some(onto) if of_take => onto,
+            _ => &revision,
+        };
+        let Some(holds) = self.branch_holds(place, queue.as_ref(), ends_it) else {
             return;
         };
-        let holds = !self
-            .history
-            .holds_since(&place.repository, &revision, &head);
         let found = Found::landed(place, &wait, &revision, &landed);
         let limit = self.defaults.send_backs;
         let now = self.host.now();
@@ -601,6 +611,16 @@ impl Engine {
                 return Step::Keep(None);
             }
             held.contested = None;
+            if holds && of_take {
+                held.submission.waiting = Some(format!(
+                    "{what} conflicted with {}, and {} holds {} at {ends_it} already, so it waits on its caller's retry: {}",
+                    entries_named(&landed),
+                    held.place.branch,
+                    held.place.base,
+                    wait.words
+                ));
+                return Step::Write(None);
+            }
             if holds {
                 held.submission.waiting = Some(format!(
                     "{what} conflicted with {}, which {} holds at {revision}, and {} holds that revision already, so it waits on its caller's retry: {}",

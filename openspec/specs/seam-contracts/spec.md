@@ -1423,6 +1423,21 @@ submission of the branch itself (99, 212; core.2).
 - **WHEN** a profile opened `train/b` from `main` and took nothing into it
 - **THEN** read-taken of `train/b` from `main` gives none (99, 212)
 
+### Requirement: The merge queue's read-take
+
+The merge-queue seam SHALL give read-take: given a repository, a branch
+it lands on, that branch's base and an entry's id, that take as
+read-taken gives the newest, a conflict at the base's revision taken; or
+that it could not be read. It SHALL give none only where the merge queue
+no longer holds the entry, and could not read where the records read may
+be older than the entry. A profile that cannot read a take by its id
+SHALL say it could not (99, 203, 212; core.2).
+
+#### Scenario: A landed take read by its id
+
+- **WHEN** the seam's scenario that reads a take until it lands reads it by its id once it landed
+- **THEN** read-take gives the submission that read-taken gives (99, 212)
+
 ### Requirement: The types of a take
 
 `flume-seams` SHALL hold `TakeHeld` on `HeldState`, `FixCause`'s take

@@ -313,11 +313,51 @@ impl Engine {
         }
     }
 
+    /// Whether the base place `place`'s branch holds `revision`, a
+    /// revision of its base, asked before a fix that would take it is
+    /// launched: read first from the host's copy, and where that lacks it,
+    /// at the head where the merge queue says the branch lives, read
+    /// through the host's fetcher for the launch, since the copy may lag a
+    /// landing; none where the head could not be read. A branch that holds
+    /// a revision has its commit in the copy, so one the copy does not
+    /// know is one the branch lacks
+    /// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time,
+    /// a-host-fetches-only-for-an-act-even-under-load).
+    pub(crate) fn branch_holds(
+        &self,
+        place: &PlaceRecord,
+        queue: &dyn MergeQueue,
+        revision: &Revision,
+    ) -> Option<bool> {
+        let shared = |a: &Revision, b: &Revision| self.history.merge_base(&place.repository, a, b);
+        let holds = |head: &Revision| shared(revision, head).as_ref() == Some(revision);
+        if self
+            .base_place_held(place, queue)
+            .is_ok_and(|head| holds(&head))
+        {
+            return Some(true);
+        }
+        let head = self.base_place_launched_on(place, queue).ok()?;
+        // A head whose commit the copy lacks says nothing of what it holds.
+        shared(&head, &head)?;
+        Some(holds(&head))
+    }
+
+    /// The head of a base place's branch where the merge queue says it
+    /// lives, read through the host's fetcher for the launch of its fix.
+    pub(crate) fn base_place_launched_on(
+        &self,
+        place: &PlaceRecord,
+        queue: &dyn MergeQueue,
+    ) -> Result<Revision, String> {
+        self.revision_of(&place.repository, &place.branch, queue, HeadFor::Launch)
+    }
+
     /// The revision `branch` of `repository` stands at where the merge
     /// queue says it lives, where work lands on it, read through the
-    /// host's fetcher for `act`, a submit or a take; as git gives the
-    /// branch where the merge queue lands no such branch: a base place's
-    /// head, or the base a take takes in, each an act's read. An engine
+    /// host's fetcher for `act`, a submit, a take or a fix's launch; as git
+    /// gives the branch where the merge queue lands no such branch: a base
+    /// place's head, or the base a take takes in, each an act's read. An engine
     /// built with no fetcher refuses it
     /// (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin,
     /// flume-reads-whether-a-host-runs-sluice-from-one-fact).
