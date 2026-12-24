@@ -253,6 +253,39 @@ fn the_agents_answers_are_settable_unknowns_among_them() {
     );
 }
 
+/// The seam-fakes spec's scenario "A channel scripted".
+#[test]
+fn the_fake_agent_scripts_its_channel() {
+    let host = Arc::new(FakeHost::default());
+    let agent = FakeAgent::new(Arc::new(FakeTerminal::new(host)));
+    let who = identity("code", 1);
+    let line = "flume: 1 waits for east/ops.";
+    let post = || agent.post("/state/fix--one", &who, line);
+    assert_eq!(
+        post(),
+        Posted::NotReached {
+            why: NO_CHANNEL.into()
+        }
+    );
+    assert_eq!(agent.posted(&who), Vec::<String>::new());
+    agent.give_channel();
+    assert_eq!(post(), Posted::Posted);
+    assert_eq!(agent.posted(&who), vec![line.to_string()]);
+    agent.channel_not_reached(&who, Some("its session is gone"));
+    assert_eq!(
+        post(),
+        Posted::NotReached {
+            why: "its session is gone".into()
+        }
+    );
+    assert_eq!(agent.posted(&who), vec![line.to_string()]);
+    assert_eq!(
+        agent.log.of("post"),
+        vec![format!("post {who} {line}"); 3],
+        "each post logged"
+    );
+}
+
 /// The seam-fakes spec's scenario "The fake as a new fake makes it".
 #[test]
 fn a_new_fake_agent_builds_its_default_parts() {
@@ -276,7 +309,7 @@ fn a_new_fake_agent_builds_its_default_parts() {
     }
     assert_eq!(
         parts.degraded(),
-        vec![Part::Mode, Part::Carry, Part::OwnSettings]
+        vec![Part::Notice, Part::Mode, Part::Carry, Part::OwnSettings]
     );
     assert_eq!(agent.send_back(), Offered::Offered);
     assert_eq!(agent.on_quiet(), Offered::Offered);

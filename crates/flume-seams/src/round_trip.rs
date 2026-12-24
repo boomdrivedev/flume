@@ -1584,6 +1584,35 @@ fn a_held_state_with_a_stream_an_account_and_a_record() {
     assert_eq!(start["from"]["env.AGENT_HOME"]["layer"], "account");
 }
 
+/// The seam-contracts spec's scenario "The address".
+#[test]
+fn a_places_address_is_never_a_roles() {
+    let mut place = held().place;
+    place.kind.name = "fix".into();
+    place.name = "one".into();
+    place.token = Some("0a1b2c3d".into());
+    let address = place.address().expect("the place's address");
+    assert_eq!(address, "place/fix--one/0a1b2c3d");
+    assert_eq!(place_of(&address), Some(("fix--one", "0a1b2c3d")));
+    assert!(!is_address(&address));
+    for other in ["east/planner", "place/fix--one", "place/fix--one/", "ops"] {
+        assert_eq!(place_of(other), None, "{other}");
+    }
+    place.token = None;
+    assert_eq!(place.address(), None);
+}
+
+/// The seam-contracts spec's scenario "Written and read" of "A recipient
+/// taken from the launching place".
+#[test]
+fn a_recipient_from_the_launching_place_round_trips() {
+    round_trips(RecipientsFrom::PlaceAgent);
+    assert_eq!(
+        serde_json::to_value(RecipientsFrom::PlaceAgent).unwrap(),
+        serde_json::json!({"from": "place-agent"})
+    );
+}
+
 #[test]
 fn a_held_state_with_where_its_recipients_came_from() {
     // Each of the five a launch takes its recipients from reads back
@@ -3364,6 +3393,7 @@ fn each_part_reads_back_from_its_word() {
         "send_back",
         "guard",
         "on_quiet",
+        "notice",
         "mode",
         "instructions",
         "carry",
@@ -3378,7 +3408,7 @@ fn each_part_reads_back_from_its_word() {
         );
         round_trips(part);
     }
-    for word in ["colour", "ended"] {
+    for word in ["colour", "ended", "deliver"] {
         let words = serde_json::from_value::<Part>(serde_json::json!(word))
             .expect_err(&format!("`{word}` was read as a part"))
             .to_string();
@@ -3406,6 +3436,10 @@ fn each_part_reads_back_from_its_word() {
         "{}",
         Part::Started.read()
     );
+    assert_eq!(
+        Part::Notice.read(),
+        "typed by the terminal once the agent waits"
+    );
     let names: Vec<&str> = Part::ALL.into_iter().map(Part::name).collect();
     assert_eq!(
         names,
@@ -3420,6 +3454,7 @@ fn each_part_reads_back_from_its_word() {
             "send-back",
             "guard",
             "on-quiet",
+            "notice",
             "mode",
             "instructions",
             "carry",
@@ -3452,7 +3487,7 @@ fn a_profile_that_keeps_the_seams_defaults_builds_no_part() {
             "not offered, so it may go quiet with its deliverable missing",
             "not offered, so nothing refuses its submitting, merging or pushing its place's branch",
             "not offered, so the host's watch, or a command where none keeps watch, settles its place",
-            "not offered, so words reach it by the terminal's send while it waits",
+            "typed by the terminal once the agent waits",
             "recorded and not compared with the mode it began in",
             "not passed, so instructions given for its program are refused",
             "not offered, so a stage whose agent stopped at its account's usage limit starts afresh",
@@ -3481,13 +3516,34 @@ fn a_profile_that_keeps_the_seams_defaults_builds_no_part() {
     assert!(parts.builds(Part::SendBack) && parts.builds(Part::OnQuiet));
     assert_eq!(parts.offered(Part::SendBack), Offered::Offered);
     assert_eq!(parts.offered(Part::Mode), Offered::NotOffered);
-    assert_eq!(parts.degraded().len(), 12);
+    assert_eq!(parts.degraded().len(), 13);
     assert!(!parts.degraded().contains(&Part::SendBack));
     assert_eq!(Parts::all().degraded(), vec![]);
     assert_eq!(
         Parts::all().without(Part::Carry).degraded(),
         vec![Part::Carry]
     );
+}
+
+/// The seam-contracts spec's scenario "A profile that keeps the seam's
+/// default" of "The agent seam's notice part".
+#[test]
+fn a_profile_that_keeps_the_seams_default_gives_no_channel() {
+    let who = Identity {
+        repository: "0123456789ab".into(),
+        place: "fix--one".into(),
+        stage: "code".into(),
+        start: 1,
+        resume: 0,
+    };
+    assert_eq!(
+        Bare.post("/state/fix--one", &who, "flume: 1 waits for east/ops."),
+        Posted::NotReached {
+            why: "its program gives no channel".into()
+        }
+    );
+    assert!(Bare.parts().degraded().contains(&Part::Notice));
+    round_trips(Posted::Posted);
 }
 
 /// The seam-contracts spec's scenario "A profile that keeps the seam's

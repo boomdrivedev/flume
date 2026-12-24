@@ -1817,6 +1817,10 @@ pub enum RecipientsFrom {
     /// A launch from a role's run, naming no recipient, reports to the
     /// run's address.
     RoleRun,
+    /// A launch by a place's agent, naming no recipient, reports to that
+    /// agent's address
+    /// (a-launch-carries-its-callers-settings-holds-recipients-and-mark).
+    PlaceAgent,
 }
 
 /// Where a launch read its base's revision
@@ -2072,6 +2076,16 @@ impl PlaceRecord {
     pub fn delivery_key(&self, of: &EndOf) -> Option<String> {
         let token = self.token.as_ref()?;
         Some(format!("{}/{token}/{}", self.short(), of.end_key()))
+    }
+
+    /// The address its agent's messages are recorded at,
+    /// `place/<kind>--<name>/<token>` ([`crate::place_address`]), a role's
+    /// place aside, whose agent has the role's alone; none while it holds no
+    /// token, as a document written before
+    /// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+    pub fn address(&self) -> Option<String> {
+        let token = self.token.as_ref()?;
+        Some(crate::place_address(&self.short(), token))
     }
 
     /// The first line of its brief that holds anything, trimmed; none

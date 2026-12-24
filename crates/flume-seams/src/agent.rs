@@ -347,6 +347,7 @@ pub enum Part {
     SendBack,
     Guard,
     OnQuiet,
+    Notice,
     Mode,
     Instructions,
     Carry,
@@ -354,8 +355,8 @@ pub enum Part {
 }
 
 impl Part {
-    /// The fourteen, in their order.
-    pub const ALL: [Part; 14] = [
+    /// The fifteen, in their order.
+    pub const ALL: [Part; 15] = [
         Part::Started,
         Part::Received,
         Part::Asking,
@@ -366,6 +367,7 @@ impl Part {
         Part::SendBack,
         Part::Guard,
         Part::OnQuiet,
+        Part::Notice,
         Part::Mode,
         Part::Instructions,
         Part::Carry,
@@ -385,6 +387,7 @@ impl Part {
             Part::SendBack => "send-back",
             Part::Guard => "guard",
             Part::OnQuiet => "on-quiet",
+            Part::Notice => "notice",
             Part::Mode => "mode",
             Part::Instructions => "instructions",
             Part::Carry => "carry",
@@ -419,6 +422,7 @@ impl Part {
             Part::OnQuiet => {
                 "not offered, so the host's watch, or a command where none keeps watch, settles its place"
             }
+            Part::Notice => "typed by the terminal once the agent waits",
             Part::Mode => "recorded and not compared with the mode it began in",
             Part::Instructions => {
                 "not passed, so instructions given for its program are refused"
@@ -481,6 +485,19 @@ impl Parts {
             Offered::NotOffered
         }
     }
+}
+
+/// Why a post reaches no agent of a program that gives no channel.
+pub const NO_CHANNEL: &str = "its program gives no channel";
+
+/// post: the program's channel took the line, or it was not reached, with
+/// why, naming no path and no secret
+/// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Posted {
+    Posted,
+    NotReached { why: String },
 }
 
 /// guard: each act the agent would have taken that submits, merges or
@@ -816,5 +833,18 @@ pub trait Agent: Send + Sync {
     /// [`Agent::parts`].
     fn on_quiet(&self) -> Offered {
         self.parts().offered(Part::OnQuiet)
+    }
+
+    /// Posts `line`, one line of text, to the live agent `agent` through
+    /// the channel its program gives, read from the program's own record in
+    /// the place's own `folder`: posted once the channel took it, or not
+    /// reached, with why, within a bound of the profile's own. It types
+    /// nothing into the agent's terminal, and says nothing of whether the
+    /// agent read the line. By default the program gives no channel
+    /// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+    fn post(&self, _folder: &str, _agent: &Identity, _line: &str) -> Posted {
+        Posted::NotReached {
+            why: NO_CHANNEL.into(),
+        }
     }
 }

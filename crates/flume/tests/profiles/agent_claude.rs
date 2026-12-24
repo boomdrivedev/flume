@@ -555,6 +555,14 @@ impl AgentHarness for Harness {
         }
     }
 
+    fn report_channel(&self, _identity: &Identity, _channel: &str) {}
+
+    fn close_channel(&self, _identity: &Identity, _channel: &str) {}
+
+    fn read_at(&self, _identity: &Identity, _channel: &str) -> Vec<String> {
+        vec![]
+    }
+
     /// The plugin's module passes the windows in the engine's form, and
     /// `flume hook usage` keeps them on the start's record as it keeps
     /// them, taken at `taken_at`.

@@ -787,6 +787,7 @@ fn recipients_from_words(from: &RecipientsFrom) -> String {
         }
         RecipientsFrom::BasePlace => "from the base place it fixes".into(),
         RecipientsFrom::RoleRun => "from the role's run that launched it".into(),
+        RecipientsFrom::PlaceAgent => "from the place whose agent launched it".into(),
         RecipientsFrom::Standing { agent, source } => {
             format!("from the standing agent {agent} that launched it, declared by {source}")
         }

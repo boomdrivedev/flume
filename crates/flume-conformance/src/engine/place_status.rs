@@ -1473,10 +1473,11 @@ fn a_mode_not_read_back(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The fake scripted to build every part: reading its mode back,
-/// carrying a conversation and taking own settings beside the parts a new
+/// The fake scripted to build every part: giving a channel, reading its mode
+/// back, carrying a conversation and taking own settings beside the parts a new
 /// fake builds.
 pub(crate) fn building_every_part(world: &World) {
+    world.agent.give_channel();
     world.agent.read_mode_back();
     world.agent.carry_to(
         flume_fakes::FakeAgent::LOGIN,
