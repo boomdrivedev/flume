@@ -27,7 +27,7 @@ See proposal.md for why. What stands today:
 - A message between hosts: the store of the host never syncs (`a-message-is-a-delivery-of-flumes-store-of-the-host`).
 - sluice's own notices.
 - An amendment of a unit. It is no message: it never expires, and it belongs to the place. This change builds none of it and leaves both ways free for it: `Agent::post` takes any one line, and the prompt of a start gives what waits as a part of its own, beside which another can stand (`an-amendment-reaches-a-running-agent-as-a-message-at-the-end-of-its-session`).
-- The end of a place whose script finds nothing left to do. Another change builds it, and this one carries it as any other end.
+- The end of a place whose script finds nothing left to do, `over/nothing`. It stands, and this change carries it as any other end.
 
 ## Decisions
 
@@ -65,7 +65,7 @@ So one notice stands at a time, and what comes while it stands waits for the nex
 
 An agent that asks a person is posted nothing again, whatever came and whether or not it ended a turn before it asked, so one line stands until morning. An agent on a long turn gets no second line before the turn ends.
 
-`of_an_over` names the two ends that no notice carries by their keys, `over/dropped` and `over/done`, a caller's own acts. Every other end is told and wakes a role, `over/nothing` among them, whichever of the two changes lands first (`each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it@fdd3edb4ad56`).
+`of_an_over` names the two ends that no notice carries by their keys, `over/dropped` and `over/done`, a caller's own acts. Every other end is told and wakes a role, `over/nothing` among them (`each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it@fdd3edb4ad56`).
 
 Alternatives:
 
@@ -155,13 +155,13 @@ The ended place's document is not kept for a message: it goes once its ends are 
 
 ### Claims this design relies on
 
-Each of these three is cited at a version that waits for the person's yes, and the build waits for that yes:
+Each stands accepted, these three at the version cited:
 
 - `each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice@e83ce2b78f33`
 - `a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key@5775c8cd4155`
 - `each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it@fdd3edb4ad56`
 
-The others stand accepted: `a-message-reaches-its-agent-or-waits-and-never-answers-its-question`, `a-message-is-a-delivery-of-flumes-store-of-the-host`, `a-deliverys-expiry-is-fixed-when-recorded-and-an-expired-one-stays-shown`, `a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch`, `a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares`, `a-launch-carries-its-callers-settings-holds-recipients-and-mark`, `flume-host-holds-the-claims-of-hand-overs-in-flight`, `a-hosts-own-bookkeeping-stays-apart-from-every-drive`, `flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt`, `a-settle-reads-only-the-places-where-something-is-pending`, `a-place-moves-on-as-soon-as-a-settle-reads-that-it-may`, `a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume`, `a-resume-goes-on-with-the-hibernating-stages-own-session`, `flumes-store-keeps-each-place-after-its-document-goes`, `flume-runs-every-program-its-terminal-can-start-under-a-profile`, `code-outside-a-profile-names-no-tool`, `an-agent-gets-only-its-prompts-settings-identity-and-place-in-its-login-environment`, `each-surface-answers-from-one-core-in-one-form-that-only-gains-fields`, `status-gives-each-fact-of-each-place-with-where-it-came-from`, `no-terminal-settles-a-place` and `a-fake-is-proved-by-its-seams-suite-alone`.
+And these: `a-message-reaches-its-agent-or-waits-and-never-answers-its-question`, `a-message-is-a-delivery-of-flumes-store-of-the-host`, `a-deliverys-expiry-is-fixed-when-recorded-and-an-expired-one-stays-shown`, `a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch`, `a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares`, `a-launch-carries-its-callers-settings-holds-recipients-and-mark`, `flume-host-holds-the-claims-of-hand-overs-in-flight`, `a-hosts-own-bookkeeping-stays-apart-from-every-drive`, `flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt`, `a-settle-reads-only-the-places-where-something-is-pending`, `a-place-moves-on-as-soon-as-a-settle-reads-that-it-may`, `a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume`, `a-resume-goes-on-with-the-hibernating-stages-own-session`, `flumes-store-keeps-each-place-after-its-document-goes`, `flume-runs-every-program-its-terminal-can-start-under-a-profile`, `code-outside-a-profile-names-no-tool`, `an-agent-gets-only-its-prompts-settings-identity-and-place-in-its-login-environment`, `each-surface-answers-from-one-core-in-one-form-that-only-gains-fields`, `status-gives-each-fact-of-each-place-with-where-it-came-from`, `no-terminal-settles-a-place` and `a-fake-is-proved-by-its-seams-suite-alone`.
 
 ## Risks / Trade-offs
 

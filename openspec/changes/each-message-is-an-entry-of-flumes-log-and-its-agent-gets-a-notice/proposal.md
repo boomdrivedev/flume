@@ -1,5 +1,19 @@
 # Proposal
 
+## Names
+
+Each name that this change brings takes a word that developers already know:
+
+- **Address**: where messages for an agent are sent. The agent of a place has `place/<kind>--<name>/<token>`, and a role has `<stream>/<role>`.
+- **Inbox**: the list of messages and ends that wait for an address, which `flume inbox` prints.
+- **Notice**: one line that tells an agent that something waits in its inbox.
+- **Channel**: the way that an agent's program gives other processes to send a line into its session.
+- **Post**: to send a notice through a channel.
+- **Waiting, noticed, confirmed**: the three states of a message, before its first notice, after it, and once its agent says that it is dealt with.
+- **Read**: said of a message whose whole text its agent was given.
+- **Undelivered**: said of a message that its agent never confirmed before its place ended.
+- **Place agent** (`place-agent`): the source of a recipient that a launch took from the place whose agent made it.
+
 ## Why
 
 On 2026-12-19 three messages never reached their agents: a plugin inside Claude Code polled for them, and its flag for a running turn was wrong. A message to a place's agent was also kept on the place's own state, apart from flume's log. Boom now rules that each message to an agent is an entry of flume's log at the agent's address, that flume host posts a one-line notice through the channel the agent's program gives, and that the agent reads and confirms the message with flume (`each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice`, `a-message-reaches-its-agent-or-waits-and-never-answers-its-question`).
