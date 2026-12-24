@@ -28,5 +28,5 @@ Each task names the narrowest check that shows it done, run as written. An engin
 ## 4. Status
 
 - [x] 4.1 `flume status --json` gives `branch_hold` with the submission while the hold stands and none after, the place's line staying `submitted`. The engine scenario "branch held: status shows the hold while it stands" passes (design 6; place-status). Check: `sluice exec bolt/flume-tells-how-each-submission-ended -- cargo test -p flume-conformance --test engine the_engine_passes_its_scenarios`.
-- [ ] 4.2 `crates/flume/src/commands/print.rs` prints one line naming the branch, the check and the file under a submission that waits on a hold (design 6; place-status). Check: `sluice exec bolt/flume-tells-how-each-submission-ended -- cargo test -p flume --lib a_submissions_line_names_the_hold_it_waits_on`.
+- [x] 4.2 `crates/flume/src/commands/print.rs` prints one line naming the branch, the check and the file under a submission that waits on a hold (design 6; place-status). Check: `sluice exec bolt/flume-tells-how-each-submission-ended -- cargo test -p flume --lib a_submissions_line_names_the_hold_it_waits_on`.
 - [ ] 4.3 `site/src/content/docs/reference/state.md` gives `branch_hold` and its three fields where it gives the submission of status. Check: `sluice exec bolt/flume-tells-how-each-submission-ended -- moon run site:build`.

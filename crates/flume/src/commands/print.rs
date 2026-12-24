@@ -620,6 +620,7 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
                 _ => format!("    from pull request #{request}"),
             });
         }
+        lines.extend(branch_hold_line(&submission.read));
         if let Some(waiting) = &submission.waiting {
             lines.push(format!("    waiting: {waiting}"));
         }
@@ -818,6 +819,20 @@ fn answerer_line(answerer: &StreamAnswerer) -> String {
                 .join(" and ")
         ),
     }
+}
+
+/// The line of the hold that a submission as the merge queue gives it
+/// waits on: the branch, the check and the file; none where it waits on
+/// none (a-key-the-tree-does-not-bear-out-holds-the-branch).
+fn branch_hold_line(read: &SubmissionRead) -> Option<String> {
+    let SubmissionRead::Found { submission } = read else {
+        return None;
+    };
+    let hold = submission.branch_hold.as_ref()?;
+    Some(format!(
+        "    {} is held since {}: the check {} read {}, and the tested files do not hold it as the check read it",
+        submission.target, hold.since, hold.check, hold.file
+    ))
 }
 
 /// A base place's line: it has no worktree, and the places live on its
@@ -6260,6 +6275,52 @@ mod tests {
             person(&lines),
             "fix--one · fix@1 · code · run 1 · working\nfix--two · fix@1 · code · run 2 · stuck"
         );
+    }
+
+    /// place-status's "The person's form".
+    #[test]
+    fn a_submissions_line_names_the_hold_it_waits_on() {
+        use flume_core::SubmissionStatus;
+        use flume_seams::{BranchHold, Submission, SubmissionState};
+        let place = |branch_hold| PlaceStatus {
+            submission: Some(SubmissionStatus {
+                read: SubmissionRead::Found {
+                    submission: Submission {
+                        id: "7".into(),
+                        branch: "fix/one".into(),
+                        target: "main".into(),
+                        state: SubmissionState::Waiting,
+                        request: None,
+                        head: None,
+                        priority: None,
+                        branch_hold,
+                    },
+                },
+                request: None,
+                submits: 1,
+                submitting: false,
+                send_backs: 0,
+                verdict: None,
+                waiting: None,
+                held: false,
+            }),
+            ..a_place()
+        };
+        let held = |place: &PlaceStatus| -> Vec<String> {
+            place_lines(place)
+                .into_iter()
+                .filter(|line| line.contains("is held"))
+                .collect()
+        };
+        assert_eq!(
+            held(&place(Some(BranchHold {
+                check: "root:format".into(),
+                file: "src/lib.rs".into(),
+                since: 1793288141,
+            }))),
+            vec!["    main is held since 1793288141: the check root:format read src/lib.rs, and the tested files do not hold it as the check read it"]
+        );
+        assert_eq!(held(&place(None)), Vec::<String>::new());
     }
 
     /// A live place of a fix kind, its current stage code, and nothing
