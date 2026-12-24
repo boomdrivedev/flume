@@ -786,10 +786,22 @@ fn the_command_passes_own_settings<H: AgentHarness>(harness: &H) -> Outcome {
         }
         Ok(())
     };
+    // What the command passes past the keys the profile reserves: a
+    // reserved key it passes is flume's, given by no layer.
+    let reserved = harness.seam().reserved();
+    let passed = |command: &AgentCommand| {
+        harness
+            .own_passed(command)
+            .map(|mut passed| {
+                passed.retain(|key, _| reserved.iter().all(|reserved| reserved.key != *key));
+                passed
+            })
+            .filter(|passed| !passed.is_empty())
+    };
     let none = command(&BTreeMap::new());
     within(&none)?;
     ensure_eq!(
-        harness.own_passed(&none),
+        passed(&none),
         None,
         "own settings passed by a command given none"
     );
@@ -801,7 +813,7 @@ fn the_command_passes_own_settings<H: AgentHarness>(harness: &H) -> Outcome {
     let given = command(&a_line());
     within(&given)?;
     ensure_eq!(
-        harness.own_passed(&given),
+        passed(&given),
         Some(a_line()),
         "the own settings the command passes"
     );

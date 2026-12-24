@@ -16,7 +16,8 @@
 //! modes ([`mode`]), the efforts it takes and the variable it reads over
 //! them ([`effort`]), where it keeps a session and how it resumes one
 //! ([`carry`]), how it takes its own settings and which of them another
-//! setting owns ([`settings`]), the usage windows its engine reports to
+//! setting owns ([`settings`]), the inbox its session takes a notice by
+//! ([`inbox`]), the usage windows its engine reports to
 //! a plugin's module ([`windows`]), and the escape it puts on every
 //! prompt's text ([`paste`]).
 
@@ -24,6 +25,7 @@ pub mod carry;
 pub mod effort;
 pub mod guard;
 pub mod hook;
+pub mod inbox;
 pub mod limit;
 pub mod live;
 pub mod mode;
@@ -38,8 +40,8 @@ pub mod wrapper;
 
 use flume_seams::{
     Agent, AgentCommand, Carry, FolderTrust, Guarded, Identity, Live, ModeEntry, OwnTask, Part,
-    Parts, PerProgram, PlaceRef, Reading, Received, Reserved, Secret, Settings, Spent, Unsettled,
-    Windows,
+    Parts, PerProgram, PlaceRef, Posted, Reading, Received, Reserved, Secret, Settings, Spent,
+    Unsettled, Windows,
 };
 use record::Record;
 use sha2::{Digest, Sha256};
@@ -353,13 +355,13 @@ impl Claude {
 }
 
 impl Agent for Claude {
-    /// `claude --plugin-dir <plugin> [--settings <file>] [--resume
+    /// `claude --plugin-dir <plugin> --settings <file> [--resume
     /// <session>] [--model <m>] [--effort <word>] [--permission-mode
     /// <mode>] [--append-system-prompt-file <file>]` in the place. The
     /// agent's resolved own settings are written as one JSON object to the
     /// file it lists beside the start's record and named by `--settings`,
-    /// nothing passed and no file listed where they are empty, and never a
-    /// file a layer named ([`settings`];
+    /// with the one key that lets flume's notices in, alone where no layer
+    /// gives a key, and never a file a layer named ([`settings`];
     /// a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key).
     /// The session is resumed where the start carries one. The effort is
     /// passed as written where one is given and none where it is none
@@ -395,13 +397,11 @@ impl Agent for Claude {
             plugin.to_string_lossy().into_owned(),
         ];
         let mut files = BTreeMap::new();
-        if !own.is_empty() {
-            let file = settings::file(folder, identity)
-                .to_string_lossy()
-                .into_owned();
-            args.extend([settings::FLAG.to_string(), file.clone()]);
-            files.insert(file, settings::text(own));
-        }
+        let file = settings::file(folder, identity)
+            .to_string_lossy()
+            .into_owned();
+        args.extend([settings::FLAG.to_string(), file.clone()]);
+        files.insert(file, settings::text(own));
         if let Some(session) = resume {
             args.extend([carry::FLAG.to_string(), session.to_string()]);
         }
@@ -661,7 +661,14 @@ impl Agent for Claude {
             Part::Instructions,
             Part::Carry,
             Part::OwnSettings,
+            Part::Notice,
         ])
+    }
+
+    /// The notice written to the inbox the start's session last reported
+    /// ([`inbox`]).
+    fn post(&self, folder: &str, agent: &Identity, line: &str) -> Posted {
+        inbox::post(&Record::at(folder, agent), line)
     }
 
     /// The windows `flume hook usage` kept beside the start's record, with

@@ -1096,6 +1096,62 @@ fn an_ack_is_taken_only_from_the_start_its_record_names() {
     assert!(!Path::new(&folder).exists(), "the folder was made again");
 }
 
+/// The agent-profile spec's scenarios "Two reports" and "Another start's
+/// secret".
+#[test]
+fn the_hooks_keep_the_inbox_the_session_last_reported() {
+    let host = Host::new("inbox");
+    let agent = host.launch("fix");
+    let token = "a-token-no-file-holds";
+    let under = |address: &str, secret: Option<&str>| {
+        let mut env = agent.env();
+        env.push(("CLAUDE_CODE_MESSAGING_SOCKET".into(), address.into()));
+        env.push(("CLAUDE_CODE_MESSAGING_TOKEN".into(), token.into()));
+        for (name, value) in &mut env {
+            if let ("FLUME_SECRET", Some(secret)) = (name.as_str(), secret) {
+                *value = secret.into();
+            }
+        }
+        env
+    };
+    let start = json!({ "source": "startup" });
+    let from = now();
+    host.hook_in(
+        &agent,
+        "session-start",
+        start.clone(),
+        &under("/tmp/a", None),
+    );
+    let kept = || host.record(&agent).inbox().expect("an inbox kept");
+    assert_eq!(kept().address, "/tmp/a");
+    host.hook_in(
+        &agent,
+        "user-prompt-submit",
+        json!({ "prompt": "go on" }),
+        &under("/tmp/b", None),
+    );
+    let second = kept();
+    assert_eq!(second.address, "/tmp/b");
+    assert!((from..=now()).contains(&second.at), "{second:?}");
+    // A session that names none, and one with another start's secret, move
+    // nothing.
+    host.hook(&agent, "session-start", start.clone());
+    host.hook_in(
+        &agent,
+        "session-start",
+        start,
+        &under("/tmp/c", Some("not-the-secret")),
+    );
+    assert_eq!(kept(), second);
+    for (path, bytes) in host.state() {
+        assert!(
+            !String::from_utf8_lossy(&bytes).contains(token),
+            "{} holds the token",
+            path.display()
+        );
+    }
+}
+
 #[test]
 fn an_agent_with_no_record_file_acks_through_the_core() {
     // An agent an earlier flume started has no FLUME_RECORD: each ack

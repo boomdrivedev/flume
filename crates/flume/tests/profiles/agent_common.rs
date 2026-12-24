@@ -123,6 +123,10 @@ fn the_common_profile_builds_no_part() {
     assert_eq!(amp.send_back(), Offered::NotOffered);
     assert_eq!(amp.on_quiet(), Offered::NotOffered);
     assert_eq!(amp.guard(folder, &agent), Guarded::NotOffered);
+    assert!(matches!(
+        amp.post(folder, &agent, "flume: 1 waits"),
+        flume_seams::Posted::NotReached { .. }
+    ));
     assert_eq!(
         amp.carry(folder, &agent, &BTreeMap::new()),
         Carry::NotOffered
