@@ -2993,6 +2993,12 @@ async fn read_with_no_frame(cloud: &StandIn) {
     .await;
 }
 
+/// A drive of a `v2.Drives`, by its id and, where given, its name.
+type Named<'a> = (&'a str, Option<&'a str>);
+
+/// A drive of a `v8.Drives`, by its id and its name, with its stores.
+type Storing<'a> = (&'a str, &'a str, &'a [&'a str]);
+
 /// A `v2.Drives` and the `v8.Drives` after it are one write: with the clock
 /// held still, the file stays as it was after the `v2.Drives` alone, so no
 /// drive stands in it before its stores, and holds the drives with their
@@ -3007,9 +3013,9 @@ async fn a_v2_drives_and_the_v8_drives_after_it_are_one_write() {
     let (path, _capacities, _scope, _held) = atlas_with_stores(&host, &cloud).await;
     let one = [("drv-a", Some("atlas"))];
     let both = [("drv-a", Some("atlas")), ("drv-b", Some("boreas"))];
-    let atlas: (&str, &str, &[&str]) = ("drv-a", "atlas", &["flume", "timber"]);
+    let atlas: Storing = ("drv-a", "atlas", &["flume", "timber"]);
     let stored = [atlas, ("drv-b", "boreas", &["flume", "boom"])];
-    let steps: [(&str, &[(&str, Option<&str>)], &[(&str, &str, &[&str])]); 3] = [
+    let steps: [(&str, &[Named], &[Storing]); 3] = [
         ("a drive made", &both, &stored),
         ("a drive taken away", &one, &stored[..1]),
         ("a drive assigned again", &both, &stored),
