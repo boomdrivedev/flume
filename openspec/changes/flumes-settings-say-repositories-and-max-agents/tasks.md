@@ -4,9 +4,9 @@ Each task names the narrowest check that shows it done; `<base>` is the branch t
 
 ## 1. Lengths of time
 
-- [ ] 1.1 `crates/flume-seams/src/lib.rs` has `read_time`, which takes a whole number and one of `s`, `m`, `h`, `d` and `w` and whose refusal gives the value to write for a bare number, and `read_kept_time`, which takes what `read_time` or `read_span` takes (design 5). `read_span` stays as it is. A test `a_time_has_a_unit` holds each form. Check: `sluice exec <base> -- moon run seams:test-files -- a_time_has_a_unit`.
-- [ ] 1.2 `keep_open` in `crates/flume-core/src/agent_acts.rs` and `hibernate_after` in `end.rs` read the kept value with `read_kept_time`. A test `a_kept_time_reads_in_either_form` in `agent_acts.rs` holds `host-configuration`'s scenario "A time kept from its start". Check: `sluice exec <base> -- moon run core:test-files -- a_kept_time_reads_in_either_form`.
-- [ ] 1.3 A stored start of an older Flume with `keep_open` of `"0"` and of `"90"` still reads as it did, held by `an_older_places_kept_times_still_read` in `agent_acts.rs`. Check: `sluice exec <base> -- moon run core:test-files -- an_older_places_kept_times_still_read`.
+- [x] 1.1 `crates/flume-seams/src/lib.rs` has `read_time`, which takes a whole number and one of `s`, `m`, `h`, `d` and `w` and whose refusal gives the value to write for a bare number, and `read_kept_time`, which takes what `read_time` or `read_span` takes (design 5). `read_span` stays as it is. A test `a_time_has_a_unit` holds each form. Check: `sluice exec <base> -- moon run seams:test-files -- a_time_has_a_unit`.
+- [x] 1.2 `keep_open` in `crates/flume-core/src/agent_acts.rs` and `hibernate_after` in `end.rs` read the kept value with `read_kept_time`. A test `a_kept_time_reads_in_either_form` in `agent_acts.rs` holds `host-configuration`'s scenario "A time kept from its start". Check: `sluice exec <base> -- moon run core:test-files -- a_kept_time_reads_in_either_form`.
+- [x] 1.3 A stored start of an older Flume with `keep_open` of `"0"` and of `"90"` still reads as it did, held by `an_older_places_kept_times_still_read` in `agent_acts.rs`. Check: `sluice exec <base> -- moon run core:test-files -- an_older_places_kept_times_still_read`.
 
 ## 2. The reader
 

@@ -490,14 +490,15 @@ impl Engine {
 
 /// How long the start's agent is kept open once it stops short needing an
 /// answer: its settings' `keep_open` as resolved at its start, and
-/// flume's own hour where they hold none that reads
+/// flume's own hour where they hold none that reads, in a settings file's
+/// form or a launch's ([`read_kept_time`])
 /// (an-agent-that-needs-an-answer-is-kept-open-for-a-time).
 pub(crate) fn keep_open(start: &StartHeld) -> Seconds {
     start
         .settings
         .keep_open
         .as_deref()
-        .and_then(|given| read_span(given).ok())
+        .and_then(|given| read_kept_time(given).ok())
         .unwrap_or(KEEP_OPEN)
 }
 
@@ -551,4 +552,43 @@ fn group_words(group: &GroupHeld, change: Option<&ChangeRead>, path: &str, since
     format!(
         "tasks ticked: every task of your task group, {named}, of the change {path} ticked, in a commit made {since}{left}"
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::end::hibernate_after;
+    use crate::telemetry::tests::start;
+
+    /// A start whose settings kept `given` as each of its two times.
+    fn kept(given: &str) -> StartHeld {
+        let mut start = start(1, 40);
+        start.settings.keep_open = Some(given.into());
+        start.settings.hibernate_after = Some(given.into());
+        start
+    }
+
+    #[test]
+    fn a_kept_time_reads_in_either_form() {
+        for (given, seconds) in [("2d", 172_800), ("1w", 604_800), ("90", 90), ("10m", 600)] {
+            assert_eq!(keep_open(&kept(given)), seconds, "{given}");
+            assert_eq!(hibernate_after(&kept(given)), Some(seconds), "{given}");
+        }
+        assert_eq!(keep_open(&kept("0s")), 0);
+        assert_eq!(hibernate_after(&kept("0s")), None, "never on its idling");
+        assert_eq!(keep_open(&kept("soon")), KEEP_OPEN, "no time at all");
+    }
+
+    /// A start as a Flume before this one wrote it, its `keep_open` a bare
+    /// number, read back from its document.
+    #[test]
+    fn an_older_places_kept_times_still_read() {
+        for (given, seconds) in [("0", 0), ("90", 90)] {
+            let mut written = serde_json::to_value(start(1, 40)).unwrap();
+            written["settings"]["keep_open"] = given.into();
+            let read: StartHeld = serde_json::from_value(written).expect("the start reads");
+            assert_eq!(read.settings.keep_open.as_deref(), Some(given));
+            assert_eq!(keep_open(&read), seconds, "{given}");
+        }
+    }
 }
