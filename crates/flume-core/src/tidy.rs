@@ -256,9 +256,11 @@ impl Engine {
             (true, None) => BranchRemoved::Refused {
                 reason: format!("{} binds no merge queue to close it", place.repository),
             },
-            (false, _) => bound
-                .place
-                .remove_branch(&place.repository, &place.branch, &place.base),
+            (false, _) => {
+                bound
+                    .place
+                    .remove_branch(&place.repository, &place.branch, &place.base, None)
+            }
         };
         // remove-branch's answer, and none for a base place or a standing
         // role's place, whose branch it never judged.

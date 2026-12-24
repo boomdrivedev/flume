@@ -184,9 +184,18 @@ pub trait Place: Send + Sync {
     fn remove(&self, place: &PlaceRef) -> Removed;
 
     /// The branch removed when it holds no commit whose change its base
-    /// lacks, judged by change and never by ancestry alone
+    /// lacks, judged by change and never by ancestry alone. `ended_at` is
+    /// the commit that the place's work ended at with nothing left to do,
+    /// or none: a branch whose head is that commit is removed whatever
+    /// commits it holds, and one at another head is judged as any other
     /// (a-branch-goes-only-when-its-base-holds-each-change-of-it).
-    fn remove_branch(&self, repository: &str, branch: &str, base: &str) -> BranchRemoved;
+    fn remove_branch(
+        &self,
+        repository: &str,
+        branch: &str,
+        base: &str,
+        ended_at: Option<&Revision>,
+    ) -> BranchRemoved;
 
     /// A standing role's checkouts made under `location`, each at
     /// `<location>/<folder>` detached at its revision on no branch, with
