@@ -656,6 +656,9 @@ fn a_stage_whose_plain_prompt_herdr_refuses_is_never_begun() {
     let _ = fs::remove_dir_all(scratch);
 }
 
+/// How a test's herdr answers one call.
+type Answering = fn(&HerdrCall<'_>) -> Answer;
+
 #[test]
 fn a_line_herdr_does_not_answer_for_a_session_is_unknown_and_its_clearing_a_refusal() {
     // The end-delivery and terminal-profiles specs' send to a recipient's
@@ -667,9 +670,7 @@ fn a_line_herdr_does_not_answer_for_a_session_is_unknown_and_its_clearing_a_refu
         socket: "/run/h.sock".into(),
     }
     .session();
-    let answering = |name: &str,
-                     clearing: fn(&HerdrCall<'_>) -> Answer,
-                     prompt: fn(&HerdrCall<'_>) -> Answer| {
+    let answering = |name: &str, clearing: Answering, prompt: Answering| {
         over_answers(name, move |call| match call.args {
             ["pane", "get", id, ..] => printed(json!({
                 "result": { "pane": { "pane_id": id, "agent": "amp", "agent_status": "idle" } }
@@ -697,7 +698,7 @@ fn a_line_herdr_does_not_answer_for_a_session_is_unknown_and_its_clearing_a_refu
     );
     assert_eq!(calls_of(&answers, "agent prompt"), 0);
     let _ = fs::remove_dir_all(scratch);
-    let refusing: [(&str, fn(&HerdrCall<'_>) -> Answer, &str); 2] = [
+    let refusing: [(&str, Answering, &str); 2] = [
         (
             "refused-session",
             |_| refused("busy", "the pane is busy"),
