@@ -235,12 +235,12 @@ whole (32, 195, 197).
 
 #### Scenario: A model for each kind
 
-- **WHEN** the host gives `[kinds.change.agents] model = "opus"`, `[kinds.fix.agents] model = "sonnet"` and `[repos."/r".kinds.fix.agents] model = "haiku"`
+- **WHEN** the host gives `[kinds.change.agents] model = "opus"`, `[kinds.fix.agents] model = "sonnet"` and `[repositories."/r".kinds.fix.agents] model = "haiku"`
 - **THEN** a change place's agents start with `opus` and a fix place's of `/s` with `sonnet`, each from `host-kind`, and a fix place's of `/r` with `haiku` from `host-repository` (32)
 
 #### Scenario: A mode beside a model
 
-- **WHEN** the host gives `[repos."/r".kinds.fix.agents] mode = "edits"` and `[kinds.fix.agents] model = "sonnet"`, and the repositories `/r` and `/s` each give `[kinds.fix.agents] mode = "ask"` in their own file
+- **WHEN** the host gives `[repositories."/r".kinds.fix.agents] mode = "edits"` and `[kinds.fix.agents] model = "sonnet"`, and the repositories `/r` and `/s` each give `[kinds.fix.agents] mode = "ask"` in their own file
 - **THEN** a fix place's agent of `/r` starts in `edits` from `host-repository` with `sonnet` from `host-kind`, and one of `/s` in `ask` from `repository` (32, 162)
 
 #### Scenario: A model for a stream and for every agent
@@ -250,7 +250,7 @@ whole (32, 195, 197).
 
 #### Scenario: A model for every kind of a repository
 
-- **WHEN** the host gives `[repos."/r".agents] model = "opus"` and `[kinds.fix.agents] model = "haiku"`, and the repository `/s`'s file gives `[agents] model = "sonnet"`
+- **WHEN** the host gives `[repositories."/r".agents] model = "opus"` and `[kinds.fix.agents] model = "haiku"`, and the repository `/s`'s file gives `[agents] model = "sonnet"`
 - **THEN** a fix's and a chore's agents in `/r` start with `opus` from `host-repository`, a fix's in `/s` with `haiku` from `host-kind`, and a chore's in `/s` with `sonnet` from `repository` (32)
 
 ### Requirement: The host's configuration is read at each start
@@ -535,12 +535,12 @@ folder's (8, 32, 143, 180).
 
 #### Scenario: Its starts take the address's tables
 
-- **WHEN** a place launched in a repository whose address is `acme/acme` starts its stage, the host giving `[repos."acme/acme".kinds.chore.agents] model = "haiku"` and a selector of `match = { repository = "acme/acme", kind = "chore" }` with `label = "construction"`
+- **WHEN** a place launched in a repository whose address is `acme/acme` starts its stage, the host giving `[repositories."acme/acme".kinds.chore.agents] model = "haiku"` and a selector of `match = { repository = "acme/acme", kind = "chore" }` with `label = "construction"`
 - **THEN** its agent starts with the model `haiku` from `host-repository`, and the place's label is `construction` from `host-repository-kind` (32, 180)
 
 #### Scenario: A place held with no address
 
-- **WHEN** a place launched in a repository with no origin, so its record has no address, starts its stage once the repository's origin is `git@github.com:acme/acme.git`, the host giving its folder's `[repos."<folder>".kinds.chore.agents] model = "opus"` and `[repos."acme/acme".kinds.chore.agents] model = "haiku"`
+- **WHEN** a place launched in a repository with no origin, so its record has no address, starts its stage once the repository's origin is `git@github.com:acme/acme.git`, the host giving its folder's `[repositories."<folder>".kinds.chore.agents] model = "opus"` and `[repositories."acme/acme".kinds.chore.agents] model = "haiku"`
 - **THEN** its agent starts with the model `opus` from `host-repository` (32)
 
 #### Scenario: A launch over git

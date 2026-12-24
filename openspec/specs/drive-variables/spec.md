@@ -26,7 +26,7 @@ Each agents table of the host's configuration MAY give `drive_variables`, a list
 
 #### Scenario: An empty list before a farther layer
 
-- **WHEN** the host gives `[agents] drive_variables = ["TOOL_DRIVE"]` and `[repos."/r".agents] drive_variables = []`
+- **WHEN** the host gives `[agents] drive_variables = ["TOOL_DRIVE"]` and `[repositories."/r".agents] drive_variables = []`
 - **THEN** a fix's agent in `/r` starts with no drive variable, its `drive_variables` `[]` from `host-repository`, and a fix's agent in `/s` with `["TOOL_DRIVE"]` from `host`
 
 #### Scenario: Read at each start

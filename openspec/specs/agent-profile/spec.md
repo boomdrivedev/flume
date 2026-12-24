@@ -467,7 +467,7 @@ layer gives it for SHALL get no `attribution` from flume (195, C.4).
 
 #### Scenario: A fork that carries no tagline
 
-- **WHEN** the host's `[repos."<fork>".agents.programs.claude.settings]` gives `attribution = { commit = "", pr = "", sessionUrl = false }`, and a fix and a chore run in the fork
+- **WHEN** the host's `[repositories."<fork>".agents.programs.claude.settings]` gives `attribution = { commit = "", pr = "", sessionUrl = false }`, and a fix and a chore run in the fork
 - **THEN** the `--settings` file of every stage of each holds `attribution` as `{"commit":"","pr":"","sessionUrl":false}`, the stand-in read it, and status names `programs.claude.settings.attribution` from `host-repository` (S102, 195)
 
 #### Scenario: A repository's own words from its file
