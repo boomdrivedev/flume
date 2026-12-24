@@ -2,7 +2,7 @@
 
 ### Requirement: Status gives each message at a place's agent's address
 
-With a place, status SHALL give its agent's address and each message there in the order recorded: its key, first line, sender and time, whether it is waiting, noticed or confirmed and since when, when its last notice was posted, when and by what it was read, whether it is expired, and what a waiting one waits on. The person's form SHALL give the same (`a-message-reaches-its-agent-or-waits-and-never-answers-its-question`).
+With a place, status SHALL give its agent's address and each message there in the order recorded: its key, first line, sender and time, whether waiting, noticed or confirmed and since when, its last notice's time, when and by what it was read, whether expired, and what a waiting one waits on, the next settle from its agent's hibernation begun to its exit recorded. The person's form SHALL give the same (`a-message-reaches-its-agent-or-waits-and-never-answers-its-question`).
 
 #### Scenario: A message in each state
 
