@@ -20,10 +20,11 @@ start ([two layers](/guides/agent-settings/#two-layers)):
   host, whole by flume's Nix module on a host that installs flume
   with Nix ([install with Nix](/install/#install-with-nix)). A
   file that is not there is an empty one. A file flume cannot
-  read makes every command refuse, naming its fault.
+  read, or that holds a key flume does not know, makes every command
+  refuse, naming its faults ([what refuses](#what-refuses)).
 - `config.local.toml`, the local layer, read over the managed one key
-  by key. It sets only a stream's `agents`, `priority`, `session` and
-  `multiplexer`, the `session` it names for a kind or a kind's stage, a
+  by key. It sets only a stream's `max_agents`, `priority`,
+  `session` and `multiplexer`, the `session` it names for a kind or a kind's stage, a
   label's `owed` and `reserved`, each selector's `stream` and `label`
   ([local selectors](#the-local-layers-selectors)), each source of `[context]`, and every
   agents table.
@@ -34,9 +35,14 @@ start ([two layers](/guides/agent-settings/#two-layers)):
 
 flume writes neither file.
 
+A length of time in either file is a string of a whole number and one
+unit: `s` seconds, `m` minutes, `h` hours, `d` days or `w` weeks, as
+`"90s"`, `"2h"` or `"7d"`. One with no unit refuses the file, and the
+words give the value to write.
+
 ```toml
 [host]
-agents = 8
+max_agents = 8
 multiplexer = "herdr"
 terminal_app = "ghostty"
 pool = "work"
@@ -48,7 +54,7 @@ title = "Work Agents"
 session = "work-design"
 
 [streams.personal]
-agents = 3
+max_agents = 3
 pool = "personal"
 terminal_app = "terminal"
 title = "Personal Agents"
@@ -56,7 +62,7 @@ title = "Personal Agents"
 [pools.work]
 strategy = "fill-first"
 accounts = [
-  { name = "work-1", program = "claude", env = { CLAUDE_CONFIG_DIR = "~/.claude-work-1" }, agents = 4 },
+  { name = "work-1", program = "claude", env = { CLAUDE_CONFIG_DIR = "~/.claude-work-1" }, max_agents = 4 },
   { name = "work-2", program = "claude", env = { CLAUDE_CONFIG_DIR = "~/.claude-work-2" } },
 ]
 
@@ -89,10 +95,10 @@ stream = "personal"
 match = { repository = "acme/acme" }
 stream = "work"
 
-[repos."acme/acme".kinds.fix.agents]
+[repositories."acme/acme".kinds.fix.agents]
 instructions = "Run the tests with `just test`."
 
-[repos."acme/upstream-fork".agents.programs.claude.settings]
+[repositories."acme/upstream-fork".agents.programs.claude.settings]
 attribution = { commit = "", pr = "", sessionUrl = false }
 ```
 
@@ -100,13 +106,12 @@ attribution = { commit = "", pr = "", sessionUrl = false }
 
 | Key | Values | Meaning |
 |---|---|---|
-| `agents` | a whole number from 1 | The bound on agents running at once on the host, every caller's and every stream's counted together. A stage starts only while the host is under it and otherwise waits for room. With none, and no stream's bound, every stage starts at once and the host has no queue. |
+| `max_agents` | a whole number from 1 | The bound on agents running at once on the host, every caller's and every stream's counted together. A stage starts only while the host is under it and otherwise waits for room. With none, and no stream's bound, every stage starts at once and the host has no queue. |
 | `multiplexer` | `"herdr"`, `"rex"`, `"printed"` | The multiplexer a stream's agents run in where the stream names none: herdr panes, blocks in Rex servers of flume's own, each session's at `<state>/terminal/rex/<session>.sock`, or a command flume prints for you to run. `"printed"` where none is given. Any other name makes every command refuse, naming the terminal profiles there are. |
-| `terminal` | as `multiplexer` | The word written before `multiplexer`, read as it. A `[host]` giving both is refused. |
 | `view` | `"terminal"`, `"app"` | How `flume open` shows a stream's agents where the stream names none: in a window of a terminal app, or in the multiplexer's own app. `"terminal"` where none is given. |
 | `terminal_app` | `"ghostty"`, `"terminal"`, `"printed"` | The program that opens a stream's window where the stream names none: Ghostty, Terminal.app on macOS, or none, `flume open` printing the line to run. `"printed"` where none is given. Any other name refuses each stream's `flume open` that takes it, naming the window profiles there are; every other command runs. |
 | `pool` | a pool's name | The pool of a place whose stream names none. With none, such a place's agents run under no account. |
-| `ends_expire` | a string, `<n>` or `<n>s` seconds, `<n>m` minutes or `<n>h` hours, `<n>` from 1 | How long an end may stay pending for a recipient before status shows it expired: a week, `"168h"`, where none is given. An expired end is never dropped; it stays pending, shown expired with its recipient and whether anything was ever confirmed under that name, until the recipient confirms it ([flume confirm](/reference/commands/#flume-confirm)). Each end's delivery takes the span as it stands when the end's delivery is recorded. `"0"` and any other form refuse the configuration, naming `host.ends_expire`. |
+| `ends_expire` | a length of time, `"48h"` or `"2w"`, its number from 1 | How long an end may stay pending for a recipient before status shows it expired: a week, `"168h"`, where none is given. An expired end is never dropped; it stays pending, shown expired with its recipient and whether anything was ever confirmed under that name, until the recipient confirms it ([flume confirm](/reference/commands/#flume-confirm)). Each end's delivery takes the span as it stands when the end's delivery is recorded. `"0s"` and any other form refuse the configuration, naming `ends_expire`. |
 | `max_settles` | a whole number from 1 | The most places flume host's watch settles at once. At each settle of its watch, flume host begins the settle of each place where something is pending in that place's own task, so a place whose settle waits on the merge queue or another tool holds no other place and not the watch; a place whose settle still runs is passed over until it ends, and a place past the count waits for a settle to end. A retry, a message or an agent's own quiet settles its place at once, outside the count. `8` where none is given. The managed layer alone gives it: a local layer that sets it is not taken. Any other value refuses the configuration, naming `max_settles`. |
 | `readers_with_storage` | a list of recipients' names, such as `["runner"]` | Each recipient that keeps its own position in a store of its own and reads past it by [`flume inbox --after`](/reference/commands/#flume-inbox). For each, flume holds no position, sends no notice or batch, records no hand-over, wakes nothing, keeps no record of a place for it and refuses no drop for it; status shows it keeping its own position, never pending or expired, and its `flume confirm` is refused. None where none is given. The managed layer alone gives it: a local layer that sets it is not taken. A value that is not a list of non-empty names refuses the configuration, naming `host.readers_with_storage`. |
 | `clones` | an absolute path, or one beginning `~`, the home, such as `"~/.local/share/boomdrive/repositories"` | The root of the host's one clone of each repository, the bare repository `<clones>/<owner>/<name>/<name>.git`. flume host finds the repository of a launch the cloud offers there alone, by the offer's `owner/name`, and launches its place in the folder `<clones>/<owner>/<name>`; no bare repository there is the lack `repository`, and the offer is declined with it ([flume's store](/reference/state/)). flume makes no folder of its own there and clones nothing. [`flume clone <owner/name>`](/reference/commands/#flume-clone) gives the folder of a repository's clone there and when it was last fetched. With none, the host keeps no clone flume finds by an address, and lacks the repository of every offer. The managed layer alone gives it: a local layer that sets it is not taken. Any other form refuses the configuration, naming `host.clones`. |
@@ -115,10 +120,7 @@ attribution = { commit = "", pr = "", sessionUrl = false }
 | `kinds` | `{ only = ["timber/apply"] }` or `{ except = ["timber/apply"] }` | Which kinds of work the host takes, whatever a repository or the cloud asks for. Under `only`, the host takes the kinds named and no other; under `except`, every kind but those named. So a kind added later is refused under `only` and taken under `except`. Each kind is its source and its name, `flume/fix`, or `repo/<name>` for one that a repository declares, and is matched on what the launch's name resolves to. A name alone stands for each version of the kind; with a version, `timber/apply@1`, it stands for that one alone, so `only` can hold an old version and a new one beside each other, and `except` can leave out one. A launch of a kind not taken is refused with `this computer's settings take only timber/apply` or `take no timber/apply`, and makes nothing; where `only` holds another version of the kind, the words name both, `take only timber/apply@1, not timber/apply@2`; an offer of one is declined as `kind` with those words. A place that stands when the key is written keeps its work and its session, and its next start or resume is refused with the words until the settings take its kind. Status says it once in its host part, and flume host as it starts. Every kind is taken where none is given, and where the host has no `config.toml`, so check the line before the host joins a drive. It holds for each drive that the host serves. The managed layer alone gives it: a local layer that sets it is not taken. Both lists, neither, an empty one, a bare name or a star refuse the configuration, naming `host.kinds`. |
 | `inbox` | `"millpond"` | The host's inbox, which keeps each standing follow of a drive whose sources this host runs, `sources`, as a source of the drive's settings ([a drive's follows](#a-drives-follows)). `"millpond"` reads the drive's settings with `millpond settings` and records new ones with `millpond settings --set`. With none, the host keeps no drive's follows. The managed layer alone gives it: a local layer that sets it is not taken. Any other word, or a value that is not a string, refuses the configuration, naming `host.inbox` and `millpond`. |
 | `sources` | a list of drives' ids, such as `["drv-a"]` | The drives whose sources this host runs. Each standing follow of such a drive becomes a source of the drive's settings on this host, through `inbox`, and a follow that ends leaves it ([a drive's follows](#a-drives-follows)). Name each drive on one host of the drive alone: two hosts that name one drive each record its settings, and the newest record stands. With none, the host records no drive's follows. The managed layer alone gives it: a local layer that sets it is not taken. A value that is not a list of non-empty ids refuses the configuration, naming `host.sources`, and a list that names a drive while `inbox` is not given refuses it, naming `host.inbox`. |
-| `pin` | a list of dotted keys, such as `"streams.work.agents"` | The keys the local layer may not set over the managed one. Each names a key the local layer could set, or a table of such keys, as `"streams.work"` does, or `"selectors"`, which holds every local selector ([local selectors](#the-local-layers-selectors)). A local key a pin holds is passed over, status naming it with its pin, and the rest of the local file is taken. |
-
-Any other key in `[host]` refuses the configuration, naming the file, the
-key and the closest key there is.
+| `pin` | a list of dotted keys, such as `"streams.work.max_agents"` | The keys the local layer may not set over the managed one. Each names a key the local layer could set, or a table of such keys, as `"streams.work"` does, or `"selectors"`, which holds every local selector ([local selectors](#the-local-layers-selectors)). A local key a pin holds is passed over, status naming it with its pin, and the rest of the local file is taken. |
 
 ### A drive's follows
 
@@ -173,7 +175,7 @@ for; a `[streams.default]` table gives it keys of its own.
 
 | Key | Values | Meaning | Left out |
 |---|---|---|---|
-| `agents` | a whole number from 1 | the bound on the stream's agents running at once, within the host's | the host's bound alone |
+| `max_agents` | a whole number from 1 | the bound on the stream's agents running at once, within the host's | the host's bound alone |
 | `priority` | a whole number, negative allowed | the stream's priority among streams, higher starting first: waiting stages start by it first, then by their place's | `0` |
 | `pool` | a pool's name | the pool its places' agents take accounts from | `[host] pool` |
 | `threshold` | a whole percent from 1 to 100 | of any of an account's usage windows, past which an account of its pool takes no new start of the stream's agents until that window resets; the pool's threshold still holds every stream's starts ([a threshold](/guides/agent-settings/#a-threshold)) | the pool's threshold alone |
@@ -183,8 +185,8 @@ for; a `[streams.default]` table gives it keys of its own.
 | `terminal_app` | `"ghostty"`, `"terminal"`, `"printed"` | the program that opens its window | `[host] terminal_app` |
 | `title` | a string | its window's title, which a window manager can file the window by | the stream's name |
 
-The local layer may set a stream's `agents`, `priority`, `session` and
-`multiplexer`, and the `session` of its tables for its kinds and their
+The local layer may set a stream's `max_agents`, `priority`, `session`
+and `multiplexer`, and the `session` of its tables for its kinds and their
 stages, so you can try a multiplexer on one stream of your host.
 Its `pool`, `threshold`, `view`, `terminal_app` and `title` are the
 managed layer's.
@@ -197,8 +199,8 @@ and the profiles there are, and every other stream runs. One whose
 
 A label's share of the stream's agents
 ([labels](/guides/agent-settings/#labels)). The stream holds it
-only where it states `agents`, and what its labels are owed together
-is no more than its `agents`.
+only where it states `max_agents`, and what its labels are owed together
+is no more than its `max_agents`.
 
 | Key | Values | Meaning | Left out |
 |---|---|---|---|
@@ -206,8 +208,8 @@ is no more than its `agents`.
 | `reserved` | a whole number of agents from 0, no more than `owed` | how many of those are held for the label alone: an agent it holds reserved and does not use stays empty for its own next stage and is never lent | `0` |
 
 A label's table holds `owed` and `reserved` alone. Any other key,
-`reserve` and `keep_free` among them, refuses each start of the stream,
-naming it ([what refuses](#what-refuses)).
+`reserve` and `keep_free` among them, refuses the file, naming it
+([what refuses](#what-refuses)).
 
 ### `[streams.<stream>.kinds.<kind>]`
 
@@ -267,7 +269,7 @@ Each account:
 | `name` | a string | the account's name, unique in its pool | refused |
 | `program` | a string | the program it runs, such as `claude` or `codex`; it takes only stages of that program. A stage whose layers name no program takes it where that program can run the stage, and then runs that program ([a pool chooses the program](/guides/agent-settings/#a-pool-chooses-the-program)). A pool with no account of a program that can run a stage refuses that stage | refused |
 | `env` | a table of strings | its agents' environment, over the login environment, beside the [drive variables](#drive_variables) | no variable |
-| `agents` | a whole number from 1 | the bound on agents running under it at once | no bound of its own |
+| `max_agents` | a whole number from 1 | the bound on agents running under it at once | no bound of its own |
 | `usage` | a path | the file of your host's own reading of the account, which flume takes as its reading where it is newer than its sessions' ([the host's reading](/guides/agent-settings/#the-hosts-reading)) | no host's reading |
 
 In `env`, a leading `~` is your home and `$VAR` or `${VAR}` a variable
@@ -417,7 +419,7 @@ among the tools. Status gives each key with its layer.
 
 ### A repository's name
 
-`[repos."<repository>"]` and every table under it name a repository by
+`[repositories."<repository>"]` and every table under it name a repository by
 its address, `<owner>/<name>` as its clone's `origin` remote gives it
 on its forge. An origin of `git@github.com:acme/acme.git`,
 `https://github.com/acme/acme` or `ssh://git@git.example.org/acme/acme.git`
@@ -519,8 +521,8 @@ pin, and takes the rest of the local file. Status gives each selector's
 
 #### A stream or a label in another table
 
-A `stream` or a `label` in `[kinds.<kind>]`, `[repos."<repository>"]`
-or `[repos."<repository>".kinds.<kind>]` refuses the file: those tables
+A `stream` or a `label` in `[kinds.<kind>]`, `[repositories."<repository>"]`
+or `[repositories."<repository>".kinds.<kind>]` refuses the file: those tables
 keep the agents' settings alone. The words name the key and the
 selector to write in its place:
 
@@ -547,25 +549,25 @@ string, its agent program's own word, as Claude Code's `low`, `medium`,
 ([the effort](/guides/agent-settings/#the-effort)). `mode` is one of `plan`, `ask`, `edits` and `full`, or a
 table of programs whose values are strings, as `mode = { claude =
 "auto" }`. `memories` is `"off"` or `"program"`
-([`memories`](#memories)). `keep_open` is a string, `<n>` or `<n>s` seconds, `<n>m`
-minutes or `<n>h` hours: how long an agent is kept open for an answer
-once it stops short needing one, `0` keeping none, and one hour where
+([`memories`](#memories)). `keep_open` is a [length of time](#the-hosts-configuration),
+as `"30m"`: how long an agent is kept open for an answer
+once it stops short needing one, `"0s"` keeping none, and one hour where
 no layer gives one
 ([how long an agent is kept open](/guides/agent-settings/#how-long-an-agent-is-kept-open)).
 It is one time for every program, never a table of programs.
-`hibernate_after` is a string of the same form: how long a
+`hibernate_after` is a length of time too: how long a
 conversation whose kind hibernates it may idle before flume hibernates
-it, `0` never, one time for every program too
+it, `"0s"` never, one time for every program too
 ([how long a conversation idles](/guides/agent-settings/#how-long-a-conversation-idles)).
 `drive_variables` is a list of names of variables
 ([`drive_variables`](#drive_variables)).
 `programs` is a table of programs' own settings
-([`programs`](#programs)). Any other key is not read.
+([`programs`](#programs)). Any other key refuses the file.
 [Agent settings](/guides/agent-settings/) gives the layers and
 [the mode](/guides/agent-settings/#the-mode) what each mode
 means.
 
-### `[repos."<repository>".kinds.<kind>.agents]`
+### `[repositories."<repository>".kinds.<kind>.agents]`
 
 The same, for a kind in one repository. The key is the repository's
 address, `<owner>/<name>` as its clone's `origin` gives it, matched
@@ -574,12 +576,12 @@ address's table comes first, whole
 ([a repository's name](#a-repositorys-name)). It comes before the
 host's settings for the kind in every repository.
 
-### `[repos."<repository>".agents]`
+### `[repositories."<repository>".agents]`
 
 Settings for every agent of every kind in one repository: `model`,
 `effort`, `instructions`, `mode`, `memories`, `keep_open`,
 `drive_variables` and `programs`. The key
-names the repository as `[repos."<repository>"]` does, by its address,
+names the repository as `[repositories."<repository>"]` does, by its address,
 matched exactly, else by its folder, the address's table first and
 whole ([a repository's name](#a-repositorys-name)). It comes after the repository's tables for one
 kind, and before the host's settings for the kind in every repository.
@@ -703,7 +705,7 @@ place's drive of its own.
 [agents]
 drive_variables = ["TOOL_DRIVE"]
 
-[repos."acme/acme".agents]
+[repositories."acme/acme".agents]
 drive_variables = []
 ```
 
@@ -761,22 +763,43 @@ values.
 
 ### What refuses
 
-flume refuses the file, naming the key, for:
+flume reads every key of a file before any value. The file is refused
+for a key flume does not know, for a key written before its present
+name, and for a length of time with no unit. One line names every such
+key of the file with its table and what to write in its place:
+
+```text
+/home/you/.config/flume/config.toml: [host] agents is now max_agents; [repos."acme/web"] is now [repositories."acme/web"]; [agents] keep_open = "90" has no unit: write "90s"; [host] max_setles is no key of Flume's: the closest is max_settles
+```
+
+A key with none close to it is given the keys its table takes. A key
+under an agent program's `settings` is that program's own, and flume
+judges none of them.
+
+| Written before | Now |
+|---|---|
+| `agents` under `[host]`, a stream or an account | `max_agents` |
+| `[repos."<repository>"]` | `[repositories."<repository>"]` |
+| `terminal` under `[host]` | `multiplexer` |
+| `"0"`, `"90"` | `"0s"`, `"90s"` |
+
+A `pin` names a key by its present name too. A source's file is refused
+for a key flume does not know in the same words, and holds up no other
+source.
+
+flume refuses the file as well, naming the key, for:
 
 - a `strategy` other than `fill-first`, `least-busy` and `most-left`;
 - a pool's or a stream's `threshold` that is not a whole number from 1
   to 100;
-- an account naming a key other than `name`, `program`, `env`,
-  `agents` and `usage`, such as `reading`, refused as
-  `[pools.<pool>.accounts[<n>]] reading is no word of an account`;
 - an account's `usage` that is empty or not a string;
 - a stream's `pool` or `[host] pool` naming a pool no `[pools]` table
   declares;
 - a pool with no accounts, or two accounts of one name;
 - an account with no `name` or no `program`;
-- an `agents` of the host, a stream or an account that is not a whole
-  number from 1, naming it, `[host] agents is not a whole number from
-  1` say;
+- a `max_agents` of the host, a stream or an account that is not a whole
+  number from 1, naming it, `[host] max_agents is not a whole number
+  from 1` say;
 - a `model` or an `effort` in an agents table that is neither a string
   nor a table of programs whose values are strings, a table that names
   no program among them, naming the table and `model` or `effort`;
@@ -794,14 +817,14 @@ flume refuses the file, naming the key, for:
 - a `[plugins]` entry that is not the absolute path of a folder, naming
   the key ([`[plugins]`](#plugins));
 - a `keep_open` or a `hibernate_after` in an agents table that is not
-  a string of the form `<n>`, `<n>s`, `<n>m` or `<n>h`, a table of
-  programs among them, naming the table and the key;
+  a length of time, a table of programs among them, naming the table and
+  the key;
 - a `drive_variables` in an agents table that is not a list of
   variables' names, gives one twice, or names one that flume or the
   terminal sets for every agent, naming the table, the key and the name
   ([`drive_variables`](#drive_variables));
-- a `[host] ends_expire` that is not such a string, or is `"0"`, naming
-  `host.ends_expire`;
+- a `[host] ends_expire` that is not a length of time of a second or more,
+  naming `ends_expire`;
 - a `[host] max_settles` that is not a whole number from 1, naming
   `max_settles`;
 - a `[host] readers_with_storage` that is not a list of non-empty names,
@@ -825,34 +848,29 @@ flume refuses the file, naming the key, for:
   not given, naming `host.inbox`;
 - a `[telemetry]` whose `send` is `true` with no `collector`, a
   `collector` that is not `http://`, a host of the loopback and a port,
-  a key `[telemetry]` does not read, a value its key does not take, or
-  an attribute shaped as a credential, naming the key and never its
+  a value its key does not take, or an attribute shaped as a credential, naming the key and never its
   value;
-- a `[set]` that gives a key other than `version` and `tools`, gives no
-  `version`, a value that is not a string, a version or a tool's name
+- a `[set]` that gives no `version`, a value that is not a string, a version or a tool's name
   not of [their forms](#set), or more than 63 tools other than `flume`,
   naming the key, `set.tools.sluice is not a version` say;
-- a `programs` in an agents table that is not a table of entries, an
-  entry's key other than `file` and `settings`, or a TOML date or time
-  in one, naming the key;
+- a `programs` in an agents table that is not a table of entries, or a
+  TOML date or time in one, naming the key;
 - a `file` that cannot be read, does not parse, holds no table at its
   top, or whose name ends neither `.json` nor `.toml`, naming the
   table's `file` and the file;
 - a `program`, `env`, `beside` or `stages` in `[agents]` or
   `[agents.streams.<stream>]`, or any of those or `streams` in
-  `[repos."<repository>".agents]`, naming the table and the key;
+  `[repositories."<repository>".agents]`, naming the table and the key;
 - an `[agents.streams.<stream>]` naming a stream no `[streams]` table
   declares;
-- a key a stream, a pool or an account does not know;
 - a selector out of its form, naming it by its match
   ([`[[selectors]]`](#selectors));
-- a `stream` or a `label` in `[kinds.<kind>]`, `[repos."<repository>"]`
-  or `[repos."<repository>".kinds.<kind>]`, naming the key and the
+- a `stream` or a `label` in `[kinds.<kind>]`, `[repositories."<repository>"]`
+  or `[repositories."<repository>".kinds.<kind>]`, naming the key and the
   selector to write
   ([a stream or a label in another table](#a-stream-or-a-label-in-another-table));
 - a `pin` that names no key the local layer could set, no table of such
   keys and not `selectors`;
-- a `[host]` giving both `terminal` and `multiplexer`;
 - a `view` other than `terminal` and `app`;
 - a `multiplexer`, `terminal_app` or `title` that is not a string;
 - a `session` in a stream's table for a kind or a stage that is not a
@@ -874,24 +892,18 @@ stage so refused waits for a retry
 A stream's labels can refuse each of its starts, naming the stream and
 why:
 
-- a label's table holding any key but `owed` and `reserved`, such as a
-  `pool`, a `reserve` or a `keep_free`:
-  `streams.work.labels.operation.reserve: a label's table holds owed
-  and reserved alone; its stream's pool, points and pace are its
-  budget`;
 - a label holding more reserved than it is owed: `the label operation
   of the stream work holds 2 reserved of the 1 it is owed, and a label
   holds reserved no more than it is owed`;
-- labels owed more together than the stream's `agents`: `the stream
+- labels owed more together than the stream's `max_agents`: `the stream
   work's labels are owed 6 in all, construction 3 and operation 3, past
   its bound of 5`.
 
 A stage so refused waits for a retry once the file is mended.
 
 A stream's table for a kind or a stage refuses each start that reads
-it, and no other, where it holds any key but `session` and a kind's
-`stages`, naming the key, and where the session it names is one another
-stream's agents open in by that stream's word, its own or one it names
+it, and no other, where the session it names is one another stream's
+agents open in by that stream's word, its own or one it names
 for a kind or a stage, naming both streams. A stage so refused waits
 for a retry once the file is mended, and status gives each such table
 with its refusal.

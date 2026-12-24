@@ -1160,7 +1160,7 @@ fn the_setup_guide_asks_whether_agents_remember() {
         "`[agents]`",
         "`[agents.streams.<stream>]`",
         "`[kinds.<kind>.agents]`",
-        "`[repos.\"<repository>\".agents]`",
+        "`[repositories.\"<repository>\".agents]`",
         // A no writes nothing.
         "Where the answer is no, write nothing",
     ] {

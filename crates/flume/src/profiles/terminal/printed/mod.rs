@@ -57,7 +57,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 pub const RENEW_EVERY: Duration = Duration::from_secs(20);
 pub const LEASE_FOR: u64 = 60;
 
-/// The profile's name in the host's configuration, `[host] terminal`, and
+/// The profile's name in the host's configuration, `[host] multiplexer`, and
 /// the one bound where it names none.
 pub const NAME: &str = "printed";
 

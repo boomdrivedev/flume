@@ -558,7 +558,7 @@ fn a_hosts_own_settings_reach_its_fix_agents_session_and_commit() {
         });
         std::fs::write(&file, format!("{settings:#}\n")).expect("the people's file");
         format!(
-            "\n[agents.programs.claude]\nfile = {:?}\n\n[repos.{:?}.agents.programs.claude.settings]\nattribution = {{ commit = \"\", pr = \"\", sessionUrl = false }}\n",
+            "\n[agents.programs.claude]\nfile = {:?}\n\n[repositories.{:?}.agents.programs.claude.settings]\nattribution = {{ commit = \"\", pr = \"\", sessionUrl = false }}\n",
             file.display().to_string(),
             walk.repository.name()
         )

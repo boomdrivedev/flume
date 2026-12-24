@@ -109,7 +109,9 @@ fn a_place_with_a_tickets_number_in_its_name_runs_to_its_end() {
 #[test]
 fn an_unfit_name_of_the_configuration_refuses_only_its_own() {
     let host = Host::new("unfit-name");
-    host.configure("[streams.work]\nsession = \"/tmp/a/session\"\n[streams.good]\nagents = 2\n");
+    host.configure(
+        "[streams.work]\nsession = \"/tmp/a/session\"\n[streams.good]\nmax_agents = 2\n",
+    );
     let repository = repository("unfit-name", None);
     let dir = &repository.dir;
     let kinds = kinds_file(&host, false);
@@ -187,7 +189,7 @@ fn a_kind_that_no_event_could_hold_refuses_only_its_own_launches() {
 fn a_label_with_the_look_of_a_secret_starts_in_its_own_reserve() {
     let host = Host::new("unfit-label");
     host.configure(&format!(
-        "[streams.work]\nagents = 1\n[streams.work.labels.{UNFIT}]\nowed = 1\nreserved = 1\n\n[[selectors]]\nmatch = {{ kind = \"fix\" }}\nlabel = \"{UNFIT}\"\n"
+        "[streams.work]\nmax_agents = 1\n[streams.work.labels.{UNFIT}]\nowed = 1\nreserved = 1\n\n[[selectors]]\nmatch = {{ kind = \"fix\" }}\nlabel = \"{UNFIT}\"\n"
     ));
     let repository = repository("unfit-label", None);
     let kinds = kinds_file(&host, false);

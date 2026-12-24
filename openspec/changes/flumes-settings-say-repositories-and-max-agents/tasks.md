@@ -30,7 +30,7 @@ Each task names the narrowest check that shows it done; `<base>` is the branch t
 
 ## 5. The other settings that the tests write, and the pages
 
-- [ ] 5.1 The settings written by `crates/flume/tests/commands.rs`, `src/profiles.rs`, `src/commands/print.rs` and the drives under `tests/profiles/tools` and `tests/profiles/live` are in the new form, `multiplexer` in place of `[host] terminal` among it. Check: `sluice exec <base> -- moon run flume:test`.
-- [ ] 5.2 The drives that only a feature builds still build. Check: `sluice exec <base> -- moon run flume:lint`.
-- [ ] 5.3 `plugins/claude/tests/hooks.sh` and `plugins/herdr/README.md` write `multiplexer` in place of `[host] terminal`. Check: `sluice exec <base> -- moon run plugin-claude:test`.
-- [ ] 5.4 `site/src/content/docs/reference/configuration.md` gives the new keys, the units, and the refusal of an unknown key, an old key and a time with no unit, with one refusal's words. `guides/agent-settings.md`, `guides/places-and-herdr.mdx` and `install.mdx` write the new form, their values of `key` from status among it. No page shows an old key but the reference, where it says what replaces it. Check: `sluice exec <base> -- moon run site:build`.
+- [x] 5.1 The settings written by `crates/flume/tests/commands.rs`, `src/profiles.rs`, `src/commands/print.rs` and the drives under `tests/profiles/tools` and `tests/profiles/live` are in the new form, `multiplexer` in place of `[host] terminal` among it. Check: `sluice exec <base> -- moon run flume:test`.
+- [x] 5.2 The drives that only a feature builds still build. Check: `sluice exec <base> -- moon run flume:lint`.
+- [x] 5.3 `plugins/claude/tests/hooks.sh` and `plugins/herdr/README.md` write `multiplexer` in place of `[host] terminal`. Check: `sluice exec <base> -- moon run plugin-claude:test`.
+- [x] 5.4 `site/src/content/docs/reference/configuration.md` gives the new keys, the units, and the refusal of an unknown key, an old key and a time with no unit, with one refusal's words. `guides/agent-settings.md`, `guides/places-and-herdr.mdx` and `install.mdx` write the new form, their values of `key` from status among it. No page shows an old key but the reference, where it says what replaces it. Check: `sluice exec <base> -- moon run site:build`.

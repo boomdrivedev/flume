@@ -103,7 +103,7 @@ Ask where it holds, and put the line in that table:
 | every agent on this host | the host's `~/.config/flume/config.toml` | `[agents]` |
 | the agents of one stream | the host's | `[agents.streams.<stream>]` |
 | the agents of one kind | the host's | `[kinds.<kind>.agents]` |
-| the agents of one repository, on this host | the host's | `[repos."<repository>".agents]` |
+| the agents of one repository, on this host | the host's | `[repositories."<repository>".agents]` |
 | the agents of this repository, on every host whose own file does not say | the repository's `.config/flume.toml` | `[agents]` |
 
 Where a program manages the host's file, as Nix does, give the line to

@@ -2307,7 +2307,7 @@ fn flume_writes_neither_configuration_file() {
     // as they were, their content and their write time
     // (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
     let host = Host::new("neither-file");
-    host.configure("[streams.work]\nagents = 4\n");
+    host.configure("[streams.work]\nmax_agents = 4\n");
     host.configure_local("[streams.work]\npriority = 30\n");
     let files = [
         host.scratch.path("config/flume/config.toml"),
@@ -2360,7 +2360,7 @@ fn flume_writes_neither_configuration_file() {
 #[test]
 fn a_local_layer_left_out_is_said_until_it_is_right() {
     let host = Host::new("left-out");
-    host.configure("[streams.work]\nagents = 4\n");
+    host.configure("[streams.work]\nmax_agents = 4\n");
     host.configure_local("[streams.work]\npriority = 30\nagnets = 3\n");
     let file = host.scratch.path("config/flume/config.local.toml");
     let said = format!(
@@ -2383,10 +2383,10 @@ fn a_local_layer_left_out_is_said_until_it_is_right() {
         serde_json::from_str::<Value>(answer.trim()).is_ok(),
         "{answer}"
     );
-    host.configure_local("[streams.work]\npriority = 30\nagents = 3\n");
+    host.configure_local("[streams.work]\npriority = 30\nmax_agents = 3\n");
     let right = status();
     assert!(!right.contains("not taken"), "{right}");
-    assert!(right.contains("streams.work.agents = 3"), "{right}");
+    assert!(right.contains("streams.work.max_agents = 3"), "{right}");
 }
 
 /// `flume launch --kind fix --name <name>` with `agents` over
@@ -2604,7 +2604,7 @@ fn open_under_the_printed_command() {
     // The printed command holds no session a person can be shown, refused
     // in its JSON, needing no repository.
     let host = Host::new("open-printed");
-    host.configure("[streams.work]\nagents = 1\n");
+    host.configure("[streams.work]\nmax_agents = 1\n");
     let ran = host.flume(&host.home(), &["open", "work", "--json"], &[]);
     assert_ne!(ran.code, 0, "{}", ran.text);
     let reason = ran

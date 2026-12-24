@@ -86,8 +86,8 @@ fn the_host_says_where_plugins_stand() {
             "agents.streams.work",
         ),
         (
-            "[repos.\"/r\".agents]\nservers = \"account\"\n",
-            "repos.\"/r\".agents",
+            "[repositories.\"/r\".agents]\nservers = \"account\"\n",
+            "repositories.\"/r\".agents",
         ),
     ] {
         refused(text, &[table, "servers", "[agents]"]);
@@ -108,8 +108,8 @@ fn the_host_names_nothing_a_session_holds() {
             "agents",
             "kinds.fix.agents",
             "kinds.fix.agents.stages.code",
-            "repos.\"/r\".agents",
-            "repos.\"/r\".kinds.fix.agents",
+            "repositories.\"/r\".agents",
+            "repositories.\"/r\".kinds.fix.agents",
             "agents.streams.default",
         ] {
             refused(
@@ -182,7 +182,7 @@ fn a_session_that_herdr_cannot_name_refuses_the_file_at_its_line() {
     // terminal that takes it.
     for text in [
         "[host]\nmultiplexer = \"herdr\"\n[streams.work]\nsession = \"Test-bakery_1.0\"\n",
-        "[host]\nmultiplexer = \"herdr\"\n[streams.\"Test bakery\"]\nagents = 1\n",
+        "[host]\nmultiplexer = \"herdr\"\n[streams.\"Test bakery\"]\nmax_agents = 1\n",
         "[host]\nmultiplexer = \"herdr\"\n[streams.work]\nmultiplexer = \"rex\"\nsession = \"Test bakery\"\n",
     ] {
         HostConfig::layers(text, None).expect(text);
@@ -193,7 +193,7 @@ fn a_session_that_herdr_cannot_name_refuses_the_file_at_its_line() {
 fn a_local_session_that_herdr_cannot_name_leaves_the_local_layer_out() {
     let config = HostConfig::layers(
         "[host]\nmultiplexer = \"herdr\"\n[streams.work]\nsession = \"office\"\n",
-        Some("[streams.work]\nagents = 2\nsession = \"Test bakery\"\n"),
+        Some("[streams.work]\nmax_agents = 2\nsession = \"Test bakery\"\n"),
     )
     .expect("the managed layer");
     assert_eq!(config.streams["work"].session.as_deref(), Some("office"));

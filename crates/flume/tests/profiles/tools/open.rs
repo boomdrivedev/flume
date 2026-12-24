@@ -243,7 +243,7 @@ fn s90_the_printed_window_through_the_binary() {
     // No terminal app named: the line printed on a line of its own, its
     // variable by name, and nothing run.
     let host = Host::new("s90-printed");
-    host.configure_whole("[host]\nmultiplexer = \"herdr\"\n[streams.w]\nagents = 1\n");
+    host.configure_whole("[host]\nmultiplexer = \"herdr\"\n[streams.w]\nmax_agents = 1\n");
     let printed = host.walk.person(&["open", "w"]);
     let line = printed
         .lines()
@@ -268,7 +268,7 @@ fn s91_a_stream_under_the_printed_command_beside_one_under_herdr() {
     // (each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened).
     let host = Host::new("s91");
     host.configure_whole(
-        "[host]\nmultiplexer = \"herdr\"\n[streams.w]\nagents = 1\n\
+        "[host]\nmultiplexer = \"herdr\"\n[streams.w]\nmax_agents = 1\n\
          [streams.t]\nmultiplexer = \"printed\"\n",
     );
     let under_herdr = host.walk.launch(
