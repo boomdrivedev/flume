@@ -492,9 +492,11 @@ fn a_message_to_an_address_answers_with_its_key() {
 
 #[test]
 fn a_target_names_an_address_or_a_place() {
-    // An address is a delivery at it; a place, named here by the location
-    // the fakes' world holds it at, is messaged its agent; and
-    // `./east/planner` is a place's location, never the address.
+    // The caller-acts scenario "An address and a place": an address is a
+    // delivery at it; a place, named here by the location the fakes' world
+    // holds it at, is a delivery at the address of its agent, which is
+    // typed the notice of it and none of its words; and `./east/planner`
+    // is a place's location, never the address.
     let world = World::new();
     configure_at(
         &world,
@@ -513,9 +515,19 @@ fn a_target_names_an_address_or_a_place() {
         answered(&world, &["message", place, "words", "--json"]),
         Act::Message,
     );
+    let address = world.address(&id).expect("the address of its agent");
+    let recorded: Vec<String> = message_keys(&world)
+        .into_iter()
+        .filter(|key| key.starts_with(&format!("message/{address}/")))
+        .collect();
+    assert_eq!(recorded.len(), 1, "the delivery at {address}: {recorded:?}");
     assert_eq!(
-        world.terminal.sent_to(&work).last().map(String::as_str),
-        Some("words")
+        world.terminal.sent_to(&work).last(),
+        Some(
+            &world
+                .notice(&address, &[&recorded[0]])
+                .expect("the notice of the message")
+        )
     );
     let refusal = refused(&world, &["message", "./east/planner", "words", "--json"]);
     assert!(
@@ -524,7 +536,7 @@ fn a_target_names_an_address_or_a_place() {
     );
     assert_eq!(
         message_keys(&world).len(),
-        1,
+        2,
         "a delivery at ./east/planner"
     );
 }
