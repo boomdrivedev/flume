@@ -854,7 +854,6 @@ fn the_modules_files_read_whole() {
                 Share {
                     owed: 2,
                     reserved: 0,
-                    unknown: vec![],
                 }
             ),
             (
@@ -862,7 +861,6 @@ fn the_modules_files_read_whole() {
                 Share {
                     owed: 2,
                     reserved: 1,
-                    unknown: vec![],
                 }
             ),
         ])
@@ -877,10 +875,8 @@ fn the_modules_files_read_whole() {
                     "review".to_string(),
                     StageSession {
                         session: Some("work-review".into()),
-                        unknown: vec![],
                     }
                 )]),
-                unknown: vec![],
             }
         )])
     );

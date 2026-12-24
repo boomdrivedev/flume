@@ -43,7 +43,7 @@ The tree marks two things beside a key: a table whose names the writer chooses (
 | `[repositories."<repository>"]` | `agents`, `kinds` |
 | an agents table | `model`, `effort`, `mode`, `instructions`, `keep_open`, `hibernate_after`, `drive_variables`, `programs`; `stages` in a kind's; `streams` in `[agents]` |
 | an agent program | `file`, `settings` |
-| `[telemetry]`; `[set]` | the keys that `TELEMETRY_KEYS` and `SET_KEYS` hold |
+| `[telemetry]`; `[set]` | `send`, `collector`, `service`, `traces`, `metrics`, `logs`, `attributes`; `version`, `tools` |
 
 *Alternative*: a check in each function that reads a table. Each would stop at its first fault, so a person would mend a file one key at a time.
 
@@ -55,13 +55,14 @@ One line, the faults joined by `; `, after the file's path, since some readers o
 /home/dev/.config/flume/config.toml: [host] agents is now max_agents; [streams.work] agents is now max_agents; [repos."acme/web"] is now [repositories."acme/web"]; [agents] keep_open = "0" has no unit: write "0s"; [host] max_setles is no key of Flume's: the closest is max_settles; [streams.work] colour is no key of Flume's: the table takes max_agents, priority, pool, threshold, session, multiplexer, view, terminal_app, title, labels and kinds
 ```
 
-- The closest key comes from the crate `strsim`, already in `Cargo.lock`. A key is close at a `jaro_winkler` of 0.8 or more. The builder may move the number where the spec's cases ask for it.
+- The closest key comes from the crate `strsim`, already in `Cargo.lock`. A key is close at a `jaro_winkler` of 0.8 or more. Of the close ones, the fewest edits win (`osa_distance`), then the nearest length, so `modle` gives `model` and not `mode`.
 - `[host] terminal` is an old key, `[host] terminal is now multiplexer`, also beside a `multiplexer`: `until-an-outside-account-holds-data-each-tool-reads-only-the-newest-format` has Flume read the newest name alone.
 - The faults stand in the order of their keys in the file.
 - What sits under `[repos]` is judged as if under `[repositories]`, so its own faults are named in the same refusal, by the path to write.
 - A stream or a label in a kind's or a repository's table keeps its words, which give the selector to write.
-- A key that has words of its own today keeps them in place of a closest key: `program`, `env`, `beside`, `stages` and `streams` where an agents table cannot hold them, and `[roles]`.
-- An agent program's settings can hold a secret. The words give the value of a length of time alone, where it is a text or a whole number, and of no other key. A stream or a label in a kind's or a repository's table stays the one exception, since its words are the selector to write.
+- A key that has words of its own today keeps them in place of a closest key: `program`, `env`, `beside`, `stages` and `streams` where an agents table cannot hold them, a kind's table among them, and `[roles]`. The checks that `[telemetry]`, `[set]`, a stream, a pool, an account and a selector had of their own go, since the pass judges all of them.
+- `session` in an agents table was passed over, and is now an unknown key: a stream's table names a session.
+- An agent program's settings can hold a secret. The words give the value of a length of time alone, where it is a text or a whole number, and of no other key. Two things are given beside it: the match that names a selector, by its `repository` and `kind` alone, and the stream or the label in the selector to write.
 
 ### 3. The local layer
 

@@ -2154,6 +2154,7 @@ fn a_refused_start_read_late(_: &()) -> Outcome {
     let world = World::new();
     let id = construct_begun(&world, "plan")?;
     let stream = world.held(&id).ok_or("no held state")?.place.stream.name;
+    world.host.set_stream("personal", Some(Stream::default()));
     world.host.set_kind_sessions(
         &stream,
         "change",
@@ -2161,8 +2162,7 @@ fn a_refused_start_read_late(_: &()) -> Outcome {
             stages: BTreeMap::from([(
                 "code".to_string(),
                 StageSession {
-                    session: None,
-                    unknown: vec!["pool".into()],
+                    session: Some("personal".into()),
                 },
             )]),
             ..KindSessions::default()
@@ -2200,8 +2200,10 @@ fn a_refused_start_read_late(_: &()) -> Outcome {
         .clone()
         .ok_or("no refusal given")?;
     ensure!(
-        words.contains(&format!("streams.{stream}.kinds.change.stages.code.pool")),
-        "the refusal names not code's table and the key: {words}"
+        words.contains(&format!(
+            "streams.{stream}.kinds.change.stages.code.session"
+        )),
+        "the refusal names not code's table and its session: {words}"
     );
     let waiting = status.waiting_on.ok_or("the place waits on nobody")?;
     ensure_eq!(

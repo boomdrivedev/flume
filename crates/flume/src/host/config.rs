@@ -3,23 +3,23 @@
 //! `$XDG_CONFIG_HOME/flume/config.toml`, each beneath `$HOME` as the XDG
 //! directories default where the variable is unset.
 //!
-//! A key of `[host]` that flume does not know refuses the configuration
+//! A key that flume does not know, in any table, refuses the configuration
+//! in one refusal that names each
 //! (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
 //! `[host] kinds`, the managed layer's alone, says which kinds the host
 //! takes, `{ only = [..] }` or `{ except = [..] }`, each kind a source and
 //! a name, with a version or none, every kind where it is left out
 //! (a-launch-is-offered-only-to-hosts-that-can-take-it).
 //!
-//! The configuration's `[host] agents` is the bound on agents running
+//! The configuration's `[host] max_agents` is the bound on agents running
 //! (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
-//! `[host] multiplexer` is the terminal profile bound for the host, and
-//! `[host] terminal` is the word written before it and read as it
+//! `[host] multiplexer` is the terminal profile bound for the host
 //! (each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened).
 //! `[host] view` and `terminal_app` say how a person is shown a stream's
 //! agents (a-person-opens-a-streams-session-by-its-name-and-the-window-is-the-persons).
 //! `[host] ends_expire` is the span after which an end pending for a
-//! recipient is expired, `<n>`, `<n>s`, `<n>m` or `<n>h` as `keep_open`
-//! is, at least a second
+//! recipient is expired, a whole number and one unit, `s`, `m`, `h`, `d`
+//! or `w`, as `keep_open` is, at least a second
 //! (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
 //! `[host] max_settles`, the managed layer's alone, is the most places
 //! flume host settles at once, each in its own task, a whole number from
@@ -61,7 +61,7 @@
 //! that sets any key of it is not taken, and none where it is left out
 //! (flume-reads-the-sets-versions-from-its-managed-layers-set-table).
 //!
-//! Its `[kinds.<kind>.agents]` and `[repos."<repository>".kinds.<kind>.agents]`
+//! Its `[kinds.<kind>.agents]` and `[repositories."<repository>".kinds.<kind>.agents]`
 //! tables, each naming one stage's by a further `.stages.<stage>` table,
 //! give a kind's agents in every repository and in one their `model`,
 //! `effort`, `instructions`, `mode` and `keep_open`, each kept as
@@ -69,18 +69,19 @@
 //! or a table of programs whose entries are strings, `keep_open`, how
 //! long an agent is kept open for an answer, and `hibernate_after`, how
 //! long a conversation whose kind hibernates it may idle before it is
-//! hibernated, each one time for every program, `<n>`, `<n>s`, `<n>m` or
-//! `<n>h` (an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order),
+//! hibernated, each one time for every program, a whole number and one
+//! unit, `s`, `m`, `h`, `d` or `w`
+//! (an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order),
 //! and `drive_variables`, the names of the variables flume sets to the
 //! id of the place's drive, which only the host's agents tables give
 //! (an-agents-settings-give-it-its-places-drive).
 //! A repository's key is its address, `<owner>/<name>` as its clone's
 //! `origin` gives it on its forge, read as written, or its folder, a
 //! leading `~` read as the home, as a launch names it. The address's
-//! table is the repository's, whole, where `[repos]` holds one, and the
+//! table is the repository's, whole, where `[repositories]` holds one, and the
 //! folder's otherwise, each key matched exactly
 //! (each-place-runs-in-one-stream-that-the-host-declares). Its
-//! `[repos."<repository>".agents]` gives the same for every kind in one
+//! `[repositories."<repository>".agents]` gives the same for every kind in one
 //! repository, its `[agents]` for every agent on the host and its
 //! `[agents.streams.<stream>]` for every agent in one stream the host
 //! declares, none of the three naming a program, an environment, a pane
@@ -96,7 +97,7 @@
 //! (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
 //!
 //! Its `[streams.<stream>]` tables declare the host's streams,
-//! each with `agents`, `priority`, `pool`, `session`, `multiplexer`,
+//! each with `max_agents`, `priority`, `pool`, `session`, `multiplexer`,
 //! `view`, `terminal_app`, `title`, its labels' shares in
 //! `[streams.<stream>.labels.<label>]`, and the session it names for a
 //! kind in `[streams.<stream>.kinds.<kind>]` and for one stage of a kind
@@ -112,13 +113,13 @@
 //! names the place's address, else a folder, a leading `~` read as the
 //! home, each matched exactly. Two selectors of one match, a selector
 //! out of its form, and a `stream` or a `label` in `[kinds.<kind>]`,
-//! `[repos."<repository>"]` or `[repos."<repository>".kinds.<kind>]`,
+//! `[repositories."<repository>"]` or `[repositories."<repository>".kinds.<kind>]`,
 //! which keep the agents' settings alone, are refused, the words naming
 //! the selector by its match as TOML writes it
 //! (the-hosts-selectors-give-a-places-stream-and-label-in-one-order). Its
 //! `[pools.<pool>]` tables declare its pools, each with `strategy` and
 //! `accounts`, each account a `name`, a `program`, an `env` kept as
-//! written and an optional `agents`, and `[host] pool` is the host's own
+//! written and an optional `max_agents`, and `[host] pool` is the host's own
 //! pool (accounts-exist-only-in-the-hosts-pools-and-no-kind-names-one).
 //!
 //! The configuration has two layers: `config.toml` is the
@@ -151,9 +152,10 @@
 //! is no source, and one that cannot be listed fails the configuration as
 //! a `config.toml` that cannot be read does. flume writes nothing there.
 
+use super::known_keys;
 use crate::profiles::kinds::weir::{named_with_source, source_fault};
 use flume_seams::{
-    read_span, Account, ConfigLayer, ConfigValue, ContextSource, HostConfiguration, HostSource,
+    read_time, Account, ConfigLayer, ConfigValue, ContextSource, HostConfiguration, HostSource,
     HostSourceRead, KindSessions, KindSettings, KindsTaken, LabelFrom, LabelHeld, LeftOut,
     LocalFault, LocalLayer, NamedBy, PinnedKey, Pool, PoolFrom, PoolNamed, ProfileHeld,
     RepositoryName, Seconds, SelectorMatch, Servers, SetVersions, Settings, Share, StageSession,
@@ -171,7 +173,7 @@ use toml::{Table, Value};
 const PRINTED: &str = "printed";
 
 /// The keys the local layer may set, each a path of segments, `*` any one
-/// name: a stream's `agents`, `priority`, `points`, `pace`, `session` and
+/// name: a stream's `max_agents`, `priority`, `points`, `pace`, `session` and
 /// `multiplexer`, the `session` it names for a kind and for a kind's
 /// stage, a label's `owed` and `reserved`, and every agents table, a kind's
 /// every stage's and one stage's, a repository's for every kind, a
@@ -184,7 +186,7 @@ const PRINTED: &str = "printed";
 /// read beside these, each selector's `stream` and `label` by its match,
 /// and `[host] pin = ["selectors"]` passes all of them over.
 pub const LOCAL_KEYS: &[&[&str]] = &[
-    &["streams", "*", "agents"],
+    &["streams", "*", "max_agents"],
     &["streams", "*", "priority"],
     &["streams", "*", "points"],
     &["streams", "*", "pace"],
@@ -204,23 +206,74 @@ pub const LOCAL_KEYS: &[&[&str]] = &[
     &[
         "kinds", "*", "agents", "stages", "*", "programs", "*", "settings", "*",
     ],
-    &["repos", "*", "kinds", "*", "agents", "*"],
+    &["repositories", "*", "kinds", "*", "agents", "*"],
     &[
-        "repos", "*", "kinds", "*", "agents", "programs", "*", "file",
+        "repositories",
+        "*",
+        "kinds",
+        "*",
+        "agents",
+        "programs",
+        "*",
+        "file",
     ],
     &[
-        "repos", "*", "kinds", "*", "agents", "programs", "*", "settings", "*",
+        "repositories",
+        "*",
+        "kinds",
+        "*",
+        "agents",
+        "programs",
+        "*",
+        "settings",
+        "*",
     ],
-    &["repos", "*", "kinds", "*", "agents", "stages", "*", "*"],
     &[
-        "repos", "*", "kinds", "*", "agents", "stages", "*", "programs", "*", "file",
+        "repositories",
+        "*",
+        "kinds",
+        "*",
+        "agents",
+        "stages",
+        "*",
+        "*",
     ],
     &[
-        "repos", "*", "kinds", "*", "agents", "stages", "*", "programs", "*", "settings", "*",
+        "repositories",
+        "*",
+        "kinds",
+        "*",
+        "agents",
+        "stages",
+        "*",
+        "programs",
+        "*",
+        "file",
     ],
-    &["repos", "*", "agents", "*"],
-    &["repos", "*", "agents", "programs", "*", "file"],
-    &["repos", "*", "agents", "programs", "*", "settings", "*"],
+    &[
+        "repositories",
+        "*",
+        "kinds",
+        "*",
+        "agents",
+        "stages",
+        "*",
+        "programs",
+        "*",
+        "settings",
+        "*",
+    ],
+    &["repositories", "*", "agents", "*"],
+    &["repositories", "*", "agents", "programs", "*", "file"],
+    &[
+        "repositories",
+        "*",
+        "agents",
+        "programs",
+        "*",
+        "settings",
+        "*",
+    ],
     &["plugins", "*"],
     &["context", "*"],
     &["agents", "*"],
@@ -238,9 +291,8 @@ pub struct HostConfig {
     /// none where the file states none
     /// (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
     pub agents: Option<u32>,
-    /// The terminal profile the host binds, `[host] multiplexer` or the
-    /// word written before it, `[host] terminal`; none for the printed
-    /// command
+    /// The terminal profile the host binds, `[host] multiplexer`; none for
+    /// the printed command
     /// (each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened).
     pub terminal: Option<String>,
     /// How the host's streams are shown to a person, `[host] view`; none
@@ -307,10 +359,10 @@ pub struct HostConfig {
     pub kinds: BTreeMap<String, KindSettings>,
     /// The settings given each kind's agents in one repository, by its
     /// key, an address or a location, and the kind's name; every table
-    /// read under `[repos]` is a key here.
+    /// read under `[repositories]` is a key here.
     pub repos: BTreeMap<String, BTreeMap<String, KindSettings>>,
     /// The settings given every kind's agents in one repository, by its
-    /// key, its `[repos."<repository>".agents]`.
+    /// key, its `[repositories."<repository>".agents]`.
     pub repos_agents: BTreeMap<String, Settings>,
     /// The settings given every agent in one stream, by the stream's
     /// name, its `[agents.streams.<stream>]`.
@@ -522,6 +574,7 @@ impl HostConfig {
     ) -> Result<HostConfig, String> {
         let text = managed;
         let managed: Table = text.parse().map_err(|error| format!("{error}"))?;
+        known_keys::judge(text)?;
         let read = HostConfig::from_table(&managed, directory);
         let alone = read
             .map_err(|fault| session_at_line(text, fault))?
@@ -545,6 +598,7 @@ impl HostConfig {
                 ));
             }
         };
+        let judged = known_keys::faults(local);
         let given_selectors = local_table.remove(SELECTORS);
         let local_selectors = given_selectors
             .as_ref()
@@ -553,37 +607,54 @@ impl HostConfig {
             })
             .transpose();
         let found = LocalUnits::of(&local_table);
-        if !found.keys.is_empty() || found.fault.is_some() || local_selectors.is_err() {
-            let old_key = old_keys_refused(&local_table)
-                .err()
-                .map(|fault| without_secrets(fault, &[], &Value::Table(local_table.clone())));
-            let mut faults: Vec<LocalFault> = found
-                .keys
+        if !found.keys.is_empty()
+            || !judged.is_empty()
+            || found.fault.is_some()
+            || local_selectors.is_err()
+        {
+            let whole = Value::Table(local_table.clone());
+            let refused = (!judged.is_empty())
+                .then(|| without_secrets(known_keys::refusal(&judged), &[], &whole));
+            let mut faults: Vec<LocalFault> = judged
                 .iter()
-                .map(|key| {
-                    let path = key_path(key).unwrap_or_default();
-                    let moved = old_key
-                        .clone()
-                        .filter(|fault| fault.starts_with(&format!("{key}: ")));
+                .map(|fault| {
                     fault_at(
-                        line_of(local, &path),
-                        Some(key.clone()),
-                        moved.unwrap_or_else(|| may_not_set(&path)),
+                        Some(line_at(local, fault.at)),
+                        Some(fault.key.clone()),
+                        without_secrets(fault.words.clone(), &[], &whole),
                     )
                 })
                 .collect();
+            for key in &found.keys {
+                let path = key_path(key).unwrap_or_default();
+                // A key that flume does not know is said once, unless what
+                // to write in its place is no key of the local layer's.
+                let said = judged.iter().any(|fault| {
+                    let table = fault.table();
+                    fault.names(&path) && (table.is_empty() || leads_to_local_key(table))
+                });
+                if !said {
+                    faults.push(fault_at(
+                        line_of(local, &path),
+                        Some(key.clone()),
+                        may_not_set(&path),
+                    ));
+                }
+            }
             if let Some((path, fault)) = &found.fault {
                 let line = line_of(local, path);
                 faults.push(fault_at(line, Some(dotted(path)), fault.clone()));
             }
-            if let (Some(given), Err(fault)) = (&given_selectors, &local_selectors) {
+            // What a selector holds is judged once its keys are known.
+            let selectors_judged = judged.iter().any(|fault| fault.key.starts_with(SELECTORS));
+            if let (Some(given), Err(fault), false) =
+                (&given_selectors, &local_selectors, selectors_judged)
+            {
                 let (line, key) = selector_at_fault(local, given);
                 faults.push(fault_at(line, Some(key), fault.clone()));
             }
-            let fault = found
-                .fault
-                .map(|(_, fault)| fault)
-                .or(old_key)
+            let fault = refused
+                .or(found.fault.map(|(_, fault)| fault))
                 .or_else(|| local_selectors.as_ref().err().cloned());
             return Ok(alone.local_not_taken(found.keys, fault, faults));
         }
@@ -734,6 +805,7 @@ impl HostConfig {
     /// a settings file read relative to `directory`.
     pub fn parse_in(text: &str, directory: &Path) -> Result<HostConfig, String> {
         let table: toml::Table = text.parse().map_err(|error| format!("{error}"))?;
+        known_keys::judge(text)?;
         HostConfig::from_table(&table, directory).map_err(|fault| session_at_line(text, fault))
     }
 
@@ -772,7 +844,6 @@ impl HostConfig {
     /// kept, a settings file read relative to `directory`.
     fn from_table(table: &Table, directory: &Path) -> Result<HostConfig, String> {
         pins_of(table)?;
-        old_keys_refused(table)?;
         let mut config = HostConfig::default();
         if let Some(kinds) = table.get("kinds") {
             config.kinds = kinds_settings(kinds, "kinds", directory)?;
@@ -780,12 +851,12 @@ impl HostConfig {
         if let Some(selectors) = table.get(SELECTORS) {
             config.selectors = selectors_of(selectors)?;
         }
-        if let Some(given) = table.get("repos") {
+        if let Some(given) = table.get("repositories") {
             let given = given
                 .as_table()
-                .ok_or("[repos] is not a table of repositories".to_string())?;
+                .ok_or("[repositories] is not a table of repositories".to_string())?;
             for (repository, table) in given {
-                let at = format!("repos.{}", quoted(repository));
+                let at = format!("repositories.{}", quoted(repository));
                 let table = table.as_table().ok_or(format!("[{at}] is not a table"))?;
                 let location = home(repository);
                 if let Some(agents) = table.get("agents") {
@@ -801,12 +872,6 @@ impl HostConfig {
                     .repos
                     .insert(location, kinds_settings(kinds, &at, directory)?);
             }
-        }
-        if table.contains_key("roles") {
-            return Err(
-                "[roles] is no table of the host's configuration: a source declares each role, in the roles file its file in sources/ names (193, C.7)"
-                    .into(),
-            );
         }
         if let Some(pools) = table.get("pools") {
             config.pools = pools_declared(pools)?;
@@ -828,9 +893,9 @@ impl HostConfig {
             crate::context::sources_of(table.get("context"), &|path| host_file(directory, path))?;
         if let Some(host) = table.get("host") {
             let host = host.as_table().ok_or("[host] is not a table".to_string())?;
-            host_keys_known(host)?;
-            config.agents = bound_of(host, "agents", "host")?;
-            config.terminal = host_multiplexer(host)?;
+            config.agents = bound_of(host, "max_agents", "host")?;
+            config.terminal = text_of(host, "multiplexer", "host")
+                .map_err(|_| "[host] multiplexer is not a name".to_string())?;
             config.view = view_of(host, "host")?;
             config.terminal_app = text_of(host, "terminal_app", "host")
                 .map_err(|_| "[host] terminal_app is not a name".to_string())?;
@@ -907,7 +972,7 @@ impl HostConfig {
         Ok(())
     }
 
-    /// The key of `repository`'s table: its address where `[repos]`
+    /// The key of `repository`'s table: its address where `[repositories]`
     /// holds a table under it, else its folder, so the address's table is
     /// taken whole and the folder's only where none names the address;
     /// matched exactly, with no star
@@ -1201,7 +1266,7 @@ fn may_not_set(path: &[String]) -> String {
         .filter(|key| key.len() > held.len() && begins(key, held))
         .map(|key| key[held.len()])
         .filter(|name| *name != "*")
-        .filter(|name| !of_a_stream || STREAM_WORDS.contains(name))
+        .filter(|name| !of_a_stream || known_keys::of_a_stream(name))
         .collect();
     let at = if held.is_empty() {
         names.push(SELECTORS);
@@ -1337,12 +1402,12 @@ fn is_unit(path: &[String], value: &Value) -> bool {
     is_local_key(path) && !(value.is_table() && leads_to_local_key(path))
 }
 
-/// `path` with the repository segment after `repos` read as a
+/// `path` with the repository segment after `repositories` read as a
 /// repository's key is, its leading `~` the home, so two spellings of
 /// one repository compare equal.
 fn as_read(path: &[String]) -> Vec<String> {
     let mut read = path.to_vec();
-    if read.first().is_some_and(|first| first == "repos") {
+    if read.first().is_some_and(|first| first == "repositories") {
         if let Some(repository) = read.get_mut(1) {
             *repository = home(repository);
         }
@@ -1351,7 +1416,7 @@ fn as_read(path: &[String]) -> Vec<String> {
 }
 
 /// `path` as a dotted key in TOML's spelling.
-fn dotted(path: &[String]) -> String {
+pub(super) fn dotted(path: &[String]) -> String {
     path.iter()
         .map(|segment| quoted(segment))
         .collect::<Vec<_>>()
@@ -1455,7 +1520,7 @@ fn pins_of(table: &Table) -> Result<Vec<(String, Vec<String>)>, String> {
 
 /// The path the dotted key `key` names in TOML's spelling, read by parsing
 /// `<key> = 0` as a document; none where that is not one key.
-fn key_path(key: &str) -> Option<Vec<String>> {
+pub(super) fn key_path(key: &str) -> Option<Vec<String>> {
     let mut table: Table = format!("{key} = 0").parse().ok()?;
     let mut path = vec![];
     loop {
@@ -1479,7 +1544,7 @@ fn key_path(key: &str) -> Option<Vec<String>> {
 fn set_at(table: &mut Table, path: &[String], value: Value) {
     let mut table = table;
     for (n, segment) in path.iter().enumerate() {
-        let segment = if n == 1 && path[0] == "repos" {
+        let segment = if n == 1 && path[0] == "repositories" {
             let location = home(segment);
             table
                 .keys()
@@ -1641,6 +1706,9 @@ pub fn read_sources(dir: &Path) -> Result<BTreeMap<String, HostSource>, String> 
     Ok(sources)
 }
 
+/// The keys of a source's file.
+const SOURCES_KEYS: [&str; 2] = ["kinds_dir", "roles"];
+
 /// The directory a source's file at `path` declares the source `name`'s
 /// packages in, and the file it declares its roles in where it names one;
 /// or every fault of the file.
@@ -1661,11 +1729,13 @@ fn source_of(name: &str, path: &Path) -> Result<(String, Option<String>), String
     };
     for key in table
         .keys()
-        .filter(|key| !matches!(key.as_str(), "kinds_dir" | "roles"))
+        .filter(|key| !SOURCES_KEYS.contains(&key.as_str()))
     {
-        faults.push(format!(
-            "`{key}` is no key of a source's file, which gives `kinds_dir` and `roles`"
-        ));
+        let takes = match weir_policy::closest(key, SOURCES_KEYS) {
+            Some(closest) => format!("the closest is `{closest}`"),
+            None => "it takes `kinds_dir` and `roles`".to_string(),
+        };
+        faults.push(format!("`{key}` is no key of a source's file: {takes}"));
     }
     let mut path_of = |key: &str, what: &str| match table.get(key) {
         None => None,
@@ -1773,23 +1843,6 @@ fn text_of(table: &Table, name: &str, at: &str) -> Result<Option<String>, String
     }
 }
 
-/// The host's multiplexer: `[host] multiplexer`, or `[host] terminal`,
-/// the word written before it and read as it; a `[host]` giving both
-/// refused naming both, and a value that is no name refused naming its
-/// key.
-fn host_multiplexer(host: &Table) -> Result<Option<String>, String> {
-    let named =
-        |key: &str| text_of(host, key, "host").map_err(|_| format!("[host] {key} is not a name"));
-    match (named("multiplexer")?, named("terminal")?) {
-        (Some(_), Some(_)) => Err(
-            "[host] gives both terminal and multiplexer; terminal is the \
-             word written before multiplexer, so give one"
-                .to_string(),
-        ),
-        (multiplexer, terminal) => Ok(multiplexer.or(terminal)),
-    }
-}
-
 /// The `view` of `table`, `terminal` or `app`, none where it is left out,
 /// any other value refused naming its key and the two values.
 fn view_of(table: &Table, at: &str) -> Result<Option<View>, String> {
@@ -1803,7 +1856,7 @@ fn view_of(table: &Table, at: &str) -> Result<Option<View>, String> {
     }
 }
 
-/// A bound of `table`, the host's, a stream's or an account's `agents`:
+/// A bound of `table`, the host's, a stream's or an account's `max_agents`:
 /// a whole number from 1, none where it is left out
 /// (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
 fn bound_of(table: &Table, name: &str, at: &str) -> Result<Option<u32>, String> {
@@ -1818,57 +1871,9 @@ fn bound_of(table: &Table, name: &str, at: &str) -> Result<Option<u32>, String> 
         .ok_or(format!("[{at}] {name} is not a whole number from 1"))
 }
 
-/// Refuses a key of `table` that is none of `words`, naming it.
-fn only(table: &Table, words: &[&str], at: &str, what: &str) -> Result<(), String> {
-    match table.keys().find(|key| !words.contains(&key.as_str())) {
-        Some(unknown) => Err(format!("[{at}] {unknown} is no word of {what}")),
-        None => Ok(()),
-    }
-}
-
-/// The keys of `[host]`: every one that flume reads there. A change that
-/// reads another adds it here.
-const HOST_KEYS: [&str; 16] = [
-    "agents",
-    "multiplexer",
-    "terminal",
-    "view",
-    "terminal_app",
-    "pool",
-    "ends_expire",
-    "max_settles",
-    "readers_with_storage",
-    "clones",
-    "main_checkouts",
-    "fetcher",
-    "kinds",
-    "inbox",
-    "sources",
-    "pin",
-];
-
-/// Refuses a key of `[host]` that flume does not know, naming it and the
-/// closest that flume does, where one is close: a key passed over in silence
-/// would leave the host with less than its writer asked for
-/// (a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused).
-fn host_keys_known(host: &Table) -> Result<(), String> {
-    let known = |key: &&String| HOST_KEYS.contains(&key.as_str());
-    let Some(unknown) = host.keys().find(|key| !known(key)) else {
-        return Ok(());
-    };
-    let closest = weir_policy::closest(unknown, HOST_KEYS)
-        .map(|key| format!("; the closest is {key}"))
-        .unwrap_or_default();
-    Err(format!("[host] {unknown} is no key of [host]{closest}"))
-}
-
 /// The key of the host's one table of selectors
 /// (the-hosts-selectors-give-a-places-stream-and-label-in-one-order).
-const SELECTORS: &str = "selectors";
-
-/// The words a selector holds: its match, and the stream and the label it
-/// gives.
-const SELECTOR_WORDS: [&str; 3] = ["match", "stream", "label"];
+pub(super) const SELECTORS: &str = "selectors";
 
 /// The words a selector's match holds.
 const MATCH_WORDS: [&str; 2] = ["repository", "kind"];
@@ -1911,22 +1916,12 @@ fn selectors_of(given: &Value) -> Result<BTreeMap<SelectorMatch, Selector>, Stri
     Ok(selectors)
 }
 
-/// A selector's match as TOML writes an inline table, its repository and
-/// kind first and any other key it holds after them, for the words of a
+/// A selector's match as TOML writes an inline table, for the words of a
 /// refusal.
 fn match_written(given: &Table) -> String {
-    let mut keys: Vec<&String> = MATCH_WORDS
+    let written: Vec<String> = MATCH_WORDS
         .iter()
-        .filter_map(|word| given.get_key_value(*word).map(|(key, _)| key))
-        .collect();
-    keys.extend(
-        given
-            .keys()
-            .filter(|key| !MATCH_WORDS.contains(&key.as_str())),
-    );
-    let written: Vec<String> = keys
-        .into_iter()
-        .map(|key| format!("{} = {}", quoted(key), given[key.as_str()]))
+        .filter_map(|word| given.get(*word).map(|value| format!("{word} = {value}")))
         .collect();
     format!("{{ {} }}", written.join(", "))
 }
@@ -1934,8 +1929,7 @@ fn match_written(given: &Table) -> String {
 /// One selector's table: a `match` on `repository`, on `kind` or on both,
 /// each a name, and a `stream`, a `label` or both, a stream a name and a
 /// label one word of letters, digits, `-` and `_`. No match, an empty one,
-/// a key of the selector's or of its match's it does not read, a value out
-/// of its form, and a selector that gives neither are refused, the words
+/// a value out of its form, and a selector that gives neither are refused, the words
 /// naming the selector by its match as TOML writes it
 /// (the-hosts-selectors-give-a-places-stream-and-label-in-one-order).
 fn selector_of(table: &Table) -> Result<Selector, String> {
@@ -1958,14 +1952,6 @@ fn selector_of(table: &Table) -> Result<Selector, String> {
         }
     };
     let named = match_written(given);
-    if let Some(key) = given
-        .keys()
-        .find(|key| !MATCH_WORDS.contains(&key.as_str()))
-    {
-        return Err(format!(
-            "the selector {named}: its match holds {key}, where {A_MATCH}"
-        ));
-    }
     let word = |key: &str| {
         match given.get(key) {
         None => Ok(None),
@@ -1979,14 +1965,6 @@ fn selector_of(table: &Table) -> Result<Selector, String> {
         repository: word("repository")?,
         kind: word("kind")?,
     };
-    if let Some(key) = table
-        .keys()
-        .find(|key| !SELECTOR_WORDS.contains(&key.as_str()))
-    {
-        return Err(format!(
-            "the selector {named} holds {key}, which a selector does not read: a selector holds match, stream and label"
-        ));
-    }
     let stream = match table.get("stream") {
         None => None,
         Some(Value::String(stream)) if !stream.is_empty() => Some(stream.clone()),
@@ -2017,73 +1995,6 @@ fn selector_of(table: &Table) -> Result<Selector, String> {
     })
 }
 
-/// Refuses a `stream` or a `label` in `[kinds.<kind>]`,
-/// `[repos."<repository>"]` or `[repos."<repository>".kinds.<kind>]`,
-/// which the host's selectors give, naming the dotted key and the selector
-/// that gives it, its match and its value as TOML writes them; those
-/// tables keep the agents' settings alone
-/// (the-hosts-selectors-give-a-places-stream-and-label-in-one-order).
-fn old_keys_refused(table: &Table) -> Result<(), String> {
-    let refused = |key: String, given: &str, value: &Value, at: SelectorMatch| {
-        Err(format!(
-            "{key}: a place's {given} is given by the host's selectors, as [[{SELECTORS}]] match = {at} {given} = {value}"
-        ))
-    };
-    let under = |table: &Value| table.as_table().cloned().unwrap_or_default();
-    let kinds_of = |table: &Table| under(table.get("kinds").unwrap_or(&Value::Table(Table::new())));
-    for (kind, own) in kinds_of(table) {
-        for given in ["stream", "label"] {
-            if let Some(value) = under(&own).get(given) {
-                return refused(
-                    format!("kinds.{}.{given}", quoted(&kind)),
-                    given,
-                    value,
-                    SelectorMatch {
-                        repository: None,
-                        kind: Some(kind.clone()),
-                    },
-                );
-            }
-        }
-    }
-    for (repository, own) in under(table.get("repos").unwrap_or(&Value::Table(Table::new()))) {
-        let own = under(&own);
-        for given in ["stream", "label"] {
-            if let Some(value) = own.get(given) {
-                return refused(
-                    format!("repos.{}.{given}", quoted(&repository)),
-                    given,
-                    value,
-                    SelectorMatch {
-                        repository: Some(repository.clone()),
-                        kind: None,
-                    },
-                );
-            }
-        }
-        for (kind, own) in kinds_of(&own) {
-            for given in ["stream", "label"] {
-                if let Some(value) = under(&own).get(given) {
-                    return refused(
-                        format!(
-                            "repos.{}.kinds.{}.{given}",
-                            quoted(&repository),
-                            quoted(&kind)
-                        ),
-                        given,
-                        value,
-                        SelectorMatch {
-                            repository: Some(repository.clone()),
-                            kind: Some(kind.clone()),
-                        },
-                    );
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
 /// Whether `word` is a label: one word of letters, digits, `-` and `_`.
 fn is_label(word: &str) -> bool {
     !word.is_empty()
@@ -2093,10 +2004,8 @@ fn is_label(word: &str) -> bool {
 }
 
 /// A stream's `labels` table: each label's share, its `owed` and
-/// `reserved` each a whole number of agents from 0, 0 where left out, and
-/// each other key of its table kept unknown, `reserve` and `keep_free`
-/// among them with no alias, which refuses the stream's starts rather than
-/// the configuration (a-label-is-a-share-of-its-streams-agents-and-nothing-more).
+/// `reserved` each a whole number of agents from 0, 0 where left out
+/// (a-label-is-a-share-of-its-streams-agents-and-nothing-more).
 fn shares_of(table: &Table, at: &str) -> Result<BTreeMap<String, Share>, String> {
     let Some(labels) = table.get("labels") else {
         return Ok(BTreeMap::new());
@@ -2122,11 +2031,6 @@ fn shares_of(table: &Table, at: &str) -> Result<BTreeMap<String, Share>, String>
             Share {
                 owed: count("owed")?,
                 reserved: count("reserved")?,
-                unknown: share
-                    .keys()
-                    .filter(|key| !matches!(key.as_str(), "owed" | "reserved"))
-                    .cloned()
-                    .collect(),
             },
         );
     }
@@ -2134,11 +2038,10 @@ fn shares_of(table: &Table, at: &str) -> Result<BTreeMap<String, Share>, String>
 }
 
 /// A stream's `kinds` table: the session each kind's table names, and each
-/// of its stages' tables, by the kind's name and the stage's; each other
-/// key of either table kept unknown, which refuses the starts that read
-/// it rather than the configuration; and a `session` that is no string,
-/// or a `stages` that is no table of tables, refused naming its table and
-/// the key (an-agent-runs-in-its-streams-session-unless-its-settings-name-another-place).
+/// of its stages' tables, by the kind's name and the stage's; a `session`
+/// that is no string, or a `stages` that is no table of tables, refused
+/// naming its table and the key
+/// (an-agent-runs-in-its-streams-session-unless-its-settings-name-another-place).
 fn kinds_sessions(table: &Table, at: &str) -> Result<BTreeMap<String, KindSessions>, String> {
     let Some(kinds) = table.get("kinds") else {
         return Ok(BTreeMap::new());
@@ -2146,13 +2049,6 @@ fn kinds_sessions(table: &Table, at: &str) -> Result<BTreeMap<String, KindSessio
     let kinds = kinds
         .as_table()
         .ok_or(format!("[{at}.kinds] is not a table of kinds"))?;
-    let unknown = |table: &Table, words: &[&str]| -> Vec<String> {
-        table
-            .keys()
-            .filter(|key| !words.contains(&key.as_str()))
-            .cloned()
-            .collect()
-    };
     let mut sessions = BTreeMap::new();
     for (kind, own) in kinds {
         let at = format!("{at}.kinds.{}", quoted(kind));
@@ -2169,7 +2065,6 @@ fn kinds_sessions(table: &Table, at: &str) -> Result<BTreeMap<String, KindSessio
                     stage.clone(),
                     StageSession {
                         session: text_of(table, "session", &at)?,
-                        unknown: unknown(table, &["session"]),
                     },
                 );
             }
@@ -2179,27 +2074,11 @@ fn kinds_sessions(table: &Table, at: &str) -> Result<BTreeMap<String, KindSessio
             KindSessions {
                 session: text_of(own, "session", &at)?,
                 stages,
-                unknown: unknown(own, &["session", "stages"]),
             },
         );
     }
     Ok(sessions)
 }
-
-/// The keys a stream's table is read for.
-const STREAM_WORDS: &[&str] = &[
-    "agents",
-    "priority",
-    "pool",
-    "threshold",
-    "session",
-    "multiplexer",
-    "view",
-    "terminal_app",
-    "title",
-    "labels",
-    "kinds",
-];
 
 /// The `streams` table: each stream with its bound, its priority, zero
 /// where it gives none, its pool, its threshold on its pool's accounts,
@@ -2216,7 +2095,6 @@ fn streams_declared(streams: &Value) -> Result<BTreeMap<String, Stream>, String>
     for (name, table) in streams {
         let at = format!("streams.{}", quoted(name));
         let table = table.as_table().ok_or(format!("[{at}] is not a table"))?;
-        only(table, STREAM_WORDS, &at, "a stream")?;
         let priority = match table.get("priority") {
             None => 0,
             Some(value) => value
@@ -2226,7 +2104,7 @@ fn streams_declared(streams: &Value) -> Result<BTreeMap<String, Stream>, String>
         declared.insert(
             name.clone(),
             Stream {
-                agents: bound_of(table, "agents", &at)?,
+                agents: bound_of(table, "max_agents", &at)?,
                 priority,
                 pool: text_of(table, "pool", &at)?,
                 threshold: threshold_of(table, &at)?,
@@ -2260,7 +2138,6 @@ fn pools_declared(pools: &Value) -> Result<BTreeMap<String, Pool>, String> {
     for (name, table) in pools {
         let at = format!("pools.{}", quoted(name));
         let table = table.as_table().ok_or(format!("[{at}] is not a table"))?;
-        only(table, &["strategy", "threshold", "accounts"], &at, "a pool")?;
         let strategy = match text_of(table, "strategy", &at)?.as_deref() {
             Some("fill-first") => Strategy::FillFirst,
             Some("least-busy") => Strategy::LeastBusy,
@@ -2285,12 +2162,6 @@ fn pools_declared(pools: &Value) -> Result<BTreeMap<String, Pool>, String> {
         for (n, account) in given.iter().enumerate() {
             let at = format!("{at}.accounts[{n}]");
             let account = account.as_table().ok_or(format!("[{at}] is not a table"))?;
-            only(
-                account,
-                &["name", "program", "env", "agents", "usage"],
-                &at,
-                "an account",
-            )?;
             let name = text_of(account, "name", &at)?.ok_or(format!("[{at}] names no name"))?;
             if accounts.iter().any(|held| held.name == name) {
                 return Err(format!(
@@ -2301,7 +2172,7 @@ fn pools_declared(pools: &Value) -> Result<BTreeMap<String, Pool>, String> {
                 program: text_of(account, "program", &at)?
                     .ok_or(format!("[{at}] names no program"))?,
                 env: env_of(account, &at)?,
-                agents: bound_of(account, "agents", &at)?,
+                agents: bound_of(account, "max_agents", &at)?,
                 usage: usage_of(account, &at)?,
                 name,
             });
@@ -2374,11 +2245,9 @@ fn every_agent(
     streams: &BTreeMap<String, Stream>,
     directory: &Path,
 ) -> Result<(Settings, BTreeMap<String, Settings>), String> {
-    const NAMES: &[&str] = &["program", "env", "beside", "stages"];
     let agents = agents
         .as_table()
         .ok_or("[agents] is not a table of settings".to_string())?;
-    refuse(agents, "agents", "for every agent", NAMES)?;
     let mut by_stream = BTreeMap::new();
     if let Some(named) = agents.get("streams") {
         let named = named
@@ -2392,47 +2261,20 @@ fn every_agent(
                 ));
             }
             let table = table.as_table().ok_or(format!("[{at}] is not a table"))?;
-            refuse(table, &at, "for every agent in a stream", NAMES)?;
             by_stream.insert(stream.clone(), agent_settings(table, &at, directory)?);
         }
     }
     Ok((agent_settings(agents, "agents", directory)?, by_stream))
 }
 
-/// A repository's `[repos."<repository>".agents]` at `at`, the host's
+/// A repository's `[repositories."<repository>".agents]` at `at`, the host's
 /// settings for every kind in it; a `program`, an `env`, a `beside`, a
 /// `stages` or a `streams` refused naming the table and the key.
 fn every_kind(agents: &Value, at: &str, directory: &Path) -> Result<Settings, String> {
     let agents = agents
         .as_table()
         .ok_or(format!("[{at}] is not a table of settings"))?;
-    refuse(
-        agents,
-        at,
-        "for every kind of a repository",
-        &["program", "env", "beside", "stages", "streams"],
-    )?;
     agent_settings(agents, at, directory)
-}
-
-/// Refuses the first of `names` that the agents table `table` at `at`
-/// holds, naming the table, the key and where its word goes instead.
-fn refuse(table: &Table, at: &str, whose: &str, names: &[&str]) -> Result<(), String> {
-    let Some(name) = names.iter().find(|name| table.contains_key(**name)) else {
-        return Ok(());
-    };
-    let instead = match *name {
-        "program" => "the host chooses a program by the accounts it pools",
-        "env" => "an agent's environment is its account's alone",
-        "beside" => "the pane an agent opens beside is the launch's to name",
-        "stages" => {
-            "a stage's name is its kind's, so a stage's settings go in [kinds.<kind>.agents.stages.<stage>]"
-        }
-        _ => "a stream's settings go in [agents.streams.<stream>]",
-    };
-    Err(format!(
-        "[{at}] {name} is no setting of the host's {whose}: {instead}"
-    ))
 }
 
 /// One agents table's `model`, `effort`, `instructions`, `mode`,
@@ -2448,17 +2290,9 @@ fn refuse(table: &Table, at: &str, whose: &str, names: &[&str]) -> Result<(), St
 /// [`hibernate_after_of`], `drive_variables` by [`drive_variables_of`],
 /// `memories` by [`crate::names::memories`],
 /// and `programs` by flume's one reader of them, a
-/// file read by [`host_file`]. `skills`, `tools`, `subagents` and `plugins`,
-/// which a stage and its repository name, are refused, and so is `servers`
-/// anywhere but in `[agents]`. Any other key, `stages` among them, is not
-/// a setting of the host's.
+/// file read by [`host_file`]. Any other key is refused before, by
+/// [`known_keys`].
 fn agent_settings(table: &Table, at: &str, directory: &Path) -> Result<Settings, String> {
-    crate::names::none_of(table, at)?;
-    if at != "agents" && table.contains_key("servers") {
-        return Err(format!(
-            "[{at}] servers stands in [agents] alone: it is the host's one word for every agent"
-        ));
-    }
     let text = |name: &str| match table.get(name) {
         None => Ok(None),
         Some(Value::String(value)) => Ok(Some(value.clone())),
@@ -2591,7 +2425,7 @@ fn is_variable_name(name: &str) -> bool {
 }
 
 /// An agents table's `keep_open` at `at`, how long its agents are kept
-/// open for an answer: a string [`read_span`] takes, kept as written,
+/// open for an answer: a string [`read_time`] takes, kept as written,
 /// none where the table gives none; any other value, a table of programs
 /// among them, refused naming the table and the key, since it is flume's
 /// one time for every program
@@ -2611,42 +2445,42 @@ pub(super) fn hibernate_after_of(table: &Table, at: &str) -> Result<Option<Strin
 }
 
 /// An agents table's time `key` at `at`, flume's own and one for every
-/// program: a string [`read_span`] takes, kept as written; any other
-/// value refused naming the table and the key and the forms it takes.
+/// program: a string [`read_time`] takes, kept as written; any other
+/// value refused naming the table and the key and the form it takes
+/// (a-length-of-time-is-a-whole-number-and-one-unit).
 fn time_of(table: &Table, at: &str, key: &str) -> Result<Option<String>, String> {
     match table.get(key) {
         None => Ok(None),
-        Some(Value::String(written)) => read_span(written)
+        Some(Value::String(written)) => read_time(written)
             .map(|_| Some(written.clone()))
             .map_err(|reason| format!("{at}.{key}: {reason}")),
         Some(Value::Table(_)) => Err(format!(
-            "{at}.{key} is one time for every program, never a table of programs: \
-             it is <n>, <n>s, <n>m or <n>h"
+            "{at}.{key} is one time for every program, never a table of programs: {A_TIME}"
         )),
-        Some(_) => Err(format!(
-            "{at}.{key} is not a string: it is <n>, <n>s, <n>m or <n>h"
+        Some(Value::Integer(number)) if *number >= 0 => Err(format!(
+            "{at}.{key}: {number} has no unit: write \"{number}s\""
         )),
+        Some(_) => Err(format!("{at}.{key} is not a string: {A_TIME}")),
     }
 }
 
+/// The form of a length of time, for the words of a refusal.
+const A_TIME: &str = "it is a whole number and one unit, s, m, h, d or w";
+
 /// `[host] ends_expire`, the span after which an end pending for a
-/// recipient is expired: a string [`read_span`] takes, as `keep_open` is
+/// recipient is expired: a string [`read_time`] takes, as `keep_open` is
 /// written, of at least a second, since a delivery's span is; flume's own
-/// week where the table gives none; `0` and any other value refused naming
+/// week where the table gives none; `0s` and any other value refused naming
 /// the key (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
 fn ends_expire_of(host: &Table) -> Result<Seconds, String> {
-    let refused = |why: String| format!("host.ends_expire: {why}");
-    match host.get("ends_expire") {
-        None => Ok(ENDS_EXPIRE),
-        Some(Value::String(written)) => match read_span(written).map_err(refused)? {
-            0 => Err(refused(format!(
-                "{written} is no span: an end expires at least a second after it was read"
-            ))),
-            span => Ok(span),
-        },
-        Some(_) => Err(refused(
-            "is not a string: it is <n>, <n>s, <n>m or <n>h".into(),
+    let Some(written) = time_of(host, "host", "ends_expire")? else {
+        return Ok(ENDS_EXPIRE);
+    };
+    match read_time(&written)? {
+        0 => Err(format!(
+            "host.ends_expire: {written} is no span: an end expires at least a second after it was read"
         )),
+        span => Ok(span),
     }
 }
 
@@ -2801,17 +2635,6 @@ fn source_drives_of(host: &Table) -> Result<Vec<String>, String> {
     }
 }
 
-/// The keys `[telemetry]` reads.
-const TELEMETRY_KEYS: [&str; 7] = [
-    "send",
-    "collector",
-    "service",
-    "traces",
-    "metrics",
-    "logs",
-    "attributes",
-];
-
 /// `[telemetry]`, the managed layer's alone, as its keys read: `send`,
 /// `traces`, `metrics` and `logs` each a boolean; `collector` an address
 /// [`collector_of`] takes, which a table that sends names; `service` a
@@ -2823,16 +2646,6 @@ fn telemetry_of(value: &Value) -> Result<TelemetryTable, String> {
     let table = value
         .as_table()
         .ok_or("[telemetry] is not a table".to_string())?;
-    if let Some(unknown) = table
-        .keys()
-        .find(|key| !TELEMETRY_KEYS.contains(&key.as_str()))
-    {
-        return Err(format!(
-            "telemetry.{} is no key of [telemetry]: it reads {} (C.7)",
-            quoted(unknown),
-            TELEMETRY_KEYS.join(", ")
-        ));
-    }
     let flag = |key: &str, unset: bool| match table.get(key) {
         None => Ok(unset),
         Some(Value::Boolean(flag)) => Ok(*flag),
@@ -2882,9 +2695,6 @@ fn telemetry_of(value: &Value) -> Result<TelemetryTable, String> {
     Ok(read)
 }
 
-/// The keys `[set]` reads.
-const SET_KEYS: [&str; 2] = ["version", "tools"];
-
 /// The most tools other than `flume` that `[set.tools]` names: version 5
 /// of flume host's socket carries at most 64 tools, flume's own among
 /// them.
@@ -2921,13 +2731,6 @@ fn is_tool_name(name: &str) -> bool {
 /// (flume-reads-the-sets-versions-from-its-managed-layers-set-table).
 fn set_of(value: &Value) -> Result<SetVersions, String> {
     let table = value.as_table().ok_or("[set] is not a table".to_string())?;
-    if let Some(unknown) = table.keys().find(|key| !SET_KEYS.contains(&key.as_str())) {
-        return Err(format!(
-            "set.{} is no key of [set]: it reads {} (C.7)",
-            quoted(unknown),
-            SET_KEYS.join(", ")
-        ));
-    }
     let version = match table.get("version") {
         None => {
             return Err(
@@ -3118,7 +2921,7 @@ mod tests {
 
     #[test]
     fn a_bound_and_a_terminal_stated() {
-        let config = HostConfig::parse("[host]\nagents = 2\nterminal = \"pane\"\n").unwrap();
+        let config = HostConfig::parse("[host]\nmax_agents = 2\nmultiplexer = \"pane\"\n").unwrap();
         assert_eq!(config.agents, Some(2));
         assert_eq!(config.terminal.as_deref(), Some("pane"));
     }
@@ -3127,7 +2930,7 @@ mod tests {
     fn a_word_left_out_is_none() {
         assert_eq!(HostConfig::parse("").unwrap(), HostConfig::default());
         assert_eq!(
-            HostConfig::parse("[host]\nagents = 3\n").unwrap(),
+            HostConfig::parse("[host]\nmax_agents = 3\n").unwrap(),
             HostConfig {
                 agents: Some(3),
                 ..HostConfig::default()
@@ -3139,7 +2942,7 @@ mod tests {
     fn settings_for_a_kind_and_for_a_repositorys_kind() {
         let config = HostConfig::parse(
             "[kinds.change.agents]\nmodel = \"opus\"\ninstructions = \"be brief\"\n\
-             [repos.\"/r\".kinds.change.agents.stages.verify]\nmodel = \"sonnet\"\n",
+             [repositories.\"/r\".kinds.change.agents.stages.verify]\nmodel = \"sonnet\"\n",
         )
         .unwrap();
         let kind = &config.kinds["change"];
@@ -3169,7 +2972,7 @@ mod tests {
         // (an-agents-mode-is-one-of-flumes-four-or-its-programs-own-mapped-exactly).
         let config = HostConfig::parse(
             "[kinds.fix.agents]\nmode = \"edits\"\n\
-             [repos.\"/r\".kinds.fix.agents.stages.code]\nmode = { agent = \"careful\" }\n",
+             [repositories.\"/r\".kinds.fix.agents.stages.code]\nmode = { agent = \"careful\" }\n",
         )
         .unwrap();
         assert_eq!(
@@ -3199,8 +3002,9 @@ mod tests {
                 "{text}: {refused}"
             );
         }
-        let refused = HostConfig::parse("[repos.\"/r\".kinds.fix.agents.stages.code]\nmode = {}\n")
-            .unwrap_err();
+        let refused =
+            HostConfig::parse("[repositories.\"/r\".kinds.fix.agents.stages.code]\nmode = {}\n")
+                .unwrap_err();
         assert!(
             refused.contains("kinds.fix.agents.stages.code") && refused.contains("mode"),
             "{refused}"
@@ -3215,7 +3019,7 @@ mod tests {
         // (a-model-and-an-effort-are-the-programs-own-words-passed-as-written).
         let config = HostConfig::parse(
             "[kinds.fix.agents]\neffort = \"high\"\n\
-             [repos.\"/r\".kinds.fix.agents.stages.code]\neffort = { agent = \"xhigh\" }\n",
+             [repositories.\"/r\".kinds.fix.agents.stages.code]\neffort = { agent = \"xhigh\" }\n",
         )
         .unwrap();
         let xhigh = Some(flume_seams::PerProgram::Programs(BTreeMap::from([(
@@ -3259,7 +3063,7 @@ mod tests {
     fn the_hosts_tables_give_a_model_or_a_table_of_programs() {
         let config = HostConfig::parse(
             "[kinds.fix.agents]\nmodel = \"sonnet\"\n\
-             [repos.\"/r\".kinds.fix.agents.stages.code]\n\
+             [repositories.\"/r\".kinds.fix.agents.stages.code]\n\
              model = { agent = \"opus\", other = \"gpt-5.5\" }\n",
         )
         .unwrap();
@@ -3314,7 +3118,7 @@ mod tests {
                 "[streams.work]\n[agents.streams.work]\neffort = 3\n",
                 "[agents.streams.work]",
             ),
-            ("[repos.\"/r\".agents]\neffort = 3\n", "agents]"),
+            ("[repositories.\"/r\".agents]\neffort = 3\n", "agents]"),
         ] {
             let refused = HostConfig::parse(text).unwrap_err();
             assert!(
@@ -3347,7 +3151,7 @@ mod tests {
     #[test]
     fn no_ends_expire_stated() {
         // No span stated: flume's own week.
-        let config = HostConfig::layers("[host]\nagents = 3\n", None).unwrap();
+        let config = HostConfig::layers("[host]\nmax_agents = 3\n", None).unwrap();
         assert_eq!(config.ends_expire, 604_800);
         assert_eq!(HostConfig::default().ends_expire, ENDS_EXPIRE);
         assert_eq!(value_at(&config, "host.ends_expire"), None);
@@ -3357,10 +3161,13 @@ mod tests {
     fn an_ends_expire_refused() {
         // `0`, a form no time takes and a number not written as a string
         // each refuse the configuration naming `host.ends_expire`.
-        for written in ["\"0\"", "\"2d\"", "48"] {
+        for written in ["\"0s\"", "\"0\"", "\"48\"", "\"1.5d\"", "48"] {
             let refused =
                 HostConfig::parse(&format!("[host]\nends_expire = {written}\n")).unwrap_err();
-            assert!(refused.contains("host.ends_expire"), "{written}: {refused}");
+            assert!(
+                refused.contains("host.ends_expire") || refused.contains("[host] ends_expire"),
+                "{written}: {refused}"
+            );
         }
     }
 
@@ -3370,7 +3177,7 @@ mod tests {
         // naming the key, and the span reads a week
         // (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
         let config = HostConfig::layers(
-            "[host]\nagents = 3\n",
+            "[host]\nmax_agents = 3\n",
             Some("[host]\nends_expire = \"1h\"\n"),
         )
         .unwrap();
@@ -3395,7 +3202,7 @@ mod tests {
             value_at(&config, "host.max_settles"),
             Some(("3".into(), ConfigLayer::Managed))
         );
-        let config = HostConfig::layers("[host]\nagents = 3\n", None).unwrap();
+        let config = HostConfig::layers("[host]\nmax_agents = 3\n", None).unwrap();
         assert_eq!(config.max_settles, flume_seams::MAX_SETTLES);
         assert_eq!(HostConfig::default().max_settles, 8);
     }
@@ -3416,8 +3223,11 @@ mod tests {
         // A count in the local layer: the local layer is not taken, status
         // naming the key, and the count reads flume's own
         // (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
-        let config =
-            HostConfig::layers("[host]\nagents = 3\n", Some("[host]\nmax_settles = 2\n")).unwrap();
+        let config = HostConfig::layers(
+            "[host]\nmax_agents = 3\n",
+            Some("[host]\nmax_settles = 2\n"),
+        )
+        .unwrap();
         assert_eq!(
             config.configuration.local,
             LocalLayer::NotTaken {
@@ -3445,7 +3255,7 @@ mod tests {
     #[test]
     fn readers_with_storage_not_stated() {
         // No readers stated: no reader with storage of its own.
-        let config = HostConfig::layers("[host]\nagents = 3\n", None).unwrap();
+        let config = HostConfig::layers("[host]\nmax_agents = 3\n", None).unwrap();
         assert!(config.readers_with_storage.is_empty());
         assert!(HostConfig::default().readers_with_storage.is_empty());
         assert_eq!(value_at(&config, "host.readers_with_storage"), None);
@@ -3472,7 +3282,7 @@ mod tests {
         // naming the key, and the host names no reader with storage of its
         // own (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
         let config = HostConfig::layers(
-            "[host]\nagents = 3\n",
+            "[host]\nmax_agents = 3\n",
             Some("[host]\nreaders_with_storage = [\"runner\"]\n"),
         )
         .unwrap();
@@ -3501,7 +3311,7 @@ mod tests {
             "status gives host.inbox from the managed layer"
         );
 
-        let none = HostConfig::layers("[host]\nagents = 3\n", None).unwrap();
+        let none = HostConfig::layers("[host]\nmax_agents = 3\n", None).unwrap();
         assert_eq!(none.inbox, None);
         assert_eq!(HostConfig::default().inbox, None);
 
@@ -3513,7 +3323,7 @@ mod tests {
         assert!(refused.contains("host.inbox"), "{refused}");
 
         let local = HostConfig::layers(
-            "[host]\nagents = 3\n",
+            "[host]\nmax_agents = 3\n",
             Some(&format!("[host]\ninbox = \"{profile}\"\n")),
         )
         .unwrap();
@@ -3544,7 +3354,7 @@ mod tests {
             Some(("[\"drv-a\", \"drv-b\"]".into(), ConfigLayer::Managed)),
             "status gives host.sources from the managed layer"
         );
-        let none = HostConfig::layers("[host]\nagents = 3\n", None).unwrap();
+        let none = HostConfig::layers("[host]\nmax_agents = 3\n", None).unwrap();
         assert!(none.source_drives.is_empty());
 
         for written in ["\"drv-a\"", "[\"\"]", "[3]"] {
@@ -3601,7 +3411,7 @@ mod tests {
         assert_eq!(absolute.clones.as_deref(), Some("/srv/repositories"));
 
         // No root named: none, and no value in status.
-        let none = HostConfig::layers("[host]\nagents = 3\n", None).unwrap();
+        let none = HostConfig::layers("[host]\nmax_agents = 3\n", None).unwrap();
         assert_eq!(none.clones, None);
         assert_eq!(HostConfig::default().clones, None);
         assert_eq!(value_at(&none, "host.clones"), None);
@@ -3617,7 +3427,7 @@ mod tests {
         // the local layer is not taken, status naming the key, and the host
         // names no root.
         let local = HostConfig::layers(
-            "[host]\nagents = 3\n",
+            "[host]\nmax_agents = 3\n",
             Some("[host]\nclones = \"/elsewhere\"\n"),
         )
         .unwrap();
@@ -3646,7 +3456,7 @@ mod tests {
         );
 
         // No root named: none, and no value in status.
-        let none = HostConfig::layers("[host]\nagents = 3\n", None).unwrap();
+        let none = HostConfig::layers("[host]\nmax_agents = 3\n", None).unwrap();
         assert_eq!(none.main_checkouts, None);
         assert_eq!(HostConfig::default().main_checkouts, None);
         assert_eq!(value_at(&none, "host.main_checkouts"), None);
@@ -3666,7 +3476,7 @@ mod tests {
         // the local layer is not taken, status naming the key, and the host
         // names no root.
         let local = HostConfig::layers(
-            "[host]\nagents = 3\n",
+            "[host]\nmax_agents = 3\n",
             Some("[host]\nmain_checkouts = \"/elsewhere\"\n"),
         )
         .unwrap();
@@ -3714,7 +3524,7 @@ mod tests {
             );
         }
 
-        let none = HostConfig::layers("[host]\nagents = 3\n", None).unwrap();
+        let none = HostConfig::layers("[host]\nmax_agents = 3\n", None).unwrap();
         assert_eq!(none.kinds_taken, KindsTaken::Every);
         assert_eq!(none.kinds_taken.words(), None);
         assert_eq!(none.kinds_taken.refuses("timber", "apply", Some(1)), None);
@@ -3805,10 +3615,15 @@ mod tests {
         let refused = HostConfig::parse("[host]\nkind = { only = [\"flume/fix\"] }\n").unwrap_err();
         assert_eq!(
             refused,
-            "[host] kind is no key of [host]; the closest is kinds"
+            "[host] kind is no key of Flume's: the closest is kinds"
         );
         let refused = HostConfig::parse("[host]\nquarterdeck = 3\n").unwrap_err();
-        assert_eq!(refused, "[host] quarterdeck is no key of [host]");
+        assert!(
+            refused.starts_with(
+                "[host] quarterdeck is no key of Flume's: the table takes max_agents, multiplexer,"
+            ),
+            "{refused}"
+        );
 
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("config.toml");
@@ -3820,7 +3635,7 @@ mod tests {
         );
 
         let profile = crate::profiles::inbox_profiles()[0];
-        let every = "[host]\nagents = 3\nmultiplexer = \"printed\"\nview = \"app\"\n\
+        let every = "[host]\nmax_agents = 3\nmultiplexer = \"printed\"\nview = \"app\"\n\
             terminal_app = \"printed\"\npool = \"work\"\nends_expire = \"48h\"\n\
             max_settles = 4\nreaders_with_storage = [\"runner\"]\nclones = \"/c\"\n\
             main_checkouts = \"/m\"\nfetcher = \"git\"\nkinds = { only = [\"flume/fix\"] }\n\
@@ -3829,7 +3644,6 @@ mod tests {
             accounts = [{ name = \"w\", program = \"agent\" }]\n"
             .replace("INBOX", profile);
         HostConfig::parse(&every).expect("each key that flume reads");
-        HostConfig::parse("[host]\nterminal = \"printed\"\n").expect("the word before multiplexer");
     }
 
     #[test]
@@ -3981,7 +3795,7 @@ headers = \"x\"
 ",
         )
         .unwrap_err();
-        assert!(refused.contains("telemetry.headers"), "{refused}");
+        assert!(refused.contains("[telemetry] headers"), "{refused}");
         let token = "ghp_0123456789abcdefghijABCDEFGHIJ012345";
         let refused = HostConfig::parse(&format!(
             "[telemetry]
@@ -4023,7 +3837,7 @@ token = \"{token}\"
         // (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
         let config = HostConfig::layers(
             "[host]
-agents = 3
+max_agents = 3
 ",
             Some(
                 "[telemetry]
@@ -4089,7 +3903,10 @@ boom = \"0.38.0\"
             })
         );
 
-        assert_eq!(HostConfig::parse("[host]\nagents = 3\n").unwrap().set, None);
+        assert_eq!(
+            HostConfig::parse("[host]\nmax_agents = 3\n").unwrap().set,
+            None
+        );
         assert_eq!(HostConfig::default().set, None);
     }
 
@@ -4103,7 +3920,7 @@ boom = \"0.38.0\"
             HostConfig::parse(text).expect_err(&format!("the configuration takes {text}"))
         };
         let channel = refused("[set]\nversion = \"0.55.4\"\nchannel = \"beta\"\n");
-        assert!(channel.contains("set.channel"), "{channel}");
+        assert!(channel.contains("[set] channel"), "{channel}");
         let unversioned = refused("[set.tools]\nweir = \"0.125.0\"\n");
         assert!(unversioned.contains("[set] version"), "{unversioned}");
 
@@ -4166,11 +3983,11 @@ boom = \"0.38.0\"
         // the managed layer and the local one over it
         // (an-agent-that-needs-an-answer-is-kept-open-for-a-time).
         let text = "[kinds.change.agents]\nkeep_open = \"30m\"\n\
-             [kinds.change.agents.stages.verify]\nkeep_open = \"0\"\n";
+             [kinds.change.agents.stages.verify]\nkeep_open = \"0s\"\n";
         let config = HostConfig::parse(text).unwrap();
         let change = &config.kinds["change"];
         assert_eq!(change.every_stage.keep_open.as_deref(), Some("30m"));
-        assert_eq!(change.stages["verify"].keep_open.as_deref(), Some("0"));
+        assert_eq!(change.stages["verify"].keep_open.as_deref(), Some("0s"));
         let config = HostConfig::layers(
             text,
             Some("[kinds.change.agents.stages.verify]\nkeep_open = \"90s\"\n"),
@@ -4193,13 +4010,13 @@ boom = \"0.38.0\"
         // the managed layer and the local one over it, beside the
         // repository's, the stream's and every agent's.
         let text = "[kinds.research.agents]\nhibernate_after = \"20m\"\n\
-             [kinds.research.agents.stages.talk]\nhibernate_after = \"0\"\n";
+             [kinds.research.agents.stages.talk]\nhibernate_after = \"0s\"\n";
         let config = HostConfig::parse(text).unwrap();
         let research = &config.kinds["research"];
         assert_eq!(research.every_stage.hibernate_after.as_deref(), Some("20m"));
         assert_eq!(
             research.stages["talk"].hibernate_after.as_deref(),
-            Some("0")
+            Some("0s")
         );
         assert_eq!(research.every_stage.keep_open, None);
         let config = HostConfig::layers(
@@ -4222,8 +4039,8 @@ boom = \"0.38.0\"
             "[streams.work]\n\
              [agents.streams.work]\nhibernate_after = \"10m\"\n\
              [agents]\nhibernate_after = \"45m\"\n\
-             [repos.\"/r\".agents]\nhibernate_after = \"2h\"\n\
-             [repos.\"/r\".kinds.research.agents.stages.talk]\nhibernate_after = \"5m\"\n",
+             [repositories.\"/r\".agents]\nhibernate_after = \"2h\"\n\
+             [repositories.\"/r\".kinds.research.agents.stages.talk]\nhibernate_after = \"5m\"\n",
         )
         .unwrap();
         assert_eq!(
@@ -4248,7 +4065,7 @@ boom = \"0.38.0\"
         // Named by its table and key with the forms it takes,
         // never a table of programs; a local one so refused leaves the
         // local layer untaken, naming why.
-        let forms = "<n>, <n>s, <n>m or <n>h";
+        let forms = "a whole number and one unit, s, m, h, d or w";
         for (text, named) in [
             (
                 "[kinds.research.agents]\nhibernate_after = \"an hour\"\n",
@@ -4259,7 +4076,7 @@ boom = \"0.38.0\"
                 "kinds.research.agents.stages.talk.hibernate_after",
             ),
             (
-                "[agents]\nhibernate_after = 3600\n",
+                "[agents]\nhibernate_after = 1.5\n",
                 "agents.hibernate_after",
             ),
             (
@@ -4337,8 +4154,8 @@ boom = \"0.38.0\"
             "[streams.work]\n\
              [agents.streams.work]\ndrive_variables = [\"OTHER_DRIVE\"]\n\
              [agents]\ndrive_variables = [\"TOOL_DRIVE\"]\n\
-             [repos.\"/r\".agents]\ndrive_variables = []\n\
-             [repos.\"/r\".kinds.fix.agents.stages.code]\ndrive_variables = [\"_drive\"]\n",
+             [repositories.\"/r\".agents]\ndrive_variables = []\n\
+             [repositories.\"/r\".kinds.fix.agents.stages.code]\ndrive_variables = [\"_drive\"]\n",
         )
         .unwrap();
         assert_eq!(
@@ -4416,8 +4233,8 @@ boom = \"0.38.0\"
                 sets,
             ),
             (
-                "[repos.\"/r\".agents]\ndrive_variables = [\"OTEL_RESOURCE_ATTRIBUTES\"]\n",
-                "repos.\"/r\".agents.drive_variables",
+                "[repositories.\"/r\".agents]\ndrive_variables = [\"OTEL_RESOURCE_ATTRIBUTES\"]\n",
+                "repositories.\"/r\".agents.drive_variables",
                 "OTEL_RESOURCE_ATTRIBUTES",
                 sets,
             ),
@@ -4480,8 +4297,8 @@ boom = \"0.38.0\"
             "[streams.work]\n\
              [agents.streams.work]\nkeep_open = \"10m\"\n\
              [agents]\nkeep_open = \"45m\"\n\
-             [repos.\"/r\".agents]\nkeep_open = \"2h\"\n\
-             [repos.\"/r\".kinds.fix.agents.stages.code]\nkeep_open = \"5m\"\n",
+             [repositories.\"/r\".agents]\nkeep_open = \"2h\"\n\
+             [repositories.\"/r\".kinds.fix.agents.stages.code]\nkeep_open = \"5m\"\n",
         )
         .unwrap();
         assert_eq!(
@@ -4514,7 +4331,7 @@ boom = \"0.38.0\"
         // A time in another form, named by its table and key with the
         // forms it takes; a local one so refused leaves the local layer
         // untaken, naming why.
-        let forms = "<n>, <n>s, <n>m or <n>h";
+        let forms = "a whole number and one unit, s, m, h, d or w";
         for (text, named) in [
             (
                 "[kinds.fix.agents]\nkeep_open = \"an hour\"\n",
@@ -4524,7 +4341,7 @@ boom = \"0.38.0\"
                 "[kinds.fix.agents.stages.code]\nkeep_open = \"+5m\"\n",
                 "kinds.fix.agents.stages.code.keep_open",
             ),
-            ("[agents]\nkeep_open = 3600\n", "agents.keep_open"),
+            ("[agents]\nkeep_open = 1.5\n", "agents.keep_open"),
         ] {
             let refused = HostConfig::parse(text).unwrap_err();
             assert!(
@@ -4556,8 +4373,8 @@ boom = \"0.38.0\"
                 "agents.keep_open",
             ),
             (
-                "[repos.\"/r\".kinds.fix.agents.stages.code.keep_open]\nagent = \"1h\"\n",
-                "repos.\"/r\".kinds.fix.agents.stages.code.keep_open",
+                "[repositories.\"/r\".kinds.fix.agents.stages.code.keep_open]\nagent = \"1h\"\n",
+                "repositories.\"/r\".kinds.fix.agents.stages.code.keep_open",
             ),
         ] {
             let refused = HostConfig::parse(text).unwrap_err();
@@ -4607,10 +4424,10 @@ boom = \"0.38.0\"
     /// `personal` gives no `points` or `pace`, which this reader refuses.
     const C7: &str = r#"
 [host]
-agents = 8
+max_agents = 8
 
 [streams.work]
-agents = 5
+max_agents = 5
 priority = 10
 pool = "work"
 
@@ -4625,13 +4442,13 @@ owed = 2
 session = "work-design"
 
 [streams.personal]
-agents = 3
+max_agents = 3
 pool = "personal"
 
 [pools.work]
 strategy = "fill-first"
 accounts = [
-  { name = "work-1", program = "agent", env = { AGENT_HOME = "~/.agent-work-1" }, agents = 4 },
+  { name = "work-1", program = "agent", env = { AGENT_HOME = "~/.agent-work-1" }, max_agents = 4 },
   { name = "work-2", program = "agent", env = { AGENT_HOME = "~/.agent-work-2" } },
 ]
 
@@ -4715,7 +4532,6 @@ label = "inception"
                     Share {
                         owed: 2,
                         reserved: 0,
-                        unknown: vec![],
                     }
                 ),
                 (
@@ -4723,7 +4539,6 @@ label = "inception"
                     Share {
                         owed: 2,
                         reserved: 1,
-                        unknown: vec![],
                     }
                 ),
             ])
@@ -4996,7 +4811,7 @@ label = "inception"
                 control: None,
             })
         );
-        let none = HostConfig::parse("[streams.work]\nagents = 2\n").unwrap();
+        let none = HostConfig::parse("[streams.work]\nmax_agents = 2\n").unwrap();
         assert_eq!(none.selectors, BTreeMap::new());
         assert_eq!(none.stream_for(&blueprints, "research"), None);
         assert_eq!(none.label_for(&blueprints, "fix"), None);
@@ -5045,7 +4860,7 @@ label = "inception"
             ),
             (
                 selector("match = { kind = \"fix\", stage = \"code\" }\nstream = \"work\""),
-                vec!["{ kind = \"fix\", stage = \"code\" }", "stage"],
+                vec![fix, "its match stage"],
             ),
             (
                 "selectors = \"work\"\n".to_string(),
@@ -5102,25 +4917,6 @@ label = "inception"
     }
 
     #[test]
-    fn a_labels_table_holding_a_pool_is_read_with_the_pool_unknown() {
-        // The configuration read, the key kept for the start
-        // that reads it to refuse.
-        let config = HostConfig::parse(
-            "[streams.work]\nagents = 5\n\
-             [streams.work.labels.operation]\nowed = 1\npool = \"ops\"\npoints = 3\n",
-        )
-        .unwrap();
-        assert_eq!(
-            config.streams["work"].labels["operation"],
-            Share {
-                owed: 1,
-                reserved: 0,
-                unknown: vec!["points".into(), "pool".into()],
-            }
-        );
-    }
-
-    #[test]
     fn a_labels_share_that_is_no_count_is_refused() {
         // Whole numbers from zero.
         for (text, named) in [
@@ -5144,27 +4940,21 @@ label = "inception"
 
     #[test]
     fn a_session_in_a_streams_table_and_none_in_an_agents_table() {
-        // A stream's session read; a kind's agents table,
-        // every stage's or one stage's, gives none as a setting.
-        let config = HostConfig::parse(
-            "[streams.work]\nsession = \"office\"\n\
-             [kinds.fix.agents]\nsession = \"y\"\nmodel = \"opus\"\n\
-             [kinds.fix.agents.stages.code]\nsession = \"z\"\n\
-             [repos.\"/r\".kinds.fix.agents]\nsession = \"y\"\n",
-        )
-        .unwrap();
+        // A stream's session read; an agents table that gives one, every
+        // stage's or one stage's, refused naming the table and the key.
+        let config = HostConfig::parse("[streams.work]\nsession = \"office\"\n").unwrap();
         assert_eq!(config.streams["work"].session.as_deref(), Some("office"));
-        let fix = &config.kinds["fix"];
-        assert_eq!(fix.every_stage.session, None);
-        assert_eq!(
-            fix.every_stage
-                .model
-                .as_ref()
-                .and_then(flume_seams::PerProgram::one),
-            Some("opus")
-        );
-        assert_eq!(fix.stages["code"], Settings::default());
-        assert_eq!(config.repos["/r"]["fix"].every_stage, Settings::default());
+        for at in [
+            "kinds.fix.agents",
+            "kinds.fix.agents.stages.code",
+            "repositories.\"/r\".kinds.fix.agents",
+        ] {
+            let refused = HostConfig::parse(&format!("[{at}]\nsession = \"y\"\n")).unwrap_err();
+            assert!(
+                refused.contains(&format!("[{at}] session is no key of Flume's")),
+                "{refused}"
+            );
+        }
         let refused = HostConfig::parse("[streams.work]\nsession = 3\n").unwrap_err();
         assert!(refused.contains("session"), "{refused}");
     }
@@ -5176,7 +4966,7 @@ label = "inception"
         // stream or an account is taken for a start.
         let long = "w".repeat(201);
         let text = format!(
-            "[streams.{long}]\nagents = 1\n[streams.work]\nsession = \"/tmp/a\"\npool = {long:?}\n\
+            "[streams.{long}]\nmax_agents = 1\n[streams.work]\nsession = \"/tmp/a\"\npool = {long:?}\n\
              [pools.{long}]\nstrategy = \"fill-first\"\n\
              accounts = [{{ name = {long:?}, program = \"agent\" }}]\n"
         );
@@ -5187,12 +4977,10 @@ label = "inception"
     }
 
     #[test]
-    fn a_kinds_session_and_a_stages_read_with_each_other_key_unknown() {
-        // The sessions read, each other key kept for the start
-        // that reads its table to refuse.
+    fn a_kinds_session_and_a_stages_read() {
         let config = HostConfig::parse(
-            "[streams.work.kinds.research]\nsession = \"work-design\"\nlabel = \"inception\"\n\
-             [streams.work.kinds.release.stages.review]\nsession = \"work-review\"\npool = \"work\"\n",
+            "[streams.work.kinds.research]\nsession = \"work-design\"\n\
+             [streams.work.kinds.release.stages.review]\nsession = \"work-review\"\n",
         )
         .unwrap();
         assert_eq!(
@@ -5206,10 +4994,8 @@ label = "inception"
                             "review".to_string(),
                             StageSession {
                                 session: Some("work-review".into()),
-                                unknown: vec!["pool".into()],
                             }
                         )]),
-                        unknown: vec![],
                     }
                 ),
                 (
@@ -5217,7 +5003,6 @@ label = "inception"
                     KindSessions {
                         session: Some("work-design".into()),
                         stages: BTreeMap::new(),
-                        unknown: vec!["label".into()],
                     }
                 ),
             ])
@@ -5306,13 +5091,10 @@ label = "inception"
             Some("[streams.work.labels.operation]\nowed = 1\npool = \"ops\"\n"),
         )
         .unwrap();
-        assert_eq!(
-            config.configuration.local,
-            LocalLayer::NotTaken {
-                keys: vec!["streams.work.labels.operation.pool".into()],
-                fault: None,
-            }
-        );
+        let LocalLayer::NotTaken { keys, .. } = &config.configuration.local else {
+            panic!("a label's pool taken");
+        };
+        assert_eq!(keys, &vec!["streams.work.labels.operation.pool"]);
         let config = HostConfig::layers(
             WORK,
             Some(&selector(
@@ -5333,39 +5115,18 @@ label = "inception"
     }
 
     #[test]
-    fn a_labels_reserve_and_keep_free_are_read_unknown() {
-        // No words of a label's table, read with no alias and kept for the
-        // start that reads them to refuse
-        // (a-label-is-a-share-of-its-streams-agents-and-nothing-more).
-        let config = HostConfig::parse(
-            "[streams.work]\nagents = 5\n\
-             [streams.work.labels.operation]\nreserve = 2\nkeep_free = 1\n",
-        )
-        .unwrap();
-        assert_eq!(
-            config.streams["work"].labels["operation"],
-            Share {
-                owed: 0,
-                reserved: 0,
-                unknown: vec!["keep_free".into(), "reserve".into()],
-            }
-        );
-    }
-
-    #[test]
     fn a_local_label_reserve_is_not_taken() {
         // A label's `owed` and `reserved` are the local
         // layer's keys, and `reserve` is none of them.
         let config =
             HostConfig::layers(WORK, Some("[streams.work.labels.operation]\nreserve = 3\n"))
                 .unwrap();
-        assert_eq!(
-            config.configuration.local,
-            LocalLayer::NotTaken {
-                keys: vec!["streams.work.labels.operation.reserve".into()],
-                fault: None,
-            }
-        );
+        let LocalLayer::NotTaken { keys, fault } = &config.configuration.local else {
+            panic!("reserve taken");
+        };
+        assert_eq!(keys, &vec!["streams.work.labels.operation.reserve"]);
+        let fault = fault.as_deref().unwrap_or_default();
+        assert!(fault.contains("the closest is reserved"), "{fault}");
         assert!(config.streams["work"].labels.is_empty());
         let config = HostConfig::layers(
             WORK,
@@ -5378,7 +5139,6 @@ label = "inception"
             Share {
                 owed: 3,
                 reserved: 1,
-                unknown: vec![],
             }
         );
         for key in ["owed", "reserved"] {
@@ -5439,14 +5199,12 @@ label = "inception"
             ),
         ] {
             let config = HostConfig::layers(WORK, Some(local)).unwrap();
-            assert_eq!(
-                config.configuration.local,
-                LocalLayer::NotTaken {
-                    keys: vec![key.into()],
-                    fault: None,
-                },
-                "{local}"
-            );
+            let LocalLayer::NotTaken { keys, fault } = &config.configuration.local else {
+                panic!("{local}: taken");
+            };
+            assert_eq!(keys, &vec![key], "{local}");
+            let fault = fault.as_deref().unwrap_or_default();
+            assert!(fault.contains("is no key of Flume's"), "{local}: {fault}");
             assert_eq!(config.streams["work"].kinds, BTreeMap::new(), "{local}");
         }
     }
@@ -5454,9 +5212,9 @@ label = "inception"
     #[test]
     fn two_streams_declared() {
         let config = HostConfig::parse(
-            "[host]\nagents = 8\n\
-             [streams.work]\nagents = 5\npriority = 10\npool = \"work\"\n\
-             [streams.personal]\nagents = 3\n\
+            "[host]\nmax_agents = 8\n\
+             [streams.work]\nmax_agents = 5\npriority = 10\npool = \"work\"\n\
+             [streams.personal]\nmax_agents = 3\n\
              [pools.work]\nstrategy = \"fill-first\"\naccounts = [{ name = \"w\", program = \"agent\" }]\n",
         )
         .unwrap();
@@ -5489,7 +5247,7 @@ label = "inception"
 
     #[test]
     fn no_streams() {
-        let config = HostConfig::parse("[host]\nagents = 2\n").unwrap();
+        let config = HostConfig::parse("[host]\nmax_agents = 2\n").unwrap();
         assert_eq!(
             config.streams,
             BTreeMap::from([("default".to_string(), Stream::default())])
@@ -5500,7 +5258,8 @@ label = "inception"
 
     #[test]
     fn the_default_stream_states_its_own() {
-        let config = HostConfig::parse("[streams.default]\nagents = 2\npriority = -1\n").unwrap();
+        let config =
+            HostConfig::parse("[streams.default]\nmax_agents = 2\npriority = -1\n").unwrap();
         assert_eq!(
             config.streams,
             BTreeMap::from([(
@@ -5572,18 +5331,18 @@ label = "inception"
                 "program",
             ),
             (
-                "[pools.work]\nstrategy = \"fill-first\"\naccounts = [{ name = \"w\", program = \"agent\", agents = 0 }]\n".to_string(),
-                "agents",
+                "[pools.work]\nstrategy = \"fill-first\"\naccounts = [{ name = \"w\", program = \"agent\", max_agents = 0 }]\n".to_string(),
+                "max_agents",
             ),
             (
                 "[pools.work]\nstrategy = \"fill-first\"\naccounts = [{ name = \"w\", program = \"agent\", env = { A = 1 } }]\n".to_string(),
                 "env.A",
             ),
-            ("[streams.work]\nagents = -2\n".to_string(), "agents"),
-            ("[streams.work]\nagents = \"five\"\n".to_string(), "agents"),
+            ("[streams.work]\nmax_agents = -2\n".to_string(), "max_agents"),
+            ("[streams.work]\nmax_agents = \"five\"\n".to_string(), "max_agents"),
             ("[streams.work]\npriority = \"high\"\n".to_string(), "priority"),
             ("[streams.work]\nshare = 3\n".to_string(), "share"),
-            ("[repos.\"/r\"]\nstream = 3\n".to_string(), "stream"),
+            ("[repositories.\"/r\"]\nstream = 3\n".to_string(), "stream"),
             ("[kinds.fix]\nstream = 3\n".to_string(), "stream"),
         ] {
             let refused = HostConfig::parse(&text).unwrap_err();
@@ -5808,27 +5567,29 @@ label = "inception"
 
     #[test]
     fn a_bound_that_is_no_count_is_refused() {
-        assert!(HostConfig::parse("[host]\nagents = -1\n").is_err());
-        assert!(HostConfig::parse("[host]\nagents = \"two\"\n").is_err());
+        assert!(HostConfig::parse("[host]\nmax_agents = -1\n").is_err());
+        assert!(HostConfig::parse("[host]\nmax_agents = \"two\"\n").is_err());
     }
 
     #[test]
     fn a_hosts_bound_of_zero_is_refused() {
         // The host's bound is a whole number from 1,
         // as a stream's and an account's are.
-        let refused = HostConfig::parse("[host]\nagents = 0\n").unwrap_err();
+        let refused = HostConfig::parse("[host]\nmax_agents = 0\n").unwrap_err();
         assert!(
-            refused.contains("[host] agents") && refused.contains("from 1"),
+            refused.contains("[host] max_agents") && refused.contains("from 1"),
             "{refused}"
         );
         assert_eq!(
-            HostConfig::parse("[host]\nagents = 1\n").unwrap().agents,
+            HostConfig::parse("[host]\nmax_agents = 1\n")
+                .unwrap()
+                .agents,
             Some(1)
         );
     }
 
     /// A managed layer giving `work` six agents and the pool `work`.
-    const WORK: &str = "[streams.work]\nagents = 6\npool = \"work\"\n\
+    const WORK: &str = "[streams.work]\nmax_agents = 6\npool = \"work\"\n\
          [pools.work]\nstrategy = \"fill-first\"\n\
          accounts = [{ name = \"w\", program = \"agent\", env = { AGENT_HOME = \"~/.agent-w\" } }]\n";
 
@@ -5846,8 +5607,11 @@ label = "inception"
     fn a_streams_bound_and_priority_set_locally() {
         // The local layer's three agents and priority 30 over
         // the managed layer's six, the pool the managed layer's.
-        let config =
-            HostConfig::layers(WORK, Some("[streams.work]\nagents = 3\npriority = 30\n")).unwrap();
+        let config = HostConfig::layers(
+            WORK,
+            Some("[streams.work]\nmax_agents = 3\npriority = 30\n"),
+        )
+        .unwrap();
         assert_eq!(config.configuration.local, LocalLayer::Taken);
         let work = &config.streams["work"];
         assert_eq!(
@@ -5855,7 +5619,7 @@ label = "inception"
             (Some(3), 30, Some("work"))
         );
         assert_eq!(
-            value_at(&config, "streams.work.agents"),
+            value_at(&config, "streams.work.max_agents"),
             Some(("3".into(), ConfigLayer::Local))
         );
         assert_eq!(
@@ -5989,7 +5753,7 @@ label = "inception"
         // An array of tables by index, an account's
         // variables `<set>`, a pin's list as written.
         let config = HostConfig::layers(
-            &format!("[host]\nagents = 8\npin = [\"streams.work.agents\"]\n{WORK}"),
+            &format!("[host]\nmax_agents = 8\npin = [\"streams.work.max_agents\"]\n{WORK}"),
             None,
         )
         .unwrap();
@@ -6000,9 +5764,9 @@ label = "inception"
             .map(|value| (value.key.as_str(), value.value.as_str()))
             .collect();
         for value in [
-            ("host.agents", "8"),
-            ("host.pin", "[\"streams.work.agents\"]"),
-            ("streams.work.agents", "6"),
+            ("host.max_agents", "8"),
+            ("host.pin", "[\"streams.work.max_agents\"]"),
+            ("streams.work.max_agents", "6"),
             ("pools.work.strategy", "\"fill-first\""),
             ("pools.work.accounts[0].name", "\"w\""),
             ("pools.work.accounts[0].program", "\"agent\""),
@@ -6083,7 +5847,7 @@ label = "inception"
         let config = HostConfig::layers(
             WORK,
             Some(
-                "[streams.work]\nagents = 3\n\
+                "[streams.work]\nmax_agents = 3\n\
                  [pools.work]\nstrategy = \"least-busy\"\n\
                  accounts = [{ name = \"local\", program = \"agent\" }]\n",
             ),
@@ -6188,22 +5952,14 @@ label = "inception"
     }
 
     #[test]
-    fn the_word_written_before() {
-        // `[host] terminal` read as `[host] multiplexer`, and both
-        // refused naming both.
-        let config = HostConfig::parse("[host]\nterminal = \"mux\"\n").unwrap();
+    fn the_hosts_multiplexer() {
+        // `[host] multiplexer` alone names it.
+        let config = HostConfig::parse("[host]\nmultiplexer = \"mux\"\n").unwrap();
+        assert_eq!(config.terminal.as_deref(), Some("mux"));
         assert_eq!(config.display_for("default").multiplexer.profile, "mux");
         assert_eq!(
             config.display_for("default").multiplexer.from,
             NamedBy::Host
-        );
-        let config = HostConfig::parse("[host]\nmultiplexer = \"mux\"\n").unwrap();
-        assert_eq!(config.terminal.as_deref(), Some("mux"));
-        let refused = HostConfig::parse("[host]\nterminal = \"mux\"\nmultiplexer = \"printed\"\n")
-            .unwrap_err();
-        assert!(
-            refused.contains("terminal") && refused.contains("multiplexer"),
-            "{refused}"
         );
         let refused = HostConfig::parse("[host]\nmultiplexer = 3\n").unwrap_err();
         assert!(refused.contains("[host] multiplexer"), "{refused}");
@@ -6334,9 +6090,9 @@ label = "inception"
             "",
             Some(
                 "[pools.work]\nstrategy = \"fill-first\"\naccounts = [{ name = \"w\", program = \"agent\" }]\n\
-                 [host]\nagents = 2\n\
+                 [host]\nmax_agents = 2\n\
                  [roles.\"a/b\"]\nrepository = \"/r\"\nkind = \"planner\"\n\
-                 [streams.work]\nagents = 3\npool = \"x\"\n",
+                 [streams.work]\nmax_agents = 3\npool = \"x\"\n",
             ),
         )
         .unwrap();
@@ -6347,13 +6103,14 @@ label = "inception"
         assert_eq!(
             keys,
             vec![
-                "host.agents",
+                "host.max_agents",
                 "pools.work",
                 "roles.\"a/b\"",
                 "streams.work.pool"
             ]
         );
-        assert_eq!(fault, None);
+        let fault = fault.unwrap_or_default();
+        assert!(fault.starts_with("[roles] is no table"), "{fault}");
         assert_eq!(config.streams["default"], Stream::default());
         assert!(!config.streams.contains_key("work"), "no key of it taken");
     }
@@ -6363,8 +6120,8 @@ label = "inception"
         // Not TOML, or a value its key refuses, and the managed
         // layer read alone.
         for (local, named) in [
-            ("[streams.work\nagents = 3\n", "line 1"),
-            ("[streams.work]\nagents = \"three\"\n", "agents"),
+            ("[streams.work\nmax_agents = 3\n", "line 1"),
+            ("[streams.work]\nmax_agents = \"three\"\n", "max_agents"),
             ("streams = 3\n", "[streams] is not a table"),
         ] {
             let config = HostConfig::layers(WORK, Some(local)).unwrap();
@@ -6392,22 +6149,26 @@ label = "inception"
         let cases = [
             (
                 "a key of the managed layer's",
-                "[streams.work]\nagents = 3\n\n[pools.work]\nstrategy = \"fill-first\"\n"
+                "[streams.work]\nmax_agents = 3\n\n[pools.work]\nstrategy = \"fill-first\"\n"
                     .to_string(),
+            ),
+            (
+                "a stream's key of the managed layer's",
+                "[streams.work]\npool = \"personal\"\n".into(),
             ),
             ("a key misspelled", "[streams.work]\nagnets = 3\n".into()),
             (
                 "a value its key refuses",
-                "[streams.work]\npriority = 3\nagents = \"three\"\n".into(),
+                "[streams.work]\npriority = 3\nmax_agents = \"three\"\n".into(),
             ),
             ("a table that is none", "\nstreams = 3\n".into()),
             (
                 "no TOML",
-                "[streams.work]\npriority = 3\nagents = \n".into(),
+                "[streams.work]\npriority = 3\nmax_agents = \n".into(),
             ),
             (
                 "a key given twice",
-                "[streams.work]\nagents = 3\nagents = 4\n".into(),
+                "[streams.work]\nmax_agents = 3\nmax_agents = 4\n".into(),
             ),
             (
                 "a selector",
@@ -6415,6 +6176,12 @@ label = "inception"
                     + &selector("match = { kind = \"chore\" }"),
             ),
             ("an old key", "[kinds.chore]\nstream = \"work\"\n".into()),
+            (
+                "three old keys",
+                "[host]\nagents = 4\n[streams.work]\nagents = 3\n\
+                 [repos.\"acme/web\".agents]\nmodel = \"opus\"\n"
+                    .into(),
+            ),
             (
                 "a secret in a value",
                 format!("[agents]\nkeep_open = \"1h\"\n[plugins]\nqueue = \"{secret}\"\n"),
@@ -6448,7 +6215,7 @@ label = "inception"
             }
         }
         assert_eq!(told, include_str!("left_out.txt"));
-        let taken = HostConfig::layers(WORK, Some("[streams.work]\nagents = 3\n")).unwrap();
+        let taken = HostConfig::layers(WORK, Some("[streams.work]\nmax_agents = 3\n")).unwrap();
         assert_eq!(taken.configuration.left_out, None, "the file mended");
     }
 
@@ -6460,7 +6227,7 @@ label = "inception"
             "[host]\npool = \"personal\"\n\
              [pools.personal]\nstrategy = \"least-busy\"\naccounts = [{ name = \"p\", program = \"agent\" }]\n",
             Some(&format!(
-                "[streams.nightly]\nagents = 1\n{}",
+                "[streams.nightly]\nmax_agents = 1\n{}",
                 selector("match = { kind = \"chore\" }\nstream = \"nightly\"")
             )),
         )
@@ -6484,7 +6251,7 @@ label = "inception"
             })
         );
         assert_eq!(
-            value_at(&config, "streams.nightly.agents"),
+            value_at(&config, "streams.nightly.max_agents"),
             Some(("1".into(), ConfigLayer::Local))
         );
         assert_eq!(
@@ -6498,8 +6265,8 @@ label = "inception"
         // The priority taken, the agents passed over and named
         // with their pin.
         let config = HostConfig::layers(
-            &format!("[host]\npin = [\"streams.work.agents\"]\n{WORK}"),
-            Some("[streams.work]\nagents = 3\npriority = 30\n"),
+            &format!("[host]\npin = [\"streams.work.max_agents\"]\n{WORK}"),
+            Some("[streams.work]\nmax_agents = 3\npriority = 30\n"),
         )
         .unwrap();
         assert_eq!(config.configuration.local, LocalLayer::Taken);
@@ -6508,12 +6275,12 @@ label = "inception"
         assert_eq!(
             config.configuration.passed_over,
             vec![PinnedKey {
-                key: "streams.work.agents".into(),
-                pin: "streams.work.agents".into(),
+                key: "streams.work.max_agents".into(),
+                pin: "streams.work.max_agents".into(),
             }]
         );
         assert_eq!(
-            value_at(&config, "streams.work.agents"),
+            value_at(&config, "streams.work.max_agents"),
             Some(("6".into(), ConfigLayer::Managed))
         );
         assert_eq!(
@@ -6528,7 +6295,7 @@ label = "inception"
         let config = HostConfig::layers(
             &format!("[host]\npin = [\"streams.work\"]\n{WORK}"),
             Some(&format!(
-                "[streams.work]\nagents = 3\nsession = \"office\"\n{}",
+                "[streams.work]\nmax_agents = 3\nsession = \"office\"\n{}",
                 selector("match = { kind = \"fix\" }\nstream = \"work\"")
             )),
         )
@@ -6544,7 +6311,7 @@ label = "inception"
         assert_eq!(
             passed,
             vec![
-                ("streams.work.agents".into(), "streams.work".into()),
+                ("streams.work.max_agents".into(), "streams.work".into()),
                 ("streams.work.session".into(), "streams.work".into()),
             ]
         );
@@ -6566,7 +6333,7 @@ label = "inception"
             "{WORK}[streams.work.kinds.research]\nsession = \"work-design\"\n\
              [streams.work.kinds.release.stages.review]\nsession = \"work-review\"\n"
         );
-        let local = "[streams.work]\nagents = 3\n\
+        let local = "[streams.work]\nmax_agents = 3\n\
              [streams.work.kinds.research]\nsession = \"work-research\"\n\
              [streams.work.kinds.release.stages.review]\nsession = \"work-local\"\n";
         let config = HostConfig::layers(
@@ -6603,7 +6370,7 @@ label = "inception"
             Some(("\"work-design\"".into(), ConfigLayer::Managed))
         );
         assert_eq!(
-            value_at(&config, "streams.work.agents"),
+            value_at(&config, "streams.work.max_agents"),
             Some(("3".into(), ConfigLayer::Local))
         );
         let config = HostConfig::layers(
@@ -6638,7 +6405,7 @@ label = "inception"
         // is, whether or not there is a local file.
         for pin in [
             "\"pools.work\"",
-            "\"host.agents\"",
+            "\"host.max_agents\"",
             "\"streams.work.pool\"",
             "\"streams.work.agents.more\"",
             "\"kinds.fix.stream\"",
@@ -6647,7 +6414,7 @@ label = "inception"
             "3",
         ] {
             let managed = format!("[host]\npin = [{pin}]\n{WORK}");
-            for local in [None, Some("[streams.work]\nagents = 3\n")] {
+            for local in [None, Some("[streams.work]\nmax_agents = 3\n")] {
                 let refused = HostConfig::layers(&managed, local).unwrap_err();
                 assert!(
                     refused.contains("[host] pin") && refused.contains(pin.trim_matches('"')),
@@ -6658,7 +6425,7 @@ label = "inception"
         for pin in [
             "\"streams\"",
             "\"kinds.fix.agents\"",
-            "'repos.\"/r\".agents'",
+            "'repositories.\"/r\".agents'",
             "\"selectors\"",
         ] {
             let managed = format!("[host]\npin = [{pin}]\n");
@@ -6678,20 +6445,20 @@ label = "inception"
         ] {
             let config = HostConfig::layers(
                 &format!(
-                    "[host]\npin = ['repos.\"{pinned}\".agents.keep_open']\n\
-                     [repos.\"~/Code/acme\".agents]\nkeep_open = \"2h\"\n"
+                    "[host]\npin = ['repositories.\"{pinned}\".agents.keep_open']\n\
+                     [repositories.\"~/Code/acme\".agents]\nkeep_open = \"2h\"\n"
                 ),
                 Some(&format!(
-                    "[repos.\"{local}\".agents]\nkeep_open = \"30m\"\n\
-                     [repos.\"{local}\".kinds.fix.agents]\nmodel = \"haiku\"\n"
+                    "[repositories.\"{local}\".agents]\nkeep_open = \"30m\"\n\
+                     [repositories.\"{local}\".kinds.fix.agents]\nmodel = \"haiku\"\n"
                 )),
             )
             .unwrap();
             assert_eq!(
                 config.configuration.passed_over,
                 vec![PinnedKey {
-                    key: format!("repos.\"{local}\".agents.keep_open"),
-                    pin: format!("repos.\"{pinned}\".agents.keep_open"),
+                    key: format!("repositories.\"{local}\".agents.keep_open"),
+                    pin: format!("repositories.\"{pinned}\".agents.keep_open"),
                 }],
                 "{pinned} pinning {local}"
             );
@@ -6709,7 +6476,10 @@ label = "inception"
                 "the local kind's setting set into the managed repository's table"
             );
             assert_eq!(
-                value_at(&config, "repos.\"~/Code/acme\".kinds.fix.agents.model"),
+                value_at(
+                    &config,
+                    "repositories.\"~/Code/acme\".kinds.fix.agents.model"
+                ),
                 Some(("\"haiku\"".into(), ConfigLayer::Local))
             );
         }
@@ -6776,7 +6546,7 @@ label = "inception"
                  [streams.work]\n\
                  [agents.streams.work]\nmodel = \"opus\"\n\
                  [agents.streams.work.programs.agent.settings]\ntui = \"default\"\n\
-                 [repos.\"/r\".agents]\ninstructions = \"Mind the tagline.\"\n"
+                 [repositories.\"/r\".agents]\ninstructions = \"Mind the tagline.\"\n"
             ),
         );
         let config = HostConfig::read(&config).unwrap();
@@ -6888,7 +6658,7 @@ label = "inception"
         let config = scratch.write(
             "config.toml",
             "[kinds.fix.agents.programs.agent.settings]\ntui = \"fullscreen\"\n\
-             [repos.\"/r\".kinds.fix.agents.stages.code.programs.agent]\nfile = \"fix-code.json\"\n",
+             [repositories.\"/r\".kinds.fix.agents.stages.code.programs.agent]\nfile = \"fix-code.json\"\n",
         );
         let config = HostConfig::read(&config).unwrap();
         assert_eq!(
@@ -6919,7 +6689,7 @@ label = "inception"
             ("[agents.programs]\nagent = 3\n", "agents.programs.agent:"),
             (
                 "[agents.programs.agent]\nline = \"a\"\n",
-                "agents.programs.agent.line: is no word of a program's entry, which gives file and settings: a program's own settings go under settings",
+                "[agents.programs.agent] line is no key of Flume's: the table takes file and settings",
             ),
             (
                 "[agents.programs.agent.settings]\nsince = 2026-11-01\n",
@@ -6991,12 +6761,12 @@ label = "inception"
 
     #[test]
     fn a_forks_table_for_every_kind() {
-        // `[repos."<repository>".agents]` by the
+        // `[repositories."<repository>".agents]` by the
         // repository's location, `~` the home.
         let config = HostConfig::parse(
-            "[repos.\"~/Code/upstream-fork\".agents.programs.agent.settings]\n\
+            "[repositories.\"~/Code/upstream-fork\".agents.programs.agent.settings]\n\
              attribution = { commit = \"\", pr = \"\", sessionUrl = false }\n\
-             [repos.\"~/Code/upstream-fork\".kinds.fix.agents]\nmodel = \"opus\"\n",
+             [repositories.\"~/Code/upstream-fork\".kinds.fix.agents]\nmodel = \"opus\"\n",
         )
         .unwrap();
         let fork = home("~/Code/upstream-fork");
@@ -7018,7 +6788,7 @@ label = "inception"
     #[test]
     fn a_repositorys_table_that_names_a_stage() {
         // A stage, a program, an environment, a pane beside or a
-        // stream in `[repos."<repository>".agents]`, refused naming the
+        // stream in `[repositories."<repository>".agents]`, refused naming the
         // table and the key.
         for key in ["stages.code", "program", "env", "beside", "streams.work"] {
             let (table, value) = match key.split_once('.') {
@@ -7026,13 +6796,15 @@ label = "inception"
                 None => (String::new(), ""),
             };
             let text = match value {
-                "" => format!("[repos.\"/r\".agents]\n{key} = \"agent\"\n"),
-                value => format!("[repos.\"/r\".agents{table}]\n{value}\n"),
+                "" => format!("[repositories.\"/r\".agents]\n{key} = \"agent\"\n"),
+                value => format!("[repositories.\"/r\".agents{table}]\n{value}\n"),
             };
             let refused = HostConfig::parse(&text).unwrap_err();
             let name = key.split('.').next().unwrap();
             assert!(
-                refused.contains(&format!("[repos.\"/r\".agents] {name} is no setting")),
+                refused.contains(&format!(
+                    "[repositories.\"/r\".agents] {name} is no setting"
+                )),
                 "{text}: {refused}"
             );
         }
@@ -7073,14 +6845,14 @@ label = "inception"
             "[host]\npin = [\"agents.programs.agent.settings.line\"]\n\
              [streams.work]\n\
              [agents.programs.agent.settings]\ntui = \"fullscreen\"\nline = \"managed\"\n\
-             [repos.\"/r\".agents]\nmodel = \"opus\"\n",
+             [repositories.\"/r\".agents]\nmodel = \"opus\"\n",
         );
         let local = scratch.write(
             "config.local.toml",
             "[agents.programs.agent]\nfile = \"local.json\"\n\
              [agents.programs.agent.settings]\ntui = \"default\"\nline = \"local\"\n\
              [agents.streams.work]\nmodel = \"haiku\"\n\
-             [repos.\"/r\".agents.programs.agent.settings]\nattribution = { commit = \"\" }\n\
+             [repositories.\"/r\".agents.programs.agent.settings]\nattribution = { commit = \"\" }\n\
              [kinds.fix.agents.stages.code.programs.agent.settings]\ntui = \"code\"\n",
         );
         let config = HostConfig::read_layers(&managed, &local).unwrap();
@@ -7160,8 +6932,8 @@ label = "inception"
         // clone's origin names so
         // (each-place-runs-in-one-stream-that-the-host-declares).
         let config = HostConfig::parse(
-            "[repos.\"acme/acme\".kinds.fix.agents]\nmodel = \"haiku\"\n\
-             [repos.\"acme/acme\".agents]\nkeep_open = \"2h\"\n",
+            "[repositories.\"acme/acme\".kinds.fix.agents]\nmodel = \"haiku\"\n\
+             [repositories.\"acme/acme\".agents]\nkeep_open = \"2h\"\n",
         )
         .unwrap();
         let acme = acme_at_r();
@@ -7199,7 +6971,8 @@ label = "inception"
         // A file written by folder reads as it did.
         let home = std::env::var("HOME").expect("the home");
         let config =
-            HostConfig::parse("[repos.\"~/Code/acme\".agents]\nkeep_open = \"1h\"\n").unwrap();
+            HostConfig::parse("[repositories.\"~/Code/acme\".agents]\nkeep_open = \"1h\"\n")
+                .unwrap();
         let acme = RepositoryName {
             address: Some("acme/acme".into()),
             folder: format!("{home}/Code/acme"),
@@ -7215,8 +6988,8 @@ label = "inception"
         // One table per repository, the folder's not read once the
         // address has one.
         let config = HostConfig::parse(
-            "[repos.\"acme/acme\".agents]\nkeep_open = \"2h\"\n\
-             [repos.\"/r\".kinds.fix.agents]\nmodel = \"haiku\"\n",
+            "[repositories.\"acme/acme\".agents]\nkeep_open = \"2h\"\n\
+             [repositories.\"/r\".kinds.fix.agents]\nmodel = \"haiku\"\n",
         )
         .unwrap();
         let settings = fix_settings(config, &acme_at_r());
@@ -7228,8 +7001,8 @@ label = "inception"
     fn by_address_a_repository_with_no_address_takes_its_folders_table() {
         // A clone with no forge origin named by its folder.
         let config = HostConfig::parse(
-            "[repos.\"/r\".agents]\nkeep_open = \"1h\"\n\
-             [repos.\"acme/acme\".agents]\nkeep_open = \"2h\"\n",
+            "[repositories.\"/r\".agents]\nkeep_open = \"1h\"\n\
+             [repositories.\"acme/acme\".agents]\nkeep_open = \"2h\"\n",
         )
         .unwrap();
         assert_eq!(
@@ -7245,8 +7018,8 @@ label = "inception"
     fn by_address_a_key_is_matched_exactly() {
         // No case folded and no star.
         let config = HostConfig::parse(
-            "[repos.\"Acme/acme\".agents]\nkeep_open = \"1h\"\n\
-             [repos.\"acme/*\".agents]\nkeep_open = \"2h\"\n",
+            "[repositories.\"Acme/acme\".agents]\nkeep_open = \"1h\"\n\
+             [repositories.\"acme/*\".agents]\nkeep_open = \"2h\"\n",
         )
         .unwrap();
         let acme = acme_at_r();
@@ -7258,8 +7031,8 @@ label = "inception"
     fn by_address_a_setting_is_set_locally_and_pinned() {
         // The local layer sets an address's key under the same key, and a
         // pin names it as any other (C.7; core.45).
-        let managed = "[repos.\"acme/acme\".agents]\nkeep_open = \"2h\"\n";
-        let local = "[repos.\"acme/acme\".agents]\nkeep_open = \"30m\"\n";
+        let managed = "[repositories.\"acme/acme\".agents]\nkeep_open = \"2h\"\n";
+        let local = "[repositories.\"acme/acme\".agents]\nkeep_open = \"30m\"\n";
         let config = HostConfig::layers(managed, Some(local)).unwrap();
         assert_eq!(config.configuration.local, LocalLayer::Taken);
         assert_eq!(
@@ -7269,7 +7042,7 @@ label = "inception"
                 .as_deref(),
             Some("30m")
         );
-        let key = "repos.\"acme/acme\".agents.keep_open";
+        let key = "repositories.\"acme/acme\".agents.keep_open";
         let pinned = format!("[host]\npin = ['{key}']\n{managed}");
         let config = HostConfig::layers(&pinned, Some(local)).unwrap();
         assert_eq!(
@@ -7312,34 +7085,34 @@ label = "inception"
                 ],
             ),
             (
-                "[repos.\"acme/acme\"]\nstream = \"work\"\n",
+                "[repositories.\"acme/acme\"]\nstream = \"work\"\n",
                 vec![
-                    "repos.\"acme/acme\".stream",
+                    "repositories.\"acme/acme\".stream",
                     "[[selectors]]",
                     "match = { repository = \"acme/acme\" }",
                     "stream = \"work\"",
                 ],
             ),
             (
-                "[repos.\"acme/acme\"]\nlabel = \"planning\"\n",
+                "[repositories.\"acme/acme\"]\nlabel = \"planning\"\n",
                 vec![
-                    "repos.\"acme/acme\".label",
+                    "repositories.\"acme/acme\".label",
                     "match = { repository = \"acme/acme\" }",
                     "label = \"planning\"",
                 ],
             ),
             (
-                "[repos.\"acme/acme\".kinds.fix]\nstream = \"personal\"\n",
+                "[repositories.\"acme/acme\".kinds.fix]\nstream = \"personal\"\n",
                 vec![
-                    "repos.\"acme/acme\".kinds.fix.stream",
+                    "repositories.\"acme/acme\".kinds.fix.stream",
                     "match = { repository = \"acme/acme\", kind = \"fix\" }",
                     "stream = \"personal\"",
                 ],
             ),
             (
-                "[repos.\"~/Code/acme\".kinds.fix]\nlabel = \"operation\"\n",
+                "[repositories.\"~/Code/acme\".kinds.fix]\nlabel = \"operation\"\n",
                 vec![
-                    "repos.\"~/Code/acme\".kinds.fix.label",
+                    "repositories.\"~/Code/acme\".kinds.fix.label",
                     "match = { repository = \"~/Code/acme\", kind = \"fix\" }",
                     "label = \"operation\"",
                 ],
@@ -7352,7 +7125,7 @@ label = "inception"
         }
         let config = HostConfig::parse(
             "[kinds.fix.agents]\nmodel = \"haiku\"\n\
-             [repos.\"acme/acme\".agents]\nkeep_open = \"2h\"\n",
+             [repositories.\"acme/acme\".agents]\nkeep_open = \"2h\"\n",
         )
         .unwrap();
         assert_eq!(
@@ -7471,7 +7244,7 @@ label = "inception"
             &managed_fix(),
             Some(
                 &(selector("match = { repository = \"/r\" }\nstream = \"nightly\"")
-                    + "[streams.nightly]\nagents = 1\n"),
+                    + "[streams.nightly]\nmax_agents = 1\n"),
             ),
         )
         .unwrap();
@@ -7501,13 +7274,13 @@ label = "inception"
         // by its match, and the rest of the local layer is taken; local
         // selectors out of their form leave the local layer not taken.
         let managed = format!(
-            "[host]\npin = [\"selectors\"]\n[streams.work]\nagents = 6\n{}",
+            "[host]\npin = [\"selectors\"]\n[streams.work]\nmax_agents = 6\n{}",
             selector("match = { kind = \"fix\" }\nstream = \"work\"")
         );
         let config = HostConfig::layers(
             &managed,
             Some(
-                &("[streams.work]\nagents = 3\n".to_string()
+                &("[streams.work]\nmax_agents = 3\n".to_string()
                     + &selector("match = { kind = \"fix\" }\nstream = \"personal\"")),
             ),
         )
@@ -7530,7 +7303,7 @@ label = "inception"
         for local in [
             selector("match = { kind = \"fix\" }\nstream = \"personal\"")
                 + &selector("match = { kind = \"fix\" }\nlabel = \"planning\""),
-            selector("match = { kind = \"fix\" }") + "[streams.work]\nagents = 3\n",
+            selector("match = { kind = \"fix\" }") + "[streams.work]\nmax_agents = 3\n",
         ] {
             let config = HostConfig::layers(&managed_fix(), Some(&local)).unwrap();
             let LocalLayer::NotTaken { keys, fault } = &config.configuration.local else {

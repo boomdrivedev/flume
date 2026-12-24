@@ -34,7 +34,7 @@ This goes out in the release that first reads `[[selectors]]`, so each computer'
 - `store-profile`: the new names, and the form of `keep_open` and `ends_expire`.
 - `streams`: `max_agents` on the host and a stream, and `multiplexer` as the one name of the host's multiplexer.
 - `stream-labels`: an unknown key of a label refuses the file and no longer a start.
-- `stream-sessions`: the requirement on a table's other key goes.
+- `stream-sessions`: the requirement on a table's other key goes, and a session in the host's agents table refuses the file.
 - `seam-contracts`: the host's facts hold no unknown key.
 - `kind-sources`: a source file's refusal names the closest key.
 - `host-selectors`, `launching`, `agent-effort`, `agent-profile`, `drive-variables`, `own-settings`: the tables' new names.

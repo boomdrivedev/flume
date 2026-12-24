@@ -128,10 +128,9 @@ pub struct Stream {
 }
 
 /// A stream's table for a kind, `[streams.<stream>.kinds.<kind>]`: the
-/// session the kind's agents open in, none where it names none; its
+/// session the kind's agents open in, none where it names none; and its
 /// stages' tables, by the stage's name in the kind, none where it gives
-/// none; and each other key it holds, which refuses every start that
-/// reads it rather than the configuration
+/// none
 /// (an-agent-runs-in-its-streams-session-unless-its-settings-name-another-place).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KindSessions {
@@ -139,20 +138,15 @@ pub struct KindSessions {
     pub session: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub stages: BTreeMap<String, StageSession>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub unknown: Vec<String>,
 }
 
 /// A stream's table for one stage of a kind,
 /// `[streams.<stream>.kinds.<kind>.stages.<stage>]`: the session that
-/// stage's agents open in, none when it names none, and each other key
-/// it holds, which refuses every start that reads it.
+/// stage's agents open in, none when it names none.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StageSession {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub unknown: Vec<String>,
 }
 
 /// A session a stream names for its kinds and their stages, by its name:
@@ -178,8 +172,7 @@ pub struct NamedFor {
 
 /// A fault of a stream's table for a kind or a stage, by the table's
 /// dotted key, `streams.work.kinds.research`, and the refusal it causes
-/// every start that reads it: another key it holds, or a session that is
-/// another stream's.
+/// every start that reads it: a session that is another stream's.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TableFault {
     pub table: String,
@@ -246,8 +239,7 @@ pub struct StreamDisplay {
 /// A label's share of its stream's agents: how many of the stream's
 /// agents its places are owed, `owed`, and how many of those are held for
 /// it alone, `reserved`, each a whole number of agents from zero, zero
-/// when its table gives none; and each other key its table holds, which
-/// refuses every start of the stream rather than the configuration
+/// when its table gives none
 /// (a-label-is-a-share-of-its-streams-agents-and-nothing-more).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Share {
@@ -255,8 +247,6 @@ pub struct Share {
     pub owed: u32,
     #[serde(default)]
     pub reserved: u32,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub unknown: Vec<String>,
 }
 
 /// A selector's match: the repository it names, by its address or its
@@ -755,7 +745,7 @@ pub struct HostSettings {
     /// For the kind in one repository.
     pub repository: KindSettings,
     /// For every kind in the repository, its
-    /// `[repos."<repository>".agents]`, beneath its table for the kind.
+    /// `[repositories."<repository>".agents]`, beneath its table for the kind.
     #[serde(default)]
     pub every_kind: Settings,
     /// For the kind in every repository.

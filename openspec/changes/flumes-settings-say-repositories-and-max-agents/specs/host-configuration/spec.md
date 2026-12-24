@@ -37,7 +37,8 @@ table, since that program reads them, nor inside an account's `env` or
 
 The words that refuse an unknown key, an old key or a length of time
 with no unit SHALL give the value of a length of time alone, and of no
-other key, since a file can hold a secret.
+other key, since a file can hold a secret. They MAY name a selector by
+its match, and SHALL give a stream or a label in the selector to write.
 
 #### Scenario: A key beside a program's settings
 
