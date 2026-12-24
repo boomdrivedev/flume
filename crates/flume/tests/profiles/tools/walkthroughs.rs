@@ -792,7 +792,7 @@ fn a_notice_reaches_a_fixs_agent_at_work() {
         stage(status, "code")["state"] == "begun"
     });
     let messaged = walk.flume(&["message", "fix--one", LOOK]);
-    let key = messaged["acted"]["status"]["messages"][0]["key"]
+    let key = messaged["acted"]["key"]
         .as_str()
         .unwrap_or_else(|| panic!("no message's key: {messaged}"))
         .to_string();

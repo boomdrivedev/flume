@@ -131,10 +131,12 @@ enum Command {
     },
     /// The exact prompt a stage would be sent at its next start.
     Prompt { place: String, stage: String },
-    /// Message a place's agent or a role's address: a place's agent is
-    /// handed the words as a prompt once it waits; a role's address,
-    /// `<stream>/<role>`, keeps them as a delivery its session takes at its
-    /// next wait.
+    /// Message a place's agent or a role's address, `<stream>/<role>`: the
+    /// words wait at the agent's address, whatever the agent does, a notice
+    /// of one line tells it that something waits, and it reads them whole by
+    /// `flume inbox` and confirms them by `flume confirm`. `flume status`
+    /// gives each message with whether it waits, was noticed or is
+    /// confirmed.
     #[command(alias = "tell")]
     Message {
         /// A role's address, `<stream>/<role>`; else a place, by its
@@ -1166,20 +1168,25 @@ fn act(
             answers,
         } => {
             let key = key_of(answers)?;
-            if flume_core::message::names_an_address(target) {
+            let (core, answer) = if flume_core::message::names_an_address(target) {
                 let core = build()?;
                 let answering = answering(&core, env, key);
-                core.message_address(target, words, &answering)
+                let answer = core.message_address(target, words, &answering);
+                (core, answer)
             } else if flume_seams::place_of(target).is_some() {
                 let core = build()?;
                 let answering = answering(&core, env, key);
-                core.message_agent(target, words, &answering)
+                let answer = core.message_agent(target, words, &answering);
+                (core, answer)
             } else {
                 let place = named(target)?;
                 let core = build()?;
                 let answering = answering(&core, env, key);
-                core.message_answering(&place, words, &answering)
-            }
+                let answer = core.message_answering(&place, words, &answering);
+                (core, answer)
+            };
+            host_settles(&core, env, &answer);
+            answer
         }
         Command::Answer {
             place,
@@ -1595,6 +1602,29 @@ fn ack_exited(code: i32, build: &dyn Fn() -> Result<Engine, String>) -> Result<S
         on_quiet: false,
     })?;
     Ok(format!("{identity} exited with {code}"))
+}
+
+/// flume host asked to settle the place a message was recorded for, where
+/// a watch keeps the host, so its agent's notice waits for no later settle;
+/// where none does, the act settled the place itself. The answer stands
+/// whether or not flume host takes the ask
+/// (a-place-moves-on-as-soon-as-a-settle-reads-that-it-may).
+fn host_settles(core: &Engine, env: &Env<'_>, answer: &Answer) {
+    let Answer::Acted { place, .. } = answer else {
+        return;
+    };
+    if core.attended() {
+        return;
+    }
+    let _ = crate::served::socket_from(|name| env(name).map(Into::into)).and_then(|socket| {
+        crate::served::settle_at(
+            &socket,
+            &crate::served::Settling {
+                place: place.to_string(),
+                on_quiet: false,
+            },
+        )
+    });
 }
 
 /// What an agent's environment gives in `name`, or the refusal saying the
