@@ -41,7 +41,7 @@ kind's or a repository's table pass undeclared, for flume to judge
 
 - **WHEN** `nix:test` reads the options `services.flume.settings` declares
 - **THEN** `host` declares `multiplexer` and `ends_expire` and no `terminal`, a label declares `owed` and `reserved` and neither `reserve` nor `keep_free`, a stream declares neither `points` nor `pace`, an account declares `name`, `program`, `env`, `max_agents` and `usage`, a selector declares `match`, with `repository` and `kind`, `stream` and `label`, and a kind, a repository and a repository's kind declare no `stream` and no `label`; no count is declared as `agents`, and no `repos`
-- **AND** `host.terminal`, which flume reads as `multiplexer` and refuses beside it, passes undeclared to be refused
+- **AND** `host.terminal`, which flume refuses naming `multiplexer`, passes undeclared to be refused
 
 #### Scenario: A kind's stream passes undeclared
 

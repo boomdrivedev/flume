@@ -22,6 +22,30 @@ every stream's agents together (70, 143, C.7).
 - **WHEN** the host's configuration declares no stream
 - **THEN** every place runs in `default`, bounded by `[host] max_agents` alone (70)
 
+### Requirement: The three settings' values
+
+`multiplexer` and `terminal_app` SHALL be names and `title` a text, and
+`view` SHALL be `terminal` or `app`, any other value refusing the
+configuration; `[host] terminal`, the older name of `[host]
+multiplexer`, SHALL refuse the configuration naming `multiplexer`
+(186, 190, C.7;
+`until-an-outside-account-holds-data-each-tool-reads-only-the-newest-format`).
+
+#### Scenario: The word written before
+
+- **WHEN** the host's configuration gives `[host] terminal = "herdr"`, and then `[host] terminal = "herdr"` and `multiplexer = "printed"` together
+- **THEN** each is refused as `[host] terminal is now multiplexer` (C.7)
+
+#### Scenario: A view no word names
+
+- **WHEN** `[streams.work]` gives `view = "tab"`
+- **THEN** the configuration is refused naming `streams.work`'s `view` and its two values (C.7)
+
+#### Scenario: A title that is no text
+
+- **WHEN** `[streams.work]` gives `title = 3`
+- **THEN** the configuration is refused naming `streams.work`'s `title` (C.7)
+
 ### Requirement: A bound on agents is a whole number from 1
 
 The host's bound and each stream's SHALL each be a whole number of

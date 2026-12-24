@@ -6,7 +6,7 @@
 
 The host's configuration SHALL be read from
 `$XDG_CONFIG_HOME/flume/config.toml` at every start: `[host]` `max_agents`,
-`terminal` and `pool`; `[streams.<stream>]`; `[pools.<pool>]`; agents'
+`multiplexer` and `pool`; `[streams.<stream>]`; `[pools.<pool>]`; agents'
 model, mode and instructions by kind and by repository and kind, each
 with `.stages.<stage>`; and `[[selectors]]`, and no
 `[roles]` (193). A key left out SHALL be no bound, the printed command,

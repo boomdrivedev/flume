@@ -33,19 +33,37 @@ table, since that program reads them, nor inside an account's `env` or
 - **WHEN** the unit test `known_keys_a_programs_settings_are_its_own` reads `[agents.programs.claude.settings]` giving `repos = 3`, `agents = "x"` and `keep_open = "0"`
 - **THEN** the file is read, and the settings hold the three as written
 
+### Requirement: A refusal gives no value but a length of time
+
+The words that refuse an unknown key, an old key or a length of time
+with no unit SHALL give the value of a length of time alone, and of no
+other key, since a file can hold a secret.
+
+#### Scenario: A key beside a program's settings
+
+- **WHEN** the unit test `known_keys_a_refusal_gives_no_other_value` reads `[agents]` with `keep_open = "90"`, `[agents.programs.claude]` with `token = "s3cret-1"`, and `[agents.programs.claude.settings]` with `apiKey = "s3cret-2"` and `keep_open = "0"`
+- **THEN** the refusal names `agents.programs.claude`'s `token` and gives `"90s"` to write for `"90"`, and holds neither secret nor any key of the program's settings
+
 ### Requirement: An old key is refused naming the new one
 
 flume SHALL refuse `repos`, and `agents` where it is a count of agents
-in `[host]`, a stream or an account. The words SHALL name
-`repositories` and `max_agents` as what to write in its place. A
+in `[host]`, a stream or an account, and `[host] terminal`. The words
+SHALL name `repositories`, `max_agents` and `multiplexer` as what to
+write in its place. A
 `[host] pin` SHALL be refused the same way where it names a key by its
 old name. No old key SHALL be read as its new one
-(`settings-keys-that-mislead-take-a-plainer-name`).
+(`settings-keys-that-mislead-take-a-plainer-name`,
+`until-an-outside-account-holds-data-each-tool-reads-only-the-newest-format`).
 
 #### Scenario: Each old key
 
 - **WHEN** the unit test `known_keys_an_old_key_names_the_new_one` reads, one at a time, `[repos."acme/web".agents] model = "opus"`, `[host] agents = 4`, `[streams.work] agents = 3`, an account of `[pools.work]` with `agents = 2`, and `[host] pin = ["streams.work.agents"]`
 - **THEN** each is refused naming the key and what to write: `repositories."acme/web"`, `host.max_agents`, `streams.work.max_agents`, the account's `max_agents`, and the pin `streams.work.max_agents`
+
+#### Scenario: The older name of the multiplexer
+
+- **WHEN** the unit test `known_keys_the_hosts_terminal_is_multiplexer` reads `[host] terminal = "herdr"`, and then the same beside `multiplexer = "printed"`
+- **THEN** each is refused as `[host] terminal is now multiplexer`, and `[host] terminal_app = "ghostty"` is read
 
 ### Requirement: A refusal gives every key to change at once
 
@@ -82,6 +100,11 @@ value to write where a bare number was given, `"0s"` for `"0"`
 
 - **WHEN** the unit test `a_kept_time_reads_in_either_form` reads a start's kept `keep_open` of `2d`, and one of `90` that a launch gave
 - **THEN** the first is 172800 seconds and the second 90
+
+#### Scenario: A place of an older flume
+
+- **WHEN** the test `an_older_places_kept_times_still_read` reads a stored start whose `keep_open` is `"0"`, and one whose `keep_open` is `"90"`, and the test `a_stored_document_with_unknown_still_reads` a place's document that holds a key `unknown`
+- **THEN** the first is kept open for no time, the second for 90 seconds, and the document reads
 
 ## MODIFIED Requirements
 

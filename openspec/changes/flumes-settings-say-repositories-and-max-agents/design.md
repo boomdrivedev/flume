@@ -13,13 +13,13 @@ Flume reads its settings on a computer from `~/.config/flume/config.toml`, the m
 
 ## Goals / Non-Goals
 
-**Goals:** the two new names; one refusal that names every key to change; a unit on each length of time; an order of release in which nothing stops.
+**Goals:** the two new names, and `multiplexer` alone for `[host] terminal`; one refusal that names every key to change; a unit on each length of time; an order of release in which nothing stops.
 
 **Non-Goals:**
 
 - `.config/flume.toml` and the kinds, whose keys `flume-refuses-a-key-that-a-kind-does-not-have` covers.
 - A time given to a command, such as `--stall-after 90` or `--agent keep_open=0`. `a-length-of-time-is-a-whole-number-and-one-unit` covers commands too, and this change leaves that part of it open. It is of the settings on a computer.
-- `[host] terminal`, which Flume still reads as `multiplexer`, and a stream's `points` and `pace`. The accepted table of new names lists none of them.
+- A stream's `points` and `pace`, which the accepted table of new names does not list.
 - The names of JSON fields and of Rust types.
 
 ## Decisions
@@ -33,7 +33,7 @@ The tree marks two things beside a key: a table whose names the writer chooses (
 | Table | Keys |
 |---|---|
 | top of the file | `host`, `streams`, `pools`, `selectors`, `kinds`, `repositories`, `agents`, `telemetry`, `set` |
-| `[host]` | `max_agents`, `multiplexer`, `terminal`, `view`, `terminal_app`, `pool`, `ends_expire`, `max_settles`, `readers_with_storage`, `clones`, `main_checkouts`, `fetcher`, `inbox`, `sources`, `pin` |
+| `[host]` | `max_agents`, `multiplexer`, `view`, `terminal_app`, `pool`, `ends_expire`, `max_settles`, `readers_with_storage`, `clones`, `main_checkouts`, `fetcher`, `inbox`, `sources`, `pin` |
 | `[streams.<stream>]` | `max_agents`, `priority`, `pool`, `threshold`, `session`, `multiplexer`, `view`, `terminal_app`, `title`, `labels`, `kinds` |
 | a stream's label | `owed`, `reserved` |
 | a stream's kind; its stage | `session`, `stages`; `session` |
@@ -56,10 +56,12 @@ One line, the faults joined by `; `, after the file's path, since some readers o
 ```
 
 - The closest key comes from the crate `strsim`, already in `Cargo.lock`. A key is close at a `jaro_winkler` of 0.8 or more. The builder may move the number where the spec's cases ask for it.
+- `[host] terminal` is an old key, `[host] terminal is now multiplexer`, also beside a `multiplexer`: `until-an-outside-account-holds-data-each-tool-reads-only-the-newest-format` has Flume read the newest name alone.
+- The faults stand in the order of their keys in the file.
 - What sits under `[repos]` is judged as if under `[repositories]`, so its own faults are named in the same refusal, by the path to write.
 - A stream or a label in a kind's or a repository's table keeps its words, which give the selector to write.
 - A key that has words of its own today keeps them in place of a closest key: `program`, `env`, `beside`, `stages` and `streams` where an agents table cannot hold them, and `[roles]`.
-- An agent program's settings can hold a secret. The words give the value of a length of time alone, and of no other key.
+- An agent program's settings can hold a secret. The words give the value of a length of time alone, where it is a text or a whole number, and of no other key. A stream or a label in a kind's or a repository's table stays the one exception, since its words are the selector to write.
 
 ### 3. The local layer
 
@@ -71,11 +73,11 @@ A local layer with any fault of the pass is not taken, and the status gives the 
 
 ### 5. Lengths of time
 
-weir's crate is to hold the one reader (`a-length-of-time-is-a-whole-number-and-one-unit`), and has none today. Until it has one, `crates/flume-seams/src/lib.rs` holds `read_time`, which takes a whole number and one of `s`, `m`, `h`, `d` and `w`. Where weir's reader is published when this is built, the builder calls that in its place.
+weir's crate is to hold the one reader (`a-length-of-time-is-a-whole-number-and-one-unit`), and has none at `3577fc4c`, the main that this is built against. Until it has one, `crates/flume-seams/src/lib.rs` holds `read_time`, which takes a whole number and one of `s`, `m`, `h`, `d` and `w`. A later change calls weir's in its place.
 
 - `read_time` reads `keep_open`, `hibernate_after` and `ends_expire`, and the `keep_open` of a source's roles file, which is a settings file too.
 - `read_span` stays for a command's times.
-- A place keeps its `keep_open` and `hibernate_after` as written, and Flume reads them again later (`crates/flume-core/src/end.rs`, `agent_acts.rs`). The value comes from the settings or from a launch, so `read_kept_time` takes what either reader takes. Without it, a kept `"2d"` would read as no time, and become the default hour.
+- A place keeps its `keep_open` and `hibernate_after` as written, and Flume reads them again later (`hibernate_after` in `crates/flume-core/src/end.rs`, `keep_open` in `agent_acts.rs`). The value comes from the settings or from a launch, so `read_kept_time` takes what either reader takes. Without it, a kept `"2d"` would read as no time, and become the default hour.
 - `ends_expire = "0s"` is refused, since an end expires after at least a second.
 - `an-agent-that-needs-an-answer-is-kept-open-for-a-time` spells no time as `0`. This design keeps its meaning and writes it `"0s"`, as the newer rule on lengths of time has it.
 
@@ -85,7 +87,7 @@ Every field keeps its name: `agents` of a stream, `bound`, `running`, `configura
 
 ### 7. Flume's Nix module
 
-`nix/modules/options.nix` declares `host.max_agents`, a stream's and an account's `max_agents`, and `repositories`. Its `span` takes `0*[1-9][0-9]*[smhdw]`. A key that it does not declare still passes to the file, for Flume to refuse. The fixture `nix/tests/every-key.nix` sets `kinds.change.undeclared`, which Flume now refuses, so it goes.
+`nix/modules/options.nix` declares `host.max_agents`, a stream's and an account's `max_agents`, and `repositories`. It declares no `host.terminal`, as today. Its `span` takes `0*[1-9][0-9]*[smhdw]`. A key that it does not declare still passes to the file, for Flume to refuse. The fixture `nix/tests/every-key.nix` sets `kinds.change.undeclared`, which Flume now refuses, so it goes.
 
 ### 8. A whole file, before and after
 
@@ -203,11 +205,17 @@ What goes wrong out of order: an old Flume on a new file passes over `[host] max
 
 ### 11. What the builder checks again
 
-- `crates/flume-core/src/room.rs` and `crates/flume-seams/src/held.rs` changed on main after this place was cut.
-- The keys of the table in decision 1, against each key that `config.rs` reads by then.
-- Whether weir has published its reader of a length of time.
-- That no stored record or pinned schema holds the `unknown` of decision 4.
-- The lines in decision 9, before a chore starts from them.
+Found at Flume's main `bd768dfbb`, which this place took in:
+
+- `room.rs` and `held.rs` read each place's document once and share it. The three refusals of decision 4 stand in `room.rs` as described.
+- `config.rs` reads the keys of the table in decision 1, and no other.
+- weir's main has no reader of a length of time (decision 5).
+- No place's document and no pinned schema holds the `unknown` of decision 4: only the host's facts, which are read from the settings at each ask. A document that holds the word still reads.
+- crew and Boomdrive are at the revisions that decision 9 was read at, and neither writes `[host] terminal`.
+
+Still to check, before the chores of decision 10 start:
+
+- The lines in decision 9.
 - That nix-darwin and NixOS link the new file and restart `flume host` in one activation. The reader opens the file at each command and each start, so a refusal between the two steps passes on the next read.
 
 ## Risks / Trade-offs

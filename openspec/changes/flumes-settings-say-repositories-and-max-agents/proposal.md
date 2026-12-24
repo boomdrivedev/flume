@@ -12,6 +12,7 @@ Two keys of Flume's settings on a computer mislead. `repos` is `repository` in e
 ## What Changes
 
 - **BREAKING**: `[repos."<owner>/<name>"]` is `[repositories."<owner>/<name>"]`, and the count `agents` is `max_agents` on the host, a stream and an account. The tables of agents' settings, `[agents]` and `[kinds.<kind>.agents]`, keep their name.
+- **BREAKING**: `[host] terminal`, the older name of `[host] multiplexer`, is refused, naming `multiplexer`. `terminal_app` stays.
 - **BREAKING**: Flume refuses a file with a key that it does not know, in the agents' settings too, and names the closest key. An agent program's own settings are that program's, and Flume judges nothing in them.
 - **BREAKING**: a length of time has a unit, `s`, `m`, `h`, `d` or `w`: `keep_open = "0s"`, not `"0"`.
 - One refusal names every such key of the file, each with what to write, so a person changes the file in one go.
@@ -31,7 +32,7 @@ This goes out in the release that first reads `[[selectors]]`, so each computer'
 - `host-configuration`: the refusal of unknown keys, old keys and times with no unit, all in one refusal; the new names in the layers, the pins and status.
 - `host-module`: the module's options under the new names, and its times.
 - `store-profile`: the new names, and the form of `keep_open` and `ends_expire`.
-- `streams`: `max_agents` on the host and a stream.
+- `streams`: `max_agents` on the host and a stream, and `multiplexer` as the one name of the host's multiplexer.
 - `stream-labels`: an unknown key of a label refuses the file and no longer a start.
 - `stream-sessions`: the requirement on a table's other key goes.
 - `seam-contracts`: the host's facts hold no unknown key.
@@ -43,5 +44,6 @@ This goes out in the release that first reads `[[selectors]]`, so each computer'
 - `crates/flume/src/host/`: the reader of the settings, `config.rs`, and a new `known_keys.rs`.
 - `crates/flume-seams`, `crates/flume-core/src/room.rs`, `crates/flume-conformance` and `crates/flume-fakes`: the reader of a length of time, and the unknown keys that they carry today.
 - `nix/`: the options, the rendered file's fixture and their tests.
-- `site/`: the settings' reference, the guide to agents' settings and the install page.
+- `site/`: the settings' reference, the guides to agents' settings and to herdr, and the install page.
+- `plugins/`: the herdr plugin's README and the Claude Code plugin's test of its hooks, which write `terminal`.
 - Outside this repository: crew's Nix module, two files of Boomdrive's, and each computer's own settings. design.md gives their lines and the order.
