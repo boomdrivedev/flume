@@ -104,6 +104,8 @@ struct TerminalState {
     /// nothing typed, until it is taken again.
     sends_refused_to: BTreeMap<String, String>,
     during_send: Option<DuringSend>,
+    /// The answer of each send to an agent, where a test scripted one.
+    send_answers: Option<Sent>,
     open_refusal: Option<String>,
     /// The next open or run left unanswered with these words.
     open_unanswered: Option<String>,
@@ -454,6 +456,7 @@ impl FakeTerminal {
                 send_refused: None,
                 sends_refused_to: BTreeMap::new(),
                 during_send: None,
+                send_answers: None,
                 open_refusal: None,
                 open_unanswered: None,
                 unanswered: BTreeMap::new(),
@@ -625,6 +628,14 @@ impl FakeTerminal {
     /// is in flight, and then goes on as it would.
     pub fn during_next_send(&self, during: impl FnOnce() + Send + 'static) {
         lock(&self.state).during_send = Some(Box::new(during));
+    }
+
+    /// Each send to an agent answers `answer`, where one is given, and as
+    /// it would where none is: a refusal with nothing typed, and any other
+    /// once the text is delivered, as a terminal that typed the line and
+    /// gave no answer within its bound.
+    pub fn answer_sends(&self, answer: Option<Sent>) {
+        lock(&self.state).send_answers = answer;
     }
 
     /// The terminal cannot send to a running agent: it says it sends
@@ -1340,7 +1351,14 @@ impl Terminal for FakeTerminal {
 
     fn send(&self, agent: &Identity, text: &str) -> Sent {
         self.log.push(format!("send {agent}"));
-        self.deliver(agent, text)
+        let scripted = lock(&self.state).send_answers.clone();
+        if let Some(refused @ Sent::Refused { .. }) = scripted {
+            return refused;
+        }
+        match self.deliver(agent, text) {
+            Sent::Sent => scripted.unwrap_or(Sent::Sent),
+            answer => answer,
+        }
     }
 
     /// Delivered and refused as `send` is, logged `send-watching

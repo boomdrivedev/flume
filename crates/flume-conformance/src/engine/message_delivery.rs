@@ -100,6 +100,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_channel_not_reached,
         },
         Scenario {
+            name: "end delivery: A send with no answer: a notice typed into a fix's agent whose terminal gives no answer is handed over once and the message noticed, the next settle typing nothing and the one after ten minutes unread typing the line again with no second hand-over",
+            cites: &["43", "54"],
+            run: a_send_with_no_answer,
+        },
+        Scenario {
+            name: "end delivery: A send the start's terminal refused: no hand-over is recorded and no claim left, the message still waiting, and the next settle types the line and records its one hand-over",
+            cites: &["43", "54"],
+            run: a_send_refused,
+        },
+        Scenario {
             name: "messages: a message with no watch over the host is noticed by its own act",
             cites: &["53", "54"],
             run: with_no_watch_over_the_host,
@@ -782,6 +792,80 @@ fn a_channel_not_reached(_: &()) -> Outcome {
             .iter()
             .any(|line| line.contains("no socket is there")),
         "flume's log says not why the channel was not reached"
+    );
+    Ok(())
+}
+
+fn a_send_with_no_answer(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_watch();
+    let id = fix_for(&world, "one", &["ops"])?;
+    let agent = code("one", 1);
+    let address = world.address(&id)?;
+    let key = world.message(&id, "ops", "commit lock.rs")?;
+    let line = world.notice(&address, &[&key])?;
+    let handed = vec![(address, DeliveredBy::Notice)];
+    world.terminal.answer_sends(Some(Sent::Unknown {
+        why: "no answer within its bound".into(),
+    }));
+    world.settle(&id);
+    world.terminal.answer_sends(None);
+    let noticed = world.host.now();
+    ensure_eq!(world.typed(&agent), vec![line.clone()], "the line typed");
+    ensure_eq!(world.handovers(&key), handed, "the hand-overs");
+    let message = message_of(&world, &id, &key)?;
+    ensure_eq!(
+        (message.state, message.noticed_at),
+        (MessageState::Noticed, Some(noticed)),
+        "the message once its send had no answer"
+    );
+    world.host.advance(MINUTE);
+    world.settle(&id);
+    ensure_eq!(world.typed(&agent).len(), 1, "typed a minute later");
+    world.host.advance(9 * MINUTE);
+    world.settle(&id);
+    ensure_eq!(
+        world.typed(&agent),
+        vec![line.clone(), line],
+        "typed after ten minutes unread"
+    );
+    ensure_eq!(world.handovers(&key), handed, "the hand-overs at the end");
+    Ok(())
+}
+
+fn a_send_refused(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_watch();
+    let id = fix_for(&world, "one", &["ops"])?;
+    let agent = code("one", 1);
+    let address = world.address(&id)?;
+    let key = world.message(&id, "ops", "commit lock.rs")?;
+    world.terminal.answer_sends(Some(Sent::Refused {
+        reason: "the pane takes no input".into(),
+    }));
+    world.settle(&id);
+    ensure_eq!(world.typed(&agent).len(), 0, "typed by the refused send");
+    ensure_eq!(world.handovers(&key), vec![], "the refused hand-overs");
+    ensure!(
+        Claims::read(&*world.claims)?.is_empty(),
+        "a claim of the refused send stands"
+    );
+    ensure_eq!(
+        message_of(&world, &id, &key)?.state,
+        MessageState::Waiting,
+        "the message once its send was refused"
+    );
+    world.terminal.answer_sends(None);
+    world.settle(&id);
+    ensure_eq!(
+        world.typed(&agent),
+        vec![world.notice(&address, &[&key])?],
+        "typed by the next settle"
+    );
+    ensure_eq!(
+        world.handovers(&key),
+        vec![(address, DeliveredBy::Notice)],
+        "the hand-overs"
     );
     Ok(())
 }
