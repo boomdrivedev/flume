@@ -177,16 +177,6 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["43", "213", "214"],
             run: handed_meanwhile,
         },
-        Scenario {
-            name: "hibernation: A hibernated agent waiting on its answer: east/ops' talk ended short needing an answer and hibernated at the end of its keep-open time takes no message for east/ops, which stays pending until the answer resumes the talk and its agent next waits",
-            cites: &["42", "198", "213", "214"],
-            run: a_hibernated_agent_waiting_on_its_answer,
-        },
-        Scenario {
-            name: "hibernation: A batch the terminal could not hand: east/ops' talk quiet past its hibernate time while the fake terminal refuses every send to east/ops and a message waits there is hibernated by no settle, and once the send is taken and the agent quiet its hibernate time again, a settle hibernates it",
-            cites: &["43", "212", "214"],
-            run: a_batch_the_terminal_could_not_hand,
-        },
     ]
 }
 
@@ -1755,7 +1745,7 @@ fn handed_meanwhile(_: &()) -> Outcome {
     Ok(())
 }
 
-fn a_hibernated_agent_waiting_on_its_answer(_: &()) -> Outcome {
+pub(super) fn a_hibernated_agent_waiting_on_its_answer(_: &()) -> Outcome {
     let world = World::new();
     let id = ops_talking(&world)?;
     stops_short(
@@ -1799,56 +1789,39 @@ fn a_hibernated_agent_waiting_on_its_answer(_: &()) -> Outcome {
         Some(ResumedBy::Answer),
         "what resumed talk"
     );
+    let item = world.carried(&key, OPS)?;
     ensure!(
-        !start.prompt.text.contains("A note for later."),
-        "the answer's resume took the message: {}",
+        start.prompt.text.starts_with(&format!(
+            "The question: {QUESTION}\n\nThe answer: Ship it.\n\n{item}"
+        )),
+        "the answer's resume's prompt: {}",
         start.prompt.text
     );
-    ensure_eq!(
-        handovers_to_ops(&world, &key),
-        0,
-        "hand-overs once answered"
-    );
     world.settle(&id);
     world.settle(&id);
     ensure_eq!(
-        handovers_to_ops(&world, &key),
-        1,
-        "hand-overs once talk's agent waits"
-    );
-    ensure!(
-        world
-            .terminal
-            .notices(OPS)
-            .iter()
-            .any(|notice| notice.contains("A note for later.")),
-        "the message was not sent to east/ops: {:?}",
-        world.terminal.notices(OPS)
+        world.handovers(&key),
+        vec![(OPS.to_string(), DeliveredBy::SessionStart)],
+        "the message's hand-overs once the prompt was received"
     );
     Ok(())
 }
 
-fn a_batch_the_terminal_could_not_hand(_: &()) -> Outcome {
+pub(super) fn a_batch_the_terminal_could_not_hand(_: &()) -> Outcome {
     let world = World::new();
+    world.agent.give_channel();
     let id = ops_talking(&world)?;
     world
-        .terminal
-        .refuse_sends_to(OPS, Some("the pane is gone"));
+        .agent
+        .channel_not_reached(&ops_talk(1), Some("no socket is there"));
     let key = message_ops(&world, "A note for later.")?;
-    ensure_eq!(
-        handovers_to_ops(&world, &key),
-        0,
-        "hand-overs once messaged"
-    );
     settle_through(&world, &id, 10 * 60, 2 * HOUR, "talk")?;
-    world.terminal.refuse_sends_to(OPS, None);
-    world.settle(&id);
-    ensure_eq!(handovers_to_ops(&world, &key), 1, "hand-overs once sent");
     ensure_eq!(
-        world.stage_state(&id, "talk"),
-        Some(StageState::Begun),
-        "talk once its batch was sent"
+        (world.typed(&ops_talk(1)).len(), world.handovers(&key)),
+        (0, vec![]),
+        "the lines typed into talk's pane and the message's hand-overs"
     );
+    world.engine().inbox(OPS, None, true);
     settle_through(&world, &id, 10 * 60, HOUR - 10 * 60, "talk")?;
     world.host.advance(20 * 60);
     world.settle(&id);

@@ -1170,6 +1170,10 @@ fn act(
                 let core = build()?;
                 let answering = answering(&core, env, key);
                 core.message_address(target, words, &answering)
+            } else if flume_seams::place_of(target).is_some() {
+                let core = build()?;
+                let answering = answering(&core, env, key);
+                core.message_agent(target, words, &answering)
             } else {
                 let place = named(target)?;
                 let core = build()?;

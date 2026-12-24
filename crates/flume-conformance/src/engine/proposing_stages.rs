@@ -1179,7 +1179,8 @@ fn nothing_proposed(_: &()) -> Outcome {
     delivered_draft(&world, &id, FakeClaimStore::waiting(&[]))?;
     ended_short_naming_the_origin(&world, &id, 0)?;
     let notices: Vec<String> = world
-        .notice_items(CALLER)
+        .terminal
+        .notices(CALLER)
         .into_iter()
         .filter(|item| item.contains("draft"))
         .collect();

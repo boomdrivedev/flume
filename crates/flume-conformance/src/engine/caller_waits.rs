@@ -671,7 +671,7 @@ fn a_lost_stage_waits_on_its_caller(_: &()) -> Outcome {
     ensure!(world.status(&id)?.stalled, "not stalled at five minutes");
     ensure_eq!(
         stall_notices(&world, "ops"),
-        vec![world.confirming(&format!(
+        vec![world.told_of(&format!(
             "flume: build--one (do the work) stalled: a retry of work [stall/{lost_at}]; read: flume inbox"
         ), "ops")],
         "the stall delivered"
@@ -713,7 +713,7 @@ fn stalled_after_five_minutes(_: &()) -> Outcome {
     for recipient in ["ops", "lead"] {
         ensure_eq!(
             stall_notices(&world, recipient),
-            vec![world.confirming(&notice, recipient)],
+            vec![world.told_of(&notice, recipient)],
             "the stall notices to {recipient}"
         );
     }
@@ -1051,7 +1051,7 @@ fn the_answerer_is_the_recipient(_: &()) -> Outcome {
     // the stall came after it, at the run's wait.
     ensure_eq!(
         world.terminal.notices("east/operator"),
-        vec![world.confirming(
+        vec![world.told_of(
             "flume: change--plan (one of two designs) stalled: a retry of construct [stall/1000000]; read: flume inbox", "east/operator"
         )],
         "the notices into the answerer's run's pane"
@@ -1061,7 +1061,7 @@ fn the_answerer_is_the_recipient(_: &()) -> Outcome {
         .and_then(|held| held.stages[0].start.clone())
         .map(|start| start.prompt.text)
         .unwrap_or_default();
-    let question = world.confirming(
+    let question = world.told_of(
         "flume: change--plan (one of two designs) construct needs an answer, its agent kept open for the answer until 1003600 [stage/construct/1/ended-short]; read: flume inbox", "east/operator"
     );
     ensure!(

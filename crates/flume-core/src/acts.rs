@@ -10,6 +10,7 @@
 use crate::accounts::{Choice, Programs};
 use crate::answer_takes::{mark_sent, same_take, take_words};
 use crate::base::base_place;
+use crate::ends::tidied_in;
 use crate::held::refresh_waiting;
 use crate::hibernate::{hibernated_waiting, hibernating};
 use crate::joined::SharedState;
@@ -1109,6 +1110,7 @@ impl Engine {
                     removed,
                     ..Tidied::default()
                 }),
+                key: None,
             };
         }
         self.give_up(place, force, Act::Drop, Over::Dropped, made)
@@ -1143,6 +1145,7 @@ impl Engine {
                 place: place.clone(),
                 status: None,
                 tidy: Some(only(tidy, place)),
+                key: None,
             };
         };
         if read.state.phase == Phase::Live {
@@ -1183,6 +1186,7 @@ impl Engine {
                 .read(place)
                 .map(|read| self.place_status(&read.state)),
             tidy: Some(only(tidy, place)),
+            key: None,
         }
     }
 
@@ -1399,19 +1403,21 @@ impl Engine {
         }
     }
 
-    /// Hands the agent of the place's current stage `words` as a prompt,
-    /// once it said it started and waits; the words are received or sent
-    /// once more. It is refused with nothing typed when the place has no
-    /// live agent, its agent is asking, or the words are not delivered
-    /// within the bound (a-message-reaches-a-waiting-agent-or-nothing-at-all).
-    /// A message to a place whose stage ended short needing an answer is
-    /// that answer while its agent is kept open for it, and carries the
-    /// stage on in its session. Once the agent is not kept open, the
-    /// message is refused, naming the retry that answers it; but when the
-    /// agent hibernated, the answer resumes its session. A message to a
-    /// place whose stage hibernates resumes it with the message's words. It
-    /// names no key and no one who gives it: [`Engine::message_answering`]
-    /// with neither.
+    /// Messages the agent of the place: the words are recorded in the log
+    /// at the address of the place's agent, whatever the agent does, and
+    /// answered at once, typed into nothing and waited for by no one. A
+    /// notice then tells the agent that they wait
+    /// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+    /// It is refused, recording nothing, for a place whose work is over, a
+    /// base place, which runs no agent, and a place an earlier flume
+    /// launched with no address. A message to a place whose stage ended
+    /// short needing an answer is that answer while its agent is kept open
+    /// for it, and carries the stage on in its session; when the agent
+    /// hibernated, the answer resumes its session; and once the agent is
+    /// let go it waits as any other, the retry that answers the stage named
+    /// by the status answered. A message to a place whose stage hibernates
+    /// resumes it. It names no key and no one who gives it:
+    /// [`Engine::message_answering`] with neither.
     pub fn message(&self, place: &PlaceId, words: &str) -> Answer {
         self.message_answering(place, words, &Answering::default())
     }
@@ -1424,9 +1430,15 @@ impl Engine {
     /// typed, naming the answer that stop-short took, who gave it and
     /// when, or the move the place waits on now.
     pub fn message_answering(&self, place: &PlaceId, words: &str, answering: &Answering) -> Answer {
+        let over = |place: &PlaceId| {
+            format!("the work of the place {place} is over; nothing was recorded")
+        };
         self.settle_acting(place);
         let Some(read) = self.store.read(place) else {
-            return Answer::refused(format!("no place {place} stands on this host"));
+            return Answer::refused(match tidied_in(&self.every_held(), place).next() {
+                Some(_) => over(place),
+                None => format!("no place {place} stands on this host"),
+            });
         };
         if let Some(key) = &answering.key {
             let on_branch = self.on_branch_count(&read.state);
@@ -1435,50 +1447,97 @@ impl Engine {
             }
         }
         if let Some(stage) = waits_on_answer(&read.state) {
-            return match (
-                self.kept_open(&read.state),
-                hibernated_waiting(&read.state),
-            ) {
-                (Some(kept), _) => self.answer(place, &kept, words, Act::Message, answering),
-                (None, Some(index)) => {
-                    self.answer_hibernated(place, index, words, Act::Message, answering)
-                }
-                (None, None) => Answer::refused(format!(
+            if let Some(kept) = self.kept_open(&read.state) {
+                return self.answer(place, &kept, words, Act::Message, answering);
+            }
+            if let Some(index) = hibernated_waiting(&read.state) {
+                return self.answer_hibernated(place, index, words, Act::Message, answering);
+            }
+            // Its agent let go, the stage takes its answer as a retry
+            // alone, so words that name the stop-short are refused, and a
+            // message waits for the next session.
+            if answering.key.is_some() {
+                return Answer::refused(format!(
                     "the stage {stage} of {place} waits on an answer and its agent is no longer kept open; give the answer as a retry: flume retry {place} --words <answer>"
-                )),
-            };
+                ));
+            }
         }
-        // A message to a hibernating stage resumes it, its words the resumed
-        // agent's prompt (a-resume-goes-on-with-the-hibernating-stages-own-session).
-        if let Some(index) = hibernating(&read.state) {
-            return self.message_hibernating(place, index, words);
+        // Any other message waits in the log at the address of the place's
+        // agent, whatever it does
+        // (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+        let held = &read.state;
+        if !matches!(held.phase, Phase::Making { .. } | Phase::Live) {
+            return Answer::refused(over(place));
         }
-        let Some((_, start)) = read.state.live_start() else {
-            // An agent whose exit a settle wrote is named with it.
-            let exited = read
-                .state
-                .current
-                .and_then(|index| read.state.stages[index].start.as_ref())
-                .and_then(|start| {
-                    let observed = start.observed.as_ref()?;
-                    let exit = observed.observation.exit()?;
-                    Some(format!(": its agent {} {}", start.identity, exit.words()))
-                })
-                .unwrap_or_default();
-            return Answer::refused(format!("the place {place} has no live agent{exited}"));
+        let Some(address) = Self::address_of(held) else {
+            return Answer::refused(if base_place(&held.place.kind) {
+                format!(
+                    "{place} is a base place, which runs no agent to message; nothing was recorded"
+                )
+            } else {
+                format!(
+                    "the place {place} was launched before a place's agent had an address: message it once it is launched again; nothing was recorded"
+                )
+            });
         };
-        // An agent whose exit its watch heard takes no message, whether or
-        // not a settle wrote it yet (one-observation-says-whether-a-starts-agent-lives).
-        if let Some(exit) = self.observe(place, start, crate::Look::Life).exit() {
-            return Answer::refused(format!(
-                "the agent {} {}; nothing was typed",
-                start.identity,
-                exit.words()
-            ));
+        let key = match self.record_message(&address, answering.by.as_deref(), words) {
+            Ok(key) => key,
+            Err(why) => return Answer::refused(why),
+        };
+        // A message to a hibernating stage resumes it, what waits at its
+        // address the resumed agent's prompt
+        // (a-resume-goes-on-with-the-hibernating-stages-own-session).
+        if let Some(index) = hibernating(held) {
+            if let Err(why) = self.resume_stage(place, index, ResumedBy::Message, None, &|_| true) {
+                self.log(&format!(
+                    "the place {place} was not resumed by the message {key}: {why}"
+                ));
+            }
+        } else if self.attended() {
+            self.settle_place(place);
         }
-        match self.hand(place, start, words) {
-            Ok(_) => self.acted(Act::Message, place),
-            Err(reason) => Answer::refused(reason),
+        self.messaged(place, key)
+    }
+
+    /// Messages the agent whose address is `address`, a place's own, as
+    /// [`Engine::message_answering`] does for that place; refused where no
+    /// place that stands holds the address, as once it was launched again
+    /// under its name.
+    pub fn message_agent(&self, address: &str, words: &str, answering: &Answering) -> Answer {
+        let place = self
+            .every_held()
+            .iter()
+            .find(|held| {
+                matches!(held.phase, Phase::Making { .. } | Phase::Live)
+                    && Self::address_of(held).as_deref() == Some(address)
+            })
+            .map(|held| held.place.id.clone());
+        match place {
+            Some(place) => self.message_answering(&place, words, answering),
+            None => Answer::refused(format!(
+                "no place that stands holds the address {address}; nothing was recorded"
+            )),
+        }
+    }
+
+    /// The answer to a message recorded under `key` for the agent of
+    /// `place`: the place's status as it then stands, with the key.
+    fn messaged(&self, place: &PlaceId, key: String) -> Answer {
+        match self.acted(Act::Message, place) {
+            Answer::Acted {
+                act,
+                place,
+                status,
+                tidy,
+                ..
+            } => Answer::Acted {
+                act,
+                place,
+                status,
+                tidy,
+                key: Some(key),
+            },
+            answer => answer,
         }
     }
 
@@ -1648,6 +1707,7 @@ impl Engine {
                 .read(place)
                 .map(|read| self.place_status(&read.state)),
             tidy: None,
+            key: None,
         }
     }
 }

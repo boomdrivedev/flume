@@ -509,7 +509,7 @@ fn a_delivery_and_its_record(_: &()) -> Outcome {
     world.settle(&id);
     ensure_eq!(
         world.terminal.notices("ops"),
-        vec![world.confirming(&delivered("one"), "ops")],
+        vec![world.told_of(&delivered("one"), "ops")],
         "the notices to ops"
     );
     let ends = ends(&world, &id)?;
@@ -555,7 +555,7 @@ fn a_delivery_whose_last_words_begin_partial(_: &()) -> Outcome {
     world.settle(&id);
     ensure_eq!(
         world.terminal.notices("ops"),
-        vec![world.confirming(&delivered("part"), "ops")],
+        vec![world.told_of(&delivered("part"), "ops")],
         "the notices to ops"
     );
     let status = world.status(&id)?;
@@ -643,7 +643,7 @@ fn an_idle_agents_stage_ends_short_with_one_notice(_: &()) -> Outcome {
     );
     ensure_eq!(
         world.terminal.notices("ops"),
-        vec![world.confirming(&message, "ops")],
+        vec![world.told_of(&message, "ops")],
         "the one notice to ops"
     );
     ensure_eq!(
@@ -715,7 +715,7 @@ fn an_agent_unread_past_its_limit_is_reported_once(_: &()) -> Outcome {
         "unread/code/1",
         "flume status fix--one",
     );
-    let once = vec![world.confirming(&message, "ops")];
+    let once = vec![world.told_of(&message, "ops")];
     ensure_eq!(world.terminal.notices("ops"), once, "the one notice to ops");
     // Settled again and again for the rest of the hour, the agent unread
     // throughout.
@@ -832,7 +832,7 @@ fn an_agent_waiting_on_its_own_work_past_its_limit_is_reported_once(_: &()) -> O
         "own-work/code/1",
         "flume status fix--one",
     );
-    let once = vec![world.confirming(&message, "ops")];
+    let once = vec![world.told_of(&message, "ops")];
     ensure_eq!(world.terminal.notices("ops"), once, "the one notice to ops");
     // Settled again and again for the rest of the hour, its own work
     // running throughout.
@@ -945,7 +945,7 @@ fn an_agent_killed(_: &()) -> Outcome {
     world.settle(&id);
     ensure_eq!(
         world.terminal.notices("ops"),
-        vec![world.confirming(
+        vec![world.told_of(
             &notice("one", "code lost", "stage/code/1/lost", "flume inbox"),
             "ops"
         )],
@@ -991,7 +991,7 @@ fn a_landing_and_a_failure(_: &()) -> Outcome {
     world.settle(&id);
     ensure!(world.held(&id).is_none(), "the landed place stands");
     let landed = world.git.branch_head(REPOSITORY, "main").ok_or("no main")?;
-    let notices = world.notice_items("ops");
+    let notices = world.terminal.notices("ops");
     for what in [
         "code delivered".to_string(),
         "submission failed".to_string(),
@@ -1048,7 +1048,7 @@ fn a_recipient_asking(_: &()) -> Outcome {
     world.settle(&id);
     ensure_eq!(
         world.terminal.notices("ops"),
-        vec![world.confirming(&delivered("one"), "ops")],
+        vec![world.told_of(&delivered("one"), "ops")],
         "the notices once ops asks nothing"
     );
     Ok(())
@@ -1245,7 +1245,7 @@ fn a_recipient_away_and_back(_: &()) -> Outcome {
     world.settle(&id);
     ensure_eq!(
         world.terminal.notices("ops"),
-        vec![world.confirming(&delivered("one"), "ops")],
+        vec![world.told_of(&delivered("one"), "ops")],
         "the notices once ops is back"
     );
     Ok(())
@@ -1313,7 +1313,7 @@ fn a_landing_with_its_recipient_away(_: &()) -> Outcome {
     ensure_eq!(
         (
             world.terminal.notices("ops").len(),
-            world.notice_items("ops").len()
+            world.terminal.notices("ops").len()
         ),
         (1, 2),
         "the notices once ops is back, its two ends in one"
@@ -2039,7 +2039,7 @@ fn a_standing_agent_waiting(_: &()) -> Outcome {
     let id = delivered_for_planner(&world, "one")?;
     ensure_eq!(
         world.terminal.notices(&at),
-        vec![world.confirming(&delivered("one"), PLANNER)],
+        vec![world.told_of(&delivered("one"), PLANNER)],
         "the notices to the standing agent"
     );
     ensure_eq!(
@@ -2136,7 +2136,7 @@ fn a_standing_agent_asking(_: &()) -> Outcome {
     world.settle(&id);
     ensure_eq!(
         world.terminal.notices(&at),
-        vec![world.confirming(&delivered("one"), PLANNER)],
+        vec![world.told_of(&delivered("one"), PLANNER)],
         "the notices once it waits"
     );
     Ok(())
@@ -2203,7 +2203,7 @@ fn an_agent_revived_under_its_name(_: &()) -> Outcome {
     let one = delivered_for_planner(&world, "one")?;
     ensure_eq!(
         world.terminal.notices(&first),
-        vec![world.confirming(&delivered("one"), PLANNER)],
+        vec![world.told_of(&delivered("one"), PLANNER)],
         "the first agent's notices"
     );
     world.terminal.remove_agent(&first);
@@ -2215,7 +2215,7 @@ fn an_agent_revived_under_its_name(_: &()) -> Outcome {
     world.settle(&one);
     ensure_eq!(
         world.terminal.notices(&revived),
-        vec![world.confirming(&delivered("two"), PLANNER)],
+        vec![world.told_of(&delivered("two"), PLANNER)],
         "the revived agent's notices"
     );
     ensure_eq!(
@@ -2248,7 +2248,7 @@ fn the_session_from_the_addresss_stream(_: &()) -> Outcome {
     world.settle(&id);
     ensure_eq!(
         other.notices(&at),
-        vec![world.confirming(&delivered("one"), "w/planner")],
+        vec![world.told_of(&delivered("one"), "w/planner")],
         "the notices in w's terminal"
     );
     ensure!(
@@ -2283,7 +2283,7 @@ fn the_default_streams_own_session(_: &()) -> Outcome {
     world.settle(&id);
     ensure_eq!(
         world.terminal.notices(&at),
-        vec![world.confirming(&delivered("one"), "default/planner")],
+        vec![world.told_of(&delivered("one"), "default/planner")],
         "the notices in the terminal's own part"
     );
     ensure!(
@@ -2392,7 +2392,7 @@ fn a_lost_talk_with_a_bare_agent(_: &()) -> Outcome {
     );
     ensure_eq!(
         notices,
-        vec![world.confirming(
+        vec![world.told_of(
             "flume: research--one (weigh the options) talk lost, and flume left the agent the terminal brought back in its pane [stage/talk/1/lost]; read: flume inbox", "ops"
         )],
         "the notices to ops"
@@ -2409,7 +2409,7 @@ fn a_lost_talk_with_no_agent(_: &()) -> Outcome {
     ensure!(!end.left_in_pane, "talk's lost end says an agent was left");
     ensure_eq!(
         notices,
-        vec![world.confirming(
+        vec![world.told_of(
             "flume: research--one (weigh the options) talk lost [stage/talk/1/lost]; read: flume inbox", "ops"
         )],
         "the notices to ops"
@@ -3470,7 +3470,8 @@ fn a_place_launched_twice(_: &()) -> Outcome {
     let first_key = format!("fix--twice/{first}/stage/code/1/delivered");
     ensure!(
         world
-            .notice_items("ops")
+            .terminal
+            .notices("ops")
             .iter()
             .any(|notice| notice.ends_with(&format!(
                 "; confirm: flume confirm --recipient ops {first_key}"
@@ -4066,6 +4067,7 @@ fn status_of_an_end_for_a_reader_with_storage(_: &()) -> Outcome {
     ensure_eq!(
         end.owed,
         vec![OwedTo {
+            noticed_at: None,
             recipient: "ops".into(),
             expired: true,
             known: false,
@@ -4323,6 +4325,7 @@ fn a_misspelt_recipient(_: &()) -> Outcome {
         ensure_eq!(
             end.owed,
             vec![OwedTo {
+                noticed_at: None,
                 recipient: "bomdrive".into(),
                 expired: true,
                 known: false,

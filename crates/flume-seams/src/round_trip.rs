@@ -5213,6 +5213,7 @@ fn an_ends_key_and_its_pending_recipients() {
             number: 3,
             readers: recipients.clone(),
             owed: vec![OwedTo {
+                noticed_at: Some(1_796_641_380),
                 recipient: "ops".into(),
                 expired: false,
                 known: false,
@@ -5334,6 +5335,7 @@ fn whom_each_end_is_pending_for() {
                     .any(|owed| owed.delivery.key().as_str() == key)
             })
             .map(|reader| OwedTo {
+                noticed_at: None,
                 recipient: reader.reader.to_string(),
                 expired: false,
                 known: reader.known,

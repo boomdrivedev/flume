@@ -958,7 +958,7 @@ fn s110_a_base_place_and_two_changes_land(_: &()) -> Outcome {
     };
     ensure_eq!(
         world.terminal.notices("ops"),
-        vec![world.confirming(
+        vec![world.told_of(
             &notice(
                 "spring",
                 &format!("submission landed {landed}"),
@@ -1094,7 +1094,7 @@ fn landed_with_no_inbox(_: &()) -> Outcome {
         .ok_or("the submission did not land")?;
     ensure_eq!(
         world.terminal.notices("ops"),
-        vec![world.confirming(
+        vec![world.told_of(
             &notice(
                 "spring",
                 &format!("submission landed {landed}"),
@@ -1173,7 +1173,7 @@ fn s112_a_failed_base_place_takes_a_fix(_: &()) -> Outcome {
             .iter()
             .filter(|text| {
                 **text
-                    == world.confirming(
+                    == world.told_of(
                         &notice_waiting("spring", "submission failed", "submission/1/failed"),
                         "ops",
                     )
@@ -1452,7 +1452,7 @@ fn waiting_on_its_caller(_: &()) -> Outcome {
     ensure_eq!(status.line.short, "stalled", "its line");
     ensure_eq!(
         world.terminal.notices("ops"),
-        vec![world.confirming(
+        vec![world.told_of(
             &notice_waiting(
                 "spring",
                 "stalled: a retry of the submission",
@@ -3323,7 +3323,7 @@ fn a_failed_take_delivered(_: &()) -> Outcome {
     for _ in 0..3 {
         world.settle(&spring);
     }
-    let delivered = vec![world.confirming(
+    let delivered = vec![world.told_of(
         &notice_waiting("spring", "take 1 failed: the check test failed", "take/1"),
         "ops",
     )];

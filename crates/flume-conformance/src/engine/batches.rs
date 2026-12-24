@@ -1,22 +1,22 @@
-//! What a recipient takes at its next wait
-//! (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch):
-//! a recipient's session is typed nothing while it works; at its wait it
-//! takes every delivery owed to it and handed to it by nothing, ends and
-//! messages alike, in the order recorded, as one prompt, each item with
-//! how to confirm it; each is claimed at flume host before the send and
+//! What a recipient is told at its next wait
+//! (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch,
+//! each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice): a
+//! recipient's session is typed nothing while it works; at its wait it is
+//! typed one line for every delivery owed to it that it has not read, ends
+//! and messages alike; each is claimed at flume host before the send and
 //! recorded handed in the store of its delivery on its answer, so two
-//! settles hand it once; a send refused leaves nothing claimed or recorded; and a claim
-//! left sending holds its item out of later batches while the inbox still
-//! gives it.
+//! settles tell it once; a send refused leaves nothing claimed or recorded;
+//! a claim left sending holds its item out of later notices while the inbox
+//! still gives it; and a role's run's start carries what waits whole.
 
 use super::messages::from;
 use super::open_sessions::stops_short;
-use super::role_waking::{configure_at, fix_for, planner_run};
+use super::role_waking::{configure_at, configure_turn, fix_for, planner_run};
 use super::settling::deliver_fix;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::message::message_words;
-use flume_core::{notice_to, way_to_stop_short, Answer, Retry};
+use flume_core::{way_to_stop_short, Answer, Retry};
 use flume_fakes::Plan;
 use flume_seams::*;
 use std::sync::{Arc, Mutex};
@@ -24,47 +24,47 @@ use std::sync::{Arc, Mutex};
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
         Scenario {
-            name: "batch: an end read while its recipient's session works is typed into it never while it works and recorded handed to no one, and the first settle that reads it waiting hands it once, a recipient taking what is pending for it at its wait",
+            name: "batch: an end read while its recipient's session works is typed into it never while it works and recorded handed to no one, and the first settle that reads it waiting tells it once",
             cites: &["43", "54", "95"],
             run: a_recipient_at_work,
         },
         Scenario {
-            name: "batch: two messages and a fix's end for east/ops come while its run's agent works; nothing is typed while it works, and once it goes quiet and its place settles its session takes one prompt holding the two messages and the end in the order recorded, each with its confirm, each recorded handed to the address, a role's deliveries taken as one prompt at its wait",
+            name: "batch: two messages and a fix's end for east/ops come while its run's agent works and its program gives no channel; nothing is typed while it works, and once it goes quiet and its place settles its session is typed one line naming the first message and that three wait, each recorded handed to the address by notice",
             cites: &["S126", "43", "54", "121", "132", "214"],
             run: two_messages_and_an_end_while_a_role_works,
         },
         Scenario {
-            name: "batch: an end handed to madswan/ops by its inbox, then a message for it, gives the next batch to the address the message alone",
+            name: "batch: an end handed to madswan/ops by its inbox, then a message for it, gives the next notice to the address the message alone",
             cites: &["43", "53", "132", "214"],
             run: something_handed_before,
         },
         Scenario {
-            name: "batch: two settles reading ops's batch at once, the second while the first's send is in flight, hand it once, ops taking one prompt and one hand-over recorded",
+            name: "batch: two settles reading what waits for ops at once, the second while the first's send is in flight, tell it once, ops taking one line and one hand-over recorded",
             cites: &["43", "75"],
             run: two_settles_at_once,
         },
         Scenario {
-            name: "batch: a send of ops's batch the terminal refuses records no hand-over and leaves no claim, and the next settle that reads ops waiting hands the batch",
+            name: "batch: a send of ops's notice the terminal refuses records no hand-over and leaves no claim, and the next settle that reads ops waiting sends it",
             cites: &["43", "75", "95"],
             run: a_send_refused,
         },
         Scenario {
-            name: "batch: a claim of ops's end left sending, as by a settle ended mid-send, keeps that end out of the next batch, which holds the new end alone, and ops's inbox gives both",
+            name: "batch: a claim of ops's end left sending, as by a settle ended mid-send, keeps that end out of the next notice, which names the new end alone, and ops's inbox gives both",
             cites: &["43", "75"],
             run: a_settle_ended_mid_send,
         },
         Scenario {
-            name: "batch: a message to madswan/planner, whose standing agent works, is typed into it never while it works, and the host's watch's settle once it waits hands it the message once, recorded handed by message, a role's messages taken at its wait",
+            name: "batch: a message to madswan/planner, whose standing agent works, is typed into it never while it works, and the host's watch's settle once it waits types it one notice, recorded handed by notice",
             cites: &["43", "53", "132", "214"],
             run: a_message_to_a_standing_agent_at_the_watchs_settle,
         },
         Scenario {
-            name: "batch: a message for east/ops while its run's plan ended short needing an answer, its agent kept open, is typed into its session never and handed to none; once a retry answers the stop-short and the agent goes quiet again, the next settle hands it the message, a delivery never taken for the answer",
+            name: "batch: a message for east/ops while its run's plan ended short needing an answer, its agent kept open, is posted or typed into its session never and handed to none; once a retry answers the stop-short, the next settle posts one notice of it",
             cites: &["42", "53", "132", "198", "214"],
             run: a_message_while_the_run_waits_on_its_answer,
         },
         Scenario {
-            name: "batch: a message and a fix's end pending for east/planner when its run's start fills its prompt go in that prompt after the kind's template and before the way to stop short, each with its confirm, a role's run's first prompt carrying its batch",
+            name: "batch: a message and a fix's end pending for east/planner when its run's start fills its prompt go in that prompt after the kind's template and before the way to stop short, each with when it was recorded and its confirm, and each is recorded handed by the session's start",
             cites: &["28", "43", "132", "214"],
             run: the_first_prompt_carries_the_batch,
         },
@@ -74,44 +74,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_start_that_never_began,
         },
         Scenario {
-            name: "batch: an end for east/planner that comes after its run's prompt was filled and before it was received is handed to none until the run's agent next waits, and then goes in one prompt alone",
+            name: "batch: an end for east/planner that comes after its run's prompt was filled and before it was received is handed to none until a settle reads the prompt received, which posts one notice of it",
             cites: &["37", "38", "43", "132", "214"],
             run: what_came_after_the_prompt,
         },
     ]
-}
-
-/// The items `recipient` was handed in its one prompt, as `owing`
-/// records each key's message: each the message and its confirm, in
-/// `keys`' order, joined as a batch joins them.
-fn batch_of(world: &World, keys: &[String], recipient: &str) -> Result<String, String> {
-    let owing = world.owing();
-    keys.iter()
-        .map(|key| {
-            owing
-                .deliveries
-                .get(key)
-                .map(|delivery| notice_to(&delivery.message, key, recipient))
-                .ok_or_else(|| format!("no delivery under {key}"))
-        })
-        .collect::<Result<Vec<_>, _>>()
-        .map(|items| items.join("\n\n"))
-}
-
-/// Each hand-over of the delivery under `key`: to whom and by what.
-fn handovers(world: &World, key: &str) -> Vec<(String, DeliveredBy)> {
-    world
-        .owing()
-        .deliveries
-        .get(key)
-        .map(|delivery| {
-            delivery
-                .handovers
-                .iter()
-                .map(|handover| (handover.recipient.clone(), handover.by))
-                .collect()
-        })
-        .unwrap_or_default()
 }
 
 /// The claims of the hand-overs in flight that flume host holds.
@@ -165,17 +132,17 @@ fn a_recipient_at_work(_: &()) -> Outcome {
         world.terminal.notices("ops").is_empty(),
         "a notice typed into a session at work"
     );
-    ensure_eq!(handovers(&world, &key), vec![], "the hand-overs at work");
+    ensure_eq!(world.handovers(&key), vec![], "the hand-overs at work");
     world.terminal.set_session_state("ops", AgentState::Waiting);
     world.settle(&id);
     world.settle(&id);
     ensure_eq!(
         world.terminal.notices("ops"),
-        vec![batch_of(&world, std::slice::from_ref(&key), "ops")?],
+        vec![world.notice("ops", &[&key])?],
         "the notices once ops waits"
     );
     ensure_eq!(
-        handovers(&world, &key),
+        world.handovers(&key),
         vec![("ops".to_string(), DeliveredBy::Notice)],
         "the hand-overs"
     );
@@ -185,12 +152,7 @@ fn a_recipient_at_work(_: &()) -> Outcome {
 fn two_messages_and_an_end_while_a_role_works(_: &()) -> Outcome {
     let world = World::new();
     let ops = "east/ops";
-    configure_at(
-        &world,
-        ops,
-        "Read what is pending for you.",
-        planner_run(None, None),
-    );
+    configure_turn(&world, ops, planner_run(None, None));
     ensure!(world.engine.wake(ops).refusal().is_none(), "the wake");
     let run = World::id("turn", "east-ops");
     world.settle(&run);
@@ -212,39 +174,23 @@ fn two_messages_and_an_end_while_a_role_works(_: &()) -> Outcome {
         &from(Some("operator")),
     ))?;
     let (_, end) = delivered_for(&world, "one", ops)?;
-    ensure!(
-        world.terminal.notices(ops).is_empty(),
-        "something typed while the run works: {:?}",
-        world.terminal.notices(ops)
-    );
+    ensure_eq!(world.typed(&agent).len(), 0, "typed while the run works");
     world.terminal.set_state(&agent, AgentState::Waiting);
     world.settle(&run);
     ensure_eq!(
-        world.terminal.notices(ops),
-        vec![batch_of(
-            &world,
-            &[first.clone(), second.clone(), end.clone()],
-            ops
-        )?],
-        "the one prompt the run's session took"
+        world.typed(&agent),
+        vec![world.notice(ops, &[&first, &second, &end])?],
+        "the one line the run's session was typed"
     );
-    for (key, by) in [
-        (&first, DeliveredBy::Message),
-        (&second, DeliveredBy::Message),
-        (&end, DeliveredBy::Notice),
-    ] {
+    for key in [&first, &second, &end] {
         ensure_eq!(
-            handovers(&world, key),
-            vec![(ops.to_string(), by)],
+            world.handovers(key),
+            vec![(ops.to_string(), DeliveredBy::Notice)],
             format!("the hand-overs of {key}")
         );
     }
     world.settle(&run);
-    ensure_eq!(
-        world.terminal.notices(ops).len(),
-        1,
-        "prompts after a settle"
-    );
+    ensure_eq!(world.typed(&agent).len(), 1, "lines after a settle");
     Ok(())
 }
 
@@ -258,7 +204,7 @@ fn something_handed_before(_: &()) -> Outcome {
     let (id, end) = delivered_for(&world, "one", ops)?;
     world.engine.inbox(ops, None, false);
     ensure_eq!(
-        handovers(&world, &end),
+        world.handovers(&end),
         vec![(ops.to_string(), DeliveredBy::Inbox)],
         "the end's hand-overs"
     );
@@ -271,7 +217,7 @@ fn something_handed_before(_: &()) -> Outcome {
     world.settle(&id);
     ensure_eq!(
         world.terminal.notices(&at),
-        vec![batch_of(&world, std::slice::from_ref(&message), ops)?],
+        vec![world.notice(ops, &[&message])?],
         "the next batch to the address"
     );
     Ok(())
@@ -299,7 +245,7 @@ fn two_settles_at_once(_: &()) -> Outcome {
     );
     ensure_eq!(world.terminal.notices("ops").len(), 1, "prompts to ops");
     ensure_eq!(
-        handovers(&world, &key),
+        world.handovers(&key),
         vec![("ops".to_string(), DeliveredBy::Notice)],
         "the hand-overs"
     );
@@ -322,13 +268,13 @@ fn a_send_refused(_: &()) -> Outcome {
         });
     world.settle(&id);
     ensure!(world.terminal.notices("ops").is_empty(), "a notice typed");
-    ensure_eq!(handovers(&world, &key), vec![], "the hand-overs");
+    ensure_eq!(world.handovers(&key), vec![], "the hand-overs");
     ensure_eq!(claims(&world)?, vec![], "the claims left");
     world.terminal.set_session_state("ops", AgentState::Waiting);
     world.settle(&id);
     ensure_eq!(
         world.terminal.notices("ops"),
-        vec![batch_of(&world, std::slice::from_ref(&key), "ops")?],
+        vec![world.notice("ops", &[&key])?],
         "the notices at the next settle"
     );
     Ok(())
@@ -355,11 +301,11 @@ fn a_settle_ended_mid_send(_: &()) -> Outcome {
     world.settle(&two);
     ensure_eq!(
         world.terminal.notices("ops"),
-        vec![batch_of(&world, std::slice::from_ref(&second), "ops")?],
+        vec![world.notice("ops", &[&second])?],
         "the next batch"
     );
     ensure_eq!(
-        handovers(&world, &first),
+        world.handovers(&first),
         vec![],
         "the first end's hand-overs"
     );
@@ -393,12 +339,12 @@ fn a_message_to_a_standing_agent_at_the_watchs_settle(_: &()) -> Outcome {
     world.engine.settle_every(30);
     ensure_eq!(
         world.terminal.notices(&at),
-        vec![batch_of(&world, std::slice::from_ref(&key), planner)?],
+        vec![world.notice(planner, &[&key])?],
         "the message handed at the watch's settle"
     );
     ensure_eq!(
-        handovers(&world, &key),
-        vec![(planner.to_string(), DeliveredBy::Message)],
+        world.handovers(&key),
+        vec![(planner.to_string(), DeliveredBy::Notice)],
         "the hand-overs"
     );
     Ok(())
@@ -406,6 +352,7 @@ fn a_message_to_a_standing_agent_at_the_watchs_settle(_: &()) -> Outcome {
 
 fn a_message_while_the_run_waits_on_its_answer(_: &()) -> Outcome {
     let world = World::new();
+    world.agent.give_channel();
     let ops = "east/ops";
     configure_at(
         &world,
@@ -438,11 +385,12 @@ fn a_message_while_the_run_waits_on_its_answer(_: &()) -> Outcome {
         &from(Some("operator")),
     ))?;
     world.settle(&run);
-    ensure!(
-        world.terminal.notices(ops).is_empty(),
-        "something typed while the run waits on its answer"
+    ensure_eq!(
+        (world.agent.posted(&agent).len(), world.typed(&agent).len()),
+        (0, 0),
+        "the posts and the lines typed while the run waits on its answer"
     );
-    ensure_eq!(handovers(&world, &key), vec![], "the message's hand-overs");
+    ensure_eq!(world.handovers(&key), vec![], "the message's hand-overs");
     let retried = world.engine.retry(
         &run,
         Retry::Stage("plan".into()),
@@ -458,9 +406,9 @@ fn a_message_while_the_run_waits_on_its_answer(_: &()) -> Outcome {
     world.terminal.set_state(&agent, AgentState::Waiting);
     world.settle(&run);
     ensure_eq!(
-        world.terminal.notices(ops),
-        vec![batch_of(&world, std::slice::from_ref(&key), ops)?],
-        "the message handed once the run took its answer"
+        world.agent.posted(&agent),
+        vec![world.notice(ops, &[&key])?],
+        "the notices once the run took its answer"
     );
     Ok(())
 }
@@ -504,28 +452,26 @@ fn the_first_prompt_carries_the_batch(_: &()) -> Outcome {
     let run = World::id("turn", "east-planner");
     let agent = World::identity("turn", "east-planner", "plan", 1);
     let prompt = prompt_of(&world, &run, 1);
-    let batch = batch_of(&world, &[message.clone(), end.clone()], PLANNER)?;
+    let batch = [&message, &end]
+        .map(|key| world.carried(key, PLANNER))
+        .into_iter()
+        .collect::<Result<Vec<_>, _>>()?
+        .join("\n\n");
     let way = way_to_stop_short(&*world.agent, &agent);
     ensure!(
         prompt.starts_with(&format!("{template}\n\n{batch}\n\n{way}")),
         "the run's first prompt: {prompt}"
     );
     world.settle(&run);
-    for (key, by) in [
-        (&message, DeliveredBy::Message),
-        (&end, DeliveredBy::Notice),
-    ] {
+    for key in [&message, &end] {
         ensure_eq!(
-            handovers(&world, key),
-            vec![(PLANNER.to_string(), by)],
+            world.handovers(key),
+            vec![(PLANNER.to_string(), DeliveredBy::SessionStart)],
             format!("the hand-overs of {key}")
         );
     }
     ensure_eq!(claims(&world)?, vec![], "the claims left");
-    ensure!(
-        world.terminal.notices(PLANNER).is_empty(),
-        "a notice into the run's pane"
-    );
+    ensure_eq!(world.typed(&agent).len(), 0, "lines into the run's pane");
     Ok(())
 }
 
@@ -541,7 +487,7 @@ fn a_start_that_never_began(_: &()) -> Outcome {
     world.agent.receives_at(&first, None);
     let (_, end) = delivered_for(&world, "one", PLANNER)?;
     let run = World::id("turn", "east-planner");
-    let item = batch_of(&world, std::slice::from_ref(&end), PLANNER)?;
+    let item = flume_core::confirm_command(PLANNER, &[&end]);
     ensure!(
         prompt_of(&world, &run, 1).contains(&item),
         "the first start's prompt carries not the end"
@@ -557,7 +503,7 @@ fn a_start_that_never_began(_: &()) -> Outcome {
         "the run's first start"
     );
     ensure_eq!(claims(&world)?, vec![], "the claims once it never began");
-    ensure_eq!(handovers(&world, &end), vec![], "the end's hand-overs");
+    ensure_eq!(world.handovers(&end), vec![], "the end's hand-overs");
     let retried = world.engine.retry(&run, Retry::Current, None, true);
     ensure!(retried.refusal().is_none(), "the retry: {retried:?}");
     ensure!(
@@ -570,6 +516,7 @@ fn a_start_that_never_began(_: &()) -> Outcome {
 
 fn what_came_after_the_prompt(_: &()) -> Outcome {
     let world = World::new();
+    world.agent.give_channel();
     configure_at(
         &world,
         PLANNER,
@@ -583,11 +530,12 @@ fn what_came_after_the_prompt(_: &()) -> Outcome {
     world.settle(&run);
     let (one, end) = delivered_for(&world, "one", PLANNER)?;
     world.settle(&one);
-    ensure!(
-        world.terminal.notices(PLANNER).is_empty(),
-        "a notice before the run's prompt was received"
+    ensure_eq!(
+        world.agent.posted(&agent).len(),
+        0,
+        "notices before the run's prompt was received"
     );
-    ensure_eq!(handovers(&world, &end), vec![], "the end's hand-overs");
+    ensure_eq!(world.handovers(&end), vec![], "the end's hand-overs");
     world.agent.set_started(&agent, Reading::Yes);
     world.settle(&run);
     ensure_eq!(
@@ -601,9 +549,9 @@ fn what_came_after_the_prompt(_: &()) -> Outcome {
         "the run's prompt carries the end that came after it"
     );
     ensure_eq!(
-        world.terminal.notices(PLANNER),
-        vec![batch_of(&world, std::slice::from_ref(&end), PLANNER)?],
-        "the end handed at the run's wait"
+        world.agent.posted(&agent),
+        vec![world.notice(PLANNER, &[&end])?],
+        "the notice of the end once it was received"
     );
     Ok(())
 }

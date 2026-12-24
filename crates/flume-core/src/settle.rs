@@ -407,13 +407,15 @@ impl Engine {
 
     /// What a settle of every place, and a settle of the places where
     /// something is pending, does once for the host, after each place's
-    /// own steps: each role's address a message is pending for,
-    /// handed to it by nothing, woken where its source gives it a run and
-    /// none stands; and the batch of every recipient a delivery is pending
-    /// for handed at its wait, so a message to a standing agent or a
-    /// session no place's settle reaches is handed
+    /// own steps: the sender of each message left unconfirmed at a place
+    /// that ended told, once; each role's address with a message it has not
+    /// read woken, where its source gives it a run and none stands; and
+    /// every recipient told of what waits for it by one notice, so a
+    /// standing agent or a session no place's settle reaches is told
+    /// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice)
     /// (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
     fn settle_host(&self) {
+        self.tell_senders();
         self.wake_for_messages();
         self.hand_batches(None);
     }

@@ -1004,13 +1004,17 @@ pub struct EndDelivery {
     pub handovers: Vec<Delivery>,
 }
 
-/// A recipient an end is owed to: whether its delivery has expired, and
-/// whether anything was ever confirmed under the recipient's name.
+/// A recipient an end is owed to: whether its delivery has expired,
+/// whether anything was ever confirmed under the recipient's name, and,
+/// where status gives it, when the last notice that covered the end was
+/// posted to the recipient.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OwedTo {
     pub recipient: String,
     pub expired: bool,
     pub known: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub noticed_at: Option<Seconds>,
 }
 
 /// A recipient whose position passed an end, and when the confirm that
@@ -1245,12 +1249,13 @@ impl EndHeld {
             .unwrap_or_default()
     }
 
-    /// Whether a hand-over of the end's delivery to `recipient` is
-    /// recorded.
-    pub fn handed_to(&self, place: &PlaceRecord, owing: &Owing, recipient: &str) -> bool {
+    /// Whether anything but a notice handed the end's delivery to
+    /// `recipient`: a notice says that it waits, and gives nothing of it
+    /// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+    pub fn read_by(&self, place: &PlaceRecord, owing: &Owing, recipient: &str) -> bool {
         self.handovers(place, owing)
             .iter()
-            .any(|handover| handover.recipient == recipient)
+            .any(|handover| handover.recipient == recipient && handover.by != DeliveredBy::Notice)
     }
 
     /// Whether a notice carries it to a recipient a pane holds, and a wake

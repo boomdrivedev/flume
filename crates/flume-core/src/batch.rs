@@ -1,52 +1,45 @@
-//! What a recipient takes at its next wait
-//! (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
-//! A recipient's batch is every delivery whose readers name it, owed to
-//! it, handed to it by nothing and claimed for it by nothing, but a
-//! drop's or a done's end, which no notice carries, in the order they
-//! were recorded and by number within one store: each item the
-//! delivery's message followed by the way that recipient confirms it, the
-//! items joined by one blank line. It is handed only while the
-//! recipient's session reads waiting, never working, asking or unknown:
-//! claimed at flume host, the stores read again and each item another way
-//! handed to the recipient meanwhile dropped, sent by the terminal's
-//! `send_to`, and, on the send's answer, each item's hand-over committed
-//! in the store of its delivery, by `notice` for an end and by `message`
-//! for a message, at the claim's time, and the claims let go of; where
-//! that commit fails, the claims are marked answered, and the next settle
-//! records each at its time, once. A send refused or not found lets go of
-//! the claims and records nothing, so the next settle hands the batch
-//! again. A claim a settle ended mid-send leaves sending is recorded by no
-//! other settle, and holds its items out of every later batch, the inbox,
-//! a wait or the session's start still handing them; a claim whose
-//! delivery another way handed is let go of by the next claim. A claim
-//! does not outlive flume host
-//! (flume-host-holds-the-claims-of-hand-overs-in-flight). A settle of one
-//! place hands the batch of each recipient of its ends pending and, for a
-//! role's run, of its own address; a settle of every place hands the batch
-//! of every recipient a delivery is pending for, once each in the pass.
+//! What waits at an address and how its agent learns of it
+//! (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice,
+//! a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
+//! A recipient's session is given no words of what waits: one line, the
+//! notice, says what does and names the inbox that gives it. The notice
+//! goes through the channel of the program of the live start of the
+//! recipient's place, whatever its agent does, or else is typed by that
+//! start's terminal once the agent waits; into a standing agent or any
+//! other session it is typed at its wait. While it stands over anything
+//! unread, what comes waits for the next one, which is posted after ten
+//! minutes and then after twice as long each time, a day at most, to an
+//! agent that waits or ended a turn since, and to none that asks a person.
+//! The first notice that covers a delivery is its hand-over by `notice`,
+//! an event of the delivery's store; a repeat hands nothing over, and the
+//! host's own document keeps its times
+//! (a-hosts-own-bookkeeping-stays-apart-from-every-drive). A start's prompt
+//! gives what waits whole, each item with its age and its confirm.
+//!
+//! Every delivery is claimed at flume host before it is sent, and let go
+//! of once its hand-over is committed or its send was not made, so two
+//! settles at once hand it once
+//! (flume-host-holds-the-claims-of-hand-overs-in-flight). A drop's or a
+//! done's end is carried by no notice and no prompt.
 
-use crate::ends::notice_to;
+use crate::deliveries::{
+    is_owed, last_notice, next_notice, notice_due, noticed_at, read_by, unconfirmed, unread,
+    AgentRead,
+};
+use crate::ends::{carried_item, notice_of};
+use crate::hibernate::hibernation_claimed;
 use crate::joined::SharedState;
 use crate::message::is_message_key;
+use crate::open_sessions::waits_on_answer;
 use crate::standing::{Reached, Standing};
+use crate::start::Starts;
 use crate::{Engine, Step};
 use flume_seams::*;
-
-/// One delivery of a recipient's batch: the drive whose store holds it,
-/// its key, its message as recorded, and the way its hand-over is
-/// recorded by, `notice` for an end's and `message` for a message's.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Item {
-    pub drive: String,
-    pub key: String,
-    pub message: String,
-    pub by: DeliveredBy,
-}
 
 /// Whether `key` is the delivery of a drop's or a done's end, which no
 /// notice carries. The end of a place with nothing left to do is carried by
 /// one, as a stage's is.
-fn of_an_over(key: &str) -> bool {
+pub(crate) fn of_an_over(key: &str) -> bool {
     !is_message_key(key)
         && key
             .splitn(3, '/')
@@ -54,69 +47,33 @@ fn of_an_over(key: &str) -> bool {
             .is_some_and(|end| matches!(end, "over/dropped" | "over/done"))
 }
 
-/// The way a hand-over of the delivery under `key` is recorded by at a
-/// recipient's wait: `message` for a message's, `notice` for an end's.
-fn way_of(key: &str) -> DeliveredBy {
-    if is_message_key(key) {
-        DeliveredBy::Message
-    } else {
-        DeliveredBy::Notice
-    }
-}
-
-/// The words a recipient is handed: each item's message and the way that
-/// recipient confirms it, joined by one blank line, with nothing before
-/// or after them.
-pub(crate) fn batch_words(items: &[Item], recipient: &str) -> String {
-    items
-        .iter()
-        .map(|item| notice_to(&item.message, &item.key, recipient))
-        .collect::<Vec<_>>()
-        .join("\n\n")
-}
-
-/// Whether the delivery `delivery` is owed to `recipient` and handed to
-/// it by nothing.
-fn unhanded(delivery: &EndDelivery, recipient: &str) -> bool {
-    delivery.owed.iter().any(|owed| owed.recipient == recipient)
-        && !delivery
-            .handovers
-            .iter()
-            .any(|handover| handover.recipient == recipient)
-}
-
-/// `recipient`'s batch as `owing` and `claims` read it, in the order the
-/// deliveries were recorded.
-pub(crate) fn batch(owing: &Owing, claims: &[Claim], recipient: &str) -> Vec<Item> {
-    owing
-        .in_order()
-        .filter(|delivery| !of_an_over(&delivery.key))
-        .filter(|delivery| unhanded(delivery, recipient))
+/// Each delivery of `deliveries` that no claim of `claims` holds for
+/// `recipient`.
+fn unclaimed<'a>(
+    deliveries: Vec<&'a EndDelivery>,
+    claims: &[Claim],
+    recipient: &str,
+) -> Vec<&'a EndDelivery> {
+    deliveries
+        .into_iter()
         .filter(|delivery| {
             !claims
                 .iter()
                 .any(|claim| claim.holds(&delivery.key, recipient))
         })
-        .map(|delivery| Item {
-            drive: delivery.drive.clone(),
-            key: delivery.key.clone(),
-            message: delivery.message.clone(),
-            by: way_of(&delivery.key),
-        })
         .collect()
 }
 
-/// Each recipient a delivery of `owing` is pending for and handed to by
-/// nothing, but a drop's or a done's, once each, in the order the
-/// deliveries were recorded.
-fn pending_recipients(owing: &Owing) -> Vec<String> {
+/// Each recipient that has a delivery to confirm, but a drop's or a
+/// done's, once each, in the order the deliveries were recorded.
+fn owed_recipients(owing: &Owing) -> Vec<String> {
     let mut recipients: Vec<String> = vec![];
     for delivery in owing
         .in_order()
         .filter(|delivery| !of_an_over(&delivery.key))
     {
         for owed in &delivery.owed {
-            if unhanded(delivery, &owed.recipient) && !recipients.contains(&owed.recipient) {
+            if !recipients.contains(&owed.recipient) {
                 recipients.push(owed.recipient.clone());
             }
         }
@@ -124,23 +81,28 @@ fn pending_recipients(owing: &Owing) -> Vec<String> {
     recipients
 }
 
-/// Whether `claim` still stands: its delivery owed to its recipient and
-/// handed to it by nothing, or its store not read, so nothing of it is
-/// known.
+/// Whether `claim` still stands: its store not read, so nothing of its
+/// delivery is known; or its delivery still owed to its recipient and,
+/// where a notice claimed it, read by nothing and handed by no notice since
+/// the claim. A start's stands while its delivery is owed, since its prompt
+/// gives what an earlier session read and never confirmed.
 fn stands(claim: &Claim, owing: &Owing) -> bool {
     owing.unread(&claim.drive)
-        || owing
-            .deliveries
-            .get(&claim.key)
-            .is_some_and(|delivery| unhanded(delivery, &claim.recipient))
+        || owing.deliveries.get(&claim.key).is_some_and(|delivery| {
+            is_owed(delivery, &claim.recipient)
+                && (claim.start.is_some()
+                    || (read_by(delivery, &claim.recipient).is_none()
+                        && noticed_at(delivery, &claim.recipient)
+                            .is_none_or(|noticed| noticed < claim.at)))
+        })
 }
 
-/// The claim of `item` for `recipient` at `at`, `start` the start of a
-/// role's run whose prompt carries it.
-fn claim_of(item: &Item, recipient: &str, at: Seconds, start: Option<&str>) -> Claim {
+/// The claim of `delivery` for `recipient` at `at`, `start` the start
+/// whose prompt carries it.
+fn claim_of(delivery: &EndDelivery, recipient: &str, at: Seconds, start: Option<&str>) -> Claim {
     Claim {
-        drive: item.drive.clone(),
-        key: item.key.clone(),
+        drive: delivery.drive.clone(),
+        key: delivery.key.clone(),
         recipient: recipient.to_string(),
         at,
         sending: true,
@@ -148,23 +110,20 @@ fn claim_of(item: &Item, recipient: &str, at: Seconds, start: Option<&str>) -> C
     }
 }
 
-/// Which claims `items` for `recipient` at `at` are.
-fn claimed_as(items: &[Item], recipient: &str, at: Seconds) -> Vec<Claimed> {
-    items
-        .iter()
-        .map(|item| Claimed {
-            key: item.key.clone(),
-            recipient: recipient.to_string(),
-            at,
-        })
-        .collect()
-}
-
-/// A role's run's start's batch: the start, and the words its prompt
-/// carries.
+/// A start's batch: the start, and the words its prompt carries.
 pub(crate) struct StartBatch {
     pub identity: Identity,
     pub words: String,
+}
+
+/// What a start's prompt carries of what its address is owed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Carries {
+    /// Everything unconfirmed, read or not: a fresh session has read none
+    /// of it.
+    Unconfirmed,
+    /// What is unread: the session the start goes on with has the rest.
+    Unread,
 }
 
 /// The stage's state and the start of `documents` whose identity is
@@ -182,6 +141,39 @@ fn start_of<'a>(
                 .map(|start| (stage.state, start))
         })
     })
+}
+
+/// What a settle reads once of its host for the notices it posts: the
+/// standing agents, and every place.
+#[derive(Default)]
+pub(crate) struct Told {
+    standing: Option<Standing>,
+    places: Option<Vec<SharedState>>,
+}
+
+/// The agent of a place's live start as one settle tells it, read once and
+/// only where something asks.
+struct AgentAt<'a> {
+    engine: &'a Engine,
+    held: &'a HeldState,
+    start: &'a StartHeld,
+    read: std::cell::OnceCell<AgentRead>,
+}
+
+impl AgentAt<'_> {
+    /// What the settle reads of the agent.
+    fn read(&self) -> AgentRead {
+        *self
+            .read
+            .get_or_init(|| self.engine.agent_read(&self.held.place.id, self.start))
+    }
+}
+
+/// Where one notice goes: through the start of the recipient's place, or
+/// into the session a terminal reads waiting.
+enum Through<'a> {
+    Start(&'a AgentAt<'a>),
+    Session(Reached),
 }
 
 impl Engine {
@@ -208,16 +200,43 @@ impl Engine {
         }
     }
 
-    /// Claims `address`'s batch for the start `identity` of its run,
-    /// whose prompt carries it, every start's claims settled first; none
-    /// where nothing is pending at the address.
-    pub(crate) fn claim_for_start(&self, address: &str, identity: &Identity) -> Option<StartBatch> {
-        let documents = self.every_held();
-        self.settle_start_claims(&documents);
-        let items = self.claim_batch(address, self.host.now(), Some(&identity.to_string()))?;
+    /// Claims what `address` is owed, as `carries` gives it, for the start
+    /// `identity`, whose prompt carries it, every start's claims settled
+    /// first and a notice's claims at the address let go of, since the
+    /// session it went to is over; none where nothing waits. Each item says
+    /// when it was recorded, how long ago and how it is confirmed
+    /// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+    pub(crate) fn claim_for_start(
+        &self,
+        address: &str,
+        identity: &Identity,
+        carries: Carries,
+    ) -> Option<StartBatch> {
+        self.settle_start_claims(&self.every_held());
+        let ended: Vec<Claimed> = self
+            .claims_read()
+            .iter()
+            .filter(|claim| claim.recipient == address && claim.start.is_none())
+            .map(Claim::which)
+            .collect();
+        self.release_claims(&ended);
+        let now = self.host.now();
+        let owing = self.owing();
+        let waits = match carries {
+            Carries::Unconfirmed => unconfirmed(&owing, address),
+            Carries::Unread => unread(&owing, address),
+        };
+        let claimed = self.claim_each(waits, address, now, Some(&identity.to_string()));
+        if claimed.is_empty() {
+            return None;
+        }
         Some(StartBatch {
             identity: identity.clone(),
-            words: batch_words(&items, address),
+            words: claimed
+                .iter()
+                .map(|delivery| carried_item(delivery, address, now))
+                .collect::<Vec<_>>()
+                .join("\n\n"),
         })
     }
 
@@ -234,16 +253,13 @@ impl Engine {
         self.release_claims(&which);
     }
 
-    /// Settles each claim a start of a role's run holds for its prompt:
-    /// recorded handed, at its receipt, once the start's prompt is read
-    /// received, by `notice` for an end and by `message` for a message,
-    /// where the claim still stands, and let go of; kept while the start
-    /// is live and its prompt not yet received; and otherwise let go of,
-    /// recording nothing, as for a start read never begun or ended before
-    /// its prompt was received, so the next start or the next wait takes
-    /// them, or for a claim that no longer stands, its delivery handed to
-    /// its recipient another way meanwhile, as by its inbox while a caller
-    /// keeps watch.
+    /// Settles each claim a start holds for its prompt: recorded handed, at
+    /// its receipt, by `session-start`, once the start's prompt is read
+    /// received, where the claim still stands, and let go of; kept while
+    /// the start is live and its prompt not yet received; and otherwise let
+    /// go of, recording nothing, as for a start read never begun or ended
+    /// before its prompt was received, so the next start carries them, or
+    /// for a claim whose delivery was confirmed meanwhile.
     fn settle_start_claims(&self, documents: &[SharedState]) {
         let claims = self.claims_read();
         if claims.iter().all(|claim| claim.start.is_none()) {
@@ -257,15 +273,16 @@ impl Engine {
                 Some((_, start)) if start.prompt.received_at.is_some() => {
                     if stands(claim, &owing) && !owing.unread(&claim.drive) {
                         let at = start.prompt.received_at.unwrap_or(claim.at);
-                        let recorded = self.hand_over_each(
-                            &[(claim.key.clone(), way_of(&claim.key))],
+                        let recorded = self.hand_over(
+                            std::slice::from_ref(&claim.key),
                             &claim.recipient,
+                            DeliveredBy::SessionStart,
                             at,
                             false,
                         );
                         if let Some(Err(why)) = recorded.first() {
                             self.log(&format!(
-                                "a delivery a run's prompt carried was not recorded: {why}"
+                                "a delivery a start's prompt carried was not recorded: {why}"
                             ));
                             continue;
                         }
@@ -279,7 +296,7 @@ impl Engine {
         self.release_claims(&let_go);
     }
 
-    /// Settles the claims of the starts of roles' runs, where any stands.
+    /// Settles the claims of the starts, where any stands.
     fn settle_any_start_claims(&self) {
         if self.claims_read().iter().any(|claim| claim.start.is_some()) {
             self.settle_start_claims(&self.every_held());
@@ -299,9 +316,10 @@ impl Engine {
         }
     }
 
-    /// Hands each batch a settle reads: of one place, each recipient of
-    /// its ends pending and, for a role's run, its own address; of every
-    /// place, every recipient a delivery is pending for, once each.
+    /// Tells each recipient a settle reads of what waits for it: of one
+    /// place, each recipient of its ends pending and its agent's own
+    /// address; of every place, every recipient with anything to confirm,
+    /// once each.
     pub(crate) fn hand_batches(&self, place: Option<&PlaceId>) {
         let recipients: Vec<String> = match place {
             Some(id) => {
@@ -318,167 +336,414 @@ impl Engine {
                         }
                     }
                 }
-                if let Some(address) = held.role.clone() {
+                if let Some(address) = Self::address_of(&held) {
                     if !recipients.contains(&address) {
                         recipients.push(address);
                     }
                 }
                 recipients
             }
-            None => pending_recipients(&self.owing()),
+            None => owed_recipients(&self.owing()),
         };
         self.record_answered();
         self.settle_any_start_claims();
-        if recipients.is_empty() {
-            return;
-        }
-        let mut standing = None;
+        let mut told = Told::default();
         for recipient in recipients {
-            self.hand_batch(&recipient, &mut standing);
+            self.hand_batch(&recipient, &mut told);
         }
     }
 
-    /// Whether a batch is pending for `recipient`: a delivery owed to it,
-    /// but a drop's or a done's, handed to it and claimed for it by
-    /// nothing.
+    /// Whether anything unread at `recipient` is claimed for it by nothing.
     pub(crate) fn batch_pending(&self, recipient: &str) -> bool {
-        !batch(&self.owing(), &self.claims_read(), recipient).is_empty()
+        let owing = self.owing();
+        !unclaimed(unread(&owing, recipient), &self.claims_read(), recipient).is_empty()
     }
 
-    /// Hands `recipient` its batch alone, as a settle would, where its
-    /// session reads waiting.
+    /// Tells `recipient` alone of what waits for it, as a settle would.
     pub(crate) fn hand_batch_to(&self, recipient: &str) {
-        self.hand_batch(recipient, &mut None);
+        self.hand_batch(recipient, &mut Told::default());
     }
 
-    /// Hands `recipient` its batch where it has one and its session reads
-    /// waiting: claimed, read again, sent, and recorded handed on the
-    /// send's answer, or let go of where the send was not made; and, for
-    /// a role's address whose run's stage hibernates, which has no
-    /// session, resumes that stage by its delivery in place of a send
-    /// (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
-    fn hand_batch(&self, recipient: &str, standing: &mut Option<Standing>) {
+    /// Tells `recipient` of what it has not read by one notice, where one
+    /// is due: a stage that hibernates at the address is resumed by what is
+    /// unread in place of a notice; a standing agent and any other session
+    /// is typed the line while it waits; and the agent of a place is told
+    /// through its live start, once its observation is living, its prompt
+    /// is received and its stage waits on no answer
+    /// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice,
+    /// flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
+    fn hand_batch(&self, recipient: &str, told: &mut Told) {
         let now = self.host.now();
-        if batch(&self.owing(), &self.claims_read(), recipient).is_empty() {
+        let owing = self.owing();
+        let every = unread(&owing, recipient);
+        let times = self.notice_times(recipient);
+        if times.is_some()
+            && owing.unread.is_empty()
+            && last_notice(&every, recipient, None).is_none()
+        {
+            self.forget_notices(recipient);
+        }
+        let waits = unclaimed(every, &self.claims_read(), recipient);
+        if waits.is_empty() {
             return;
         }
-        if is_address(recipient) && self.resume_by_delivery(recipient).is_some() {
+        let of_a_place = place_of(recipient).is_some();
+        let addressed = of_a_place || is_address(recipient);
+        if addressed && self.resume_by_delivery(recipient).is_some() {
             return;
         }
-        let standing = standing.get_or_insert_with(|| self.standing());
-        let Some(Reached {
-            terminal,
-            state: AgentState::Waiting,
-            at,
-        }) = self.reached(standing, recipient)
-        else {
-            return;
-        };
-        let Some(items) = self.claim_batch(recipient, now, None) else {
-            return;
-        };
-        // An inbox, a wait or a session's start that handed an item over
-        // between the read and the claim is read now, after the claim,
-        // and that item not sent.
-        let read = self.owing();
-        let (items, gone): (Vec<Item>, Vec<Item>) = items.into_iter().partition(|item| {
-            read.deliveries
-                .get(&item.key)
-                .is_some_and(|delivery| unhanded(delivery, recipient))
-        });
-        if !gone.is_empty() {
-            self.release(recipient, now, &gone);
-        }
-        if items.is_empty() {
-            return;
-        }
-        let why = match terminal.send_to(&at, &batch_words(&items, recipient)) {
-            ToSession::Sent => {
-                self.handed(recipient, now, &items);
+        let last = last_notice(&waits, recipient, times.as_ref());
+        let passed = last
+            .as_ref()
+            .is_none_or(|last| now >= next_notice(&waits, recipient, last));
+        if is_address(recipient) {
+            let standing = told.standing.get_or_insert_with(|| self.standing());
+            if standing.holds(recipient) {
+                if let Some(reached) = passed
+                    .then(|| self.reached(standing, recipient))
+                    .flatten()
+                    .filter(|reached| reached.state == AgentState::Waiting)
+                {
+                    self.tell(recipient, now, Through::Session(reached));
+                }
                 return;
             }
-            ToSession::NotFound => format!("no session is named {at}"),
-            ToSession::Refused { reason } => reason,
-        };
-        self.log(&format!(
-            "the deliveries {} were not handed to {recipient}: {why}",
-            items
+        }
+        if addressed {
+            let places = told.places.get_or_insert_with(|| self.every_held());
+            let id = places
                 .iter()
-                .map(|item| item.key.as_str())
-                .collect::<Vec<_>>()
-                .join(", ")
-        ));
-        self.release(recipient, now, &items);
+                .filter(|held| matches!(held.phase, Phase::Making { .. } | Phase::Live))
+                .find(|held| Self::address_of(held).as_deref() == Some(recipient))
+                .map(|held| held.place.id.clone());
+            if let Some(id) = id {
+                if let Some(read) = self.store.read(&id) {
+                    self.tell_place(&read.state, recipient, now, last.as_ref(), passed);
+                }
+                return;
+            }
+            if of_a_place {
+                self.forget_notices(recipient);
+                return;
+            }
+        }
+        if !passed {
+            return;
+        }
+        if let Some((terminal, AgentState::Waiting)) = self.recipient_terminal(recipient) {
+            self.tell(
+                recipient,
+                now,
+                Through::Session(Reached {
+                    terminal,
+                    state: AgentState::Waiting,
+                    at: recipient.to_string(),
+                }),
+            );
+        }
     }
 
-    /// Claims `recipient`'s batch at flume host, `start` the start of a
-    /// role's run whose prompt carries it, every claim that no longer
-    /// stands let go of first; the items claimed, none where there were
-    /// none or the claims could not be reached. An item another claim
-    /// holds meanwhile is not claimed, so two settles hand it once (75).
-    pub(crate) fn claim_batch(
+    /// Tells the agent of the place `held`, whose address is `recipient`,
+    /// through its live start, `last` the last notice that stands and
+    /// `passed` whether its wait has. A settle that reads the agent waiting
+    /// records that its turn ended since the notice, so a repeat reaches an
+    /// agent that has begun another turn by then.
+    fn tell_place(
         &self,
+        held: &HeldState,
+        recipient: &str,
+        now: Seconds,
+        last: Option<&NoticeTimes>,
+        passed: bool,
+    ) {
+        let Some((_, start)) = held.live_start() else {
+            return;
+        };
+        // What came after a prompt was filled waits for its receipt, since
+        // the agent would take a line before it as its prompt; an agent
+        // kept open takes its answer alone; and one being hibernated is
+        // ending.
+        let ready = held.phase == Phase::Live
+            && start.prompt.received_at.is_some()
+            && waits_on_answer(held).is_none()
+            && !hibernation_claimed(held)
+            && start.handing.is_none_or(|until| now >= until);
+        let known = last.is_some_and(|last| last.turn_ended.is_some());
+        if !ready || (!passed && known) {
+            return;
+        }
+        let agent = AgentAt {
+            engine: self,
+            held,
+            start,
+            read: std::cell::OnceCell::new(),
+        };
+        if last.is_some() {
+            let read = agent.read();
+            // The turn a notice begins is read from the next second on.
+            if read.waits && !known && last.is_some_and(|last| now > last.at) {
+                self.turn_ended(recipient);
+            }
+            if !passed || read.asks {
+                return;
+            }
+        }
+        self.tell(recipient, now, Through::Start(&agent));
+    }
+
+    /// What a settle reads of the agent of `start` for its notice.
+    pub(crate) fn agent_read(&self, id: &PlaceId, start: &StartHeld) -> AgentRead {
+        let Some(agent) = self.agent(&start.program) else {
+            return AgentRead::default();
+        };
+        let state = self.state_of(Some(agent.as_ref()), id, start);
+        let asking = self.read_asking(agent.as_ref(), &self.store.folder(id), start);
+        AgentRead {
+            waits: state == AgentState::Waiting && asking == Reading::No,
+            asks: state == AgentState::Asking || asking == Reading::Yes,
+        }
+    }
+
+    /// Claims everything unread at `recipient`, reads the store and the
+    /// times of its notices again, and where a notice is still due posts
+    /// one line for it `through` its channel or its session. Each delivery
+    /// noticed for the first time is recorded handed by `notice`, and the
+    /// notice's times kept; a line not sent lets go of the claims and
+    /// records nothing
+    /// (flume-host-holds-the-claims-of-hand-overs-in-flight).
+    fn tell(&self, recipient: &str, now: Seconds, through: Through) {
+        if let Through::Start(agent) = &through {
+            if !self.may_tell(agent) {
+                return;
+            }
+        }
+        let owing = self.owing();
+        let claimed = self.claim_each(unread(&owing, recipient), recipient, now, None);
+        if claimed.is_empty() {
+            return;
+        }
+        // An inbox, a wait or a session's start that gave an item, or a
+        // settle that told the recipient, between the read and the claim is
+        // read now, after the claim.
+        let owing = self.owing();
+        let (waits, gone): (Vec<&EndDelivery>, Vec<&EndDelivery>) = claimed
+            .iter()
+            .map(|delivery| owing.deliveries.get(&delivery.key).unwrap_or(delivery))
+            .partition(|delivery| {
+                is_owed(delivery, recipient) && read_by(delivery, recipient).is_none()
+            });
+        self.release(recipient, now, &gone);
+        let last = last_notice(&waits, recipient, self.notice_times(recipient).as_ref());
+        // The agent is read where a notice stands, since the first goes to
+        // it whatever it does.
+        let agent = match (&last, &through) {
+            (Some(_), Through::Start(agent)) => agent.read(),
+            _ => AgentRead {
+                waits: true,
+                asks: false,
+            },
+        };
+        if !notice_due(&waits, recipient, last.as_ref(), agent, now) {
+            self.release(recipient, now, &waits);
+            return;
+        }
+        let line = notice_of(recipient, &waits);
+        let sent = match through {
+            Through::Start(agent) => self.post(agent, &line),
+            Through::Session(Reached { terminal, at, .. }) => match terminal.send_to(&at, &line) {
+                ToSession::Sent => Ok(()),
+                ToSession::NotFound => Err(format!("no session is named {at}")),
+                ToSession::Refused { reason } => Err(reason),
+            },
+        };
+        if let Err(why) = sent {
+            self.log(&format!(
+                "the notice of {} was not handed to {recipient}: {why}",
+                waits
+                    .iter()
+                    .map(|delivery| delivery.key.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+            self.release(recipient, now, &waits);
+            return;
+        }
+        let (new, again): (Vec<&EndDelivery>, Vec<&EndDelivery>) = waits
+            .iter()
+            .partition(|delivery| noticed_at(delivery, recipient).is_none());
+        self.noticed(
+            recipient,
+            NoticeTimes {
+                at: now,
+                again: match last {
+                    Some(last) if new.is_empty() => last.again.saturating_add(1),
+                    _ => 0,
+                },
+                turn_ended: None,
+            },
+        );
+        self.handed(recipient, now, &new);
+        self.release(recipient, now, &again);
+    }
+
+    /// Whether a notice can go to the agent of `start` now: through its
+    /// program's channel whatever it does, and otherwise only where its
+    /// terminal may type ([`Engine::types`]).
+    fn may_tell(&self, at: &AgentAt) -> bool {
+        let AgentAt { held, start, .. } = at;
+        let id = &held.place.id;
+        if !matches!(
+            self.observe(id, start, crate::Look::Life),
+            Observation::Lives { .. }
+        ) {
+            return false;
+        }
+        let Some(agent) = self.agent(&start.program) else {
+            return false;
+        };
+        agent.parts().builds(Part::Notice) || self.types(at)
+    }
+
+    /// Whether the terminal of `start` may type a line into its agent: it
+    /// waits, said it started and asks nothing, and its stage is no
+    /// conversation, whose pane is a person's
+    /// (a-message-reaches-its-agent-or-waits-and-never-answers-its-question).
+    fn types(&self, at: &AgentAt) -> bool {
+        let AgentAt { held, start, .. } = at;
+        let conversation = held
+            .index_of(&start.identity)
+            .is_none_or(|index| held.declared(index).conversation);
+        !conversation
+            && at.read().waits
+            && self.agent(&start.program).is_some_and(|agent| {
+                self.started(agent.as_ref(), &held.place.id, start) == Reading::Yes
+            })
+    }
+
+    /// Posts `line` to the agent of `start` through its program's channel,
+    /// or, where that is not reached, flume's log saying why, types it by
+    /// the start's terminal where it may; why where neither took it.
+    fn post(&self, at: &AgentAt, line: &str) -> Result<(), String> {
+        let AgentAt { held, start, .. } = at;
+        let id = &held.place.id;
+        let Some(agent) = self.agent(&start.program) else {
+            return Err(format!(
+                "no agent profile runs the program {}",
+                start.program
+            ));
+        };
+        if agent.parts().builds(Part::Notice) {
+            match agent.post(&self.store.folder(id), &start.identity, line) {
+                Posted::Posted => return Ok(()),
+                Posted::NotReached { why } if self.types(at) => {
+                    self.log(&format!(
+                        "the channel of the agent {} was not reached, so its terminal types the \
+                         notice: {why}",
+                        start.identity
+                    ));
+                }
+                Posted::NotReached { why } => {
+                    return Err(format!(
+                        "the channel of the agent {} was not reached, and its terminal types \
+                         nothing into it now: {why}",
+                        start.identity
+                    ))
+                }
+            }
+        }
+        // A send with no answer may have typed the line, so it stands as
+        // sent, and a repeat covers one that did not.
+        match self.agent_on(start).send(line) {
+            Sent::Sent | Sent::Unknown { .. } => Ok(()),
+            Sent::Refused { reason } => Err(reason),
+        }
+    }
+
+    /// Claims each of `deliveries` for `recipient` at `now`, `start` the
+    /// start whose prompt carries it, every claim that no longer stands let
+    /// go of first; those claimed, in order, none where the claims could
+    /// not be reached. One another claim holds is not claimed, so two
+    /// settles hand it once (75).
+    fn claim_each(
+        &self,
+        deliveries: Vec<&EndDelivery>,
         recipient: &str,
         now: Seconds,
         start: Option<&str>,
-    ) -> Option<Vec<Item>> {
+    ) -> Vec<EndDelivery> {
         let owing = self.owing();
-        let claims = self.claims_read();
-        let (kept, gone): (Vec<Claim>, Vec<Claim>) =
-            claims.into_iter().partition(|claim| stands(claim, &owing));
+        let (kept, gone): (Vec<Claim>, Vec<Claim>) = self
+            .claims_read()
+            .into_iter()
+            .partition(|claim| stands(claim, &owing));
         self.release_claims(&gone.iter().map(Claim::which).collect::<Vec<_>>());
-        let items = batch(&owing, &kept, recipient);
-        if items.is_empty() {
-            return None;
+        let wanted = unclaimed(deliveries, &kept, recipient);
+        if wanted.is_empty() {
+            return vec![];
         }
-        let wanted: Vec<Claim> = items
+        let claims: Vec<Claim> = wanted
             .iter()
-            .map(|item| claim_of(item, recipient, now, start))
+            .map(|delivery| claim_of(delivery, recipient, now, start))
             .collect();
-        let taken = match self.claims.claim(&wanted) {
-            Ok(taken) => taken,
+        match self.claims.claim(&claims) {
+            Ok(taken) => wanted
+                .into_iter()
+                .filter(|delivery| {
+                    taken
+                        .iter()
+                        .any(|claim| claim.holds(&delivery.key, recipient))
+                })
+                .cloned()
+                .collect(),
             Err(why) => {
                 self.log(&format!(
                     "the deliveries for {recipient} were not claimed: {why}"
                 ));
-                return None;
+                vec![]
             }
-        };
-        let claimed: Vec<Item> = items
-            .into_iter()
-            .filter(|item| taken.iter().any(|claim| claim.holds(&item.key, recipient)))
-            .collect();
-        (!claimed.is_empty()).then_some(claimed)
+        }
     }
 
-    /// Lets go of the claims of `items` for `recipient` made at `at`,
-    /// recording nothing, so the next wait takes them.
-    pub(crate) fn release(&self, recipient: &str, at: Seconds, items: &[Item]) {
-        self.release_claims(&claimed_as(items, recipient, at));
-    }
-
-    /// Records each of `items` handed to `recipient` by its way at `at`,
-    /// the claim's time, through weir's `deliver`, in the store of its
-    /// delivery, one commit for each store, and lets go of its claim; an
-    /// item its recipient confirmed meanwhile adds nothing, and flume's
-    /// log names each hand-over refused. Where a store refused the commit,
-    /// the send was answered: those claims are marked so, and the next
-    /// settle records their hand-overs at the claim's time, once.
-    pub(crate) fn handed(&self, recipient: &str, at: Seconds, items: &[Item]) {
-        let wanted: Vec<(String, DeliveredBy)> = items
+    /// Lets go of the claims of `deliveries` for `recipient` made at `at`,
+    /// recording nothing, so the next notice covers them.
+    fn release(&self, recipient: &str, at: Seconds, deliveries: &[&EndDelivery]) {
+        let which: Vec<Claimed> = deliveries
             .iter()
-            .map(|item| (item.key.clone(), item.by))
+            .map(|delivery| Claimed {
+                key: delivery.key.clone(),
+                recipient: recipient.to_string(),
+                at,
+            })
             .collect();
-        let answers = self.hand_over_each(&wanted, recipient, at, false);
-        let (mut done, mut answered): (Vec<Item>, Vec<Item>) = (vec![], vec![]);
-        for (item, answer) in items.iter().zip(answers) {
+        self.release_claims(&which);
+    }
+
+    /// Records each of `deliveries` handed to `recipient` by `notice` at
+    /// `at`, the claim's time, through weir's `deliver`, in the store of
+    /// its delivery, one commit for each store, and lets go of its claim;
+    /// one its recipient confirmed meanwhile adds nothing, and flume's log
+    /// names each hand-over refused. Where a store refused the commit, the
+    /// send was answered: those claims are marked so, and the next settle
+    /// records their hand-overs at the claim's time, once.
+    fn handed(&self, recipient: &str, at: Seconds, deliveries: &[&EndDelivery]) {
+        let keys: Vec<String> = deliveries
+            .iter()
+            .map(|delivery| delivery.key.clone())
+            .collect();
+        let answers = self.hand_over(&keys, recipient, DeliveredBy::Notice, at, false);
+        let (mut done, mut answered): (Vec<&EndDelivery>, Vec<Claimed>) = (vec![], vec![]);
+        for (delivery, answer) in deliveries.iter().zip(answers) {
             match answer {
-                Ok(_) => done.push(item.clone()),
+                Ok(_) => done.push(delivery),
                 Err(why) => {
                     self.log(&format!(
                         "a delivery handed to {recipient} was not recorded: {why}"
                     ));
-                    answered.push(item.clone());
+                    answered.push(Claimed {
+                        key: delivery.key.clone(),
+                        recipient: recipient.to_string(),
+                        at,
+                    });
                 }
             }
         }
@@ -486,18 +751,18 @@ impl Engine {
         if answered.is_empty() {
             return;
         }
-        if let Err(why) = self.claims.answered(&claimed_as(&answered, recipient, at)) {
+        if let Err(why) = self.claims.answered(&answered) {
             self.log(&format!(
                 "the deliveries handed to {recipient} were not marked answered: {why}"
             ));
         }
     }
 
-    /// Records, at the claim's time, the hand-over of each claim answered
-    /// sent whose hand-over its store lacks, by `notice` for an end and by
-    /// `message` for a message, in the store of its delivery, and lets go
-    /// of it; a claim still sending is recorded by none, since its send
-    /// may never have typed, and one whose store cannot be read stays.
+    /// Records, at the claim's time, the hand-over by `notice` of each
+    /// claim answered sent whose hand-over its store lacks, in the store of
+    /// its delivery, and lets go of it; a claim still sending is recorded
+    /// by none, since its send may never have typed, and one whose store
+    /// cannot be read stays.
     fn record_answered(&self) {
         let claims = self.claims_read();
         if claims.iter().all(|claim| claim.sending) {
@@ -510,9 +775,10 @@ impl Engine {
                 continue;
             }
             if stands(claim, &owing) {
-                let recorded = self.hand_over_each(
-                    &[(claim.key.clone(), way_of(&claim.key))],
+                let recorded = self.hand_over(
+                    std::slice::from_ref(&claim.key),
                     &claim.recipient,
+                    DeliveredBy::Notice,
                     claim.at,
                     false,
                 );
@@ -528,6 +794,106 @@ impl Engine {
     }
 }
 
+/// How many times a write of a recipient's notices reads again where its
+/// version moved.
+const TRIES: usize = 8;
+
+/// The times of a recipient's notices, a document of the host's own
+/// (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
+impl Engine {
+    /// The times of `recipient`'s notices as the host's document holds
+    /// them; none where it holds none.
+    pub(crate) fn notice_times(&self, recipient: &str) -> Option<NoticeTimes> {
+        match self.store.read_host(&notices_key(recipient))?.document {
+            HostDocument::Notices(times) => Some(times),
+            _ => None,
+        }
+    }
+
+    /// Writes what `next` gives of the times of `recipient`'s notices, by
+    /// compare-and-set, over the times that stand, a write that changes
+    /// nothing made none.
+    fn write_notices(
+        &self,
+        recipient: &str,
+        next: impl Fn(Option<&NoticeTimes>) -> Option<NoticeTimes>,
+    ) {
+        let key = notices_key(recipient);
+        for _ in 0..TRIES {
+            let read = self.store.read_host(&key);
+            let (at, times) = match &read {
+                Some(read) => (
+                    Some(read.version),
+                    match &read.document {
+                        HostDocument::Notices(times) => Some(times),
+                        _ => None,
+                    },
+                ),
+                None => (None, None),
+            };
+            let next = next(times);
+            if next.as_ref() == times {
+                return;
+            }
+            let document = next.map(HostDocument::Notices);
+            if let Written::Written { .. } = self.store.write_host(&key, at, document.as_ref()) {
+                return;
+            }
+        }
+        self.log(&format!(
+            "the times of the notices of {recipient} were not kept"
+        ));
+    }
+
+    /// Keeps that a notice was posted to `recipient`, as `times` gives it.
+    fn noticed(&self, recipient: &str, times: NoticeTimes) {
+        self.write_notices(recipient, |_| Some(times.clone()));
+    }
+
+    /// Removes the times of `recipient`'s notices, where any stand.
+    pub(crate) fn forget_notices(&self, recipient: &str) {
+        if self.notice_times(recipient).is_some() {
+            self.write_notices(recipient, |_| None);
+        }
+    }
+
+    /// Removes the times of `recipient`'s notices where nothing a notice
+    /// covered is unread any more, as once its inbox gave it all.
+    pub(crate) fn forget_read_notices(&self, recipient: &str) {
+        if self.notice_times(recipient).is_none() {
+            return;
+        }
+        let owing = self.owing();
+        if owing.unread.is_empty()
+            && last_notice(&unread(&owing, recipient), recipient, None).is_none()
+        {
+            self.forget_notices(recipient);
+        }
+    }
+
+    /// Keeps that the agent of `recipient` ended a turn now, where a notice
+    /// stands over anything it has not read, once for each notice.
+    pub(crate) fn turn_ended(&self, recipient: &str) {
+        let owing = self.owing();
+        let every = unread(&owing, recipient);
+        let now = self.host.now();
+        self.write_notices(recipient, |times| {
+            let Some(mut last) = last_notice(&every, recipient, times) else {
+                return times.cloned();
+            };
+            last.turn_ended.get_or_insert(now);
+            Some(last)
+        });
+    }
+}
+
+/// The host's document of the times of `recipient`'s notices.
+fn notices_key(recipient: &str) -> HostKey {
+    HostKey::Notices {
+        recipient: recipient.to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -539,27 +905,5 @@ mod tests {
         assert!(!of_an_over("fix--one/0a1b2c3d/over/nothing"));
         assert!(!of_an_over("fix--one/0a1b2c3d/stage/code/1/delivered"));
         assert!(!of_an_over("message/east/over/0a1b2c3d"));
-    }
-
-    #[test]
-    fn items_are_joined_by_one_blank_line() {
-        let items = vec![
-            Item {
-                drive: "local".into(),
-                key: "message/east/ops/0a1b2c3d".into(),
-                message: "ops messages east/ops:\nlook".into(),
-                by: DeliveredBy::Message,
-            },
-            Item {
-                drive: "local".into(),
-                key: "fix--one/0a1b2c3d/stage/code/1/delivered".into(),
-                message: "flume: fix--one code delivered".into(),
-                by: DeliveredBy::Notice,
-            },
-        ];
-        assert_eq!(
-            batch_words(&items, "east/ops"),
-            "ops messages east/ops:\nlook; confirm: flume confirm --recipient east/ops message/east/ops/0a1b2c3d\n\nflume: fix--one code delivered; confirm: flume confirm --recipient east/ops fix--one/0a1b2c3d/stage/code/1/delivered"
-        );
     }
 }

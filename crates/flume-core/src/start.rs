@@ -11,6 +11,7 @@
 //! file outside that folder is not opened.
 
 use crate::accounts::{Choice, Programs};
+use crate::batch::Carries;
 use crate::live::LiveRead;
 use crate::open_sessions::told;
 use crate::prompt::{
@@ -502,8 +503,8 @@ impl Engine {
     /// name, come last, after every part the stage's repetitions share,
     /// and after them the kinds `kinds` that a role's entry names
     /// (a-repetitions-prompt-differs-from-the-others-only-in-its-last-parts).
-    /// A role's run's start's `batch`, every delivery pending at its
-    /// address, comes after the kind's template and before the way to
+    /// The start's `batch`, what waits at the address of the place's agent,
+    /// comes after the kind's template and before the way to
     /// stop short.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn fill(
@@ -980,24 +981,26 @@ impl Engine {
         // its claim, so a claim written again reads no file again.
         let listed = self.may_name(&read.state);
         let kinds = self.kinds_named(&read.state);
-        // A role's run's start whose prompt is filled carries its
-        // address's batch, claimed under the start's identity before the
-        // start is written, and let go of when the start is not made
-        // with it.
-        // A resume by a delivery claims the batch under the resume's own
-        // identity, its prompt the batch's words.
-        let batched = match (&read.state.role, &resume, &resolution, &resumes) {
-            (Some(address), None, Ok(_), _) => {
-                self.claim_for_start(address, &self.next_identity(&read.state, index))
-            }
-            (Some(address), Some(_), Ok(_), Some(from)) if resumed_by == ResumedBy::Delivery => {
-                self.claim_for_start(
-                    address,
-                    &Identity {
+        // Every start's prompt carries what waits at the address of the
+        // place's agent, claimed under the start's own identity before the
+        // start is written, and let go of when the start is not made with
+        // it: a fresh session everything unconfirmed, and one that goes on
+        // with a conversation what that has not read
+        // (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+        let batched = match (Self::address_of(&read.state), &resolution) {
+            (Some(address), Ok(_)) => {
+                let identity = match &resumes {
+                    Some(from) => Identity {
                         resume: from.identity.resume + 1,
                         ..from.identity.clone()
                     },
-                )
+                    None => self.next_identity(&read.state, index),
+                };
+                let carries = match resume {
+                    Some(_) => Carries::Unread,
+                    None => Carries::Unconfirmed,
+                };
+                self.claim_for_start(&address, &identity, carries)
             }
             _ => None,
         };
@@ -1122,28 +1125,35 @@ impl Engine {
                     None => way,
                 }
             };
+            let batch = batched
+                .as_ref()
+                .filter(|batched| batched.identity == identity)
+                .map(|batched| batched.words.as_str());
+            let then_batch = |first: String| match batch {
+                Some(batch) => format!("{first}\n\n{batch}"),
+                None => first,
+            };
             let (text, started_with) = match &resume {
                 Some(_) if lost => {
                     let resumed = then_words(StartReason::Resumed.words(), words.as_deref());
-                    (way(resumed), words.clone())
+                    (way(then_batch(resumed)), words.clone())
                 }
                 // A resume of a hibernated start is sent the resume's words,
-                // a resume by a delivery its batch's, else flume's for a
-                // bare resume, and the way to stop short, and keeps the
-                // words its start was given.
+                // then what is unread at its agent's address, or flume's
+                // for a bare resume where neither is, and the way to stop
+                // short, and keeps the words its start was given.
                 Some(_) if hibernated => {
-                    let resumed = batched
-                        .as_ref()
-                        .filter(|batched| batched.identity == identity)
-                        .map(|batched| batched.words.clone())
-                        .or_else(|| words.clone())
-                        .unwrap_or_else(|| StartReason::Woken.words());
+                    let resumed = match (&words, batch) {
+                        (Some(words), _) => then_batch(words.clone()),
+                        (None, Some(batch)) => batch.to_string(),
+                        (None, None) => StartReason::Woken.words(),
+                    };
                     let given = resumes.as_ref().and_then(|from| from.words.clone());
                     (way(resumed), given)
                 }
                 Some(_) => {
                     let words = StartReason::Carried.words();
-                    (way(words.clone()), Some(words))
+                    (way(then_batch(words.clone())), Some(words))
                 }
                 None => match self.fill(
                     held,
@@ -1154,10 +1164,7 @@ impl Engine {
                     group.as_ref().map(Option::as_ref),
                     &listed,
                     &kinds,
-                    batched
-                        .as_ref()
-                        .filter(|batched| batched.identity == identity)
-                        .map(|batched| batched.words.as_str()),
+                    batch,
                 ) {
                     Err(part) => {
                         let stage = &mut held.stages[index];

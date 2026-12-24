@@ -85,7 +85,7 @@ pub use answer::*;
 pub use answer_takes::take_words;
 pub use base_settles::BaseSettles;
 pub use deliveries::DeliveriesRead;
-pub use ends::{confirm_command, end_words, notice, notice_to, what_ended};
+pub use ends::{carried_item, confirm_command, end_words, notice, notice_of, what_ended};
 pub use fixes::cause_words;
 pub use held::Step;
 pub use joined::HeldStates;

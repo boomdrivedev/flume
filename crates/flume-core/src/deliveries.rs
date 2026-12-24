@@ -17,12 +17,14 @@
 //! status gives every time in seconds as it gives every other.
 
 use crate::answer::and_list;
+use crate::batch::of_an_over;
 use crate::ends::notice;
 use crate::{lock, Answer, Engine, KeyConfirmed};
 use chrono::{DateTime, SecondsFormat, Utc};
 use flume_seams::{
     event_of_delivery, ConfirmedBy, DeliveredBy, Delivery, DriveStore, DriveStores, EndDelivery,
-    EndOf, HeldState, OwedTo, Owing, Position, Seconds, Secret, DELIVERIES, HOST_STORE,
+    EndOf, HeldState, NoticeTimes, OwedTo, Owing, Position, Seconds, Secret, DELIVERIES,
+    HOST_STORE,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
@@ -189,6 +191,8 @@ impl Opening {
 pub struct DeliveriesRead {
     stores: Mutex<StoresRead>,
     owed: Mutex<Option<Arc<Owed>>>,
+    /// What flume's log said once of the messages no one is told of, by key.
+    said: Mutex<BTreeSet<String>>,
 }
 
 /// The last reading of each drive's store with the opening it was made of,
@@ -237,6 +241,11 @@ struct Owed {
 }
 
 impl DeliveriesRead {
+    /// Whether nothing was said of `key` in flume's log before this ask.
+    pub(crate) fn says_once(&self, key: &str) -> bool {
+        lock(&self.said).insert(key.to_string())
+    }
+
     /// The delivery events of `drive`'s store in `drives`, read after the
     /// last number read of its opening, and kept. An opening that nobody
     /// has read is read from 0 by one reader while the others wait; each of
@@ -468,6 +477,7 @@ fn store_owing(
         for owed in &reader.deliveries {
             if let Some(&index) = place.get(owed.delivery.key().as_str()) {
                 deliveries[index].owed.push(OwedTo {
+                    noticed_at: None,
                     recipient: reader.reader.to_string(),
                     expired: owed.expired,
                     known: reader.known,
@@ -547,6 +557,132 @@ pub fn owing(read: &Read, now: Seconds, own: &[String]) -> Owing {
     order.sort();
     owes.order = order.into_iter().map(|(_, _, _, key)| key).collect();
     owes
+}
+
+/// How long a notice that covered something new stands before it is posted
+/// again, and how long a new delivery waits behind a notice at most
+/// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+pub(crate) const NOTICE_WAIT: Seconds = 10 * 60;
+
+/// The longest a notice stands before it is posted again
+/// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+pub(crate) const NOTICE_WAIT_AT_MOST: Seconds = 24 * 60 * 60;
+
+/// Each delivery `recipient` has not confirmed, whatever its age, in the
+/// order a recipient takes them, but the end of a caller's drop or done
+/// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it,
+/// a-deliverys-expiry-is-fixed-when-recorded-and-an-expired-one-stays-shown).
+pub(crate) fn unconfirmed<'a>(owing: &'a Owing, recipient: &str) -> Vec<&'a EndDelivery> {
+    owing
+        .in_order()
+        .filter(|delivery| !of_an_over(&delivery.key))
+        .filter(|delivery| is_owed(delivery, recipient))
+        .collect()
+}
+
+/// Each delivery of [`unconfirmed`] that `recipient` has not read: handed
+/// to it by nothing but notices, since an inbox, a wait, a session's
+/// start and a batch an earlier flume typed whole each gave its words
+/// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+pub(crate) fn unread<'a>(owing: &'a Owing, recipient: &str) -> Vec<&'a EndDelivery> {
+    unconfirmed(owing, recipient)
+        .into_iter()
+        .filter(|delivery| read_by(delivery, recipient).is_none())
+        .collect()
+}
+
+/// Whether `delivery` is owed to `recipient`, expired or not.
+pub(crate) fn is_owed(delivery: &EndDelivery, recipient: &str) -> bool {
+    delivery.owed.iter().any(|owed| owed.recipient == recipient)
+}
+
+/// The first hand-over of `delivery` that gave `recipient` its words: any
+/// but a notice's.
+pub(crate) fn read_by<'a>(delivery: &'a EndDelivery, recipient: &str) -> Option<&'a Delivery> {
+    delivery
+        .handovers
+        .iter()
+        .find(|handover| handover.recipient == recipient && handover.by != DeliveredBy::Notice)
+}
+
+/// When a notice first covered `delivery` for `recipient`; none where
+/// none did.
+pub(crate) fn noticed_at(delivery: &EndDelivery, recipient: &str) -> Option<Seconds> {
+    delivery
+        .handovers
+        .iter()
+        .filter(|handover| handover.recipient == recipient && handover.by == DeliveredBy::Notice)
+        .map(|handover| handover.at)
+        .max()
+}
+
+/// The last notice that stands over anything of `unread`, deliveries that
+/// `recipient` has not read: `times`, the host's document of its notices,
+/// or, where there is none or it is older than the newest hand-over by a
+/// notice, that hand-over, posted again no time; none where no notice
+/// covered any of them
+/// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+pub(crate) fn last_notice(
+    unread: &[&EndDelivery],
+    recipient: &str,
+    times: Option<&NoticeTimes>,
+) -> Option<NoticeTimes> {
+    let newest = unread
+        .iter()
+        .filter_map(|delivery| noticed_at(delivery, recipient))
+        .max()?;
+    Some(match times {
+        Some(times) if times.at >= newest => times.clone(),
+        _ => NoticeTimes {
+            at: newest,
+            again: 0,
+            turn_ended: None,
+        },
+    })
+}
+
+/// When the wait behind `last`, the last notice over `unread`, passes: ten
+/// minutes after it where something of them was noticed by none yet or it
+/// covered something new, and otherwise twice as long after each time it
+/// was posted again, a day at most
+/// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+pub(crate) fn next_notice(unread: &[&EndDelivery], recipient: &str, last: &NoticeTimes) -> Seconds {
+    let new = unread
+        .iter()
+        .any(|delivery| noticed_at(delivery, recipient).is_none());
+    let doubled = if new { 0 } else { last.again.min(16) };
+    last.at + (NOTICE_WAIT << doubled).min(NOTICE_WAIT_AT_MOST)
+}
+
+/// What a settle reads of the agent a notice is for: whether it waits for
+/// input, and whether anything reads it asking a person.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct AgentRead {
+    pub waits: bool,
+    pub asks: bool,
+}
+
+/// Whether one notice of `unread` is due to `recipient` at `now`, `last`
+/// the last that stands over any of them: at once where none does; and
+/// otherwise once its wait passed, to an agent that asks no person and
+/// that waits now or ended a turn since that notice
+/// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+pub(crate) fn notice_due(
+    unread: &[&EndDelivery],
+    recipient: &str,
+    last: Option<&NoticeTimes>,
+    agent: AgentRead,
+    now: Seconds,
+) -> bool {
+    if unread.is_empty() {
+        return false;
+    }
+    let Some(last) = last else {
+        return true;
+    };
+    now >= next_notice(unread, recipient, last)
+        && !agent.asks
+        && (agent.waits || last.turn_ended.is_some())
 }
 
 /// A place's token, eight hex characters of `secret`, by which its ends'
@@ -702,8 +838,8 @@ impl Engine {
     /// over the events of the store of its place's drive read again before
     /// it: one for each end [`to_record`] gives, under its key, its readers
     /// the end's recipients, its message the end's notice as `next` stands
-    /// but the way to confirm it, which each notice adds for its recipient
-    /// ([`crate::ends::notice_to`]), at the time the end was read, expiring
+    /// but the way to confirm it, which a start's prompt adds for its recipient
+    /// ([`crate::ends::carried_item`]), at the time the end was read, expiring
     /// the host's span after it; none where the store does not speak the
     /// version of deliveries. A key the store holds records nothing again
     /// (a-delivery-is-recorded-once-per-key-and-never-changes). Why where
@@ -883,6 +1019,9 @@ impl Engine {
             let (events, _) = stores.get(&drive)?;
             position_of(events, recipient, &drive)
         });
+        if confirmed.iter().any(|key| key.moved) {
+            self.forget_read_notices(recipient);
+        }
         match refused {
             Some(why) if confirmed.is_empty() => Answer::refused(why),
             Some(why) => Answer::refused(format!(
@@ -994,6 +1133,11 @@ impl Engine {
                     answers[index] = Err(why.clone());
                 }
             }
+        }
+        // What a recipient reads stands behind no notice any more
+        // (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+        if items.iter().any(|(_, by)| *by != DeliveredBy::Notice) {
+            self.forget_read_notices(recipient);
         }
         answers
     }
@@ -1204,6 +1348,146 @@ mod tests {
                     .collect()
             })
             .collect()
+    }
+
+    /// What `store` owes at `now` on the fake host's clock.
+    fn owes(engine: &Engine) -> Arc<Owing> {
+        engine.owing()
+    }
+
+    #[test]
+    fn a_notice_is_due_after_twice_as_long_each_time() {
+        // message-delivery's readings of a recipient: unconfirmed, unread
+        // and due, none of which asks the expiry
+        // (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+        const MINUTE: Seconds = 60;
+        let (engine, fakes) = engine();
+        let first = "message/ops/00000001".to_string();
+        let second = "message/ops/00000002".to_string();
+        delivered(&fakes.local, &first, &["ops"]);
+        let waits = AgentRead {
+            waits: true,
+            asks: false,
+        };
+        let works = AgentRead::default();
+        let asks = AgentRead {
+            waits: false,
+            asks: true,
+        };
+        let at = fakes.host.now();
+        let due = |times: Option<&NoticeTimes>, agent: AgentRead, now: Seconds| {
+            let owing = owes(&engine);
+            let unread = unread(&owing, "ops");
+            let last = last_notice(&unread, "ops", times);
+            notice_due(&unread, "ops", last.as_ref(), agent, now)
+        };
+
+        // Not noticed: due at once, whatever the agent does, and to no one
+        // it is not owed to.
+        for agent in [waits, works, asks] {
+            assert!(due(None, agent, at));
+        }
+        assert!(unread(&owes(&engine), "west").is_empty());
+
+        // Noticed once, with no document of the host: ten minutes after
+        // the hand-over the log holds.
+        engine.hand_over(
+            std::slice::from_ref(&first),
+            "ops",
+            DeliveredBy::Notice,
+            at,
+            false,
+        );
+        assert!(!due(None, waits, at + 10 * MINUTE - 1));
+        assert!(due(None, waits, at + 10 * MINUTE));
+
+        // With the document: twice as long each time, a day at most.
+        let posted = |again: u32| NoticeTimes {
+            at: at + 100 * MINUTE,
+            again,
+            turn_ended: None,
+        };
+        for (again, minutes) in [10, 20, 40, 80, 160, 320, 640, 1280, 1440, 1440]
+            .into_iter()
+            .enumerate()
+        {
+            let times = posted(again as u32);
+            assert!(!due(Some(&times), waits, times.at + minutes * MINUTE - 1));
+            assert!(due(Some(&times), waits, times.at + minutes * MINUTE));
+        }
+        // An older document than the log's hand-over says nothing.
+        let old = NoticeTimes {
+            at: at - 1,
+            again: 8,
+            turn_ended: Some(at - 1),
+        };
+        assert!(!due(Some(&old), waits, at + 10 * MINUTE - 1));
+        assert!(due(Some(&old), waits, at + 10 * MINUTE));
+        assert!(!due(Some(&old), works, at + 10 * MINUTE));
+
+        // Never to an agent that asks, and to one that works only once it
+        // ended a turn since.
+        let times = posted(1);
+        let ended = NoticeTimes {
+            turn_ended: Some(times.at + 1),
+            ..times.clone()
+        };
+        let later = times.at + 20 * MINUTE;
+        assert!(!due(Some(&times), works, later));
+        assert!(due(Some(&ended), works, later));
+        assert!(!due(Some(&times), asks, later));
+        assert!(!due(Some(&ended), asks, later));
+
+        // A new delivery sets the wait back to ten minutes from the last
+        // notice: it waits them out behind a notice just posted, and is
+        // due at once behind an older one.
+        delivered(&fakes.local, &second, &["ops"]);
+        let times = posted(5);
+        assert!(!due(Some(&times), waits, times.at + 10 * MINUTE - 1));
+        assert!(due(Some(&times), waits, times.at + 10 * MINUTE));
+        assert!(due(Some(&times), waits, times.at + 30 * MINUTE));
+
+        // Read by a hand-over an earlier flume recorded by `message`, and
+        // by an inbox: unconfirmed, no longer unread, never due.
+        engine.hand_over(
+            std::slice::from_ref(&second),
+            "ops",
+            DeliveredBy::Message,
+            at,
+            false,
+        );
+        let keys = |deliveries: Vec<&EndDelivery>| -> Vec<String> {
+            deliveries
+                .into_iter()
+                .map(|delivery| delivery.key.clone())
+                .collect()
+        };
+        assert_eq!(keys(unread(&owes(&engine), "ops")), [first.clone()]);
+        engine.hand_over(
+            std::slice::from_ref(&first),
+            "ops",
+            DeliveredBy::Inbox,
+            at,
+            false,
+        );
+        assert!(unread(&owes(&engine), "ops").is_empty());
+        assert_eq!(
+            keys(unconfirmed(&owes(&engine), "ops")),
+            [first.clone(), second.clone()]
+        );
+        assert!(!due(Some(&times), waits, times.at + 10_000 * MINUTE));
+
+        // Expired: unread and due as any other, and gone once confirmed.
+        let third = "message/ops/00000003".to_string();
+        delivered(&fakes.local, &third, &["ops"]);
+        fakes.host.advance(seconds("2027-01-01T00:00:00Z").unwrap());
+        let owing = owes(&engine);
+        assert!(owing.deliveries[&third].owed[0].expired);
+        assert_eq!(keys(unread(&owing, "ops")), [third.clone()]);
+        assert!(due(None, asks, fakes.host.now()));
+        engine.confirm("ops", &[third]);
+        assert!(unconfirmed(&owes(&engine), "ops").is_empty());
+        assert!(!due(None, waits, fakes.host.now()));
     }
 
     #[test]
@@ -1979,36 +2263,37 @@ mod tests {
     }
 
     proptest! {
-        #[test]
-        fn each_reader_owes_or_first_confirmed_each_delivery(
-            said in proptest::collection::vec(
-                (0u8..12, 0usize..24, any::<u8>(), 1u64..4, 0u64..200),
-                0..120,
-            ),
-            now in 0u64..300,
-            own in proptest::collection::vec((0u8..7).prop_map(|n| format!("reader-{n}")), 0..3),
-        ) {
-            let events = numbered(&said);
-            let (deliveries, _, _) = store_owing("local", &events, now, &own).unwrap();
-            for delivery in &deliveries {
-                let confirmed = confirmed_by_the_rule(&events, &deliveries, delivery, &own);
-                prop_assert_eq!(&delivery.confirmed, &confirmed);
-                let owed: Vec<OwedTo> = delivery
-                    .readers
-                    .iter()
-                    .filter(|reader| !own.contains(reader))
-                    .filter(|reader| !confirmed.iter().any(|by| by.recipient == **reader))
-                    .map(|reader| OwedTo {
-                        recipient: reader.clone(),
-                        expired: now >= delivery.expires_at,
-                        known: events.iter().any(|numbered| matches!(
-                            &numbered.event,
-                            weir_delivery::Event::Known(name) if name.reader.as_str() == reader
-                        )),
-                    })
-                    .collect();
-                prop_assert_eq!(&delivery.owed, &owed);
+            #[test]
+            fn each_reader_owes_or_first_confirmed_each_delivery(
+                said in proptest::collection::vec(
+                    (0u8..12, 0usize..24, any::<u8>(), 1u64..4, 0u64..200),
+                    0..120,
+                ),
+                now in 0u64..300,
+                own in proptest::collection::vec((0u8..7).prop_map(|n| format!("reader-{n}")), 0..3),
+            ) {
+                let events = numbered(&said);
+                let (deliveries, _, _) = store_owing("local", &events, now, &own).unwrap();
+                for delivery in &deliveries {
+                    let confirmed = confirmed_by_the_rule(&events, &deliveries, delivery, &own);
+                    prop_assert_eq!(&delivery.confirmed, &confirmed);
+                    let owed: Vec<OwedTo> = delivery
+                        .readers
+                        .iter()
+                        .filter(|reader| !own.contains(reader))
+                        .filter(|reader| !confirmed.iter().any(|by| by.recipient == **reader))
+                        .map(|reader| OwedTo {
+    noticed_at: None,
+                            recipient: reader.clone(),
+                            expired: now >= delivery.expires_at,
+                            known: events.iter().any(|numbered| matches!(
+                                &numbered.event,
+                                weir_delivery::Event::Known(name) if name.reader.as_str() == reader
+                            )),
+                        })
+                        .collect();
+                    prop_assert_eq!(&delivery.owed, &owed);
+                }
             }
         }
-    }
 }

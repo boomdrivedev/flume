@@ -15,7 +15,8 @@
 //! configuration as it stands, so a program that no agent profile runs
 //! refuses the launch (flume-refuses-a-launch-that-asks-for-more-than-it-runs).
 //! The place's recipients are the launch's, else the one that the caller's
-//! environment names, else the address that the standing agent that
+//! environment names, else the address of the agent of the place it runs
+//! in, else the address that the standing agent that
 //! launched it holds, else the session that the terminal says launched it,
 //! else the answerer behind its stream. The place keeps where they came
 //! from. The launch is refused when it finds none, when it runs in the pane
@@ -1700,7 +1701,10 @@ impl Engine {
     /// A launch's recipients and where they came from: the first of these
     /// six that gives any. They are the recipients it names;
     /// `FLUME_RECIPIENT` in the launching command's environment; the
-    /// address of the role's run that its `FLUME_PLACE` names; the address
+    /// address of the agent of the place that its `FLUME_PLACE` names, a
+    /// role's or the place's own, so what an agent launches reports to it
+    /// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice);
+    /// the address
     /// that a source gives the standing agent that the launching command
     /// runs in, with that agent and its source; the session that the
     /// launching command runs in, as the terminal names it; or the answerer
@@ -1734,14 +1738,13 @@ impl Engine {
             (launch.recipients.clone(), RecipientsFrom::Launch)
         } else if let Some(recipient) = self.host.recipient() {
             (vec![recipient], RecipientsFrom::Environment)
-        } else if let Some(address) = launch
-            .from_place
-            .as_ref()
-            .and_then(|place| self.store.read(place))
-            .filter(|read| !matches!(read.state.phase, Phase::Tidied { .. }))
-            .and_then(|read| read.state.role.clone())
-        {
-            (vec![address], RecipientsFrom::RoleRun)
+        } else if let Some((address, role)) = self.address_here(launch.from_place.as_ref()) {
+            let from = if role {
+                RecipientsFrom::RoleRun
+            } else {
+                RecipientsFrom::PlaceAgent
+            };
+            (vec![address], from)
         } else if let StandingHere::One {
             address,
             agent,
