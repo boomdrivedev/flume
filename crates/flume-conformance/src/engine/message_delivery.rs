@@ -20,6 +20,7 @@ use flume_core::{
 };
 use flume_fakes::Plan;
 use flume_seams::*;
+use std::sync::{Arc, Mutex};
 
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
@@ -152,6 +153,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "messages: two settles post one repeat",
             cites: &["43", "75"],
             run: two_settles_at_a_repeat,
+        },
+        Scenario {
+            name: "end delivery: A repeat already posted: a settle that read a repeat due to ops and claims it once another settle posted it and let its claims go reads the notices' times again, sends nothing and lets its claims go",
+            cites: &["43", "75"],
+            run: a_repeat_already_posted,
         },
         Scenario {
             name: "messages: a message with no live agent waits for the next session",
@@ -1093,6 +1099,43 @@ fn two_settles_at_a_repeat(_: &()) -> Outcome {
     });
     world.settle(&id);
     world.settle(&id);
+    ensure_eq!(world.terminal.notices("ops").len(), 2, "the notices");
+    ensure_eq!(world.handovers(&key).len(), 1, "the hand-overs");
+    ensure!(
+        Claims::read(&*world.claims)?.is_empty(),
+        "a claim of the repeat stands"
+    );
+    Ok(())
+}
+
+fn a_repeat_already_posted(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_watch();
+    let (id, key) = a_code_end_for_ops(&world)?;
+    world.host.advance(10 * MINUTE);
+    let claimed = world.claims.log.count("claim");
+    let (engine, other) = (world.engine(), id.clone());
+    let (terminal, claims) = (world.terminal.clone(), world.claims.clone());
+    let met = Arc::new(Mutex::new(None));
+    let seen = met.clone();
+    // The first settle has read the repeat due; the other's whole settle
+    // runs before its claim is decided.
+    world.claims.before_next_claim(move || {
+        drop(engine.settle(Some(&other)));
+        let left = claims.read().map(|claims| claims.len());
+        *seen.lock().expect("what the claim met") = Some((terminal.notices("ops").len(), left));
+    });
+    world.settle(&id);
+    ensure_eq!(
+        met.lock().expect("what the claim met").take(),
+        Some((2, Ok(0))),
+        "the notices and the claims once the other settle posted the repeat"
+    );
+    ensure_eq!(
+        world.claims.log.count("claim"),
+        claimed + 2,
+        "the claims of the two settles"
+    );
     ensure_eq!(world.terminal.notices("ops").len(), 2, "the notices");
     ensure_eq!(world.handovers(&key).len(), 1, "the hand-overs");
     ensure!(
