@@ -990,6 +990,10 @@ pub struct Opened {
     /// every core it builds shares, so each opening of a store is read from
     /// 0 once (a-reader-keeps-its-own-position).
     deliveries_read: Arc<flume_core::DeliveriesRead>,
+    /// Each place's held state as a core last joined it, which every core
+    /// it builds shares, so a place that stands as it did is joined once
+    /// (a-read-document-gives-no-fact-of-flumes-store-before-its-join).
+    held_states: Arc<flume_core::HeldStates>,
 }
 
 /// Each open store by its drive, and why each drive whose store did not
@@ -1026,6 +1030,7 @@ impl Opened {
             lease_lapses: Arc::default(),
             watches: Arc::default(),
             deliveries_read: Arc::default(),
+            held_states: Arc::default(),
         }
     }
 
@@ -1135,7 +1140,8 @@ impl Opened {
     /// The cores of `build`. Each core takes the stores of the slots as
     /// they stand when it reads them, flume host's claims, flume host's
     /// memory of each worktree's claim, its memory of each lease's expiry
-    /// it said a place waits on, and its memory of each store's deliveries.
+    /// it said a place waits on, its memory of each store's deliveries and
+    /// its memory of each place's held state.
     /// Each makes every claim, submit,
     /// take and release itself, with no submitter to ask, since flume host
     /// is the submitter (a-worktree-names-its-one-submitter).
@@ -1149,6 +1155,7 @@ impl Opened {
                     .with_lease_lapses(opened.lease_lapses.clone())
                     .with_watches(opened.watches.clone())
                     .with_deliveries_read(opened.deliveries_read.clone())
+                    .with_held_states(opened.held_states.clone())
                     .without_submitter()
             })
         })

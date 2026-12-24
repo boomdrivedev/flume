@@ -29,7 +29,10 @@ const TRIES: usize = 32;
 impl Engine {
     /// A place's held state and the version that flume read it at.
     pub fn held(&self, place: &PlaceId) -> Option<Versioned> {
-        self.store.read(place)
+        self.store.read(place).map(|read| Versioned {
+            version: read.version,
+            state: read.state.into_owned(),
+        })
     }
 
     /// Writes a new place's first held state and answers its version. The

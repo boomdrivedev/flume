@@ -26,6 +26,7 @@
 //! of every recipient a delivery is pending for, once each in the pass.
 
 use crate::ends::notice_to;
+use crate::joined::SharedState;
 use crate::message::is_message_key;
 use crate::standing::{Reached, Standing};
 use crate::start::Starts;
@@ -169,7 +170,10 @@ pub(crate) struct StartBatch {
 
 /// The stage's state and the start of `documents` whose identity is
 /// `identity`, as a claim names it.
-fn start_of<'a>(documents: &'a [HeldState], identity: &str) -> Option<(StageState, &'a StartHeld)> {
+fn start_of<'a>(
+    documents: &'a [SharedState],
+    identity: &str,
+) -> Option<(StageState, &'a StartHeld)> {
     documents.iter().find_map(|held| {
         held.stages.iter().find_map(|stage| {
             stage
@@ -241,7 +245,7 @@ impl Engine {
     /// them, or for a claim that no longer stands, its delivery handed to
     /// its recipient another way meanwhile, as by its inbox while a caller
     /// keeps watch.
-    fn settle_start_claims(&self, documents: &[HeldState]) {
+    fn settle_start_claims(&self, documents: &[SharedState]) {
         let claims = self.claims_read();
         if claims.iter().all(|claim| claim.start.is_none()) {
             return;
