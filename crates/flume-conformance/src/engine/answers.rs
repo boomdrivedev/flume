@@ -1461,6 +1461,14 @@ pub fn full() -> Vec<(&'static str, Answer)> {
                     expired: false,
                 }],
                 left_owed: vec!["message/east/planner/1a2b3c4d".into()],
+                not_handed: vec![NotHanded {
+                    key: "message/east/planner/2a3b4c5d".into(),
+                    why: "the store is shut".into(),
+                }],
+                cannot_read: vec![StoreUnread {
+                    drive: Some("east".into()),
+                    why: "the store is shut".into(),
+                }],
             },
         ),
         (
@@ -3326,6 +3334,12 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "inbox.messages[].drive",
             "inbox.messages[].words",
             "inbox.left_owed",
+            "inbox.not_handed",
+            "inbox.not_handed[].key",
+            "inbox.not_handed[].why",
+            "inbox.cannot_read",
+            "inbox.cannot_read[].drive",
+            "inbox.cannot_read[].why",
         ],
     ),
     (

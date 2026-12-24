@@ -921,9 +921,12 @@ pub struct Owing {
     pub lasts: BTreeMap<String, u64>,
     /// Each drive whose store could not be read for this reading, so
     /// nothing of its deliveries is handed over, recorded or confirmed,
-    /// and its ends read owed with no key
+    /// and its ends read owed with no key, with why
     /// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
-    pub unread: std::collections::BTreeSet<String>,
+    pub unread: BTreeMap<String, String>,
+    /// Why the drives the host serves could not be read for this reading,
+    /// so no store of one was; none where they were.
+    pub drives_unread: Option<String>,
     /// Each reader the host names a reader with storage of its own, as
     /// this reading took them
     /// (a-reader-with-storage-of-its-own-is-named-by-the-hosts-configuration).
@@ -945,7 +948,7 @@ impl Owing {
 
     /// Whether the store of `drive` could not be read for this reading.
     pub fn unread(&self, drive: &str) -> bool {
-        self.unread.contains(drive)
+        self.unread.contains_key(drive)
     }
 
     /// Whether the host names `reader` a reader with storage of its own

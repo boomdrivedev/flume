@@ -102,6 +102,18 @@ pub enum Answer {
         /// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         left_owed: Vec<String>,
+        /// Each delivery the inbox read and could not hand over, with why:
+        /// given in neither `ends` nor `messages`, and owed still; left out
+        /// where there is none
+        /// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        not_handed: Vec<NotHanded>,
+        /// Each store the inbox could not read, with why, so more may be
+        /// owed to the recipient than it gives; left out where it read
+        /// every store
+        /// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        cannot_read: Vec<StoreUnread>,
     },
     /// A read past a reader's own position in a drive's store, `flume
     /// inbox --after`: the drive, every delivery of its store naming the
@@ -1279,6 +1291,24 @@ pub struct CollectedMessage {
     pub confirmed: bool,
     #[serde(default)]
     pub expired: bool,
+}
+
+/// A delivery an inbox read and could not hand over to its recipient: its
+/// key, and why.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotHanded {
+    pub key: String,
+    pub why: String,
+}
+
+/// A store of deliveries an inbox could not read: its drive, `host` for
+/// flume's store of the host, or none where the drives the host serves
+/// could not be read, so no store of one was; and why.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoreUnread {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drive: Option<String>,
+    pub why: String,
 }
 
 /// An end expired for a recipient on the host, as status gives it: its

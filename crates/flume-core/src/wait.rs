@@ -30,9 +30,11 @@
 use crate::held::stop_short_waited;
 use crate::joined::SharedState;
 use crate::{
-    end_words, to_role, Answer, Collected, DeliveryRead, EndRead, EndStatus, Engine, WaitingPlace,
+    end_words, to_role, Answer, Collected, DeliveryRead, EndRead, EndStatus, Engine, NotHanded,
+    StoreUnread, WaitingPlace,
 };
 use flume_seams::*;
+use std::collections::BTreeMap;
 
 /// How often a wait reads the host's state again.
 pub const WAIT_POLL: Seconds = 2;
@@ -209,7 +211,9 @@ impl Engine {
     /// on places, so while no caller keeps watch it settles every place
     /// first; a name's documents are read before that settle, so it
     /// collects what the name read and nothing a settle tidied since, a
-    /// document it removed giving nothing
+    /// document it removed giving nothing. A store it could not read is
+    /// named with why, and so is each delivery it read and could not hand
+    /// over
     /// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
     pub fn inbox(&self, recipient: &str, place: Option<&PlaceId>, confirms: bool) -> Answer {
         self.inbox_by(recipient, place, DeliveredBy::Inbox, confirms)
@@ -312,8 +316,9 @@ impl Engine {
             })
             .collect();
         let mut ends = vec![];
+        let mut not_handed: Vec<NotHanded> = vec![];
         for ((held, end, key), expired) in pending.into_iter().zip(expired_before) {
-            if key.is_some() {
+            if let Some(key) = key {
                 match handed_ends.next() {
                     Some(Ok(true)) => {}
                     Some(Ok(false)) | None => continue,
@@ -322,6 +327,7 @@ impl Engine {
                             "an end of {} was not handed to {recipient} by the inbox: {why}",
                             held.place.id
                         ));
+                        not_handed.push(NotHanded::of(key, &why));
                         continue;
                     }
                 }
@@ -351,6 +357,7 @@ impl Engine {
                         "the message {} was not handed to {recipient} by the inbox: {why}",
                         delivery.key
                     ));
+                    not_handed.push(NotHanded::of(delivery.key, &why));
                     continue;
                 }
             }
@@ -383,8 +390,43 @@ impl Engine {
             waiting,
             messages,
             left_owed: left_owed.into_iter().map(|(_, key)| key).collect(),
+            not_handed,
+            cannot_read: stores_unread(&[&owing_before, &owing]),
         }
     }
+}
+
+impl NotHanded {
+    /// The delivery under `key` with `why` its hand-over was refused, less
+    /// the key the refusal begins with.
+    fn of(key: String, why: &str) -> NotHanded {
+        let why = why
+            .strip_prefix(key.as_str())
+            .and_then(|why| why.strip_prefix(": "))
+            .unwrap_or(why)
+            .to_string();
+        NotHanded { key, why }
+    }
+}
+
+/// Each store that any of `readings` could not read, once, with why as the
+/// first of them gives it: the list of the drives first, then by drive.
+fn stores_unread(readings: &[&Owing]) -> Vec<StoreUnread> {
+    let mut unread: BTreeMap<Option<String>, String> = BTreeMap::new();
+    for reading in readings {
+        let drives = reading.drives_unread.iter().map(|why| (None, why));
+        let stores = reading
+            .unread
+            .iter()
+            .map(|(drive, why)| (Some(drive.clone()), why));
+        for (drive, why) in drives.chain(stores) {
+            unread.entry(drive).or_insert_with(|| why.clone());
+        }
+    }
+    unread
+        .into_iter()
+        .map(|(drive, why)| StoreUnread { drive, why })
+        .collect()
 }
 
 impl Engine {
@@ -499,7 +541,10 @@ impl Engine {
 /// question, its key, its agent kept open and until when, and the three
 /// ways on: answer it with the key, by a retry or, while its agent is kept
 /// open, a message; hold the move with words; or leave it to the answerer
-/// behind its stream at its stall. None where the inbox gives nothing
+/// behind its stream at its stall; and, beside those, each delivery it
+/// could not hand over and each store it could not read. None where the
+/// inbox gives nothing, a store unread or not, as where flume does not
+/// answer
 /// (a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes).
 pub fn session_words(answer: &Answer) -> Option<String> {
     let Answer::Inbox {
@@ -507,12 +552,14 @@ pub fn session_words(answer: &Answer) -> Option<String> {
         ends,
         waiting,
         messages,
+        not_handed,
+        cannot_read,
         ..
     } = answer
     else {
         return None;
     };
-    if ends.is_empty() && waiting.is_empty() && messages.is_empty() {
+    if ends.is_empty() && waiting.is_empty() && messages.is_empty() && not_handed.is_empty() {
         return None;
     }
     let mut lines = vec![format!(
@@ -541,11 +588,40 @@ pub fn session_words(answer: &Answer) -> Option<String> {
             ));
         }
     }
+    let unread = unread_lines(recipient, not_handed, cannot_read);
+    if !unread.is_empty() {
+        lines.push(String::new());
+        lines.extend(unread);
+    }
     for place in waiting {
         lines.push(String::new());
         lines.extend(waiting_words(place));
     }
     Some(lines.join("\n"))
+}
+
+/// What an inbox for `recipient` says it could not give: a line for each
+/// delivery it could not hand over, and one for each store it could not
+/// read; none where it gave all that is owed
+/// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
+pub fn unread_lines(
+    recipient: &str,
+    not_handed: &[NotHanded],
+    cannot_read: &[StoreUnread],
+) -> Vec<String> {
+    let left = not_handed.iter().map(|left| {
+        format!(
+            "not handed over, and owed to {recipient} still: [{}]: {}",
+            left.key, left.why
+        )
+    });
+    let unread = cannot_read.iter().map(|store| {
+        format!(
+            "more may be owed to {recipient} than this inbox gives: {}",
+            store.why
+        )
+    });
+    left.chain(unread).collect()
 }
 
 /// One waiting place in [`session_words`]: what it waits on and since
@@ -857,6 +933,8 @@ mod tests {
             }],
             messages: vec![],
             left_owed: vec![],
+            not_handed: vec![],
+            cannot_read: vec![],
         };
         let words = session_words(&answer).expect("the session's words");
         assert!(

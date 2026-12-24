@@ -135,12 +135,14 @@ impl weir_delivery::Store for DriveDeliveries {
 /// The deliveries of the stores the host serves as one ask read them:
 /// each store's events by its drive, of every store that speaks the
 /// version of deliveries and could be read, and each drive whose store
-/// could not be read at the ask, whose last reading stands
+/// could not be read at the ask, whose last reading stands, with why; and
+/// why the drives themselves could not be read, where they could not
 /// (a-reader-keeps-its-own-position).
 #[derive(Clone, Debug, Default)]
 pub struct Read {
     pub stores: BTreeMap<String, Arc<StoreEvents>>,
-    pub unread: BTreeSet<String>,
+    pub unread: BTreeMap<String, String>,
+    pub drives_unread: Option<String>,
 }
 
 impl Read {
@@ -153,10 +155,25 @@ impl Read {
             .map(|(drive, _)| drive.as_str())
     }
 
+    /// Why a key that no store of this reading holds may be held all the
+    /// same: each reason that a store, or the list of the drives, could not
+    /// be read; none where every store was read, so a key none holds is
+    /// recorded in none.
+    fn unread_words(&self) -> Option<String> {
+        let whys: Vec<&str> = self
+            .drives_unread
+            .iter()
+            .chain(self.unread.values())
+            .map(String::as_str)
+            .collect();
+        (!whys.is_empty()).then(|| whys.join("; "))
+    }
+
     /// Whether `other` is this reading: the same stores' events and the
-    /// same stores unread.
+    /// same stores unread, whatever the words of why.
     fn same(&self, other: &Read) -> bool {
-        self.unread == other.unread
+        self.unread.keys().eq(other.unread.keys())
+            && self.drives_unread.is_some() == other.drives_unread.is_some()
             && self.stores.len() == other.stores.len()
             && self.stores.iter().zip(&other.stores).all(
                 |((drive, store), (other_drive, other))| {
@@ -527,14 +544,21 @@ fn store_owing(
 pub fn owing(read: &Read, now: Seconds, own: &[String]) -> Owing {
     let mut owes = Owing {
         unread: read.unread.clone(),
+        drives_unread: read.drives_unread.clone(),
         own: own.to_vec(),
         ..Owing::default()
     };
     let mut order: Vec<(Seconds, String, u64, String)> = vec![];
     for (drive, store) in &read.stores {
-        let Ok((deliveries, known, positions)) = store_owing(drive, &store.events, now, own) else {
-            owes.unread.insert(drive.clone());
-            continue;
+        let (deliveries, known, positions) = match store_owing(drive, &store.events, now, own) {
+            Ok(owing) => owing,
+            Err(why) => {
+                owes.unread.insert(
+                    drive.clone(),
+                    format!("the deliveries of the store of {drive} could not be read: {why}"),
+                );
+                continue;
+            }
         };
         owes.lasts.insert(drive.clone(), store.last);
         owes.known.extend(known);
@@ -749,21 +773,22 @@ impl Engine {
     /// The deliveries of every store the host keeps that speaks the
     /// version of deliveries, the store of each drive it serves and then
     /// its store of the host, under `host`, each read after the last number
-    /// that the engine's memory holds of it; a store that cannot be read named so, and
-    /// its failure logged (a-reader-keeps-its-own-position,
+    /// that the engine's memory holds of it; a store that cannot be read
+    /// named so with why, as the drives are where they cannot be, and
+    /// each failure logged (a-reader-keeps-its-own-position,
     /// a-message-to-a-roles-address-is-a-delivery-of-flumes-store-of-the-host).
     pub(crate) fn read_deliveries(&self) -> Arc<Read> {
+        let mut read = Read::default();
         let mut drives = match self.drives.drives() {
             Ok(drives) => drives,
             Err(why) => {
-                self.log(&format!(
-                    "the drives the host serves could not be read: {why}"
-                ));
+                let why = format!("the drives the host serves could not be read: {why}");
+                self.log(&why);
+                read.drives_unread = Some(why);
                 vec![]
             }
         };
         drives.push(HOST_STORE.to_string());
-        let mut read = Read::default();
         for drive in drives {
             if !self.drives.store(&drive).speaks(DELIVERIES) {
                 continue;
@@ -774,7 +799,7 @@ impl Engine {
                 }
                 Err(why) => {
                     self.log(&why);
-                    read.unread.insert(drive);
+                    read.unread.insert(drive, why);
                 }
             }
         }
@@ -943,7 +968,11 @@ impl Engine {
     /// nothing and giving when the position moved there; and the position
     /// after the call in the store of the last key; or, at the first key no
     /// store holds or weir refuses, that refusal naming the key and its
-    /// field, the keys before it confirmed and none after it. A recipient
+    /// field, the keys before it confirmed and none after it. Where a store
+    /// could not be read, a key that no store read holds is refused saying
+    /// so and why, that nothing of it was confirmed and that the same
+    /// command can run again, since only a store that was read can say that
+    /// it holds none. A recipient
     /// the host names a reader with storage of its own is refused, naming
     /// it and `--after`, committing nothing
     /// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position,
@@ -965,11 +994,20 @@ impl Engine {
         let read = self.read_deliveries();
         let mut confirmed: Vec<KeyConfirmed> = vec![];
         let mut refused: Option<String> = None;
+        let mut unread = false;
         let mut stores: BTreeMap<String, (Vec<Numbered>, Vec<weir_delivery::Event>)> =
             BTreeMap::new();
         let mut last_drive: Option<String> = None;
         for key in keys {
             let Some(drive) = read.drive_of(key) else {
+                if let Some(why) = read.unread_words() {
+                    unread = true;
+                    refused = Some(format!(
+                        "the delivery key {key} was not confirmed as {recipient}, since a store \
+                         that may hold it could not be read: {why}"
+                    ));
+                    break;
+                }
                 let refusal = weir_delivery::confirm(&[], key, recipient, &at)
                     .err()
                     .map_or_else(
@@ -1022,10 +1060,18 @@ impl Engine {
         if confirmed.iter().any(|key| key.moved) {
             self.forget_read_notices(recipient);
         }
+        let again = if unread {
+            "; the same command can run again"
+        } else {
+            ""
+        };
         match refused {
+            Some(why) if confirmed.is_empty() && unread => {
+                Answer::refused(format!("{why}; nothing was confirmed{again}"))
+            }
             Some(why) if confirmed.is_empty() => Answer::refused(why),
             Some(why) => Answer::refused(format!(
-                "{why}; the keys before it were confirmed: {}",
+                "{why}; the keys before it were confirmed: {}{again}",
                 confirmed
                     .iter()
                     .map(|key| key.key.as_str())
@@ -1065,8 +1111,9 @@ impl Engine {
     /// unbroken run of deliveries it handed over just past the recipient's
     /// position in that store, never past a delivery owed to it that the
     /// call did not hand over. A hand-over confirms nothing by itself. A
-    /// key no store read holds, as one of a store that cannot be read, is
-    /// handed nothing
+    /// key no store read holds is handed nothing, and where a store could
+    /// not be read its refusal says so and why, never that no delivery is
+    /// recorded
     /// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
     pub(crate) fn hand_over_each(
         &self,
@@ -1083,6 +1130,13 @@ impl Engine {
             match read.drive_of(key) {
                 Some(drive) => by_drive.entry(drive.to_string()).or_default().push(index),
                 None => {
+                    if let Some(why) = read.unread_words() {
+                        answers[index] = Err(format!(
+                            "{key}: a store that may hold it could not be read: {why}; nothing \
+                             was handed over or confirmed, and the same command can run again"
+                        ));
+                        continue;
+                    }
                     let refusal = weir_delivery::deliver(&[], key, recipient, by.way(), &at, false)
                         .err()
                         .map_or_else(
@@ -1134,9 +1188,14 @@ impl Engine {
                 }
             }
         }
-        // What a recipient reads stands behind no notice any more
+        // What a recipient reads stands behind no notice any more: a
+        // delivery handed over here, or one it confirmed already
         // (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
-        if items.iter().any(|(_, by)| *by != DeliveredBy::Notice) {
+        if items
+            .iter()
+            .zip(&answers)
+            .any(|((_, by), answer)| *by != DeliveredBy::Notice && answer.is_ok())
+        {
             self.forget_read_notices(recipient);
         }
         answers
@@ -2068,6 +2127,286 @@ mod tests {
         );
         assert_eq!(host.taken().len(), host_taken);
         assert!(fakes.local.taken().is_empty());
+    }
+
+    /// The store cannot be read at its next read of the deliveries, for
+    /// "the store is shut", and can at each after it.
+    fn unreadable_once(store: &Arc<FakeDriveStore>) {
+        store.unreadable(Some("the store is shut"));
+        let again = store.clone();
+        store.after_next_deliveries(move || again.unreadable(None));
+    }
+
+    /// Keeps a caller's watch over the host, so no command settles first
+    /// and each reads the stores only for itself.
+    fn watched(fakes: &Fakes) {
+        fakes.store.put_host(
+            &flume_seams::HostKey::Watch,
+            flume_seams::HostDocument::Watch(flume_seams::Watched {
+                began: 1_000_000,
+                ended: Some(1_000_000),
+                bound: 1_000_000,
+                by: None,
+            }),
+        );
+    }
+
+    #[test]
+    fn a_confirm_of_an_unread_stores_key_says_the_store_was_not_read() {
+        // deliveries' "A confirm while a store cannot be read": the refusal
+        // names the store and why, says that nothing was confirmed and that
+        // the command can run again, and never that no delivery is
+        // recorded; a key before it in a store that was read is confirmed;
+        // and once every store is read, a key none holds is refused in
+        // weir's words
+        // (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
+        let (engine, fakes) = engine();
+        let host = fakes.drives.host();
+        let message = "message/east/ops/1b2c3d4e".to_string();
+        delivered(&fakes.local, &key(1), &["ops"]);
+        delivered(&host, &message, &["ops"]);
+        let taken = fakes.local.taken().len();
+        fakes.local.unreadable(Some("the store is shut"));
+
+        let refused = engine.confirm("ops", &[key(1)]);
+        let why = refused.refusal().expect("refused").to_string();
+        for words in [
+            key(1).as_str(),
+            "flume_local",
+            "the store is shut",
+            "nothing was confirmed",
+            "the same command can run again",
+        ] {
+            assert!(why.contains(words), "{words}: {why}");
+        }
+        assert!(!why.contains("no delivery is recorded"), "{why}");
+        assert_eq!(fakes.local.taken().len(), taken, "local committed");
+
+        let refused = engine.confirm("ops", &[message.clone(), key(1)]);
+        let why = refused.refusal().expect("refused").to_string();
+        assert!(
+            why.contains(&format!("the keys before it were confirmed: {message}"))
+                && why.contains("the store is shut")
+                && !why.contains("nothing was confirmed"),
+            "{why}"
+        );
+        assert!(owes(&engine).position(HOST_STORE, "ops").is_some());
+
+        fakes.local.unreadable(None);
+        let refused = engine.confirm("ops", &[key(9)]);
+        let why = refused.refusal().expect("refused").to_string();
+        assert!(
+            why.contains("no delivery is recorded") && !why.contains("run again"),
+            "{why}"
+        );
+        assert!(engine.confirm("ops", &[key(1)]).refusal().is_none());
+    }
+
+    #[test]
+    fn a_confirm_while_the_drives_cannot_be_read_says_so() {
+        // deliveries' "The host's drives cannot be read": with no list of
+        // the drives no store of one was read, so none can say that it
+        // holds no delivery under the key.
+        let (engine, fakes) = engine();
+        delivered(&fakes.local, &key(1), &["ops"]);
+        fakes.drives.unlisted(Some("flume host gave no answer"));
+        let refused = engine.confirm("ops", &[key(1)]);
+        let why = refused.refusal().expect("refused").to_string();
+        assert!(
+            why.contains("flume host gave no answer")
+                && why.contains("nothing was confirmed")
+                && !why.contains("no delivery is recorded"),
+            "{why}"
+        );
+        watched(&fakes);
+        let answer = to_value(engine.inbox("ops", None, true)).unwrap();
+        let unread = &answer["inbox"]["cannot_read"][0];
+        assert!(unread.get("drive").is_none(), "{answer}");
+        assert!(
+            unread["why"]
+                .as_str()
+                .is_some_and(|why| why.contains("flume host gave no answer")),
+            "{answer}"
+        );
+        fakes.drives.unlisted(None);
+        assert!(engine.confirm("ops", &[key(1)]).refusal().is_none());
+    }
+
+    #[test]
+    fn a_hand_over_of_an_unread_stores_key_says_the_store_was_not_read() {
+        // deliveries' "A hand-over while a store cannot be read".
+        let (engine, fakes) = engine();
+        delivered(&fakes.local, &key(1), &["ops"]);
+        let taken = fakes.local.taken().len();
+        let hand_over = |key: String| {
+            engine
+                .hand_over(&[key], "ops", DeliveredBy::Inbox, 1_000_000, true)
+                .remove(0)
+        };
+        fakes.local.unreadable(Some("the store is shut"));
+        let why = hand_over(key(1)).unwrap_err();
+        for words in [
+            key(1).as_str(),
+            "flume_local",
+            "the store is shut",
+            "nothing was handed over or confirmed",
+            "the same command can run again",
+        ] {
+            assert!(why.contains(words), "{words}: {why}");
+        }
+        assert!(!why.contains("no delivery is recorded"), "{why}");
+        assert_eq!(fakes.local.taken().len(), taken, "local committed");
+        fakes.local.unreadable(None);
+        let why = hand_over(key(9)).unwrap_err();
+        assert!(
+            why.contains("no delivery is recorded") && !why.contains("run again"),
+            "{why}"
+        );
+        assert_eq!(hand_over(key(1)), Ok(true));
+    }
+
+    #[test]
+    fn a_hand_over_that_handed_nothing_keeps_the_notices_times() {
+        // message-delivery's times of a recipient's notices stand where the
+        // store could not be read at the hand-over, though it can be read
+        // right after, and go once the delivery is handed over
+        // (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+        let (engine, fakes) = engine();
+        delivered(&fakes.local, &key(1), &["ops"]);
+        fakes.store.put_host(
+            &flume_seams::HostKey::Notices {
+                recipient: "ops".into(),
+            },
+            flume_seams::HostDocument::Notices(NoticeTimes {
+                at: 1_000_000,
+                again: 2,
+                turn_ended: None,
+            }),
+        );
+        let hand_over = || {
+            engine
+                .hand_over(&[key(1)], "ops", DeliveredBy::Inbox, 1_000_000, false)
+                .remove(0)
+        };
+        unreadable_once(&fakes.local);
+        assert!(hand_over().is_err());
+        assert_eq!(engine.notice_times("ops").map(|times| times.again), Some(2));
+        assert_eq!(hand_over(), Ok(true));
+        assert_eq!(engine.notice_times("ops"), None);
+    }
+
+    /// A live place of `local` whose end is owed to `ops`, its delivery in
+    /// the store of `local`, and that delivery's key.
+    fn owed_end(fakes: &Fakes) -> String {
+        let id = PlaceId::new("/r/places/fix--one");
+        let mut held = document(&id.0, Phase::Live);
+        let mut nothing = end(EndOf::Nothing {
+            words: "nothing left to do".into(),
+        });
+        nothing.delivery_recorded = true;
+        held.ends = vec![nothing];
+        let held = crate::tests::seeded(&fakes.local, held);
+        let key = held.place.delivery_key(&held.ends[0].of).unwrap();
+        fakes.store.put(&id, held);
+        delivered(&fakes.local, &key, &["ops"]);
+        key
+    }
+
+    #[test]
+    fn an_inbox_says_which_store_it_could_not_read() {
+        // end-delivery's "An inbox over a store that cannot be read": it
+        // gives the first store's end by its key, and names the drive of
+        // the other with why; and an inbox that gives nothing says so too.
+        // A session's start says it beside what it gives, and says nothing
+        // where it gives nothing, as where flume does not answer.
+        let (engine, fakes) = engine();
+        watched(&fakes);
+        let read = owed_end(&fakes);
+        let east = fakes.drives.open("east");
+        east.speak(flume_seams::VERSIONS);
+        delivered(&east, "message/east/ops/1b2c3d4e", &["ops"]);
+        east.unreadable(Some("the store is shut"));
+        let answers = [1, 0].map(|ends| (ends, engine.inbox("ops", None, true)));
+        let words = crate::session_words(&answers[0].1).expect("words");
+        assert!(words.contains("the store is shut"), "{words}");
+        assert_eq!(crate::session_words(&answers[1].1), None);
+        for (ends, answer) in answers {
+            let answer = to_value(answer).unwrap();
+            let given = answer["inbox"]["ends"].as_array().unwrap();
+            assert_eq!(given.len(), ends, "{answer}");
+            assert!(given.iter().all(|end| end["end"]["delivery"] == read));
+            let unread = &answer["inbox"]["cannot_read"];
+            assert_eq!(unread.as_array().map(Vec::len), Some(1), "{answer}");
+            assert_eq!(unread[0]["drive"], "east");
+            assert!(
+                unread[0]["why"]
+                    .as_str()
+                    .is_some_and(|why| why.contains("the store is shut")),
+                "{answer}"
+            );
+        }
+        east.unreadable(None);
+        let answer = to_value(engine.inbox("ops", None, true)).unwrap();
+        assert!(answer["inbox"].get("cannot_read").is_none(), "{answer}");
+        assert_eq!(answer["inbox"]["messages"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn an_inbox_names_what_it_read_and_could_not_hand_over() {
+        // end-delivery's "A store read once and not again by one inbox": the
+        // store gives an end and a message at the inbox's first reading and
+        // cannot be read at the hand-over, so each is named with why, given
+        // neither as an end nor as a message, and owed still.
+        let (engine, fakes) = engine();
+        watched(&fakes);
+        let end = owed_end(&fakes);
+        let message = "message/east/ops/1b2c3d4e";
+        delivered(&fakes.local, message, &["ops"]);
+        let shut = fakes.local.clone();
+        fakes
+            .local
+            .after_next_deliveries(move || shut.unreadable(Some("the store is shut")));
+        let answer = engine.inbox("ops", None, true);
+        let given = to_value(&answer).unwrap();
+        let inbox = &given["inbox"];
+        assert_eq!(inbox["ends"], json!([]), "{given}");
+        assert_eq!(inbox["messages"], json!([]), "{given}");
+        let left: Vec<(&str, &str)> = inbox["not_handed"]
+            .as_array()
+            .expect("what was not handed over")
+            .iter()
+            .map(|left| (left["key"].as_str().unwrap(), left["why"].as_str().unwrap()))
+            .collect();
+        assert_eq!(
+            left.iter().map(|(key, _)| *key).collect::<Vec<_>>(),
+            [end.as_str(), message]
+        );
+        assert!(
+            left.iter()
+                .all(|(_, why)| why.contains("the store is shut")),
+            "{given}"
+        );
+        assert_eq!(inbox["cannot_read"][0]["drive"], "local", "{given}");
+        let words = crate::session_words(&answer).expect("words");
+        assert!(words.contains(message), "{words}");
+        fakes.local.unreadable(None);
+        let again = to_value(engine.inbox("ops", None, true)).unwrap();
+        assert_eq!(again["inbox"]["ends"].as_array().unwrap().len(), 1);
+        assert_eq!(again["inbox"]["messages"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_reading_is_the_same_whatever_the_words_of_an_unread_store() {
+        // One reading and the next, the store unread in both for a why in
+        // other words, share what they owe
+        // (a-reader-keeps-its-own-position).
+        let (engine, fakes) = engine();
+        fakes.local.unreadable(Some("no answer within 60s"));
+        let first = engine.owing();
+        fakes.local.unreadable(Some("no answer within 61s"));
+        assert!(Arc::ptr_eq(&first, &engine.owing()));
+        fakes.local.unreadable(None);
+        assert!(!Arc::ptr_eq(&first, &engine.owing()));
     }
 
     #[test]

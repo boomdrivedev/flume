@@ -108,7 +108,7 @@ pub use start_record::{
     PLACE_ID_VARIABLE, PLACE_VARIABLE, RECORD_VARIABLE, STAGE_VARIABLE, TELEMETRYS_OWN,
     TERMINALS_OWN,
 };
-pub use wait::{session_words, WaitFor, WAIT_POLL};
+pub use wait::{session_words, unread_lines, WaitFor, WAIT_POLL};
 pub use worktree_claims::WorktreeClaims;
 
 use flume_seams::{

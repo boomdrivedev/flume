@@ -162,6 +162,25 @@ Where the store of a drive cannot be read, flume SHALL hand over, record and con
 - **WHEN** a fix's code end for `ops` is delivered and confirmed by `ops`, the store of its drive then cannot be read, and the place is settled with `ops` waiting
 - **THEN** no notice goes to `ops`, nothing is committed, and once the store can be read the end reads delivered to `ops` and no notice goes
 
+### Requirement: A key is refused as unrecorded only where every store was read
+
+Where a store, or the list of the host's drives, could not be read, a confirm or a hand-over of a key that no store read holds SHALL be refused naming the key, what could not be read and why, and saying that nothing was confirmed and that the same command can run again. It SHALL never say that no delivery is recorded (`a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position`).
+
+#### Scenario: A confirm while a store cannot be read
+
+- **WHEN** the store of a drive holds an end for `ops` and cannot be read, a message for `ops` is in the store of the host, and `ops` confirms the end's key, then the message's key and the end's
+- **THEN** the first is refused naming the store and why, with nothing confirmed; the second is refused so too, naming the message's key as confirmed; no event is added to the store that was not read; and once it can be read the same confirm is taken
+
+#### Scenario: A hand-over while a store cannot be read
+
+- **WHEN** a delivery for `ops` is handed over while its store cannot be read, and again once it can
+- **THEN** the first is refused naming the store and why, and the times of `ops`'s notices stand; the second hands it over
+
+#### Scenario: The host's drives cannot be read
+
+- **WHEN** flume host gives no answer for the drives it serves, and `ops` confirms the key of an end one of them holds
+- **THEN** the confirm is refused saying that the drives could not be read and why, and nothing is confirmed
+
 ### Requirement: flume's log names each delivery it records
 
 flume's log SHALL name each delivery that a commit records, with its place or its address, its drive, its number, its readers and its expiry, once the store gives it its number, and nothing of its message (43; weir I9).
