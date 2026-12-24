@@ -1,0 +1,39 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/an-ended-work-leaves-no-branch-behind",
+  "log": "sluice/log@1",
+  "base": "3cf6dc182a3181091b4d255437bd124cbbb48da4",
+  "verified": true,
+  "covered_by": {
+    "at": "3cf6dc182a3181091b4d255437bd124cbbb48da4",
+    "result": "passed",
+    "ran": 7,
+    "replayed": 18
+  },
+  "window": 4,
+  "next_place": 23,
+  "next_candidate": 10,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "3cf6dc182a3181091b4d255437bd124cbbb48da4",
+  "made_from": "main",
+  "kept": "2026-12-24T13:45:19Z",
+  "pool_starts": {
+    "forge": [
+      4,
+      5,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      5,
+      3,
+      5
+    ]
+  }
+}

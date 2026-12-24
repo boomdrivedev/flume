@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 327,
+  "branch": "bolt/an-ended-work-leaves-no-branch-behind",
+  "head": "464b022a6d67d76478e052673cb5c196104838b1",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-24T02:15:46Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 5,
+  "state": "landed",
+  "tested": {
+    "combination": "1a9e9759766bc6185eb824f7bece34568f6fce58",
+    "on": "64ad072e570459bdb6e515006563a059456b4889",
+    "submissions": [
+      327
+    ]
+  },
+  "result": "passed",
+  "landed_as": "4c1feee44c12a9499e112b0d211cb73a68fa5f9e",
+  "under_test_ms": 260000,
+  "span": "00-c96784042ad3f0b6a902d37f10674d2d-0fb5b54df7e74cb4-01"
+}

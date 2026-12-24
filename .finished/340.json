@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 340,
+  "branch": "bolt/an-ended-work-leaves-no-branch-behind",
+  "head": "e43b9028ebffb70cb60f3d4675fb9d42402a8ca9",
+  "from": {
+    "agent": "change/ended-work-takes-its-branch-with-it",
+    "worktree": "change/ended-work-takes-its-branch-with-it",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--ended-work-takes-its-branch-with-it",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-24T10:11:31Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "a88dfaad8ddf0d60b0712b07e9703b91421c23e5",
+    "on": "ad524c27e06991902f5b47382f8faa24b49d1770",
+    "submissions": [
+      340
+    ]
+  },
+  "result": "passed",
+  "landed_as": "3cf6dc182a3181091b4d255437bd124cbbb48da4",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 173000,
+  "span": "00-7331bbf64444e1567bd114d2873ba67e-9edd96d7382c32f6-01"
+}

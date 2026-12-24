@@ -1,0 +1,22 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 355,
+  "branch": "bolt/an-ended-work-leaves-no-branch-behind",
+  "head": "97bb01dad7184149dab610f3b4ee65b9cf69c4e9",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-24T13:31:14Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 10,
+  "state": "withdrawn",
+  "withdrawn": {
+    "by": "landing",
+    "at": "2026-12-24T13:45:19Z"
+  },
+  "span": "00-c36dd6c0211a09e88868df18b96a183c-45f6528c7b18247f-01"
+}
