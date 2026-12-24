@@ -25,6 +25,7 @@ use crate::accounts::{spent_until, AccountRoom, PoolRoom, Programs, Readings, Us
 use crate::answer::and_list;
 use crate::clues::TerminalsRead;
 use crate::joined::EveryPlace;
+use crate::joined::SharedState;
 use crate::live::waits_on_session;
 use crate::spent::account_document;
 use crate::status::expired;
@@ -1119,7 +1120,7 @@ impl Engine {
     /// reading of the places, each start's life read through `seen`, so one
     /// status reads each start once whatever reads it
     /// (one-observation-says-whether-a-starts-agent-lives).
-    pub(crate) fn queue_seen(&self, every: &[HeldState], seen: &crate::observe::Seen) -> Queue {
+    pub(crate) fn queue_seen(&self, every: &[SharedState], seen: &crate::observe::Seen) -> Queue {
         let mut streams: BTreeMap<String, StreamRoom> = self
             .host_streams()
             .into_iter()
@@ -1298,7 +1299,7 @@ impl Engine {
             waiting: vec![],
             on_caller,
             holding,
-            controls: self.controls_on_host(every),
+            controls: self.controls_on_host(every.iter().map(|held| &**held)),
         };
         let as_read = &queue;
         let waiting: Vec<Waiting> = every

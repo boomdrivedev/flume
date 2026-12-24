@@ -10,6 +10,7 @@
 //! terminal hands a running agent words
 //! (an-agent-that-needs-an-answer-is-kept-open-for-a-time).
 
+use crate::joined::SharedState;
 use crate::prompt::{addressed, group_text, listed_names};
 use crate::reading::find_group;
 use crate::start::Starts;
@@ -25,7 +26,7 @@ pub const ANSWER_RECORDED_WITHIN: Seconds = 2 * POLL;
 impl Engine {
     /// The place and stage index whose live current start `identity`
     /// names.
-    pub(crate) fn current_start(&self, identity: &str) -> Option<(HeldState, usize)> {
+    pub(crate) fn current_start(&self, identity: &str) -> Option<(SharedState, usize)> {
         self.store.read_every().into_iter().find_map(|read| {
             let held = read.state;
             // A statechart place's sessions run side by side, each its
@@ -184,9 +185,9 @@ impl Engine {
     fn once_answered(
         &self,
         identity: &str,
-        held: HeldState,
+        held: SharedState,
         index: usize,
-    ) -> Option<(HeldState, usize)> {
+    ) -> Option<(SharedState, usize)> {
         let began = self.host.now();
         let (mut held, mut index) = (held, index);
         while held.stages[index].state == StageState::EndedShort

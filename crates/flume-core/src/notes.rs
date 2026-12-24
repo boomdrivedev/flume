@@ -17,6 +17,7 @@
 //! whose brief cannot be filled stays owed, and one refused otherwise is
 //! held with its words and never launched again.
 
+use crate::joined::Read;
 use crate::{DriveNotesStatus, Engine, NotesLaunchStatus, NotesReadStatus, Step};
 use flume_seams::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -244,7 +245,7 @@ impl Engine {
     /// between its make and its keep. Of two places of one origin, the
     /// later launched is kept. A drive whose notes keep each is not
     /// written.
-    fn keep_held_origins(&self, documents: &[Versioned]) {
+    fn keep_held_origins(&self, documents: &[Read]) {
         let now = self.host.now();
         let mut by_drive: BTreeMap<String, BTreeMap<String, OriginKept>> = BTreeMap::new();
         for read in documents {

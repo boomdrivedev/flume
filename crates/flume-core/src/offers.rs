@@ -224,7 +224,7 @@ impl Engine {
             let Some(held) = held else {
                 continue;
             };
-            let id = held.state.place.id;
+            let id = held.state.place.id.clone();
             let answer = self.drop_place(&id, true);
             match answer.refusal() {
                 None => {

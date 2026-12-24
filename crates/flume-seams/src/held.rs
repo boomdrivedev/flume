@@ -14,6 +14,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HeldState {
@@ -2110,10 +2111,11 @@ const ENDED_PHASES: [&str; 3] = ["over", "gone", "tidied"];
 /// start alone, and no held state but by [`HeldDocument::joined`], which
 /// fills each fact from the store. So a reader that has not joined it reads
 /// no outcome at all
-/// (a-read-document-gives-no-fact-of-flumes-store-before-its-join).
+/// (a-read-document-gives-no-fact-of-flumes-store-before-its-join). A
+/// clone shares the document and copies nothing of it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct HeldDocument(serde_json::Value);
+pub struct HeldDocument(Arc<serde_json::Value>);
 
 /// An end of a run as a held document gives it: the stage and the start
 /// it ended, with no outcome and no time, which flume's store holds.
@@ -2205,7 +2207,13 @@ impl HeldDocument {
                 end.remove("read_at");
             }
         }
-        HeldDocument(document)
+        HeldDocument(Arc::new(document))
+    }
+
+    /// Whether this and `other` are one document shared, and not only two
+    /// that hold the same.
+    pub fn is_shared_with(&self, other: &HeldDocument) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
     }
 
     /// The id of flume's store's place the document is of: its trace's;
@@ -2255,8 +2263,8 @@ impl HeldDocument {
     /// of it, `filling` gives another number of ends of runs than the
     /// document holds, or the document, filled, cannot be read as a held
     /// state (a-read-document-gives-no-fact-of-flumes-store-before-its-join).
-    pub fn joined(self, filling: &Filling) -> Result<HeldState, String> {
-        let mut document = self.0;
+    pub fn joined(&self, filling: &Filling) -> Result<HeldState, String> {
+        let mut document = serde_json::Value::clone(&self.0);
         let launch: [serde_json::Value; 6] = [
             filling.name.clone().into(),
             filling.branch.clone().into(),
@@ -2318,7 +2326,7 @@ impl HeldDocument {
 /// (a-read-document-gives-no-fact-of-flumes-store-before-its-join).
 pub fn read_document(document: serde_json::Value) -> Result<HeldDocument, String> {
     if document.is_object() {
-        Ok(HeldDocument(document))
+        Ok(HeldDocument(Arc::new(document)))
     } else {
         Err(format!("a held document is a JSON object, not {document}"))
     }
