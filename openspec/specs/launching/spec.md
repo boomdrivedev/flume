@@ -35,18 +35,17 @@ on readiness or waiting for room, never on an agent (2, 6, 8, 9, 70).
 
 ### Requirement: A launch's recipients
 
-A launch naming no recipient SHALL take `$FLUME_RECIPIENT`, or else the
-address a source gives the standing agent it runs in, or else the
-session that launched it as the terminal names it, or else the answerer
-behind the place's stream, the role a source of the host declares to
-stand behind it, and SHALL record the place with its priority, its
-recipients, where each came from, and its holds' words, which nothing
-after the launch changes (7, 8, 43, 70, 132, 193; core.28).
+A launch naming no recipient SHALL take `$FLUME_RECIPIENT`, else the address of the agent of the place it runs in, else that of the standing agent it runs in, else the session that launched it as the terminal names it, else the answerer behind the place's stream. It SHALL record the place with its priority, its recipients, where each came from, and its holds' words, which nothing after the launch changes (7, 8, 43, 70, 132, 193; core.28).
 
 #### Scenario: Recipients at the launch
 
 - **WHEN** one launch names two recipients, another names none with `FLUME_RECIPIENT` set, and a third names none from a session the fake terminal names
 - **THEN** status gives the first place both, the second the variable's, the third that session, and nothing after the launch changes them (7, 8)
+
+#### Scenario: A launch from a place's agent
+
+- **WHEN** a launch naming no recipient, with `FLUME_RECIPIENT` unset, runs with `$FLUME_PLACE` naming the fix `fix--one`, in a session the fake terminal names
+- **THEN** the place's one recipient is the address of `fix--one`'s agent, and status gives it as from the place it was launched in
 
 #### Scenario: A launch from no session takes its stream's answerer
 
@@ -486,14 +485,15 @@ C.7; record 0055).
 
 ### Requirement: A place keeps its address and its starts take its tables
 
-A place SHALL keep the address its launch read, and its stream, its
-starts' settings and its label SHALL take the host's tables for that
-address as the configuration stands at each, a place held with no
-address taking its folder's (8, 32, 143, 180).
+A place SHALL keep the address its launch read. Its stream SHALL take
+the host's selectors for that address at its launch, and its starts'
+settings and its label the host's tables and selectors for it as the
+configuration stands at each, a place held with no address taking its
+folder's (8, 32, 143, 180).
 
 #### Scenario: Its starts take the address's tables
 
-- **WHEN** a place launched in a repository whose address is `acme/acme` starts its stage, the host giving `[repos."acme/acme".kinds.chore.agents] model = "haiku"` and `[repos."acme/acme".kinds.chore] label = "construction"`
+- **WHEN** a place launched in a repository whose address is `acme/acme` starts its stage, the host giving `[repos."acme/acme".kinds.chore.agents] model = "haiku"` and a selector of `match = { repository = "acme/acme", kind = "chore" }` with `label = "construction"`
 - **THEN** its agent starts with the model `haiku` from `host-repository`, and the place's label is `construction` from `host-repository-kind` (32, 180)
 
 #### Scenario: A place held with no address
@@ -503,7 +503,7 @@ address taking its folder's (8, 32, 143, 180).
 
 #### Scenario: A launch over git
 
-- **WHEN** a launch runs in a scratch clone whose origin is `git@github.com:acme/acme.git`, fetched from a bare remote on the host by `url.<bare>.insteadOf`, the host declaring `work` and giving `[repos."acme/acme"] stream = "work"`
+- **WHEN** a launch runs in a scratch clone whose origin is `git@github.com:acme/acme.git`, fetched from a bare remote on the host by `url.<bare>.insteadOf`, the host declaring `work` and giving a selector of `match = { repository = "acme/acme" }` with `stream = "work"`
 - **THEN** the place runs in `work` from `host-repository` and `flume status --json` gives its address `acme/acme` (56, 143)
 
 ### Requirement: Status gives a place's address and nothing holds its origin's URL
@@ -514,7 +514,7 @@ since a URL may carry a credential (56; core.30).
 
 #### Scenario: The address kept and given, the URL never
 
-- **WHEN** chore@1 is launched in a repository whose origin is `https://user:token@github.com/acme/acme.git`, the host declaring `work` and giving `[repos."acme/acme"] stream = "work"`, naming no stream and no intent with an affinity
+- **WHEN** chore@1 is launched in a repository whose origin is `https://user:token@github.com/acme/acme.git`, the host declaring `work` and giving a selector of `match = { repository = "acme/acme" }` with `stream = "work"`, naming no stream
 - **THEN** the place runs in `work` from `host-repository`, status gives its address `acme/acme` beside its repository, and neither its held state nor status holds `token` (56, 143; core.30)
 
 ### Requirement: flume finds no clone by its address

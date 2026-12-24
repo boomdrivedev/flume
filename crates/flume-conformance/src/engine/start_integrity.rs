@@ -13,11 +13,14 @@
 //! and the mode begun; a profile that reads no mode back compares none.
 
 use super::account_pools::{begun_fix, fill_first_at_homes, home, pool, stops_at_limit};
+use super::agent_launcher::through_the_launcher;
 use super::agent_modes::{in_mode, passed, the_fakes_map};
-use super::agent_settings::for_every_stage;
+use super::agent_settings::{for_every_stage, opened};
+use super::command_stages::launched_update;
+use super::hibernation::{hibernated_talk, stage_of, talk_of, talk_resumed};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::variable_digest;
+use flume_core::{record_path, variable_digest, RECORD_VARIABLE};
 use flume_seams::*;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
@@ -126,6 +129,21 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "start integrity: A drive variable's digest: a fix of drv-a given TOOL_DRIVE records TOOL_DRIVE with the digest of drv-a, and its agent's word that it started with TOOL_DRIVE local is not taken, naming TOOL_DRIVE",
             cites: &["135", "161", "32"],
             run: a_drive_variables_digest,
+        },
+        Scenario {
+            name: "start integrity: a start's record stands in its own file when its agent opens, with no value and no secret",
+            cites: &["161", "35", "32"],
+            run: the_record_file_at_the_open,
+        },
+        Scenario {
+            name: "start integrity: a resumed start's record stands in a file of its own",
+            cites: &["161", "35", "212"],
+            run: a_resumes_record_file,
+        },
+        Scenario {
+            name: "start integrity: a start through the launcher and a command's run have no record file",
+            cites: &["161", "35"],
+            run: no_record_file_through_the_launcher,
         },
     ]
 }
@@ -1153,6 +1171,123 @@ fn a_drive_variables_digest(_: &()) -> Outcome {
             }
         )],
         "the start read begun without its settings, naming TOOL_DRIVE"
+    );
+    Ok(())
+}
+
+/// The record in the file that `command`, the opened command of the start
+/// under `identity`, names as `FLUME_RECORD` and lists, which stands in
+/// the store, with its text.
+fn record_file(
+    world: &World,
+    id: &PlaceId,
+    identity: &Identity,
+    command: &AgentCommand,
+) -> Result<(StartRecord, String), String> {
+    let path = record_path(&world.store.folder(id), identity);
+    ensure_eq!(
+        command.env.get(RECORD_VARIABLE),
+        Some(&path),
+        "the file {identity}'s command names"
+    );
+    let (text, mode) = world
+        .store
+        .file(&path)
+        .ok_or_else(|| format!("no file stands at {path}"))?;
+    ensure_eq!(mode, 0o600, "the file's mode");
+    ensure_eq!(
+        command.files.get(&path),
+        Some(&text),
+        "the file the command lists"
+    );
+    let record = serde_json::from_str(&text).map_err(|error| error.to_string())?;
+    Ok((record, text))
+}
+
+/// start-integrity's "The file stands at the open".
+fn the_record_file_at_the_open(_: &()) -> Outcome {
+    let world = World::new();
+    work_pool(&world, &ENV);
+    let who = World::identity("fix", "one", "code", 1);
+    let path = record_path(&world.store.folder(&World::id("fix", "one")), &who);
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(None));
+    world.terminal.before_next_open({
+        let (store, seen, path) = (world.store.clone(), seen.clone(), path.clone());
+        move || *seen.lock().expect("seen") = store.file(&path)
+    });
+    let id = fix(&world, "one")?;
+    let start = code_start(&world, &id)?;
+    let (record, text) = record_file(&world, &id, &who, &opened(&world, &who)?)?;
+    ensure_eq!(
+        seen.lock().expect("seen").clone(),
+        Some((text.clone(), 0o600)),
+        "the file as the terminal opened the agent"
+    );
+    ensure_eq!(record, start.start_record, "the record the file holds");
+    ensure!(
+        !record.env.contains_key(RECORD_VARIABLE),
+        "the record names its own file"
+    );
+    for value in ["/s/work-1", TOKEN, start.secret.0.as_str()] {
+        ensure!(!text.contains(value), "the file holds {value}");
+    }
+    Ok(())
+}
+
+/// start-integrity's "A resume has a file of its own".
+fn a_resumes_record_file(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, _) = hibernated_talk(&world, "one")?;
+    let first = talk_of("one", 1);
+    let (_, before) = record_file(&world, &id, &first, &opened(&world, &first)?)?;
+    let answer = world.engine().message(&id, "go on");
+    ensure!(
+        answer.refusal().is_none(),
+        "the message was refused: {answer:?}"
+    );
+    let resumed = talk_resumed("one", 1, 1);
+    let (record, text) = record_file(&world, &id, &resumed, &opened(&world, &resumed)?)?;
+    let start = stage_of(&world, &id, "talk")?
+        .start
+        .ok_or("talk holds no start")?;
+    ensure_eq!(start.identity, resumed, "talk's start");
+    ensure_eq!(record, start.start_record, "the record the file holds");
+    ensure!(
+        text != before,
+        "the resume's record is the first agent's, under another secret"
+    );
+    Ok(())
+}
+
+/// start-integrity's "A start through the launcher".
+fn no_record_file_through_the_launcher(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, who) = through_the_launcher(&world, "one", None)?;
+    has_no_record_file(&world, &id, &who, &opened(&world, &who)?)?;
+    let world = World::new();
+    let id = launched_update(&world, "a")?;
+    let who = World::identity("update", "a", "main.move#1/1", 1);
+    let command = world
+        .terminal
+        .ran(&who)
+        .ok_or("the terminal ran no command")?;
+    has_no_record_file(&world, &id, &who, &command)
+}
+
+fn has_no_record_file(
+    world: &World,
+    id: &PlaceId,
+    who: &Identity,
+    command: &AgentCommand,
+) -> Outcome {
+    let path = record_path(&world.store.folder(id), who);
+    ensure!(
+        !command.env.contains_key(RECORD_VARIABLE),
+        "{who}'s command names a record file"
+    );
+    ensure!(
+        !command.files.contains_key(&path) && world.store.file(&path).is_none(),
+        "{who} has a record file"
     );
     Ok(())
 }

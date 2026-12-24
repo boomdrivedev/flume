@@ -153,7 +153,7 @@ short. The core SHALL end no agent for any of these (44, 45, 118,
 
 #### Scenario: Quiet after an answer
 
-- **WHEN** a code agent answered in its session through its deliver part works five minutes and then stays quiet with nothing delivered, under the watch's settles
+- **WHEN** a code agent answered in its session by its terminal works five minutes and then stays quiet with nothing delivered, under the watch's settles
 - **THEN** it is read quiet from the first settle that reads it so, and the settle at its 30-minute limit ends code short in flume's words, its agent kept open and not ended (42, 44, 118)
 
 ### Requirement: A conversation ends on its caller's finish
@@ -447,11 +447,12 @@ whoever answers the question decides whether it is a person's (28, 41,
 
 A stop-short SHALL take an optional role or address, `flume needs
 [--found] --to <role or address> "<words>"`, among those the stage's
-prompt listed: a role alone names that role of the place's own stream,
-and an address names a role of any stream. Its end SHALL be delivered
-to that address alone and not to the place's recipients, and status
-SHALL give the whole address it named. A name outside the list SHALL be
-refused, naming the list, and the stage SHALL go on (41, 43, 56, 132).
+prompt listed: a role alone names that role of the stream its agent
+opened in, and an address names a role of any stream. Its end SHALL be
+delivered to that address alone and not to the place's recipients, and
+status SHALL give the whole address it named. A name outside the list
+SHALL be refused, naming the list, and the stage SHALL go on (41, 43,
+56, 132).
 
 #### Scenario: A question for its own stream's ops
 
@@ -472,6 +473,11 @@ refused, naming the list, and the stage SHALL go on (41, 43, 56, 132).
 
 - **WHEN** an agent stops short naming none
 - **THEN** the end goes to the place's recipients, as before
+
+#### Scenario: A role named after a move
+
+- **WHEN** the engine scenario `a_moved_agents_stop_short_names_its_own_streams_role` has a construct of a place in `east`, whose prompt listed `east/ops`, moved to `west` by a live control while it runs, and the agent stops short naming `ops`
+- **THEN** the stage ends short, and the end stands pending for `east/ops` alone (S93)
 
 ### Requirement: A hibernating stage is never stuck, lost or past its limit
 
@@ -557,15 +563,12 @@ recorded after the first settle read the stage (35, 38, 75).
 
 ### Requirement: A stop-short records its prompt's receipt
 
-Where no settle recorded a start's prompt received, the core SHALL read
-the receipt from the agent when it takes the agent's stop-short. It
-SHALL record the receipt with the end. The agent's deliver part then
-takes the answer that the agent waits for (38, 42, 215).
+Where no settle recorded a start's prompt received, the core SHALL read the receipt from the agent when it takes the agent's stop-short. It SHALL record the receipt with the end. The terminal then hands the answer that the agent waits for, once it waits, as a prompt is sent (38, 42, 53).
 
 #### Scenario: A stop-short before any settle read the prompt received
 
-- **WHEN** a code agent with deliver takes its prompt and stops short before any settle reads the receipt, and a retry answers `notes.md`
-- **THEN** the stop-short records the receipt, the deliver part takes the answer, and code reads begun under its first start (S4, 38, 42, 215)
+- **WHEN** a code agent takes its prompt and stops short before any settle reads the receipt, and a retry answers `notes.md`
+- **THEN** the stop-short records the receipt, the fake terminal hands the answer to the agent kept open, and code reads begun under its first start (S4, 38, 42)
 
 ### Requirement: A stuck stage ends short in flume's words
 
@@ -589,15 +592,12 @@ as for an agent's own stop-short (41, 42, 44, 198).
 
 ### Requirement: A stuck stage's end is its one notice
 
-The end short of a stuck stage SHALL be the one end of that quiet
-spell, sent once to each of the place's recipients. Its notice SHALL
-add `clear:` and the command that clears it. No stuck end SHALL be
-recorded beside it (43, 44).
+The end short of a stuck stage SHALL be the one end of that quiet spell, delivered once to each of the place's recipients. Its message, as the inbox gives it, SHALL add `clear:` and the command that clears it. No stuck end SHALL be recorded beside it (43, 44).
 
 #### Scenario: An idle agent's stage ends short with one notice
 
-- **WHEN** a fix's code agent, with no way to send back, stays quiet past the 30-minute limit with nothing delivered, and the place is settled again and again
-- **THEN** code ends short with flume's words naming the agent and `flume retry fix--one`, `ops` gets one notice that adds `clear: flume retry fix--one`, the agent is not ended, and the place waits on that stop-short (41, 43, 44)
+- **WHEN** a fix's code agent, with no way to send back, stays quiet past the 30-minute limit with nothing delivered, and the place is settled again and again, `ops`'s inbox reading what its notice names
+- **THEN** code ends short with flume's words naming the agent and `flume retry fix--one`, `ops` gets one notice that code ended short, its inbox gives the end with `clear: flume retry fix--one`, the agent is not ended, and the place waits on that stop-short (41, 43, 44)
 
 ### Requirement: A sending the terminal answers counts from its answer
 
@@ -637,8 +637,8 @@ A settle that reads a live start's agent neither quiet nor working, asking or wa
 
 #### Scenario: An agent unread past its limit
 
-- **WHEN** a fix's code agent, launched for `ops`, has a state the terminal cannot read from its beginning, with nothing delivered, and the place is settled again and again for an hour
-- **THEN** `ops` gets no notice short of the 30-minute limit and one past it naming `code agent unread past its limit`, `the agent's state` and `unread/code/1`; code stays begun and no agent is ended (31, 43, 44, 118)
+- **WHEN** a fix's code agent, launched for `ops`, has a state the terminal cannot read from its beginning, with nothing delivered, and the place is settled again and again for an hour, `ops`'s inbox reading what its notice names
+- **THEN** `ops` gets no notice short of the 30-minute limit and one past it naming `code agent unread past its limit`, and its inbox gives the end with `the agent's state` and `unread/code/1`; code stays begun and no agent is ended (31, 43, 44, 118)
 
 ### Requirement: An unread report goes once per start
 
@@ -646,7 +646,7 @@ A start SHALL record one unread report at most, however many settles read its ag
 
 #### Scenario: Settled again and again
 
-- **WHEN** the agent unread past its limit is settled every five minutes for the rest of the hour
+- **WHEN** the agent unread past its limit is settled every five minutes for the rest of the hour, `ops`'s inbox having read the report
 - **THEN** `ops` gets no second notice and the place holds one unread report (43)
 
 #### Scenario: An agent read before its limit
@@ -698,8 +698,8 @@ A settle that reads an agent waiting on its own work at or past its stage's work
 
 #### Scenario: An agent waiting on its own work past its limit
 
-- **WHEN** a fix's code agent, launched for `ops`, delivers its commits and is read waiting with its own work running, the task `b1` described `run the suite`, and the place is settled again and again for an hour
-- **THEN** `ops` gets no notice short of the 30-minute limit and one past it naming `code agent waiting on its own work past its limit`, `the task b1 (run the suite)` and `own-work/code/1`; code stays begun and no agent is ended
+- **WHEN** a fix's code agent, launched for `ops`, delivers its commits and is read waiting with its own work running, the task `b1` described `run the suite`, and the place is settled again and again for an hour, `ops`'s inbox reading what its notice names
+- **THEN** `ops` gets no notice short of the 30-minute limit and one past it naming `code agent waiting on its own work past its limit`, and its inbox gives the end with `the task b1 (run the suite)` and `own-work/code/1`; code stays begun and no agent is ended
 
 ### Requirement: An own-work report goes once per start
 
@@ -707,7 +707,7 @@ A start SHALL record one own-work report at most, however many settles read its 
 
 #### Scenario: Settled again and again on its own work
 
-- **WHEN** the agent waiting on its own work past its limit is settled every five minutes for the rest of the hour
+- **WHEN** the agent waiting on its own work past its limit is settled every five minutes for the rest of the hour, `ops`'s inbox having read the report
 - **THEN** `ops` gets no second notice and the place holds one own-work report
 
 ### Requirement: A stage that waits for room counts from its entry
@@ -791,29 +791,48 @@ Where the agent of a start closed never begun has stayed not quiet, or unread, f
 
 #### Scenario: A late agent that never goes quiet
 
-- **WHEN** the engine scenario `late opens: a late agent that never goes quiet is said once and not ended` launches a fix for `ops` whose open goes unanswered and whose agent comes up late and works, and settles the place every five minutes for an hour
-- **THEN** `ops` gets no notice of it short of the 30-minute limit and one past it, naming the agent, that it holds room and `outlives/code/1`; the place holds one such end, and the terminal's log holds no close
+- **WHEN** the engine scenario `late opens: a late agent that never goes quiet is said once and not ended` launches a fix for `ops` whose open goes unanswered and whose agent comes up late and works, and settles the place every five minutes for an hour, `ops`'s inbox reading what its notice names
+- **THEN** `ops` gets no notice of it short of the 30-minute limit and one past it, and its inbox gives the end, naming the agent, that it holds room and `outlives/code/1`; the place holds one such end, and the terminal's log holds no close
 
 #### Scenario: A terminal that never answers
 
 - **WHEN** the engine scenario `late opens: a terminal that never answers is said once` runs the same fix while the fake terminal never answers for the start
-- **THEN** `ops` gets one notice past the limit, saying that the terminal has not answered whether the agent runs and that there is nothing to run, and naming no command that ends it; a forced stop is refused, and the start still holds its room
+- **THEN** `ops` gets one notice past the limit and no second once its inbox read it, and the end the inbox gives says that the terminal has not answered whether the agent runs and that there is nothing to run, and names no command that ends it; a forced stop is refused, and the start still holds its room
 
 #### Scenario: An agent that goes quiet before its limit
 
 - **WHEN** the engine scenario `late opens: an agent that starts late is counted and stopped once quiet` runs
 - **THEN** `ops` gets no `outlives` end
 
+### Requirement: A start goes on from a word written while flume host was silent
+
+Where an agent said that it is up while flume host was slow or away, flume host SHALL read that word at its next look at the place, within its watch's bound once it answers again. It SHALL move the start on with no act of a caller, and SHALL NOT wait for the stage's limit (`flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it`, `flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages`).
+
+#### Scenario: flume host is silent for longer than the hook may take
+
+- **WHEN** a fix's code agent starts while flume host answers nothing, its SessionStart and UserPromptSubmit hooks run, and flume host answers again only after more than the 20 seconds that Claude Code gives each hook
+- **THEN** the code stage reads begun within a few of the watch's bounds, with no settle, retry or other act asked and nothing said by the agent again
+
+#### Scenario: flume host is away
+
+- **WHEN** a fix's code agent starts while no flume host runs, its SessionStart hook runs, and flume host is then started
+- **THEN** the code stage reads started within a few of the watch's bounds, with no act asked, and it is not closed never begun
+
+#### Scenario: The prompt is typed once the word is read
+
+- **WHEN** a fix's fake agent waits at its empty prompt with no started word through a settle, its word is then written, and the host is settled at its watch's bound
+- **THEN** the first settle sends nothing, the next sends the prompt once, and the stage reads begun once the prompt is received
+
 ### Requirement: A notice names a forced end only where flume takes it
 
-The notice of an agent that outlives its start SHALL name the command that ends the agent by force only where flume would take it. While the terminal has not answered for an unanswered start of the place, whichever start the end is of, it SHALL name none and say that there is nothing to run (`each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one`).
+The message of the end of an agent that outlives its start, as the inbox gives it, SHALL name the command that ends the agent by force only where flume would take it. While the terminal has not answered for an unanswered start of the place, whichever start the end is of, it SHALL name none and say that there is nothing to run (`each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one`).
 
 #### Scenario: An answered start whose watch is lost
 
 - **WHEN** the engine scenario `late opens: an answered start whose watch is lost is said with the forced end, which flume takes` closes a fix's code never begun while its agent works, its open answered, and then loses the watch on the agent past the limit
-- **THEN** `ops` gets one notice naming `flume stop fix--one --force`, and flume takes that command and closes the agent
+- **THEN** `ops` gets one notice, its inbox gives the end naming `flume stop fix--one --force`, and flume takes that command and closes the agent
 
 #### Scenario: A busy agent beside an unanswered start
 
 - **WHEN** the engine scenario `late opens: a busy agent beside an unanswered start is said with no command` runs a statechart stage of two sessions past the limit, the agent of one working after its start closed never begun and the open of the other unanswered
-- **THEN** the notice of the working agent says that there is nothing to run, naming the unanswered start and no command that ends the agent, and a forced stop and a forced retry are each refused naming the unanswered start
+- **THEN** the message of the working agent's end says that there is nothing to run, naming the unanswered start and no command that ends the agent, and a forced stop and a forced retry are each refused naming the unanswered start

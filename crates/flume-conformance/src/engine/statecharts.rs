@@ -1310,7 +1310,6 @@ fn a_session_asks_and_is_answered(_: &()) -> Outcome {
     let answer = world.engine.message_answering(
         &id,
         "The fast one.",
-        None,
         &Answering {
             key: Some(key),
             by: Some("ops".into()),

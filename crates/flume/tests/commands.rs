@@ -27,7 +27,7 @@ use flume_core::Answer;
 use flume_seams::*;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -3565,6 +3565,67 @@ fn a_live_control_reprioritises_a_place_through_flume_host() {
     );
 }
 
+#[test]
+fn a_live_control_moves_a_place_through_flume_host() {
+    // End to end, a live control's move that flume's store holds gives the
+    // place it names the stream asked through flume host alone, with no
+    // command of flume's asked; the store gives the place's stream now, and
+    // its launch holds none, as flume host's store, which speaks no version
+    // 3, takes it
+    // (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents,
+    // flume-host-does-each-live-control-and-each-host-answers-it).
+    let host = Host::new("live-moves");
+    host.configure("[streams.work]\n[streams.personal]\n");
+    let repository = repository("live-moves", None);
+    let dir = &repository.dir;
+    let kinds = kinds_file(&host, false);
+    let launched = host.stand_in(
+        dir,
+        &[
+            "launch", "--kind", "fix", "--name", "one", "--stream", "work", "--kinds", &kinds,
+            "--json",
+        ],
+        &[],
+    );
+    assert_eq!(launched.code, 0, "{}", launched.text);
+    let place = host.place_of(&repository, "fix--one");
+    let stored = local_store(&host.flume(dir, &["store", "--json"], &[]).json());
+    assert_eq!(stored["controls"], json!([]), "{stored}");
+    // A member's move, committed through flume host's commit ask as the
+    // store's sync would bring it.
+    let asked = Event::read(
+        "v1.LiveControlAsked",
+        json!({
+            "id": "ctl-0001",
+            "control": {"act": "move", "place": stored["places"][0]["id"], "stream": "personal"},
+            "at": "2026-12-11T09:00:00Z",
+        }),
+    )
+    .expect("a live control");
+    host.drives()
+        .store("local")
+        .commit(&[asked])
+        .expect("flume host takes the control");
+    let answered = local_store(&host.flume(dir, &["store", "--json"], &[]).json());
+    let control = &answered["controls"][0];
+    assert_eq!(control["id"], json!("ctl-0001"), "{answered}");
+    assert_eq!(control["answers"][0]["done"], json!(true), "{answered}");
+    let moved = &answered["places"][0];
+    assert_eq!(
+        (&moved["stream"], &moved["launch"]["stream"]),
+        (&json!("personal"), &Value::Null),
+        "{answered}"
+    );
+    let status = host.flume(dir, &["status", &place, "--json"], &[]);
+    assert_eq!(status.code, 0, "{}", status.text);
+    assert_eq!(
+        status.json()["status"]["places"][0]["stream"],
+        json!({"name": "personal", "from": "move", "control": "ctl-0001"}),
+        "{}",
+        status.text
+    );
+}
+
 /// A declaration the launch carries of update@1, beside its program
 /// `bin/move` holding `script` and the fix's prompt: its move runs
 /// `bin/move {{params}}` by the command template, on to `done` once it
@@ -4216,6 +4277,124 @@ fn launched_outside_a_start_runs_nothing() {
     assert_ne!(ran.code, 0, "{}", ran.text);
     assert!(ran.text.contains("FLUME_AGENT"), "{}", ran.text);
     assert!(!ran.text.contains("hello\n"), "{}", ran.text);
+}
+
+/// A listener in front of the host's flume host, on the socket a command
+/// reaches whose own directory is the listener's: every connection carried
+/// whole to flume host and back, each line a command writes kept.
+struct Relay {
+    user: PathBuf,
+    asks: Arc<std::sync::Mutex<Vec<Value>>>,
+}
+
+impl Relay {
+    fn before(host: &Host) -> Relay {
+        let user = common::resident::user_scratch();
+        let state = host.scratch.path("state");
+        let socket_in = |user: &Path| {
+            flume::served::socket_from(|name| match name {
+                "XDG_STATE_HOME" => Some(state.clone().into_os_string()),
+                common::resident::USER_SCRATCH => Some(user.as_os_str().to_owned()),
+                _ => None,
+            })
+            .expect("flume host's socket")
+        };
+        let served = socket_in(&host.user);
+        let listener = std::os::unix::net::UnixListener::bind(socket_in(&user))
+            .expect("the listener's socket");
+        let asks = Arc::new(std::sync::Mutex::new(vec![]));
+        let logged = asks.clone();
+        std::thread::spawn(move || {
+            for asker in listener.incoming().map_while(Result::ok) {
+                let Ok(flume_host) = std::os::unix::net::UnixStream::connect(&served) else {
+                    continue;
+                };
+                let (Ok(answers), Ok(answered)) = (flume_host.try_clone(), asker.try_clone())
+                else {
+                    continue;
+                };
+                std::thread::spawn(move || {
+                    let (mut answers, mut answered) = (answers, answered);
+                    let _ = std::io::copy(&mut answers, &mut answered);
+                    let _ = answered.shutdown(std::net::Shutdown::Write);
+                });
+                let logged = logged.clone();
+                std::thread::spawn(move || {
+                    let mut flume_host = flume_host;
+                    for line in BufReader::new(asker).lines().map_while(Result::ok) {
+                        if let Ok(ask) = serde_json::from_str(&line) {
+                            logged.lock().expect("the asks").push(ask);
+                        }
+                        if writeln!(flume_host, "{line}").is_err() {
+                            return;
+                        }
+                    }
+                    let _ = flume_host.shutdown(std::net::Shutdown::Write);
+                });
+            }
+        });
+        Relay { user, asks }
+    }
+
+    /// The asks to settle a place that the commands wrote, in order.
+    fn settles(&self) -> Vec<Value> {
+        let asks = self.asks.lock().expect("the asks");
+        asks.iter()
+            .filter(|ask| ask["ask"] == "settle")
+            .cloned()
+            .collect()
+    }
+}
+
+/// The message-delivery spec's scenario "flume host asked".
+#[test]
+fn a_message_asks_flume_host_to_settle_its_place() {
+    // flume host keeps a watch over the host, so a message to a place
+    // settles nothing itself: recorded, it waits, and flume host is asked
+    // once to settle the place
+    // (a-place-moves-on-as-soon-as-a-settle-reads-that-it-may).
+    let host = Host::new("message-settles");
+    let repository = repository("message-settles", None);
+    let kinds = kinds_file(&host, false);
+    let launched = host.stand_in(
+        &repository.dir,
+        &[
+            "launch", "--kind", "fix", "--name", "one", "--kinds", &kinds, "--json",
+        ],
+        &[],
+    );
+    assert_eq!(launched.code, 0, "{}", launched.text);
+    let place = host.place_of(&repository, "fix--one");
+    // The watch is flume host's own, once it settled the host.
+    let until = std::time::Instant::now() + Duration::from_secs(20);
+    while host
+        .stand_in(&repository.dir, &["status", "--json"], &[])
+        .json()["status"]["host"]["watch_settled"]
+        .is_null()
+    {
+        assert!(std::time::Instant::now() < until, "no watch over the host");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let relay = Relay::before(&host);
+    let messaged = host.stand_in(
+        &repository.dir,
+        &["message", &place, "look at the nightly job", "--json"],
+        &[(
+            common::resident::USER_SCRATCH,
+            &relay.user.to_string_lossy(),
+        )],
+    );
+    assert_eq!(messaged.code, 0, "{}", messaged.text);
+    let answer = messaged.json();
+    let message = &answer["acted"]["status"]["messages"][0];
+    assert!(message["key"].is_string(), "{answer}");
+    assert_eq!(answer["acted"]["key"], message["key"], "{answer}");
+    assert_eq!(message["state"], "waiting", "{answer}");
+    assert_eq!(
+        relay.settles(),
+        [json!({"ask": "settle", "place": place})],
+        "the asks to settle"
+    );
 }
 
 #[test]

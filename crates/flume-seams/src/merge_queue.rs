@@ -649,6 +649,21 @@ pub trait MergeQueue: Send + Sync {
         .into()
     }
 
+    /// The take `id` of `base` into `branch`, whoever made it, with its
+    /// state as [`MergeQueue::read_taken`] gives the newest one's, a
+    /// conflict at the base's revision taken. None only where the merge
+    /// queue holds it no longer: where the records read may be older than
+    /// the entry, it could not be read. A profile that cannot read a take
+    /// by its id could not read it, saying so
+    /// (a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask).
+    fn read_take(&self, _repository: &str, branch: &str, base: &str, id: &str) -> SubmissionRead {
+        SubmissionRead::CouldNotRead {
+            reason: format!(
+                "its merge queue profile cannot read a take by its id, so #{id} of {base} into {branch} is unread"
+            ),
+        }
+    }
+
     /// The place's worktree, its location, claimed with its branch for
     /// flume host as its one submitter, so the merge queue takes a
     /// submission from it only from flume host
@@ -738,6 +753,12 @@ mod tests {
                 );
             }
             other => panic!("the seam's default read {other:?}"),
+        }
+        match Required.read_take("r1", "train/x", "main", "1206") {
+            SubmissionRead::CouldNotRead { reason } => {
+                assert!(reason.contains("#1206 of main into train/x"), "{reason}");
+            }
+            other => panic!("the seam's default read the take {other:?}"),
         }
     }
 

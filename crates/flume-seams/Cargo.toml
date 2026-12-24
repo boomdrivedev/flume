@@ -9,7 +9,8 @@ chrono.workspace = true
 # flume's events and the places they make, which the drive store seam
 # passes (each-tool-keeps-its-own-store-for-each-drive).
 flume-events = { path = "../flume-events" }
-serde.workspace = true
+# `rc` writes and reads a held document through the `Arc` it is shared by.
+serde = { workspace = true, features = ["rc"] }
 serde_json = { workspace = true, features = ["raw_value"] }
 weir-delivery.workspace = true
 weir-engine.workspace = true

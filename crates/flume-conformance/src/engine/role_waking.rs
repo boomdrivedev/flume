@@ -43,6 +43,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_role_configured,
         },
         Scenario {
+            name: "role waking: An offer's priority and a role's: a wake of a role whose entry gives priority 6 launches its run at 6, which status gives from its role's entry",
+            cites: &["56", "70"],
+            run: a_roles_run_priority_from_its_entry,
+        },
+        Scenario {
             name: "role waking: a role's base and brief are its run's, the brief given whole to a stage that asks for it",
             cites: &["132", "27"],
             run: a_base_and_a_brief,
@@ -158,7 +163,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_run_not_yet_given_its_prompt,
         },
         Scenario {
-            name: "role waking: an end east/planner's run's prompt carries, which the run's inbox hands to east/planner while flume runs unattended, after a settle read the claim standing and before it reads the prompt received, is recorded handed by that inbox alone: the start's claim is let go, and no notice is recorded after the inbox's hand-over",
+            name: "role waking: an end east/planner's run's prompt carries, which the run's inbox hands to east/planner while flume runs unattended, after a settle read the claim standing and before it reads the prompt received, is recorded handed by that inbox and by the run's start, each once: the start's claim is let go, and no notice is sent after the inbox's hand-over",
             cites: &["43", "75", "214"],
             run: an_inbox_before_the_prompt_is_read_received,
         },
@@ -359,7 +364,7 @@ pub fn configure_at(world: &World, address: &str, prompt: &str, run: RoleRun) {
 /// As `configure_at`, `turn`'s one stage delivering the report
 /// `{{state}}/turn.md` in place of a conversation, as a turn that ends once
 /// it has acted does.
-fn configure_turn(world: &World, address: &str, run: RoleRun) {
+pub(crate) fn configure_turn(world: &World, address: &str, run: RoleRun) {
     let plan = stage(
         "plan",
         Some(Deliverable::Report {
@@ -469,6 +474,35 @@ pub(crate) fn addresses(world: &World) -> Result<Vec<AddressStatus>, String> {
         Answer::Status { host, .. } => Ok(host.addresses),
         other => Err(format!("status answered {other:?}")),
     }
+}
+
+fn a_roles_run_priority_from_its_entry(_: &()) -> Outcome {
+    let world = World::new();
+    world.git.init(REPOSITORY, "trunk");
+    world.git.set_default_branch(REPOSITORY, "trunk");
+    configure_at(
+        &world,
+        "east/planner",
+        "Read what is pending for you.",
+        RoleRun {
+            priority: 6,
+            ..planner_run(None, None)
+        },
+    );
+    let (_, place) = woken(&world.engine.wake("east/planner"))?;
+    let status = world.status(&place.place)?;
+    ensure_eq!(
+        (status.priority, status.priority_from),
+        (
+            6,
+            PriorityHeld {
+                from: PriorityFrom::Role,
+                control: None,
+            }
+        ),
+        "the run's priority and its source"
+    );
+    Ok(())
 }
 
 /// A role configured: the scratch host declares the stream `east`, acme
@@ -816,7 +850,6 @@ fn the_run_starts(_: &()) -> Outcome {
     let message = match world.engine.message_address(
         PLANNER,
         "the nightly job failed",
-        None,
         &flume_core::Answering {
             key: None,
             by: Some("ops".into()),
@@ -915,6 +948,8 @@ fn a_role_in_its_stream(_: &()) -> Outcome {
         StreamHeld {
             name: "east".into(),
             from: StreamFrom::Launch,
+            selector: None,
+            control: None,
         },
         "the run's stream, its address's"
     );
@@ -923,6 +958,7 @@ fn a_role_in_its_stream(_: &()) -> Outcome {
         Some(LabelHeld {
             name: "planning".into(),
             from: LabelFrom::Kind,
+            selector: None,
         }),
         "the run's label, its kind's"
     );
@@ -1151,7 +1187,7 @@ fn a_carrier_wakes_a_standing_address(_: &()) -> Outcome {
     );
     ensure_eq!(
         world.terminal.notices(&at),
-        vec![world.confirming(&code_delivered("one"), PLANNER)],
+        vec![world.told_of(&code_delivered("one"), PLANNER)],
         "the notice the wake's settle sent"
     );
     ensure_eq!(world.store.places(), vec![id], "the places on the host");
@@ -1183,7 +1219,7 @@ fn a_standing_agent_over_a_run_still_live(_: &()) -> Outcome {
     delivered_for_planner(&world, "one")?;
     ensure_eq!(
         world.terminal.notices(&at),
-        vec![world.confirming(&code_delivered("one"), PLANNER)],
+        vec![world.told_of(&code_delivered("one"), PLANNER)],
         "the standing agent's notices"
     );
     ensure_eq!(
@@ -1207,7 +1243,7 @@ fn a_standing_entry_becomes_a_runs(_: &()) -> Outcome {
     delivered_for_planner(&world, "one")?;
     ensure_eq!(
         world.terminal.notices(&at),
-        vec![world.confirming(&code_delivered("one"), PLANNER)],
+        vec![world.told_of(&code_delivered("one"), PLANNER)],
         "the standing agent's first notice"
     );
     ensure_eq!(runs(&world), Vec::<PlaceId>::new(), "runs while it stands");
@@ -1408,9 +1444,9 @@ fn s99_one_declaration_two_streams(_: &()) -> Outcome {
 fn a_run_an_earlier_flume_named(_: &()) -> Outcome {
     let world = World::new();
     world.keep_watch();
-    configure(
+    configure_turn(
         &world,
-        "Read what is pending for you.",
+        PLANNER,
         RoleRun {
             name: Some("planner".into()),
             ..planner_run(None, None)
@@ -1430,8 +1466,8 @@ fn a_run_an_earlier_flume_named(_: &()) -> Outcome {
     let one = delivered_for_planner(&world, "one")?;
     ensure_eq!(runs(&world), vec![earlier.clone()], "the runs on the host");
     ensure_eq!(
-        world.terminal.notices(PLANNER),
-        vec![world.confirming(&code_delivered("one"), PLANNER)],
+        world.typed(&World::identity("turn", "planner", "plan", 1)),
+        vec![world.told_of(&code_delivered("one"), PLANNER)],
         "the notices into the earlier run's pane"
     );
     ensure_eq!(
@@ -1506,7 +1542,7 @@ fn a_run_not_yet_given_its_prompt(_: &()) -> Outcome {
         .map(|start| start.prompt.text)
         .unwrap_or_default();
     ensure!(
-        prompt.contains(&world.confirming(&code_delivered("one"), PLANNER)),
+        prompt.contains(&code_delivered("one")),
         "the run's prompt carries not the end: {prompt}"
     );
     ensure_eq!(
@@ -1520,7 +1556,7 @@ fn a_run_not_yet_given_its_prompt(_: &()) -> Outcome {
             .iter()
             .map(|handover| (handover.recipient.clone(), handover.by))
             .collect::<Vec<_>>()),
-        Some(vec![(PLANNER.to_string(), DeliveredBy::Notice)]),
+        Some(vec![(PLANNER.to_string(), DeliveredBy::SessionStart)]),
         "the end handed to the address in the run's prompt"
     );
     ensure_eq!(
@@ -1574,7 +1610,7 @@ fn an_inbox_before_the_prompt_is_read_received(_: &()) -> Outcome {
         .map(|start| start.prompt.text)
         .unwrap_or_default();
     ensure!(
-        prompt.contains(&world.confirming(&code_delivered("one"), PLANNER)),
+        prompt.contains(&code_delivered("one")),
         "the run's prompt carries not the end: {prompt}"
     );
     let end = world
@@ -1618,7 +1654,10 @@ fn an_inbox_before_the_prompt_is_read_received(_: &()) -> Outcome {
             .iter()
             .map(|handover| (handover.recipient.clone(), handover.by))
             .collect::<Vec<_>>()),
-        Some(vec![(PLANNER.to_string(), DeliveredBy::Inbox)]),
+        Some(vec![
+            (PLANNER.to_string(), DeliveredBy::Inbox),
+            (PLANNER.to_string(), DeliveredBy::SessionStart),
+        ]),
         "the end's hand-overs once the prompt was read received"
     );
     ensure_eq!(
@@ -1717,7 +1756,7 @@ fn a_standing_design_agent(_: &()) -> Outcome {
     let id = delivered_for_design(&world, "one")?;
     ensure_eq!(
         world.terminal.notices(&at),
-        vec![world.confirming(&code_delivered("one"), "east/design")],
+        vec![world.told_of(&code_delivered("one"), "east/design")],
         "the notices into east-design's pane"
     );
     ensure_eq!(runs(&world), Vec::<PlaceId>::new(), "runs launched");
@@ -1742,7 +1781,7 @@ fn the_crossing_to_its_kind(_: &()) -> Outcome {
     delivered_for_design(&world, "one")?;
     ensure_eq!(
         world.terminal.notices(&at),
-        vec![world.confirming(&code_delivered("one"), "east/design")],
+        vec![world.told_of(&code_delivered("one"), "east/design")],
         "east-design's notice before the crossing"
     );
     let streams = world.host.streams();
@@ -1808,6 +1847,7 @@ fn a_standing_door(_: &()) -> Outcome {
     let id = World::id("fix", "one");
     world.settle(&id);
     asks(&world, &id)?;
+    world.reads("east/operator");
     world.host.advance(5 * 60);
     world.settle(&id);
     ensure!(
@@ -1977,6 +2017,8 @@ fn a_run_whose_kind_lands(_: &()) -> Outcome {
     let (woke, _) = woken(&world.engine.wake(PLANNER))?;
     ensure_eq!(woke, Woke::Launched, "the wake");
     world.settle(&planner_id());
+    let begun = world.held(&planner_id()).ok_or("the run is gone")?;
+    world.commit(&begun.place.branch, &["planned.md"]);
     deliver_turn(&world, &planner_id());
     let held = world
         .held(&planner_id())
@@ -2100,12 +2142,10 @@ fn a_planners_run_is_lost(_: &()) -> Outcome {
         .and_then(|held| held.stages[0].start.clone())
         .map(|start| start.prompt.text)
         .unwrap_or_default();
-    let stall = world.confirming(
-        "flume: turn--east-planner stalled: a retry of plan [stall/1000000]; read: flume inbox",
-        "east/operator",
-    );
     ensure!(
-        prompt.contains(&stall),
+        prompt.contains(
+            "flume: turn--east-planner stalled: a retry of plan [stall/1000000]; read: flume inbox"
+        ),
         "the operator's run's first prompt: {prompt}"
     );
     let held = world.held(&id).ok_or("no place")?;
@@ -2116,7 +2156,7 @@ fn a_planners_run_is_lost(_: &()) -> Outcome {
             .into_iter()
             .map(|delivery| (delivery.recipient, delivery.by))
             .collect::<Vec<_>>(),
-        vec![("east/operator".to_string(), DeliveredBy::Notice)],
+        vec![("east/operator".to_string(), DeliveredBy::SessionStart)],
         "the stall's deliveries"
     );
     Ok(())
@@ -2411,7 +2451,7 @@ fn a_confirm_from_the_standing_agents_pane(_: &()) -> Outcome {
     let id = delivered_for_planner(&world, "one")?;
     ensure_eq!(
         world.terminal.notices(&at),
-        vec![world.confirming(&code_delivered("one"), PLANNER)],
+        vec![world.told_of(&code_delivered("one"), PLANNER)],
         "the notice into east-planner's pane"
     );
     let key = code_end(&world, &id, CODE_DELIVERED)?

@@ -1,9 +1,9 @@
 use crate::{lock, FakeTerminal, Log};
 use flume_seams::{
     no_effort, no_model, Agent, AgentCommand, Carry, FolderTrust, Guarded, Identity, Live,
-    LiveProcess, Mode, ModeBegan, ModeEntry, OwnTask, Part, Parts, PerProgram, PlaceRef, Reading,
-    Received, Reserved, Seconds, Secret, Settings, Spent, Unsettled, UsageWindow, Windows, NO_OWN,
-    READS_NO_SESSION,
+    LiveProcess, Mode, ModeBegan, ModeEntry, OwnTask, Part, Parts, PerProgram, PlaceRef, Posted,
+    Reading, Received, Reserved, Seconds, Secret, Settings, Spent, Unsettled, UsageWindow, Windows,
+    NO_CHANNEL, NO_OWN, READS_NO_SESSION,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
@@ -45,9 +45,9 @@ use std::sync::{Arc, Mutex};
 /// report none, after which its profile builds no windows. Its parts
 /// follow its scripts: started, instructions, received, asking, own work,
 /// last words, send-back, guard, on-quiet and windows built unless
-/// a script degrades them, spent always, and deliver, the mode, carry and
+/// a script degrades them, spent always, and the notice, the mode, carry and
 /// own settings once scripted; the seam reads whether it offers
-/// send-back, on-quiet and deliver, reports windows and reads its mode
+/// send-back and on-quiet, reports windows and reads its mode
 /// back from them. It takes every model until scripted to take none, then
 /// refusing every name in the seam's default words; its command passes
 /// the model its settings give as `--model <name>`, each model asked of
@@ -77,7 +77,6 @@ struct AgentModel {
     /// The own values the program names, each passed as written.
     own_modes: Vec<String>,
     mode_read_back: bool,
-    deliver: bool,
     /// The mode is named at the start's first prompt, never in the word
     /// that it started.
     mode_at_prompt: bool,
@@ -106,6 +105,8 @@ struct AgentModel {
     /// The variable of an account's environment whose value is the
     /// program's configuration home, as scripted.
     home_variable: Option<&'static str>,
+    /// The program gives a channel, as scripted.
+    channel: bool,
     /// The profile builds no windows, as scripted.
     no_windows: bool,
     /// The profile passes no instructions, as scripted.
@@ -145,9 +146,16 @@ struct Record {
     session: Option<String>,
     /// Its session ends once it stops short, as scripted.
     ends_after_stop_short: bool,
-    /// Each text its program's own channel submitted, as a deliver part
-    /// submits what the take gave it, each counted as a sending.
+    /// Each text its program took from a terminal other than the fake's,
+    /// each counted as a sending.
     submitted: Vec<String>,
+    /// The name of the channel its session last reported, as scripted; else
+    /// the empty name, its first.
+    channel: String,
+    /// Why its channel is not reached, as scripted.
+    not_reached: Option<String>,
+    /// Each line posted to it, with the name of the channel that took it.
+    posted: Vec<(String, String)>,
     /// The windows its program last reported, with when they were taken,
     /// as scripted.
     windows: Option<(Seconds, Vec<UsageWindow>)>,
@@ -175,6 +183,9 @@ impl Default for Record {
             session: None,
             ends_after_stop_short: false,
             submitted: vec![],
+            channel: String::new(),
+            not_reached: None,
+            posted: vec![],
             windows: None,
             conversation: None,
         }
@@ -244,15 +255,48 @@ impl FakeAgent {
         self.with(agent, |model| model.record = Some(record));
     }
 
-    /// The agent receives a prompt at its `sending`th sending, or never.
-    /// The agent's program submits `text` by its own channel, as a
-    /// deliver part submits what its take gave it: a sending it may read
-    /// received.
+    /// The agent's program takes `text`, handed to it by a terminal other
+    /// than the fake's: a sending it may read received.
     pub fn submits(&self, agent: &Identity, text: &str) {
         let text = text.to_string();
         self.with(agent, |record| record.submitted.push(text));
     }
 
+    /// The program gives each of its agents a channel: its profile builds
+    /// the notice part.
+    pub fn give_channel(&self) {
+        lock(&self.state).channel = true;
+    }
+
+    /// The agent's session reports the channel `name`, in place of the one
+    /// it reported before.
+    pub fn report_channel(&self, agent: &Identity, name: &str) {
+        self.with(agent, |record| record.channel = name.to_string());
+    }
+
+    /// The agent's channel is not reached, saying `why`; reached again
+    /// where it says none.
+    pub fn channel_not_reached(&self, agent: &Identity, why: Option<&str>) {
+        self.with(agent, |record| record.not_reached = why.map(Into::into));
+    }
+
+    /// Each line posted to the agent, in order.
+    pub fn posted(&self, agent: &Identity) -> Vec<String> {
+        let posted = self.record(agent).posted;
+        posted.into_iter().map(|(_, line)| line).collect()
+    }
+
+    /// Each line the agent's channel `name` took, in order.
+    pub fn posted_at(&self, agent: &Identity, name: &str) -> Vec<String> {
+        let posted = self.record(agent).posted;
+        posted
+            .into_iter()
+            .filter(|(channel, _)| channel == name)
+            .map(|(_, line)| line)
+            .collect()
+    }
+
+    /// The agent receives a prompt at its `sending`th sending, or never.
     pub fn receives_at(&self, agent: &Identity, sending: Option<usize>) {
         self.with(agent, |record| record.receives_at = sending);
     }
@@ -484,12 +528,6 @@ impl FakeAgent {
     /// The program names `value` among its own modes, passed as written.
     pub fn own_mode(&self, value: &str) {
         lock(&self.state).own_modes.push(value.to_string());
-    }
-
-    /// The program takes words by its own channel at its agent's wait:
-    /// its profile offers deliver.
-    pub fn offer_deliver(&self) {
-        lock(&self.state).deliver = true;
     }
 
     /// The program's word that it started names the mode it began in.
@@ -904,7 +942,7 @@ impl Agent for FakeAgent {
             (Part::SendBack, !state.no_send_back),
             (Part::Guard, !state.no_guard),
             (Part::OnQuiet, !state.no_on_quiet),
-            (Part::Deliver, state.deliver),
+            (Part::Notice, state.channel),
             (Part::Mode, state.mode_read_back),
             (Part::Instructions, !state.no_instructions),
             (Part::Carry, !state.carries.is_empty()),
@@ -1132,6 +1170,29 @@ impl Agent for FakeAgent {
         Guarded::Refused {
             acts: record.map(|record| record.refused).unwrap_or_default(),
         }
+    }
+
+    fn post(&self, folder: &str, agent: &Identity, line: &str) -> Posted {
+        self.log.push(format!("post {agent} {line}"));
+        if !lock(&self.state).channel {
+            return Posted::NotReached {
+                why: NO_CHANNEL.into(),
+            };
+        }
+        let record = self.record(agent);
+        if record.folder.as_deref().is_some_and(|kept| kept != folder) {
+            return Posted::NotReached {
+                why: "its session reported no channel".into(),
+            };
+        }
+        if let Some(why) = record.not_reached {
+            return Posted::NotReached { why };
+        }
+        self.with(agent, |record| {
+            let channel = record.channel.clone();
+            record.posted.push((channel, line.to_string()));
+        });
+        Posted::Posted
     }
 }
 

@@ -361,12 +361,39 @@ impl Call {
             if words.contains(&format!("block target \"{block}\" not found")))
     }
 
+    /// Whether Rex took a call that types, or why it is not read typed.
+    fn typed(self) -> Result<(), Untyped> {
+        match self {
+            Call::Unanswered(NoAnswer::Late(words)) => Err(Untyped::Late(words)),
+            call => call.answer().map(|_| ()).map_err(Untyped::Refused),
+        }
+    }
+
     /// Rex's answer, or its refusal or silence in its words.
     fn answer(self) -> Result<Value, String> {
         match self {
             Call::Answered(value) => Ok(value),
             Call::Refused(words) => Err(format!("Rex refused: {words}")),
             Call::Unanswered(no) => Err(no.into()),
+        }
+    }
+}
+
+/// Why a text handed to a block was not read typed there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Untyped {
+    /// Rex refused a call of it, or a call before the text came to
+    /// nothing, in its words.
+    Refused(String),
+    /// Rex gave a call that types the text or presses its Enter no answer
+    /// within its bound, so the text may stand in the block.
+    Late(String),
+}
+
+impl From<Untyped> for String {
+    fn from(untyped: Untyped) -> String {
+        match untyped {
+            Untyped::Refused(words) | Untyped::Late(words) => words,
         }
     }
 }
@@ -898,14 +925,14 @@ impl Rex {
     }
 
     /// `keys` pressed in the block, by `send-key`.
-    fn keys(&self, located: &Located, keys: &[&str]) -> Result<(), String> {
+    fn keys(&self, located: &Located, keys: &[&str]) -> Result<(), Untyped> {
         let mut args = vec!["send-key"];
         if let Some(session) = &located.session {
             args.extend(["-s", session.as_str()]);
         }
         args.extend(["-b", located.block.id.as_str()]);
         args.extend(keys);
-        self.ask(&located.block.socket, &args).answer().map(|_| ())
+        self.ask(&located.block.socket, &args).typed()
     }
 
     /// `text` handed to the block, then Enter pressed; held input first
@@ -915,10 +942,12 @@ impl Rex {
     /// (a-terminal-hands-an-agent-its-prompt-as-one-paste).
     ///
     /// [`pasted`]: Rex::pasted
-    fn typed(&self, located: &Located, text: &str, clear: bool) -> Result<(), String> {
-        let pastes = self.takes_pastes(located)?;
+    fn typed(&self, located: &Located, text: &str, clear: bool) -> Result<(), Untyped> {
+        let pastes = self.takes_pastes(located).map_err(Untyped::Refused)?;
         if clear {
-            self.keys(located, &["ctrl+c"])?;
+            // Nothing of the text is typed yet, whatever came of this.
+            self.keys(located, &["ctrl+c"])
+                .map_err(|untyped| Untyped::Refused(untyped.into()))?;
         }
         if pastes {
             self.pasted(located, text)?;
@@ -931,13 +960,13 @@ impl Rex {
     }
 
     /// `text` written into the block as typed, by one `send`.
-    fn sent(&self, located: &Located, text: &str) -> Result<(), String> {
+    fn sent(&self, located: &Located, text: &str) -> Result<(), Untyped> {
         let mut args = vec!["send"];
         if let Some(session) = &located.session {
             args.extend(["-s", session.as_str()]);
         }
         args.extend(["-b", located.block.id.as_str(), "--", text]);
-        self.ask(&located.block.socket, &args).answer().map(|_| ())
+        self.ask(&located.block.socket, &args).typed()
     }
 
     /// Whether the block's program turned bracketed paste on, by its
@@ -956,7 +985,7 @@ impl Rex {
     /// holds at most 64 KiB, so a longer text would reach the program as
     /// several pastes. Where a later piece is refused, the end is written
     /// alone, so the program is never left inside a paste.
-    fn pasted(&self, located: &Located, text: &str) -> Result<(), String> {
+    fn pasted(&self, located: &Located, text: &str) -> Result<(), Untyped> {
         let brackets: usize = PASTE_START
             .chars()
             .chain(PASTE_END.chars())
@@ -1366,7 +1395,7 @@ impl Rex {
             if !waiting {
                 let key = if focused { &trust.confirm } else { &trust.next };
                 let keys: Vec<&str> = key.split_whitespace().collect();
-                if let Err(reason) = self.keys(located, &keys) {
+                if let Err(reason) = self.keys(located, &keys).map_err(String::from) {
                     return Trusted::Unanswered(format!("{screen}\n{reason}"));
                 }
                 sent = Some((screen.clone(), Instant::now()));
@@ -2313,7 +2342,9 @@ impl Terminal for Rex {
         };
         match self.typed(&located, text, clear) {
             Ok(()) => Sent::Sent,
-            Err(reason) => Sent::Refused { reason },
+            Err(untyped) => Sent::Refused {
+                reason: untyped.into(),
+            },
         }
     }
 
@@ -2355,7 +2386,8 @@ impl Terminal for Rex {
         }
         match self.typed(&located, text, true) {
             Ok(()) => ToSession::Sent,
-            Err(reason) => ToSession::Refused { reason },
+            Err(Untyped::Refused(reason)) => ToSession::Refused { reason },
+            Err(Untyped::Late(why)) => ToSession::Unknown { why },
         }
     }
 
@@ -4365,6 +4397,78 @@ mod tests {
                 "send-key -s s1 -b block:b1 enter",
             ]
         );
+        let _ = fs::remove_dir_all(scratch);
+    }
+
+    #[test]
+    fn a_line_rex_does_not_answer_for_a_session_is_unknown_and_its_clearing_a_refusal() {
+        // A send to a recipient's session whose text, or the Enter after
+        // it, Rex gave no answer to within its bound may stand in the
+        // block, so it is unknown. One whose clearing had none typed
+        // nothing of the text, and one Rex could not be run for asked
+        // nothing of it: each is refused.
+        let (rex, scratch, ran, socket) = over_relay("late-session", |call, marks| {
+            let verb = [
+                call.args.first().copied().unwrap_or_default(),
+                call.args.last().copied().unwrap_or_default(),
+            ];
+            let of = match verb {
+                ["send", _] => "text",
+                ["send-key", "ctrl+c"] => "clearing",
+                ["send-key", "enter"] => "enter",
+                _ => return sending(call, marks),
+            };
+            if marks.get("late").is_some_and(|late| late == of) {
+                return Err(NoAnswer::Late(format!("rex gave the {of} no answer")));
+            }
+            if marks.get("not-run").is_some_and(|unrun| unrun == of) {
+                return Err(NoAnswer::NotRun("rex could not be run".into()));
+            }
+            sending(call, marks)
+        });
+        let session = Block {
+            id: "block:b1".into(),
+            socket: socket.clone(),
+        }
+        .session();
+        let calls_of = |verb: &str| {
+            ran.calls(&socket)
+                .iter()
+                .filter(|call| call.starts_with(verb))
+                .count()
+        };
+        for paste in ["on", "off"] {
+            ran.mark("paste", paste);
+            for (of, enters) in [("text", 0), ("enter", 1)] {
+                ran.clear();
+                ran.mark("late", of);
+                assert_eq!(
+                    rex.send_to(&session, "go"),
+                    ToSession::Unknown {
+                        why: format!("rex gave the {of} no answer")
+                    }
+                );
+                assert_eq!((calls_of("send "), calls_of("send-key")), (1, 1 + enters));
+            }
+            ran.clear();
+            ran.mark("late", "clearing");
+            assert_eq!(
+                rex.send_to(&session, "go"),
+                ToSession::Refused {
+                    reason: "rex gave the clearing no answer".into()
+                }
+            );
+            assert_eq!(calls_of("send "), 0);
+            ran.mark("late", "none");
+            ran.mark("not-run", "text");
+            assert_eq!(
+                rex.send_to(&session, "go"),
+                ToSession::Refused {
+                    reason: "rex could not be run".into()
+                }
+            );
+            ran.mark("not-run", "none");
+        }
         let _ = fs::remove_dir_all(scratch);
     }
 

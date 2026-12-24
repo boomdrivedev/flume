@@ -16,7 +16,7 @@ The prompt of a stage that proposes SHALL give, after its own text, the origin i
 
 ### Requirement: A stage that proposes waits on its round where it would end
 
-Where a stage that proposes would end delivered, at its deliverable read while its agent is quiet, or a conversation at its caller's finish, flume SHALL instead hibernate its agent and keep its session, whatever its kind says of hibernating. The stage SHALL then wait on the person's round on its place's origin, with no end, its room and account free, and never stuck, lost or past its limit.
+Where a stage that proposes would end delivered, at its deliverable read while its agent is quiet, or a conversation at its caller's finish, flume SHALL instead hibernate its agent and keep its session, whatever its kind says of hibernating. Anything unread, or a message unconfirmed, at its live agent's address SHALL hold off a settle's doing so. The stage SHALL then wait on the person's round on its place's origin, with no end, its room and account free, and never stuck, lost or past its limit.
 
 #### Scenario: A delivered stage waits on its round
 
@@ -120,12 +120,12 @@ The stage SHALL take only a round whose newest act came at or after the start th
 
 ### Requirement: A caller's acts on a stage that waits on its round
 
-A caller's message or resume to a place whose stage waits on its round SHALL resume the stage's own session as any hibernating stage's, and the stage SHALL wait on its round again once its agent is quiet. A caller's drop SHALL drop the place with no agent to end.
+A caller's message or resume to a place whose stage waits on its round SHALL resume the stage's own session as any hibernating stage's, and the stage SHALL wait on its round again once its agent is quiet with nothing unread and no message unconfirmed at its address. A caller's drop SHALL drop the place with no agent to end.
 
 #### Scenario: A message while the round goes on
 
 - **WHEN** draft waits on its round, and its caller messages the place "add the term too"
-- **THEN** draft resumes its own session with "add the term too" then the way to stop short, and once its agent is quiet draft waits on its round again
+- **THEN** draft resumes its own session with that message and its confirm, then the way to stop short, and once its agent has confirmed it and is quiet draft waits on its round again
 
 #### Scenario: A caller's drop while the round goes on
 

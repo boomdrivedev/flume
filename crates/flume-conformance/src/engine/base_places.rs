@@ -213,9 +213,14 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_conflict_with_an_entry_queued_ahead,
         },
         Scenario {
-            name: "base places: a forecast conflict of a base place waiting on its caller in east at priority 4 launches mend--spring-1 on its branch inside a settle of every place, in east at priority 4, delivering to ops from its base place, holding its base place, its number and the forecast as its cause",
-            cites: &["9", "15", "43", "70", "143", "147", "202", "203", "S120"],
+            name: "base places: a forecast conflict of a base place waiting on its caller in east at priority 4 launches mend--spring-1 on its branch inside a settle of every place, in build by the host's selector for mend and not in east, labelled operation by that selector, at priority 4, delivering to ops from its base place, holding its base place, its number and the forecast as its cause",
+            cites: &["9", "15", "43", "70", "143", "147", "180", "202", "203", "S120"],
             run: a_forecast_conflict_launches_mend,
+        },
+        Scenario {
+            name: "base places: a forecast conflict of a base place of the attached drive drv-a, named vpp, launched in east, no selector naming a stream for mend or its repository, launches mend--spring-1 as a place of drv-a in vpp, from drive",
+            cites: &["143", "203"],
+            run: a_fix_of_an_attached_drives_base_place,
         },
         Scenario {
             name: "base places: a forecast conflict's fix is briefed to merge main at the revision forecast into the branch, resolving the files contested, before anything else, over the merge queue's words",
@@ -223,8 +228,8 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: the_brief_of_a_forecast_conflicts_fix,
         },
         Scenario {
-            name: "base places: S120, a base place whose changes landed is forecast in conflict at the host's watch once main lands a change to README.md, its fix launched for it with the merge queue's words, landed on its branch, the next forecast clear, and the caller's retry lands the base place",
-            cites: &["S120", "23", "43", "130", "203", "208", "210"],
+            name: "base places: S120, a base place whose changes landed is forecast in conflict at the host's watch once main lands a change to README.md, its fix launched for it in default, which nothing else names, with the merge queue's words, landed on its branch, the next forecast clear, and the caller's retry lands the base place",
+            cites: &["S120", "23", "43", "130", "143", "203", "208", "210"],
             run: s120_a_base_place_forecast_in_conflict_launches_its_fix,
         },
         Scenario {
@@ -383,6 +388,56 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_conflicting_take_while_a_change_works,
         },
         Scenario {
+            name: "take: a settle that runs between a take's claim and its answer writes nothing of the take, though the merge queue's own withdrawn take stands, and the answer is recorded with its own id",
+            cites: &["212"],
+            run: a_settle_while_a_take_is_asked,
+        },
+        Scenario {
+            name: "take: a held take whose entry is withdrawn, a newer take landed, ends withdrawn at the first settle, and the newer is counted landed at the second",
+            cites: &["99", "212"],
+            run: a_held_take_withdrawn_with_a_newer_landed,
+        },
+        Scenario {
+            name: "take: a record caught in the old way, open on a withdrawn entry with no revision and following no take, comes free in two settles",
+            cites: &["61", "212"],
+            run: a_record_caught_in_the_old_way,
+        },
+        Scenario {
+            name: "take: a held take whose entry the merge queue no longer has is refused, saying so, and its caller's second ask is taken; one it could not read stays open",
+            cites: &["212"],
+            run: a_held_take_whose_entry_is_gone,
+        },
+        Scenario {
+            name: "base places: a take's fix that waited while mend--spring-1 worked is not launched once mend--spring-1 lands holding the revision its conflict was found at",
+            cites: &["203", "212"],
+            run: a_waiting_fix_for_a_conflict_that_is_over,
+        },
+        Scenario {
+            name: "base places: a held take read in conflict after a newer take landed launches no fix, since the branch holds the revision it was found at",
+            cites: &["203", "212"],
+            run: an_old_conflict_read_after_a_newer_take_landed,
+        },
+        Scenario {
+            name: "base places: the merge queue's own take, open, passed over by a newer landed one and then read in conflict, launches no fix",
+            cites: &["203", "212"],
+            run: the_merge_queues_old_take_read_in_conflict,
+        },
+        Scenario {
+            name: "base places: a conflicting take's fix waits while train/spring's head cannot be read, and is launched at the settle that reads it",
+            cites: &["203", "212"],
+            run: a_conflicting_take_whose_branch_cannot_be_read,
+        },
+        Scenario {
+            name: "base places: a failed take's fix that waited for a change is launched where the change was dropped, and where it landed the base place waits on its caller",
+            cites: &["203", "212"],
+            run: a_failed_take_while_a_change_works,
+        },
+        Scenario {
+            name: "base places: a take in conflict with an entry of its branch's queue launches no fix once the entry landed and the branch holds the revision the conflict was found at",
+            cites: &["203", "212"],
+            run: a_contested_take_that_is_over,
+        },
+        Scenario {
             name: "base places: twenty settles of a base place behind main, asked no take, take nothing in",
             cites: &["1", "212"],
             run: twenty_settles_behind_main,
@@ -441,11 +496,23 @@ fn spring_launch() -> Launch {
 /// kind of its fixes with `limit` its bound, the repository declaring
 /// both; its recipient `ops` a session that asks nothing.
 pub(crate) fn spring_mended(world: &World, limit: Option<u32>) -> Result<PlaceId, String> {
+    spring_mended_at(world, limit, 0)
+}
+
+/// [`spring_mended`], launched at `priority`.
+pub(crate) fn spring_mended_at(
+    world: &World,
+    limit: Option<u32>,
+    priority: i64,
+) -> Result<PlaceId, String> {
     world.terminal.add_session("ops", AgentState::Waiting);
     world
         .kinds
         .set_kinds(REPOSITORY, vec![train_naming("mend", limit), mend()]);
-    launched(&world.engine.launch(&spring_launch()))?;
+    launched(&world.engine.launch(&Launch {
+        priority,
+        ..spring_launch()
+    }))?;
     Ok(World::id("train", "spring"))
 }
 
@@ -891,7 +958,7 @@ fn s110_a_base_place_and_two_changes_land(_: &()) -> Outcome {
     };
     ensure_eq!(
         world.terminal.notices("ops"),
-        vec![world.confirming(
+        vec![world.told_of(
             &notice(
                 "spring",
                 &format!("submission landed {landed}"),
@@ -1027,7 +1094,7 @@ fn landed_with_no_inbox(_: &()) -> Outcome {
         .ok_or("the submission did not land")?;
     ensure_eq!(
         world.terminal.notices("ops"),
-        vec![world.confirming(
+        vec![world.told_of(
             &notice(
                 "spring",
                 &format!("submission landed {landed}"),
@@ -1081,6 +1148,15 @@ fn s112_a_failed_base_place_takes_a_fix(_: &()) -> Outcome {
         "a place was launched for the failure: {:?}",
         world.store.places()
     );
+    ensure_eq!(
+        world.terminal.notices("ops"),
+        vec![world.told_of(
+            &notice_waiting("spring", "submission failed", "submission/1/failed"),
+            "ops"
+        )],
+        "the notices of the failure"
+    );
+    world.reads("ops");
     let fix = World::id("fix", "spring-test");
     launched(&world.engine.launch(&Launch {
         base: "train/spring".into(),
@@ -1100,26 +1176,13 @@ fn s112_a_failed_base_place_takes_a_fix(_: &()) -> Outcome {
         world.held(&spring).is_none(),
         "the base place did not land and go"
     );
-    let notices = world.terminal.notices("ops");
     ensure_eq!(
-        notices
-            .iter()
-            .filter(|text| {
-                **text
-                    == world.confirming(
-                        &notice_waiting("spring", "submission failed", "submission/1/failed"),
-                        "ops",
-                    )
-            })
-            .count(),
-        1,
-        "notices of the failure: {notices:?}"
-    );
-    ensure!(
-        notices
-            .iter()
-            .any(|text| text.starts_with("flume: train--spring submission landed")),
-        "no notice of the landing: {notices:?}"
+        (
+            world.noticed("ops", "flume: train--spring submission failed"),
+            world.noticed("ops", "flume: train--spring submission landed")
+        ),
+        (1, 1),
+        "how often a notice told ops of the failure and of the landing"
     );
     ensure!(
         world
@@ -1385,7 +1448,7 @@ fn waiting_on_its_caller(_: &()) -> Outcome {
     ensure_eq!(status.line.short, "stalled", "its line");
     ensure_eq!(
         world.terminal.notices("ops"),
-        vec![world.confirming(
+        vec![world.told_of(
             &notice_waiting(
                 "spring",
                 "stalled: a retry of the submission",
@@ -2167,9 +2230,16 @@ fn a_forecast_in_conflict_with_an_entry_ahead(_: &()) -> Outcome {
     Ok(())
 }
 
+/// base-places' "A forecast conflict launches mend": the base place runs
+/// in `east` by its launch, and the host's selector for `mend` gives the
+/// fix `build` and the label `operation`.
 fn a_forecast_conflict_launches_mend(_: &()) -> Outcome {
     let world = World::new();
-    world.host.set_stream("east", Some(Stream::default()));
+    for name in ["east", "build"] {
+        world.host.set_stream(name, Some(Stream::default()));
+    }
+    world.host.name_stream(None, Some("mend"), Some("build"));
+    world.host.name_label(None, Some("mend"), Some("operation"));
     world.terminal.add_session("ops", AgentState::Waiting);
     world
         .kinds
@@ -2192,7 +2262,26 @@ fn a_forecast_conflict_launches_mend(_: &()) -> Outcome {
         ("train/spring", "mend/spring-1"),
         "the fix's base and branch"
     );
-    ensure_eq!(place.stream.name, "east", "the fix's stream");
+    let by_mend = Some(super::streams::matching(None, Some("mend")));
+    ensure_eq!(
+        place.stream,
+        StreamHeld {
+            name: "build".into(),
+            from: StreamFrom::HostKind,
+            selector: by_mend.clone(),
+            control: None,
+        },
+        "the fix's stream"
+    );
+    ensure_eq!(
+        world.status(&mend_fix(1))?.label,
+        Some(LabelHeld {
+            name: "operation".into(),
+            from: LabelFrom::HostKind,
+            selector: by_mend,
+        }),
+        "the fix's label in status"
+    );
     ensure_eq!(fix.priority, 4, "the fix's priority");
     ensure_eq!(
         (place.recipients.clone(), place.recipients_from.clone()),
@@ -2224,6 +2313,56 @@ fn a_forecast_conflict_launches_mend(_: &()) -> Outcome {
     ensure!(
         world.engine().list(false).refusal().is_none(),
         "the list refused"
+    );
+    Ok(())
+}
+
+/// base-places' "A fix of an attached drive's base place": the host
+/// attached to `drv-a`, named `vpp`, and `train--spring` of `drv-a`
+/// launched in `east`; no selector gives `mend` or its repository a
+/// stream, so its fix takes the drive's.
+fn a_fix_of_an_attached_drives_base_place(_: &()) -> Outcome {
+    let world = super::launching::attached_to(&["drv-a"]);
+    world.host.name_drive("drv-a", "vpp");
+    world.host.set_stream("east", Some(Stream::default()));
+    world.terminal.add_session("ops", AgentState::Waiting);
+    world
+        .kinds
+        .set_kinds(REPOSITORY, vec![train_naming("mend", None), mend()]);
+    launched(&world.engine.launch(&Launch {
+        stream: Some("east".into()),
+        drive: Some("drv-a".into()),
+        ..spring_launch()
+    }))?;
+    let spring = world
+        .held(&World::id("train", "spring"))
+        .ok_or("no base place")?;
+    ensure_eq!(
+        (
+            spring.place.drive.as_str(),
+            spring.place.stream.name.as_str()
+        ),
+        ("drv-a", "east"),
+        "the base place's drive and stream"
+    );
+    world.commit("main", &["README.md"]);
+    forecast_conflict(&world, &[])?;
+    world.engine().settle(None);
+    let fix = world
+        .held(&mend_fix(1))
+        .ok_or("mend--spring-1 was not launched")?;
+    ensure_eq!(
+        (fix.place.drive.as_str(), fix.place.stream.clone()),
+        (
+            "drv-a",
+            StreamHeld {
+                name: "vpp".into(),
+                from: StreamFrom::Drive,
+                selector: None,
+                control: None,
+            }
+        ),
+        "the fix's drive and stream"
     );
     Ok(())
 }
@@ -2286,22 +2425,19 @@ fn s120_a_base_place_forecast_in_conflict_launches_its_fix(_: &()) -> Outcome {
         "the base place the fix names"
     );
     ensure_eq!(
-        held.place.stream.name,
-        world
-            .held(&spring)
-            .ok_or("no base place")?
-            .place
-            .stream
-            .name,
-        "the fix's stream"
+        held.place.stream,
+        StreamHeld {
+            name: DEFAULT_STREAM.into(),
+            from: StreamFrom::Default,
+            selector: None,
+            control: None,
+        },
+        "the fix's stream, which no selector and no drive names"
     );
+    world.reads("ops");
     mend_lands(&world, 1)?;
     ensure!(
-        world
-            .terminal
-            .notices("ops")
-            .iter()
-            .any(|text| text.starts_with("flume: mend--spring-1 ")),
+        world.noticed("ops", "flume: mend--spring-1 ") > 0,
         "ops was delivered nothing of the fix"
     );
     forecast_clear(&world)?;
@@ -2583,16 +2719,12 @@ fn the_bound_spent(_: &()) -> Outcome {
             && words.contains("Its kind's 1 fix was launched, as many as it allows"),
         "its words give neither the merge queue's words nor the bound spent: {words}"
     );
+    world.reads("ops");
     world.host.advance(6 * 60);
     world.engine().settle(None);
     world.engine().settle(None);
     ensure!(world.status(&spring)?.stalled, "not stalled");
-    let stalls = world
-        .terminal
-        .notices("ops")
-        .into_iter()
-        .filter(|text| text.starts_with("flume: train--spring stalled"))
-        .count();
+    let stalls = world.noticed("ops", "flume: train--spring stalled");
     ensure_eq!(stalls, 1, "the stalls delivered to ops");
     Ok(())
 }
@@ -3180,7 +3312,7 @@ fn a_failed_take_delivered(_: &()) -> Outcome {
     for _ in 0..3 {
         world.settle(&spring);
     }
-    let delivered = vec![world.confirming(
+    let delivered = vec![world.told_of(
         &notice_waiting("spring", "take 1 failed: the check test failed", "take/1"),
         "ops",
     )];
@@ -3447,6 +3579,375 @@ fn waiting_on_its_take(_: &()) -> Outcome {
         Some(flume_core::WaitsOn::Caller),
         "whom it waits on once its take landed"
     );
+    Ok(())
+}
+
+/// What `train--spring` holds of its take.
+fn take_of(world: &World, spring: &PlaceId) -> Result<TakeHeld, String> {
+    Ok(world.held(spring).ok_or("train--spring is gone")?.take)
+}
+
+/// A take of main at `at` landed on `train/spring`, as the merge queue
+/// lands one: its entry, and the merge it left on the branch.
+fn a_take_landed(world: &World, at: &Revision) -> (Submission, Revision) {
+    let commit = world.git.merge(REPOSITORY, "train/spring", at);
+    let landed = SubmissionState::Landed {
+        commit: commit.clone(),
+    };
+    (the_merge_queues_take(world, landed), commit)
+}
+
+/// base-places' "A settle while a take is asked".
+fn a_settle_while_a_take_is_asked(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring(&world)?;
+    world.queue.plan_takes(vec![flume_fakes::Plan::Hold]);
+    let gate = world.queue.hold_takes();
+    let (asked, during, theirs) = std::thread::scope(|scope| {
+        let asking = scope.spawn(|| take(&world, &spring));
+        while gate.waiting() == 0 && !asking.is_finished() {
+            std::thread::yield_now();
+        }
+        let before = world.held(&spring).map(|held| held.take);
+        let theirs = the_merge_queues_take(&world, SubmissionState::Withdrawn);
+        world.settle(&spring);
+        let after = world.held(&spring).map(|held| held.take);
+        gate.open();
+        (asking.join(), (before, after), theirs)
+    });
+    take_answered(&asked.map_err(|_| "the ask panicked")?)?;
+    ensure!(
+        during.0.as_ref().is_some_and(|take| take.asking),
+        "the take was not being asked: {:?}",
+        during.0
+    );
+    ensure_eq!(during.1, during.0, "the take after the settle");
+    let own = world
+        .queue
+        .submissions(REPOSITORY, "main")
+        .pop()
+        .ok_or("no entry of the take")?;
+    ensure!(own.id != theirs.id, "the ask made no entry of its own");
+    let held = take_of(&world, &spring)?;
+    ensure_eq!(
+        (held.takes, held.asking, held.id),
+        (1, false, Some(own.id)),
+        "the take recorded"
+    );
+    Ok(())
+}
+
+/// The settle that acts on the withdrawn take `held`, then the one that
+/// counts the landed take `newer`.
+fn comes_free_in_two(
+    world: &World,
+    spring: &PlaceId,
+    held: &str,
+    newer: (Submission, Revision),
+) -> Outcome {
+    world.engine().settle(None);
+    let first = take_of(world, spring)?;
+    ensure_eq!(
+        (first.takes, first.id.as_deref(), first.verdict),
+        (1, Some(held), Some(Verdict::Withdrawn)),
+        "the take after the first settle"
+    );
+    world.engine().settle(None);
+    let second = take_of(world, spring)?;
+    ensure_eq!(
+        (second.takes, second.id),
+        (2, Some(newer.0.id)),
+        "the take after the second settle"
+    );
+    ensure_eq!(
+        take_state(world, spring)?,
+        Some(flume_core::TakeState::Landed { commit: newer.1 }),
+        "the newer take"
+    );
+    world.engine().settle(None);
+    ensure_eq!(take_of(world, spring)?.takes, 2, "the takes counted");
+    Ok(())
+}
+
+/// base-places' "A newer take landed over a withdrawn one".
+fn a_held_take_withdrawn_with_a_newer_landed(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring(&world)?;
+    world.queue.plan_takes(vec![flume_fakes::Plan::Hold]);
+    take_answered(&take(&world, &spring))?;
+    let held = take_id(&world, &spring)?;
+    world
+        .queue
+        .decide_take(REPOSITORY, "train/spring", flume_fakes::Plan::Withdraw);
+    let moved = world.commit("main", &["CHANGELOG.md"]);
+    let newer = a_take_landed(&world, &moved);
+    comes_free_in_two(&world, &spring, &held, newer)
+}
+
+/// base-places' "A record caught in the old way".
+fn a_record_caught_in_the_old_way(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring(&world)?;
+    let withdrawn = the_merge_queues_take(&world, SubmissionState::Withdrawn);
+    let moved = world.commit("main", &["CHANGELOG.md"]);
+    let newer = a_take_landed(&world, &moved);
+    let mut caught = world.held(&spring).ok_or("train--spring is gone")?;
+    caught.take = TakeHeld {
+        takes: 1,
+        id: Some(withdrawn.id.clone()),
+        ..TakeHeld::default()
+    };
+    world.seed(&spring, caught);
+    comes_free_in_two(&world, &spring, &withdrawn.id, newer)
+}
+
+/// base-places' "A take whose entry is gone".
+fn a_held_take_whose_entry_is_gone(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring_mended(&world, None)?;
+    world
+        .queue
+        .plan_takes(vec![flume_fakes::Plan::Hold, flume_fakes::Plan::Hold]);
+    take_answered(&take(&world, &spring))?;
+    let held = take_id(&world, &spring)?;
+    world.queue.forget_entry(REPOSITORY, &held);
+    world.queue.unreadable("the merge queue is down");
+    world.settle(&spring);
+    ensure_eq!(
+        take_state(&world, &spring)?,
+        Some(flume_core::TakeState::Open),
+        "the take while the merge queue cannot be read"
+    );
+    world.queue.readable();
+    world.settle(&spring);
+    match take_state(&world, &spring)? {
+        Some(flume_core::TakeState::Refused { words }) => ensure!(
+            words.contains("no longer holds the take's entry"),
+            "the refusal's words: {words}"
+        ),
+        other => return Err(format!("the take whose entry is gone: {other:?}")),
+    }
+    ensure!(
+        world.held(&mend_fix(1)).is_none(),
+        "a fix was launched for an entry gone"
+    );
+    let again = take_answered(&take(&world, &spring))?;
+    ensure_eq!(
+        (again.number, again.state),
+        (2, flume_core::TakeState::Open),
+        "the caller's second ask"
+    );
+    Ok(())
+}
+
+/// base-places' "A fix lands while a second one waits".
+fn a_waiting_fix_for_a_conflict_that_is_over(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring_mended(&world, None)?;
+    let first = world.commit("main", &["README.md"]);
+    the_merge_queues_take(&world, take_in_conflict(&first));
+    world.engine().settle(None);
+    ensure!(
+        world.held(&mend_fix(1)).is_some(),
+        "mend--spring-1 was not launched"
+    );
+    let second = world.commit("main", &["README.md"]);
+    the_merge_queues_take(&world, take_in_conflict(&second));
+    world.settle(&spring);
+    ensure!(
+        take_of(&world, &spring)?.fix_waits,
+        "the second take's fix does not wait"
+    );
+    world.git.merge(REPOSITORY, "mend/spring-1", &second);
+    mend_lands(&world, 1)?;
+    world.engine().settle(None);
+    world.engine().settle(None);
+    let held = world.held(&spring).ok_or("train--spring is gone")?;
+    ensure!(!held.take.fix_waits, "the second take's fix still waits");
+    ensure_eq!(held.fixes.len(), 1, "the fixes held");
+    ensure!(
+        world.held(&mend_fix(2)).is_none(),
+        "mend--spring-2 was launched for a conflict that is over"
+    );
+    Ok(())
+}
+
+/// base-places' "An old conflict read after a newer take landed".
+fn an_old_conflict_read_after_a_newer_take_landed(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring_mended(&world, None)?;
+    let moved = world.commit("main", &["README.md"]);
+    world.queue.plan_takes(vec![flume_fakes::Plan::Hold]);
+    take_answered(&take(&world, &spring))?;
+    world.queue.decide_take(
+        REPOSITORY,
+        "train/spring",
+        flume_fakes::Plan::Conflict(
+            vec!["README.md".into()],
+            "README.md conflicts with main".into(),
+        ),
+    );
+    a_take_landed(&world, &moved);
+    world.engine().settle(None);
+    ensure!(
+        matches!(
+            take_of(&world, &spring)?.verdict,
+            Some(Verdict::Conflict { .. })
+        ),
+        "the older take's conflict was not held"
+    );
+    world.engine().settle(None);
+    let held = world.held(&spring).ok_or("train--spring is gone")?;
+    ensure!(held.fixes.is_empty(), "fixes: {:?}", held.fixes);
+    ensure!(
+        matches!(held.take.verdict, Some(Verdict::Landed { .. })),
+        "the newer take: {:?}",
+        held.take
+    );
+    Ok(())
+}
+
+/// base-places' "The merge queue's old take read in conflict".
+fn the_merge_queues_old_take_read_in_conflict(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring_mended(&world, None)?;
+    let moved = world.commit("main", &["README.md"]);
+    let older = the_merge_queues_take(&world, SubmissionState::Waiting);
+    world.engine().settle(None);
+    let open = take_of(&world, &spring)?;
+    ensure_eq!(
+        (open.id.as_ref(), open.verdict, open.revision),
+        (Some(&older.id), None, None),
+        "the merge queue's own take while open"
+    );
+    let (newer, _) = a_take_landed(&world, &moved);
+    world
+        .queue
+        .comes_to(REPOSITORY, &older, take_in_conflict(&moved));
+    world.engine().settle(None);
+    let held = take_of(&world, &spring)?;
+    ensure!(
+        matches!(held.verdict, Some(Verdict::Conflict { .. })),
+        "the older take's conflict was not held: {held:?}"
+    );
+    ensure_eq!(held.revision, Some(moved), "the revision it was found at");
+    world.engine().settle(None);
+    let held = world.held(&spring).ok_or("train--spring is gone")?;
+    ensure!(held.fixes.is_empty(), "fixes: {:?}", held.fixes);
+    ensure_eq!(held.take.id, Some(newer.id), "the take held last");
+    Ok(())
+}
+
+/// base-places' "A conflicting take whose branch cannot be read".
+fn a_conflicting_take_whose_branch_cannot_be_read(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring_mended(&world, None)?;
+    let unread = BaseRevision::Refused {
+        reason: "the remote is out of reach".into(),
+    };
+    world.queue.set_base(REPOSITORY, "train/spring", unread);
+    let moved = world.commit("main", &["README.md"]);
+    the_merge_queues_take(&world, take_in_conflict(&moved));
+    for _ in 0..2 {
+        world.engine().settle(None);
+        let held = world.held(&spring).ok_or("train--spring is gone")?;
+        ensure!(held.fixes.is_empty(), "fixes: {:?}", held.fixes);
+        ensure!(held.take.fix_waits, "the take's fix does not wait");
+    }
+    world
+        .queue
+        .set_base(REPOSITORY, "train/spring", BaseRevision::Unlanded);
+    world.engine().settle(None);
+    ensure_eq!(
+        fix_held(&world, &spring, 1)?.onto,
+        Some(moved),
+        "the revision mend--spring-1 was launched against"
+    );
+    Ok(())
+}
+
+/// base-places' "A failed take while a change works".
+fn a_failed_take_while_a_change_works(_: &()) -> Outcome {
+    for lands in [false, true] {
+        let world = World::new();
+        let spring = spring_mended(&world, None)?;
+        let change = change_working(&world, "work", "train/spring")?;
+        let words = "the check test failed".to_string();
+        the_merge_queues_take(&world, SubmissionState::Failed { words });
+        world.engine().settle(None);
+        ensure!(
+            take_of(&world, &spring)?.fix_waits,
+            "the take's fix does not wait"
+        );
+        if lands {
+            change_lands(&world, "work")?;
+        } else {
+            let dropped = world.engine().drop_place(&change, true);
+            ensure!(dropped.refusal().is_none(), "the drop: {dropped:?}");
+        }
+        world.engine().settle(None);
+        let held = world.held(&spring).ok_or("train--spring is gone")?;
+        ensure!(!held.take.fix_waits, "the take's fix still waits");
+        ensure_eq!(held.fixes.len(), usize::from(!lands), "the fixes held");
+        if lands {
+            let words = waiting_words(&world, &spring)?;
+            ensure!(
+                words.contains("test") && words.contains("moved since"),
+                "the words it waits with: {words}"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// base-places' "A contested take that is over".
+fn a_contested_take_that_is_over(_: &()) -> Outcome {
+    for over in [false, true] {
+        let world = World::new();
+        let spring = spring_mended(&world, None)?;
+        let head = world
+            .git
+            .branch_head(REPOSITORY, "train/spring")
+            .ok_or("no train/spring")?;
+        world.git.set_branch(REPOSITORY, "work", &head);
+        world.commit("work", &["README.md"]);
+        let ahead = world.queue.hand_submission(
+            REPOSITORY,
+            "work",
+            "train/spring",
+            SubmissionState::Waiting,
+        );
+        let moved = world.commit("main", &["README.md"]);
+        the_merge_queues_take(
+            &world,
+            SubmissionState::Conflict {
+                files: vec!["README.md".into()],
+                base: Some(moved.clone()),
+                words: "README.md conflicts with work".into(),
+                with: vec![Contester {
+                    id: ahead.id,
+                    from: "work".into(),
+                }],
+            },
+        );
+        world.engine().settle(None);
+        ensure!(
+            contested(&world, &spring)?.is_some(),
+            "no wait on the entry"
+        );
+        if over {
+            world.git.merge(REPOSITORY, "train/spring", &moved);
+        }
+        // main moves on, so the branch lacks its newest revision either way.
+        world.commit("main", &["CHANGELOG.md"]);
+        world
+            .queue
+            .decide(REPOSITORY, "work", flume_fakes::Plan::Land);
+        world.engine().settle(None);
+        ensure_eq!(contested(&world, &spring)?, None, "the wait");
+        let held = world.held(&spring).ok_or("train--spring is gone")?;
+        ensure_eq!(held.fixes.len(), usize::from(!over), "the fixes held");
+    }
     Ok(())
 }
 

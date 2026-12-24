@@ -38,7 +38,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: another_hosts_delivery,
         },
         Scenario {
-            name: "deliveries: a claim of a delivery for ops left sending when flume host restarts stands no more, and the next settle that reads ops waiting sends the delivery in its batch (75)",
+            name: "deliveries: a claim of a delivery for ops left sending when flume host restarts stands no more, and the next settle that reads ops waiting tells it of the delivery (75)",
             cites: &["43", "75"],
             run: a_claim_left_sending_across_a_restart,
         },
@@ -357,14 +357,9 @@ fn a_claim_left_sending_across_a_restart(_: &()) -> Outcome {
     world.host.advance(30);
     world.settle(&id);
     ensure_eq!(
-        world.terminal.notices("ops").len(),
-        1,
+        world.terminal.notices("ops"),
+        vec![world.notice("ops", &[&key])?],
         "the notices once flume host restarted"
-    );
-    ensure!(
-        world.terminal.notices("ops")[0].contains(&key),
-        "the notice names the key: {:?}",
-        world.terminal.notices("ops")
     );
     Ok(())
 }

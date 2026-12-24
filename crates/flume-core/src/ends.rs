@@ -20,6 +20,8 @@
 
 use crate::acts::unanswered_start;
 use crate::answer::and_list;
+use crate::joined::SharedState;
+use crate::message::{is_message_key, sent};
 use crate::prompt::group_name;
 use crate::{Engine, Step};
 use flume_seams::*;
@@ -38,7 +40,8 @@ pub const NOTICE_BRIEF: usize = 60;
 /// the end's delivery is recorded, waits on a move of its caller's, which
 /// gives the question and how to answer it, and `flume status <place>`
 /// otherwise. It is fixed when the delivery is recorded, and a notice is
-/// it with the way its recipient confirms it after it ([`notice_to`]). It
+/// one line that names it among all that waits ([`notice_of`]). It holds no
+/// way to confirm, since every reader shares it. It
 /// names no fact to act on blindly, and no question's words, which are
 /// many lines.
 pub fn notice(held: &HeldState, of: &EndOf) -> String {
@@ -192,21 +195,115 @@ fn span_words(span: Seconds) -> String {
     }
 }
 
-/// The one line of notice sent to `recipient`: the delivery's `message`
-/// as recorded and then `; confirm: ` with the command that confirms it
-/// as that recipient ([`confirm_command`]), since a caller's own name,
-/// its session's in a pane, is often not the name the end is owed under.
-/// A message an earlier flume recorded with the way to confirm already in
-/// it, `; confirm: flume confirm <key>`, is sent with that taken off and
-/// the recipient's put in its stead.
-pub fn notice_to(message: &str, key: &str, recipient: &str) -> String {
+/// A delivery whole, as a start's prompt carries it for `recipient` at
+/// `now`: its message as recorded, when that was and how long ago, and the
+/// command that confirms it as that recipient ([`confirm_command`]), since a
+/// caller's own name, its session's in a pane, is often not the name the
+/// delivery is owed under. A message an earlier flume recorded with the way
+/// to confirm already in it, `; confirm: flume confirm <key>`, is given with
+/// that taken off and the recipient's put in its stead
+/// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+pub fn carried_item(delivery: &EndDelivery, recipient: &str, now: Seconds) -> String {
+    let EndDelivery {
+        key,
+        message,
+        recorded_at,
+        ..
+    } = delivery;
     let message = message
         .strip_suffix(&format!("; confirm: flume confirm {key}"))
         .unwrap_or(message);
     format!(
-        "{message}; confirm: {}",
-        confirm_command(recipient, std::slice::from_ref(&key))
+        "{message}\nRecorded {}, {}; confirm: {}",
+        crate::deliveries::time(*recorded_at),
+        ago_words(now.saturating_sub(*recorded_at)),
+        confirm_command(recipient, &[key])
     )
+}
+
+/// How long ago `span` seconds are, in whole minutes, hours or days.
+fn ago_words(span: Seconds) -> String {
+    let (n, unit) = match span {
+        0..60 => return "less than a minute ago".into(),
+        60..3600 => (span / 60, "minute"),
+        3600..86_400 => (span / 3600, "hour"),
+        _ => (span / 86_400, "day"),
+    };
+    let s = if n == 1 { "" } else { "s" };
+    format!("{n} {unit}{s} ago")
+}
+
+/// The one line that tells `recipient` what waits for it, `unread`, the
+/// deliveries it has not read, the oldest first: how many wait, the oldest
+/// named, and the inbox that gives each whole with the command that
+/// confirms it. A message is named by its sender and its first line,
+/// quoted and cut at [`NOTICE_BRIEF`] characters; an end by its place, its
+/// brief's first line and its words, which are those of its delivery's
+/// message before its key. Each line break and control character becomes a
+/// space, so a sender's words stay in one quoted line
+/// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+pub fn notice_of(recipient: &str, unread: &[&EndDelivery]) -> String {
+    let (wait, read) = match unread.len() {
+        1 => ("1 waits".to_string(), "Read it"),
+        n => (format!("{n} wait"), "Read them"),
+    };
+    let named = unread
+        .first()
+        .map(|oldest| format!(" {}.", named_in_a_notice(oldest)))
+        .unwrap_or_default();
+    one_line(&format!(
+        "flume: {wait} for {recipient}.{named} {read}: flume inbox --recipient {}",
+        shell_word(recipient)
+    ))
+}
+
+/// The delivery a notice names, in its words: a message's sender and first
+/// line, or an end's place, brief and words.
+fn named_in_a_notice(delivery: &EndDelivery) -> String {
+    if is_message_key(&delivery.key) {
+        let (from, words) = sent(&delivery.message);
+        let line = words.lines().next().unwrap_or_default();
+        return format!(
+            "{}: \"{}\"",
+            from.as_deref().unwrap_or("A message"),
+            cut(line, NOTICE_BRIEF)
+        );
+    }
+    let end = delivery.key.splitn(3, '/').nth(2).unwrap_or_default();
+    let words = delivery
+        .message
+        .split_once(&format!(" [{end}]"))
+        .map_or(delivery.message.as_str(), |(before, _)| before);
+    words
+        .strip_prefix("flume: ")
+        .unwrap_or(words)
+        .trim_end_matches('.')
+        .to_string()
+}
+
+/// `text` with each line break and control character a space.
+fn one_line(text: &str) -> String {
+    text.chars()
+        .map(|c| match c {
+            '\u{2028}' | '\u{2029}' => ' ',
+            c if c.is_control() => ' ',
+            c => c,
+        })
+        .collect()
+}
+
+/// `word` as a shell takes it, quoted where it holds anything but letters,
+/// digits and `_@%+=:,./-`.
+fn shell_word(word: &str) -> String {
+    let plain = !word.is_empty()
+        && word
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c));
+    if plain {
+        word.to_string()
+    } else {
+        format!("'{}'", word.replace('\'', r"'\''"))
+    }
 }
 
 /// The command by which `recipient` confirms each delivery of `keys`,
@@ -215,16 +312,7 @@ pub fn notice_to(message: &str, key: &str, recipient: &str) -> String {
 /// `_@%+=:,./-`; the one way a notice, a wait, the inbox and status say
 /// how a recipient confirms.
 pub fn confirm_command(recipient: &str, keys: &[&str]) -> String {
-    let plain = !recipient.is_empty()
-        && recipient
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c));
-    let recipient = if plain {
-        recipient.to_string()
-    } else {
-        format!("'{}'", recipient.replace('\'', r"'\''"))
-    };
-    let mut command = format!("flume confirm --recipient {recipient}");
+    let mut command = format!("flume confirm --recipient {}", shell_word(recipient));
     for key in keys {
         command.push(' ');
         command.push_str(key);
@@ -233,7 +321,7 @@ pub fn confirm_command(recipient: &str, keys: &[&str]) -> String {
 }
 
 /// `line` cut at `at` characters, an ellipsis saying where it was cut.
-fn cut(line: &str, at: usize) -> String {
+pub(crate) fn cut(line: &str, at: usize) -> String {
     let mut chars = line.chars();
     let head: String = chars.by_ref().take(at).collect();
     if chars.next().is_none() {
@@ -330,6 +418,7 @@ pub fn what_ended(of: &EndOf) -> String {
             words: Some(words),
         } => format!("{}: {words}", over.word()),
         EndOf::Over { over, .. } => over.word().into(),
+        EndOf::Nothing { words } => words.clone(),
     }
 }
 
@@ -457,7 +546,7 @@ impl Engine {
     /// them: its live document, else those kept for it once it was
     /// tidied, `<location>@<at>` naming one; none where no document
     /// stands under the name.
-    pub(crate) fn documents_of(&self, id: &PlaceId) -> Vec<HeldState> {
+    pub(crate) fn documents_of(&self, id: &PlaceId) -> Vec<SharedState> {
         if let Some(read) = self.store.read(id) {
             return vec![read.state];
         }
@@ -480,11 +569,12 @@ impl Engine {
 /// The tidied documents of `every` of the place `id` names, as
 /// [`Engine::tidied_of`] gives them.
 pub(crate) fn tidied_in<'a>(
-    every: &'a [HeldState],
+    every: &'a [SharedState],
     id: &'a PlaceId,
 ) -> impl Iterator<Item = &'a HeldState> {
     every
         .iter()
+        .map(|held| &**held)
         .filter(|held| matches!(held.phase, Phase::Tidied { .. }))
         .filter(move |held| held.place.id == *id || held.place.location == id.0)
 }
@@ -495,26 +585,93 @@ mod tests {
 
     const KEY: &str = "fix--one/0a1b2c3d/stage/code/1/delivered";
 
+    /// A delivery under `key` holding `message`.
+    fn delivery(key: &str, message: &str) -> EndDelivery {
+        EndDelivery {
+            key: key.into(),
+            drive: "local".into(),
+            number: 1,
+            readers: vec!["east/ops".into()],
+            message: message.into(),
+            recorded_at: 1,
+            expires_at: 2,
+            owed: vec![],
+            confirmed: vec![],
+            own: vec![],
+            handovers: vec![],
+        }
+    }
+
     #[test]
-    fn a_notice_confirms_as_its_recipient() {
-        let message = "flume: fix--one (x) code delivered [stage/code/1/delivered]; read: flume status fix--one";
+    fn a_notice_is_one_line_naming_what_waits() {
+        // message-delivery's "The notice is one line that names what
+        // waits"
+        // (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+        let words = format!("the nightly\u{1b}job {}", "x".repeat(64));
+        assert_eq!(words.chars().count(), 80);
+        let message = delivery(
+            "message/east/ops/0a1b2c3d",
+            &crate::message::message_words("east/ops", Some("ops"), &format!("{words}\nmore")),
+        );
+        let end = delivery(
+            KEY,
+            "flume: fix--one (the brief's first line) code delivered [stage/code/1/delivered]; read: flume status fix--one",
+        );
         assert_eq!(
-            notice_to(message, KEY, "agentplot/ops"),
-            format!("{message}; confirm: flume confirm --recipient agentplot/ops {KEY}")
+            notice_of("east/ops", &[&message, &end]),
+            format!(
+                "flume: 2 wait for east/ops. ops: \"the nightly job {}…\". Read them: flume inbox --recipient east/ops",
+                "x".repeat(44)
+            )
+        );
+        assert_eq!(
+            notice_of("east/ops", &[&end]),
+            "flume: 1 waits for east/ops. fix--one (the brief's first line) code delivered. Read it: flume inbox --recipient east/ops"
+        );
+        // A message that names no one, one from an agent, and a name a
+        // shell would split.
+        let unnamed = delivery(
+            "message/ops/0a1b2c3d",
+            "A message to ops:\nlook\u{2028}here",
+        );
+        assert_eq!(
+            notice_of("the desk", &[&unnamed]),
+            "flume: 1 waits for the desk. A message: \"look here\". Read it: flume inbox --recipient 'the desk'"
+        );
+        // An end's words whose agent was left keep their last sentence, and
+        // neither a key nor a command.
+        let kept = delivery(
+            "fix--one/0a1b2c3d/stage/code/1/ended-short",
+            "flume: fix--one code needs an answer, its agent kept open for the answer until 90 [stage/code/1/ended-short]; read: flume inbox",
+        );
+        assert_eq!(
+            notice_of("ops", &[&kept]),
+            "flume: 1 waits for ops. fix--one code needs an answer, its agent kept open for the answer until 90. Read it: flume inbox --recipient ops"
         );
     }
 
     #[test]
-    fn an_earlier_messages_confirm_gives_way_to_the_recipients() {
-        let read = "flume: fix--one (x) code delivered [stage/code/1/delivered]; read: flume status fix--one";
+    fn a_starts_prompt_confirms_as_its_recipient() {
+        let words = "flume: fix--one (x) code delivered [stage/code/1/delivered]; read: flume status fix--one";
+        let carried = |message: &str, recipient: &str, ago: Seconds| {
+            carried_item(&delivery(KEY, message), recipient, 1 + ago)
+        };
         assert_eq!(
-            notice_to(
-                &format!("{read}; confirm: flume confirm {KEY}"),
-                KEY,
-                "pane:w3:p3@/run/term.sock"
-            ),
-            format!("{read}; confirm: flume confirm --recipient pane:w3:p3@/run/term.sock {KEY}")
+            carried(words, "agentplot/ops", 9 * 86_400),
+            format!("{words}\nRecorded 1970-01-01T00:00:01Z, 9 days ago; confirm: flume confirm --recipient agentplot/ops {KEY}")
         );
+        // An earlier message's confirm gives way to the recipient's.
+        assert_eq!(
+            carried(
+                &format!("{words}; confirm: flume confirm {KEY}"),
+                "pane:w3:p3@/run/term.sock",
+                59
+            ),
+            format!("{words}\nRecorded 1970-01-01T00:00:01Z, less than a minute ago; confirm: flume confirm --recipient pane:w3:p3@/run/term.sock {KEY}")
+        );
+        assert_eq!(ago_words(60), "1 minute ago");
+        assert_eq!(ago_words(7_200), "2 hours ago");
+        assert_eq!(ago_words(86_400), "1 day ago");
     }
 
     #[test]

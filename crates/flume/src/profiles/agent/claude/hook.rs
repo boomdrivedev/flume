@@ -8,10 +8,15 @@
 //! compares the mode its session runs in, which 2.1.322 gives no
 //! SessionStart input, and blocks the prompt when it is another
 //! (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
+//! Both read that record from the file `FLUME_RECORD` names, and ask flume
+//! host nothing where the agent matches.
 //! The plugin's module runs `usage` with each report of the program's
 //! usage windows, which it keeps beside the start's record and has the
 //! core take as the account's reading ([`windows`];
 //! an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
+//! SessionStart and UserPromptSubmit keep the inbox their session names,
+//! where flume posts its notices ([`inbox`];
+//! each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
 //! StopFailure records the failed turn, which the next prompt's received
 //! ack clears, and asks flume host to settle the place at once.
 //! Outside such an agent every hook does nothing but SessionStart, which
@@ -36,28 +41,26 @@
 //! through the JSON Claude Code reads, a refused command's reason, a
 //! blocked prompt's or a stop's.
 
-use super::record::{self, Asking, Failure, Record, Started};
+use super::inbox;
+use super::record::{self, Asking, Failure, Inbox, Record, Started};
 use super::{
     as_received, collapsed, digest, guard, mode, status_line, transcript, windows, wrapper, AGENT,
     BRANCH, PLACE, SECRET, STAGE,
 };
 use crate::commands::print::copies_lines;
 use crate::host::process::{parent_executable, program_path};
-use flume_core::{variable_digest, Answer, CopiesStatus, Engine, Refresh};
+use flume_core::{
+    read_record, variable_digest, Answer, CopiesStatus, Engine, Refresh, RECORD_VARIABLE,
+};
 use flume_seams::{ModeBegan, PlaceId, Secret, StartRecord, Unsettled};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// The variable Claude Code gives a hook naming the plugin's own
 /// directory.
 pub const PLUGIN_ROOT: &str = "CLAUDE_PLUGIN_ROOT";
-
-/// The word `flume hook` takes from the deliver part of the plugin's hooks module, which
-/// runs it at the session's start, at each turn's end and on an idle
-/// clock: no event of Claude Code's, and it reads no input
-/// (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
-pub const DELIVER: &str = "deliver";
 
 /// The hooks' events, by the word `flume hook` takes for each and the
 /// event Claude Code names.
@@ -144,6 +147,9 @@ pub struct Start {
     /// place has one: none in a standing role's session, which the guard
     /// leaves alone (a-worktree-names-its-one-submitter).
     pub branch: Option<String>,
+    /// The file of the start's record; none in an agent an earlier flume
+    /// started.
+    pub record_file: Option<String>,
     /// The plugin's own directory, whose manifest names its version.
     pub plugin_root: Option<PathBuf>,
     /// Every variable of the hook's environment.
@@ -166,6 +172,7 @@ impl Start {
             place: variable(PLACE),
             stage: variable(STAGE),
             branch: variable(BRANCH),
+            record_file: variable(RECORD_VARIABLE),
             plugin_root: variable(PLUGIN_ROOT).map(PathBuf::from),
             host: crate::served::socket_from(|name| env.get(name).map(std::ffi::OsString::from))
                 .ok(),
@@ -216,6 +223,27 @@ impl Start {
         };
         let folder = core.agent_folder(agent, secret)?;
         Ok(Record::named(&folder, agent))
+    }
+}
+
+/// The place's own folder and the record of the start `agent`, whose
+/// secret is `secret`, for the acks. They come from the file that the
+/// environment names, which asks flume host nothing, so an agent that is
+/// up says so also where flume host is slow or away. A file that cannot be
+/// read, or that is not this start's, refuses the ack: a start whose place
+/// was tidied is over. Only where the environment names no file is the
+/// core built, which reaches flume host first
+/// (flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it,
+/// each-command-of-flume-asks-flume-host).
+fn recorded(
+    start: &Start,
+    agent: &str,
+    secret: &str,
+    build: &dyn Fn() -> Result<Engine, String>,
+) -> Result<(String, StartRecord), String> {
+    match &start.record_file {
+        Some(file) => read_record(file, agent, &Secret(secret.to_string())),
+        None => build()?.start_record(agent, secret),
     }
 }
 
@@ -275,6 +303,25 @@ pub fn compare_mode(recorded: &StartRecord, began: Option<&str>) -> Option<ModeB
     })
 }
 
+/// The inbox the session names in the hook's environment kept in the
+/// start's record, the last report standing: called only once the start's
+/// secret is read to be its own, and keeping nothing of the token beside
+/// the address. An address that cannot be written leaves the notice to the
+/// pane, and holds up nothing
+/// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+fn keep_inbox(start: &Start, record: &Record) {
+    if let Some(address) = start
+        .env
+        .get(inbox::VARIABLE)
+        .filter(|address| !address.is_empty())
+    {
+        let _ = record.set_inbox(&Inbox {
+            address: address.clone(),
+            at: now(),
+        });
+    }
+}
+
 /// The started ack: the start's session, its transcript, how it began, the
 /// plugin's version and the transcript's length now, which an ack already
 /// written keeps ([`Record::ack_started`]), taken only with the start's
@@ -298,8 +345,9 @@ pub fn ack_started(
             "this agent was not started by flume: {AGENT} or {SECRET} is not set"
         ));
     };
-    let (folder, recorded) = build()?.start_record(agent, secret)?;
+    let (folder, recorded) = recorded(start, agent, secret, build)?;
     let record = Record::named(&folder, agent);
+    keep_inbox(start, &record);
     let unsettled = compare(
         &recorded,
         &Secret(secret.clone()),
@@ -376,10 +424,9 @@ pub fn ack_received(
             "this agent was not started by flume: {AGENT} or {SECRET} is not set"
         )));
     };
-    let (folder, recorded) = build()
-        .and_then(|core| core.start_record(agent, secret))
-        .map_err(Unacked::Failed)?;
+    let (folder, recorded) = recorded(start, agent, secret, build).map_err(Unacked::Failed)?;
     let record = Record::named(&folder, agent);
+    keep_inbox(start, &record);
     let first = !record.received_any() && record.unsettled().is_none();
     if let Some(mode) = first.then(|| compare_mode(&recorded, began)).flatten() {
         let started = record.started();
@@ -405,10 +452,18 @@ pub fn ack_received(
     Ok(format!("{agent} received the prompt {digest}"))
 }
 
+/// How long in all an ack waits on flume host to take the settle of an
+/// agent that began otherwise. The hook's answer, which holds back a first
+/// prompt in another mode, comes only after it, and Claude Code ends the
+/// hook at 20 seconds
+/// (each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up).
+const SETTLE_WITHIN: Duration = Duration::from_secs(5);
+
 /// The agent's record told that it began as `unsettled` says, in
 /// `session` with `transcript` and the transcript's length now, and flume
-/// host asked to settle the place; the words saying so, or why the
-/// record could not be written.
+/// host asked to settle the place, for at most [`SETTLE_WITHIN`]: flume
+/// reads what was written at its next look where it does not take the ask.
+/// It gives the words saying so, or why the record could not be written.
 fn began_otherwise(
     start: &Start,
     record: &Record,
@@ -427,35 +482,19 @@ fn began_otherwise(
         return format!("{}: {error}", record.dir().display());
     }
     if let (Some(place), Some(socket)) = (&start.place, &start.host) {
-        let _ = crate::served::settle_at(
+        let _ = crate::served::settle_within(
             socket,
             &crate::served::Settling {
                 place: place.clone(),
                 on_quiet: false,
             },
+            SETTLE_WITHIN,
         );
     }
     format!(
         "{agent} began {}, not as its start recorded, so it is not its stage's agent",
         unsettled.words()
     )
-}
-
-/// `flume hook deliver`: the words the core's take answers for the
-/// agent `FLUME_AGENT` names, under the secret `FLUME_SECRET` gives, in
-/// the place `FLUME_PLACE` names, which the deliver part submits as the
-/// user's; nothing where it answers none, is refused, or the environment
-/// names no start
-/// (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
-fn deliver(start: &Start, build: &dyn Fn() -> Result<Engine, String>) -> String {
-    let (Some(agent), Some(secret), Some(place)) = (&start.agent, &start.secret, &start.place)
-    else {
-        return String::new();
-    };
-    match build().map(|core| core.take(&PlaceId::new(place.clone()), agent, secret)) {
-        Ok(Answer::Taken { words: Some(words) }) => words,
-        _ => String::new(),
-    }
 }
 
 /// The words a refused command is answered with
@@ -533,9 +572,6 @@ pub fn hook(
 ) -> String {
     if event == status_line::EVENT {
         return status_line::line(start.place.as_deref(), start.agent.as_deref(), build);
-    }
-    if event == DELIVER {
-        return deliver(start, build);
     }
     if event == windows::EVENT {
         if let (Some(agent), Some(secret)) = (&start.agent, &start.secret) {
@@ -787,7 +823,7 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
     use std::os::unix::process::CommandExt;
     use std::process::{Command, Stdio};
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
 
     /// agent-profile's "A standing role's push and submit" and "A standing
     /// role's fetch": a start of flume's whose environment names no branch,

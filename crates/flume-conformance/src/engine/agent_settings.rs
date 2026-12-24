@@ -58,7 +58,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: the_hosts_configuration_changes_while_a_stage_works,
         },
         Scenario {
-            name: "settings: an account added to a stage's pool while its agent works leaves the agent and may be taken by the next start, the place's own keeping to its intent's account",
+            name: "settings: an account added to a stage's pool while its agent works leaves the agent and is taken by the next start, the place's own verify and another intent's code each starting on it as fill-first's first account",
             cites: &["32", "144", "145"],
             run: an_account_added_to_a_pool,
         },
@@ -175,19 +175,20 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     ]
 }
 
-/// Each variable of `command`'s environment that the fake agent's own
-/// variables, `AGENT_`, leave, with its value.
-fn beside_the_agents(command: &AgentCommand) -> BTreeMap<String, String> {
+/// Each variable of `command`'s environment beside the fake agent's own,
+/// `AGENT_`, and the file of its start's record, which every agent is
+/// given, with its value.
+pub(super) fn beside_the_agents(command: &AgentCommand) -> BTreeMap<String, String> {
     command
         .env
         .iter()
-        .filter(|(name, _)| !name.starts_with("AGENT_"))
+        .filter(|(name, _)| !name.starts_with("AGENT_") && *name != flume_core::RECORD_VARIABLE)
         .map(|(name, value)| (name.clone(), value.clone()))
         .collect()
 }
 
 /// `pairs` as an environment.
-fn env_of(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+pub(super) fn env_of(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
     pairs
         .iter()
         .map(|(name, value)| (name.to_string(), value.to_string()))
@@ -797,20 +798,24 @@ fn an_account_added_to_a_pool(_: &()) -> Outcome {
         vec![account("work-0", None), account("work-1", None)],
     );
     world.settle(&id);
-    let account_of = |stage: usize| -> Result<Option<String>, String> {
+    let account_of = |stage: usize| -> Result<Option<(String, AccountFrom)>, String> {
         Ok(world.held(&id).ok_or("no held state")?.stages[stage]
             .start
             .as_ref()
             .and_then(|start| start.account.as_ref())
-            .map(|account| account.name.clone()))
+            .map(|account| (account.name.clone(), account.from)))
     };
-    ensure_eq!(account_of(1)?, Some("work-1".to_string()), "code's account");
+    ensure_eq!(
+        account_of(1)?,
+        Some(("work-1".to_string(), AccountFrom::Strategy)),
+        "code's account"
+    );
     ensure_eq!(world.terminal.log.count("close"), closes, "agents ended");
     to_verify(&world, &id, "plan")?;
     ensure_eq!(
         account_of(2)?,
-        Some("work-1".to_string()),
-        "verify's account, its intent's"
+        Some(("work-0".to_string(), AccountFrom::Strategy)),
+        "verify's account, the strategy's pick of the account added first in order"
     );
     let other = fix_in(&world, None, "other")?;
     ensure_eq!(

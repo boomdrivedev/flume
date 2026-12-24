@@ -249,11 +249,12 @@ keeps from every process it starts, none by default (161).
 ### Requirement: The store keeps the host's own documents
 
 The store seam SHALL read and write the host's own documents, each
-account's spent time and reading in one document, each intent's
-affinity and each kept branch's record, by its repository and branch,
-by key, compare-and-set on a version as a place's held state is, and
-reached by every flume process on the host (102 to 104, 153;
-`one-live-place-for-each-repository-kind-and-name`).
+account's spent time and reading in one document and each kept
+branch's record, by its repository and branch, by key, compare-and-set
+on a version as a place's held state is, and reached by every flume
+process on the host. It SHALL keep no document of an intent (102 to
+104, 153; `one-live-place-for-each-repository-kind-and-name`,
+`affinity`).
 
 #### Scenario: A host document written at a moved version
 
@@ -264,25 +265,6 @@ reached by every flume process on the host (102 to 104, 153;
 
 - **WHEN** the store seam's scenario `store: a kept branch's record is read and written by its repository and branch` writes a record of the branch `fix/one` of one repository and one of `fix/one` of a second repository, then writes nothing under the first
 - **THEN** each record reads back as written under its own repository and branch, and after the third write the first reads none and the second reads as written (102, 103; `one-live-place-for-each-repository-kind-and-name`)
-
-### Requirement: The types of streams, pools and a start's record
-
-The seams SHALL pass one type each for a stream, a pool, its strategy and its accounts, an account chosen and where from, a move between accounts, an intent's naming the program whose account moved, an intent's affinity with an account for each program and the program its last agent ran, and a start's record of what its agent runs under, held as the start's `start_record` and holding digests and no value; each SHALL serialize to JSON and back unchanged (143 to 147, 153, 161).
-
-#### Scenario: A held state with a stream, an account and a record
-
-- **WHEN** a held state whose place has a stream with `from`, an intent, and a start with an account and a start's record is written and read
-- **THEN** it reads back unchanged, and the record holds each variable's digest and no value (143 to 147, 161)
-
-#### Scenario: An affinity of two programs
-
-- **WHEN** an affinity holding an account for `agent` and one for `other`, and an intent's move for `agent`, is written and read
-- **THEN** it reads back unchanged, and it once left the move's `from` for `agent` and never for `other` (147, 153)
-
-#### Scenario: An affinity with its last program
-
-- **WHEN** the unit test `an_affinity_keeps_its_last_program` writes and reads an affinity whose last program is `other`, and reads and writes again the JSON of an affinity written before, which names no last program
-- **THEN** the first reads back with `other` as its last program; the second reads with none and is written again with no field for it
 
 ### Requirement: The agent seam maps a mode and says whether it reads one back
 
@@ -371,17 +353,6 @@ conversation written before with no cause SHALL read as spent (49, 146,
 - **WHEN** a held state whose talk waits to carry a lost start's conversation, and whose talk start 2 carries it, is written and read, and one whose wait and conversation name no cause is read
 - **THEN** the first reads back unchanged with the cause lost, and the second reads with the cause spent (49, 179)
 
-### Requirement: An affinity written before reads with its one account
-
-An affinity written before SHALL read with its one account and its pool,
-and its intent's moves with no program, and SHALL never be written so
-(147, 153).
-
-#### Scenario: An affinity written before
-
-- **WHEN** the JSON of an affinity with one `pool` and `account` and an intent's move with no program is read, and written again
-- **THEN** it reads with that pool and account, no account for any program and the move with no program, and is written with no `pool` or `account` key once they are taken away (147, 153)
-
 ### Requirement: The host's facts give sessions, labels and the layers
 
 The host's facts SHALL give, as its configuration stands when asked,
@@ -459,7 +430,7 @@ core.14).
 
 #### Scenario: A move past a threshold
 
-- **WHEN** an intent's move with `why` `threshold`, `window` `5-hour` and `until` 17:00 is written and read, and a move written before with neither
+- **WHEN** a stage's move with `why` `threshold`, `window` `5-hour` and `until` 17:00 is written and read, and a move written before with neither
 - **THEN** the first reads back unchanged and the second with no window and no end (147, 185)
 
 ### Requirement: The terminal seam's attach by view
@@ -664,10 +635,9 @@ back unchanged, and one written before them SHALL read with none (21,
 ### Requirement: The types of an account taken for its conversation and an agent left
 
 The seams SHALL pass an account's choice from the conversation beside
-the affinity and the strategy, and a lost end's and a status agent's
-`left_in_pane`; each SHALL serialize to JSON and back unchanged, and an
-end or a status written before SHALL read with no agent left (43, 56,
-77, 145).
+the strategy, and a lost end's and a status agent's `left_in_pane`;
+each SHALL serialize to JSON and back unchanged, and an end or a
+status written before SHALL read with no agent left (43, 56, 77, 145).
 
 #### Scenario: An account from the conversation and an agent left
 
@@ -1039,25 +1009,6 @@ as naming no fix, no forecast and no fixes (21, 61, 203, 210).
 - **WHEN** `round_trip.rs` writes each new type and each new variant and reads it back, and reads a held state written before this change
 - **THEN** each reads as written, and the held state written before reads unchanged, naming no fix kind, no forecast, no fixes and no base place (61)
 
-### Requirement: The agent seam's deliver part
-
-The agent seam SHALL say whether the program takes words as one prompt
-the next time its agent waits by its own channel, leaving its input as
-a person left it, not offered where its profile says nothing; and a
-start's held state SHALL hold the messages waiting for that start's
-take, each with its words, when, who sent it and when it was taken,
-read with none in state written before (54, 214, 215).
-
-#### Scenario: The fake agent's deliver
-
-- **WHEN** the fake agent is set to offer deliver, and held state with a start holding one message taken and one waiting is written and read back
-- **THEN** `deliver` answers offered, and the state reads back equal; a start written before reads with no message waiting (75, 215)
-
-#### Scenario: A profile that names no deliver
-
-- **WHEN** `deliver` is asked of an agent profile that says nothing of it, as the common profile will not
-- **THEN** it answers not offered (171, 215)
-
 ### Requirement: An identity names its resume
 
 An agent's identity SHALL name, beside its repository, place, stage and
@@ -1093,11 +1044,7 @@ held state written before SHALL read with none of them (56, 61, 74,
 
 ### Requirement: The types around a hibernation
 
-The seams SHALL pass a conversation carried from a hibernated start, an
-agent kept open closed by its hibernation, the acts `hibernate` and
-`resume`, a start's mark that a message is being handed to it, and the
-setting `hibernate_after`, each serialized to JSON and back unchanged
-(54, 56, 61, 198, 212, 213).
+The seams SHALL pass a conversation carried from a hibernated start, an agent kept open closed by its hibernation, the acts `hibernate` and `resume`, a start's mark that an answer is being handed to it, and the setting `hibernate_after`, each serialized to JSON and back unchanged (54, 56, 61, 198, 212, 213).
 
 #### Scenario: Each round-trips
 
@@ -1453,6 +1400,21 @@ submission of the branch itself (99, 212; core.2).
 - **WHEN** a profile opened `train/b` from `main` and took nothing into it
 - **THEN** read-taken of `train/b` from `main` gives none (99, 212)
 
+### Requirement: The merge queue's read-take
+
+The merge-queue seam SHALL give read-take: given a repository, a branch
+it lands on, that branch's base and an entry's id, that take as
+read-taken gives the newest, a conflict at the base's revision taken; or
+that it could not be read. It SHALL give none only where the merge queue
+no longer holds the entry, and could not read where the records read may
+be older than the entry. A profile that cannot read a take by its id
+SHALL say it could not (99, 203, 212; core.2).
+
+#### Scenario: A landed take read by its id
+
+- **WHEN** the seam's scenario that reads a take until it lands reads it by its id once it landed
+- **THEN** read-take gives the submission that read-taken gives (99, 212)
+
 ### Requirement: The types of a take
 
 `flume-seams` SHALL hold `TakeHeld` on `HeldState`, `FixCause`'s take
@@ -1508,31 +1470,31 @@ The seams SHALL pass a command stage's command and its program, a launch's and a
 
 ### Requirement: The agent seam says which parts its profile builds
 
-The agent seam SHALL give, for its program, which of the parts a profile may degrade its profile builds from the program's own record; every other part is degraded, read as its part says. None SHALL be built by default. Whether a profile offers send-back, on-quiet and deliver, reports windows and reads its mode back SHALL be read from its parts, and a part not built SHALL be answered the lesser way where it is asked (`flume-runs-every-program-its-terminal-can-start-under-a-profile`).
+The agent seam SHALL give, for its program, which of the parts a profile may degrade its profile builds from the program's own record; every other part is degraded, read as its part says. None SHALL be built by default. Whether a profile offers send-back and on-quiet, gives a channel, reports windows and reads its mode back SHALL be read from its parts, and a part not built SHALL be answered the lesser way where it is asked (`flume-runs-every-program-its-terminal-can-start-under-a-profile`).
 
 #### Scenario: A profile that builds no part
 
 - **WHEN** the unit test `a_profile_that_keeps_the_seams_defaults_builds_no_part` asks an agent profile that keeps the seam's defaults for its parts
-- **THEN** each of the fifteen is degraded, in their order, each with how flume reads it; and it offers neither send-back, on-quiet nor deliver, reports no windows and reads no mode back
+- **THEN** each of the fifteen is degraded, in their order, each with how flume reads it; and it offers neither send-back nor on-quiet, gives no channel, reports no windows and reads no mode back
 
 #### Scenario: A profile's answers agree with its parts
 
 - **WHEN** the agent seam's scenarios run against a profile: the fake agent building every part, starting through the launcher, reading the four from its terminal, carrying none, taking no own settings, passing no instructions, reporting no windows and offering no hooks
-- **THEN** its parts name each of the fifteen once; send-back, on-quiet, deliver, windows and the mode's read-back are offered exactly where its parts build them; and each part it does not build answers the lesser way: started, received, asking, own work, spent and windows unknown, last words none, guard and carry not offered, own settings given refused and no key reserved
+- **THEN** its parts name each of the fifteen once; send-back, on-quiet, the notice, windows and the mode's read-back are offered exactly where its parts build them; and each part it does not build answers the lesser way: started, received, asking, own work, spent and windows unknown, last words none, guard and carry not offered, own settings given refused and no key reserved
 
 ### Requirement: The type of a part
 
-The seams SHALL pass one type for a part a profile may degrade, which SHALL serialize to its word and back unchanged: `started`, `received`, `asking`, `own_work`, `last_words`, `spent`, `windows`, `send_back`, `guard`, `on_quiet`, `deliver`, `mode`, `instructions`, `carry` or `own_settings`. A word that is no part SHALL be refused naming it. Each part SHALL give its name and how flume reads it where its profile does not build it, naming no tool (`code-outside-a-profile-names-no-tool`).
+The seams SHALL pass one type for a part a profile may degrade, which SHALL serialize to its word and back unchanged: `started`, `received`, `asking`, `own_work`, `last_words`, `spent`, `windows`, `send_back`, `guard`, `on_quiet`, `notice`, `mode`, `instructions`, `carry` or `own_settings`. A word that is no part SHALL be refused naming it. Each part SHALL give its name and how flume reads it where its profile does not build it, naming no tool (`code-outside-a-profile-names-no-tool`).
 
 #### Scenario: Each part written and read
 
-- **WHEN** the unit test `each_part_reads_back_from_its_word` writes each of the fifteen parts to JSON and reads it back, and reads the words `colour` and `ended` as parts
-- **THEN** each reads back unchanged from its word, and `colour` and `ended` are each refused naming it
+- **WHEN** the unit test `each_part_reads_back_from_its_word` writes each of the fifteen parts to JSON and reads it back, and reads the words `colour`, `ended` and `deliver` as parts
+- **THEN** each reads back unchanged from its word, and `colour`, `ended` and `deliver` are each refused naming it
 
 #### Scenario: A part's name and its lesser reading
 
-- **WHEN** the same test reads the names of `send_back`, `own_work` and `own_settings`, and how flume reads `carry`, `own_work` and `started` where a profile does not build them
-- **THEN** the names are `send-back`, `own work` and `own settings`; carry reads as not offered, a stage whose agent stopped at its account's usage limit starting afresh; own work as read from the terminal, none once two settles a minute or more apart read the agent waiting; and started as read from flume's launcher, once the terminal reads the program running in the process its word names
+- **WHEN** the same test reads the names of `send_back`, `own_work` and `own_settings`, and how flume reads `carry`, `own_work`, `started` and `notice` where a profile does not build them
+- **THEN** the names are `send-back`, `own work` and `own settings`; carry reads as not offered, a stage whose agent stopped at its account's usage limit starting afresh; own work as read from the terminal, none once two settles a minute or more apart read the agent waiting; the notice as typed by the terminal once the agent waits; and started as read from flume's launcher, once the terminal reads the program running in the process its word names
 
 ### Requirement: The agent seam takes a model or refuses it, and names its program's kind
 
@@ -1840,12 +1802,12 @@ The merge-queue seam SHALL give claim-worktree: a place's worktree claimed, with
 
 ### Requirement: The drive store gives its live controls
 
-The drive store seam SHALL give each live control that its store holds, in the store's settled order, each with its id, its act and its time, and each answer of it with whether it was done, its words, its host and its time; or why the controls cannot be read. A live control SHALL change no place that it gives. It SHALL name no tool.
+The drive store seam SHALL give each live control that its store holds, in the store's settled order, each with its id, its act and its time, and each answer of it with whether it was done, its words, its host and its time; or why the controls cannot be read. A live control SHALL change no place that it gives, but a move's first answer, where done, SHALL give its place the move's stream, its launch keeping its own. It SHALL name no tool.
 
 #### Scenario: A control and its answers read back
 
-- **WHEN** the drive store scenarios commit a place's `v3.PlaceLaunched` in `work`, a `move` of it to `personal`, and then the move's answer not done naming `hst-a`
-- **THEN** after the move, the controls give it with no answer; after its answer, the controls give it answered not done by `hst-a`; and `places` gives the place as its launch made it, in `work`, throughout
+- **WHEN** the drive store scenario `a_control_and_its_answers` commits a place's `v3.PlaceLaunched` in `work`, a `move` of it to `personal` and the move's answer not done naming `hst-a`, then a second `move` of it to `personal` and that move's answer done naming `hst-a`, then that move's answer not done naming `hst-b`
+- **THEN** after the first move and after its answer, `places` gives the place in `work`, as its launch made it; after the second move's answer, the controls give it answered done by `hst-a` alone, and `places` gives the place the stream `personal`, its launch's stream `work`; and the last commit takes nothing
 
 ### Requirement: The drive store gives each launch's offers, takes and declines
 
@@ -2057,6 +2019,34 @@ The drive store seam SHALL take the names of the events that its read of launche
 - **WHEN** the unit test `the_launch_and_end_events_are_held_to_the_definition` checks the seam's launch and end events as read
 - **THEN** they are `v1.PlaceLaunched`, `v3.PlaceLaunched` and `v1.PlaceEnded`, and the check names nothing
 
+### Requirement: The types read an earlier version's affinity choices as written
+
+A held state that an earlier version wrote SHALL read and write back
+unchanged where its place's stream is `from` `intent`, a start's
+account is `from` `affinity`, or a move is `on` `intent`, with its
+program or none. The seams SHALL hold these values to read them alone,
+and no type SHALL carry an intent's affinity
+(`an-upgrade-of-flume-or-sluice-starts-with-no-state`; 143, 147).
+
+#### Scenario: A held state an earlier version wrote
+
+- **WHEN** the JSON of a held state whose place's stream is `from` `intent`, whose start's account is `from` `affinity`, and whose moves hold one `on` `intent` for `agent` and one `on` `intent` with no program is read, and written again
+- **THEN** it reads with each as written, and its JSON written again is the JSON read (143, 147)
+
+### Requirement: The types of streams, pools, an account's choice and a start's record
+
+The seams SHALL pass one type each for a stream, a pool, its strategy and its accounts, an account chosen and where from, a move between accounts, and a start's record of what its agent runs under, held as the start's `start_record` and holding digests and no value; each SHALL serialize to JSON and back unchanged (143 to 147, 153, 161).
+
+#### Scenario: A held state with a stream, an account and a record
+
+- **WHEN** a held state whose place has a stream with `from`, an intent, and a start with an account and a start's record is written and read
+- **THEN** it reads back unchanged, and the record holds each variable's digest and no value (143 to 147, 161)
+
+#### Scenario: A stage's move
+
+- **WHEN** a held state whose moves hold code's move from agent-1 to agent-2, spent, is written and read
+- **THEN** it reads back unchanged (146, 147)
+
 ### Requirement: A conflict names the entries it was contested with
 
 The merge-queue seam SHALL give a submission's or a take's conflict, on
@@ -2227,3 +2217,86 @@ The held state SHALL hold an end `of` `outlives`, with its stage, its start's nu
 
 - **WHEN** the unit test `an_outlives_end_reads_back` writes and reads such an end of `code`'s start 2 and one of the stage `talk/ease`, and the unit test `a_key_in_another_form_is_refused` reads `outlives/construct`, `outlives//1` and `outlives/construct/01`
 - **THEN** each end reads back unchanged, the first keys as `outlives/code/2`, the second key names the stage `talk/ease`, and each of the three other keys is refused naming the forms a key takes
+
+### Requirement: Git's history compares two revisions' files
+
+Git's history SHALL give the newest commit that two revisions both hold, and whether two revisions hold the same files, each file's path, content and mode. Each SHALL answer none where it cannot be read, call no remote and start no git process (`flumes-reads-start-no-git-process`).
+
+#### Scenario: The newest commit that both hold
+
+- **WHEN** a branch is cut from a base, the base gains two commits, and the branch merges the first of them
+- **THEN** the newest commit that both heads hold is that first commit
+
+#### Scenario: A merge that takes the base's side
+
+- **WHEN** a branch and its base each change one file, and the branch commits a merge of the base that holds the base's files
+- **THEN** the merge and the base's revision hold the same files, and the branch's commit before the merge and that revision do not
+
+#### Scenario: A revision the repository lacks
+
+- **WHEN** either revision is one the repository does not hold
+- **THEN** both reads answer none
+
+### Requirement: The type of an end with nothing left to do
+
+The held state SHALL hold the end of a place with nothing left to do with its words, keyed `over/nothing`. It SHALL serialize to JSON and back unchanged, its key SHALL be read back from its token alone, its recipients SHALL be each of the place's, and a notice SHALL carry it.
+
+#### Scenario: The end round-trips
+
+- **WHEN** held state that holds the end, for the recipients `east/planner` and `boomdrive`, is written and read back
+- **THEN** it reads back equal, `over/nothing` reads back to its key, and the end is noticed and owed to both
+
+### Requirement: The agent seam's notice part
+
+The agent seam SHALL post one line to a start's live agent by its program's own channel, read from the program's own record, and answer posted once the channel took it, or not reached with why, within its bound, never typing into its terminal. A profile that says nothing of it SHALL answer not reached, its program giving no channel (`each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice`).
+
+#### Scenario: A profile that keeps the seam's default
+
+- **WHEN** the unit test `a_profile_that_keeps_the_seams_default_gives_no_channel` asks an agent profile that keeps the seam's defaults to post a line
+- **THEN** it answers not reached, saying its program gives no channel, and its parts name `notice` degraded
+
+#### Scenario: The seam's scenario
+
+- **WHEN** the agent seam's scenario `a notice reaches the channel its session last reported` runs against a profile that builds `notice`, its harness reporting one channel, then another, and then closing it
+- **THEN** the line is read once at the second channel, with nothing at the first, and the post after the close answers not reached
+
+### Requirement: The types of a place's address and a message's state
+
+The seams SHALL give a place's agent's address, `place/<kind>--<name>/<token>`, read back to its short name and token and never read as a role's address, none where the place holds no token; and SHALL read a held state whose starts hold messages, written before, passing them over (`a-message-is-a-delivery-of-flumes-store-of-the-host`).
+
+#### Scenario: The address
+
+- **WHEN** the unit test `a_places_address_is_never_a_roles` gives the address of a place `fix--one` whose token is `0a1b2c3d`, reads it back, and asks the same of `east/planner` and of a place with no token
+- **THEN** it is `place/fix--one/0a1b2c3d`, read back to its two parts and not read as a role's; `east/planner` reads as no place's address, and the last gives none
+
+#### Scenario: A state written before
+
+- **WHEN** the unit test `a_start_written_with_messages_reads_without_them` reads a held state whose start holds a message
+- **THEN** it reads, and is written back with no `messages` on the start
+
+### Requirement: The store holds the times of a recipient's notices
+
+The store seam's host documents SHALL hold, by recipient, when its last notice was posted, how often it was posted again since one covered something new, and when its agent last ended a turn since, written by compare-and-set on its version and removed as every host document is, a host's state written before reading as holding none (`a-hosts-own-bookkeeping-stays-apart-from-every-drive`).
+
+#### Scenario: Two recipients' times
+
+- **WHEN** the store seam's scenario `store: the times of a recipient's notices are read and written by recipient` writes the times of `east/ops` and of `place/fix--one/0a1b2c3d`, writes the first again at a version already moved, and removes the first
+- **THEN** each reads back as written under its own recipient, the write at the moved version is refused, and after the removal the first reads none and the second as written
+
+### Requirement: A recipient taken from the launching place
+
+The seams SHALL give, among where a launch took its recipients from, the place whose agent launched it, written `place-agent` and read back unchanged (`a-launch-carries-its-callers-settings-holds-recipients-and-mark`).
+
+#### Scenario: Written and read
+
+- **WHEN** the unit test `a_recipient_from_the_launching_place_round_trips` writes it to JSON and reads it back
+- **THEN** its `from` is `place-agent`, and it equals the value written
+
+### Requirement: A send to a session given no answer is unknown
+
+A send to a recipient's session SHALL be answered as unknown, in the terminal's words, where the terminal gave it no answer within its bound once the text was handed over, since the text may stand in the session: a sending whose outcome is unknown, never a refused one (`each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice`).
+
+#### Scenario: A send to a session with no answer
+
+- **WHEN** the unit test `a_send_to_a_session_with_no_answer_round_trips` writes the unknown answer of a send to a session to JSON and reads it back
+- **THEN** it is `unknown` with why, and equals the value written

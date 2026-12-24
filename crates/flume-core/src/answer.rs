@@ -30,12 +30,15 @@ pub enum Answer {
         stage: String,
         text: String,
     },
-    /// A caller's or an agent's act taken on a place.
+    /// A caller's or an agent's act taken on a place; a message recorded at
+    /// the address of the place's agent with the key that confirms it.
     Acted {
         act: Act,
         place: PlaceId,
         status: Option<PlaceStatus>,
         tidy: Option<Tidied>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        key: Option<String>,
     },
     /// The places a settle read, and what its tidies did.
     Settled { places: Vec<PlaceId>, tidy: Tidied },
@@ -166,13 +169,6 @@ pub enum Answer {
         run: Option<PlaceId>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         why: Option<String>,
-    },
-    /// The deliver part's take: the words its agent takes as one prompt,
-    /// none where nothing waits for it
-    /// (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
-    Taken {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        words: Option<String>,
     },
     /// `flume kinds lock`'s act: the lock it wrote, each kind it recorded
     /// at its content's hash, and each it removed
@@ -428,7 +424,8 @@ impl Answer {
     }
 
     /// The exit a command gives the answer: 1 for a refusal; for a wait,
-    /// 0 for a stage delivered or finished or a submission landed, 2 for
+    /// 0 for a stage delivered or finished, a submission landed or a place
+    /// that ended with nothing left to do, 2 for
     /// any other end, and 3 for still waiting at its timeout; 0 for every
     /// other answer.
     pub fn exit(&self) -> u8 {
@@ -443,7 +440,8 @@ impl Answer {
                 | EndOf::Submission {
                     verdict: Verdict::Landed { .. },
                     ..
-                } => 0,
+                }
+                | EndOf::Nothing { .. } => 0,
                 _ => 2,
             },
             _ => 0,
@@ -482,6 +480,15 @@ pub struct PlaceStatus {
     /// it; none where it had none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
+    /// The address of the place's agent, the role's for a role's place;
+    /// none for a base place and one launched before an agent had one
+    /// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_address: Option<String>,
+    /// Each message at that address, in the order recorded, the confirmed
+    /// among them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub messages: Vec<PendingMessage>,
     /// The origin each claim its stages that propose names, as its launch
     /// kept it, apart from the clone's git origin; none for a place whose
     /// kind proposes nothing
@@ -509,6 +516,16 @@ pub struct PlaceStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_from: Option<BaseFrom>,
     pub mark: Option<String>,
+    /// The place's brief whole, as its launch kept it, the caller's and
+    /// never its kind's; none where the launch gave none
+    /// (the-goals-and-briefs-are-the-callers-or-the-repositorys-and-never-a-kinds).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brief: Option<String>,
+    /// The file in the place's own folder that holds its launch's
+    /// parameters, which flume never reads; none where the launch gave
+    /// none (a-launch-carries-parameters-that-flume-never-reads).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub params: Option<String>,
     pub lands: bool,
     pub phase: Phase,
     /// Each readiness step's outcome and words.
@@ -569,6 +586,12 @@ pub struct PlaceStatus {
     /// The place's priority, its caller's.
     #[serde(default)]
     pub priority: i64,
+    /// Where its priority came from: its launch, an offer, the place it
+    /// was launched for, a role's entry, a caller's change, or a live
+    /// control with its id; its launch in a status written before
+    /// (status-gives-each-fact-of-each-place-with-where-it-came-from).
+    #[serde(default)]
+    pub priority_from: PriorityHeld,
     /// The stream the place runs in, fixed at its launch, and where it
     /// came from (each-place-runs-in-one-stream-that-the-host-declares).
     pub stream: StreamHeld,
@@ -1000,11 +1023,13 @@ impl MoveStatus {
         }
     }
 
-    /// The move as a person reads it, an intent's for the program whose
-    /// account moved where it names one, off an account past its
-    /// threshold with the window that held it and its end, with whether a
-    /// stage's conversation went with it where its agent stopped at its
-    /// account's usage limit.
+    /// The move as a person reads it: a stage's, or an intent's, which
+    /// only an earlier version wrote, for the program whose account moved
+    /// where it names one, as that version wrote it
+    /// (an-upgrade-of-flume-or-sluice-starts-with-no-state); off an
+    /// account past its threshold with the window that held it and its
+    /// end, with whether a stage's conversation went with it where its
+    /// agent stopped at its account's usage limit.
     pub fn words(&self) -> String {
         let moved = &self.moved;
         let what = match &moved.on {
@@ -1124,6 +1149,7 @@ impl EndStatus {
                     .pending(place, owing)
                     .into_iter()
                     .map(|recipient| OwedTo {
+                        noticed_at: None,
                         known: owing.known.contains(&recipient),
                         recipient,
                         expired: false,
@@ -1388,6 +1414,11 @@ pub struct HostStatus {
     /// (a-deliverys-expiry-is-fixed-when-recorded-and-an-expired-one-stays-shown).
     #[serde(default)]
     pub expired: Vec<ExpiredEnd>,
+    /// Each message unconfirmed at the address of a place that ended, in
+    /// the order recorded
+    /// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub undelivered: Vec<UndeliveredMessage>,
     /// The notes of each drive the host serves whose notes keep an
     /// origin, in order of the drive's id
     /// (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work).
@@ -1488,6 +1519,7 @@ impl Default for HostStatus {
             configuration: HostConfiguration::default(),
             sources: vec![],
             expired: vec![],
+            undelivered: vec![],
             notes: vec![],
         }
     }
@@ -1579,10 +1611,60 @@ pub struct StandingRoleStatus {
     pub hibernating_since: Option<Seconds>,
 }
 
-/// A message pending at a role's address, as status gives it: its
-/// delivery's key, who sent it where its first line names one, when it
-/// was recorded, its words' first line, each hand-over with its way and
-/// when, and whether it is expired for the address.
+/// Where a message at an address stands: before its first notice, after it
+/// or once its agent read it, and once its agent confirmed it
+/// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MessageState {
+    #[default]
+    Waiting,
+    Noticed,
+    Confirmed,
+}
+
+/// What a message that no notice covered yet waits on: the next settle;
+/// the wait of the notice that stands, over at `at`; the next session of
+/// its agent, as where none is live or a conversation's pane takes no
+/// line; its agent's receipt of its prompt; the answer its stage waits on;
+/// or, where nothing reaches its agent while it works or asks a person, or
+/// a notice stands, the end of that work or that question.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MessageWaits {
+    NextSettle,
+    NextNotice { at: Seconds },
+    NextSession,
+    Prompt,
+    Answer,
+    Work,
+    Question,
+}
+
+/// A message unconfirmed at the address of a place that ended, as status
+/// of the host gives it, read from the log alone: the address, the
+/// message's key, who sent it, when, its first line, whether it is
+/// expired, whether its sender was told, and the command that confirms it
+/// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UndeliveredMessage {
+    pub address: String,
+    pub key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    pub at: Seconds,
+    pub line: String,
+    pub expired: bool,
+    pub told: bool,
+    pub confirm: String,
+}
+
+/// A message at an agent's address, as status gives it: its delivery's
+/// key, who sent it where its first line names one, when it was recorded,
+/// its words' first line, each hand-over with its way and when, whether it
+/// is expired for the address, its state and since when, when its last
+/// notice was posted, when and by what its agent read it, and what one
+/// that waits waits on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingMessage {
     pub key: String,
@@ -1592,6 +1674,16 @@ pub struct PendingMessage {
     pub line: String,
     pub handovers: Vec<Delivery>,
     pub expired: bool,
+    #[serde(default)]
+    pub state: MessageState,
+    #[serde(default)]
+    pub since: Seconds,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub noticed_at: Option<Seconds>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read: Option<Delivery>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waits: Option<MessageWaits>,
 }
 
 /// A role's run as status gives it under its address: what its source's
@@ -1643,7 +1735,7 @@ pub struct PendingEnd {
 }
 
 /// A stage waiting for room on the host: it waits on the host, never on
-/// its caller, in its stream, short of the room it names.
+/// its caller, in its stream, held by the one reason it names.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Queued {
     pub place: PlaceId,
@@ -1657,21 +1749,31 @@ pub struct Queued {
     pub wants: RoomWanted,
 }
 
-/// The room a stage waiting for room is short of: the host's, its own
-/// full or taken by stages that rank ahead; its stream's, whose bound its
+/// The one reason that holds a stage waiting for room, the first that
+/// holds in the order of
+/// `status-gives-each-fact-of-each-place-with-where-it-came-from`: a
+/// process that runs the conversation its start would carry, or what
+/// flume could not read of whether one does, tagged `conversation`; its
+/// stream's resume, a live control having paused the stream for its
+/// place's drive, tagged `paused`; its stream's room, whose bound its
 /// agents running have reached; its stream's room past what the stream's
 /// other labels hold reserved and do not use, naming those labels, tagged
-/// `kept-free` in the JSON form, which only ever gains fields; or its
-/// pool's, every account that runs its program spent, past its threshold
-/// or at its own bound, with the soonest time one is back, none where
-/// each is only at its bound; or its stream's resume, a live control
-/// having paused the stream for its place's drive, tagged `paused`. A
-/// stage whose pool holds no account of its program waits on no room: it
-/// is refused.
+/// `kept-free`; the host's room, at the bound it names, none in a status
+/// written before; its pool's, every account that runs its program spent,
+/// past its threshold or at its own bound, with the soonest time one is
+/// back, none where each is only at its bound; else its turn, with how
+/// many stages ahead of it can start, tagged `turn`. The tag stays `room`
+/// and every tag stays, as callers match on them
+/// (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
+/// A stage whose pool holds no account of its program waits on no room:
+/// it is refused.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "room", rename_all = "kebab-case")]
 pub enum RoomWanted {
-    Host,
+    Host {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        bound: Option<u32>,
+    },
     Stream {
         stream: String,
         bound: u32,
@@ -1695,6 +1797,22 @@ pub enum RoomWanted {
         drive: String,
         control: String,
     },
+    /// Its conversation: each process that live last read running it, or
+    /// what live could not read, naming a variable and never a path
+    /// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+    Conversation {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        processes: Vec<LiveProcess>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        unread: Option<String>,
+    },
+    /// Its turn: its room and its account are free, and `ahead` stages of
+    /// other places stand before it in the order stages start and can
+    /// start now; at none, the next settle starts it
+    /// (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
+    Turn {
+        ahead: u32,
+    },
 }
 
 /// `items` as a person reads a list: `a`, `a and b`, `a, b and c`.
@@ -1707,31 +1825,56 @@ pub(crate) fn and_list(items: &[String]) -> String {
 }
 
 impl RoomWanted {
-    /// The want as a person reads it.
+    /// The reason as a person reads it: what holds the stage, then what
+    /// of it holds it.
     pub fn words(&self) -> String {
         match self {
-            RoomWanted::Host => "the host's room".into(),
-            RoomWanted::Stream { stream, bound } => {
-                format!("the stream {stream}'s room, at its bound of {bound}")
-            }
-            RoomWanted::KeptFree { stream, labels } => format!(
-                "the stream {stream}'s room, the rest held reserved for {}",
-                and_list(labels)
-            ),
-            RoomWanted::Pool {
-                pool,
-                until: Some(until),
-            } => format!("a usable account of the pool {pool}, the soonest back at {until}"),
-            RoomWanted::Pool { pool, until: None } => {
-                format!("a usable account of the pool {pool}, each at its own bound")
-            }
+            RoomWanted::Conversation { processes, unread } => match (processes.as_slice(), unread) {
+                ([one], _) => format!("its conversation, which process {} still runs", one.pid),
+                ([], Some(unread)) => format!(
+                    "its conversation, of which flume cannot read whether a process runs it: {unread}"
+                ),
+                ([], None) => "its conversation, which a process may still run".into(),
+                (several, _) => format!(
+                    "its conversation, which processes {} still run",
+                    and_list(
+                        &several
+                            .iter()
+                            .map(|process| process.pid.to_string())
+                            .collect::<Vec<_>>()
+                    )
+                ),
+            },
             RoomWanted::Paused {
                 stream,
                 drive,
                 control,
             } => format!(
-                "the stream {stream}'s resume for the drive {drive}'s places, which the live control {control} paused"
+                "a pause, the live control {control} paused the stream {stream} for the drive {drive}'s places"
             ),
+            RoomWanted::Stream { stream, bound } => {
+                format!("room, the stream {stream} at its bound of {bound}")
+            }
+            RoomWanted::KeptFree { stream, labels } => format!(
+                "room, the stream {stream}'s room left, held reserved for {}",
+                and_list(labels)
+            ),
+            RoomWanted::Host { bound: Some(bound) } => {
+                format!("room, the host at its bound of {bound}")
+            }
+            RoomWanted::Host { bound: None } => "room, the host at its bound".into(),
+            RoomWanted::Pool {
+                pool,
+                until: Some(until),
+            } => format!("an account, none of the pool {pool} usable, the soonest free at {until}"),
+            RoomWanted::Pool { pool, until: None } => {
+                format!("an account, none of the pool {pool} usable, each at its own bound")
+            }
+            RoomWanted::Turn { ahead: 0 } => {
+                "its turn, no stage ahead of it, so the next settle starts it".into()
+            }
+            RoomWanted::Turn { ahead: 1 } => "its turn, 1 stage ahead of it can start".into(),
+            RoomWanted::Turn { ahead } => format!("its turn, {ahead} stages ahead of it can start"),
         }
     }
 }
@@ -1770,7 +1913,15 @@ pub struct StreamStatus {
     pub terminal_app: ProfileHeld,
     pub title: TitleHeld,
     pub priority: i64,
+    /// Its agents running: the number of `starts`.
     pub running: u32,
+    /// Each live start that its agents running counts, from the same read
+    /// of the places' starts as the count, each with the label it started
+    /// under; read as none where a status holds none
+    /// (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it,
+    /// status-gives-each-fact-of-each-place-with-where-it-came-from).
+    #[serde(default)]
+    pub starts: Vec<StreamStart>,
     /// Each start behind the stream's `running`.
     #[serde(default)]
     pub holding: Vec<HoldingStart>,
@@ -1794,6 +1945,11 @@ pub struct StreamStatus {
     pub answerer: Option<StreamAnswerer>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pool: Option<String>,
+    /// Where its pool came from, its own `pool` or the host's, none where
+    /// it has none, and in a status written before
+    /// (status-gives-each-fact-of-each-place-with-where-it-came-from).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pool_from: Option<PoolFrom>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub threshold: Option<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1804,6 +1960,41 @@ pub struct StreamStatus {
     /// (a-paused-stream-starts-no-agent-and-a-draining-stream-takes-no-place).
     #[serde(default)]
     pub controls: Vec<StreamControls>,
+    /// Each stage of its live places that waits to start on its caller's
+    /// word, on hold or on its place's failed readiness, the earliest
+    /// first; read as none where a status holds none. Its `queue` keeps
+    /// the stages waiting for room alone, the order they would start in
+    /// (status-gives-each-fact-of-each-place-with-where-it-came-from).
+    #[serde(default)]
+    pub waiting_on_caller: Vec<CallerWait>,
+}
+
+/// A stage of a stream's live place that waits to start on its caller's
+/// word: its place, its stage, the label its place resolves to now, none
+/// where nothing gives one, its place's priority, and the one reason that
+/// holds it, with since when
+/// (status-gives-each-fact-of-each-place-with-where-it-came-from).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CallerWait {
+    pub place: PlaceId,
+    pub stage: String,
+    #[serde(default)]
+    pub label: Option<String>,
+    pub priority: i64,
+    pub waits: StageWait,
+}
+
+/// A live start that counts toward its stream's agents running: its
+/// place, its stage, the start's number, and the label it started under,
+/// none where it started under none, left out of the JSON then
+/// (a-label-is-a-share-of-its-streams-agents-and-nothing-more).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StreamStart {
+    pub place: PlaceId,
+    pub stage: String,
+    pub start: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 /// An account of a stream's pool that the stream's threshold holds past:
@@ -2138,6 +2329,50 @@ pub struct StageStatus {
     /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub round: Option<RoundStatus>,
+    /// For a stage that waits to start, the one reason that holds it,
+    /// with since when; none for any other stage, and in a status written
+    /// before (status-gives-each-fact-of-each-place-with-where-it-came-from).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waits: Option<StageWait>,
+}
+
+/// The one reason that holds a stage that waits to start, tagged `on`: a
+/// hold, which waits on its caller's word, with the hold's words; its
+/// place's readiness, which failed and waits on its caller's retry, with
+/// the step that failed and its words, as `waiting_on` words it; or the
+/// host, with the reason its entry in the host's queue gives, the same as
+/// that entry; each with since when the stage waits
+/// (status-gives-each-fact-of-each-place-with-where-it-came-from,
+/// a-stage-or-submission-on-hold-runs-only-on-a-retry-that-names-it,
+/// a-failed-readiness-holds-the-first-stage-unless-its-kind-goes-on).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "on", rename_all = "snake_case")]
+pub enum StageWait {
+    Hold {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        words: Option<String>,
+        since: Option<Seconds>,
+    },
+    Readiness {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        words: Option<String>,
+        since: Option<Seconds>,
+    },
+    Host {
+        wants: RoomWanted,
+        since: Option<Seconds>,
+    },
+}
+
+impl StageWait {
+    /// Since when the stage waits.
+    pub fn since(&self) -> Option<Seconds> {
+        match self {
+            StageWait::Hold { since, .. }
+            | StageWait::Readiness { since, .. }
+            | StageWait::Host { since, .. } => *since,
+        }
+    }
 }
 
 /// The person's round a stage waits on, as status gives it.
@@ -2210,8 +2445,9 @@ pub struct AgentStatus {
     pub stage: String,
     pub program: String,
     pub settings: AgentSettings,
-    /// The account it runs under, and whether the affinity or the
-    /// strategy chose it; none where it runs under no account.
+    /// The account it runs under, and whether its conversation or the
+    /// strategy chose it, as its start recorded; none where it runs under
+    /// no account.
     pub account: Option<AccountHeld>,
     pub state: AgentState,
     /// Whether the agent said it started under its start's identity.
@@ -2266,6 +2502,12 @@ pub struct AgentStatus {
     /// for a start written before, whose agent is in the host's.
     #[serde(default)]
     pub terminal: Option<ProfileHeld>,
+    /// The stream the agent opened in, its start's, which a live control's
+    /// move of its place leaves it in; none for a start written before,
+    /// whose agent opened in its place's stream
+    /// (each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stream: Option<String>,
     /// For the agent of a conversation's stage read lost, one the
     /// terminal brought back in its last start's pane, that flume left it
     /// there, sent nothing; written only where it did

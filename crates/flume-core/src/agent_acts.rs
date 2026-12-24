@@ -10,6 +10,7 @@
 //! terminal hands a running agent words
 //! (an-agent-that-needs-an-answer-is-kept-open-for-a-time).
 
+use crate::joined::SharedState;
 use crate::prompt::{addressed, group_text, listed_names};
 use crate::reading::find_group;
 use crate::start::Starts;
@@ -25,7 +26,7 @@ pub const ANSWER_RECORDED_WITHIN: Seconds = 2 * POLL;
 impl Engine {
     /// The place and stage index whose live current start `identity`
     /// names.
-    pub(crate) fn current_start(&self, identity: &str) -> Option<(HeldState, usize)> {
+    pub(crate) fn current_start(&self, identity: &str) -> Option<(SharedState, usize)> {
         self.store.read_every().into_iter().find_map(|read| {
             let held = read.state;
             // A statechart place's sessions run side by side, each its
@@ -60,8 +61,11 @@ impl Engine {
 
     /// An agent's stop-short as [`Engine::needs`] takes it, naming by
     /// `to` the role its words are for, where it names one: a role alone
-    /// the place's own stream's, an address any stream's, and either
-    /// taken only among those its start's prompt listed. Its end records
+    /// a role of the stream its agent opened in, its start's, else the
+    /// place's for a start that records none, which a live control's move
+    /// leaves it in; an address any stream's; and either taken only among
+    /// those its start's prompt listed
+    /// (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents). Its end records
     /// the address whole and goes to it alone, in place of the place's
     /// recipients. A name the prompt did not list is refused, naming
     /// those it did, and the stage goes on.
@@ -97,7 +101,7 @@ impl Engine {
         if self.state_of(agent.as_deref(), &held.place.id, &start) == AgentState::Stopped {
             return Answer::refused(format!("the agent {identity} is not live"));
         }
-        let stream = &held.place.stream.name;
+        let stream = start.stream.as_deref().unwrap_or(&held.place.stream.name);
         let addressee = to.map(|to| addressed(to, stream));
         if let Some(addressee) = &addressee {
             if !start.may_name.contains(addressee) {
@@ -124,8 +128,8 @@ impl Engine {
             .then(|| self.host.now().saturating_add(keep_open(&start)));
         // The agent stops short with words its prompt gave it, which no
         // settle may yet have read received: its receipt is read from the
-        // agent now and recorded with the end, so its deliver part takes
-        // the answer it is kept open for.
+        // agent now and recorded with the end, so it is
+        // handed the answer it is kept open for.
         let receipt = agent
             .as_deref()
             .filter(|_| start.prompt.received_at.is_none())
@@ -181,9 +185,9 @@ impl Engine {
     fn once_answered(
         &self,
         identity: &str,
-        held: HeldState,
+        held: SharedState,
         index: usize,
-    ) -> Option<(HeldState, usize)> {
+    ) -> Option<(SharedState, usize)> {
         let began = self.host.now();
         let (mut held, mut index) = (held, index);
         while held.stages[index].state == StageState::EndedShort

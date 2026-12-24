@@ -47,7 +47,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_stop_of_a_place_whose_agent_exited,
         },
         Scenario {
-            name: "observations: a message to an agent that exited is refused",
+            name: "observations: a message to an agent that exited waits for the next session",
             cites: &["53", "95", "98"],
             run: a_message_to_an_agent_that_exited,
         },
@@ -183,7 +183,7 @@ fn on_work_1_as_operation(world: &World) {
         }),
     );
     world.host.set_host_pool(Some("work"));
-    world.host.name_label(None, "fix", Some("operation"));
+    world.host.name_label(None, Some("fix"), Some("operation"));
 }
 
 /// The records the fake telemetry holds of `event`, each with its span
@@ -455,10 +455,17 @@ fn a_message_to_an_agent_that_exited(_: &()) -> Outcome {
     let code = World::identity("fix", "one", "code", 1);
     world.terminal.send_exit(&code, Exit::Code { code: 3 });
     let sent = world.terminal.sent_to(&code).len();
-    let reason = refused(&world.engine().message(&id, "go on", Some(30)))?;
-    ensure!(
-        reason.contains(&code.to_string()) && reason.contains("exited with code 3"),
-        "the refusal names not the agent's exit: {reason}"
+    let key = world.message(&id, "ops", "go on")?;
+    let waits: Vec<(String, Option<flume_core::MessageWaits>)> = world
+        .status(&id)?
+        .messages
+        .into_iter()
+        .map(|message| (message.key, message.waits))
+        .collect();
+    ensure_eq!(
+        waits,
+        vec![(key, Some(flume_core::MessageWaits::NextSession))],
+        "the messages at the agent's address and what each waits on"
     );
     ensure_eq!(
         world.terminal.sent_to(&code).len(),

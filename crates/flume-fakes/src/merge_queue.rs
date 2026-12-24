@@ -157,6 +157,7 @@ pub const QUEUE_REMOTE: &str = "queue";
 /// conflict at that revision, held by the forge, withdrawn or refused. A
 /// take is recorded as a submission of the base targeted at the branch,
 /// read back by read-taken, logged as `read_taken <branch> from <base>`,
+/// or by its id, logged as `read_take #<id> of <base> into <branch>`,
 /// and never as a submission of the branch itself; its outcome goes to no
 /// inbox, and a close keeps a branch with a take open on it
 /// (a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask).
@@ -690,6 +691,23 @@ impl FakeMergeQueue {
     ) -> Submission {
         let mut queue = lock(&self.state);
         Self::record(&mut queue, repository, branch, target, state, None)
+    }
+
+    /// The entry `id` of `repository` held no longer, as a merge queue
+    /// that let its record go.
+    pub fn forget_entry(&self, repository: &str, id: &str) {
+        let mut queue = lock(&self.state);
+        for ((at, _), all) in &mut queue.submissions {
+            if at == repository {
+                all.retain(|submission| submission.id != id);
+            }
+        }
+    }
+
+    /// The entry `submission` of `repository` in `state` from now on, as
+    /// the merge queue came to it on its own.
+    pub fn comes_to(&self, repository: &str, submission: &Submission, state: SubmissionState) {
+        self.set_state(repository, submission, state);
     }
 
     /// The submission `id`, a hand's among them, decided by `plan` at the
@@ -1391,6 +1409,8 @@ impl MergeQueue for FakeMergeQueue {
     /// The entry `id` among the submissions to `branch`, whoever made it,
     /// a take into it among them, logged as `read_entry #<id> of
     /// <branch>`; none where no submission to `branch` holds that id.
+    /// A conflict's record names no revision of the base here, as a merge
+    /// queue records none for one it finds as it takes an entry in.
     fn read_entry(&self, repository: &str, branch: &str, id: &str) -> SubmissionRead {
         self.log.push(format!("read_entry #{id} of {branch}"));
         let queue = lock(&self.state);
@@ -1412,6 +1432,41 @@ impl MergeQueue for FakeMergeQueue {
             .iter()
             .filter(|((at, _), _)| at == repository)
             .flat_map(|(_, all)| all.iter())
+            .find(|submission| submission.target == branch && submission.id == id)
+            .map_or(SubmissionRead::None, |submission| {
+                let mut submission = submission.clone();
+                if let SubmissionState::Conflict { base, .. } = &mut submission.state {
+                    *base = None;
+                }
+                SubmissionRead::Found { submission }
+            })
+    }
+
+    /// The take `id` of `base` into `branch`, whoever made it, as
+    /// read-taken gives the newest, logged as `read_take #<id> of <base>
+    /// into <branch>`; none where no take holds that id.
+    fn read_take(&self, repository: &str, branch: &str, base: &str, id: &str) -> SubmissionRead {
+        self.log
+            .push(format!("read_take #{id} of {base} into {branch}"));
+        let queue = lock(&self.state);
+        if let Some(reason) = &queue.unreadable {
+            return SubmissionRead::CouldNotRead {
+                reason: reason.clone(),
+            };
+        }
+        if let Some(words) = queue
+            .refused
+            .get(&(repository.to_string(), branch.to_string()))
+        {
+            return SubmissionRead::CouldNotRead {
+                reason: format!("{branch}: {words}"),
+            };
+        }
+        queue
+            .submissions
+            .get(&(repository.to_string(), base.to_string()))
+            .into_iter()
+            .flatten()
             .find(|submission| submission.target == branch && submission.id == id)
             .map_or(SubmissionRead::None, |submission| SubmissionRead::Found {
                 submission: submission.clone(),

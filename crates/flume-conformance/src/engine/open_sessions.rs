@@ -121,7 +121,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_answer_moves_the_last_ask,
         },
         Scenario {
-            name: "answer: under a caller's watch, a code agent whose profile offers deliver takes its prompt and stops short needing an answer before any settle read the prompt received; a retry of code with the words notes.md is taken by its deliver part and read received in the same session, the stop-short reading the receipt from the agent",
+            name: "answer: under a caller's watch, a code agent takes its prompt and stops short needing an answer before any settle read the prompt received; a retry of code with the words notes.md is typed to it and read received in the same session, the stop-short reading the receipt from the agent",
             cites: &["S4", "38", "42", "53", "198", "215"],
             run: a_stop_short_before_its_prompt_was_read_received,
         },
@@ -141,7 +141,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_answer_taken_before_its_session_ended,
         },
         Scenario {
-            name: "answer: one given while the asking agent asks a person in its pane, and one past the message's bound while it works, are each refused with nothing typed and nothing recorded, and code still waits on its answer",
+            name: "answer: one given while the asking agent asks a person in its pane, and one past ten minutes while it works, are each refused with nothing typed and nothing recorded, and code still waits on its answer",
             cites: &["53", "54", "42", "198"],
             run: an_answer_the_agent_does_not_take,
         },
@@ -156,7 +156,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_retry_with_no_words_while_kept_open,
         },
         Scenario {
-            name: "answer: a message to a place whose code waits on an answer once its agent was let go is refused with nothing typed, naming the retry that answers it",
+            name: "answer: a message to a place whose code waits on an answer once its agent was let go is recorded and waits on that answer, nothing typed",
             cites: &["42", "53", "198", "S104"],
             run: a_message_once_the_agent_is_let_go,
         },
@@ -191,7 +191,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: limits_after_an_answer,
         },
         Scenario {
-            name: "carried on: a code agent answered in its session through its deliver part, then working five minutes and quiet with nothing delivered, is read quiet from then by the watch's settles, and the one at its 30-minute limit ends code short in flume's words, its agent kept open and not ended",
+            name: "carried on: a code agent answered in its session, then working five minutes and quiet with nothing delivered, is read quiet from then by the watch's settles, and the one at its 30-minute limit ends code short in flume's words, its agent kept open and not ended",
             cites: &["44", "118", "42", "198"],
             run: quiet_after_an_answer,
         },
@@ -1146,7 +1146,6 @@ fn an_answer_moves_the_last_ask(_: &()) -> Outcome {
 fn a_stop_short_before_its_prompt_was_read_received(_: &()) -> Outcome {
     let world = World::new();
     world.keep_watch();
-    world.agent.offer_deliver();
     let who = code("one", 1);
     world.agent.receives_at(&who, Some(2));
     launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
@@ -1171,15 +1170,7 @@ fn a_stop_short_before_its_prompt_was_read_received(_: &()) -> Outcome {
             .is_some_and(|start| start.prompt.received_at.is_some()),
         "the stop-short did not read code's prompt received"
     );
-    let took: Arc<Mutex<Vec<String>>> = Arc::default();
-    let secret = secret(&world, &id, 0)?;
-    super::batches::take_at_each_sleep(
-        world.host.clone(),
-        Arc::new(world.engine()),
-        (id.clone(), who.clone(), secret),
-        took.clone(),
-        Some(world.agent.clone()),
-    );
+    let sent = world.terminal.sent_to(&who).len();
     taken(&world.engine.retry(
         &id,
         Retry::Stage("code".into()),
@@ -1187,11 +1178,9 @@ fn a_stop_short_before_its_prompt_was_read_received(_: &()) -> Outcome {
         false,
     ))?;
     ensure_eq!(
-        took.lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone(),
+        world.terminal.sent_to(&who)[sent..].to_vec(),
         vec![asked("notes.md")],
-        "what code's deliver part took"
+        "what code was typed"
     );
     ensure_eq!(
         world.stage_state(&id, "code"),
@@ -1205,7 +1194,7 @@ fn a_messages_answer(_: &()) -> Outcome {
     let world = World::new();
     let (id, _) = asking(&world, "one")?;
     let at = world.host.now();
-    taken(&world.engine.message(&id, "notes.md", None))?;
+    taken(&world.engine.message(&id, "notes.md"))?;
     answered_in_session(&world, &id, &code("one", 1), Act::Message, at)
 }
 
@@ -1245,7 +1234,7 @@ fn an_answer_taken_before_its_session_ended(_: &()) -> Outcome {
         });
     });
     let at = world.host.now();
-    taken(&world.engine.message(&id, "notes.md", None))?;
+    taken(&world.engine.message(&id, "notes.md"))?;
     ensure_eq!(
         read.lock().map_err(|_| "the settle's reading")?.clone(),
         Some((
@@ -1349,10 +1338,10 @@ fn an_answer_the_agent_does_not_take(_: &()) -> Outcome {
     world.agent.set_asking(&who, Reading::No);
     world.terminal.set_state(&who, AgentState::Working);
     let told = world.host.now();
-    refused(&world.engine.message(&id, "notes.md", Some(60)))?;
+    refused(&world.engine.message(&id, "notes.md"))?;
     ensure!(
-        world.host.now() - told >= 60,
-        "the message gave up before its bound"
+        world.host.now() - told >= 600,
+        "the message gave up before ten minutes"
     );
     let start = world.held(&id).ok_or("no held state")?.stages[0]
         .start
@@ -1423,10 +1412,17 @@ fn a_message_once_the_agent_is_let_go(_: &()) -> Outcome {
     world.host.advance(KEEP_OPEN);
     world.settle(&id);
     let sendings = world.terminal.log.count("send");
-    let reason = refused(&world.engine.message(&id, "notes.md", None))?;
-    ensure!(
-        reason.contains(&format!("flume retry {id} --words")),
-        "the refusal names not the retry: {reason}"
+    world.message(&id, "ops", "notes.md")?;
+    world.settle(&id);
+    ensure_eq!(
+        world
+            .status(&id)?
+            .messages
+            .into_iter()
+            .map(|message| message.waits)
+            .collect::<Vec<_>>(),
+        vec![Some(flume_core::MessageWaits::Answer)],
+        "what the message waits on"
     );
     ensure_eq!(
         world.terminal.log.count("send"),
@@ -1580,6 +1576,7 @@ fn a_second_stop_short_in_one_session(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session("ops", AgentState::Waiting);
     let (id, _) = asking_for(&world, "one", &["ops"])?;
+    world.reads("ops");
     taken(
         &world
             .engine
@@ -1603,6 +1600,7 @@ fn a_second_stop_short_in_one_session(_: &()) -> Outcome {
                 end.end.answer.is_some(),
                 end.deliveries
                     .iter()
+                    .filter(|delivery| delivery.by == DeliveredBy::Notice)
                     .map(|delivery| delivery.recipient.clone())
                     .collect(),
             )
@@ -1804,7 +1802,7 @@ fn the_notice_of_a_question(_: &()) -> Outcome {
     );
     ensure_eq!(
         world.terminal.notices("ops"),
-        vec![world.confirming(&format!(
+        vec![world.told_of(&format!(
             "flume: fix--one (x) code needs an answer, its agent kept open for the answer until {until} [stage/code/1/ended-short]; read: flume inbox"
         ), "ops")],
         "the notices to ops"
@@ -1850,7 +1848,7 @@ fn waiting_again_after_an_answer(_: &()) -> Outcome {
 }
 
 /// A run carried on after an answer is judged as any begun run is: the
-/// fix's code agent, answered in its session through its deliver part,
+/// fix's code agent, answered in its session,
 /// works five minutes and goes quiet with nothing delivered; the watch's
 /// settles read it quiet from then, and the one at its 30-minute limit
 /// reads it stuck and ends code short in flume's words, kept open for
@@ -1861,7 +1859,6 @@ fn quiet_after_an_answer(_: &()) -> Outcome {
     let world = World::new();
     world.keep_watch();
     world.agent.no_send_back();
-    world.agent.offer_deliver();
     let id = fix_begun(&world, "one")?;
     let who = code("one", 1);
     let watch = |world: &World| {
@@ -1870,13 +1867,6 @@ fn quiet_after_an_answer(_: &()) -> Outcome {
     stops_short(&world, &id, 0, &who, QUESTION, StopKind::NeedsAnswer)?;
     world.terminal.set_state(&who, AgentState::Waiting);
     watch(&world);
-    super::batches::take_at_each_sleep(
-        world.host.clone(),
-        Arc::new(world.engine()),
-        (id.clone(), who.clone(), secret(&world, &id, 0)?),
-        Arc::default(),
-        Some(world.agent.clone()),
-    );
     taken(
         &world
             .engine

@@ -21,12 +21,14 @@
 //! (flume-host-decides-each-places-events-in-turn). A recipient that no
 //! pane holds collects its ends so, a drop's or a done's among them
 //! (flume-keeps-only-the-live-state-of-its-places). A recipient's default
-//! is the caller's environment's, else the role a role's run serves,
-//! else the address the standing agent the command runs in holds, else
+//! is the caller's environment's, else the address of the agent of the
+//! place the command runs in, a role's or the place's own, else the
+//! address the standing agent the command runs in holds, else
 //! the calling session as the terminal names it, as a launch's
 //! (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
 
 use crate::held::stop_short_waited;
+use crate::joined::SharedState;
 use crate::{
     end_words, to_role, Answer, Collected, DeliveryRead, EndRead, EndStatus, Engine, WaitingPlace,
 };
@@ -44,8 +46,11 @@ pub enum WaitFor {
 
 impl Engine {
     /// The recipient a command that takes one acts as where it names
-    /// none, in order: the caller's environment's; else the role of the
-    /// place `here` names where that place is a role's run; else the
+    /// none, in order: the caller's environment's; else the address of the
+    /// agent of the place `here` names, the role's where that place is a
+    /// role's run and the place's own otherwise
+    /// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice);
+    /// else the
     /// address a source gives the standing agent the command runs in,
     /// where the command's pane holds exactly one, and the refusal,
     /// naming the agent, each address sorted, and `--recipient`, where it
@@ -56,11 +61,8 @@ impl Engine {
         if let Some(recipient) = self.host.recipient() {
             return Ok(Some(recipient));
         }
-        if let Some(role) = here
-            .and_then(|place| self.store.read(place))
-            .and_then(|read| read.state.role)
-        {
-            return Ok(Some(role));
+        if let Some((address, _)) = self.address_here(here) {
+            return Ok(Some(address));
         }
         if let Some(address) = self.standing_here(self.standing()).address()? {
             return Ok(Some(address));
@@ -189,7 +191,7 @@ impl Engine {
     /// The document a wait reads for the place: of those its name reads,
     /// its live one, else the newest kept for its pending ends once it was
     /// tidied (flume-keeps-only-the-live-state-of-its-places).
-    fn document(&self, place: &PlaceId) -> Option<HeldState> {
+    fn document(&self, place: &PlaceId) -> Option<SharedState> {
         self.documents_of(place)
             .into_iter()
             .max_by_key(|held| match held.phase {
@@ -228,7 +230,7 @@ impl Engine {
                 let named: Vec<PlaceId> = self
                     .documents_of(id)
                     .into_iter()
-                    .map(|held| held.place.id)
+                    .map(|held| held.place.id.clone())
                     .collect();
                 if named.is_empty() {
                     return Answer::refused(format!("no place {id} stands on this host"));
@@ -238,7 +240,7 @@ impl Engine {
             None => None,
         };
         self.settle_attended();
-        let documents: Vec<HeldState> = match named {
+        let documents: Vec<SharedState> = match named {
             Some(ids) => ids
                 .iter()
                 .filter_map(|id| self.store.read(id))
@@ -417,7 +419,7 @@ impl Engine {
             }
         };
         let owing = self.owing();
-        let documents: Vec<HeldState> = self
+        let documents: Vec<SharedState> = self
             .store
             .read_every()
             .into_iter()
@@ -690,7 +692,8 @@ fn waits_on(held: &HeldState, recipient: &str) -> Option<WaitingPlace> {
 
 /// The key of the newest end of what a wait waits on: of the stage's
 /// current start since the last answer it took in its session, or of the
-/// place's current submission; none where it has none yet, refused where
+/// place's current submission, or that the place ended with nothing left
+/// to submit; none where it has none yet, refused where
 /// the place has no such stage or its kind does not land.
 fn newest(held: &HeldState, of: &WaitFor) -> Result<Option<String>, String> {
     let place = &held.place.id;
@@ -723,9 +726,11 @@ fn newest(held: &HeldState, of: &WaitFor) -> Result<Option<String>, String> {
                 ));
             }
             let submit = held.submission.submits;
-            ends.iter()
-                .rev()
-                .find(|end| matches!(&end.of, EndOf::Submission { submit: n, .. } if *n == submit))
+            ends.iter().rev().find(|end| match &end.of {
+                EndOf::Submission { submit: n, .. } => *n == submit,
+                EndOf::Nothing { .. } => true,
+                _ => false,
+            })
         }
     };
     Ok(found.map(|end| end.of.key()))
@@ -742,6 +747,83 @@ fn what(of: &WaitFor) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Defaults;
+    use flume_fakes::*;
+    use serde_json::{json, to_value};
+    use std::sync::Arc;
+
+    #[test]
+    fn an_agents_default_recipient_is_its_places_address() {
+        // message-delivery's "Each place's agent has an address": the
+        // place `$FLUME_PLACE` names, after `$FLUME_RECIPIENT` and before
+        // the terminal's session
+        // (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+        let host = Arc::new(FakeHost::default());
+        let store = Arc::new(FakeStore::default());
+        let terminal = Arc::new(FakeTerminal::new(host.clone()));
+        terminal.set_session(Some("pane"));
+        let local = Arc::new(FakeDriveStore::default());
+        local.speak(VERSIONS);
+        let engine = Engine::new(
+            Arc::new(FakeResolver::new(Arc::new(FakeKinds::default()))),
+            terminal,
+            store.clone(),
+            Arc::new(FakeDriveStores::with_local(local.clone())),
+            Arc::new(FakeHistory::new(FakeGit::new())),
+            host.clone(),
+            Defaults {
+                settings: Settings::default(),
+                send_backs: 2,
+            },
+        );
+        let place = |name: &str, token: Option<&str>, role: Option<&str>, lands: bool| {
+            let mut place = crate::tests::record(Binding::default());
+            place.id = PlaceId::new(format!("/r/places/fix--{name}"));
+            place.location = place.id.0.clone();
+            place.name = name.into();
+            place.token = token.map(str::to_string);
+            // A kind that lands and has no stages is a base place's.
+            place.kind.lands = lands;
+            let trace = TraceHeld {
+                trace: format!("{name:0>32}"),
+                span: format!("{name:0>16}"),
+                from: 0,
+                ended: None,
+            };
+            let held: HeldState = serde_json::from_value(json!({
+                "trace": to_value(trace).unwrap(),
+                "place": to_value(&place).unwrap(),
+                "phase": to_value(Phase::Live).unwrap(),
+                "readiness": to_value(Readiness::default()).unwrap(),
+                "stages": [],
+                "current": null,
+                "submission": to_value(SubmissionHeld::default()).unwrap(),
+                "failures": [],
+                "moves": [],
+                "unsettled": [],
+                "role": role,
+            }))
+            .unwrap();
+            local.seed(crate::drive::launched_of(&held, true).as_slice());
+            store.put(&place.id, held);
+            place.id
+        };
+        let fix = place("one", Some("0a1b2c3d"), None, false);
+        let run = place("two", Some("0a1b2c3e"), Some("east/ops"), false);
+        let old = place("three", None, None, false);
+        let base = place("four", Some("0a1b2c3f"), None, true);
+        let gone = PlaceId::new("/r/places/fix--gone");
+        let as_of = |here: Option<&PlaceId>| engine.recipient(here).unwrap();
+        assert_eq!(as_of(Some(&fix)).unwrap(), "place/fix--one/0a1b2c3d");
+        assert_eq!(as_of(Some(&run)).unwrap(), "east/ops");
+        for here in [Some(&old), Some(&base), Some(&gone), None] {
+            assert_eq!(as_of(here).unwrap(), "pane");
+        }
+        host.set_recipient(Some("ops"));
+        for here in [Some(&fix), Some(&run), None] {
+            assert_eq!(as_of(here).unwrap(), "ops");
+        }
+    }
 
     #[test]
     fn a_sessions_words_hand_found_work_to_its_role() {

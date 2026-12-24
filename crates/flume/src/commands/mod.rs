@@ -131,20 +131,18 @@ enum Command {
     },
     /// The exact prompt a stage would be sent at its next start.
     Prompt { place: String, stage: String },
-    /// Message a place's agent or a role's address: a place's agent is
-    /// handed the words as a prompt once it waits; a role's address,
-    /// `<stream>/<role>`, keeps them as a delivery its session takes at its
-    /// next wait.
+    /// Message a place's agent or a role's address, `<stream>/<role>`: the
+    /// words wait at the agent's address, whatever the agent does, a notice
+    /// of one line tells it that something waits, and it reads them whole by
+    /// `flume inbox` and confirms them by `flume confirm`. `flume status`
+    /// gives each message with whether it waits, was noticed or is
+    /// confirmed.
     #[command(alias = "tell")]
     Message {
         /// A role's address, `<stream>/<role>`; else a place, by its
         /// location or `<kind>--<name>` in the repository.
         target: String,
         words: String,
-        /// How long to wait for a place's agent, as `<n>`, `<n>s`, `<n>m`
-        /// or `<n>h`.
-        #[arg(long)]
-        within: Option<String>,
         /// The key of the stop-short the words answer, as the inbox and
         /// status give it, its agent kept open for its answer: taken only
         /// while the place waits on that stop-short and only once, and
@@ -318,8 +316,7 @@ enum Command {
     /// From an agent program's hook: what the hook for `event` does with
     /// the input on standard input, in an agent flume started; nothing
     /// elsewhere. `status-line` reads no input and prints the place's
-    /// line, `deliver` reads none and prints what the agent takes at its
-    /// wait, and `usage` keeps the usage windows on its input as its
+    /// line, and `usage` keeps the usage windows on its input as its
     /// account's reading. It always exits 0.
     Hook {
         /// One of the plugin's hooks; any other does nothing.
@@ -338,9 +335,9 @@ enum Command {
     /// `--confirm` the end is confirmed as it is answered, unless a
     /// delivery owed to the recipient before it was not given, and
     /// otherwise it stays pending until `flume confirm` names its key or a
-    /// later one's. Exits 0 for a stage delivered or finished or a
-    /// submission landed, 2 for any other end, 3 for still waiting at the
-    /// timeout.
+    /// later one's. Exits 0 for a stage delivered or finished, a
+    /// submission landed or a place that ended with nothing left to
+    /// submit, 2 for any other end, 3 for still waiting at the timeout.
     Wait {
         /// A location, or `<kind>--<name>` in the repository.
         place: String,
@@ -1168,21 +1165,28 @@ fn act(
         Command::Message {
             target,
             words,
-            within,
             answers,
         } => {
-            let within = within.as_deref().map(read_span).transpose()?;
             let key = key_of(answers)?;
-            if flume_core::message::names_an_address(target) {
+            let (core, answer) = if flume_core::message::names_an_address(target) {
                 let core = build()?;
                 let answering = answering(&core, env, key);
-                core.message_address(target, words, within, &answering)
+                let answer = core.message_address(target, words, &answering);
+                (core, answer)
+            } else if flume_seams::place_of(target).is_some() {
+                let core = build()?;
+                let answering = answering(&core, env, key);
+                let answer = core.message_agent(target, words, &answering);
+                (core, answer)
             } else {
                 let place = named(target)?;
                 let core = build()?;
                 let answering = answering(&core, env, key);
-                core.message_answering(&place, words, within, &answering)
-            }
+                let answer = core.message_answering(&place, words, &answering);
+                (core, answer)
+            };
+            host_settles(&core, env, &answer);
+            answer
         }
         Command::Answer {
             place,
@@ -1462,7 +1466,8 @@ pub fn found_past(program: &str, path: &str, own: &Path) -> Option<PathBuf> {
 /// cannot speak as its start
 /// (a-commands-run-script-keeps-its-output-and-tells-its-exit), and
 /// `FLUME_PLACE_ID`, its place's id in flume's store, kept with
-/// `FLUME_PLACE` and `FLUME_STAGE`, so the command and each process it
+/// `FLUME_PLACE` and `FLUME_STAGE`, and with `FLUME_CONFLICT_REVISION`
+/// where the run is given one, so the command and each process it
 /// starts read them (a-place-is-named-in-flumes-store-by-its-trace); for an
 /// agent, both kept, so it stops short through flume
 /// (an-agent-stops-short-only-through-flume-with-its-starts-secret).
@@ -1599,6 +1604,29 @@ fn ack_exited(code: i32, build: &dyn Fn() -> Result<Engine, String>) -> Result<S
     Ok(format!("{identity} exited with {code}"))
 }
 
+/// flume host asked to settle the place a message was recorded for, where
+/// a watch keeps the host, so its agent's notice waits for no later settle;
+/// where none does, the act settled the place itself. The answer stands
+/// whether or not flume host takes the ask
+/// (a-place-moves-on-as-soon-as-a-settle-reads-that-it-may).
+fn host_settles(core: &Engine, env: &Env<'_>, answer: &Answer) {
+    let Answer::Acted { place, .. } = answer else {
+        return;
+    };
+    if core.attended() {
+        return;
+    }
+    let _ = crate::served::socket_from(|name| env(name).map(Into::into)).and_then(|socket| {
+        crate::served::settle_at(
+            &socket,
+            &crate::served::Settling {
+                place: place.to_string(),
+                on_quiet: false,
+            },
+        )
+    });
+}
+
 /// What an agent's environment gives in `name`, or the refusal saying the
 /// command runs only in an agent flume started
 /// (an-agent-stops-short-only-through-flume-with-its-starts-secret).
@@ -1706,6 +1734,7 @@ fn launch_at(
             .map(PlaceId::new),
         drive: args.drive.clone(),
         take_up: args.take_up.clone().map(Revision::new),
+        priority_from: flume_seams::PriorityFrom::Launch,
     })
 }
 

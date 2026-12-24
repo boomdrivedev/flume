@@ -5,6 +5,7 @@
 //! own word that it started is compared with it, and an agent that began
 //! otherwise is not the stage's.
 
+use crate::command::{run_folder, run_name};
 use flume_seams::{AccountHeld, Identity, Secret, StartRecord};
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
@@ -22,8 +23,22 @@ pub const PLACE_VARIABLE: &str = "FLUME_PLACE";
 /// (a-place-is-named-in-flumes-store-by-its-trace).
 pub const PLACE_ID_VARIABLE: &str = "FLUME_PLACE_ID";
 
+/// The variable giving a command stage's run, while its place's newest
+/// submission stands in conflict, the base's revision that the merge
+/// queue tested against; no other start is given it
+/// (a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound).
+pub const CONFLICT_REVISION_VARIABLE: &str = "FLUME_CONFLICT_REVISION";
+
 /// The variable naming the stage an agent works.
 pub const STAGE_VARIABLE: &str = "FLUME_STAGE";
+
+/// The variable naming the file of a start's record ([`record_path`]),
+/// which no start's record holds: its reader takes a file only from the
+/// start it is of.
+pub const RECORD_VARIABLE: &str = "FLUME_RECORD";
+
+/// The start's record within its run's folder.
+const RECORD: &str = "record.json";
 
 /// The variables a terminal sets for its own sake, which no start's
 /// record holds whatever gives them.
@@ -76,7 +91,8 @@ pub(crate) fn start_record(
         .iter()
         .map(|(name, value)| (name.as_str(), value.as_str()))
         .filter(|(name, _)| {
-            !TERMINALS_OWN.contains(name)
+            *name != RECORD_VARIABLE
+                && !TERMINALS_OWN.contains(name)
                 && !TELEMETRYS_OWN.contains(name)
                 && !withheld.iter().any(|kept| kept == name)
         })
@@ -90,6 +106,36 @@ pub(crate) fn start_record(
         mode: None,
         session: None,
     }
+}
+
+/// The file of the record of the start under `identity`, in its run's
+/// folder of the place's own folder `folder`. The identity names a resume
+/// too, so each resume's record has a file of its own.
+pub fn record_path(folder: &str, identity: &Identity) -> String {
+    format!("{}/{RECORD}", run_folder(folder, identity))
+}
+
+/// The place's own folder and the start's record, read from the file at
+/// `path` that [`RECORD_VARIABLE`] names. It is given only to the start it
+/// is of: the file is named for `identity`, and the record's digest of
+/// [`AGENT_VARIABLE`] is the one that `identity` and `secret` make. It
+/// asks flume host nothing
+/// (flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it).
+pub fn read_record(
+    path: &str,
+    identity: &str,
+    secret: &Secret,
+) -> Result<(String, StartRecord), String> {
+    let folder = path
+        .strip_suffix(&format!("/{}/{RECORD}", run_name(identity)))
+        .ok_or_else(|| format!("{path} is not the file of {identity}'s record"))?;
+    let text = std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?;
+    let record: StartRecord = serde_json::from_str(&text)
+        .map_err(|error| format!("{path} holds no start's record: {error}"))?;
+    if record.env.get(AGENT_VARIABLE) != Some(&variable_digest(secret, AGENT_VARIABLE, identity)) {
+        return Err(format!("the secret is not {identity}'s start's"));
+    }
+    Ok((folder.to_string(), record))
 }
 
 #[cfg(test)]
@@ -176,6 +222,7 @@ mod tests {
             pool: "main".into(),
             name: "work-1".into(),
             from: flume_seams::AccountFrom::Strategy,
+            pool_from: Some(flume_seams::PoolFrom::Host),
         };
         let env = BTreeMap::from([
             ("HOME_DIR".to_string(), "/s/work-1".to_string()),
@@ -206,5 +253,53 @@ mod tests {
             variable_digest(&secret, "HOME_DIR", "/s/work-1")
         );
         assert_eq!(record.account.as_deref(), Some("work-1"));
+    }
+
+    #[test]
+    fn a_record_file_is_read_only_by_its_own_start() {
+        let scratch = std::env::temp_dir().join(format!("flume-record-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&scratch);
+        let folder = scratch.to_string_lossy().into_owned();
+        let (one, secret) = (identity(), Secret("s".into()));
+        let record = start_record(
+            "agent",
+            None,
+            &BTreeMap::from([("HOME_DIR".to_string(), "/s/work-1".to_string())]),
+            &[],
+            &one,
+            "/r/places/fix--one",
+            &secret,
+        );
+        let write = |identity: &Identity, text: &str| {
+            let path = record_path(&folder, identity);
+            std::fs::create_dir_all(run_folder(&folder, identity)).expect("the run's folder");
+            std::fs::write(&path, text).expect("the record");
+            path
+        };
+        let text = serde_json::to_string(&record).expect("the record as JSON");
+        let path = write(&one, &text);
+        let resumed = Identity {
+            resume: 1,
+            ..one.clone()
+        };
+        let gone = record_path(&folder, &resumed);
+        assert_ne!(gone, path, "a resume's file is its own");
+        let own = read_record(&path, &one.to_string(), &secret);
+        let another_secret = read_record(&path, &one.to_string(), &Secret("t".into()));
+        let another_identity = read_record(&path, &resumed.to_string(), &secret);
+        let no_file = read_record(&gone, &resumed.to_string(), &secret);
+        // The first start's record in a file named for the resume.
+        let copied = write(&resumed, &text);
+        let anothers_record = read_record(&copied, &resumed.to_string(), &secret);
+        let no_record = write(&resumed, "{}");
+        let no_record = read_record(&no_record, &resumed.to_string(), &secret);
+        let _ = std::fs::remove_dir_all(&scratch);
+
+        assert_eq!(own, Ok((folder, record)));
+        assert!(another_secret.is_err(), "another secret");
+        assert!(another_identity.is_err(), "another identity");
+        assert!(no_file.is_err(), "no file");
+        assert!(anothers_record.is_err(), "another start's record");
+        assert!(no_record.is_err(), "a file that is no record");
     }
 }

@@ -176,10 +176,7 @@ them, as the launch read it, within the `repository` layer beneath its
 
 ### Requirement: Nothing passed where no layer gives own settings
 
-Where no layer gives the agent's program a key, its profile SHALL be
-given none, its command SHALL pass nothing for them and write no file,
-and status SHALL give the agent no own settings, so the account's own
-configuration decides (144, 162, 195).
+Where no layer gives the agent's program a key, its profile SHALL be given none, its command SHALL pass none but the one key that lets flume's notices into a session, where its profile reserves one, and status SHALL give the agent no own settings, so the account's own configuration decides the rest (144, 162, 195).
 
 #### Scenario: A host and a repository that give none
 

@@ -13,6 +13,7 @@
 
 use crate::base::{base_place, submission_open};
 use crate::held::waiting_now;
+use crate::joined::SharedState;
 use crate::line::{stage_at, state_words, SEPARATOR};
 use crate::room::StreamRoom;
 use crate::status::session_wait;
@@ -51,7 +52,7 @@ impl Engine {
     /// and `every`, the reading of the places it is of: the stage a live
     /// place's line names with no group, its state in its line's words,
     /// whom it waits on and what keeps it.
-    fn listed(&self, every: &[HeldState], held: &HeldState) -> Listed {
+    fn listed(&self, every: &[SharedState], held: &HeldState) -> Listed {
         let place = &held.place;
         let at = (held.phase == Phase::Live)
             .then(|| stage_at(held))
@@ -97,7 +98,7 @@ impl Engine {
     /// the reading of the places it is of.
     pub(crate) fn state_of_place(
         &self,
-        every: &[HeldState],
+        every: &[SharedState],
         held: &HeldState,
     ) -> (String, Option<WaitsOn>) {
         let at = (held.phase == Phase::Live)

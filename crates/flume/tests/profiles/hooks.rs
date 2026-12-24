@@ -45,6 +45,8 @@ pub struct Agent {
     /// one, and the guard acts only where it is named
     /// (a-worktree-names-its-one-submitter).
     pub branch: Option<String>,
+    /// The file of the start's record (`FLUME_RECORD`).
+    pub record_file: String,
     pub plugin: PathBuf,
     pub transcript: PathBuf,
     /// The prompt the command carries, its last word.
@@ -200,6 +202,7 @@ impl Host {
             secret: word("FLUME_SECRET"),
             stage,
             branch,
+            record_file: word("FLUME_RECORD"),
             plugin: PathBuf::from(plugin),
             transcript,
             prompt,
@@ -257,12 +260,24 @@ impl Host {
 
     /// The hook for `event` asked with `input` as written, in `env`.
     pub fn hook_given(&self, event: &str, input: &str, env: &[(String, String)]) -> String {
+        self.hook_over(event, input, env, &|| Ok(self.engine()))
+    }
+
+    /// The hook for `event` asked with `input` as written, in `env`, its
+    /// core built by `build`.
+    fn hook_over(
+        &self,
+        event: &str,
+        input: &str,
+        env: &[(String, String)],
+        build: &dyn Fn() -> Result<Engine, String>,
+    ) -> String {
         let env: BTreeMap<String, String> = env.iter().cloned().collect();
         hook::hook(
             event,
             input,
             &Start::of(env, Some(self.path("bin/claude"))),
-            &|| Ok(self.engine()),
+            build,
         )
     }
 
@@ -303,8 +318,9 @@ impl Host {
 
 impl Agent {
     /// The environment Claude Code gives the agent's hooks, as the agent's
-    /// command gives it: the four FLUME_* words, `FLUME_BRANCH` where the
-    /// command names the place's branch, the plugin's root and its `PATH`.
+    /// command gives it: the four FLUME_* words, the plugin's root, its
+    /// `PATH`, `FLUME_RECORD`, and `FLUME_BRANCH` where the command names
+    /// the place's branch.
     pub fn env(&self) -> Vec<(String, String)> {
         let mut env = vec![
             ("FLUME_AGENT".into(), self.identity.clone()),
@@ -316,6 +332,7 @@ impl Agent {
                 self.plugin.to_string_lossy().into_owned(),
             ),
             ("PATH".into(), self.path.clone()),
+            ("FLUME_RECORD".into(), self.record_file.clone()),
         ];
         if let Some(branch) = &self.branch {
             env.push(("FLUME_BRANCH".into(), branch.clone()));
@@ -1003,6 +1020,160 @@ fn a_subagents_input_acks_nothing() {
         json!({ "source": "startup", "agent_id": "a1b2", "agent_type": "Explore" }),
     );
     assert_eq!(host.agent_status(&agent.place)["started"], "no");
+}
+
+/// The inputs of the two hooks that ack `agent`'s start, SessionStart's
+/// and its first prompt's.
+fn ack_inputs(agent: &Agent) -> [(&'static str, String); 2] {
+    let common = |mut input: Value| {
+        input["session_id"] = json!("4e3c05c8-51c4-4449-8577-4f7038e394bf");
+        input["transcript_path"] = json!(agent.transcript);
+        input.to_string()
+    };
+    [
+        ("session-start", common(json!({ "source": "startup" }))),
+        (
+            "user-prompt-submit",
+            common(json!({ "prompt": agent.prompt })),
+        ),
+    ]
+}
+
+#[test]
+fn the_acks_build_no_core_where_the_record_file_stands() {
+    // Both hooks read the start's record from the file FLUME_RECORD names
+    // and build no core, so they ask flume host nothing, and both acks are
+    // taken
+    // (flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it).
+    let host = Host::new("acks-no-core");
+    let agent = host.launch("fix");
+    for (event, input) in ack_inputs(&agent) {
+        let ran = host.hook_over(event, &input, &agent.env(), &|| {
+            panic!("{event} built a core")
+        });
+        assert_eq!(decision(&ran), None, "{event}");
+    }
+    let record = host.record(&agent);
+    assert!(record.started().is_some(), "no started ack");
+    assert!(record.received_any(), "no received ack");
+    assert_eq!(host.agent_status(&agent.place)["started"], "yes");
+}
+
+#[test]
+fn an_ack_is_taken_only_from_the_start_its_record_names() {
+    // Another secret, another start's FLUME_RECORD and a place's own
+    // folder that is gone each refuse both acks: nothing is written, the
+    // folder is not made again, and no core is asked in the file's place
+    // (each-agent-carries-an-identity-that-no-other-live-agent-carries).
+    let host = Host::new("ack-of-another");
+    let agent = host.launch("fix");
+    let other = host.launch("talk");
+    let with = |name: &str, value: &str| {
+        let mut env = agent.env();
+        let given = env
+            .iter_mut()
+            .find(|(given, _)| given == name)
+            .expect("the variable");
+        given.1 = value.into();
+        env
+    };
+    let acks_nothing = |env: &[(String, String)], what: &str| {
+        let before = host.state();
+        for (event, input) in ack_inputs(&agent) {
+            let ran = host.hook_over(event, &input, env, &|| panic!("{event} built a core"));
+            assert_eq!(decision(&ran), None, "{event} under {what}");
+        }
+        assert_eq!(host.state(), before, "an ack under {what} wrote");
+    };
+    acks_nothing(&with("FLUME_SECRET", "not-the-secret"), "another secret");
+    acks_nothing(
+        &with("FLUME_RECORD", &other.record_file),
+        "another start's record",
+    );
+    let folder = host.folder(&agent.place);
+    std::fs::remove_dir_all(&folder).expect("the place's own folder taken away");
+    acks_nothing(&agent.env(), "a folder that is gone");
+    assert!(!Path::new(&folder).exists(), "the folder was made again");
+}
+
+/// The agent-profile spec's scenarios "Two reports" and "Another start's
+/// secret".
+#[test]
+fn the_hooks_keep_the_inbox_the_session_last_reported() {
+    let host = Host::new("inbox");
+    let agent = host.launch("fix");
+    let token = "a-token-no-file-holds";
+    let under = |address: &str, secret: Option<&str>| {
+        let mut env = agent.env();
+        env.push(("CLAUDE_CODE_MESSAGING_SOCKET".into(), address.into()));
+        env.push(("CLAUDE_CODE_MESSAGING_TOKEN".into(), token.into()));
+        for (name, value) in &mut env {
+            if let ("FLUME_SECRET", Some(secret)) = (name.as_str(), secret) {
+                *value = secret.into();
+            }
+        }
+        env
+    };
+    let start = json!({ "source": "startup" });
+    let from = now();
+    host.hook_in(
+        &agent,
+        "session-start",
+        start.clone(),
+        &under("/tmp/a", None),
+    );
+    let kept = || host.record(&agent).inbox().expect("an inbox kept");
+    assert_eq!(kept().address, "/tmp/a");
+    host.hook_in(
+        &agent,
+        "user-prompt-submit",
+        json!({ "prompt": "go on" }),
+        &under("/tmp/b", None),
+    );
+    let second = kept();
+    assert_eq!(second.address, "/tmp/b");
+    assert!((from..=now()).contains(&second.at), "{second:?}");
+    // A session that names none, and one with another start's secret, move
+    // nothing.
+    host.hook(&agent, "session-start", start.clone());
+    host.hook_in(
+        &agent,
+        "session-start",
+        start,
+        &under("/tmp/c", Some("not-the-secret")),
+    );
+    assert_eq!(kept(), second);
+    for (path, bytes) in host.state() {
+        assert!(
+            !String::from_utf8_lossy(&bytes).contains(token),
+            "{} holds the token",
+            path.display()
+        );
+    }
+}
+
+#[test]
+fn an_agent_with_no_record_file_acks_through_the_core() {
+    // An agent an earlier flume started has no FLUME_RECORD: each ack
+    // takes the start's record from the core, as it did
+    // (each-command-of-flume-asks-flume-host).
+    let host = Host::new("ack-by-core");
+    let agent = host.launch("fix");
+    let mut env = agent.env();
+    env.retain(|(name, _)| name != "FLUME_RECORD");
+    let built = std::cell::Cell::new(0);
+    for (event, input) in ack_inputs(&agent) {
+        let ran = host.hook_over(event, &input, &env, &|| {
+            built.set(built.get() + 1);
+            Ok(host.engine())
+        });
+        assert_eq!(decision(&ran), None, "{event}");
+    }
+    assert_eq!(built.get(), 2, "the cores the two acks built");
+    let record = host.record(&agent);
+    assert!(record.started().is_some(), "no started ack");
+    assert!(record.received_any(), "no received ack");
+    assert_eq!(host.agent_status(&agent.place)["started"], "yes");
 }
 
 #[test]
@@ -2035,90 +2206,4 @@ fn a_sessions_start_is_given_what_waits_on_it() {
         ),),
         ""
     );
-}
-
-/// The fix `one` of a one-stage kind begun over the fakes, its agent's
-/// profile a stand-in offering deliver, a message waiting on its start:
-/// the world, the place and the hook's start.
-fn delivering() -> (
-    flume_conformance::engine::world::World,
-    flume_seams::PlaceId,
-    flume::profiles::agent::claude::hook::Start,
-) {
-    use flume_conformance::engine::world::World;
-    let world = World::new();
-    world.agent.offer_deliver();
-    let id = world
-        .begun("build", Some(flume_seams::Deliverable::Commits), "one")
-        .expect("build begun");
-    let mut held = world.held(&id).expect("the place");
-    let start = held.stages[0].start.as_mut().expect("a start");
-    start.messages.push(flume_seams::MessageHeld {
-        words: "use the second".into(),
-        at: 10,
-        by: Some("ops".into()),
-        taken_at: None,
-    });
-    let hook = flume::profiles::agent::claude::hook::Start {
-        agent: Some(start.identity.to_string()),
-        secret: Some(start.secret.0.clone()),
-        place: Some(id.0.clone()),
-        stage: Some("work".into()),
-        ..Default::default()
-    };
-    world.seed(&id, held);
-    (world, id, hook)
-}
-
-/// What `flume hook deliver` prints for `start` over `world`.
-fn deliver_hook(
-    world: &flume_conformance::engine::world::World,
-    start: &flume::profiles::agent::claude::hook::Start,
-) -> String {
-    flume::profiles::agent::claude::hook::hook(
-        flume::profiles::agent::claude::hook::DELIVER,
-        "",
-        start,
-        &|| Ok(world.engine()),
-    )
-}
-
-/// Whether the message waiting on the place's first start was taken.
-fn taken(world: &flume_conformance::engine::world::World, id: &flume_seams::PlaceId) -> bool {
-    world
-        .held(id)
-        .and_then(|held| held.stages[0].start.clone())
-        .is_some_and(|start| start.messages.iter().any(|held| held.taken_at.is_some()))
-}
-
-#[test]
-fn hook_deliver_prints_the_message_waiting() {
-    // A message waiting for the take: the hook prints the message's words
-    // alone and marks the message taken, and a second take prints nothing
-    // (a-message-reaches-a-waiting-agent-or-nothing-at-all).
-    let (world, id, start) = delivering();
-    assert_eq!(deliver_hook(&world, &start), "use the second");
-    assert!(taken(&world, &id), "the message was not marked taken");
-    assert_eq!(deliver_hook(&world, &start), "", "a second take");
-}
-
-#[test]
-fn hook_deliver_prints_nothing_for_another_secret() {
-    // Under another start's secret, nothing is printed, and nothing is
-    // taken or recorded handed.
-    let (world, id, mut start) = delivering();
-    start.secret = Some("another".into());
-    assert_eq!(deliver_hook(&world, &start), "");
-    assert!(!taken(&world, &id), "a message taken under another secret");
-}
-
-#[test]
-fn hook_deliver_prints_nothing_while_the_agent_asks() {
-    // While the agent asks, nothing is printed, and the message still
-    // waits untaken (a-message-reaches-a-waiting-agent-or-nothing-at-all).
-    let (world, id, start) = delivering();
-    let work = flume_conformance::engine::world::World::identity("build", "one", "work", 1);
-    world.agent.set_asking(&work, flume_seams::Reading::Yes);
-    assert_eq!(deliver_hook(&world, &start), "");
-    assert!(!taken(&world, &id), "a message taken while the agent asks");
 }

@@ -25,11 +25,12 @@
 //! (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
 
 use crate::base::{base_place, on_branch_in};
+use crate::fixes::fix_standing_in;
 use crate::held::read_stall;
 use crate::hibernate::hibernation_claimed;
-use crate::pending::{pending, waits_on_a_wake};
+use crate::pending::{forecasts, pending, waits_on_a_wake, BaseRead};
 use crate::start::Starts;
-use crate::{Answer, Engine, Step, Tidied};
+use crate::{Answer, BaseSettles, Engine, Step, Tidied};
 use flume_seams::*;
 use std::collections::BTreeSet;
 
@@ -84,7 +85,7 @@ impl Engine {
                 .store
                 .read_every()
                 .into_iter()
-                .map(|read| read.state.place.id)
+                .map(|read| read.state.place.id.clone())
                 .collect(),
         };
         let mut tidy = Tidied::default();
@@ -113,7 +114,7 @@ impl Engine {
     /// died with no end. Only that settle renews the watch, and the watch
     /// decides nothing of what the settle does.
     pub fn settle_every(&self, bound: Seconds) -> Answer {
-        let begun = match self.begin_watch(bound) {
+        let begun = match self.begin_watch(bound, None) {
             Ok(begun) => begun,
             Err(words) => return Answer::refused(words),
         };
@@ -138,8 +139,15 @@ impl Engine {
     /// place whose settle waits on another tool holds no other place and
     /// not the watch (places-are-independent,
     /// flume-host-decides-each-places-events-in-turn,
-    /// workers-within-their-tools-limit).
-    pub fn begin_watch(&self, bound: Seconds) -> Result<WatchBegun, String> {
+    /// workers-within-their-tools-limit). `bases` is what flume host
+    /// remembers of its settles of the base places, which leaves out each
+    /// base place whose base, branch and wait cannot have moved since;
+    /// none, for a caller's watch, reads each base place pending.
+    pub fn begin_watch(
+        &self,
+        bound: Seconds,
+        bases: Option<&BaseSettles>,
+    ) -> Result<WatchBegun, String> {
         if bound == 0 {
             return Err("a watch's bound is a positive duration, and 0 seconds is none".into());
         }
@@ -151,7 +159,7 @@ impl Engine {
             ended: None,
         };
         self.keep_watch(watched.clone());
-        let (places, unread) = self.pending_places();
+        let (places, unread) = self.pending_places(bases.map(|bases| (bases, bound)));
         Ok(WatchBegun {
             watched,
             places,
@@ -163,10 +171,23 @@ impl Engine {
     /// Settles the place `id` in its own task, as flume host settles each
     /// place a watch's settle begins: as [`Engine::settle_place`] settles
     /// it, or none where a settle of the place runs, which this one passes
-    /// over (flume-host-decides-each-places-events-in-turn).
-    pub fn settle_beside(&self, id: &PlaceId) -> Option<Tidied> {
+    /// over (flume-host-decides-each-places-events-in-turn). `bases` keeps
+    /// when the settle of a base place that ran began, read before it asks
+    /// anything, so a change heard while it runs is a new one.
+    pub fn settle_beside(&self, id: &PlaceId, bases: &BaseSettles) -> Option<Tidied> {
         let _settling = self.settling(id, false)?;
-        Some(self.settle_place(id))
+        let began = bases.begins(id, self.host.now());
+        let tidied = self.settle_place(id);
+        if let Some(began) = began {
+            bases.ran(id, began);
+        }
+        Some(tidied)
+    }
+
+    /// How long until the first base place that `begun` did not begin has
+    /// gone a watch's bound without a settle, as `bases` remembers them.
+    pub fn next_base(&self, begun: &WatchBegun, bases: &BaseSettles) -> Option<Seconds> {
+        bases.next(&begun.places, self.host.now(), begun.watched.bound)
     }
 
     /// Ends the watch's settle `begun` once each place it read pending is
@@ -193,7 +214,7 @@ impl Engine {
             .read_every()
             .into_iter()
             .filter(|read| crate::pending::moved_by_its_merge_queue(&read.state))
-            .map(|read| read.state.place.repository)
+            .map(|read| read.state.place.repository.clone())
             .collect()
     }
 
@@ -316,7 +337,7 @@ impl Engine {
     /// (a-settle-reads-only-the-places-where-something-is-pending).
     pub(crate) fn settle_pending(&self) -> (Vec<PlaceId>, Tidied) {
         self.settle_begins();
-        let (places, unread) = self.pending_places();
+        let (places, unread) = self.pending_places(None);
         let mut tidy = Tidied::default();
         for id in &places {
             tidy.add(self.settle_place(id));
@@ -328,17 +349,43 @@ impl Engine {
     /// The places where something is pending, every document read once,
     /// the host's deliveries once and the clock once; and the places it
     /// reads only to wake, whose end stands pending for a role's address
-    /// nothing handed it to.
-    fn pending_places(&self) -> (Vec<PlaceId>, Vec<PlaceId>) {
-        let documents = self.store.read_every();
+    /// nothing handed it to. The places on each base place's branch, and
+    /// the place of its fix, come from that one reading too; `bases`, with
+    /// the watch's bound, says which base places' last settle still
+    /// serves, and without it each is read pending.
+    fn pending_places(
+        &self,
+        bases: Option<(&BaseSettles, Seconds)>,
+    ) -> (Vec<PlaceId>, Vec<PlaceId>) {
+        let every = self.every_held();
         let owing = self.owing();
         let now = self.host.now();
+        let live_base =
+            |held: &HeldState| held.phase == Phase::Live && base_place(&held.place.kind);
+        if let Some((bases, _)) = bases {
+            let live = every.iter().filter(|held| live_base(held));
+            bases.pass(&live.map(|held| &held.place.id).collect());
+        }
         let (mut places, mut unread) = (vec![], vec![]);
-        for read in documents {
-            if pending(&read.state, &owing, now).is_some() {
-                places.push(read.state.place.id);
-            } else if waits_on_a_wake(&read.state, &owing) {
-                unread.push(read.state.place.id);
+        for held in &every {
+            let base = live_base(held).then(|| {
+                let on_branch = on_branch_in(&every, &held.place).len();
+                BaseRead {
+                    on_branch,
+                    unlaunched: held.fixes.iter().any(|fix| {
+                        fix.ended == FixEnded::Live
+                            && fix_standing_in(&every, &held.place.id, fix.number).is_none()
+                    }),
+                    due: bases.is_none_or(|(bases, bound)| {
+                        let forecasts = forecasts(held, on_branch);
+                        bases.due(held, on_branch > 0, forecasts, now, bound)
+                    }),
+                }
+            });
+            if pending(held, &owing, now, base.as_ref()).is_some() {
+                places.push(held.place.id.clone());
+            } else if waits_on_a_wake(held, &owing) {
+                unread.push(held.place.id.clone());
             }
         }
         (places, unread)
@@ -360,13 +407,15 @@ impl Engine {
 
     /// What a settle of every place, and a settle of the places where
     /// something is pending, does once for the host, after each place's
-    /// own steps: each role's address a message is pending for,
-    /// handed to it by nothing, woken where its source gives it a run and
-    /// none stands; and the batch of every recipient a delivery is pending
-    /// for handed at its wait, so a message to a standing agent or a
-    /// session no place's settle reaches is handed
+    /// own steps: the sender of each message left unconfirmed at a place
+    /// that ended told, once; each role's address with a message it has not
+    /// read woken, where its source gives it a run and none stands; and
+    /// every recipient told of what waits for it by one notice, so a
+    /// standing agent or a session no place's settle reaches is told
+    /// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice)
     /// (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
     fn settle_host(&self) {
+        self.tell_senders();
         self.wake_for_messages();
         self.hand_batches(None);
     }

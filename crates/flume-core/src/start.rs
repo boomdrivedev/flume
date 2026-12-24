@@ -11,6 +11,7 @@
 //! file outside that folder is not opened.
 
 use crate::accounts::{Choice, Programs};
+use crate::batch::Carries;
 use crate::live::LiveRead;
 use crate::open_sessions::told;
 use crate::prompt::{
@@ -18,7 +19,7 @@ use crate::prompt::{
 };
 use crate::room::Admit;
 use crate::settings::{cannot_run, kind_started, program_name, with_drive, Resolution, RunsOn};
-use crate::start_record::start_record;
+use crate::start_record::{record_path, start_record, RECORD_VARIABLE};
 use crate::{repository_id, Engine, Step};
 use flume_seams::*;
 use std::collections::BTreeMap;
@@ -33,8 +34,10 @@ pub(crate) enum Claim {
 
 /// A command stage's run written as live, its script still to run: its
 /// identity and secret, the place and its id in flume's store, which the
-/// run reads as `FLUME_PLACE_ID`, the command's words, the terminal of
-/// its stream and the session it runs in.
+/// run reads as `FLUME_PLACE_ID`, the revision its place's newest
+/// submission conflicts with, which it reads as `FLUME_CONFLICT_REVISION`,
+/// the command's words, the terminal of its stream and the session it
+/// runs in.
 pub(crate) struct RunClaim {
     identity: Identity,
     secret: Secret,
@@ -44,6 +47,10 @@ pub(crate) struct RunClaim {
     /// The place's id in flume's store, the `store_id` status gives it
     /// (a-place-is-named-in-flumes-store-by-its-trace).
     place_id: String,
+    /// The base's revision that the merge queue tested against, where the
+    /// place's newest submission stood in conflict at the claim
+    /// (a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound).
+    conflict: Option<Revision>,
     words: Vec<String>,
     terminal: Arc<dyn Terminal>,
     opens_in: Option<SessionHeld>,
@@ -62,6 +69,8 @@ pub(crate) struct AgentClaim {
     /// The environment its account gives, each value read against the
     /// login environment.
     env: BTreeMap<String, String>,
+    /// The start's record as the held state keeps it.
+    record: StartRecord,
     agent: Arc<dyn Agent>,
     /// The session name the agent carries: a role's run's address.
     session: Option<String>,
@@ -494,9 +503,9 @@ impl Engine {
     /// name, come last, after every part the stage's repetitions share,
     /// and after them the kinds `kinds` that a role's entry names
     /// (a-repetitions-prompt-differs-from-the-others-only-in-its-last-parts).
-    /// A role's run's start's `batch`, every delivery pending at its
-    /// address, comes after the kind's template and before the way to
-    /// stop short.
+    /// The start's `batch`, what waits at the address of the place's agent,
+    /// comes just before the way to stop short, wherever its template puts
+    /// that way.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn fill(
         &self,
@@ -532,10 +541,11 @@ impl Engine {
             .map(|origin| crate::prompt::proposing_text(origin, &stage.proposes));
         let stop_short = agent.map(|agent| {
             let way = way_to_stop_short(agent, identity);
-            match &proposing {
-                Some(proposing) => format!("{proposing}\n\n{way}"),
-                None => way,
-            }
+            [batch, proposing.as_deref(), Some(&way)]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join("\n\n")
         });
         let fill = |part: PromptPart| -> Option<String> {
             match part {
@@ -567,10 +577,6 @@ impl Engine {
             }
         };
         let mut text = render(&stage.prompt, fill)?;
-        if let Some(batch) = batch {
-            text.push_str("\n\n");
-            text.push_str(batch);
-        }
         if !asks(&stage.prompt, PromptPart::Needs) {
             text.push_str("\n\n");
             text.push_str(&stop_short.clone().ok_or(PromptPart::Needs)?);
@@ -758,10 +764,6 @@ impl Engine {
             }),
         };
         let now = self.host.now();
-        let affinity = queue
-            .pool_of(&place.stream.name)
-            .and_then(|_| self.affinity(&place.intent))
-            .map(|(_, affinity)| affinity);
         let programs = match &reading {
             Ok((Resolving::Pool(runs), _, _)) => Programs::of_pool(runs),
             Ok((Resolving::Named(resolution), _, _)) => {
@@ -798,17 +800,15 @@ impl Engine {
                         .is_some_and(|after| after.start == start.identity)
             })
             .cloned();
-        let (chosen, intent_moved) = match &reading {
+        let chosen = match &reading {
             Ok(_) => self.choose_account(
                 place,
                 stage_name,
                 &programs,
-                affinity.as_ref(),
                 lost_start.as_ref().and_then(|start| start.account.as_ref()),
                 queue,
-                now,
             ),
-            Err(_) => (Choice::NoPool, None),
+            Err(_) => Choice::NoPool,
         };
         // The resolution of the program the account chosen runs, or, while
         // the stage waits for an account, of the first program of its
@@ -978,24 +978,26 @@ impl Engine {
         // its claim, so a claim written again reads no file again.
         let listed = self.may_name(&read.state);
         let kinds = self.kinds_named(&read.state);
-        // A role's run's start whose prompt is filled carries its
-        // address's batch, claimed under the start's identity before the
-        // start is written, and let go of when the start is not made
-        // with it.
-        // A resume by a delivery claims the batch under the resume's own
-        // identity, its prompt the batch's words.
-        let batched = match (&read.state.role, &resume, &resolution, &resumes) {
-            (Some(address), None, Ok(_), _) => {
-                self.claim_for_start(address, &self.next_identity(&read.state, index))
-            }
-            (Some(address), Some(_), Ok(_), Some(from)) if resumed_by == ResumedBy::Delivery => {
-                self.claim_for_start(
-                    address,
-                    &Identity {
+        // Every start's prompt carries what waits at the address of the
+        // place's agent, claimed under the start's own identity before the
+        // start is written, and let go of when the start is not made with
+        // it: a fresh session everything unconfirmed, and one that goes on
+        // with a conversation what that has not read
+        // (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+        let batched = match (Self::address_of(&read.state), &resolution) {
+            (Some(address), Ok(_)) => {
+                let identity = match &resumes {
+                    Some(from) => Identity {
                         resume: from.identity.resume + 1,
                         ..from.identity.clone()
                     },
-                )
+                    None => self.next_identity(&read.state, index),
+                };
+                let carries = match resume {
+                    Some(_) => Carries::Unread,
+                    None => Carries::Unconfirmed,
+                };
+                self.claim_for_start(&address, &identity, carries)
             }
             _ => None,
         };
@@ -1120,28 +1122,35 @@ impl Engine {
                     None => way,
                 }
             };
+            let batch = batched
+                .as_ref()
+                .filter(|batched| batched.identity == identity)
+                .map(|batched| batched.words.as_str());
+            let then_batch = |first: String| match batch {
+                Some(batch) => format!("{first}\n\n{batch}"),
+                None => first,
+            };
             let (text, started_with) = match &resume {
                 Some(_) if lost => {
                     let resumed = then_words(StartReason::Resumed.words(), words.as_deref());
-                    (way(resumed), words.clone())
+                    (way(then_batch(resumed)), words.clone())
                 }
                 // A resume of a hibernated start is sent the resume's words,
-                // a resume by a delivery its batch's, else flume's for a
-                // bare resume, and the way to stop short, and keeps the
-                // words its start was given.
+                // then what is unread at its agent's address, or flume's
+                // for a bare resume where neither is, and the way to stop
+                // short, and keeps the words its start was given.
                 Some(_) if hibernated => {
-                    let resumed = batched
-                        .as_ref()
-                        .filter(|batched| batched.identity == identity)
-                        .map(|batched| batched.words.clone())
-                        .or_else(|| words.clone())
-                        .unwrap_or_else(|| StartReason::Woken.words());
+                    let resumed = match (&words, batch) {
+                        (Some(words), _) => then_batch(words.clone()),
+                        (None, Some(batch)) => batch.to_string(),
+                        (None, None) => StartReason::Woken.words(),
+                    };
                     let given = resumes.as_ref().and_then(|from| from.words.clone());
                     (way(resumed), given)
                 }
                 Some(_) => {
                     let words = StartReason::Carried.words();
-                    (way(words.clone()), Some(words))
+                    (way(then_batch(words.clone())), Some(words))
                 }
                 None => match self.fill(
                     held,
@@ -1152,10 +1161,7 @@ impl Engine {
                     group.as_ref().map(Option::as_ref),
                     &listed,
                     &kinds,
-                    batched
-                        .as_ref()
-                        .filter(|batched| batched.identity == identity)
-                        .map(|batched| batched.words.as_str()),
+                    batch,
                 ) {
                     Err(part) => {
                         let stage = &mut held.stages[index];
@@ -1244,9 +1250,6 @@ impl Engine {
                 self.stage_moved(held, index, account.as_ref(), carried, queue, now)
             {
                 held.moves.push(moved);
-            }
-            if let Some(moved) = &intent_moved {
-                held.moves.push(moved.clone());
             }
             let mut from = resolution.resolved.from.clone();
             if let Choice::Chose { account, .. } = &chosen {
@@ -1364,7 +1367,7 @@ impl Engine {
                 // nothing keeps them.
                 from: flume_seams::unvalued_from(&from),
                 account: account.clone(),
-                start_record,
+                start_record: start_record.clone(),
                 record: None,
                 prompt: Prompt {
                     text: text.clone(),
@@ -1384,6 +1387,7 @@ impl Engine {
                 session: opens_in.clone(),
                 label: label.clone(),
                 terminal: Some(named.clone()),
+                stream: Some(held.place.stream.name.clone()),
                 own: resolution.resolved.own.as_ref().map(|own| OwnHeld {
                     files: own.files.clone(),
                     passed: None,
@@ -1392,7 +1396,6 @@ impl Engine {
                 hibernated: None,
                 resumes: resumed,
                 handing: None,
-                messages: vec![],
                 counts,
                 boom: match &resumes {
                     Some(from) => from.boom.clone(),
@@ -1427,6 +1430,7 @@ impl Engine {
                 place: held.place.place_ref(),
                 settings: resolution.command_settings(),
                 env: env.clone(),
+                record: start_record,
                 agent: resolution.agent.clone(),
                 session: held.role.clone(),
                 terminal: terminal.clone(),
@@ -1448,11 +1452,6 @@ impl Engine {
                 self.release_start(&batched.identity);
             }
         }
-        if let (Ok(claim), Some(place), Some(program)) = (&claimed, self.store.read(id), &program) {
-            if let Some(account) = claim.account() {
-                self.affinity_after(&place.state.place, program, account, intent_moved.as_ref());
-            }
-        }
         claimed
     }
 
@@ -1464,10 +1463,14 @@ impl Engine {
     /// run's `StageStarted` names as its place. It takes the next identity
     /// and a fresh secret, and a start's record that names the command's
     /// program, no account, and the digests of `FLUME_AGENT`,
-    /// `FLUME_PLACE`, `FLUME_PLACE_ID` and `FLUME_STAGE`, its one resolved
-    /// variable the place's id. It commits its `StageStarted` before the
-    /// start is written, and marks the start a command's. A stream whose multiplexer names a terminal profile the
-    /// resolver does not carry refuses it, as it refuses an agent's start.
+    /// `FLUME_PLACE`, `FLUME_PLACE_ID` and `FLUME_STAGE`, and of
+    /// `FLUME_CONFLICT_REVISION` where the place's newest submission stands
+    /// in conflict as the claim is written, a retry's claim as any other
+    /// (a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound).
+    /// It commits its `StageStarted` before the start is written, and marks
+    /// the start a command's. A stream whose multiplexer names a terminal
+    /// profile the resolver does not carry refuses it, as it refuses an
+    /// agent's start.
     fn claim_run(
         &self,
         id: &PlaceId,
@@ -1538,13 +1541,11 @@ impl Engine {
             let secret = self.host.secret();
             let hold = self.host.hold(&secret);
             let program = words[0].clone();
+            let conflict = held.submission.conflict_revision().cloned();
             let start_record = start_record(
                 &program,
                 None,
-                &BTreeMap::from([(
-                    crate::start_record::PLACE_ID_VARIABLE.to_string(),
-                    place_id.clone(),
-                )]),
+                &run_variables(&place_id, conflict.as_ref()),
                 &[],
                 &identity,
                 &held.place.location,
@@ -1598,12 +1599,12 @@ impl Engine {
                 session: opens_in.clone(),
                 label: None,
                 terminal: Some(named.clone()),
+                stream: Some(held.place.stream.name.clone()),
                 own: None,
                 answered: 0,
                 hibernated: None,
                 resumes: vec![],
                 handing: None,
-                messages: vec![],
                 counts,
                 boom: None,
                 asked: None,
@@ -1633,6 +1634,7 @@ impl Engine {
                 hold: hold.words,
                 place: held.place.place_ref(),
                 place_id,
+                conflict,
                 words,
                 terminal: terminal.clone(),
                 opens_in: opens_in.clone(),
@@ -1697,6 +1699,7 @@ impl Engine {
             place,
             settings,
             env,
+            record,
             agent,
             session,
             terminal,
@@ -1720,11 +1723,20 @@ impl Engine {
             &secret,
             &text,
         );
-        // A profile that does not build started has its program run
-        // through flume's launcher, which checks the start, writes its word
-        // with the process it becomes, and becomes the program
+        // An agent whose profile builds started compares itself with its
+        // start's record, which stands in a file before the agent opens, so
+        // its word waits on no answer of flume host
+        // (flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it).
+        // Any other has its program run through flume's launcher, which
+        // checks the start, writes its word with the process it becomes, and
+        // becomes the program
         // (flume-runs-every-program-its-terminal-can-start-under-a-profile).
-        if !agent.parts().builds(Part::Started) {
+        if agent.parts().builds(Part::Started) {
+            let path = record_path(&folder, &identity);
+            let text = serde_json::to_string(&record).expect("a start's record is JSON");
+            command.env.insert(RECORD_VARIABLE.into(), path.clone());
+            command.files.insert(path, text);
+        } else {
             command.launcher = vec![
                 self.host.launcher(),
                 "ack".into(),
@@ -1814,10 +1826,12 @@ impl Engine {
     /// host's user alone. It asks the stream's terminal to run `/bin/sh`
     /// with the script's path, under `FLUME_AGENT`, `FLUME_SECRET`,
     /// `FLUME_PLACE`, `FLUME_PLACE_ID`, the place's id in flume's store,
-    /// and `FLUME_STAGE`, with no prompt and no kind, and
-    /// builds nothing through the agent seam. A terminal that refuses the
-    /// run, or a run that never comes up, fails it with the terminal's
-    /// words, since the command stopped with no exit recorded.
+    /// and `FLUME_STAGE`, and under `FLUME_CONFLICT_REVISION`, the base's
+    /// revision that the merge queue tested against, only where the claim
+    /// read one, with no prompt and no kind, and builds nothing through the
+    /// agent seam. A terminal that refuses the run, or a run that never
+    /// comes up, fails it with the terminal's words, since the command
+    /// stopped with no exit recorded.
     fn open_run(&self, id: &PlaceId, run: RunClaim) -> Start {
         let RunClaim {
             identity,
@@ -1825,6 +1839,7 @@ impl Engine {
             hold,
             place,
             place_id,
+            conflict,
             words,
             terminal,
             opens_in,
@@ -1833,25 +1848,26 @@ impl Engine {
         let ran = crate::command::run_folder(&folder, &identity);
         let script = format!("{ran}/{}", crate::command::SCRIPT);
         let text = crate::command::run_script(&self.host.launcher(), &ran, &words);
+        let mut env = run_variables(&place_id, conflict.as_ref());
+        env.extend([
+            (
+                crate::start_record::AGENT_VARIABLE.to_string(),
+                identity.to_string(),
+            ),
+            ("FLUME_SECRET".to_string(), secret.0.clone()),
+            (
+                crate::start_record::PLACE_VARIABLE.to_string(),
+                place.location.clone(),
+            ),
+            (
+                crate::start_record::STAGE_VARIABLE.to_string(),
+                identity.stage.clone(),
+            ),
+        ]);
         let command = AgentCommand {
             program: "/bin/sh".into(),
             args: vec![script.clone()],
-            env: BTreeMap::from([
-                (
-                    crate::start_record::AGENT_VARIABLE.to_string(),
-                    identity.to_string(),
-                ),
-                ("FLUME_SECRET".to_string(), secret.0.clone()),
-                (
-                    crate::start_record::PLACE_VARIABLE.to_string(),
-                    place.location.clone(),
-                ),
-                (crate::start_record::PLACE_ID_VARIABLE.to_string(), place_id),
-                (
-                    crate::start_record::STAGE_VARIABLE.to_string(),
-                    identity.stage.clone(),
-                ),
-            ]),
+            env,
             files: BTreeMap::from([(script, text)]),
             hold,
             ..AgentCommand::default()
@@ -2064,6 +2080,24 @@ impl Engine {
             Step::Write(())
         });
     }
+}
+
+/// The variables of a command's run that its start's record takes as
+/// resolved: `FLUME_PLACE_ID`, its place's id in flume's store, and
+/// `FLUME_CONFLICT_REVISION` only where `conflict` gives one, absent and
+/// never empty otherwise.
+fn run_variables(place_id: &str, conflict: Option<&Revision>) -> BTreeMap<String, String> {
+    let mut given = BTreeMap::from([(
+        crate::start_record::PLACE_ID_VARIABLE.to_string(),
+        place_id.to_string(),
+    )]);
+    if let Some(revision) = conflict {
+        given.insert(
+            crate::start_record::CONFLICT_REVISION_VARIABLE.to_string(),
+            revision.to_string(),
+        );
+    }
+    given
 }
 
 /// Whether `path` is a file under `folder`, by its components, none of

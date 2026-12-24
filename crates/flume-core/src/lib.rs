@@ -18,6 +18,7 @@ mod answer;
 mod answer_takes;
 pub mod atoms;
 mod base;
+mod base_settles;
 mod batch;
 mod chart;
 mod clones;
@@ -82,9 +83,12 @@ pub use acts::{Answering, Retry};
 pub use agent_acts::ANSWER_RECORDED_WITHIN;
 pub use answer::*;
 pub use answer_takes::take_words;
-pub use ends::{confirm_command, end_words, notice, notice_to, what_ended};
+pub use base_settles::BaseSettles;
+pub use deliveries::DeliveriesRead;
+pub use ends::{carried_item, confirm_command, end_words, notice, notice_of, what_ended};
 pub use fixes::cause_words;
 pub use held::Step;
+pub use joined::HeldStates;
 pub use kinds_lock::{KindsLock, LockOf};
 pub use launch::{Lack, Lacking, PARAMS_FILE};
 pub use line::{notes_words, wait_word, NOT_ITS_AGENT};
@@ -100,8 +104,9 @@ pub use repository::{KindLands, MergeQueueBound, RepositoryStatus};
 pub use room::{HostCapacity, StreamCapacity, WaitingStage};
 pub use settle::WatchBegun;
 pub use start_record::{
-    variable_digest, AGENT_VARIABLE, PLACE_ID_VARIABLE, PLACE_VARIABLE, STAGE_VARIABLE,
-    TELEMETRYS_OWN, TERMINALS_OWN,
+    read_record, record_path, variable_digest, AGENT_VARIABLE, CONFLICT_REVISION_VARIABLE,
+    PLACE_ID_VARIABLE, PLACE_VARIABLE, RECORD_VARIABLE, STAGE_VARIABLE, TELEMETRYS_OWN,
+    TERMINALS_OWN,
 };
 pub use wait::{session_words, WaitFor, WAIT_POLL};
 pub use worktree_claims::WorktreeClaims;
@@ -148,9 +153,9 @@ pub const RECEIVED_WITHIN: Seconds = 60;
 /// own work (flume-runs-every-program-its-terminal-can-start-under-a-profile).
 pub const OWN_WORK_AFTER: Seconds = 60;
 
-/// How long a message waits for its agent where its caller gives no bound
-/// (a-message-reaches-a-waiting-agent-or-nothing-at-all).
-pub const MESSAGE_BOUND: Seconds = 10 * 60;
+/// How long an answer waits for the agent kept open to take it
+/// (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
+pub const ANSWER_BOUND: Seconds = 10 * 60;
 
 /// How often a command that waits on an agent reads it again.
 pub const POLL: Seconds = 5;
@@ -205,11 +210,12 @@ pub struct Engine {
     /// engine over the fakes and each command's do
     /// (a-readiness-runs-beside-its-places-task).
     beside: Option<Beside>,
-    /// Each store's delivery events as this engine last read them, and
-    /// what one reading of them owes
+    /// Each store's delivery events as they were last read, and what one
+    /// reading of them owes: flume host's one memory, which it gives every
+    /// engine it builds, or the engine's own
     /// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it,
     /// a-reader-keeps-its-own-position).
-    reading: Mutex<deliveries::Reading>,
+    reading: Arc<DeliveriesRead>,
     /// The claims of the hand-overs in flight, which flume host holds and
     /// every other process reaches through its socket; an engine built
     /// with none holds its own in its memory
@@ -350,7 +356,7 @@ impl Engine {
             stepped: Stepped::default(),
             settling: Mutex::default(),
             beside: None,
-            reading: Mutex::default(),
+            reading: Arc::default(),
             claims: Arc::new(HeldClaims::default()),
             submitter: None,
             worktree_claims: Arc::default(),
@@ -441,6 +447,25 @@ impl Engine {
         Engine { watches, ..self }
     }
 
+    /// The engine keeping what it read of each store's deliveries, and what
+    /// they owe, in `reading`, flume host's one memory, shared by every
+    /// engine it builds, so each store is read from 0 once
+    /// (a-reader-keeps-its-own-position).
+    pub fn with_deliveries_read(self, reading: Arc<DeliveriesRead>) -> Engine {
+        Engine { reading, ..self }
+    }
+
+    /// The engine keeping the held state each read of a place joins in
+    /// `states`, flume host's one memory, shared by every engine it builds,
+    /// so a place whose document and facts stand is joined once.
+    pub fn with_held_states(self, states: Arc<HeldStates>) -> Engine {
+        let store = joined::Joined::new(self.profile.clone(), self.drives.clone());
+        Engine {
+            store: Arc::new(store.with_states(states)),
+            ..self
+        }
+    }
+
     /// The engine reaching the claims of the hand-overs in flight through
     /// `claims`: flume host's own, or its socket's client
     /// (flume-host-holds-the-claims-of-hand-overs-in-flight).
@@ -459,7 +484,7 @@ impl Engine {
     /// place committed to it.
     pub fn with_drives(self, drives: Arc<dyn DriveStores>) -> Engine {
         Engine {
-            store: Arc::new(joined::Joined::new(self.profile.clone(), drives.clone())),
+            store: Arc::new(self.store.with_drives(drives.clone())),
             drives,
             ..self
         }
@@ -693,6 +718,8 @@ mod tests {
             stream: flume_seams::StreamHeld {
                 name: flume_seams::DEFAULT_STREAM.into(),
                 from: flume_seams::StreamFrom::Default,
+                selector: None,
+                control: None,
             },
             intent: flume_seams::IntentKey::Launch {
                 name: "one".into(),
