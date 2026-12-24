@@ -38,7 +38,13 @@ of its recipients with no key and no expiry (43, 56; weir 101, 102).
 
 ### Requirement: A message's delivery key
 
-A message to an address, a role's or a place's agent's, SHALL be recorded as one delivery in flume's store of the host, `flume_host`, keyed `message/<address>/<token>`, the token eight hex characters drawn as a launch's is, its one reader the address, its message a first line naming who sent it, where the sending command reads one, and the words as given, and its expiry `[host] ends_expire` on, a week where that is unset (53, 214, C.7; weir 101, 104).
+A message to a role's address SHALL be recorded as one delivery in
+flume's store of the host, `flume_host`, keyed
+`message/<stream>/<role>/<token>`, the token eight hex characters drawn
+as a launch's is, its one reader the address, its message a first line
+naming who sent it, where the sending command reads one, and the words
+as given, and its expiry `[host] ends_expire` after it was recorded, a
+week where that is unset (53, 214, C.7; weir 101, 104).
 
 #### Scenario: A message recorded
 
@@ -49,11 +55,6 @@ A message to an address, a role's or a place's agent's, SHALL be recorded as one
 
 - **WHEN** a command that reads no recipient of its own messages `east/planner`
 - **THEN** the delivery's message begins `A message to east/planner:`
-
-#### Scenario: A message to a place's agent
-
-- **WHEN** the pane `ops` messages `fix--one`, whose launch drew the token `0a1b2c3d`
-- **THEN** the store of the host holds one delivery keyed `message/place/fix--one/0a1b2c3d/` and eight hex characters, its one reader `place/fix--one/0a1b2c3d`
 
 ### Requirement: flume holds a position for each reader with no storage of its own
 
