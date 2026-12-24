@@ -374,7 +374,10 @@ fn a_bare_change_runs_propose_apply_and_verify() {
 /// A standing agent under herdr: a script run as `claude` that tells
 /// herdr it is ready, with the pane's own `HERDR_*` left out, then keeps
 /// each line it takes in `$STANDING_LOG`, what a ctrl+c before it cleared
-/// left out, as an agent a person keeps in its session takes a notice.
+/// left out, as an agent a person keeps in its session takes a notice. At
+/// the line [`READ`] it reads its inbox into `$STANDING_INBOX` by the
+/// command a notice gives and confirms the first key the inbox gives,
+/// naming no recipient, and keeps what the confirm said beside it.
 const STANDING: &str = r#"#!/bin/sh
 pane="$HERDR_PANE_ID"
 env -u HERDR_PANE_ID -u HERDR_TAB_ID -u HERDR_WORKSPACE_ID -u HERDR_ENV \
@@ -382,9 +385,20 @@ env -u HERDR_PANE_ID -u HERDR_TAB_ID -u HERDR_WORKSPACE_ID -u HERDR_ENV \
 ctrl_c=$(printf '\003')
 stty -isig 2>/dev/null
 while IFS= read -r line; do
-  printf '%s\n' "${line##*"$ctrl_c"}" >> "$STANDING_LOG"
+  line="${line##*"$ctrl_c"}"
+  if [ "$line" = "read what waits" ]; then
+    PATH="$STANDING_PATH"
+    "$FLUME" inbox --json > "$STANDING_INBOX"
+    key=$(grep -o '"delivery":"[^"]*"' "$STANDING_INBOX" | head -n 1 | cut -d '"' -f 4)
+    "$FLUME" confirm "$key" --json > "$STANDING_INBOX.confirm" 2>&1
+  else
+    printf '%s\n' "$line" >> "$STANDING_LOG"
+  fi
 done
 "#;
+
+/// The line at which [`STANDING`] reads its inbox and confirms.
+const READ: &str = "read what waits";
 
 /// The standing agent `name` started in the session `session` of the
 /// host's herdr, as a person keeps one: the session's server started
@@ -421,6 +435,9 @@ fn standing_under_herdr_running(
         format!("PATH={}:/usr/bin:/bin", scratch.join("bin").display()),
         format!("SHELL={}", shell.display()),
         format!("STANDING_LOG={}", log.display()),
+        format!("STANDING_INBOX={}", scratch.join("inbox.json").display()),
+        format!("STANDING_PATH={}", host.walk.login_path()),
+        format!("FLUME={}", env!("CARGO_BIN_EXE_flume")),
     ];
     variables.extend(env.iter().map(|(name, value)| format!("{name}={value}")));
     let scratch_folder = scratch.to_string_lossy();
@@ -551,10 +568,9 @@ fn a_standing_agent_under_herdr_takes_a_fixs_end_through_the_binary() {
         .until(&place, "its end taken by the standing agent", |_| {
             !took().is_empty()
         });
-    // The submission is held, so the place waits on its caller's move and
-    // the notice points at the inbox, and names the recipient and the key
-    // that confirm the end's delivery
-    // (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
+    // The notice is one line that says what waits and names the inbox's
+    // command, and neither the end's key nor a confirm, which the inbox
+    // gives (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
     let delivery = host.walk.everything()["places"][0]["ends"]
         .as_array()
         .into_iter()
@@ -562,9 +578,7 @@ fn a_standing_agent_under_herdr_takes_a_fixs_end_through_the_binary() {
         .find(|end| end["key"] == "stage/code/1/delivered")
         .and_then(|end| end["delivery"].as_str().map(str::to_string))
         .unwrap_or_else(|| panic!("code's end gives no delivery key"));
-    let notice = format!(
-        "flume: fix--one (fix the parser) code delivered [stage/code/1/delivered]; read: flume inbox; confirm: flume confirm --recipient w/planner {delivery}"
-    );
+    let notice = "flume: 1 waits for w/planner. fix--one (fix the parser) code delivered. Read it: flume inbox --recipient w/planner".to_string();
     assert_eq!(took(), vec![notice.clone()], "what the standing agent took");
     host.walk.settle(&place);
     assert_eq!(took(), vec![notice], "taken again at the next settle");
@@ -620,6 +634,46 @@ fn a_standing_agent_under_herdr_takes_a_fixs_end_through_the_binary() {
         Some(1),
         "a planner's place made by the wake"
     );
+
+    // Its inbox, read in its pane, gives the end whole with the confirm of
+    // its delivery; confirmed there with no recipient named, the end is
+    // confirmed as `w/planner` and pending for no one.
+    let pane = at
+        .strip_prefix("herdr:")
+        .and_then(|at| at.split_once('@'))
+        .map(|(pane, _)| pane)
+        .expect("the standing agent's pane");
+    let socket = host.socket_of("w");
+    host.herdr(Some(&socket), &["pane", "send-text", pane, READ]);
+    host.herdr(Some(&socket), &["pane", "send-keys", pane, "enter"]);
+    host.walk.until(
+        &place,
+        "its end confirmed by the standing agent",
+        |status| {
+            status["ends"].as_array().into_iter().flatten().any(|end| {
+                end["key"] == "stage/code/1/delivered"
+                    && end["confirmed"]
+                        .as_array()
+                        .is_some_and(|confirmed| !confirmed.is_empty())
+            })
+        },
+    );
+    let inbox = json_in(&host.signal("standing/inbox.json"));
+    assert_eq!(inbox["inbox"]["recipient"], "w/planner", "{inbox}");
+    assert_eq!(
+        inbox["inbox"]["ends"][0]["end"]["delivery"], delivery,
+        "{inbox}"
+    );
+    let everything = host.walk.everything();
+    let end = everything["places"][0]["ends"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|end| end["key"] == "stage/code/1/delivered")
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(end["confirmed"][0]["recipient"], "w/planner", "{end}");
+    assert_eq!(end["pending_for"], json!([]), "{end}");
 }
 
 /// The message `key` as the messages `listed` of an address or a place
@@ -913,7 +967,7 @@ const CONSTRUCT_KEY: &str = "stage/construct/1/ended-short";
 
 #[test]
 fn s93_a_question_for_easts_ops_is_answered_once_by_its_woken_run() {
-    // A change launched from no session in `east` takes the answerer behind
+    // A change@5 launched from no session in `east` takes the answerer behind
     // east, `east/operator`, as its recipient
     // (the-answerer-behind-a-stream-gets-each-stall-of-its-places). Its
     // construct stops short naming `ops`, so the end goes to `east/ops`
@@ -927,10 +981,11 @@ fn s93_a_question_for_easts_ops_is_answered_once_by_its_woken_run() {
     east_with_its_roles(&host);
     let out = host.walk.repository.scratch.path("ops");
     std::fs::create_dir_all(&out).expect("the run's folder");
-    let (inbox, hold, retry) = (
+    let (inbox, hold, retry, confirm) = (
         out.join("inbox.json"),
         out.join("hold.json"),
         out.join("retry.json"),
+        out.join("confirm.json"),
     );
     host.script(
         "construct",
@@ -953,6 +1008,11 @@ fn s93_a_question_for_easts_ops_is_answered_once_by_its_woken_run() {
                 hold.display(),
                 retry.display()
             ) },
+            { "bash": format!(
+                "flume confirm \"$(grep -o '\"delivery\":\"change--s93/[^\"]*/stage/construct/[^\"]*\"' '{}' | head -n 1 | cut -d '\"' -f 4)\" --json > '{}'",
+                inbox.display(),
+                confirm.display()
+            ) },
             { "write": { "path": "answered.md", "text": "construct's question answered\n" } },
             { "bash": "git add -A && git commit --quiet -m 'answer construct'" },
         ]),
@@ -961,7 +1021,7 @@ fn s93_a_question_for_easts_ops_is_answered_once_by_its_woken_run() {
         &[
             "launch",
             "--kind",
-            "change",
+            "change@5",
             "--name",
             "s93",
             "--stream",
@@ -1013,6 +1073,26 @@ fn s93_a_question_for_easts_ops_is_answered_once_by_its_woken_run() {
         (&json!(CONSTRUCT_KEY), &json!("east/ops"), &json!(ASKED_OPS)),
         "{inbox}"
     );
+
+    // The confirm of the delivery's key the inbox gives, naming no
+    // recipient, is the run's address's.
+    let confirm = json_in(&confirm);
+    assert!(
+        confirm["refused"].is_null() && confirm.to_string().contains("east/ops"),
+        "{confirm}"
+    );
+    // A notice the run took is one line that names the inbox's command and
+    // gives neither the question nor its key.
+    for line in host.log("answer", 1).lines() {
+        if let Some(notice) = line.strip_prefix("stand-in: took the notice: ") {
+            assert!(
+                notice.contains("Read it: flume inbox --recipient east/ops")
+                    && !notice.contains(ASKED_OPS)
+                    && !notice.contains(CONSTRUCT_KEY),
+                "{notice}"
+            );
+        }
+    }
 
     let hold = json_in(&hold);
     let held = hold["acted"]["status"]["holds"]
