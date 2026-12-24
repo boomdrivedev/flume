@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 339,
+  "branch": "bolt/flume-learns-what-each-drive-syncs-at-each-connection",
+  "head": "89c81af28e39b87a302318cd792e71c8e32bd655",
+  "from": {
+    "agent": "change/a-host-takes-each-drives-stores-from-the-cloud",
+    "worktree": "change/a-host-takes-each-drives-stores-from-the-cloud",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--a-host-takes-each-drives-stores-from-the-cloud",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-24T09:34:13Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "510dbb2fd8668948d15f22d5f36ae26d65ec0523",
+    "on": "87a0525f801b1cabc6690b67a7686fb7c9bc4130",
+    "submissions": [
+      339
+    ]
+  },
+  "result": "passed",
+  "landed_as": "b9be42f1957ac7193668a9531230b97ef34ddafe",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 164000,
+  "span": "00-3959b4e7bd96ba4fe4e440f85a4c07c8-805c14edb3c727b7-01"
+}

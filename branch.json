@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/flume-learns-what-each-drive-syncs-at-each-connection",
+  "log": "sluice/log@1",
+  "base": "b9be42f1957ac7193668a9531230b97ef34ddafe",
+  "verified": false,
+  "window": 4,
+  "next_place": 4,
+  "next_candidate": 3,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "b9be42f1957ac7193668a9531230b97ef34ddafe",
+  "made_from": "main",
+  "kept": "2026-12-24T13:10:00Z",
+  "pool_starts": {
+    "forge": [
+      4
+    ]
+  }
+}

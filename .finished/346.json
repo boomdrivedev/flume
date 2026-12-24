@@ -1,0 +1,30 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 346,
+  "branch": "bolt/flume-learns-what-each-drive-syncs-at-each-connection",
+  "head": "2af36da36b5f9ced7b5b91011a5f1c1f6c57bff4",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-24T12:16:02Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "tested": {
+    "combination": "3669d4b256f1dcff90d997698c2b5475488f23e7",
+    "on": "b9be42f1957ac7193668a9531230b97ef34ddafe",
+    "submissions": [
+      346
+    ]
+  },
+  "withdrawn": {
+    "by": "landing",
+    "at": "2026-12-24T13:10:00Z"
+  },
+  "under_test_ms": 98000,
+  "span": "00-88859275eb25b264a6ee045265b1b95f-34b8825a588073a0-01"
+}
