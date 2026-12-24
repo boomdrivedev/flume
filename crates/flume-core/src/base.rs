@@ -12,6 +12,7 @@
 //! and its outcome is read from the merge queue's record of its branch.
 
 use crate::fixes::{decide, Found};
+use crate::joined::SharedState;
 use crate::start::Starts;
 use crate::{Engine, Step};
 use flume_seams::*;
@@ -66,7 +67,7 @@ pub(crate) fn submission_in_flight(held: &HeldState) -> bool {
 
 /// The places of `every` of `place`'s repository whose base is its branch
 /// that are being made or live.
-pub(crate) fn on_branch_in(every: &[HeldState], place: &PlaceRecord) -> Vec<PlaceId> {
+pub(crate) fn on_branch_in(every: &[SharedState], place: &PlaceRecord) -> Vec<PlaceId> {
     every
         .iter()
         .filter(|other| {
@@ -90,7 +91,7 @@ impl Engine {
     /// made or live on a base place's branch; none for any other place. A
     /// reader of many places gives each the reading it holds, so no base
     /// place reads the places again.
-    pub(crate) fn on_branch_count_in(every: &[HeldState], held: &HeldState) -> Option<usize> {
+    pub(crate) fn on_branch_count_in(every: &[SharedState], held: &HeldState) -> Option<usize> {
         base_place(&held.place.kind).then(|| on_branch_in(every, &held.place).len())
     }
 
@@ -171,7 +172,7 @@ impl Engine {
         });
         self.store
             .read(id)
-            .map(|read| read.state)
+            .map(|read| read.state.into_owned())
             .ok_or_else(|| format!("the place {id} was removed while it was launched"))
     }
 
@@ -313,11 +314,51 @@ impl Engine {
         }
     }
 
+    /// Whether the base place `place`'s branch holds `revision`, a
+    /// revision of its base, asked before a fix that would take it is
+    /// launched: read first from the host's copy, and where that lacks it,
+    /// at the head where the merge queue says the branch lives, read
+    /// through the host's fetcher for the launch, since the copy may lag a
+    /// landing; none where the head could not be read. A branch that holds
+    /// a revision has its commit in the copy, so one the copy does not
+    /// know is one the branch lacks
+    /// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time,
+    /// a-host-fetches-only-for-an-act-even-under-load).
+    pub(crate) fn branch_holds(
+        &self,
+        place: &PlaceRecord,
+        queue: &dyn MergeQueue,
+        revision: &Revision,
+    ) -> Option<bool> {
+        let shared = |a: &Revision, b: &Revision| self.history.merge_base(&place.repository, a, b);
+        let holds = |head: &Revision| shared(revision, head).as_ref() == Some(revision);
+        if self
+            .base_place_held(place, queue)
+            .is_ok_and(|head| holds(&head))
+        {
+            return Some(true);
+        }
+        let head = self.base_place_launched_on(place, queue).ok()?;
+        // A head whose commit the copy lacks says nothing of what it holds.
+        shared(&head, &head)?;
+        Some(holds(&head))
+    }
+
+    /// The head of a base place's branch where the merge queue says it
+    /// lives, read through the host's fetcher for the launch of its fix.
+    pub(crate) fn base_place_launched_on(
+        &self,
+        place: &PlaceRecord,
+        queue: &dyn MergeQueue,
+    ) -> Result<Revision, String> {
+        self.revision_of(&place.repository, &place.branch, queue, HeadFor::Launch)
+    }
+
     /// The revision `branch` of `repository` stands at where the merge
     /// queue says it lives, where work lands on it, read through the
-    /// host's fetcher for `act`, a submit or a take; as git gives the
-    /// branch where the merge queue lands no such branch: a base place's
-    /// head, or the base a take takes in, each an act's read. An engine
+    /// host's fetcher for `act`, a submit, a take or a fix's launch; as git
+    /// gives the branch where the merge queue lands no such branch: a base
+    /// place's head, or the base a take takes in, each an act's read. An engine
     /// built with no fetcher refuses it
     /// (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin,
     /// flume-reads-whether-a-host-runs-sluice-from-one-fact).

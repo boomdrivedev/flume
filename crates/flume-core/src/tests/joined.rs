@@ -76,7 +76,11 @@ fn launch_and_end(state: &HeldState) -> Vec<Event> {
 fn a_read_joins_the_document_with_the_store() {
     let state = landed(TRACE);
     let (joined, _) = join(std::slice::from_ref(&state), &launch_and_end(&state));
-    let read = joined.read(&state.place.id).expect("the place reads").state;
+    let read = joined
+        .read(&state.place.id)
+        .expect("the place reads")
+        .state
+        .into_owned();
     assert_eq!(
         (
             read.place.name.as_str(),
@@ -124,7 +128,7 @@ fn a_document_the_store_lacks_reads_as_no_place() {
     let every: Vec<PlaceId> = joined
         .read_every()
         .into_iter()
-        .map(|read| read.state.place.id)
+        .map(|read| read.state.place.id.clone())
         .collect();
     assert_eq!(every, vec![whole.place.id.clone()]);
 
@@ -149,7 +153,7 @@ fn a_reading_names_the_drive_of_a_store_it_could_not_read() {
         store.clone(),
         Arc::new(FakeDriveStores::with_local(drive.clone())),
     );
-    assert_eq!(joined.every_place().held, vec![state]);
+    assert_eq!(joined.every_place().held, [state.into()]);
     drive.unreadable(Some("shut"));
     let every = joined.every_place();
     assert!(every.held.is_empty());
@@ -169,17 +173,21 @@ fn a_joined_read_gives_no_blank() {
     events.extend(launch_and_end(&over));
     let (joined, _) = join(&[live.clone(), over.clone()], &events);
     assert_eq!(
-        joined.read(&live.place.id).map(|read| read.state),
+        joined
+            .read(&live.place.id)
+            .map(|read| read.state.into_owned()),
         Some(live.clone())
     );
     assert_eq!(
-        joined.read(&over.place.id).map(|read| read.state),
+        joined
+            .read(&over.place.id)
+            .map(|read| read.state.into_owned()),
         Some(over.clone())
     );
     let every: Vec<HeldState> = joined
         .read_every()
         .into_iter()
-        .map(|read| read.state)
+        .map(|read| read.state.into_owned())
         .collect();
     assert_eq!(every.len(), 2);
     assert!(every.contains(&live) && every.contains(&over), "{every:?}");
@@ -229,7 +237,11 @@ fn a_read_joins_a_stages_runs_from_the_store() {
     let mut events = vec![launched_of(&put, false).expect("a launch")];
     events.extend(crate::tests::runs_of(&stored));
     let (joined, _) = join(std::slice::from_ref(&put), &events);
-    let read = joined.read(&put.place.id).expect("the place reads").state;
+    let read = joined
+        .read(&put.place.id)
+        .expect("the place reads")
+        .state
+        .into_owned();
     assert_eq!(read.stages[0].starts, 2);
     let ends: Vec<(u32, StageState, Seconds)> = read
         .ends
@@ -252,7 +264,7 @@ fn a_read_joins_a_stages_runs_from_the_store() {
         joined
             .read_every()
             .into_iter()
-            .map(|read| read.state)
+            .map(|read| read.state.into_owned())
             .collect::<Vec<_>>(),
         vec![stored]
     );
@@ -288,7 +300,11 @@ fn a_failed_end_joins_as_failed() {
         "{events:?}"
     );
     let (joined, _) = join(std::slice::from_ref(&put), &events);
-    let read = joined.read(&put.place.id).expect("the place reads").state;
+    let read = joined
+        .read(&put.place.id)
+        .expect("the place reads")
+        .state
+        .into_owned();
     let ends: Vec<(u32, StageState, Seconds)> = read
         .ends
         .iter()
@@ -318,7 +334,7 @@ fn a_document_with_an_end_the_store_lacks_reads_as_no_place() {
     let every: Vec<PlaceId> = joined
         .read_every()
         .into_iter()
-        .map(|read| read.state.place.id)
+        .map(|read| read.state.place.id.clone())
         .collect();
     assert_eq!(every, vec![other.place.id]);
 }
@@ -370,6 +386,7 @@ fn a_reading_of_every_place_asks_for_the_documents_places_alone() {
     }
     let joined = Joined::new(store, Arc::new(FakeDriveStores::with_local(drive.clone())));
     let traces: Vec<String> = (50..55).map(|n| format!("{n:032x}")).collect();
+    let standing: Vec<SharedState> = standing.into_iter().map(SharedState::from).collect();
     assert_eq!(joined.every_place().held, standing);
     assert_eq!(asked_of(&drive), std::slice::from_ref(&traces));
     drive.log.clear();
@@ -445,7 +462,7 @@ fn a_reading_by_ids_gives_what_a_reading_of_whole_stores_gives() {
         .collect();
     let by_ids = joined.read_every();
     let by_stores = joined.read_every_in(&stores);
-    let seen = |reads: &[Versioned]| -> Vec<(u64, HeldState)> {
+    let seen = |reads: &[Read]| -> Vec<(u64, SharedState)> {
         reads
             .iter()
             .map(|read| (read.version, read.state.clone()))
@@ -455,7 +472,7 @@ fn a_reading_by_ids_gives_what_a_reading_of_whole_stores_gives() {
     assert_eq!(by_ids.len(), whole.len());
     for state in &whole {
         assert!(
-            by_ids.iter().any(|read| read.state == *state),
+            by_ids.iter().any(|read| *read.state == *state),
             "{:?}",
             state.place.id
         );
@@ -464,4 +481,107 @@ fn a_reading_by_ids_gives_what_a_reading_of_whole_stores_gives() {
         joined.every_place().drives,
         BTreeSet::from([LOCAL_DRIVE, "drv-a", "drv-b"].map(String::from))
     );
+}
+
+/// Whether `one` and `two` are one state shared, joined once.
+fn one_join(one: &SharedState, two: &SharedState) -> bool {
+    Arc::ptr_eq(&one.0, &two.0)
+}
+
+#[test]
+fn a_place_that_stands_as_it_did_is_joined_once_for_every_core() {
+    // Two joins that keep their states in one memory, as two cores of flume
+    // host do, over a store that gives each document again, shared.
+    let mut live = landed(TRACE);
+    live.phase = Phase::Live;
+    let (one, store) = join(
+        std::slice::from_ref(&live),
+        &[launched_of(&live, false).expect("a launch")],
+    );
+    let kept = Arc::new(HeldStates::default());
+    let one = one.with_states(kept.clone());
+    let two = Joined::new(store.clone(), one.drives.clone()).with_states(kept);
+    let first = one.read(&live.place.id).expect("the place reads").state;
+    let again = two.read(&live.place.id).expect("the place reads").state;
+    let every = two.read_every().remove(0).state;
+    assert!(one_join(&first, &again) && one_join(&first, &every));
+
+    // A write moves the document, so the next read joins it again.
+    live.current = Some(0);
+    store.put(&live.place.id, live.clone());
+    let moved = one.read(&live.place.id).expect("the place reads").state;
+    assert_eq!(moved.into_owned(), live);
+
+    // A place removed is let go of at the next reading of every place.
+    let version = store.versioned(&live.place.id).map(|read| read.version);
+    store.write(&live.place.id, version, None);
+    assert!(two.read(&live.place.id).is_none());
+    assert!(two.read_every().is_empty());
+    assert!(two.kept.lock().is_empty());
+}
+
+#[test]
+fn a_run_and_its_end_in_the_store_are_in_the_next_read_of_an_unchanged_document() {
+    // The document names one end of the code stage's first run. The store
+    // holds a second run after the first read, and the read after it gives
+    // two starts, the document as it stood.
+    let mut state = two_runs(1_764_494_400);
+    state.ends.truncate(1);
+    let mut one_run = state.clone();
+    one_run.stages[0].starts = 1;
+    let store = Arc::new(FakeStore::default());
+    store.put(&state.place.id, state.clone());
+    let drive = Arc::new(FakeDriveStore::default());
+    drive.seed(&[launched_of(&state, false).expect("a launch")]);
+    let joined = Joined::new(
+        store.clone(),
+        Arc::new(FakeDriveStores::with_local(drive.clone())),
+    );
+    let document = store.read(&state.place.id).expect("the document").document;
+
+    // The end the document names is not in the store yet, so the join gives
+    // no state, and that is not kept.
+    assert!(joined.read(&state.place.id).is_none());
+    let runs = crate::tests::runs_of(&one_run);
+    drive.seed(&runs);
+    let read = joined.read(&state.place.id).expect("the place reads").state;
+    assert_eq!(read.stages[0].starts, 1);
+    assert_eq!(read.ends[0].read_at, 1_764_494_400);
+
+    let mut second = crate::tests::runs_of(&state);
+    second.retain(|event| !runs.contains(event));
+    assert_eq!(second.len(), 1, "the second run's start alone");
+    drive.seed(&second);
+    let read = joined.read(&state.place.id).expect("the place reads").state;
+    assert_eq!(read.stages[0].starts, 2);
+    let same = store.read(&state.place.id).expect("the document").document;
+    assert!(document.is_shared_with(&same));
+}
+
+#[test]
+fn a_places_end_in_the_store_is_in_the_next_read_of_an_unchanged_document() {
+    let state = landed(TRACE);
+    let store = Arc::new(FakeStore::default());
+    store.put(&state.place.id, state.clone());
+    let drive = Arc::new(FakeDriveStore::default());
+    let events = launch_and_end(&state);
+    drive.seed(&events[..1]);
+    let joined = Joined::new(store, Arc::new(FakeDriveStores::with_local(drive.clone())));
+    assert!(joined.read(&state.place.id).is_none());
+    assert!(joined.read_every().is_empty());
+    drive.seed(&events[1..]);
+    let read = joined.read(&state.place.id).expect("the place reads").state;
+    assert_eq!(read.into_owned(), state);
+}
+
+#[test]
+fn a_change_to_a_state_read_leaves_the_kept_one_as_it_was() {
+    let state = landed(TRACE);
+    let (joined, _) = join(std::slice::from_ref(&state), &launch_and_end(&state));
+    let mut changed = joined.read(&state.place.id).expect("the place reads").state;
+    changed.phase = Phase::Live;
+    changed.stages.clear();
+    let read = joined.read(&state.place.id).expect("the place reads").state;
+    assert_eq!(read.into_owned(), state);
+    assert_eq!(changed.phase, Phase::Live);
 }

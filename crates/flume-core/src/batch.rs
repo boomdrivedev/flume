@@ -26,6 +26,7 @@
 //! of every recipient a delivery is pending for, once each in the pass.
 
 use crate::ends::notice_to;
+use crate::joined::SharedState;
 use crate::message::is_message_key;
 use crate::standing::{Reached, Standing};
 use crate::start::Starts;
@@ -44,13 +45,14 @@ pub(crate) struct Item {
 }
 
 /// Whether `key` is the delivery of a drop's or a done's end, which no
-/// notice carries.
+/// notice carries. The end of a place with nothing left to do is carried by
+/// one, as a stage's is.
 fn of_an_over(key: &str) -> bool {
     !is_message_key(key)
         && key
             .splitn(3, '/')
             .nth(2)
-            .is_some_and(|end| end.starts_with("over/"))
+            .is_some_and(|end| matches!(end, "over/dropped" | "over/done"))
 }
 
 /// The way a hand-over of the delivery under `key` is recorded by at a
@@ -168,7 +170,10 @@ pub(crate) struct StartBatch {
 
 /// The stage's state and the start of `documents` whose identity is
 /// `identity`, as a claim names it.
-fn start_of<'a>(documents: &'a [HeldState], identity: &str) -> Option<(StageState, &'a StartHeld)> {
+fn start_of<'a>(
+    documents: &'a [SharedState],
+    identity: &str,
+) -> Option<(StageState, &'a StartHeld)> {
     documents.iter().find_map(|held| {
         held.stages.iter().find_map(|stage| {
             stage
@@ -240,7 +245,7 @@ impl Engine {
     /// them, or for a claim that no longer stands, its delivery handed to
     /// its recipient another way meanwhile, as by its inbox while a caller
     /// keeps watch.
-    fn settle_start_claims(&self, documents: &[HeldState]) {
+    fn settle_start_claims(&self, documents: &[SharedState]) {
         let claims = self.claims_read();
         if claims.iter().all(|claim| claim.start.is_none()) {
             return;
@@ -674,6 +679,7 @@ mod tests {
     fn a_drops_or_a_dones_end_is_carried_by_no_notice() {
         assert!(of_an_over("fix--one/0a1b2c3d/over/dropped"));
         assert!(of_an_over("fix--one/0a1b2c3d/over/done"));
+        assert!(!of_an_over("fix--one/0a1b2c3d/over/nothing"));
         assert!(!of_an_over("fix--one/0a1b2c3d/stage/code/1/delivered"));
         assert!(!of_an_over("message/east/over/0a1b2c3d"));
     }

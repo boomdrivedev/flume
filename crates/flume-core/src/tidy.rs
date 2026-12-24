@@ -68,11 +68,11 @@ impl Engine {
                 .store
                 .read_every()
                 .into_iter()
-                .map(|read| read.state.place.id)
+                .map(|read| read.state.place.id.clone())
                 .collect(),
         };
         for id in &targets {
-            match self.store.read(id).map(|read| read.state.phase) {
+            match self.store.read(id).map(|read| read.state.phase.clone()) {
                 Some(Phase::Over { .. } | Phase::Gone { .. } | Phase::Tidied { .. }) => {
                     tidy.add(self.settle_place(id))
                 }
@@ -301,7 +301,6 @@ impl Engine {
                 "the place {id} was not tidied in a terminal: {reason}"
             ));
         }
-        self.intent_left(&place.intent, id);
         self.hand_batches(Some(id));
         let read = self.store.read(id);
         // A place whose ends stand pending, or that records a member's move

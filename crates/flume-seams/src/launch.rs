@@ -1,7 +1,7 @@
 //! A caller's launch: what the caller asks a new place to be
 //! (a-launch-makes-one-place-whole-or-leaves-nothing, a-launch-fixes-what-its-place-runs).
 
-use crate::{Revision, Seconds, Settings};
+use crate::{PriorityFrom, Revision, Seconds, Settings};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -82,4 +82,10 @@ pub struct Launch {
     /// (one-live-place-for-each-repository-kind-and-name).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub take_up: Option<Revision>,
+    /// Where the launch's priority came from, which only flume gives: an
+    /// offer, the place a fix or a place for notes is launched for, or a
+    /// role's entry; a caller's launch leaves it its own. No caller writes
+    /// or reads it (status-gives-each-fact-of-each-place-with-where-it-came-from).
+    #[serde(skip)]
+    pub priority_from: PriorityFrom,
 }
