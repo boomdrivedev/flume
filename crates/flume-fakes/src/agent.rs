@@ -36,14 +36,15 @@ use std::sync::{Arc, Mutex};
 /// default words, and names no variable read over the effort until
 /// scripted to; its command passes the effort its settings give as
 /// `--effort <word>`, and each effort asked of it is logged. An agent
-/// scripted to end its session after a stop-short reads stopped and
-/// ended once a test says it stopped short. Its program reports the
+/// scripted to end its session after a stop-short has its program killed
+/// in its terminal once a test says it stopped short, so its terminal's
+/// watch hears its exit. Its program reports the
 /// windows a test scripts for a start, read in the folder the start's
 /// record is kept in with the session its word names, the later of two
 /// reports standing, each read logged `windows`, until it is scripted to
 /// report none, after which its profile builds no windows. Its parts
 /// follow its scripts: started, instructions, received, asking, own work,
-/// ended, last words, send-back, guard, on-quiet and windows built unless
+/// last words, send-back, guard, on-quiet and windows built unless
 /// a script degrades them, spent always, and deliver, the mode, carry and
 /// own settings once scripted; the seam reads whether it offers
 /// send-back, on-quiet and deliver, reports windows and reads its mode
@@ -52,8 +53,8 @@ use std::sync::{Arc, Mutex};
 /// the model its settings give as `--model <name>`, each model asked of
 /// it is logged, and its program's kind is `agent`. Scripted to start
 /// through flume's launcher, it degrades started, which then answers
-/// unknown; scripted to read any of received, asking, own work, ended and
-/// last words from its terminal, it degrades each, which then answers the
+/// unknown; scripted to read any of received, asking, own work and last
+/// words from its terminal, it degrades each, which then answers the
 /// seam's lesser way, unknown or none for last words, its read logged as
 /// any other.
 pub struct FakeAgent {
@@ -115,7 +116,7 @@ struct AgentModel {
     /// The profile does not build started, so the core starts its program
     /// through flume's launcher, as scripted.
     launches: bool,
-    /// The parts of the five the core reads from the terminal, which the
+    /// The parts of the four the core reads from the terminal, which the
     /// profile does not build, as scripted.
     from_terminal: BTreeSet<Part>,
     /// The way to stop short the profile gives in place of its fixed
@@ -133,7 +134,6 @@ struct Record {
     receives_at: Option<usize>,
     received_unknown: bool,
     refused: Vec<String>,
-    ended: Reading,
     folder: Option<String>,
     started: Option<Reading>,
     last_words: Option<String>,
@@ -166,7 +166,6 @@ impl Default for Record {
             receives_at: Some(1),
             received_unknown: false,
             refused: vec![],
-            ended: Reading::No,
             folder: None,
             started: None,
             last_words: None,
@@ -268,30 +267,24 @@ impl FakeAgent {
         self.with(agent, |record| record.refused.push(act));
     }
 
-    /// Whether the agent's record shows its session ended.
-    pub fn set_ended(&self, agent: &Identity, reading: Reading) {
-        self.with(agent, |record| record.ended = reading);
-    }
-
     /// The agent's session ends once it stops short, as a program's does
     /// that runs nothing after its stop-short, or whose host restarted
     /// while it waited for its answer: from [`FakeAgent::stopped_short`]
-    /// on, its terminal reads it stopped and its record its session ended.
+    /// on, its terminal reads it stopped and its watch hears its exit.
     pub fn ends_after_stop_short(&self, agent: &Identity) {
         self.with(agent, |record| record.ends_after_stop_short = true);
     }
 
     /// The agent stopped short, as a test says once flume took its words:
-    /// where it is scripted to end its session after, its terminal reads
-    /// it stopped and its record its session ended from now on, logged
-    /// `session ended <agent>`; otherwise nothing changes.
+    /// where it is scripted to end its session after, its program is
+    /// killed in its terminal, which reads it stopped and sends its exit,
+    /// logged `session ended <agent>`; otherwise nothing changes.
     pub fn stopped_short(&self, agent: &Identity) {
         if !self.record(agent).ends_after_stop_short {
             return;
         }
         self.log.push(format!("session ended {agent}"));
         self.on(agent).kill(agent);
-        self.set_ended(agent, Reading::Yes);
     }
 
     /// Whether the agent says it started, in place of its word once opened.
@@ -444,18 +437,13 @@ impl FakeAgent {
         lock(&self.state).no_guard = true;
     }
 
-    /// The five parts a profile may leave the core to read from its
+    /// The four parts a profile may leave the core to read from its
     /// terminal.
-    pub const FROM_TERMINAL: [Part; 5] = [
-        Part::Received,
-        Part::Asking,
-        Part::OwnWork,
-        Part::Ended,
-        Part::LastWords,
-    ];
+    pub const FROM_TERMINAL: [Part; 4] =
+        [Part::Received, Part::Asking, Part::OwnWork, Part::LastWords];
 
     /// The program's profile builds none of `parts` among received,
-    /// asking, own work, ended and last words, so the core reads each from
+    /// asking, own work and last words, so the core reads each from
     /// its terminal: its parts name none of them, and each answers the
     /// seam's lesser way where it is asked. Any other part given is left
     /// as it was.
@@ -861,18 +849,6 @@ impl Agent for FakeAgent {
             .map_or_else(Vec::new, |record| record.own_tasks)
     }
 
-    fn ended(&self, folder: &str, agent: &Identity) -> Reading {
-        self.read_in("ended", folder, agent)
-            .filter(|_| !self.leaves_to_terminal(Part::Ended))
-            .map_or(Reading::Unknown, |record| {
-                if self.ends_unfound(agent) {
-                    Reading::Yes
-                } else {
-                    record.ended
-                }
-            })
-    }
-
     fn last_words(&self, folder: &str, agent: &Identity) -> Option<String> {
         self.read_in("last_words", folder, agent)
             .filter(|_| !self.leaves_to_terminal(Part::LastWords))
@@ -919,7 +895,6 @@ impl Agent for FakeAgent {
             ),
             (Part::Asking, !state.from_terminal.contains(&Part::Asking)),
             (Part::OwnWork, !state.from_terminal.contains(&Part::OwnWork)),
-            (Part::Ended, !state.from_terminal.contains(&Part::Ended)),
             (
                 Part::LastWords,
                 !state.from_terminal.contains(&Part::LastWords),

@@ -3,8 +3,8 @@
 ## Purpose
 flume launching and running a statechart kind on weir's engine beside
 simple kinds: what a launch of one is refused for, the stage template
-flume binds and its sessions, one tick a settle over evidence read at
-one head, a stage's end, the run's end and its submission, and the
+flume binds and its sessions, a settle's ticks, each over evidence read
+at one head, a stage's end, the run's end and its submission, and the
 decisions a caller answers (4, 175 to 178, S76, S77).
 
 ## Requirements
@@ -34,8 +34,8 @@ stage template's text alone and read as before.
 A launch of a statechart kind SHALL be refused, naming it and making
 nothing, where its statechart names a template other than `stage` and
 `command`, a rule other than `every-file`, an evidence other than
-`region.entered`, `place.submission` and `place.submissions`, or any
-effect (4, 175, 178).
+`region.entered`, `place.submission`, `place.submissions` and
+`stage.exit`, or any effect (4, 175, 178).
 
 #### Scenario: A template flume does not bind
 
@@ -102,9 +102,9 @@ final state `passed`, `sent-back` or `stopped` that `stage.end` names
 #### Scenario: The template's ends
 
 - **WHEN** a stage's evidence reads `stage.end` as `passed`, then in another place as `sent-back`, then in a third as `stopped`
-- **THEN** each stage's region `run` moves to the final state of that name at that settle, and the kind's `{ final = "<end>" }` transitions read it at the next (175, 176)
+- **THEN** each stage's region `run` moves to the final state of that name at that settle's tick, and the kind's `{ final = "<end>" }` transitions read it at the next tick, which the same settle takes (175, 176)
 
-### Requirement: Each settle ticks a statechart place once
+### Requirement: Each tick of a statechart place reads one head
 
 A settle of a place of a statechart kind SHALL step its sessions, read
 the place's branch's head once, serve every evidence at it, tick its
@@ -115,12 +115,30 @@ started; flume SHALL move no region itself (176, core.42).
 #### Scenario: One tick over one head
 
 - **WHEN** a statechart place is settled twice with nothing changed between
-- **THEN** the first settle's tick fires what it fires, and the second fires nothing and performs no effect, since every effect's proof is present (74, 176)
+- **THEN** the first settle ticks until a tick fires nothing, and the second's tick fires nothing and performs no effect, since every effect's proof is present (74, 176)
 
-#### Scenario: A sibling sees a move at the next settle
+### Requirement: A tick that fired settles the place again
+
+Where a settle's tick of a statechart place wrote transitions, the
+settle SHALL settle the place again in the same command, a new read at
+the head and one tick, until a tick fires nothing or the settle's bound
+of steps is spent, whether an agent's going quiet, the host's watch or
+a caller's command runs it (46, 176).
+
+#### Scenario: A sibling sees a move at the next tick
 
 - **WHEN** two regions run side by side and one reads the other by `{ region = { name, in } }` as the other moves
-- **THEN** the reader moves at the settle after the one the other moved in (176)
+- **THEN** the reader moves at the tick after the one the other moved in, which the same settle takes (176)
+
+#### Scenario: A stage's end carries the place into the next entry in one settle
+
+- **WHEN** change@13's apply session stops short with found work, its verify session does, or its propose session delivers, and its agent's going quiet settles the place once
+- **THEN** that settle ends the stage, moves the region `main` to the stage the kind enters next and starts that stage's next entry's sessions, a found work's words in their prompt (22, 46, 176)
+
+#### Scenario: A statechart that fires at every tick
+
+- **WHEN** a statechart's transitions fire at every tick
+- **THEN** one settle of its place ticks it more than once, ends within the settle's bound of steps, and leaves the place live with no failure (46, 176)
 
 ### Requirement: A stage's sessions
 
@@ -213,7 +231,8 @@ stage ended SHALL be ended once quiet (31, 112, 131, 175).
 
 Once every top region of a statechart holds a final state and no
 session of its place is live, a place whose kind lands SHALL be
-submitted as after a last stage's delivery, and one whose kind does not
+submitted as after a last stage's delivery, or end where it holds no
+change against its base, and one whose kind does not
 land SHALL wait on its caller, or end done for a role's run (111, 114,
 130, 176).
 
@@ -226,6 +245,11 @@ land SHALL wait on its caller, or end done for a role's run (111, 114,
 
 - **WHEN** a statechart kind that does not land reaches a final state in each top region
 - **THEN** the place waits on its caller, whose done makes its work over (114, 130)
+
+#### Scenario: Nothing changed
+
+- **WHEN** a kind that lands reaches a final state in each top region, and its branch holds no commit
+- **THEN** the place's work is over as `done` and the merge queue is asked for no submission
 
 ### Requirement: The submission's outcome is evidence
 
@@ -335,3 +359,32 @@ Each session SHALL have at most one run, a session that waits for room counting 
 
 - **WHEN** over the fakes, on a host of one agent whose fake drive store speaks versions 1, 2 and 3, build's second session waits for room while its first works, and the first delivers so build passes under a join of `any`
 - **THEN** build's second session reads stopped, and the store holds its `RoomWaitEnded` before test's session's `StageStarted` (30, 70, 175)
+
+### Requirement: A command's exit is evidence
+
+`stage.exit` SHALL read the exit of a command stage's run, an integer, for the transitions of the state that runs it, once that run ended with an exit recorded. It SHALL read nothing for a stage of agents, for a run that works or stopped with no exit recorded, for one that began otherwise than recorded, and in any other state (`each-atom-is-bound-to-one-operation-of-one-seam`).
+
+#### Scenario: A guard reads an exit
+
+- **WHEN** update@1's `main.move` has `{ when = { ev = "stage.exit", is = 4 }, to = "passed" }`, and its run exits 4
+- **THEN** the region `main` moves to `passed` and no agent opens
+
+#### Scenario: An exit no guard names
+
+- **WHEN** that `main.move` also has `{ when = { final = "failed" }, to = "fix" }`, and its run exits 2
+- **THEN** the run reads `failed` and `main.fix`'s agent starts with the failure's words
+
+#### Scenario: The exit is read before the failure
+
+- **WHEN** `main.move` lists its transition on `failed` before its transition on the exit 4, and its run exits 4
+- **THEN** the region moves to `passed`, and `main.fix` never starts
+
+#### Scenario: A kind that does not read the exit
+
+- **WHEN** update@1, which reads no `stage.exit`, has its move exit 4
+- **THEN** the run reads `failed` and `main.fix`'s agent starts, as for any exit but 0
+
+#### Scenario: A start that differed
+
+- **WHEN** the launcher's word says that the move began otherwise than recorded, and an exit 4 is recorded
+- **THEN** no guard on the exit holds, and the run's failure goes to `main.fix`

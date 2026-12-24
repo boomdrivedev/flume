@@ -7,9 +7,9 @@
 
 use flume_seams::telemetry::{self as keys, Value};
 use flume_seams::{
-    Attributes, HeldState, HoldOn, HostReading, IntentKey, Over, Phase, PlacesStanding, Seconds,
-    Signal, StageState, StartHeld, StopKind, StreamAgents, TraceHeld, Verdict, WaitHeld, WaitParty,
-    Waits,
+    Attributes, HeldState, HoldOn, HostReading, IntentKey, Observation, Over, Phase,
+    PlacesStanding, Seconds, Signal, StageState, StartHeld, StopKind, StreamAgents, TraceHeld,
+    Verdict, WaitHeld, WaitParty, Waits,
 };
 
 /// The resource attributes an agent of flume's is given: its place's
@@ -98,16 +98,17 @@ impl crate::Engine {
     /// Hands on the host's reading at a settle of every place: the places
     /// standing, counted by kind, state in the list's words and whom they
     /// wait on, a tidied place's kept document none of them; and each
-    /// stream's agents running and room, as status reads the room.
+    /// stream's agents running and room, as status reads the room. One
+    /// reading of the places gives it all.
     pub(crate) fn read_host(&self) {
         let mut counted: std::collections::BTreeMap<(String, String, Option<String>), u64> =
             std::collections::BTreeMap::new();
-        for read in self.store.read_every() {
-            let held = &read.state;
+        let every = self.every_held();
+        for held in &every {
             if matches!(held.phase, Phase::Tidied { .. }) {
                 continue;
             }
-            let (state, on) = self.state_of_place(held);
+            let (state, on) = self.state_of_place(&every, held);
             let on = on.map(|on| party_of(on).to_string());
             *counted
                 .entry((held.place.kind.name.clone(), state, on))
@@ -123,7 +124,7 @@ impl crate::Engine {
             })
             .collect();
         let streams = self
-            .queue()
+            .queue_seen(&every, &crate::observe::Seen::default())
             .streams
             .iter()
             .map(|(stream, room)| StreamAgents {
@@ -252,7 +253,7 @@ pub(crate) fn waits_of(held: &HeldState) -> Vec<WaitRead> {
         });
     }
     for stage in &held.stages {
-        if let Some(start) = stage.start.as_ref().filter(|start| start.live) {
+        if let Some(start) = stage.start.as_ref().filter(|start| !start.exited()) {
             if start.asking_since.is_some() && stage.state.running() {
                 waits.push(WaitRead {
                     on: WaitParty::Person,
@@ -263,6 +264,18 @@ pub(crate) fn waits_of(held: &HeldState) -> Vec<WaitRead> {
         }
     }
     waits
+}
+
+/// How an agent exited, in its serde form's word.
+fn exit_word(exit: &flume_seams::Exit) -> String {
+    serde_json::to_value(exit)
+        .ok()
+        .and_then(|value| {
+            value
+                .get("why")
+                .and_then(|why| why.as_str().map(str::to_string))
+        })
+        .unwrap_or_default()
 }
 
 /// Why a place waits on its caller, in its serde form.
@@ -411,6 +424,55 @@ pub(crate) fn signals_between(
                 &start_span,
                 "stuck",
                 stage_attributes(&place, &name, start.n),
+            ));
+        }
+        // The first write of a start's agent read unknown, and the write of
+        // its exit, each one record under the start's span; the unknown's
+        // words go as a warning, so no record carries them
+        // (one-observation-says-whether-a-starts-agent-lives,
+        // each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
+        let was_observed = was_start
+            .filter(|_| same)
+            .and_then(|was| was.observed.as_ref())
+            .map(|observed| &observed.observation);
+        match start
+            .observed
+            .as_ref()
+            .map(|observed| &observed.observation)
+        {
+            Some(Observation::Unknown { .. })
+                if same && !matches!(was_observed, Some(Observation::Unknown { .. })) =>
+            {
+                signals.push(record(
+                    &start_span,
+                    "agent unknown",
+                    room_attributes(&place, &name, start),
+                ));
+            }
+            Some(Observation::Exited { exit })
+                if same && !was_observed.is_some_and(Observation::exited) =>
+            {
+                signals.push(record(
+                    &start_span,
+                    "agent exited",
+                    stage_attributes(&place, &name, start.n)
+                        .with(keys::AGENT_EXIT, exit_word(exit)),
+                ));
+            }
+            _ => {}
+        }
+        // The write that first records the agent of a start closed never
+        // begun not quiet sends one record under the start's span, naming
+        // the room it holds: the place's stream, the start's account and
+        // its label (a-start-holds-room-only-while-its-agent-lives).
+        let was_outliving = was_start
+            .filter(|_| same)
+            .is_some_and(|was| was.outlives_since.is_some());
+        if start.outlives_since.is_some() && !was_outliving {
+            signals.push(record(
+                &start_span,
+                "agent holds room",
+                room_attributes(&place, &name, start),
             ));
         }
     }
@@ -650,6 +712,20 @@ fn stage_attributes(place: &Attributes, stage: &str, start: u32) -> Attributes {
         .with(keys::START, start)
 }
 
+/// What a record of the room a start's agent holds names: the place's
+/// facts, its stream among them, the stage and start, and the account and
+/// label the start runs under, where it runs under one.
+fn room_attributes(place: &Attributes, stage: &str, start: &StartHeld) -> Attributes {
+    let mut attributes = stage_attributes(place, stage, start.n);
+    if let Some(account) = &start.account {
+        attributes = attributes.with(keys::ACCOUNT, format!("{}/{}", account.pool, account.name));
+    }
+    if let Some(label) = &start.label {
+        attributes = attributes.with(keys::LABEL, label.name.clone());
+    }
+    attributes
+}
+
 /// What a start's span names: its stage and number, its repetition where
 /// its stage repeats, its program, the conversation its agent runs and
 /// the account it runs under.
@@ -780,6 +856,7 @@ pub(crate) mod tests {
             done_controls: vec![],
             take: flume_seams::TakeHeld::default(),
             start_holds: vec![],
+            contested: None,
         }
     }
 
@@ -835,7 +912,6 @@ pub(crate) mod tests {
                 text: format!("the brief: {PHRASE}"),
                 ..Prompt::default()
             },
-            live: true,
             begun_at: Some(at),
             first_quiet: None,
             last_head: Revision::new("c1"),
@@ -858,11 +934,18 @@ pub(crate) mod tests {
             handing: None,
             messages: vec![],
             counts: None,
+            boom: None,
+            asked: None,
             span: None,
             asking_since: None,
             waiting_read: None,
             unread_since: None,
             own_work_since: None,
+            named: false,
+            unanswered: None,
+            observed: None,
+            outlives_since: None,
+            ended_quiet_at: None,
         }
     }
 
@@ -1098,6 +1181,62 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn an_agent_that_holds_room_past_its_close_goes_once_under_its_start() {
+        // The write that first records a never-begun start's agent not
+        // quiet sends one record under the start's span, naming its stream,
+        // account and label; a write that keeps it sends none
+        // (a-start-holds-room-only-while-its-agent-lives).
+        let mut ids = counted();
+        let launched = held();
+        let mut first = launched.clone();
+        write(None, &mut first, 100, &mut ids);
+        let mut started = running(first.clone(), StageState::Started, 1, 160);
+        write(Some(&first), &mut started, 160, &mut ids);
+        let span = started.stages[0].start.as_ref().unwrap().span.clone();
+        let mut never = started.clone();
+        never.stages[0].state = StageState::NeverBegun;
+        write(Some(&started), &mut never, 400, &mut ids);
+        let mut outlives = never.clone();
+        let start = outlives.stages[0].start.as_mut().unwrap();
+        start.outlives_since = Some(460);
+        start.label = Some(flume_seams::LabelHeld {
+            name: "operation".into(),
+            from: flume_seams::LabelFrom::Kind,
+            selector: None,
+        });
+        let signals = write(Some(&never), &mut outlives, 460, &mut ids);
+        let holds: Vec<_> = signals
+            .iter()
+            .filter_map(|signal| match signal {
+                Signal::Record {
+                    event,
+                    span: under,
+                    attributes,
+                    ..
+                } if event == "agent holds room" => Some((under.clone(), attributes.clone())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(holds.len(), 1, "{:?}", named(&signals));
+        let (under, attributes) = &holds[0];
+        assert_eq!(Some(under), span.as_ref(), "under the start's span");
+        assert_eq!(attributes[keys::STREAM], text("default"));
+        assert_eq!(attributes[keys::ACCOUNT], text("work/work-1"));
+        assert_eq!(attributes[keys::LABEL], text("operation"));
+        let mut again = outlives.clone();
+        again.stages[0].start.as_mut().unwrap().outlives_since = Some(460);
+        again.priority = 3;
+        let signals = write(Some(&outlives), &mut again, 520, &mut ids);
+        assert!(
+            !named(&signals)
+                .iter()
+                .any(|event| event == "agent holds room"),
+            "said once: {:?}",
+            named(&signals)
+        );
+    }
+
+    #[test]
     fn a_start_its_end_and_its_wait() {
         // A first start runs and stops short needing an answer, the place
         // waits forty minutes on its caller, and the retry's start
@@ -1120,7 +1259,6 @@ pub(crate) mod tests {
         assert_eq!(span.as_ref().map(String::len), Some(16));
 
         let mut short = running(started.clone(), StageState::EndedShort, 1, 160);
-        short.stages[0].start.as_mut().unwrap().live = false;
         short.stages[0].end = Some(StageEnd {
             needs: Some(StopKind::NeedsAnswer),
             words: Some(format!("{PHRASE}: which way?")),
@@ -1169,9 +1307,18 @@ pub(crate) mod tests {
         assert!(retried.waits.is_empty());
 
         let mut delivered = running(retried.clone(), StageState::Delivered, 2, 6160);
-        delivered.stages[0].start.as_mut().unwrap().live = false;
+        delivered.stages[0].start.as_mut().unwrap().observed = Some(flume_seams::Observed {
+            observation: flume_seams::Observation::Exited {
+                exit: flume_seams::Exit::Ended,
+            },
+            at: 0,
+        });
         let signals = write(Some(&retried), &mut delivered, 9760, &mut ids);
-        assert_eq!(named(&signals), ["span code", "end"]);
+        assert_eq!(
+            named(&signals),
+            ["span code", "end", "agent exited"],
+            "its agent's exit written with its close"
+        );
         let (_, from, to, attributes) = span_named(&signals, "code");
         assert_eq!((from, to), (6160, 9760));
         assert_eq!(attributes[keys::START], Value::Number(2));
@@ -1264,7 +1411,6 @@ pub(crate) mod tests {
         let mut working = running(launched.clone(), StageState::Begun, 1, 200);
         write(Some(&launched), &mut working, 200, &mut ids);
         let mut dropped = running(working.clone(), StageState::Stopped, 1, 200);
-        dropped.stages[0].start.as_mut().unwrap().live = false;
         dropped.phase = Phase::Over {
             over: Over::Dropped,
             kept: None,
@@ -1444,12 +1590,13 @@ pub(crate) mod tests {
         pub agent: std::sync::Arc<flume_fakes::FakeAgent>,
         pub terminal: std::sync::Arc<flume_fakes::FakeTerminal>,
         pub telemetry: std::sync::Arc<flume_fakes::FakeTelemetry>,
+        pub kinds: std::sync::Arc<flume_fakes::FakeKinds>,
         resolver: std::sync::Arc<flume_fakes::FakeResolver>,
         history: std::sync::Arc<flume_fakes::FakeHistory>,
         /// The host's fetcher each engine of the world reads each act's
         /// base through, over the fake git on the fake host's clock
         /// (flume-reads-whether-a-host-runs-sluice-from-one-fact).
-        fetcher: std::sync::Arc<flume_fakes::FakeFetcher>,
+        pub fetcher: std::sync::Arc<flume_fakes::FakeFetcher>,
     }
 
     impl World {
@@ -1491,7 +1638,7 @@ pub(crate) mod tests {
             let queue = Arc::new(FakeMergeQueue::new(git.clone()));
             let terminal = Arc::new(FakeTerminal::new(host.clone()));
             let agent = Arc::new(FakeAgent::new(terminal.clone()));
-            let resolver = Arc::new(FakeResolver::new(kinds));
+            let resolver = Arc::new(FakeResolver::new(kinds.clone()));
             resolver.bind_no_tool_place(place.clone());
             resolver.bind_place("trees", place);
             resolver.bind_merge_queue("queue", queue.clone());
@@ -1508,6 +1655,7 @@ pub(crate) mod tests {
                 agent,
                 terminal,
                 telemetry: Arc::new(FakeTelemetry::default()),
+                kinds,
                 resolver,
             }
         }
@@ -1676,6 +1824,93 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn an_agents_unknown_and_its_exit_each_go_once_under_its_start() {
+        // The first settle that writes a start's agent unknown sends one
+        // record of it, its words a warning, and the settles after it none;
+        // the settle that writes its exit sends one record naming how
+        // (one-observation-says-whether-a-starts-agent-lives).
+        let world = World::new();
+        let (id, identity) = begun(&world, "one");
+        world.engine().update(&id, |held| {
+            let start = held.stages[0].start.as_mut().unwrap();
+            start.account = Some(AccountHeld {
+                pool: "work".into(),
+                name: "work-1".into(),
+                from: AccountFrom::Strategy,
+                pool_from: None,
+            });
+            start.label = Some(flume_seams::LabelHeld {
+                name: "operation".into(),
+                from: flume_seams::LabelFrom::Kind,
+                selector: None,
+            });
+            Step::Write(())
+        });
+        world.telemetry.clear();
+        world.terminal.lose(&identity);
+        for _ in 0..3 {
+            world.host.advance(60);
+            world.engine().settle(Some(&id));
+        }
+        let span = world.store.held(&id).unwrap().stages[0]
+            .start
+            .as_ref()
+            .unwrap()
+            .span
+            .clone();
+        let records = |event: &str| -> Vec<flume_seams::Attributes> {
+            world
+                .telemetry
+                .signals()
+                .into_iter()
+                .filter_map(|signal| match signal {
+                    Signal::Record {
+                        event: named,
+                        span: under,
+                        attributes,
+                        ..
+                    } if named == event => {
+                        assert_eq!(Some(under), span, "{event} under the start's span");
+                        Some(attributes)
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        let unknown = records("agent unknown");
+        assert_eq!(unknown.len(), 1, "said once");
+        assert_eq!(
+            (
+                unknown[0].get(keys::ACCOUNT).map(ToString::to_string),
+                unknown[0].get(keys::LABEL).map(ToString::to_string)
+            ),
+            (Some("work/work-1".into()), Some("operation".into())),
+            "the room the unknown names"
+        );
+        let warned = world
+            .telemetry
+            .signals()
+            .into_iter()
+            .filter(|signal| {
+                matches!(signal, Signal::Warning { words, .. } if words.contains(flume_fakes::FAKE_LOST))
+            })
+            .count();
+        assert_eq!(warned, 1, "its words, once");
+        assert!(records("agent exited").is_empty());
+        world.terminal.reach(&identity);
+        world.terminal.kill(&identity);
+        world.engine().settle(Some(&id));
+        let exited = records("agent exited");
+        assert_eq!(exited.len(), 1, "{:?}", world.telemetry.events());
+        assert_eq!(
+            exited[0].get(keys::AGENT_EXIT).map(ToString::to_string),
+            Some("gone".to_string())
+        );
+        world.engine().settle(Some(&id));
+        assert_eq!(records("agent exited").len(), 1, "its exit, once");
+    }
+
+    #[test]
     fn a_persons_wait_opens_and_ends_at_the_settles_that_read_it() {
         // A settle that reads the agent asking a person writes since when,
         // which opens the place's wait on a person; the settle that reads
@@ -1817,6 +2052,76 @@ pub(crate) mod tests {
         assert_eq!(encode("fix/one"), "fix/one");
         assert_eq!(encode("a,b=c d"), "a%2Cb%3Dc%20d");
     }
+
+    #[test]
+    fn the_hosts_reading_and_the_list_read_the_places_once() {
+        // 20 base places, each with one live place on its branch.
+        let world = World::new();
+        for n in 0..20 {
+            let branch = format!("train/{n}");
+            let mut base = held();
+            base.place.id = flume_seams::PlaceId::new(format!("/data/places/x/train--{n}"));
+            base.place.name = n.to_string();
+            base.place.branch = branch.clone();
+            base.place.kind.name = "train".into();
+            base.place.kind.lands = true;
+            base.place.kind.stages = vec![];
+            base.stages = vec![];
+            base.current = None;
+            let mut on_it = held();
+            on_it.place.id = flume_seams::PlaceId::new(format!("/data/places/x/fix--{n}"));
+            on_it.place.name = n.to_string();
+            on_it.place.branch = format!("fix/{n}");
+            on_it.place.base = branch;
+            for state in [base, on_it] {
+                let state = crate::tests::seeded(&world.drive, state);
+                world.store.put(&state.place.id.clone(), state);
+            }
+        }
+        let engine = world.engine();
+        let read_once = |by: &str| {
+            assert_eq!(
+                (
+                    world.store.log.count("read_every"),
+                    world.drive.log.count("places_of"),
+                    world.drive.log.count("places"),
+                ),
+                (1, 1, 0),
+                "the readings of the places by {by}"
+            );
+            world.store.log.clear();
+            world.drive.log.clear();
+        };
+        world.store.log.clear();
+        world.drive.log.clear();
+        world.telemetry.clear();
+        engine.read_host();
+        read_once("the host's reading");
+        let signals = world.telemetry.signals();
+        let [Signal::Host(reading)] = signals.as_slice() else {
+            panic!("no one reading of the host: {signals:?}");
+        };
+        let on_places: Vec<_> = reading
+            .places
+            .iter()
+            .filter(|standing| standing.kind == "train")
+            .map(|standing| (standing.on.as_deref(), standing.count))
+            .collect();
+        assert_eq!(on_places, [(Some("places"), 20)]);
+
+        let crate::Answer::List { places, .. } = engine.list(false) else {
+            panic!("the list answered otherwise");
+        };
+        read_once("the list");
+        assert_eq!(places.len(), 40);
+        for base in places
+            .iter()
+            .filter(|place| place.name.starts_with("train"))
+        {
+            assert!(base.line.contains("1 on its branch"), "{}", base.line);
+        }
+    }
+
     #[test]
     fn the_hosts_reading_names_no_place() {
         // A settle of the watch's hands on one reading of the host: the

@@ -871,7 +871,7 @@ fn live(world: &World, id: &PlaceId) -> bool {
     world.held(id).is_some_and(|held| {
         held.stages
             .iter()
-            .any(|stage| stage.start.as_ref().is_some_and(|start| start.live))
+            .any(|stage| stage.start.as_ref().is_some_and(|start| !start.exited()))
     })
 }
 

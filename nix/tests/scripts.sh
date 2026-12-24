@@ -91,6 +91,20 @@ expect "$named" 'settings.host.main_checkouts = "Code" evaluates' [ "$status" -n
 expect "$named" "its failure names no services.flume.settings.host.main_checkouts: $err" \
   says "$err" "services.flume.settings.host.main_checkouts"
 
+named="A set's version flume does not read"
+fresh
+fails setVersion
+expect "$named" 'settings.set.version = "v0.55.4" evaluates' [ "$status" -ne 0 ]
+expect "$named" "its failure names no services.flume.settings.set.version: $err" \
+  says "$err" "services.flume.settings.set.version"
+
+named="A set's tool's version flume does not read"
+fresh
+fails setToolVersion
+expect "$named" 'settings.set.tools.sluice = "latest" evaluates' [ "$status" -ne 0 ]
+expect "$named" "its failure names no services.flume.settings.set.tools.sluice: $err" \
+  says "$err" "services.flume.settings.set.tools.sluice"
+
 named="A path value"
 fresh
 fails path

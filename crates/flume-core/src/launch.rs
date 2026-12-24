@@ -568,7 +568,7 @@ impl Engine {
     /// take reads its base now, so a decision the copy got wrong is a take
     /// its launch refuses or a decline the next run of the lead decides
     /// again.
-    fn base_held(
+    pub(crate) fn base_held(
         &self,
         repository: &str,
         base: &str,
@@ -680,6 +680,9 @@ impl Engine {
     /// no stages runs only when it lands, as a base place's kind does
     /// (a-base-place-is-a-branch-the-merge-queue-lands-on-and-nothing-more),
     /// or when it is a statechart kind, whose stages are its statechart's.
+    /// A stage that delivers a report outside the place's own folder
+    /// refuses it, naming the kind and the stage, a base place's fix kind
+    /// among them (a-steps-report-is-written-where-no-gate-reads).
     fn runs(kind: &Kind, identity: &KindIdentity) -> Result<(), String> {
         let named = format!("the kind {identity}");
         if kind.stages.is_empty() && !kind.lands && !kind.is_statechart() {
@@ -707,6 +710,8 @@ impl Engine {
                     stage.name
                 ));
             }
+            reports_lie_in_the_own_folder(&stage.deliverables)
+                .map_err(|why| format!("{named}'s stage {} {why}", stage.name))?;
         }
         Ok(())
     }
@@ -1271,13 +1276,20 @@ impl Engine {
             waiting: None,
             stall_after: launch.stall_after.unwrap_or(STALL_AFTER),
             fixes: vec![],
+            contested: None,
             forecast: None,
             trace: None,
             waits: vec![],
             chart,
             done_moves: vec![],
             done_controls: vec![],
-            take: TakeHeld::default(),
+            // A base place follows every take of its branch from its
+            // launch
+            // (a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask).
+            take: TakeHeld {
+                follows: crate::base::base_place(&kind),
+                ..TakeHeld::default()
+            },
             start_holds: vec![],
         };
         // Each stage's agent resolved, and the stream's terminal asked
@@ -1508,8 +1520,64 @@ impl Engine {
         // refuses nothing of the launch
         // (a-worktree-names-its-one-submitter).
         self.claim_worktree(&id);
-        let place_ref = held.place.place_ref();
-        let readiness = place_seam.ready(&place_ref, &base_revision);
+        // Under flume host the readiness runs beside the place's task, and
+        // its conclusion starts the stage that follows it, so the settle or
+        // the act that made the place waits on none of it; the place is
+        // being made meanwhile (a-readiness-runs-beside-its-places-task).
+        if let Some(beside) = &self.beside {
+            let (place, base) = (id.clone(), base_revision.clone());
+            beside(Box::new(move |core: &Engine| {
+                core.ready_beside(&place, &base)
+            }));
+            return self
+                .store
+                .read(&id)
+                .map(|read| read.state)
+                .ok_or_else(|| format!("the place {id} was removed while it was launched"));
+        }
+        let readiness = place_seam.ready(&held.place.place_ref(), &base_revision);
+        self.conclude_ready(&id, readiness)
+    }
+
+    /// The readiness of the place `id` that a launch made, run beside its
+    /// place's task at `base`, then concluded as a launch concludes it,
+    /// where the place is still being made; a place whose seams no longer
+    /// bind is refused as a launch is
+    /// (a-readiness-runs-beside-its-places-task).
+    fn ready_beside(&self, id: &PlaceId, base: &Revision) {
+        let Some(read) = self.store.read(id) else {
+            return;
+        };
+        if !matches!(read.state.phase, Phase::Making { .. }) {
+            return;
+        }
+        let readiness = match self.bound(&read.state.place) {
+            Ok(bound) => bound.place.ready(&read.state.place.place_ref(), base),
+            Err(reason) => {
+                let reason = self.refuse_launch(id, reason);
+                self.log(&format!("the launch of {id} was refused: {reason}"));
+                return;
+            }
+        };
+        if let Err(reason) = self.conclude_ready(id, readiness) {
+            self.log(&reason);
+        }
+    }
+
+    /// The conclusion of the readiness of the place `id`, made by a
+    /// launch: `readiness` written, then, for a statechart place, the place
+    /// live and settled once, its first tick starting its first stage; for
+    /// any other, its first stage started unless that readiness failed and
+    /// the kind waits on it, or a hold or the stage's own wait holds it,
+    /// and the place live. It gives the place's held state.
+    fn conclude_ready(&self, id: &PlaceId, readiness: Readiness) -> Result<HeldState, String> {
+        let held = self
+            .store
+            .read(id)
+            .map(|read| read.state)
+            .ok_or_else(|| format!("the place {id} was removed while it was launched"))?;
+        let id = id.clone();
+        let kind = held.place.kind.clone();
         let failed = readiness.failed().is_some();
         if kind.is_statechart() {
             // A statechart place's first stage starts at its first tick, in
@@ -2080,7 +2148,7 @@ impl Engine {
     /// statechart's own place is designed; and a held text that the kinds
     /// seam cannot read back. By `weir_engine::names` over the statechart,
     /// it refuses a template other than `stage` and `command`, an evidence
-    /// other than the kind's three, and any effect
+    /// other than the kind's four, and any effect
     /// (each-atom-is-bound-to-one-operation-of-one-seam). For each state
     /// that runs the stage template, it refuses no stage parameters, no
     /// prompt, no agent listed, no deliverable or one that flume cannot
@@ -2295,9 +2363,40 @@ fn chart_command_runs(stage: &ChartStage, at: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The place's own folder, as a report's path names it.
+const OWN_FOLDER: &str = "{{state}}";
+
+/// Refuses a stage's `report:<path>` that does not lie in the place's own
+/// folder: one whose path does not start `{{state}}/`, or whose rest is
+/// empty, starts `/` or holds a `..` part. Every other form passes,
+/// `committed:<path>` among them, which lies inside the place in a commit
+/// (a-steps-report-is-written-where-no-gate-reads).
+fn reports_lie_in_the_own_folder(deliverables: &[Deliverable]) -> Result<(), String> {
+    for deliverable in deliverables {
+        let Deliverable::Report { path } = deliverable else {
+            continue;
+        };
+        let inside = path
+            .strip_prefix(OWN_FOLDER)
+            .and_then(|rest| rest.strip_prefix('/'))
+            .is_some_and(|rest| {
+                !rest.is_empty()
+                    && !rest.starts_with('/')
+                    && !rest.split('/').any(|part| part == "..")
+            });
+        if !inside {
+            return Err(format!(
+                "delivers the report {path}, which lies outside the place's own folder: a report lies in the place's own folder, as report:{OWN_FOLDER}/<path>, where no gate reads it (4, 24, 128)"
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Refuses a stage that the stage template runs and flume cannot run,
-/// naming it as `at`
-/// (a-statechart-kind-composes-the-templates-rules-and-atoms-flume-binds).
+/// naming it as `at`, a report outside the place's own folder among it
+/// (a-statechart-kind-composes-the-templates-rules-and-atoms-flume-binds,
+/// a-steps-report-is-written-where-no-gate-reads).
 fn chart_stage_runs(stage: &ChartStage, at: &str) -> Result<(), String> {
     if stage.prompt.is_none() {
         return Err(format!("{at} names no prompt for its sessions (4, C.2)"));
@@ -2314,6 +2413,7 @@ fn chart_stage_runs(stage: &ChartStage, at: &str) -> Result<(), String> {
             "{at} names a deliverable flume cannot read: {spelled} (4, 24)"
         ));
     }
+    reports_lie_in_the_own_folder(&stage.deliverables).map_err(|why| format!("{at} {why}"))?;
     match &stage.agents {
         ChartAgents::Rule { rule, pattern } => {
             if rule != atoms::EVERY_FILE {
@@ -2577,5 +2677,49 @@ mod tests {
             Err("could not read from remote".into()),
             "refused for the fetcher's words"
         );
+    }
+
+    /// A report lies in the place's own folder, as
+    /// `report:{{state}}/<path>`, and a committed report inside the place
+    /// (a-steps-report-is-written-where-no-gate-reads).
+    #[test]
+    fn a_report_lies_in_the_places_own_folder() {
+        use super::reports_lie_in_the_own_folder;
+        use flume_seams::Deliverable;
+        let report = |path: &str| {
+            vec![Deliverable::Report {
+                path: path.to_string(),
+            }]
+        };
+        for path in ["{{state}}/notes.md", "{{state}}/out/notes.md"] {
+            assert_eq!(
+                reports_lie_in_the_own_folder(&report(path)),
+                Ok(()),
+                "{path}"
+            );
+        }
+        let committed = vec![Deliverable::CommittedReport {
+            path: "notes.md".into(),
+        }];
+        assert_eq!(reports_lie_in_the_own_folder(&committed), Ok(()));
+        for path in [
+            "notes.md",
+            "out/notes.md",
+            "/tmp/notes.md",
+            "{{state}}",
+            "{{state}}/",
+            "{{state}}notes.md",
+            "{{state}}/../notes.md",
+        ] {
+            let refused = reports_lie_in_the_own_folder(&report(path))
+                .expect_err(&format!("{path} is refused"));
+            assert!(
+                refused.contains(&format!("report {path},"))
+                    && refused.contains("report:{{state}}/<path>")
+                    && refused.contains("own folder")
+                    && refused.contains("no gate reads it"),
+                "{refused}"
+            );
+        }
     }
 }

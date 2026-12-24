@@ -154,7 +154,7 @@ impl Engine {
                         );
                     }
                 }
-                self.with_start(id, &identity, |start, _| start.live = false);
+                self.record_of(id, Some(&identity));
             }
             // A place whose kind holds a conversation is kept while a
             // process runs its last conversation start's session, or flume
@@ -236,6 +236,11 @@ impl Engine {
                 };
                 Step::Write(())
             });
+        }
+        // The place tidied, no watch of its starts is kept
+        // (an-agent-lives-until-its-machine-sends-its-exit).
+        for start in held.stages.iter().filter_map(|stage| stage.start.as_ref()) {
+            self.forget_watch(&start.identity);
         }
         // A standing role's place has no branch: none is removed or kept
         // for it.

@@ -124,6 +124,7 @@ fn repository_status() -> RepositoryStatus {
             refused: Some("the kind flume/fix@1 lands, and no merge queue lands it".into()),
         }],
         copies: Some(copies()),
+        last_read: Some(last_read()),
     }
 }
 
@@ -375,6 +376,20 @@ fn place_status() -> PlaceStatus {
                 read: Part::SendBack.read().into(),
             }],
             unscoped: Some("no user manager".into()),
+            observation: Observation::Lives {
+                doing: Some(Doing::Working),
+                said: Some(Said {
+                    started: Reading::Yes,
+                    received: Reading::Yes,
+                    asking: Reading::No,
+                }),
+            },
+            recorded: Some(Observed {
+                observation: Observation::ComingUp,
+                at: 1_000,
+            }),
+            since: None,
+            outlives_since: Some(1_200),
         }),
         head: Some(Revision::new("c3")),
         delivered: Some(false),
@@ -441,6 +456,7 @@ fn place_status() -> PlaceStatus {
                 act: Some(Act::Retry),
                 handed: true,
                 sent: Some(131),
+                ask: None,
             },
         }),
         waits_on_session: Some(SessionWait {
@@ -742,8 +758,12 @@ fn place_status() -> PlaceStatus {
                 head: Revision::new("aaa111"),
                 onto: Revision::new("c0ffee"),
                 files: vec!["README.md".into()],
-                with: vec!["#7".into()],
-                words: "would conflict: README.md with #7".into(),
+                with: vec!["#7 (bolt/x)".into()],
+                words: "would conflict: README.md with #7 (bolt/x)".into(),
+                entries: vec![Contester {
+                    id: "7".into(),
+                    from: "bolt/x".into(),
+                }],
             },
         }),
         fixes: vec![
@@ -759,6 +779,7 @@ fn place_status() -> PlaceStatus {
                 ended: FixEnded::Landed {
                     commit: Revision::new("abc123"),
                 },
+                onto: Some(Revision::new("beef00")),
             },
             BaseFix {
                 number: 2,
@@ -771,6 +792,7 @@ fn place_status() -> PlaceStatus {
                 ended: FixEnded::Refused {
                     reason: "the branch mend/spring-2 already exists".into(),
                 },
+                onto: None,
             },
         ],
         fix_of: Some(FixOf {
@@ -783,7 +805,23 @@ fn place_status() -> PlaceStatus {
         notes_of: None,
         statechart: None,
         agents: vec![],
-        checkouts: vec![],
+        checkouts: vec![CheckoutStatus {
+            repository: "/code/one".into(),
+            address: Some("acme/one".into()),
+            folder: "one".into(),
+            base: "main".into(),
+            revision: Revision::new("abc123"),
+            moved_at: Some(1_700_000_800),
+            base_from: Some(BaseFrom::Origin),
+            unmoved: None,
+            read: PlaceRead::Live {
+                branch: "(detached)".into(),
+                head: Revision::new("abc123"),
+                holds: Holds::default(),
+            },
+            copies: Some(copies()),
+            last_read: Some(last_read()),
+        }],
         take: Some(TakeStatus {
             number: 1,
             submission: Some("4".into()),
@@ -794,7 +832,22 @@ fn place_status() -> PlaceStatus {
                 commit: Revision::new("e1e1"),
             },
         }),
+        contested: Some(ContestedHeld {
+            cause: FixCause::Conflicted {
+                submission: "1206".into(),
+            },
+            queue: "main".into(),
+            with: vec![Contester {
+                id: "1205".into(),
+                from: "bolt/x".into(),
+            }],
+            onto: Some(Revision::new("0eb530f9")),
+            files: vec!["README.md".into()],
+            words: "conflict on main: README.md with #1205 (bolt/x)".into(),
+            since: 1_700_000_950,
+        }),
         copies: Some(copies()),
+        last_read: Some(last_read()),
     }
 }
 
@@ -808,6 +861,15 @@ fn copies() -> CopiesStatus {
         refused: Some("could not read from the remote".into()),
         age: Some(60),
     }])
+}
+
+/// A status's part as last read, every field present.
+fn last_read() -> LastReadStatus {
+    LastReadStatus {
+        at: 1_700_001_000,
+        age: 60,
+        words: "the merge queue did not answer in 10s".into(),
+    }
 }
 
 /// A place's line, every part present.
@@ -840,6 +902,30 @@ fn queued() -> Queued {
     }
 }
 
+/// A start behind a count of room, every field of it given.
+fn holding_start() -> HoldingStart {
+    HoldingStart {
+        place: PlaceId::new("/r/places/fix--one"),
+        stage: "code".into(),
+        identity: "flume:r:fix--one:code:1".into(),
+        state: StageState::Begun,
+        stream: "work".into(),
+        label: Some("operation".into()),
+        account: Some(HoldingAccount {
+            pool: "work".into(),
+            name: "work-2".into(),
+        }),
+        observation: Observation::Lives {
+            doing: Some(Doing::Working),
+            said: Some(Said {
+                started: Reading::Yes,
+                received: Reading::Yes,
+                asking: Reading::No,
+            }),
+        },
+    }
+}
+
 fn host_status() -> HostStatus {
     HostStatus {
         expired: vec![ExpiredEnd {
@@ -853,6 +939,7 @@ fn host_status() -> HostStatus {
         }],
         notes: vec![],
         running: 2,
+        holding: vec![holding_start(), holding_start()],
         bound: Some(2),
         room: Some(0),
         queue: vec![queued()],
@@ -880,6 +967,7 @@ fn host_status() -> HostStatus {
             priority: 10,
             running: 2,
             starts: vec![],
+            holding: vec![holding_start(), holding_start()],
             bound: Some(2),
             room: Some(0),
             queue: vec![queued()],
@@ -890,6 +978,7 @@ fn host_status() -> HostStatus {
                 reserve: 2,
                 keep_free: 1,
                 running: 1,
+                holding: vec![holding_start()],
                 waiting: 1,
             }],
             reserves: Reserves::Held,
@@ -944,6 +1033,7 @@ fn host_status() -> HostStatus {
                     name: "work-1".into(),
                     program: "agent".into(),
                     running: 0,
+                    holding: vec![],
                     bound: None,
                     spent_until: None,
                     spent_unread: None,
@@ -960,6 +1050,7 @@ fn host_status() -> HostStatus {
                     name: "work-2".into(),
                     program: "agent".into(),
                     running: 2,
+                    holding: vec![holding_start(), holding_start()],
                     bound: Some(4),
                     spent_until: Some(54_000),
                     spent_unread: Some("You've hit your limit".into()),
@@ -994,6 +1085,7 @@ fn host_status() -> HostStatus {
                     name: "work-3".into(),
                     program: "agent".into(),
                     running: 0,
+                    holding: vec![],
                     bound: None,
                     spent_until: None,
                     spent_unread: None,
@@ -1119,14 +1211,14 @@ fn host_status() -> HostStatus {
             }),
             standing_role: None,
         }],
-        watch: Watch::Bound { seconds: 30 },
+        watch: HostWatch::Bound { seconds: 30 },
         watch_settled: Some(47_400),
         watch_ended: Some(47_410),
         watch_lapsed: Some(47_460),
         terminals: vec![TerminalStatus {
             profile: Some("fake".into()),
             kept: vec!["the workspace r main, held by the pane w1:p3".into()],
-            watch: Watch::None,
+            watch: HostWatch::None,
         }],
         bases: vec![BaseClues {
             repository: "/r".into(),
@@ -1780,6 +1872,17 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "status.host.queue[].wants.stream",
             "status.host.room",
             "status.host.running",
+            "status.host.holding",
+            "status.host.holding[].place",
+            "status.host.holding[].stage",
+            "status.host.holding[].identity",
+            "status.host.holding[].state",
+            "status.host.holding[].stream",
+            "status.host.holding[].label",
+            "status.host.holding[].account",
+            "status.host.holding[].account.pool",
+            "status.host.holding[].account.name",
+            "status.host.holding[].observation",
             "status.host.sources",
             "status.host.sources[].cannot_read",
             "status.host.sources[].kinds",
@@ -1806,6 +1909,17 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "status.host.streams[].labels[].reserve",
             "status.host.streams[].labels[].reserved",
             "status.host.streams[].labels[].running",
+            "status.host.streams[].labels[].holding",
+            "status.host.streams[].labels[].holding[].place",
+            "status.host.streams[].labels[].holding[].stage",
+            "status.host.streams[].labels[].holding[].identity",
+            "status.host.streams[].labels[].holding[].state",
+            "status.host.streams[].labels[].holding[].stream",
+            "status.host.streams[].labels[].holding[].label",
+            "status.host.streams[].labels[].holding[].account",
+            "status.host.streams[].labels[].holding[].account.pool",
+            "status.host.streams[].labels[].holding[].account.name",
+            "status.host.streams[].labels[].holding[].observation",
             "status.host.streams[].labels[].waiting",
             "status.host.streams[].name",
             "status.host.streams[].past",
@@ -1830,6 +1944,17 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "status.host.streams[].reserves",
             "status.host.streams[].room",
             "status.host.streams[].running",
+            "status.host.streams[].holding",
+            "status.host.streams[].holding[].place",
+            "status.host.streams[].holding[].stage",
+            "status.host.streams[].holding[].identity",
+            "status.host.streams[].holding[].state",
+            "status.host.streams[].holding[].stream",
+            "status.host.streams[].holding[].label",
+            "status.host.streams[].holding[].account",
+            "status.host.streams[].holding[].account.pool",
+            "status.host.streams[].holding[].account.name",
+            "status.host.streams[].holding[].observation",
             "status.host.streams[].session",
             "status.host.streams[].session.from",
             "status.host.streams[].session.name",
@@ -1861,6 +1986,17 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "status.host.pools[].accounts[].name",
             "status.host.pools[].accounts[].program",
             "status.host.pools[].accounts[].running",
+            "status.host.pools[].accounts[].holding",
+            "status.host.pools[].accounts[].holding[].place",
+            "status.host.pools[].accounts[].holding[].stage",
+            "status.host.pools[].accounts[].holding[].identity",
+            "status.host.pools[].accounts[].holding[].state",
+            "status.host.pools[].accounts[].holding[].stream",
+            "status.host.pools[].accounts[].holding[].label",
+            "status.host.pools[].accounts[].holding[].account",
+            "status.host.pools[].accounts[].holding[].account.pool",
+            "status.host.pools[].accounts[].holding[].account.name",
+            "status.host.pools[].accounts[].holding[].observation",
             "status.host.pools[].accounts[].spent_until",
             "status.host.pools[].accounts[].spent_unread",
             "status.host.pools[].accounts[].home",
@@ -2170,6 +2306,27 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "status.places[].take.revision",
             "status.places[].take.state",
             "status.places[].take.submission",
+            "status.places[].contested",
+            "status.places[].contested.cause",
+            "status.places[].contested.cause.conflicted",
+            "status.places[].contested.cause.conflicted.submission",
+            "status.places[].contested.queue",
+            "status.places[].contested.with",
+            "status.places[].contested.with[].id",
+            "status.places[].contested.with[].from",
+            "status.places[].contested.onto",
+            "status.places[].contested.files",
+            "status.places[].contested.words",
+            "status.places[].contested.since",
+            "status.places[].last_read",
+            "status.places[].last_read.at",
+            "status.places[].last_read.age",
+            "status.places[].last_read.words",
+            "status.places[].checkouts",
+            "status.places[].checkouts[].last_read",
+            "status.places[].checkouts[].last_read.at",
+            "status.places[].checkouts[].last_read.age",
+            "status.places[].checkouts[].last_read.words",
             "status.places[].tasks",
             "status.places[].tasks[].group",
             "status.places[].tasks[].text",
@@ -2196,6 +2353,7 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "status.places[].waiting_on.words",
             "status.places[].agent.conversation.cause",
             "status.places[].agent.left_in_pane",
+            "status.places[].agent.outlives_since",
             "status.places[].stages[].end.left_in_pane",
             "status.places[].stages[].end.open_until",
             "status.places[].stages[].end.closed",
@@ -2261,6 +2419,9 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "status.places[].forecast.forecast.conflict.onto",
             "status.places[].forecast.forecast.conflict.with",
             "status.places[].forecast.forecast.conflict.words",
+            "status.places[].forecast.forecast.conflict.entries",
+            "status.places[].forecast.forecast.conflict.entries[].id",
+            "status.places[].forecast.forecast.conflict.entries[].from",
             "status.places[].fixes",
             "status.places[].fixes[].cause",
             "status.places[].fixes[].cause.failed",
@@ -2273,6 +2434,7 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "status.places[].fixes[].launched",
             "status.places[].fixes[].name",
             "status.places[].fixes[].number",
+            "status.places[].fixes[].onto",
             "status.places[].fixes[].place",
             "status.places[].fixes[].reason",
             "status.places[].fix_of",
@@ -2303,6 +2465,10 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "status.repositories[].kinds[].kind",
             "status.repositories[].kinds[].lands",
             "status.repositories[].kinds[].refused",
+            "status.repositories[].last_read",
+            "status.repositories[].last_read.at",
+            "status.repositories[].last_read.age",
+            "status.repositories[].last_read.words",
         ],
     ),
     (
@@ -3639,7 +3805,7 @@ fn a_watched_host_and_an_unwatched_one(_: &()) -> Outcome {
             before.watch_ended,
             before.watch_lapsed
         ),
-        (Watch::None, None, None, None),
+        (HostWatch::None, None, None, None),
         "the watch on a host where none was kept"
     );
     let began = world.host.now();
@@ -3657,7 +3823,7 @@ fn a_watched_host_and_an_unwatched_one(_: &()) -> Outcome {
             watched.watch_lapsed
         ),
         (
-            Watch::Bound { seconds: 120 },
+            HostWatch::Bound { seconds: 120 },
             Some(began),
             Some(ended),
             None
@@ -3684,7 +3850,12 @@ fn a_watched_host_and_an_unwatched_one(_: &()) -> Outcome {
             lapsed.watch_ended,
             lapsed.watch_lapsed
         ),
-        (Watch::None, Some(began), Some(ended), Some(ended + 4 * 60)),
+        (
+            HostWatch::None,
+            Some(began),
+            Some(ended),
+            Some(ended + 4 * 60)
+        ),
         "the watch five minutes on, lapsed four minutes after its settle ended"
     );
     Ok(())
@@ -3706,14 +3877,14 @@ fn the_terminals_answers_in_status(_: &()) -> Outcome {
             .map(|terminal| (terminal.profile.clone(), terminal.watch))
             .collect::<Vec<_>>(),
         vec![
-            (Some("fake".to_string()), Watch::None),
-            (Some("other".to_string()), Watch::None),
+            (Some("fake".to_string()), HostWatch::None),
+            (Some("other".to_string()), HostWatch::None),
         ],
         "each terminal's answer"
     );
     ensure_eq!(
         host.watch,
-        Watch::Bound { seconds: 120 },
+        HostWatch::Bound { seconds: 120 },
         "the host's watch beside the terminals"
     );
     let json = serde_json::to_value(&host).map_err(|error| error.to_string())?;

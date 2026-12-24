@@ -17,6 +17,7 @@ ends_expire = "48h"
 fetcher = "sluice"
 inbox = "millpond"
 main_checkouts = "~/Code"
+max_settles = 4
 multiplexer = "printed"
 pin = ["streams.work.agents"]
 pool = "work"
@@ -119,6 +120,13 @@ stream = "personal"
 
 [selectors.match]
 repository = "~/Code/upstream-fork"
+
+[set]
+version = "0.55.4"
+
+[set.tools]
+boom = "0.38.0"
+sluice = "0.125.0"
 
 [streams.personal]
 

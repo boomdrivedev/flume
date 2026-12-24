@@ -253,17 +253,21 @@ impl Engine {
         }
     }
 
-    /// Each role's address an end stands pending for, of every place on
+    /// Each role's address an end stands pending for, of `every` place on
     /// the host, and each a source gives a standing agent, pending or
     /// not, as `roles`, read once for the status, declares them: with the
     /// run a source declares for it, its run standing and why it was not
     /// woken; for a standing address, where its agent lives, each
     /// terminal and part asked once; for a carried one, its entry; and,
     /// where no source declares anything for it, why.
-    pub(crate) fn addresses(&self, roles: &HostRoles, owing: &Owing) -> Vec<AddressStatus> {
-        let every = self.every_held();
-        let mut by = pending_addresses(&every, owing);
-        for (address, stall) in unheard_stalls(&every) {
+    pub(crate) fn addresses(
+        &self,
+        every: &[HeldState],
+        roles: &HostRoles,
+        owing: &Owing,
+    ) -> Vec<AddressStatus> {
+        let mut by = pending_addresses(every, owing);
+        for (address, stall) in unheard_stalls(every) {
             by.entry(address.clone())
                 .or_insert_with(|| AddressStatus::of(address))
                 .stalled = Some(stall);
@@ -348,7 +352,7 @@ impl Engine {
 
 impl Engine {
     /// Every place's held state on the host, tidied documents among them.
-    fn every_held(&self) -> Vec<HeldState> {
+    pub(crate) fn every_held(&self) -> Vec<HeldState> {
         self.store
             .read_every()
             .into_iter()

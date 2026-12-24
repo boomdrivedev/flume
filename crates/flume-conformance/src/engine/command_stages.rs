@@ -203,7 +203,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_failed_run_in_the_store,
         },
         Scenario {
-            name: "command stages: a command stage's end read passed, and in another place failed, moves its template's region to that final state at that settle, and the kind's transition reading it moves at the next",
+            name: "command stages: a command stage's end read passed, and in another place failed, moves its template's region to that final state at that settle's tick, and the kind's transition reading it moves at the next tick, which the same settle takes",
             cites: &["175", "176", "223", "224"],
             run: the_command_templates_ends,
         },
@@ -303,7 +303,7 @@ fn a_retry_with_words_then_without(_: &()) -> Outcome {
     let start = run.start.ok_or("the move has no start")?;
     ensure_eq!(start.n, 2, "the move's start");
     ensure!(
-        start.live && start.command,
+        !start.exited() && start.command,
         "the move's second start: {start:?}"
     );
     ensure!(
@@ -359,7 +359,7 @@ fn a_stop_and_a_retry(_: &()) -> Outcome {
         .start
         .ok_or("the move has no start")?;
     ensure_eq!(start.n, 2, "the move's start after the retry");
-    ensure!(start.live, "the move's second start is not live");
+    ensure!(!start.exited(), "the move's second start is not live");
     Ok(())
 }
 
@@ -553,14 +553,8 @@ fn the_command_templates_ends(_: &()) -> Outcome {
             at(&world, &passing, "main.move.run"),
             at(&world, &passing, "main")
         ),
-        (Some("passed".to_string()), Some("move".to_string())),
-        "the passing move's regions at the settle it ended"
-    );
-    world.settle(&passing);
-    ensure_eq!(
-        at(&world, &passing, "main"),
-        Some("passed".to_string()),
-        "the passing move's place at the next settle"
+        (Some("passed".to_string()), Some("passed".to_string())),
+        "the passing move's regions at the settle it ended, the kind's transition taken at its next tick"
     );
 
     let failing = begun_move(&world, "f")?;
@@ -571,14 +565,8 @@ fn the_command_templates_ends(_: &()) -> Outcome {
             at(&world, &failing, "main.move.run"),
             at(&world, &failing, "main")
         ),
-        (Some("failed".to_string()), Some("move".to_string())),
-        "the failing move's regions at the settle it ended"
-    );
-    world.settle(&failing);
-    ensure_eq!(
-        at(&world, &failing, "main"),
-        Some("fix".to_string()),
-        "the failing move's place at the next settle"
+        (Some("failed".to_string()), Some("fix".to_string())),
+        "the failing move's regions at the settle it ended, the kind's transition taken at its next tick"
     );
     let held = world.held(&failing).ok_or("the place holds no state")?;
     ensure_eq!(
@@ -701,7 +689,7 @@ fn a_move_that_commits(_: &()) -> Outcome {
         "the exit recorded"
     );
     ensure!(
-        !run.start.is_some_and(|start| start.live),
+        !run.start.is_some_and(|start| !start.exited()),
         "the run is still live"
     );
     ensure!(
@@ -718,14 +706,8 @@ fn a_move_that_commits(_: &()) -> Outcome {
             super::statecharts::at(&world, &id, "main.move.run"),
             super::statecharts::at(&world, &id, "main"),
         ),
-        (Some("passed".to_string()), Some("move".to_string())),
-        "the regions at the settle the move was delivered"
-    );
-    world.settle(&id);
-    ensure_eq!(
-        super::statecharts::at(&world, &id, "main"),
-        Some("passed".to_string()),
-        "the place's next state"
+        (Some("passed".to_string()), Some("passed".to_string())),
+        "the regions at the settle the move was delivered, the place gone on to its next state at its next tick"
     );
     ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
     Ok(())
@@ -930,7 +912,10 @@ fn a_host_whose_bound_is_spent(_: &()) -> Outcome {
     let id = launched_update(&world, "a")?;
     let run = the_move(&world, "a", 1)?;
     let start = run.start.ok_or("the move did not start")?;
-    ensure!(start.live && start.command, "the move's start: {start:?}");
+    ensure!(
+        !start.exited() && start.command,
+        "the move's start: {start:?}"
+    );
     ensure_eq!(start.account, None, "the run's account");
     ensure!(
         start.prompt.text.is_empty(),

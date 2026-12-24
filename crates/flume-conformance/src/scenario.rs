@@ -254,5 +254,6 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
         done_controls: vec![],
         take: TakeHeld::default(),
         start_holds: vec![],
+        contested: None,
     }
 }

@@ -91,6 +91,17 @@ impl Engine {
     /// its branch; no terminal operation, no merge-queue operation and no
     /// host reading.
     pub(crate) fn line_of(&self, held: &HeldState, identity: Option<&Identity>) -> PlaceLine {
+        self.line_with(held, self.on_branch_count(held), identity)
+    }
+
+    /// The place's line as [`Engine::line_of`] gives it, `on_branch` the
+    /// count of the places on a base place's branch.
+    pub(crate) fn line_with(
+        &self,
+        held: &HeldState,
+        on_branch: Option<usize>,
+        identity: Option<&Identity>,
+    ) -> PlaceLine {
         let change = match held.phase {
             Phase::Live => self.change_at_head(held),
             _ => None,
@@ -99,7 +110,7 @@ impl Engine {
             held,
             change.as_ref(),
             self.asking(held),
-            self.on_branch_count(held),
+            on_branch,
             identity,
         )
     }

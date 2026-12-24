@@ -41,9 +41,6 @@ pub trait AgentHarness {
     /// The agent tries to push its place's branch.
     fn try_push(&self, identity: &Identity);
 
-    /// The agent's session ends.
-    fn end_session(&self, identity: &Identity);
-
     /// The agent's last message is `words`.
     fn say_last(&self, identity: &Identity, words: &str);
 
@@ -242,11 +239,6 @@ pub fn scenarios<H: AgentHarness>() -> Vec<Scenario<H>> {
             run: the_folder_handed_to_the_readings::<H>,
         },
         Scenario {
-            name: "agent: ended reads whether the agent's record shows its session ended",
-            cites: &["134", "93"],
-            run: ended_reads_the_session::<H>,
-        },
-        Scenario {
             name: "agent: started reads the agent's own word that it started under its identity",
             cites: &["135", "35", "93", "128"],
             run: started_reads_the_agents_word::<H>,
@@ -419,7 +411,7 @@ fn model_takes_a_name_or_refuses_it<H: AgentHarness>(harness: &H) -> Outcome {
 
 /// The seam-contracts spec's scenario "A profile's answers agree with its
 /// parts": a part not built is answered the lesser way, started, received,
-/// asking, own work, ended, spent and windows unknown, last words none,
+/// asking, own work, spent and windows unknown, last words none,
 /// guard and carry not offered, own settings given refused and no key
 /// reserved, after the harness scripted what a profile that builds the
 /// part would answer by.
@@ -430,7 +422,6 @@ fn answers_agree_with_the_parts<H: AgentHarness>(harness: &H) -> Outcome {
     harness.ask(&who);
     harness.start_own_work(&who);
     harness.say_last(&who, "I could not sign in");
-    harness.end_session(&who);
     harness.hit_usage_limit(&who);
     harness.carry_accounts(&who);
     harness.report_windows(&who, AT_1402, &reported(4_200));
@@ -470,7 +461,6 @@ fn answers_agree_with_the_parts<H: AgentHarness>(harness: &H) -> Outcome {
             ),
             Part::Asking => ensure_eq!(seam.asking(&folder, &who), Reading::Unknown, what),
             Part::OwnWork => ensure_eq!(seam.own_work(&folder, &who), Reading::Unknown, what),
-            Part::Ended => ensure_eq!(seam.ended(&folder, &who), Reading::Unknown, what),
             Part::LastWords => ensure_eq!(seam.last_words(&folder, &who), None, what),
             Part::Spent => ensure_eq!(seam.spent(&folder, &who), Spent::Unknown, what),
             Part::Windows => ensure_eq!(seam.windows(&folder, &who), Windows::Unknown, what),
@@ -1420,31 +1410,6 @@ fn the_folder_handed_to_the_readings<H: AgentHarness>(harness: &H) -> Outcome {
         harness.seam().own_work(&elsewhere, &who),
         Reading::Unknown,
         "own work, read in another folder"
-    );
-    ensure_eq!(
-        harness.seam().ended(&elsewhere, &who),
-        Reading::Unknown,
-        "ended, read in another folder"
-    );
-    Ok(())
-}
-
-fn ended_reads_the_session<H: AgentHarness>(harness: &H) -> Outcome {
-    if !builds(harness, Part::Ended) {
-        return Ok(());
-    }
-    let who = started(harness, "code");
-    let folder = harness.folder();
-    ensure_eq!(
-        harness.seam().ended(&folder, &who),
-        Reading::No,
-        "ended, while the session runs"
-    );
-    harness.end_session(&who);
-    ensure_eq!(
-        harness.seam().ended(&folder, &who),
-        Reading::Yes,
-        "ended, once the session ended"
     );
     Ok(())
 }

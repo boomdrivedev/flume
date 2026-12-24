@@ -19,7 +19,7 @@ use super::live_controls::{answer, ask, pause};
 use super::settling::{construct_begun, deliver_fix, fix_begun, write_change};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::{Answer, HostStatus, RoomWanted};
+use flume_core::{Answer, HoldingStart, HostStatus, RoomWanted};
 use flume_seams::*;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
@@ -123,6 +123,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "host queue: A pause before room: a fix of local waiting in work, full at its bound of one and paused for local, gives the pause naming work, local and the control, and not the stream's room",
             cites: &["70", "180"],
             run: a_pause_before_room,
+        },
+        Scenario {
+            name: "host queue: status gives the six starts behind a stream's six",
+            cites: &["56", "70"],
+            run: six_starts_behind_a_streams_six,
+        },
+        Scenario {
+            name: "host queue: a delivered start whose exit is not heard is among its stream's starts",
+            cites: &["70"],
+            run: a_delivered_start_among_its_streams_starts,
         },
     ]
 }
@@ -935,6 +945,187 @@ fn a_pause_before_room(_: &()) -> Outcome {
             control: "ctl-pause".into(),
         },
         "what holds local's fix"
+    );
+    Ok(())
+}
+
+/// The identities of `holding`, in order.
+fn identities(holding: &[HoldingStart]) -> Vec<String> {
+    holding.iter().map(|start| start.identity.clone()).collect()
+}
+
+/// The host-queue spec's scenario "Six starts behind a stream's six": the
+/// stream `build`, bounded at six, on the pool `work` of `work-1` and
+/// `work-2`, three agents each, with two places of `deploy`, labelled
+/// `operation`, and four of `research`, of no label.
+fn six_starts_behind_a_streams_six(_: &()) -> Outcome {
+    let world = World::new();
+    labelled_kinds(&world);
+    pool(
+        &world,
+        "work",
+        Strategy::FillFirst,
+        vec![account("work-1", Some(3)), account("work-2", Some(3))],
+    );
+    world.host.set_stream(
+        "build",
+        Some(Stream {
+            agents: Some(6),
+            pool: Some("work".into()),
+            labels: [(
+                "operation".to_string(),
+                Share {
+                    owed: 2,
+                    reserved: 0,
+                    unknown: vec![],
+                },
+            )]
+            .into(),
+            ..Stream::default()
+        }),
+    );
+    let mut places = vec![];
+    for (kind, name) in [
+        ("deploy", "d1"),
+        ("deploy", "d2"),
+        ("research", "r1"),
+        ("research", "r2"),
+        ("research", "r3"),
+        ("research", "r4"),
+    ] {
+        let id = placed(&world, "build", kind, name, 0)?;
+        ensure!(running(&world, &id), "{name} does not run");
+        places.push((kind, name, id));
+    }
+    let host = host(&world)?;
+    ensure_eq!(
+        (host.running, host.holding.len()),
+        (6, 6),
+        "the host's agents running and the starts behind them"
+    );
+    for (kind, name, id) in &places {
+        let identity = World::identity(kind, name, "work", 1).to_string();
+        let start = host
+            .holding
+            .iter()
+            .find(|start| start.identity == identity)
+            .ok_or_else(|| format!("the host's starts give not {identity}"))?;
+        let label = (*kind == "deploy").then(|| "operation".to_string());
+        ensure_eq!(
+            (
+                &start.place,
+                start.stage.as_str(),
+                start.stream.as_str(),
+                start.label.clone(),
+                start.state.running()
+            ),
+            (id, "work", "build", label, true),
+            format!("{identity}'s place, stage, stream, label and state")
+        );
+        let account = start
+            .account
+            .as_ref()
+            .map(|account| (account.pool.clone(), account.name.clone()));
+        ensure_eq!(
+            account,
+            account_of(&world, id, "work"),
+            format!("{identity}'s account")
+        );
+        ensure!(
+            matches!(start.observation, Observation::Lives { .. }),
+            "{identity}'s observation: {:?}",
+            start.observation
+        );
+    }
+    let build = host
+        .streams
+        .iter()
+        .find(|stream| stream.name == "build")
+        .ok_or("status gives no stream build")?;
+    ensure_eq!(
+        (build.running, identities(&build.holding)),
+        (6, identities(&host.holding)),
+        "build's agents running and its starts"
+    );
+    let operation = build
+        .labels
+        .iter()
+        .find(|label| label.name == "operation")
+        .ok_or("build gives no label operation")?;
+    ensure_eq!(
+        (operation.running, identities(&operation.holding)),
+        (
+            2,
+            ["d1", "d2"]
+                .iter()
+                .map(|name| World::identity("deploy", name, "work", 1).to_string())
+                .collect::<Vec<_>>()
+        ),
+        "operation's agents running and its starts"
+    );
+    let accounts = &host
+        .pools
+        .iter()
+        .find(|pool| pool.name == "work")
+        .ok_or("status gives no pool work")?
+        .accounts;
+    for account in accounts {
+        let on: Vec<String> = host
+            .holding
+            .iter()
+            .filter(|start| {
+                start
+                    .account
+                    .as_ref()
+                    .is_some_and(|on| on.pool == "work" && on.name == account.name)
+            })
+            .map(|start| start.identity.clone())
+            .collect();
+        ensure_eq!(
+            (account.running, identities(&account.holding)),
+            (3, on),
+            format!("{}'s agents running and its starts", account.name)
+        );
+    }
+    Ok(())
+}
+
+/// The host-queue spec's scenario "A closed start whose agent still runs".
+fn a_delivered_start_among_its_streams_starts(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    let code = World::identity("fix", "one", "code", 1);
+    world.terminal.hold_exit(&code);
+    deliver_fix(&world, &id);
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Delivered),
+        "code"
+    );
+    let host = host(&world)?;
+    let stream = host
+        .streams
+        .iter()
+        .find(|stream| stream.name == "default")
+        .ok_or("status gives no stream default")?;
+    let start = stream
+        .holding
+        .iter()
+        .find(|start| start.identity == code.to_string())
+        .ok_or("the stream's starts give not the delivered start")?;
+    ensure!(
+        start.state == StageState::Delivered
+            && matches!(start.observation, Observation::Lives { .. }),
+        "the delivered start among the stream's starts: {start:?}"
+    );
+    world.terminal.send_exit(&code, Exit::Code { code: 0 });
+    world.settle(&id);
+    let host = self::host(&world)?;
+    ensure!(
+        host.holding.is_empty() && host.streams.iter().all(|stream| stream.holding.is_empty()),
+        "a count gives the start once its exit is heard: {:?}",
+        host.holding
     );
     Ok(())
 }

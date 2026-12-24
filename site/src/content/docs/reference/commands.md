@@ -36,6 +36,7 @@ sidebar:
 | `flume needs <words>` | From an agent flume started: its stage cannot deliver without an answer, or found work; `--to` names the role the words are for. |
 | `flume ack started`, `flume ack received` | From an agent flume started: it started, or it received a prompt. |
 | `flume ack launched`, `flume ack exited` | From a command stage's run flume started: check its start and become its command, or record its command's exit. `flume ack launched` is also how a terminal starts a program with no profile of its own, in the program's place: it checks the agent's start and becomes the program. |
+| `flume ack leased` | From a line the printed command printed: hold the start's lease while its command runs, so flume hears the command's exit. |
 | `flume hook <event>` | From an agent program's hook: what flume does with the hook's input. |
 
 `flume --help` and `flume <command> --help` print each command's own
@@ -224,9 +225,48 @@ the socket it asked. Each place gives:
 - its holds, priority, recipients and ends, and what flume could not
   read.
 
+What the merge queue holds is read at each ask, within 10 seconds for
+the whole answer. Where the merge queue gives no answer by then, a place,
+a checkout or a repository gives that part as it was last read, under a
+line that says so:
+
+```text
+the merge queue's part is as last read 60s ago: sluice overview: sluice host did not give its answer within 10s, the most a client waits on its socket
+```
+
+With `--json` that part carries `last_read`: `at`, when it was read, in
+seconds since 1970, `age`, how many seconds ago that was, and `words`,
+why there is none newer. It is left out where the merge queue answered.
+Where flume host has read nothing since it started, the part could not
+be read, and says why.
+
 The host part gives the agents running, the bound, the room and the
-queue. Each stream's part gives its session, its multiplexer, view,
-terminal app and title, each with where it came from, and its labels.
+queue, with the starts behind each count, `holding` with `--json`: each
+start's place, stage, identity, its stage's state, its stream, label and
+account, and its observation. Each count is the number of its starts,
+from one reading of the host's starts, so a start closed delivered or
+never begun whose agent still runs is among them until its agent exits.
+Each stream's part gives its session, its multiplexer, view, terminal
+app and title, each with where it came from, and its labels, each with
+its starts under it, then each label a start ran under that the stream
+gives no share, with its starts, then the starts of no label, each by
+its place and stage, its account and its observation:
+
+```text
+    label operation: owed 2, reserved 0, 2 agents running, 0 waiting
+      deploy--d1 work on work/work-1: lives, working
+      deploy--d2 work on work/work-2: lives, waiting
+    no label: 1 agents running
+      research--r1 work on no account: lives, working
+```
+
+Each account's line in its pool's part names the starts on it:
+
+```text
+    work-1 (agent): 1 agents running of 3
+      holding deploy--d1 work
+```
+
 Under it comes a line for each drive for which a live control paused
 the stream or drains it, each with its control and since when; with
 `--json`, the stream's `controls`, each with its `drive`, its `paused`
@@ -822,10 +862,13 @@ time there. Every place then moves on within the bound with no command
 of yours, a place whose submission waits on the merge queue among them.
 While that settle runs, and until twice its bound has passed since it
 ended, a caller keeps watch and flume runs unattended: the commands that
-act settle no place first, and `flume wait` leaves the settling to the
-watch. A settle whose command died before it ended keeps watch until
-twice its bound after it began. Once its runs stop, the watch lapses and
-flume runs attended again. `flume status` gives the watch, its bound,
+act settle no other place first, and `flume wait` leaves the settling to
+the watch. A retry or a message, an answer by either among them, still
+settles the place it names first where a stage of it runs, at once,
+waiting only for a settle of that place that runs. No two settles of one
+place run at once, whichever command runs them. A settle whose command
+died before it ended keeps watch until twice its bound after it began.
+Once its runs stop, the watch lapses and flume runs attended again. `flume status` gives the watch, its bound,
 when its settle began and ended, or since when none is kept.
 `--every` beside a place's name, or with a bound that is no positive
 duration, is refused before anything is read:
@@ -845,6 +888,34 @@ flume's resident, which the host's service manager runs and keeps
 running, one on a host. It keeps watch over the host: it settles the
 places where something is pending at once, at each change it hears in
 the merge queue, and at least every `<bound>`, a minute by default.
+Each of those settles begins the settle of each such place in the
+place's own task and records its end once each is begun, so a place
+whose settle waits on the merge queue or another tool holds no other
+place and not the watch. A place whose settle still runs is passed over
+until it ends, and no more places settle at once than
+[`[host] max_settles`](/reference/configuration/) gives, eight by
+default.
+
+flume host keeps the record of the newest version that has run as it,
+`resident/newest` in flume's state folder. Once it holds its lock, a
+flume host older than the record by SemVer precedence starts no
+resident, and so does one of no version while the record is there, and
+one where the record does not read. It writes why in one line to its
+standard error, its time in UTC, then `flume host: starts no resident:`
+and the words, naming the newer version and the record's file, which
+you remove to run the older flume on purpose. It binds no socket and
+exits 1. Otherwise it raises the record to its own version, never
+lowering it, and marks its run in `resident/run` while it runs. A flume
+host of no version writes no record.
+
+flume host writes one line of why it ends: its time in UTC, then
+`flume host: ends: ` and why, `signal SIGTERM` or `signal SIGINT`, or
+`error: ` and the words of what ended it, such as a store of the host
+that did not open, which `flume host` also prints as
+`refused: <words>`. It then removes `resident/run`. A run that ended
+with no line, as one killed by SIGKILL does, leaves its mark, and the
+next start writes first that the last run, of its version or of no
+version, with its process id and its start time, ended with no line.
 
 It serves status on a socket of its own, `host-<key>.sock` in
 `/tmp/flume-<uid>`, or in `$FLUME_USER_SCRATCH` where set, the key the
@@ -981,7 +1052,9 @@ The cloud sends the account's drives on the socket, whole, as
 when the socket opens and again when a drive is made, renamed or
 removed. While the socket is open, flume host keeps those drives in the
 account's `host.toml` where they differ from the file's, and keeps every
-other key of the file as it is. It writes no other file. A `host.toml`
+other key of the file as it is. The message names no stores, so each
+drive that the file already names keeps its `stores` as the attach wrote
+them, and a drive new to the file has none. It writes no other file. A `host.toml`
 that does not begin with the attach's line is a person's: flume host
 leaves it as it is, and says so in one line on each connection.
 
@@ -1044,6 +1117,33 @@ cloud's `v4.Spoken`, under the id it last went with where it did not
 change. On a connection where the cloud does not name version 4, flume
 host sends `v1.Capacity` alone, and a change of the waiting stages alone
 sends it nothing.
+
+Where the cloud names version 5 among the versions it speaks, flume
+host also tells it the versions the host runs, as
+`{"id": …, "name": "v5.Versions", "args": {"set": …, "tools": […]}}`:
+`set` the set's version, as the managed layer's
+[`[set]`](/reference/configuration/#set) gives it, or null with no
+`[set]`, and `tools` each tool of `[set.tools]` with its version and
+flume at its own version, the one its package names beside its
+executable, where it names one, each tool once and sorted by name:
+
+```json
+{"set": "0.55.4", "tools": [
+  {"name": "boom", "version": "0.38.0"},
+  {"name": "flume", "version": "0.51.4"},
+  {"name": "sluice", "version": "0.125.0"}
+]}
+```
+
+They go after the account's `v4.Capacity` at that `v4.Spoken`, and
+again under a new id at each change of them, which flume host reads
+with the capacity after each settle, with no reconnect. After a
+reconnect they go again whole at the cloud's `v4.Spoken`, under the id
+they last went with where they did not change. Where no tool is left to
+name, as for a flume whose package names no version on a host with no
+`[set.tools]`, none goes. Every account's socket carries the same
+versions under the same id. On a connection where the cloud does not
+name version 5, flume host sends no frame of version 5.
 
 The cloud also sends each drive's follows of other drives' releases
 that stand, one drive at a time and whole, as
@@ -1326,7 +1426,7 @@ takes.
 
 | Exit | |
 |---|---|
-| `0` | a stage delivered or finished, or a submission landed |
+| `0` | a stage delivered or finished, a submission landed, or the place ended with nothing left to submit |
 | `2` | any other end |
 | `3` | still waiting when the timeout passed |
 | `1` | refused |
@@ -1780,28 +1880,31 @@ recipient reports to the run's address. flume's Claude Code plugin runs
 it as its `flume` server.
 
 At each tool call, before it runs the call, the server reads the host's
-release from flume host's hello, the version flume host names first on
-its socket. A server whose release is older than the host's refuses
-each call, marked an error: the refusal names both releases and says to
+version from flume host's hello, the version flume host names first on
+its socket. Versions compare by SemVer precedence, a prerelease below
+its release, so `0.48.0-pre.2` is older than `0.48.0` and newer than
+`0.48.0-pre.1`. A server whose version is older than the host's refuses
+each call, marked an error: the refusal names both versions and says to
 reconnect the server or start a new session, and the server reads and
 writes nothing of the host's state. A server of no version, a build
 with no `flume.version` beside it such as a build of main or of a
-place, counts older than every release: while the host's hello names a
-release, it refuses each call so, calling itself a flume of no version
+place, counts older than every version: while the host's hello names a
+version, it refuses each call so, calling itself a flume of no version
 and naming its revision. Reconnecting the server, or starting a new
-session, starts the host's release. Starting the session and listing
-the tools read no release, so an older server still lists its tools. A
-server of the host's release or a newer one answers each call as above,
+session, starts the host's version. Starting the session and listing
+the tools read no version, so an older server still lists its tools. A
+server of the host's version or a newer one answers each call as above,
 and so does every server, of a version or none, where the host's hello
-names no release (an empty version, `0.0.0`, or a version that is not
-three parts of digits) or where no flume host answers, each tool then
-refusing as it does.
+names no version (an empty version, or text that is no SemVer version
+with no build metadata, such as `dev` or `0.47.0+build.1`) or where no
+flume host answers, each tool then refusing as it does.
 
 ## Run by agents
 
 These run inside an agent flume started, where `FLUME_AGENT` and
 `FLUME_SECRET` name its start, `flume ack launched` also in the
-program's place where a terminal starts an agent through it, and `flume
+program's place where a terminal starts an agent through it, `flume ack
+leased` from each line the printed command prints, and `flume
 ack launched` and `flume ack exited` inside a command stage's run, from
 its script
 ([command stages](/guides/kinds/#command-stages)). Elsewhere they
@@ -1812,9 +1915,10 @@ collects for the session
 | Command | |
 |---|---|
 | `flume needs [--found] [--to <role or address>] <words>` | The stage ends short with the words: it needs an answer. `--found` says it found work a stage before its own must do again instead. `--to` names the role the words are for, one the stage's prompt lists: a role alone, `<role>`, is the place's own stream's, and an address, `<stream>/<role>`, any stream's. The end goes to that role alone, in place of the place's recipients; a name the prompt did not list is refused, naming those it did, and the stage goes on ([asking a role](/guides/callers-and-holds/#asking-a-role)). Where its multiplexer can type into a running agent, the agent is kept open for the answer, but for found work that starts the kind's fix round ([the agent kept open](/guides/callers-and-holds/#the-agent-kept-open)). |
-| `flume ack started --session <id> --transcript <path> --plugin-version <v> [--source <how>]` | The agent started under its identity and secret, in a session with a transcript. `--source` says how the session began, `startup` where none is given. flume takes it only where the agent runs the program its start recorded and every variable of the record matches. Otherwise it refuses, naming each variable that differed and whether the program did, and starts a settle of the place. |
-| `flume ack received --digest <hex> [--mode <mode>]` | The agent received a prompt, by the SHA-256 digest of its text with paste tags taken off and whitespace collapsed. At the start's first prompt, where its start passed a mode, flume takes it only where `--mode` names that mode as the program names it. Otherwise it refuses, naming the mode asked and the one given, records the start begun without its settings and starts a settle of the place. A later prompt compares no mode. |
+| `flume ack started --session <id> --transcript <path> --plugin-version <v> [--source <how>]` | The agent started under its identity and secret, in a session with a transcript. `--source` says how the session began, `startup` where none is given. flume takes it only where the agent runs the program its start recorded and every variable of the record matches. Otherwise it refuses, naming each variable that differed and whether the program did, and starts a settle of the place. It reads the start's record from the file `FLUME_RECORD` names and needs no answer from flume host; where the variable is unset, it asks flume host for the record. |
+| `flume ack received --digest <hex> [--mode <mode>]` | The agent received a prompt, by the SHA-256 digest of its text with paste tags taken off and whitespace collapsed. At the start's first prompt, where its start passed a mode, flume takes it only where `--mode` names that mode as the program names it. Otherwise it refuses, naming the mode asked and the one given, records the start begun without its settings and starts a settle of the place. A later prompt compares no mode. It reads the start's record where `flume ack started` does. |
 | `flume ack launched -- <program> [<argument>…]` | flume's launcher, of a command stage's run and of an agent whose program has no profile of its own, which a terminal runs in the program's place under the start's `FLUME_AGENT` and `FLUME_SECRET`. It finds the program as a command does, a path as given or the first file of that name on `PATH` that is not flume itself, and compares the start with its environment, each variable of the start's record and the program, found the same way. It writes its word once, in `ran/<identity>/launched.json` of the place's own folder: when, whether the start matched, each variable that differed, by its name alone, whether the program differed, and `pid`, its own process. Where the start matched, it becomes the program in that same process, its arguments whole: a command with `FLUME_AGENT` and `FLUME_SECRET` unset, so it runs as its own process and cannot speak as its start; an agent with both kept, so it can stop short through flume, its start taken once the terminal reads its program running in that process and waiting. Otherwise it runs nothing, an agent's place is settled through flume host, and it exits `125`, saying how the start began otherwise. A second launcher under one start, as one a person runs by hand in the pane, writes nothing, runs nothing and exits `125`, naming the process the first became; with no live start under its identity and secret, it writes nothing and runs nothing. |
+| `flume ack leased -- <command> [<argument>…]` | The lease of a start the printed command printed, which each line it prints runs first, before the hold's and the launcher's words. One whose secret is not its start's is refused, running nothing. Otherwise it writes the start's lease, `printed/<identity>.lease` in the place's own folder, runs its command as its one child, renews the lease every twenty seconds for sixty while the child runs, and at the child's exit writes the lease ended with its code, 128 and the signal for a child a signal ended, asks flume host to settle the place, and exits with that code. A lease whose holder is itself ended lapses once its time passes, and the start is read exited ([how flume hears an agent's exit](/guides/places-and-herdr/#how-flume-hears-an-agents-exit)). |
 | `flume ack exited <code>` | The command of a command stage's run exited with `<code>`: it records `{"exit": <code>}` in `ran/<identity>/exit.json` of the place's own folder and asks flume host to settle the place, as an agent's quiet does. One whose secret is not its start's is refused, and writes nothing. |
 | `flume hook <event>` | What the hook for the event does with the input on standard input: `session-start`, `user-prompt-submit`, `pre-tool-use`, `permission-request`, `post-tool-use`, `stop`, `stop-failure` or `session-end`. Any other event does nothing. It always exits `0`. |
 | `flume hook deliver` | Prints what the agent `FLUME_AGENT` names, under the secret `FLUME_SECRET` gives, takes at its wait in the place `FLUME_PLACE` names: a message to its place waiting on its start, else every end and message pending at a role's run's address as one prompt, each recorded handed. Only where the agent's program takes words by its own channel; it prints nothing where nothing waits, the agent asks or its prompt is not yet received, reads no standard input and always exits `0`. |

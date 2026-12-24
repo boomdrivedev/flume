@@ -464,7 +464,9 @@ impl Engine {
 /// - A base place's take that failed, conflicted, was refused or was
 ///   withdrawn.
 /// - A drop or a done, as the end of the place's work
-///   (a-drop-or-a-done-makes-the-work-over).
+///   (a-drop-or-a-done-makes-the-work-over). A place over with nothing left
+///   to do has an end of its own already, which stands in place of a
+///   done's.
 ///
 /// A stage's end carries the answers that its start took in its session. So
 /// a stop-short after an answer is an end of its own
@@ -557,10 +559,13 @@ fn record_ends(next: &mut HeldState, now: Seconds) -> std::ops::Range<usize> {
         ..
     } = &next.phase
     {
-        read.push(EndOf::Over {
-            over: over.clone(),
-            words: None,
-        });
+        let nothing = |end: &EndHeld| matches!(end.of, EndOf::Nothing { .. });
+        if !next.ends.iter().any(nothing) {
+            read.push(EndOf::Over {
+                over: over.clone(),
+                words: None,
+            });
+        }
     }
     for of in read {
         if !next.ends.iter().any(|end| end.same(&of)) {
@@ -595,6 +600,12 @@ pub(crate) fn refresh_waiting(next: &mut HeldState, now: Seconds, on_branch: Opt
     if moved {
         next.holds.retain(|hold| hold.on != HoldOn::Waiting);
     }
+}
+
+/// Whether the wait that the base place `held` holds is not the one that
+/// `on_branch` places on its branch give at `now`.
+pub(crate) fn wait_moved(held: &HeldState, on_branch: usize, now: Seconds) -> bool {
+    waiting_read(held, Some(on_branch), Some(now)) != held.waiting
 }
 
 /// The move that the place waits on its caller for, as status, the place's

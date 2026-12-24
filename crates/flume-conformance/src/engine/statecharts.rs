@@ -34,9 +34,14 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: one_tick_over_one_head,
         },
         Scenario {
-            name: "statechart: a region reading a sibling's state moves at the settle after the one the sibling moved in",
+            name: "statechart: a region reading a sibling's state moves at the tick after the one the sibling moved in, which the same settle takes",
             cites: &["176"],
-            run: a_sibling_sees_a_move_at_the_next_settle,
+            run: a_sibling_sees_a_move_at_the_next_tick,
+        },
+        Scenario {
+            name: "statechart: a statechart whose transitions fire at every tick is settled again after each tick that fired, and its settle ends within the steps of one settle, the place live and recording no failure",
+            cites: &["46", "176"],
+            run: a_chart_that_fires_at_every_tick,
         },
         Scenario {
             name: "statechart: a stage of every-file records one session per file its glob matches at the head, in path order, each starting one fresh agent whose identity names its session",
@@ -49,7 +54,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_stage_entered_again,
         },
         Scenario {
-            name: "statechart: a stage's end read passed, sent back or stopped moves its template's region to that final state at that settle, and the kind's transition reading it moves at the next",
+            name: "statechart: a stage's end read passed, sent back or stopped moves its template's region to that final state at that settle's tick, and the kind's transition reading it moves at the next tick, which the same settle takes",
             cites: &["175", "176"],
             run: the_templates_ends,
         },
@@ -199,6 +204,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_file_no_rule_gives,
         },
         Scenario {
+            name: "statechart: a stage-template state main.work delivering report:out/notes.md, inside the place, refuses the launch naming the state and the path, nothing made",
+            cites: &["4", "24", "175"],
+            run: a_statechart_stages_report_inside_the_place,
+        },
+        Scenario {
             name: "statechart: a join by a count above the agents listed refuses the launch naming the state and its join",
             cites: &["4", "175"],
             run: a_count_above_the_agents_listed,
@@ -316,7 +326,7 @@ fn a_statechart_kind_launched(_: &()) -> Outcome {
     let start = session
         .start
         .as_ref()
-        .filter(|start| start.live)
+        .filter(|start| !start.exited())
         .ok_or("the session's start is not live")?;
     ensure_eq!(
         start.identity.stage.as_str(),
@@ -446,7 +456,7 @@ fn one_tick_over_one_head(_: &()) -> Outcome {
 }
 
 /// Two regions side by side: `a` moves on at once, and `b` moves once it
-/// reads `a` moved.
+/// reads `a` moved, at the next tick.
 const SIBLINGS: &str = r#"[kinds.pair]
 title = "Two regions"
 
@@ -469,7 +479,7 @@ transitions = [{ when = { region = { name = "a", in = ["y"] } }, to = "z" }]
 final = true
 "#;
 
-fn a_sibling_sees_a_move_at_the_next_settle(_: &()) -> Outcome {
+fn a_sibling_sees_a_move_at_the_next_tick(_: &()) -> Outcome {
     let world = World::new();
     world
         .kinds
@@ -482,16 +492,62 @@ fn a_sibling_sees_a_move_at_the_next_settle(_: &()) -> Outcome {
         let at = |region: &str| chart.state.regions.get(region).cloned().unwrap_or_default();
         Ok((at("a"), at("b")))
     };
+    // The launch's settle ticks `a` on, then, settling the place again,
+    // ticks `b` on as it reads `a` moved.
     ensure_eq!(
         regions(&world)?,
-        ("y".to_string(), "w".to_string()),
+        ("y".to_string(), "z".to_string()),
         "the regions after the launch's settle"
     );
     world.settle(&id);
     ensure_eq!(
         regions(&world)?,
         ("y".to_string(), "z".to_string()),
-        "the regions after the next settle"
+        "the regions after the next settle, which fires nothing"
+    );
+    Ok(())
+}
+
+/// How many steps one settle of a place takes at most, flume-core's
+/// bound: every tick of a statechart is one of them.
+const SETTLE_STEPS: usize = 64;
+
+/// One region `main` whose states `x` and `y` each move to the other at
+/// every tick, so no tick fires nothing.
+const EVERY_TICK: &str = r#"[kinds.swing]
+title = "A swing"
+
+[kinds.swing.regions.main]
+initial = "x"
+
+[kinds.swing.regions.main.states.x]
+transitions = [{ when = { always = true }, to = "y" }]
+
+[kinds.swing.regions.main.states.y]
+transitions = [{ when = { always = true }, to = "x" }]
+"#;
+
+fn a_chart_that_fires_at_every_tick(_: &()) -> Outcome {
+    let world = World::new();
+    world
+        .kinds
+        .set_kinds(REPOSITORY, vec![chart_kind("swing", EVERY_TICK, vec![])]);
+    launched(&world.engine.launch(&launch("swing", "a", None)))?;
+    let id = World::id("swing", "a");
+    let before = world.kinds.log.count("read_statechart");
+    world.settle(&id);
+    // Each tick reads the statechart back once.
+    let ticks = world.kinds.log.count("read_statechart") - before;
+    ensure!(
+        ticks > 1 && ticks <= SETTLE_STEPS,
+        "one settle ticked {ticks} times, where a tick that fired settles the place again within the {SETTLE_STEPS} steps of a settle"
+    );
+    let held = world.held(&id).ok_or("the place holds no state")?;
+    ensure_eq!(held.phase, Phase::Live, "the place's phase");
+    ensure!(
+        held.failures.is_empty(),
+        "the place recorded failures: {:?}",
+        held.failures
     );
     Ok(())
 }
@@ -573,6 +629,27 @@ fn a_file_no_rule_gives(_: &()) -> Outcome {
     ensure!(
         reason.contains("main.work") && reason.contains("{{file}}"),
         "the refusal names not the state and the part: {reason}"
+    );
+    Ok(())
+}
+
+/// launching's "A statechart stage's report inside the place": a report
+/// lies in the place's own folder, for a statechart stage as for a simple
+/// one (a-steps-report-is-written-where-no-gate-reads).
+fn a_statechart_stages_report_inside_the_place(_: &()) -> Outcome {
+    let world = World::new();
+    let mut kind = one(&one_stage(false, "stage", ON_PASSED), listed(1));
+    if let Some(chart) = kind.statechart.as_mut() {
+        chart.stages.values_mut().for_each(|stage| {
+            stage.deliverables = vec![Deliverable::Report {
+                path: "out/notes.md".into(),
+            }]
+        });
+    }
+    let reason = refused_whole(&world, kind)?;
+    ensure!(
+        reason.contains("main.work") && reason.contains("report out/notes.md,"),
+        "the refusal names not the state and the path: {reason}"
     );
     Ok(())
 }
@@ -678,7 +755,7 @@ fn one_session_per_persona(_: &()) -> Outcome {
                 stage
                     .start
                     .as_ref()
-                    .filter(|start| start.live)
+                    .filter(|start| !start.exited())
                     .map(|start| start.identity.stage.clone()),
             )
         })
@@ -822,7 +899,7 @@ pub fn stops_short(
 pub fn session(world: &World, id: &PlaceId, name: &str) -> Option<(StageState, bool)> {
     world.held(id)?.stages.into_iter().find_map(|stage| {
         (stage.name == name).then(|| {
-            let live = stage.start.as_ref().is_some_and(|start| start.live);
+            let live = stage.start.as_ref().is_some_and(|start| !start.exited());
             (stage.state, live)
         })
     })
@@ -891,14 +968,8 @@ fn the_templates_ends(_: &()) -> Outcome {
         world.settle(&id);
         ensure_eq!(
             (at(&world, &id, "main.work.run"), at(&world, &id, "main")),
-            (Some(end.to_string()), Some("work".to_string())),
-            format!("{name}'s regions at the settle its stage ended")
-        );
-        world.settle(&id);
-        ensure_eq!(
-            at(&world, &id, "main"),
-            Some(after.to_string()),
-            format!("{name}'s region at the next settle")
+            (Some(end.to_string()), Some(after.to_string())),
+            format!("{name}'s regions at the settle its stage ended, the kind's transition taken at its next tick")
         );
     }
     Ok(())
@@ -1320,7 +1391,7 @@ fn a_lost_session_retried(_: &()) -> Outcome {
         retried
             .start
             .as_ref()
-            .is_some_and(|start| start.live && start.n == 2),
+            .is_some_and(|start| !start.exited() && start.n == 2),
         "the session's second start is not live"
     );
     ensure_eq!(
@@ -1392,7 +1463,7 @@ fn live_sessions(world: &World, id: &PlaceId) -> Vec<String> {
         .map(|held| {
             held.stages
                 .into_iter()
-                .filter(|stage| stage.start.as_ref().is_some_and(|start| start.live))
+                .filter(|stage| stage.start.as_ref().is_some_and(|start| !start.exited()))
                 .map(|stage| stage.name)
                 .collect()
         })

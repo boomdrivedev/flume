@@ -2014,6 +2014,8 @@ fn a_run_whose_kind_lands(_: &()) -> Outcome {
     let (woke, _) = woken(&world.engine.wake(PLANNER))?;
     ensure_eq!(woke, Woke::Launched, "the wake");
     world.settle(&planner_id());
+    let begun = world.held(&planner_id()).ok_or("the run is gone")?;
+    world.commit(&begun.place.branch, &["planned.md"]);
     deliver_turn(&world, &planner_id());
     let held = world
         .held(&planner_id())

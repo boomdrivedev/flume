@@ -512,8 +512,12 @@ impl DriveStore for LiveStoreDrive {
         places(&self.store()?, None)
     }
 
+    fn places_of(&self, ids: &BTreeSet<String>) -> Result<Vec<PlaceFacts>, String> {
+        places(&self.store()?, Some(ids))
+    }
+
     fn place(&self, id: &str) -> Result<Option<PlaceFacts>, String> {
-        Ok(places(&self.store()?, Some(id))?.pop())
+        Ok(self.places_of(&BTreeSet::from([id.to_string()]))?.pop())
     }
 
     /// Each move with no answer, in one query of the moves.
@@ -590,10 +594,7 @@ impl DriveStore for LiveStoreDrive {
                 _ => {}
             }
         }
-        let mut held = vec![];
-        for id in &named {
-            held.extend(places(&store, Some(id))?);
-        }
+        let held = places(&store, Some(&named))?;
         let mut taken = Places::admit(events, &held)?;
         // An answer of a live control is held against the controls of the
         // store's whole log, the host's own unconfirmed events among them,
@@ -1534,15 +1535,43 @@ fn move_of(row: &Map<String, Value>) -> Result<MoveFacts, String> {
     })
 }
 
-/// The stages of the place `place`, in order of their names, each with its
-/// runs. Each run comes with its ends, in order of their numbers.
-fn stages_of(store: &Store, place: &[SqlValue]) -> Result<Vec<StageFacts>, String> {
-    // Read every end of the place's runs in one query, by the run's id.
+/// The condition that a row's `column` is one of the ids bound as one text,
+/// a JSON list. So a query's text is the same however many ids it is asked
+/// for.
+fn one_of(column: &str) -> String {
+    format!("{column} in (select value from json_each(?))")
+}
+
+/// Each row that `sql` gives for the places of `ids`, read by `read`, by
+/// the row's place, a place's rows in the query's order.
+fn by_place<T>(
+    store: &Store,
+    sql: &str,
+    ids: &[SqlValue],
+    read: impl Fn(&Map<String, Value>) -> Result<T, String>,
+) -> Result<BTreeMap<String, Vec<T>>, String> {
+    let mut by: BTreeMap<String, Vec<T>> = BTreeMap::new();
+    for row in rows(store, sql, ids)? {
+        by.entry(needed(&row, "place")?)
+            .or_default()
+            .push(read(&row)?);
+    }
+    Ok(by)
+}
+
+/// The stages of each place of `ids`, by the place, in order of their
+/// names, each with its runs. Each run comes with its ends, in order of
+/// their numbers.
+fn stages_of(store: &Store, ids: &[SqlValue]) -> Result<BTreeMap<String, Vec<StageFacts>>, String> {
+    // Read every end of the places' runs in one query, by the run's id.
     let mut ends: BTreeMap<String, Vec<RunEndFacts>> = BTreeMap::new();
     for end in rows(
         store,
-        r#"select "stage_ends".* from "stage_ends" join "stage_starts" on "stage_starts"."run_id" = "stage_ends"."run_id" where "stage_starts"."place" = ? order by "stage_ends"."run_id", "stage_ends"."end""#,
-        place,
+        &format!(
+            r#"select "stage_ends".* from "stage_ends" join "stage_starts" on "stage_starts"."run_id" = "stage_ends"."run_id" where {} order by "stage_ends"."run_id", "stage_ends"."end""#,
+            one_of(r#""stage_starts"."place""#)
+        ),
+        ids,
     )? {
         ends.entry(needed(&end, "run_id")?)
             .or_default()
@@ -1552,11 +1581,14 @@ fn stages_of(store: &Store, place: &[SqlValue]) -> Result<Vec<StageFacts>, Strin
                 ended_at: needed(&end, "ended_at")?,
             });
     }
-    let mut stages: Vec<StageFacts> = vec![];
+    let mut by: BTreeMap<String, Vec<StageFacts>> = BTreeMap::new();
     for row in rows(
         store,
-        r#"select * from "stage_starts" where "place" = ? order by "stage", "run""#,
-        place,
+        &format!(
+            r#"select * from "stage_starts" where {} order by "place", "stage", "run""#,
+            one_of(r#""place""#)
+        ),
+        ids,
     )? {
         let run_id = needed(&row, "run_id")?;
         let ends = ends.remove(&run_id).unwrap_or_default();
@@ -1567,6 +1599,7 @@ fn stages_of(store: &Store, place: &[SqlValue]) -> Result<Vec<StageFacts>, Strin
             ends,
         };
         let name = needed(&row, "stage")?;
+        let stages = by.entry(needed(&row, "place")?).or_default();
         match stages.last_mut() {
             Some(stage) if stage.name == name => stage.runs.push(run),
             _ => stages.push(StageFacts {
@@ -1575,131 +1608,156 @@ fn stages_of(store: &Store, place: &[SqlValue]) -> Result<Vec<StageFacts>, Strin
             }),
         }
     }
-    Ok(stages)
+    Ok(by)
 }
 
-/// The waits for room of the place `place`, in order of stage and then of
-/// begin, each with its end once it ended.
-fn waits_of(store: &Store, place: &[SqlValue]) -> Result<Vec<RoomWaitFacts>, String> {
-    rows(
-        store,
-        r#"select * from "room_waits" where "place" = ? order by "stage", "began_at""#,
-        place,
-    )?
-    .iter()
-    .map(|row| {
-        Ok(RoomWaitFacts {
-            stage: needed(row, "stage")?,
-            began_at: needed(row, "began_at")?,
-            ended_at: field(row, "ended_at"),
-        })
+/// A wait for room as its row in `room_waits` holds it, with its end once
+/// it ended.
+fn wait_of(row: &Map<String, Value>) -> Result<RoomWaitFacts, String> {
+    Ok(RoomWaitFacts {
+        stage: needed(row, "stage")?,
+        began_at: needed(row, "began_at")?,
+        ended_at: field(row, "ended_at"),
     })
-    .collect()
+}
+
+/// A question as its row in `questions` holds it, with its last hold and
+/// its answer.
+fn question_of(question: &Map<String, Value>) -> Result<QuestionFacts, String> {
+    let answer = match (
+        field(question, "answer_words"),
+        field(question, "answer_at"),
+    ) {
+        (Some(words), Some(at)) => Some(AnswerFacts {
+            words,
+            by: field(question, "answer_by"),
+            at,
+        }),
+        _ => None,
+    };
+    let hold = match (field(question, "hold_words"), field(question, "hold_at")) {
+        (Some(words), Some(at)) => Some(HoldFacts {
+            words,
+            by: field(question, "hold_by"),
+            at,
+            ended: field(question, "hold_ended_at"),
+        }),
+        _ => None,
+    };
+    let moves = needed(question, "moves")?;
+    let moves = serde_json::from_str(&moves).map_err(|error| {
+        format!("flume's store holds a question whose moves, {moves}, are no list: {error}")
+    })?;
+    Ok(QuestionFacts {
+        key: needed(question, "question")?,
+        id: needed(question, "id")?,
+        stage: field(question, "stage"),
+        words: field(question, "words"),
+        addressee: field(question, "addressee"),
+        asked_at: needed(question, "asked_at")?,
+        moves,
+        hold,
+        answer,
+    })
 }
 
 /// Each place that the store's tables hold, in order of its id, or only
-/// the place with the id `id`. Each place comes with its launch, its end,
-/// its priority, and the runs of its stages with their ends. It also comes
+/// those of `ids`. Each place comes with its launch, its end, its
+/// priority, and the runs of its stages with their ends. It also comes
 /// with its questions in order of their keys, its moves in order of their
 /// ids, and its waits for room in order of stage and then of begin.
-fn places(store: &Store, id: Option<&str>) -> Result<Vec<PlaceFacts>, String> {
-    let (sql, binds) = match id {
-        Some(id) => (r#"select * from "places" where "id" = ?"#, vec![text(id)]),
-        None => (r#"select * from "places" order by "id""#, vec![]),
+///
+/// The read makes one query of each table for all of its places, however
+/// many they are, under one hold of the lock of the store's connection. So
+/// it waits for that lock once, and no commit comes between two of its
+/// queries.
+fn places(store: &Store, ids: Option<&BTreeSet<String>>) -> Result<Vec<PlaceFacts>, String> {
+    // The connection's lock is reentrant: each query below takes it again.
+    store
+        .sqlite_db_wrapper()
+        .with_conn(|_| places_held(store, ids))
+}
+
+/// The places as [`places`] gives them, read while its caller holds the
+/// connection's lock.
+fn places_held(store: &Store, ids: Option<&BTreeSet<String>>) -> Result<Vec<PlaceFacts>, String> {
+    let ids: Vec<Value> = match ids {
+        Some(ids) => ids.iter().cloned().map(Value::from).collect(),
+        None => rows(store, r#"select "id" from "places""#, &[])?
+            .iter()
+            .map(|row| needed(row, "id").map(Value::from))
+            .collect::<Result<_, _>>()?,
     };
-    let mut places = vec![];
-    for row in rows(store, sql, &binds)? {
-        let id = needed(&row, "id")?;
-        let place = [text(&id)];
+    let ids = [SqlValue::Text(Value::from(ids).to_string())];
+    let of_places = one_of(r#""place""#);
+    let mut stages = stages_of(store, &ids)?;
+    let mut questions = by_place(
+        store,
+        &format!(r#"select * from "questions" where {of_places} order by "place", "question""#),
+        &ids,
+        question_of,
+    )?;
+    let mut moves = by_place(
+        store,
+        &format!(r#"select * from "moves" where {of_places} order by "id""#),
+        &ids,
+        move_of,
+    )?;
+    let mut waits = by_place(
+        store,
+        &format!(
+            r#"select * from "room_waits" where {of_places} order by "place", "stage", "began_at""#
+        ),
+        &ids,
+        wait_of,
+    )?;
+    rows(
+        store,
+        &format!(
+            r#"select * from "places" where {} order by "id""#,
+            one_of(r#""id""#)
+        ),
+        &ids,
+    )?
+    .iter()
+    .map(|row| {
+        let id = needed(row, "id")?;
         let launch = LaunchFacts {
-            name: needed(&row, "name")?,
-            kind: needed(&row, "kind")?,
-            repository: field(&row, "repository"),
-            branch: needed(&row, "branch")?,
-            base: needed(&row, "base")?,
-            launched_at: needed(&row, "launched_at")?,
-            stream: field(&row, "launch_stream"),
-            priority: whole(&row, "launch_priority"),
+            name: needed(row, "name")?,
+            kind: needed(row, "kind")?,
+            repository: field(row, "repository"),
+            branch: needed(row, "branch")?,
+            base: needed(row, "base")?,
+            launched_at: needed(row, "launched_at")?,
+            stream: field(row, "launch_stream"),
+            priority: whole(row, "launch_priority"),
         };
-        let lease = match (field(&row, "lease_launch"), whole(&row, "lease_number")) {
+        let lease = match (field(row, "lease_launch"), whole(row, "lease_number")) {
             (Some(launch), Some(number)) => Some(LeaseFacts { launch, number }),
             _ => None,
         };
-        let ended = match field(&row, "ended_outcome") {
+        let ended = match field(row, "ended_outcome") {
             Some(outcome) => Some(EndedFacts {
                 outcome,
-                commit: field(&row, "ended_commit"),
-                ended_at: needed(&row, "ended_at")?,
+                commit: field(row, "ended_commit"),
+                ended_at: needed(row, "ended_at")?,
             }),
             None => None,
         };
-        let stages = stages_of(store, &place)?;
-        let questions = rows(
-            store,
-            r#"select * from "questions" where "place" = ? order by "question""#,
-            &place,
-        )?
-        .iter()
-        .map(|question| {
-            let answer = match (
-                field(question, "answer_words"),
-                field(question, "answer_at"),
-            ) {
-                (Some(words), Some(at)) => Some(AnswerFacts {
-                    words,
-                    by: field(question, "answer_by"),
-                    at,
-                }),
-                _ => None,
-            };
-            let hold = match (field(question, "hold_words"), field(question, "hold_at")) {
-                (Some(words), Some(at)) => Some(HoldFacts {
-                    words,
-                    by: field(question, "hold_by"),
-                    at,
-                    ended: field(question, "hold_ended_at"),
-                }),
-                _ => None,
-            };
-            let moves = needed(question, "moves")?;
-            let moves = serde_json::from_str(&moves).map_err(|error| {
-                format!("flume's store holds a question whose moves, {moves}, are no list: {error}")
-            })?;
-            Ok(QuestionFacts {
-                key: needed(question, "question")?,
-                id: needed(question, "id")?,
-                stage: field(question, "stage"),
-                words: field(question, "words"),
-                addressee: field(question, "addressee"),
-                asked_at: needed(question, "asked_at")?,
-                moves,
-                hold,
-                answer,
-            })
-        })
-        .collect::<Result<_, String>>()?;
-        let moves = rows(
-            store,
-            r#"select * from "moves" where "place" = ? order by "id""#,
-            &place,
-        )?
-        .iter()
-        .map(move_of)
-        .collect::<Result<_, String>>()?;
-        places.push(PlaceFacts {
-            id,
+        Ok(PlaceFacts {
             lease,
             launch,
             ended,
-            stages,
-            questions,
-            moves,
-            stream: field(&row, "stream"),
-            priority: whole(&row, "priority"),
-            waits: waits_of(store, &place)?,
-        });
-    }
-    Ok(places)
+            stages: stages.remove(&id).unwrap_or_default(),
+            questions: questions.remove(&id).unwrap_or_default(),
+            moves: moves.remove(&id).unwrap_or_default(),
+            stream: field(row, "stream"),
+            priority: whole(row, "priority"),
+            waits: waits.remove(&id).unwrap_or_default(),
+            id,
+        })
+    })
+    .collect()
 }
 
 #[cfg(test)]
@@ -1745,6 +1803,8 @@ mod tests {
         let sync = sync_of(SyncHealth::Cloud(health::CloudSync {
             connected: true,
             waiting: 2,
+            caught_up: false,
+            heads: health::Heads::default(),
             last_error: Some(health::SyncFailure {
                 words: "the cloud refused the push".into(),
                 at,
@@ -1769,5 +1829,102 @@ mod tests {
             cloud.token_refusal.as_deref(),
             Some("the store is not the host's")
         );
+    }
+
+    /// The place numbered `n`, launched on a branch of its own.
+    fn numbered(n: usize) -> PlaceFacts {
+        PlaceFacts::launched(
+            &format!("{n:032x}"),
+            None,
+            LaunchFacts {
+                name: format!("p{n}"),
+                kind: "flume/fix@2".into(),
+                repository: Some("madswan/atlas".into()),
+                branch: format!("fix/p{n}"),
+                base: "main".into(),
+                launched_at: "2026-11-30T09:15:00Z".into(),
+                stream: None,
+                priority: None,
+            },
+        )
+    }
+
+    /// drive-store-profile's "Five places among fifty that ended": the
+    /// profile reads the places of some ids alone, in as many queries for
+    /// five as for one, and a commit after the read is in the next.
+    #[test]
+    fn some_places_are_read_in_the_queries_of_one() {
+        use flume_conformance::seams::drive::{run, runs_of};
+        use weir_resident::kit::{self, Setup};
+        kit::run(Setup::default(), |kit| async move {
+            let folders = weir_resident::store::Folders {
+                data: kit.state().join("data"),
+                state: kit.state().to_path_buf(),
+            };
+            let drive =
+                crate::profiles::drive_store(&folders, flume_seams::LOCAL_DRIVE, None, kit.tasks())
+                    .await
+                    .expect("the store opens");
+            kit.tasks()
+                .core(move || {
+                    let mut events = vec![];
+                    for n in 0..50 {
+                        let mut place = numbered(n);
+                        place.ended = Some(EndedFacts {
+                            outcome: "dropped".into(),
+                            commit: None,
+                            ended_at: "2026-11-30T09:55:00Z".into(),
+                        });
+                        events.push(place.launched_event());
+                        events.push(place.ended_event().expect("its end"));
+                    }
+                    let mut standing: Vec<PlaceFacts> = (50..55).map(numbered).collect();
+                    standing[1] = run(
+                        numbered(51),
+                        "019ad3ff-0000-7000-8000-000000000051",
+                        &["ended-short", "delivered"],
+                    );
+                    standing[3] = run(
+                        numbered(53),
+                        "019ad3ff-0000-7000-8000-000000000053",
+                        &["delivered"],
+                    );
+                    for place in &standing {
+                        events.push(place.launched_event());
+                        events.extend(runs_of(place));
+                    }
+                    drive.commit(&events).expect("the commit");
+
+                    let store = drive.store().expect("the store");
+                    let queries = || store.sqlite_db_wrapper().debug_info().query_frame_count;
+                    let read = |ids: &[PlaceFacts]| {
+                        let before = queries();
+                        let ids = ids.iter().map(|place| place.id.clone()).collect();
+                        let read = drive.places_of(&ids).expect("the places");
+                        (read, queries() - before)
+                    };
+                    let (one, of_one) = read(&standing[..1]);
+                    let (five, of_five) = read(&standing);
+                    assert_eq!(one, standing[..1]);
+                    assert_eq!(five, standing);
+                    assert_eq!(of_five, of_one);
+                    assert_eq!(of_one, 6, "a query of each table");
+
+                    let every = drive.places().expect("every place");
+                    assert_eq!(every.len(), 55);
+                    assert_eq!(every[50..], standing);
+
+                    standing[0].ended = Some(EndedFacts {
+                        outcome: "dropped".into(),
+                        commit: None,
+                        ended_at: "2026-11-30T10:00:00Z".into(),
+                    });
+                    drive
+                        .commit(&[standing[0].ended_event().expect("its end")])
+                        .expect("the end");
+                    assert_eq!(read(&standing).0, standing, "after a commit");
+                })
+                .await;
+        });
     }
 }

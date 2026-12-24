@@ -8,7 +8,7 @@
 //! flume's own submission; a failed submission goes back to code with
 //! sluice's words and lands on the second; a `change@5` named runs through
 //! construct, code and verify, and a bare `change` runs flume's newest,
-//! change@11, through propose, apply and verify; a standing agent under herdr
+//! change@13, through propose, apply and verify; a standing agent under herdr
 //! takes a fix's end; a question for east's ops is answered once by its woken
 //! run; a fix on a stream under Rex lands; a person reaches a fix's agent
 //! under herdr through `flume relay`; a brief that quotes the paste tag is
@@ -184,12 +184,21 @@ fn in_full_from_the_kind(status: &Value) {
     assert_eq!(agent["mode"]["passed"], "bypassPermissions", "{status}");
 }
 
+/// The agent's auto-compact window is `window`, from the kind.
+fn window_from_the_kind(status: &Value, window: u32) {
+    assert_eq!(
+        status["agent"]["settings"]["from"]["programs.claude.settings.autoCompactWindow"],
+        json!({ "layer": "kind", "value": window.to_string() }),
+        "{status}"
+    );
+}
+
 #[test]
 fn a_change_runs_construct_code_and_verify() {
     // A `change@5` launched by name runs change@5, the newest simple
     // version, each stage's agent started in `full` from the kind
     // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask); a bare
-    // `change` runs change@11. Construct writes the change. Code's one agent
+    // `change` runs change@13. Construct writes the change. Code's one agent
     // ticks its tasks, status read after a settle showing them ticked along
     // the way. Verify commits its report and archives the change, the code
     // stage started once. The place lands with the report in the archive.
@@ -286,10 +295,11 @@ fn a_change_runs_construct_code_and_verify() {
 
 #[test]
 fn a_bare_change_runs_propose_apply_and_verify() {
-    // A bare `change` runs flume's newest, change@11, a statechart kind,
-    // each stage's agent started in `full` from the kind
+    // A bare `change` runs flume's newest, change@13, a statechart kind,
+    // each stage's agent started in `full` and with its window from the kind
     // (each-next-version-of-a-family-kind-is-a-statechart-kind,
-    // flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
+    // flumes-own-kinds-give-their-agents-full-and-one-way-to-ask,
+    // each-stage-of-a-kind-declares-its-agents-window).
     // propose writes the change. apply's one agent ticks its tasks. verify
     // commits its report and archives the change, each session started
     // once. The place lands with the report in the archive.
@@ -298,14 +308,16 @@ fn a_bare_change_runs_propose_apply_and_verify() {
     let status = walk.until(&place, "its propose's agent", |status| {
         status["current"] == "main.propose#1/1" && !status["agent"].is_null()
     });
-    assert_eq!(status["identity"], "flume/change@11", "{status}");
-    assert_eq!(status["version"], 11, "{status}");
+    assert_eq!(status["identity"], "flume/change@13", "{status}");
+    assert_eq!(status["version"], 13, "{status}");
     in_full_from_the_kind(&status);
+    window_from_the_kind(&status, 600_000);
     walk.agent(&place, construct("add-parser"));
     let status = walk.until(&place, "its apply's agent", |status| {
         status["current"] == "main.apply#1/1" && !status["agent"].is_null()
     });
     in_full_from_the_kind(&status);
+    window_from_the_kind(&status, 400_000);
     let tasks = "openspec/changes/add-parser/tasks.md";
     walk.agent(
         &place,
@@ -319,6 +331,7 @@ fn a_bare_change_runs_propose_apply_and_verify() {
         status["current"] == "main.verify#1/1" && !status["agent"].is_null()
     });
     in_full_from_the_kind(&status);
+    window_from_the_kind(&status, 600_000);
     let sessions: Vec<&str> = status["stages"]
         .as_array()
         .into_iter()

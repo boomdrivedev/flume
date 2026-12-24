@@ -24,7 +24,8 @@
 //! checkout of each repository of each drive, and each drive's workspace
 //! beside them, are [`checkouts`]'s, and [`keep_checkouts`] starts their
 //! keeper with flume host, by what [`keeping_of_host`] reads at each keep
-//! (flume-host-keeps-a-main-checkout-of-each-repository). No tool is
+//! (flume-host-keeps-a-main-checkout-of-each-repository). The
+//! operating system's notice of a process's exit is [`exit`]'s. No tool is
 //! named here
 //! (code-outside-a-profile-names-no-tool).
 
@@ -32,9 +33,11 @@ pub mod attach;
 pub mod checkouts;
 pub mod clones;
 pub mod config;
+pub mod exit;
 pub mod follows;
 pub mod history;
 pub mod hold;
+pub mod mark;
 pub mod process;
 pub mod repositories;
 pub mod roles;
@@ -45,8 +48,8 @@ use crate::resident::Say;
 use config::HostConfig;
 use flume_seams::{
     HoldEnded, Host, HostConfiguration, HostRoles, HostSettings, HostSource, HostUsage, LabelHeld,
-    Pool, PoolNamed, RepositoryName, RoomGuard, Seconds, Secret, StartHold, Stream, StreamDisplay,
-    StreamHeld, TelemetryTable,
+    PlaceId, Pool, PoolNamed, RepositoryName, RoomGuard, Seconds, Secret, SetVersions, StartHold,
+    Stream, StreamDisplay, StreamHeld, TelemetryTable,
 };
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
@@ -152,6 +155,37 @@ impl RealHost {
     pub fn room_lock(&self) -> PathBuf {
         self.state.join("room.lock")
     }
+
+    /// The file of the lock over `place`'s settle: `settles/<key>.lock`
+    /// under flume's state directory, the key the first 16 hex digits of
+    /// the SHA-256 of the place's id, so any id names a file. Each place's
+    /// stays once made, as the room lock's does: a lock file removed while
+    /// a settle holds it would let a second settle of the place take a new
+    /// one.
+    pub fn settle_lock_file(&self, place: &PlaceId) -> PathBuf {
+        use sha2::{Digest, Sha256};
+        let key: String = Sha256::digest(place.0.as_bytes())
+            .iter()
+            .take(8)
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        self.state.join("settles").join(format!("{key}.lock"))
+    }
+}
+
+/// The file at `path` opened to be locked, made with its folder where it
+/// is not; panics, naming `what` and the file, where it cannot be.
+fn lock_file(path: &Path, what: &str) -> fs::File {
+    path.parent()
+        .map_or(Ok(()), fs::create_dir_all)
+        .and_then(|()| {
+            OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(path)
+        })
+        .unwrap_or_else(|error| panic!("{what} {} cannot be opened: {error}", path.display()))
 }
 
 /// The file of the advisory lock `flume kinds lock` holds, under flume's
@@ -310,6 +344,14 @@ impl Host for RealHost {
         std::thread::sleep(Duration::from_secs(seconds));
     }
 
+    /// The host's last boot, read once in this process and kept: a boot
+    /// does not move while a process runs
+    /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    fn booted_at(&self) -> Option<Seconds> {
+        static BOOTED: OnceLock<Option<Seconds>> = OnceLock::new();
+        *BOOTED.get_or_init(self::process::booted)
+    }
+
     fn secret(&self) -> Secret {
         let mut bytes = [0u8; 32];
         File::open("/dev/urandom")
@@ -367,6 +409,10 @@ impl Host for RealHost {
 
     fn telemetry(&self) -> Option<TelemetryTable> {
         self.config.telemetry.clone()
+    }
+
+    fn set_versions(&self) -> Option<SetVersions> {
+        self.config.set.clone()
     }
 
     fn recipient(&self) -> Option<String> {
@@ -528,6 +574,35 @@ impl Host for RealHost {
         RoomGuard::new(file)
     }
 
+    /// An advisory lock on the place's own file under `settles/`, so a
+    /// settle in any command of flume's on the host waits for, or passes
+    /// over, the one settle of that place that runs, and for no other.
+    fn settle_lock(&self, place: &PlaceId, waits: bool) -> Option<RoomGuard> {
+        let path = self.settle_lock_file(place);
+        let file = lock_file(&path, "the lock of a place's settle");
+        if waits {
+            file.lock().unwrap_or_else(|error| {
+                panic!(
+                    "the lock of a place's settle {} cannot be taken: {error}",
+                    path.display()
+                )
+            });
+            return Some(RoomGuard::new(file));
+        }
+        match file.try_lock() {
+            Ok(()) => Some(RoomGuard::new(file)),
+            Err(fs::TryLockError::WouldBlock) => None,
+            Err(fs::TryLockError::Error(error)) => panic!(
+                "the lock of a place's settle {} cannot be taken: {error}",
+                path.display()
+            ),
+        }
+    }
+
+    fn max_settles(&self) -> usize {
+        self.config.max_settles
+    }
+
     /// A transient user scope of the start's own where the host has one,
     /// found under the login environment
     /// (every-process-of-a-stages-agent-ends-with-the-agent).
@@ -602,6 +677,20 @@ mod tests {
             std::fs::canonicalize(&launcher).expect("the launcher is a file"),
             std::fs::canonicalize(&running).expect("the running executable is a file"),
         );
+    }
+
+    /// The seam-contracts spec's scenario "The real host's boot": a time
+    /// before this process started, and before now.
+    #[test]
+    fn the_real_host_booted_before_this_process_started() {
+        let state = std::env::temp_dir().join("flume-boot-test");
+        let host = super::RealHost::new(&state, super::HostConfig::default(), None);
+        let booted = host.booted_at().expect("the host's boot reads");
+        let started =
+            super::process::started(std::process::id()).expect("this process's start reads");
+        assert!(booted < started, "booted at {booted}, started at {started}");
+        assert!(booted < host.now(), "booted at {booted}");
+        assert_eq!(host.booted_at(), Some(booted), "kept");
     }
 
     /// The agent-processes spec's scenario "The runtime folder kept".

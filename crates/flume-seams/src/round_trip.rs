@@ -370,6 +370,7 @@ fn held() -> HeldState {
             room: Some(RoomWait {
                 live_unread: None,
                 live: vec![],
+                left: None,
                 order: 3,
                 words: Some("the merge queue's words".into()),
                 carry: Some(CarryFrom {
@@ -390,6 +391,7 @@ fn held() -> HeldState {
                 at: 3,
                 head: Revision::new("c1"),
                 made_from: 1,
+                boom: Some(BoomEntry::Read { entry: 40 }),
             }),
             start: Some(StartHeld {
                 command: false,
@@ -456,7 +458,6 @@ fn held() -> HeldState {
                 start_record: start_record(),
                 record: Some("record-1".into()),
                 prompt: prompt(),
-                live: true,
                 begun_at: Some(75),
                 first_quiet: Some(100),
                 last_head: Revision::new("c3"),
@@ -514,12 +515,25 @@ fn held() -> HeldState {
                     at: 3,
                     head: Revision::new("c1"),
                     made_from: 1,
+                    boom: Some(BoomEntry::Read { entry: 40 }),
+                }),
+                boom: Some(BoomEntry::Read { entry: 42 }),
+                asked: Some(Ask {
+                    at: 9,
+                    head: Revision::new("c3"),
+                    made_from: 3,
+                    boom: Some(BoomEntry::Read { entry: 44 }),
                 }),
                 span: None,
                 asking_since: None,
                 waiting_read: None,
                 unread_since: None,
                 own_work_since: None,
+                named: false,
+                unanswered: None,
+                observed: None,
+                outlives_since: None,
+                ended_quiet_at: None,
             }),
             since: Some(120),
             session: None,
@@ -538,6 +552,7 @@ fn held() -> HeldState {
                 files: vec!["src/lib.rs".into()],
                 words: "conflicts with main".into(),
             }),
+            onto: Some(Revision::new("m2")),
             waiting: Some("withdrawn".into()),
             waiting_since: Some(130),
             unread: Some("the merge queue is down".into()),
@@ -546,6 +561,7 @@ fn held() -> HeldState {
                 words: "bolt/x's policy cannot be read".into(),
             }],
             landing_refused: false,
+            cut_off: true,
         },
         failures: vec!["the agent did not end".into()],
         priority: -3,
@@ -617,6 +633,7 @@ fn held() -> HeldState {
         }),
         stall_after: 30 * 60,
         fixes: vec![],
+        contested: None,
         trace: None,
         waits: vec![],
         forecast: None,
@@ -1220,6 +1237,59 @@ fn a_moves_words() {
 #[test]
 fn a_held_state() {
     round_trips(held());
+    // A start's last ask of each Boom entry, its stage's count holding
+    // one, and an answer's take holding its ask, each read back as
+    // written.
+    let mut unread = held();
+    if let Some(start) = unread.stages[0].start.as_mut() {
+        start.boom = None;
+        start.asked = Some(Ask {
+            at: 9,
+            head: Revision::new("c3"),
+            made_from: 3,
+            boom: Some(BoomEntry::Unread {
+                reason: "the store cannot be opened".into(),
+            }),
+        });
+    }
+    round_trips(unread.clone());
+    let json = serde_json::to_value(&unread).expect("held state as JSON");
+    assert_eq!(
+        json["stages"][0]["start"]["asked"]["boom"],
+        serde_json::json!({ "unread": { "reason": "the store cannot be opened" } })
+    );
+    assert_eq!(
+        json["stages"][0]["counts"]["boom"],
+        serde_json::json!({ "read": { "entry": 40 } })
+    );
+    assert!(json["stages"][0]["start"].get("boom").is_none());
+    let mut taking = held();
+    if let Some(end) = taking.ends.first_mut() {
+        end.claim = Some(AnswerClaim {
+            by: Some("east/ops".into()),
+            key: None,
+            at: 500,
+            until: 1400,
+            host: Some("deneb".into()),
+            process: Some("4242@100.000000".into()),
+            words: Some("Use the second.".into()),
+            act: Some(Act::Retry),
+            handed: true,
+            sent: None,
+            ask: Some(Ask {
+                at: 500,
+                head: Revision::new("c2"),
+                made_from: 2,
+                boom: None,
+            }),
+        });
+    }
+    round_trips(taking.clone());
+    let json = serde_json::to_value(&taking).expect("held state as JSON");
+    assert_eq!(
+        json["ends"][0]["claim"]["ask"],
+        serde_json::json!({ "at": 500, "head": "c2", "made_from": 2 })
+    );
     // The address the launch read from its clone's origin reads back; a
     // document written before flume kept one reads with none, and writes
     // none.
@@ -2073,6 +2143,7 @@ fn talk() -> HeldState {
             started: 100,
         }],
         live_unread: None,
+        left: None,
     });
     let start = stage.start.as_mut().expect("a start");
     start.identity = talk;
@@ -2116,7 +2187,10 @@ fn hibernated_talk() -> HeldState {
         resume: 1,
         ..talk.clone()
     };
-    start.live = false;
+    start.observed = Some(Observed {
+        observation: Observation::Exited { exit: Exit::Ended },
+        at: 300,
+    });
     start.first_quiet = None;
     start.account = Some(AccountHeld {
         pool: "work".into(),
@@ -2611,6 +2685,43 @@ fn an_end_flume_ended_short_keeps_since_when_its_agent_was_quiet() {
     assert_eq!(read.idle_since, None);
 }
 
+/// A stage's wait beside an agent left in its never-begun start's pane
+/// reads back as written, naming that start, and a wait that names none
+/// writes no `left`
+/// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+#[test]
+fn a_wait_beside_a_left_agent_round_trips() {
+    let left = Identity {
+        repository: "r1".into(),
+        place: "research--one".into(),
+        stage: "talk".into(),
+        start: 1,
+        resume: 0,
+    };
+    let wait = RoomWait {
+        order: 7,
+        left: Some(left.clone()),
+        ..RoomWait::default()
+    };
+    round_trips(wait.clone());
+    let json = serde_json::to_value(&wait).expect("a wait as JSON");
+    assert_eq!(
+        json["left"],
+        serde_json::to_value(&left).expect("an identity as JSON")
+    );
+    let none = RoomWait {
+        order: 7,
+        ..RoomWait::default()
+    };
+    assert!(serde_json::to_value(&none)
+        .expect("a wait as JSON")
+        .get("left")
+        .is_none());
+    let before: RoomWait = serde_json::from_value(serde_json::json!({"order": 7, "words": null}))
+        .expect("a wait written before");
+    assert_eq!(before.left, None);
+}
+
 /// A stage's wait on a session a process runs reads back as written, and
 /// so do a wait on sessions that could not be read, a place kept while its
 /// session runs, and a wait written before.
@@ -2632,6 +2743,7 @@ fn a_wait_on_a_live_session() {
         carry: None,
         live: vec![],
         live_unread: Some("the sessions under CLAUDE_CONFIG_DIR cannot be read".into()),
+        left: None,
     };
     round_trips(unread.clone());
     assert!(serde_json::to_value(&unread)
@@ -3221,10 +3333,6 @@ impl Agent for Bare {
         Reading::Unknown
     }
 
-    fn ended(&self, _folder: &str, _agent: &Identity) -> Reading {
-        Reading::Unknown
-    }
-
     fn last_words(&self, _folder: &str, _agent: &Identity) -> Option<String> {
         None
     }
@@ -3251,7 +3359,6 @@ fn each_part_reads_back_from_its_word() {
         "received",
         "asking",
         "own_work",
-        "ended",
         "last_words",
         "spent",
         "windows",
@@ -3273,10 +3380,12 @@ fn each_part_reads_back_from_its_word() {
         );
         round_trips(part);
     }
-    let words = serde_json::from_value::<Part>(serde_json::json!("colour"))
-        .expect_err("`colour` was read as a part")
-        .to_string();
-    assert!(words.contains("`colour`"), "{words}");
+    for word in ["colour", "ended"] {
+        let words = serde_json::from_value::<Part>(serde_json::json!(word))
+            .expect_err(&format!("`{word}` was read as a part"))
+            .to_string();
+        assert!(words.contains(&format!("`{word}`")), "{words}");
+    }
 
     assert_eq!(Part::SendBack.name(), "send-back");
     assert_eq!(Part::OwnWork.name(), "own work");
@@ -3307,7 +3416,6 @@ fn each_part_reads_back_from_its_word() {
             "received",
             "asking",
             "own work",
-            "ended",
             "last words",
             "spent",
             "windows",
@@ -3341,7 +3449,6 @@ fn a_profile_that_keeps_the_seams_defaults_builds_no_part() {
             "read from the terminal, received once it sees the turn the sending began, the agent working or asking, within 60 seconds",
             "read from the terminal, asking while it reads the agent waiting on a question",
             "read from the terminal, none once two settles a minute or more apart read the agent waiting, and running until then",
-            "read from the terminal, ended once it reads the agent stopped",
             "read from the terminal, what it shows of the agent",
             "unknown, so the account it runs under is never recorded spent",
             "unknown, so the account it runs under has no reading",
@@ -3378,7 +3485,7 @@ fn a_profile_that_keeps_the_seams_defaults_builds_no_part() {
     assert!(parts.builds(Part::SendBack) && parts.builds(Part::OnQuiet));
     assert_eq!(parts.offered(Part::SendBack), Offered::Offered);
     assert_eq!(parts.offered(Part::Deliver), Offered::NotOffered);
-    assert_eq!(parts.degraded().len(), 14);
+    assert_eq!(parts.degraded().len(), 13);
     assert!(!parts.degraded().contains(&Part::SendBack));
     assert_eq!(Parts::all().degraded(), vec![]);
     assert_eq!(
@@ -3700,7 +3807,10 @@ fn let_go(by: ClosedBy, ended_at: Option<Seconds>, left_in_pane: bool) -> HeldSt
     });
     let start = stage.start.as_mut().expect("a start");
     start.settings.keep_open = Some("1h".into());
-    start.live = ended_at.is_none();
+    start.observed = ended_at.map(|at| Observed {
+        observation: Observation::Exited { exit: Exit::Ended },
+        at,
+    });
     state.waiting = Some(Waiting {
         on: WaitingOn {
             act: Act::Retry,
@@ -3842,6 +3952,7 @@ fn an_answer_being_taken() {
         act: Some(Act::Retry),
         handed: true,
         sent: Some(510),
+        ask: None,
     });
     round_trips(state.clone());
     let json = serde_json::to_value(&state).expect("held state as JSON");
@@ -4099,6 +4210,14 @@ fn every_ends_key_round_trips() {
             "own-work/construct/1",
         ),
         (
+            EndOf::Outlives {
+                stage: "construct".into(),
+                start: 1,
+                since: 3600,
+            },
+            "outlives/construct/1",
+        ),
+        (
             EndOf::Over {
                 over: Over::Dropped,
                 words: None,
@@ -4182,6 +4301,46 @@ fn every_ends_key_round_trips() {
     assert!(!end.noticed(), "a notice carries the drop");
 }
 
+/// seam-contracts' "The end round-trips": the end of a place with nothing
+/// left to do reads back equal from held state and its key from its token
+/// alone, and is noticed and owed to every recipient, a role's address
+/// among them (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
+#[test]
+fn an_end_with_nothing_left_round_trips() {
+    let nothing = EndOf::Nothing {
+        words: "nothing was left to do".into(),
+    };
+    assert_eq!(
+        serde_json::to_value(&nothing).expect("written"),
+        serde_json::json!({"of": "nothing", "words": "nothing was left to do"})
+    );
+    assert_eq!(nothing.key(), "over nothing");
+    let key = nothing.end_key();
+    assert_eq!(key.to_string(), "over/nothing");
+    assert_eq!("over/nothing".parse::<EndKey>(), Ok(key.clone()));
+    round_trips(key);
+    let mut state = held();
+    state.place.recipients = vec!["east/planner".into(), "boomdrive".into()];
+    state.ends.push(EndHeld {
+        of: nothing,
+        read_at: 500,
+        delivery_recorded: false,
+        answer: None,
+        claim: None,
+    });
+    round_trips(state.clone());
+    let end = state.ends.last().expect("the end");
+    assert_eq!(
+        end.recipients(&state.place.recipients),
+        ["east/planner", "boomdrive"]
+    );
+    assert_eq!(
+        end.pending(&state.place, &Owing::default()),
+        ["east/planner", "boomdrive"]
+    );
+    assert!(end.noticed(), "no notice carries the end");
+}
+
 #[test]
 fn a_key_in_another_form_is_refused() {
     // Any other form is refused, naming the forms, the held key's among
@@ -4208,6 +4367,10 @@ fn a_key_in_another_form_is_refused() {
         "own-work/construct/one",
         "own-work/construct/01",
         "own_work/construct/1",
+        "outlives/construct",
+        "outlives//1",
+        "outlives/construct/one",
+        "outlives/construct/01",
         "over/landed",
         "over/",
         "over/Dropped",
@@ -6180,11 +6343,13 @@ fn a_submission_and_its_outcomes() {
             files: vec!["src/lib.rs".into()],
             base: None,
             words: "conflicts".into(),
+            with: vec![],
         },
         SubmissionState::Conflict {
             files: vec!["src/lib.rs".into()],
             base: Some(Revision::new("c8")),
             words: "conflicts".into(),
+            with: vec![],
         },
         SubmissionState::Withdrawn,
     ] {
@@ -6330,6 +6495,7 @@ fn submit_holds_no_wait() {
             files: vec!["src/lib.rs".into()],
             base: Revision::new("c8"),
             words: "conflict on main: src/lib.rs with #6".into(),
+            with: vec![],
         },
         key: Some("7:conflict".into()),
     });
@@ -6434,6 +6600,7 @@ fn the_inbox_and_its_outcomes() {
             files: vec!["src/lib.rs".into(), "Cargo.lock".into()],
             base: Revision::new("c8"),
             words: "conflicts with main at c8".into(),
+            with: vec![],
         },
     ];
     for outcome in &outcomes {
@@ -6516,7 +6683,30 @@ fn where_the_base_lives() {
     round_trips(RepositoryRead {
         submissions: vec![ReadAcross::from(SubmissionRead::None)],
         copies: CopiesRead::Read { copies: vec![] },
+        last_read: None,
     });
+    let last_read = LastRead {
+        at: 1_000,
+        words: "the merge queue's host did not answer in 10s".into(),
+    };
+    round_trips(RepositoryRead {
+        submissions: vec![],
+        copies: CopiesRead::Read { copies: vec![] },
+        last_read: Some(last_read.clone()),
+    });
+    round_trips(CopiesBy {
+        copies: CopiesRead::Read { copies: vec![] },
+        last_read: Some(last_read),
+    });
+    assert_eq!(
+        serde_json::to_value(CopiesBy {
+            copies: CopiesRead::Read { copies: vec![] },
+            last_read: None,
+        })
+        .expect("copies are written"),
+        serde_json::json!({ "copies": { "read": { "copies": [] } } }),
+        "a read made in time has no last read"
+    );
     for branch in [
         OriginBranch::At {
             revision: Revision::new("c2"),
@@ -6865,6 +7055,9 @@ fn the_terminal_seams_answers() {
     round_trips(Opened::Held {
         screen: "WARNING: Bypass Permissions mode".into(),
     });
+    round_trips(Opened::Unanswered {
+        why: "the terminal did not answer its open within 10 seconds".into(),
+    });
     round_trips(Opened::NotComeUp {
         screen: "agent: command not found".into(),
     });
@@ -6938,8 +7131,8 @@ fn the_terminal_seams_answers() {
     round_trips(Closed::Refused {
         reason: "still running".into(),
     });
-    round_trips(Watch::Bound { seconds: 30 });
-    round_trips(Watch::None);
+    round_trips(HostWatch::Bound { seconds: 30 });
+    round_trips(HostWatch::None);
     round_trips(Some("pane-3".to_string()));
     round_trips(Some("Do you trust the files in this folder?".to_string()));
 }
@@ -7134,6 +7327,7 @@ fn a_forecast_clear_in_conflict_or_unread() {
         files: vec!["README.md".into()],
         with: vec![],
         words: "would conflict: README.md with main".into(),
+        entries: vec![],
     });
     round_trips(Forecast::Conflict {
         head: Revision::new("aaa111"),
@@ -7141,10 +7335,97 @@ fn a_forecast_clear_in_conflict_or_unread() {
         files: vec!["README.md".into()],
         with: vec!["#7".into()],
         words: "would conflict: README.md with #7".into(),
+        entries: vec![],
     });
     round_trips(Forecast::CouldNotRead {
         reason: "the reader's document is torn".into(),
     });
+}
+
+#[test]
+fn a_conflicts_entries_round_trip() {
+    // A conflict's state and outcome naming two entries, and a forecast
+    // naming one, each read back as written; a conflict written before
+    // names none (a-conflict-names-what-is-contested-and-every-entry-it-is-contested-with).
+    let ahead = Contester {
+        id: "1205".into(),
+        from: "bolt/x".into(),
+    };
+    let bare = Contester {
+        id: "1204".into(),
+        from: String::new(),
+    };
+    assert_eq!(ahead.named(), "#1205 (bolt/x)");
+    assert_eq!(bare.named(), "#1204");
+    let state = SubmissionState::Conflict {
+        files: vec!["README.md".into()],
+        base: Some(Revision::new("c0ffee")),
+        words: "conflict on main: README.md with #1205, #1204".into(),
+        with: vec![ahead.clone(), bare.clone()],
+    };
+    round_trips(state.clone());
+    let json = serde_json::to_value(&state).expect("written");
+    assert_eq!(
+        json["conflict"]["with"],
+        serde_json::json!([{"id": "1205", "from": "bolt/x"}, {"id": "1204"}]),
+        "{json}"
+    );
+    let outcome = SubmissionOutcome::Conflict {
+        files: vec!["README.md".into()],
+        base: Revision::new("c0ffee"),
+        words: "conflict on main: README.md with #1205, #1204".into(),
+        with: vec![ahead.clone(), bare],
+    };
+    round_trips(outcome);
+    let forecast = Forecast::Conflict {
+        head: Revision::new("aaa111"),
+        onto: Revision::new("c0ffee"),
+        files: vec!["README.md".into()],
+        with: vec![ahead.named()],
+        words: "would conflict: README.md with #1205 (bolt/x)".into(),
+        entries: vec![ahead],
+    };
+    round_trips(forecast.clone());
+    let json = serde_json::to_value(&forecast).expect("written");
+    assert_eq!(
+        json["conflict"]["with"],
+        serde_json::json!(["#1205 (bolt/x)"])
+    );
+    assert_eq!(json["conflict"]["entries"][0]["id"], "1205", "{json}");
+
+    let before = serde_json::json!({"conflict": {
+        "files": ["README.md"], "base": "c0ffee", "words": "conflicts"
+    }});
+    let SubmissionState::Conflict { with, .. } =
+        serde_json::from_value::<SubmissionState>(before.clone()).expect("a state written before")
+    else {
+        panic!("a conflict");
+    };
+    assert!(with.is_empty(), "a state written before names no entry");
+    let SubmissionOutcome::Conflict { with, .. } =
+        serde_json::from_value::<SubmissionOutcome>(before).expect("an outcome written before")
+    else {
+        panic!("a conflict");
+    };
+    assert!(with.is_empty(), "an outcome written before names no entry");
+    let before = serde_json::json!({"conflict": {
+        "head": "aaa111", "onto": "c0ffee", "files": ["README.md"],
+        "with": ["#7"], "words": "would conflict: README.md with #7"
+    }});
+    let read: Forecast = serde_json::from_value(before.clone()).expect("a forecast held before");
+    let Forecast::Conflict { with, entries, .. } = &read else {
+        panic!("a conflict");
+    };
+    assert_eq!(with, &vec!["#7".to_string()]);
+    assert!(
+        entries.is_empty(),
+        "a forecast held before names no entry by its id"
+    );
+    assert_eq!(
+        serde_json::to_value(&read).expect("written again"),
+        before,
+        "a forecast held before is written back as it was"
+    );
 }
 
 #[test]
@@ -7205,6 +7486,7 @@ fn base_with_fixes() -> HeldState {
             files: vec!["README.md".into()],
             with: vec![],
             words: "would conflict: README.md with main".into(),
+            entries: vec![],
         },
     });
     let fix = |number: u32, cause: FixCause, ended: FixEnded| BaseFix {
@@ -7214,6 +7496,7 @@ fn base_with_fixes() -> HeldState {
         cause,
         launched: 1_700_000_000 + u64::from(number),
         ended,
+        onto: None,
     };
     held.fixes = vec![
         fix(
@@ -7326,6 +7609,85 @@ fn a_held_state_written_before_base_places_fixes() {
 }
 
 #[test]
+fn a_base_places_wait_on_its_entries_round_trips() {
+    // A held state waiting on an entry its conflict named, a fix holding
+    // the base's revision it was launched against and a take followed
+    // each read back as written; a held state written before reads
+    // waiting on no entry, its fixes holding no revision and following no
+    // take (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time).
+    let mut waits = base_with_fixes();
+    waits.contested = Some(ContestedHeld {
+        cause: FixCause::Conflicted {
+            submission: "1206".into(),
+        },
+        queue: "main".into(),
+        with: vec![Contester {
+            id: "1205".into(),
+            from: "bolt/x".into(),
+        }],
+        onto: Some(Revision::new("0eb530f9")),
+        files: vec!["README.md".into()],
+        words: "conflict on main: README.md with #1205".into(),
+        since: 1_700_002_000,
+    });
+    waits.fixes[3].onto = Some(Revision::new("c0ffee"));
+    waits.take = TakeHeld {
+        takes: 2,
+        revision: Some(Revision::new("d00d")),
+        id: Some("9".into()),
+        verdict: Some(Verdict::Conflict {
+            files: vec!["README.md".into()],
+            words: "README.md conflicts".into(),
+        }),
+        follows: true,
+        fix_waits: true,
+        ..TakeHeld::default()
+    };
+    round_trips(waits.clone());
+    let json = serde_json::to_value(&waits).expect("held state as JSON");
+    assert_eq!(json["contested"]["queue"], "main", "{json}");
+    assert_eq!(json["contested"]["with"][0]["id"], "1205", "{json}");
+    assert_eq!(json["contested"]["onto"], "0eb530f9", "{json}");
+    assert_eq!(
+        json["contested"]["cause"],
+        serde_json::json!({"conflicted": {"submission": "1206"}})
+    );
+    assert_eq!(json["fixes"][3]["onto"], "c0ffee", "{json}");
+    assert!(json["fixes"][0].get("onto").is_none(), "{json}");
+    assert_eq!(json["take"]["follows"], true, "{json}");
+    assert_eq!(json["take"]["fix_waits"], true, "{json}");
+    let bare = ContestedHeld {
+        onto: None,
+        files: vec![],
+        words: String::new(),
+        ..waits.contested.clone().expect("the wait")
+    };
+    round_trips(bare.clone());
+    let json = serde_json::to_value(&bare).expect("written");
+    for field in ["onto", "files", "words"] {
+        assert!(json.get(field).is_none(), "{field} written: {json}");
+    }
+
+    let before = serde_json::to_value(base_with_fixes()).expect("held state as JSON");
+    assert!(
+        before.get("contested").is_none(),
+        "contested written: {before}"
+    );
+    for fix in before["fixes"].as_array().expect("fixes") {
+        assert!(fix.get("onto").is_none(), "onto written: {fix}");
+    }
+    let read: HeldState = serde_json::from_value(before.clone()).expect("read from before");
+    assert_eq!(read.contested, None);
+    assert!(read.fixes.iter().all(|fix| fix.onto.is_none()));
+    assert!(!read.take.follows && !read.take.fix_waits);
+    assert_eq!(
+        serde_json::to_value(&read).expect("written again"),
+        before,
+        "nothing of a wait on entries written where none is held"
+    );
+}
+
+#[test]
 fn a_take_its_fixes_and_its_end_round_trip() {
     // A held state with an open take, one with a landed take, a fix of
     // each take cause and an end of a take each read back as written, and
@@ -7341,6 +7703,9 @@ fn a_take_its_fixes_and_its_end_round_trip() {
         before: Some("3".into()),
         verdict: None,
         held: None,
+        follows: false,
+        fix_waits: false,
+        cut_off: false,
     };
     assert!(open.take.open());
     round_trips(open.clone());
@@ -7355,6 +7720,15 @@ fn a_take_its_fixes_and_its_end_round_trip() {
         ..TakeHeld::default()
     };
     assert!(asking.open(), "a take being asked is open");
+    assert_eq!(
+        serde_json::to_value(&asking).expect("a take as JSON"),
+        serde_json::json!({ "asking": true }),
+        "a take that nothing cut off says nothing of it"
+    );
+    round_trips(TakeHeld {
+        cut_off: true,
+        ..asking.clone()
+    });
     round_trips(asking);
 
     let mut landed = open.clone();
@@ -7396,6 +7770,7 @@ fn a_take_its_fixes_and_its_end_round_trip() {
             cause: cause.clone(),
             launched: 1_700_001_100,
             ended: FixEnded::Live,
+            onto: None,
         });
         round_trips(fixed);
         round_trips(FixOf {
@@ -7898,6 +8273,58 @@ fn an_own_work_report_reads_back() {
     );
 }
 
+/// The seam-contracts spec's scenario "An outlives end and its key".
+#[test]
+fn an_outlives_end_reads_back() {
+    let end = EndOf::Outlives {
+        stage: "code".into(),
+        start: 2,
+        since: 1_800,
+    };
+    round_trips(end.clone());
+    assert_eq!(
+        serde_json::to_value(&end).expect("as JSON"),
+        serde_json::json!({"of": "outlives", "stage": "code", "start": 2, "since": 1_800})
+    );
+    assert_eq!(end.key(), "outlives code 2");
+    let key = end.end_key();
+    assert_eq!(key.to_string(), "outlives/code/2");
+    assert_eq!("outlives/code/2".parse::<EndKey>(), Ok(key.clone()));
+    round_trips(key);
+    // A statechart session's stage name holds `/`, kept whole in the key.
+    let session = EndOf::Outlives {
+        stage: "talk/ease".into(),
+        start: 3,
+        since: 1_800,
+    };
+    round_trips(session.clone());
+    assert_eq!(session.end_key().to_string(), "outlives/talk/ease/3");
+    assert_eq!(
+        "outlives/talk/ease/3".parse::<EndKey>(),
+        Ok(EndKey::Outlives {
+            stage: "talk/ease".into(),
+            start: 3
+        })
+    );
+    let mut held = held();
+    held.ends.push(EndHeld {
+        of: end,
+        read_at: 3_700,
+        delivery_recorded: false,
+        answer: None,
+        claim: None,
+    });
+    round_trips(held.clone());
+    assert_eq!(
+        held.ends
+            .last()
+            .expect("the end")
+            .recipients(&held.place.recipients),
+        held.place.recipients,
+        "the end is owed to the place's recipients"
+    );
+}
+
 /// The seam-contracts spec's scenario "A start whose agent waits on its
 /// own work".
 #[test]
@@ -8221,4 +8648,239 @@ fn a_drives_notes_and_a_places_notes_of_round_trip() {
         serde_json::from_value::<DriveNotes>(serde_json::json!({})).unwrap(),
         DriveNotes::default()
     );
+}
+
+/// Each exit, each answer of a watch, and each observation, a living one
+/// working with its start's word, its receipt and its asking read, reads
+/// back unchanged (one-observation-says-whether-a-starts-agent-lives).
+#[test]
+fn an_observation_round_trips() {
+    let exits = [
+        Exit::Code { code: 3 },
+        Exit::Ended,
+        Exit::Gone,
+        Exit::Lapsed,
+        Exit::NeverOpened,
+        Exit::NeverRenewed,
+        Exit::RecordedBefore,
+        Exit::Rebooted,
+    ];
+    for exit in &exits {
+        round_trips(exit.clone());
+        round_trips(Heard::Exited { exit: exit.clone() });
+        round_trips(Observation::Exited { exit: exit.clone() });
+    }
+    assert_eq!(
+        serde_json::to_value(Exit::Code { code: 3 }).unwrap(),
+        serde_json::json!({"why": "code", "code": 3})
+    );
+    assert_eq!(
+        serde_json::to_value(Exit::NeverRenewed).unwrap(),
+        serde_json::json!({"why": "never_renewed"})
+    );
+    // An exit by a reboot is written `rebooted` and given in a person's
+    // words, as any other exit
+    // (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    assert_eq!(
+        serde_json::to_value(Exit::Rebooted).unwrap(),
+        serde_json::json!({"why": "rebooted"})
+    );
+    assert_eq!(Exit::Rebooted.words(), "exited, the host rebooted");
+    round_trips(Observed {
+        observation: Observation::Exited {
+            exit: Exit::Rebooted,
+        },
+        at: 1_000,
+    });
+    for heard in [
+        Heard::Nothing,
+        Heard::NotYet,
+        Heard::Lost {
+            why: NO_WATCH.into(),
+        },
+    ] {
+        round_trips(heard);
+    }
+    assert_eq!(
+        serde_json::to_value(Heard::NotYet).unwrap(),
+        serde_json::json!({"heard": "not_yet"})
+    );
+    let working = Observation::Lives {
+        doing: Some(Doing::Working),
+        said: Some(Said {
+            started: Reading::Yes,
+            received: Reading::Yes,
+            asking: Reading::No,
+        }),
+    };
+    for observation in [
+        Observation::ComingUp,
+        Observation::lives(),
+        working.clone(),
+        Observation::Unknown {
+            why: "the server does not answer".into(),
+        },
+    ] {
+        round_trips(observation.clone());
+        round_trips(Observed {
+            observation,
+            at: 1_000,
+        });
+    }
+    assert_eq!(
+        serde_json::to_value(&working).unwrap(),
+        serde_json::json!({
+            "is": "lives",
+            "doing": "working",
+            "said": {"started": "yes", "received": "yes", "asking": "no"},
+        })
+    );
+    assert_eq!(
+        serde_json::to_value(Observation::ComingUp).unwrap(),
+        serde_json::json!({"is": "coming_up"})
+    );
+}
+
+/// The agent-observation spec's scenario "Records written with the flag":
+/// a live start reads named with no observation, one not live named and
+/// exited from a record written before at its start's time, and neither is
+/// written back with the flag
+/// (flumes-record-of-an-agent-follows-what-it-reads-of-the-agent-now).
+#[test]
+fn a_start_written_with_a_live_flag_reads_its_observation() {
+    let written = |live: bool| {
+        let mut json = serde_json::to_value(held().stages[0].start.clone().unwrap()).unwrap();
+        let fields = json.as_object_mut().unwrap();
+        fields.remove("named");
+        fields.remove("observed");
+        fields.insert("live".into(), serde_json::json!(live));
+        serde_json::from_value::<StartHeld>(json).unwrap()
+    };
+    let live = written(true);
+    assert!(live.named, "a live start's agent was named");
+    assert_eq!(
+        live.observed, None,
+        "a live start's observation is the next settle's"
+    );
+    let ended = written(false);
+    assert!(ended.named, "a start not live was named");
+    assert_eq!(
+        ended.observed,
+        Some(Observed {
+            observation: Observation::Exited {
+                exit: Exit::RecordedBefore
+            },
+            at: ended.started_at,
+        })
+    );
+    assert!(ended.exited());
+    for start in [live, ended] {
+        let back = serde_json::to_value(&start).unwrap();
+        assert!(
+            back.get("live").is_none(),
+            "written back with a live flag: {back}"
+        );
+        assert_eq!(serde_json::from_value::<StartHeld>(back).unwrap(), start);
+    }
+    let unnamed = serde_json::to_value(held().stages[0].start.clone().unwrap()).unwrap();
+    assert!(
+        unnamed.get("named").is_none() && unnamed.get("observed").is_none(),
+        "neither written while unset: {unnamed}"
+    );
+}
+
+/// A start whose agent outlives its close never begun: when a settle
+/// first read it not quiet, and when one ended it read quiet, each read
+/// back as written and neither written while unset
+/// (a-start-holds-room-only-while-its-agent-lives).
+#[test]
+fn a_start_that_outlives_its_close_round_trips() {
+    let unset = held().stages[0].start.clone().unwrap();
+    let written = serde_json::to_value(&unset).unwrap();
+    assert!(
+        written.get("outlives_since").is_none() && written.get("ended_quiet_at").is_none(),
+        "neither written while unset: {written}"
+    );
+    let start = StartHeld {
+        outlives_since: Some(300),
+        ended_quiet_at: Some(420),
+        ..unset
+    };
+    let written = serde_json::to_value(&start).unwrap();
+    assert_eq!(written["outlives_since"], serde_json::json!(300));
+    assert_eq!(written["ended_quiet_at"], serde_json::json!(420));
+    assert_eq!(serde_json::from_value::<StartHeld>(written).unwrap(), start);
+}
+
+/// The seam-contracts spec's scenario "A start with an unanswered open":
+/// the terminal's words of an open it did not answer read back as
+/// written, and are not written while there are none
+/// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+#[test]
+fn a_start_whose_open_went_unanswered_round_trips() {
+    let answered = held().stages[0].start.clone().unwrap();
+    let written = serde_json::to_value(&answered).unwrap();
+    assert!(
+        written.get("unanswered").is_none(),
+        "not written while unset: {written}"
+    );
+    // A start written before the field existed is the same document.
+    let before: StartHeld = serde_json::from_value(written).unwrap();
+    assert_eq!(before, answered);
+    assert_eq!(before.unanswered, None);
+    let start = StartHeld {
+        unanswered: Some("the terminal did not answer its open within 10 seconds".into()),
+        ..answered
+    };
+    let written = serde_json::to_value(&start).unwrap();
+    assert_eq!(
+        written["unanswered"],
+        serde_json::json!("the terminal did not answer its open within 10 seconds")
+    );
+    assert_eq!(serde_json::from_value::<StartHeld>(written).unwrap(), start);
+}
+
+/// The base's revision that a conflicting submission was tested against,
+/// held with its verdict: read back as written, none in a submission
+/// written before, and given only while the newest submission stands in
+/// conflict
+/// (a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound).
+#[test]
+fn a_conflicts_revision_is_held() {
+    let conflicted = SubmissionHeld {
+        due: false,
+        ..held().submission
+    };
+    round_trips(conflicted.clone());
+    let revision = Revision::new("m2");
+    assert_eq!(conflicted.conflict_revision(), Some(&revision));
+
+    let mut before = serde_json::to_value(&conflicted).unwrap();
+    assert_eq!(before["onto"], serde_json::json!("m2"));
+    before.as_object_mut().unwrap().remove("onto");
+    let read: SubmissionHeld = serde_json::from_value(before.clone()).unwrap();
+    assert_eq!(read.conflict_revision(), None, "a submission from before");
+    assert_eq!(
+        serde_json::to_value(&read).unwrap(),
+        before,
+        "none is written while there is none"
+    );
+
+    let failed = SubmissionHeld {
+        verdict: Some(Verdict::Failed {
+            words: "a check failed".into(),
+        }),
+        ..conflicted.clone()
+    };
+    assert_eq!(failed.conflict_revision(), None, "a failed verdict");
+    let undecided = SubmissionHeld {
+        verdict: None,
+        ..conflicted.clone()
+    };
+    assert_eq!(undecided.conflict_revision(), None, "no verdict");
+    let due = SubmissionHeld {
+        due: true,
+        ..conflicted
+    };
+    assert_eq!(due.conflict_revision(), None, "a submission due");
 }

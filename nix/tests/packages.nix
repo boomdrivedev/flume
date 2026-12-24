@@ -137,29 +137,77 @@ in
     system: flume:
     let
       name = "packages.${system}.flume.withVersion";
-      versioned = flume.withVersion "98.76.54";
       # Its build and the package's path as words, read with no store path
       # they refer to.
       inherit (builtins) unsafeDiscardStringContext;
-      build = unsafeDiscardStringContext (versioned.buildCommand or "");
       package = unsafeDiscardStringContext flume.outPath;
-      refused = builtins.tryEval (flume.withVersion "0.88");
+      # The flake spec's "A version's tag" and "A prerelease's tag": each
+      # version's package, its pname, its version, its source and its
+      # build, which copies the package's files, writes the version and
+      # builds nothing of flume's.
+      versionedAt =
+        version:
+        let
+          versioned = flume.withVersion version;
+          build = unsafeDiscardStringContext (versioned.buildCommand or "");
+        in
+        t.expect (
+          versioned.pname == "flume"
+        ) "${name} \"${version}\"'s pname is ${versioned.pname}, not flume"
+        ++ t.expect (
+          versioned.version == version
+        ) "${name} \"${version}\" gives the version ${versioned.version}"
+        ++ t.expect (
+          toString versioned.src == toString flume.src
+        ) "${name} \"${version}\"'s source is ${toString versioned.src}, not the package's"
+        ++ t.expect (lib.hasInfix "cp -R ${package}/. \"$out\"" build) "${name} \"${version}\" copies no file of the package: ${build}"
+        ++ t.expect (lib.hasInfix "printf '%s\\n' ${version} > \"$out/bin/flume.version\"" build) "${name} writes no bin/flume.version of ${version}: ${build}"
+        ++ t.expect (
+          (versioned.nativeBuildInputs or [ ]) == [ ]
+          && (versioned.buildInputs or [ ]) == [ ]
+          && !(lib.hasInfix "cargo" build)
+        ) "${name} \"${version}\" builds flume again: ${build}";
+      # The flake spec's "Not a version": too few numbers, a `v`, a leading
+      # zero, an empty prerelease and build metadata.
+      refused =
+        version:
+        t.expect (
+          !(builtins.tryEval (flume.withVersion version)).success
+        ) "${name} \"${version}\" evaluates";
     in
-    t.expect (versioned.pname == "flume") "${name}'s pname is ${versioned.pname}, not flume"
+    versionedAt "98.76.54"
+    ++ versionedAt "0.45.3-pre.2"
+    ++ lib.concatMap refused [
+      "0.88"
+      "v0.45.3"
+      "01.2.3"
+      "0.45.3-"
+      "0.45.3+build.1"
+    ]
+  );
+
+  # The flake spec's "The check is the package's": tests.prerelease reads
+  # the files of withVersion "0.45.3-pre.2" and the package's own, checks
+  # the one line of bin/flume.version and the bytes of bin/flume, and
+  # builds nothing of flume's.
+  "The package builds at a prerelease" = each (
+    system: flume:
+    let
+      name = "packages.${system}.flume.tests.prerelease";
+      check = flume.tests.prerelease or null;
+      inherit (builtins) unsafeDiscardStringContext;
+      build = unsafeDiscardStringContext (check.buildCommand or "");
+      package = unsafeDiscardStringContext flume.outPath;
+      versioned = unsafeDiscardStringContext (flume.withVersion "0.45.3-pre.2").outPath;
+    in
+    t.expect (check != null) "${name} is not there"
+    ++ t.expect (lib.hasInfix "printf '%s\\n' 0.45.3-pre.2 | cmp - ${versioned}/bin/flume.version" build) "${name} reads no bin/flume.version of withVersion \"0.45.3-pre.2\": ${build}"
+    ++ t.expect (lib.hasInfix "cmp ${package}/bin/flume ${versioned}/bin/flume" build) "${name} holds bin/flume to no bytes of the package's: ${build}"
     ++ t.expect (
-      versioned.version == "98.76.54"
-    ) "${name} \"98.76.54\" gives the version ${versioned.version}"
-    ++ t.expect (
-      toString versioned.src == toString flume.src
-    ) "${name}'s source is ${toString versioned.src}, not the package's"
-    ++ t.expect (lib.hasInfix "cp -R ${package}/. \"$out\"" build) "${name} copies no file of the package: ${build}"
-    ++ t.expect (lib.hasInfix "printf '%s\\n' 98.76.54 > \"$out/bin/flume.version\"" build) "${name} writes no bin/flume.version of 98.76.54: ${build}"
-    ++ t.expect (
-      (versioned.nativeBuildInputs or [ ]) == [ ]
-      && (versioned.buildInputs or [ ]) == [ ]
+      (check.nativeBuildInputs or [ ]) == [ ]
+      && (check.buildInputs or [ ]) == [ ]
       && !(lib.hasInfix "cargo" build)
     ) "${name} builds flume again: ${build}"
-    ++ t.expect (!refused.success) "${name} \"0.88\" evaluates"
   );
 
   "Every git crate is fetched by a hash taken at Cargo.lock's revision" =

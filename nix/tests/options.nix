@@ -93,6 +93,11 @@ let
       words = time;
     }
     {
+      name = "host.max_settles";
+      option = hostKeys.max_settles;
+      words = [ "from 1" ];
+    }
+    {
       name = "a stream's agents";
       option = streamKeys.agents;
       words = [ "from 1" ];
@@ -303,6 +308,7 @@ in
   "Only the keys flume reads are declared" =
     t.expect (hostKeys ? multiplexer) "host declares no multiplexer"
     ++ t.expect (hostKeys ? ends_expire) "host declares no ends_expire"
+    ++ t.expect (hostKeys ? max_settles) "host declares no max_settles"
     ++ t.expect (hostKeys ? clones) "host declares no clones"
     ++ t.expect (hostKeys ? main_checkouts) "host declares no main_checkouts"
     ++ t.expect (hostKeys ? fetcher) "host declares no fetcher"

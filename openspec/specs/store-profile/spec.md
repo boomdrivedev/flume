@@ -252,6 +252,34 @@ C.7; core.45; weir 104).
 - **WHEN** only the local layer gives `[host] ends_expire = "1h"`
 - **THEN** the local layer is not taken, status naming the key, and the span reads a week (C.7; core.45)
 
+### Requirement: The host's settles at once
+
+The host's configuration SHALL read `[host] max_settles`, the most
+places flume host settles at once, each in its own task, as a whole
+number from 1, from the managed layer alone, giving eight where it is
+not given and refusing any other value naming the key, and status SHALL
+give it with its layer (C.7; workers-within-their-tools-limit).
+
+#### Scenario: A count stated
+
+- **WHEN** the managed layer gives `[host] max_settles = 3`
+- **THEN** flume host settles at most three places at once, and status gives `host.max_settles` from the managed layer
+
+#### Scenario: No count stated
+
+- **WHEN** neither layer gives `max_settles`
+- **THEN** flume host settles at most eight places at once, flume's own
+
+#### Scenario: A count refused
+
+- **WHEN** the managed layer gives `[host] max_settles = 0`, `-2` or `"4"`
+- **THEN** the configuration is refused naming `max_settles`
+
+#### Scenario: A count in the local layer
+
+- **WHEN** only the local layer gives `[host] max_settles = 2`
+- **THEN** the local layer is not taken, status naming `host.max_settles`, and flume host settles at most eight places at once
+
 ### Requirement: A pool's strategy and threshold in the configuration
 
 The host's configuration SHALL read a pool's `strategy`, `fill-first`,

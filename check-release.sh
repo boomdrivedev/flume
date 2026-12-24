@@ -18,8 +18,8 @@
 #
 # - .config/timber.toml declares two components, flume and site; flume
 #   packs no output, has no projection and carries the prefix `v`; site
-#   packs the one output site.tar.gz, projected as a `file`, carries the
-#   prefix `site-v`, and [build.outputs] builds site.tar.gz by
+#   packs the one output flume-site.tar.gz, projected as a `file`, carries the
+#   prefix `site-v`, and [build.outputs] builds flume-site.tar.gz by
 #   site:release and nothing else;
 # - each input that nix/moon.yml declares for nix:build, the build of
 #   flume's package, and the plugins and the marketplace that Boomdrive's
@@ -169,17 +169,17 @@ if [ -n "$timber" ]; then
     fail "flume's prefix is $prefix, where it is v, as each of flume's tags has been" "$policy"
 
   outputs=$(of "$timber" "$site | .outputs // [] | join(\", \")")
-  [ "$outputs" = site.tar.gz ] ||
-    fail "site packs ${outputs:-no output}, where it packs site.tar.gz alone" "$policy"
-  projection=$(of "$timber" "$site | .projections // {} | .[\"site.tar.gz\"] // \"none\"")
+  [ "$outputs" = flume-site.tar.gz ] ||
+    fail "site packs ${outputs:-no output}, where it packs flume-site.tar.gz alone" "$policy"
+  projection=$(of "$timber" "$site | .projections // {} | .[\"flume-site.tar.gz\"] // \"none\"")
   [ "$projection" = file ] ||
-    fail "site projects site.tar.gz as $projection, where it projects it as a file" "$policy"
+    fail "site projects flume-site.tar.gz as $projection, where it projects it as a file" "$policy"
   prefix=$(of "$timber" "$site | .prefix // \"none\"")
   [ "$prefix" = site-v ] ||
     fail "site's prefix is $prefix, where it is site-v" "$policy"
   built=$(of "$timber" '.build.outputs // {} | to_entries | map("\(.key) by \(.value.task // "no task")") | join(", ")')
-  [ "$built" = "site.tar.gz by site:release" ] ||
-    fail "[build.outputs] builds ${built:-nothing}, where it builds site.tar.gz by site:release alone" "$policy"
+  [ "$built" = "flume-site.tar.gz by site:release" ] ||
+    fail "[build.outputs] builds ${built:-nothing}, where it builds flume-site.tar.gz by site:release alone" "$policy"
 
   # What each version is made from, each held by a path of its component.
   of "$timber" "$flume | .paths // [] | .[]" >"$scratch/flume-paths"
@@ -293,4 +293,4 @@ elif ! git -C "$root" merge-base --is-ancestor "refs/tags/$tag^{commit}" HEAD 2>
 fi
 
 [ "$found" -eq 0 ] || exit 1
-echo "release: $policy declares flume, of no output, whose paths hold each input of nix:build, the plugins and the marketplace, and site, of site.tar.gz, whose paths hold each input of site:release, with flume's bump, timber.yml as its signer main and sluice.yml as its signer forge; $workflows holds sluice.yml, sluice-pr.yml and timber.yml alone, timber.yml one job of one step; and HEAD reaches $tag"
+echo "release: $policy declares flume, of no output, whose paths hold each input of nix:build, the plugins and the marketplace, and site, of flume-site.tar.gz, whose paths hold each input of site:release, with flume's bump, timber.yml as its signer main and sluice.yml as its signer forge; $workflows holds sluice.yml, sluice-pr.yml and timber.yml alone, timber.yml one job of one step; and HEAD reaches $tag"

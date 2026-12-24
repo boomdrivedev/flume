@@ -52,8 +52,8 @@ launch naming the directory (4, 154, 159, 191).
 
 #### Scenario: A file taking flume's own source's name
 
-- **WHEN** the sources directory holds `flume.toml` giving a `kinds_dir` that holds `change@12`, and a launch names `flume/change@2`
-- **THEN** the launch runs flume's own change@2, and a launch of `flume/change@12` is refused naming the versions flume holds (154)
+- **WHEN** the sources directory holds `flume.toml` giving a `kinds_dir` that holds `change@14`, and a launch names `flume/change@2`
+- **THEN** the launch runs flume's own change@2, and a launch of `flume/change@14` is refused naming the versions flume holds (154)
 
 #### Scenario: A kinds_dir not yet written
 

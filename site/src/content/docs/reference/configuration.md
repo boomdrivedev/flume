@@ -107,10 +107,11 @@ attribution = { commit = "", pr = "", sessionUrl = false }
 | `terminal_app` | `"ghostty"`, `"terminal"`, `"printed"` | The program that opens a stream's window where the stream names none: Ghostty, Terminal.app on macOS, or none, `flume open` printing the line to run. `"printed"` where none is given. Any other name refuses each stream's `flume open` that takes it, naming the window profiles there are; every other command runs. |
 | `pool` | a pool's name | The pool of a place whose stream names none. With none, such a place's agents run under no account. |
 | `ends_expire` | a string, `<n>` or `<n>s` seconds, `<n>m` minutes or `<n>h` hours, `<n>` from 1 | How long an end may stay pending for a recipient before status shows it expired: a week, `"168h"`, where none is given. An expired end is never dropped; it stays pending, shown expired with its recipient and whether anything was ever confirmed under that name, until the recipient confirms it ([flume confirm](/reference/commands/#flume-confirm)). Each end's delivery takes the span as it stands when the end's delivery is recorded. `"0"` and any other form refuse the configuration, naming `host.ends_expire`. |
+| `max_settles` | a whole number from 1 | The most places flume host's watch settles at once. At each settle of its watch, flume host begins the settle of each place where something is pending in that place's own task, so a place whose settle waits on the merge queue or another tool holds no other place and not the watch; a place whose settle still runs is passed over until it ends, and a place past the count waits for a settle to end. A retry, a message or an agent's own quiet settles its place at once, outside the count. `8` where none is given. The managed layer alone gives it: a local layer that sets it is not taken. Any other value refuses the configuration, naming `max_settles`. |
 | `readers_with_storage` | a list of recipients' names, such as `["runner"]` | Each recipient that keeps its own position in a store of its own and reads past it by [`flume inbox --after`](/reference/commands/#flume-inbox). For each, flume holds no position, sends no notice or batch, records no hand-over, wakes nothing, keeps no record of a place for it and refuses no drop for it; status shows it keeping its own position, never pending or expired, and its `flume confirm` is refused. None where none is given. The managed layer alone gives it: a local layer that sets it is not taken. A value that is not a list of non-empty names refuses the configuration, naming `host.readers_with_storage`. |
 | `clones` | an absolute path, or one beginning `~`, the home, such as `"~/.local/share/boomdrive/repositories"` | The root of the host's one clone of each repository, the bare repository `<clones>/<owner>/<name>/<name>.git`. flume host finds the repository of a launch the cloud offers there alone, by the offer's `owner/name`, and launches its place in the folder `<clones>/<owner>/<name>`; no bare repository there is the lack `repository`, and the offer is declined with it ([flume's store](/reference/state/)). flume makes no folder of its own there and clones nothing. [`flume clone <owner/name>`](/reference/commands/#flume-clone) gives the folder of a repository's clone there and when it was last fetched. With none, the host keeps no clone flume finds by an address, and lacks the repository of every offer. The managed layer alone gives it: a local layer that sets it is not taken. Any other form refuses the configuration, naming `host.clones`. |
 | `main_checkouts` | an absolute path, or one beginning `~`, the home, such as `"~/Code"` | The root of each drive's main checkouts: flume host keeps, for each repository that a drive of the accounts' `host.toml` files registers, a worktree of the host's clone of it at `<main_checkouts>/<owner>/<name>`, detached at origin's default branch as the host's fetcher last fetched the clone, and, where the host's own `host.toml` asks, each drive's VS Code workspace beside them ([`flume host`](/reference/commands/#the-main-checkouts)). With none, or with no `clones`, flume host keeps no main checkout and no workspace. The managed layer alone gives it: a local layer that sets it is not taken. Any other form refuses the configuration, naming `host.main_checkouts`. |
-| `fetcher` | `"git"`, `"sluice"` | The host's fetcher, through which each act reads the head of its base: a launch, a move of a standing role's checkout, a submit of a base place and a take, where the merge queue says the base lives, else at `origin`; and through which a launch records a default branch the copy lacks. `"git"` fetches for flume itself at a launch alone, one fetch of the remote in each floor of 10 seconds, which keeps when it began and ended in flume's state folder, and reads the copy for every other act. `"sluice"` asks sluice host, whose release must be 0.129.0 or later, for each head by its `refresh`, and flume calls no remote itself. The guard of an agent's call to a remote reads it too: under `"sluice"` it refuses `git fetch`, `git pull`, `git ls-remote` and `git remote update` in a place's own session, whatever the place's merge queue, and under `"git"` it lets them go ([the guard](/guides/claude-code/#what-each-hook-does)). `"git"` where none is given. The managed layer alone gives it: a local layer that sets it is not taken. Any other word refuses every command that builds flume's core, naming `host.fetcher`, `sluice` and `git`. |
+| `fetcher` | `"git"`, `"sluice"` | The host's fetcher, through which each act reads the head of its base: a launch, a move of a standing role's checkout, a submit of a base place and a take, where the merge queue says the base lives, else at `origin`; and through which a launch records a default branch the copy lacks. `"git"` fetches for flume itself at a launch alone, one fetch of the remote in each floor of 10 seconds, which keeps when it began and ended in flume's state folder, and reads the copy for every other act. `"sluice"` asks sluice host, whose version must be 0.129.0 or later by SemVer precedence, for each head by its `refresh`, and flume calls no remote itself. The guard of an agent's call to a remote reads it too: under `"sluice"` it refuses `git fetch`, `git pull`, `git ls-remote` and `git remote update` in a place's own session, whatever the place's merge queue, and under `"git"` it lets them go ([the guard](/guides/claude-code/#what-each-hook-does)). `"git"` where none is given. The managed layer alone gives it: a local layer that sets it is not taken. Any other word refuses every command that builds flume's core, naming `host.fetcher`, `sluice` and `git`. |
 | `inbox` | `"millpond"` | The host's inbox, which keeps each standing follow of a drive whose sources this host runs, `sources`, as a source of the drive's settings ([a drive's follows](#a-drives-follows)). `"millpond"` reads the drive's settings with `millpond settings` and records new ones with `millpond settings --set`. With none, the host keeps no drive's follows. The managed layer alone gives it: a local layer that sets it is not taken. Any other word, or a value that is not a string, refuses the configuration, naming `host.inbox` and `millpond`. |
 | `sources` | a list of drives' ids, such as `["drv-a"]` | The drives whose sources this host runs. Each standing follow of such a drive becomes a source of the drive's settings on this host, through `inbox`, and a follow that ends leaves it ([a drive's follows](#a-drives-follows)). Name each drive on one host of the drive alone: two hosts that name one drive each record its settings, and the newest record stands. With none, the host records no drive's follows. The managed layer alone gives it: a local layer that sets it is not taken. A value that is not a list of non-empty ids refuses the configuration, naming `host.sources`, and a list that names a drive while `inbox` is not given refuses it, naming `host.inbox`. |
 | `pin` | a list of dotted keys, such as `"streams.work.agents"` | The keys the local layer may not set over the managed one. Each names a key the local layer could set, or a table of such keys, as `"streams.work"` does, or `"selectors"`, which holds every local selector ([local selectors](#the-local-layers-selectors)). A local key a pin holds is passed over, status naming it with its pin, and the rest of the local file is taken. |
@@ -328,8 +329,11 @@ the agent asks or its program shows a dialog. A wait's span says whether
 a hold stood over it and whether it stalled.
 
 A record goes at each change: a start, an end, a wait begun or ended, a
-hold, a stall and a stuck stage. A backend so shows a place as it stands
-before its spans end.
+hold, a stall and a stuck stage. Under a start's span go `agent unknown`,
+once a watch on its agent's exit is out of reach, `agent exited`, and
+`agent holds room`, once a settle reads the agent of a start closed
+never begun not quiet. A backend so shows a place as it stands before
+its spans end.
 
 ```text
 place  fix--accounts   intent accounts
@@ -342,7 +346,10 @@ place  fix--accounts   intent accounts
 Every span and record names the place's repository, kind and its
 version, name, base, stream, intent and mark. It names the stage and
 start it concerns. A start's span also names its agent's program, the
-conversation the agent runs, as `session.id`, and its account.
+conversation the agent runs, as `session.id`, and its account. The
+records `agent unknown` and `agent holds room` name the room the start
+holds: the stream, its account as `flume.account`, `<pool>/<account>`,
+and its label as `flume.label`, each where it runs under one.
 
 While flume sends, each agent it starts gets the place's facts, its
 stage and its start in `OTEL_RESOURCE_ATTRIBUTES`, after the pairs its
@@ -359,14 +366,50 @@ shaped as a credential by `<set>`.
 flume's metrics give each start's time, each wait's time, the stalls
 and the stuck stages. A settle of every place adds the places standing
 by kind, state and whom they wait on, and each stream's agents and
-room. No metric names a place, an intent, a mark, a conversation or an
-account, so the metrics grow with the kinds a host runs and never with
-its places.
+room. No metric names a place, an intent, a mark, a conversation, an
+account or a label, so the metrics grow with the kinds a host runs and
+never with its places.
 
 flume reads nothing back. A command writes its answer, then sends what
 it holds, within three seconds. A collector that refuses or never
 answers loses those signals and changes nothing flume does, and nothing
 is sent again. Status and the list send nothing.
+
+### `[set]`
+
+The set of tools that the host runs together with flume, as the
+configurer that installed them writes it: the set's version, and each
+tool of the set with its version. flume host tells the cloud these
+versions on each account's socket
+([`flume host`](/reference/commands/#flume-host)). The managed layer
+alone gives it: a local layer that sets any key of it is not taken, as
+for any key the local layer may not set. With no `[set]` table, flume
+names no set, and tells its own version alone.
+
+```toml
+[set]
+version = "0.55.4"
+
+[set.tools]
+sluice = "0.125.0"
+boom = "0.38.0"
+```
+
+| Key | Values | Meaning | Left out |
+|---|---|---|---|
+| `version` | a version | the set's version | none, and the table refuses |
+| `[set.tools]` | a table of versions, each by its tool's name, naming at most 63 tools other than `flume` | each tool of the set with its version | no tool |
+
+A version is 1 to 64 characters, a digit first, then letters, digits,
+`.`, `+`, `_` and `-`, as `0.55.4`, `0.56.0-beta.1+build.7` or
+`0-unstable-2026-12-01`. A tool's name is 1 to 64 lowercase letters,
+digits and `-`, a letter or a digit first, as `sluice` or `claude-code`.
+
+flume's own version is always the one its package names beside its
+executable, never one the table gives: flume passes over a `flume` that
+`[set.tools]` names, since a host can install a flume of its own beside
+the set's. A flume whose package names no version names no `flume`
+among the tools. Status gives each key with its layer.
 
 ### A repository's name
 
@@ -670,6 +713,8 @@ flume refuses the file, naming the key, for:
   ([`drive_variables`](#drive_variables));
 - a `[host] ends_expire` that is not such a string, or is `"0"`, naming
   `host.ends_expire`;
+- a `[host] max_settles` that is not a whole number from 1, naming
+  `max_settles`;
 - a `[host] readers_with_storage` that is not a list of non-empty names,
   naming `host.readers_with_storage`;
 - a `[host] clones` that is no absolute path and does not begin with `~`,
@@ -689,6 +734,10 @@ flume refuses the file, naming the key, for:
   a key `[telemetry]` does not read, a value its key does not take, or
   an attribute shaped as a credential, naming the key and never its
   value;
+- a `[set]` that gives a key other than `version` and `tools`, gives no
+  `version`, a value that is not a string, a version or a tool's name
+  not of [their forms](#set), or more than 63 tools other than `flume`,
+  naming the key, `set.tools.sluice is not a version` say;
 - a `programs` in an agents table that is not a table of entries, an
   entry's key other than `file` and `settings`, or a TOML date or time
   in one, naming the key;
@@ -1081,7 +1130,7 @@ known fields fail, naming every field that does.
 |---|---|---|---|
 | `name` | a non-empty string | unique in its kind | refused |
 | `prompt` | a path | its prompt, relative to the declaring file's folder; for a repository, read from git at the same revision | refused |
-| `deliverables` | a list of one spelling | what ends it: `commits`, `change`, `tasks`, `archived`, `report:<path>` or `committed:<path>` | refused, unless a conversation |
+| `deliverables` | a list of one spelling | what ends it: `commits`, `change`, `tasks`, `archived`, `report:{{state}}/<path>` or `committed:<path>` | refused, unless a conversation |
 | `conversation` | `true`, `false` | a stage with no deliverable, ended by `flume finish` | `false` |
 | `agents` | a list of one table | its agent's settings: `program`, `model`, `effort`, `instructions`, `beside`, `mode`, `programs`, `model` and `effort` each a string or a table of programs; an `env`, a `keep_open`, a `hibernate_after` or a `drive_variables` refuses the launch | refused by flume, which runs one agent per stage |
 | `hibernate` | `true`, `false` | flume hibernates the stage: a conversation once it idles its `hibernate_after`, any such stage's agent kept open for an answer once its time passes, and either at `flume hibernate` | `false` |
@@ -1105,7 +1154,7 @@ kind. A table holding both refuses the launch, naming the field.
 | `states.<state>.params` | a table | a stage's parameters: `agents`, `join`, `deliverables`, `prompt`, `on_fail`, `max_send_backs` ([a stage's sessions](/guides/kinds/#a-stages-sessions)); keys flume does not name are ignored | refused on a stage |
 | `states.<state>.final` | `true`, `false` | its region's run is over once it holds the state | `false` |
 | `states.<state>.decision` | `{ kind, answers }` | a question its caller answers while the region holds the state | none |
-| `states.<state>.transitions` | an array of `{ when, to }` | where the region moves, and on what: `final`, a stage's end; `response`, an answer; `ev`, one of `region.entered`, `place.submission` and `place.submissions` | none |
+| `states.<state>.transitions` | an array of `{ when, to }` | where the region moves, and on what: `final`, a stage's end; `response`, an answer; `ev`, one of `region.entered`, `stage.exit`, `place.submission` and `place.submissions` | none |
 | `landing_fix` | a kind's identity | refuses the launch, until a statechart kind's landing fix is designed | none |
 
 [Kinds](/guides/kinds/) says what each deliverable needs and how
@@ -1122,6 +1171,7 @@ lists what a prompt may ask for.
 | `FLUME_RECIPIENT` | `launch`, `wait`, `inbox` | the recipient where a command names none |
 | `FLUME_AGENT`, `FLUME_SECRET` | `needs`, `ack`, `hook` | the identity and secret of the agent's start, set by flume on each agent |
 | `FLUME_PLACE`, `FLUME_STAGE` | `hook`, `wait`, `inbox` | the agent's place and stage; a command run in a role's run takes its role from `FLUME_PLACE` |
+| `FLUME_RECORD` | `hook`, `ack started`, `ack received` | the file of the start's record in the place's own folder, set by flume on each agent whose profile reads that it started; where it is unset, the acks ask flume host for the record |
 | `FLUME_BRANCH` | `hook` | the place's branch, set by flume on an agent only where its place has one; the guard refuses a submit, merge or push only where it is set, never in a standing role's session |
 | `HERDR_*` | the herdr terminal | the pane a command runs in, read as its session; stripped from every herdr call flume makes and from every `sluice` command it runs |
 | `REX_BLOCK`, `REX_SERVER` | the Rex terminal | the block a command runs in, on its server, read as its session; every `REX_*` stripped from every Rex call flume makes and from every `sluice` command it runs |

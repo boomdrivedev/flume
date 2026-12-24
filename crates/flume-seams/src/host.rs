@@ -4,11 +4,11 @@
 //! labels and displays, its pools of accounts, the labels it gives kinds,
 //! its configuration's values with their layers, the sources of its
 //! kinds and the roles they declare, each address's run, standing agent
-//! or carrying, each stream's answerer and the roles that answer, and a
-//! lock over the room. The host is not one of the seams a repository or
-//! a stream binds to a profile.
+//! or carrying, each stream's answerer and the roles that answer, a lock
+//! over the room, and a lock over each place's settle. The host is not one
+//! of the seams a repository or a stream binds to a profile.
 
-use crate::{KindSettings, Seconds, Secret, Settings};
+use crate::{KindSettings, PlaceId, Seconds, Secret, Settings};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -337,6 +337,20 @@ impl Default for TelemetryTable {
             attributes: BTreeMap::new(),
         }
     }
+}
+
+/// The managed layer's `[set]` as it reads
+/// (flume-reads-the-sets-versions-from-its-managed-layers-set-table): the
+/// version of the set of tools that the host runs together with flume, and
+/// each tool of the set by its name with its version, sorted by name, as
+/// the configurer that installed them writes it; no tool where it names
+/// none. Each version and each name takes the forms of version 5 of flume
+/// host's socket.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetVersions {
+    pub version: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub tools: BTreeMap<String, String>,
 }
 
 /// How a pool chooses among its usable accounts: the first in order, the
@@ -1064,6 +1078,16 @@ pub trait Host: Send + Sync {
     /// A wait inside a command of flume's.
     fn sleep(&self, seconds: Seconds);
 
+    /// When the host last booted, by its clock. No process flume recorded
+    /// before it outlives it, so a start begun before it is exited by the
+    /// reboot, whatever its terminal brings back
+    /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    /// None by default, a host that gives none, whose starts' watches
+    /// answer alone.
+    fn booted_at(&self) -> Option<Seconds> {
+        None
+    }
+
     /// A secret no other start has
     /// (an-agent-stops-short-only-through-flume-with-its-starts-secret).
     fn secret(&self) -> Secret;
@@ -1207,6 +1231,22 @@ pub trait Host: Send + Sync {
     /// (flume-chooses-an-account-at-each-start-under-the-room-lock).
     fn room(&self) -> RoomGuard;
 
+    /// The host-wide lock over the settle of the place `place`, held until
+    /// the guard is dropped, so no two settles of one place run at once,
+    /// whichever process runs them, while the settles of two places run
+    /// side by side (flume-host-decides-each-places-events-in-turn,
+    /// places-are-independent). Where `waits`, it waits for the settle of
+    /// the place that holds it, and for that settle alone; otherwise it
+    /// answers none while another settle holds it.
+    fn settle_lock(&self, place: &PlaceId, waits: bool) -> Option<RoomGuard>;
+
+    /// The most places flume host settles at one time, each in its own
+    /// task, `[host] max_settles` as the host's configuration stands now
+    /// (workers-within-their-tools-limit). `MAX_SETTLES` by default.
+    fn max_settles(&self) -> usize {
+        MAX_SETTLES
+    }
+
     /// The sources the host's configuration declares, by name, as they
     /// stand now, each source's fault its own. None by default, a host
     /// with no sources directory.
@@ -1249,6 +1289,14 @@ pub trait Host: Send + Sync {
     /// (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
     /// None by default.
     fn telemetry(&self) -> Option<TelemetryTable> {
+        None
+    }
+
+    /// The managed layer's `[set]` as the host's configuration stands
+    /// now: the set of tools that the host runs together with flume, with
+    /// its version and each tool's. None when it gives none, and by default
+    /// (flume-reads-the-sets-versions-from-its-managed-layers-set-table).
+    fn set_versions(&self) -> Option<SetVersions> {
         None
     }
 
@@ -1299,3 +1347,8 @@ pub trait Host: Send + Sync {
 /// flume's own span after which an end pending for a recipient is
 /// expired, when the host's configuration gives none: a week.
 pub const ENDS_EXPIRE: Seconds = 7 * 24 * 60 * 60;
+
+/// flume's own count of the places flume host settles at one time, each
+/// in its own task, when the host's configuration gives none: the count of
+/// places status reads side by side (workers-within-their-tools-limit).
+pub const MAX_SETTLES: usize = 8;

@@ -165,8 +165,8 @@ it (`a-stream-may-hold-its-own-threshold-below-its-pools`,
 
 #### Scenario: The values a threshold takes
 
-- **WHEN** `[streams.vpp]` gives `threshold = 1`, then `threshold = 60`, then `threshold = 100`, and `[streams.willdan]` gives none
-- **THEN** the host reads `vpp`'s threshold as 1, 60 and 100 in turn, and `willdan`'s as none
+- **WHEN** `[streams.vpp]` gives `threshold = 1`, then `threshold = 60`, then `threshold = 100`, and `[streams.weyland]` gives none
+- **THEN** the host reads `vpp`'s threshold as 1, 60 and 100 in turn, and `weyland`'s as none
 
 #### Scenario: A threshold refused
 
@@ -195,8 +195,8 @@ given under its pool and not under the stream
 
 #### Scenario: A stream's threshold in status
 
-- **WHEN** status is asked of a host whose `vpp` states `threshold = 60` and whose `willdan` states none, both on the pool `willdan` stating a threshold of 90, work-1's fresh reading giving its `five_hour` window 65% used, resetting at 17:00, and work-2's 40% used
-- **THEN** the JSON form gives `vpp` its `threshold` 60 and its `past` holding work-1 with `five_hour` and 17:00, and gives `willdan` neither; the person's form gives under `vpp` `threshold 60% on the pool willdan` and `work-1 past it in five_hour until <its reset>`; and the pool's work-1 gives no `past its threshold` line
+- **WHEN** status is asked of a host whose `vpp` states `threshold = 60` and whose `weyland` states none, both on the pool `weyland` stating a threshold of 90, work-1's fresh reading giving its `five_hour` window 65% used, resetting at 17:00, and work-2's 40% used
+- **THEN** the JSON form gives `vpp` its `threshold` 60 and its `past` holding work-1 with `five_hour` and 17:00, and gives `weyland` neither; the person's form gives under `vpp` `threshold 60% on the pool weyland` and `work-1 past it in five_hour until <its reset>`; and the pool's work-1 gives no `past its threshold` line
 
 ### Requirement: Status gives each stream's pauses and drains
 
@@ -294,7 +294,7 @@ label`. An ended agent SHALL hold no start in any list (56, 70, 180).
 #### Scenario: A stream's count lists its starts
 
 - **WHEN** the engine scenario `a_streams_count_lists_its_starts` runs six agents in `work`, bounded at six and owing `operation` one, two of them deploys labelled `operation` by the selector of `match = { kind = "deploy" }` and four research places of no label
-- **THEN** `work` gives six running and six starts, the two deploys under `operation` and the four research places with no label, in the JSON form's `starts`; and the unit test `a_streams_starts_under_its_labels` gives the person's form as six names, two under `label operation` and four under `no label: 4 agents running`, and a label the stream gives no share as `label nightly, which the stream gives no share` (56, 70, 180)
+- **THEN** `work` gives six running and six starts, the two deploys under `operation` and the four research places with no label, in the JSON form's `starts`; and the unit test `a_streams_starts_under_its_labels` gives the person's form as six names, two under `label operation` and four under `no label: 4 agents running`, each by its place's folder and its stage with its account and its observation, and a label the stream gives no share as `label nightly, which the stream gives no share` (56, 70, 180)
 
 #### Scenario: Quiet ends hold nothing
 

@@ -2,7 +2,7 @@
 let
   # treefmt's rustfmt: rustup's proxy, which runs the toolchain
   # rust-toolchain.toml names, the version .prototools pins, and installs
-  # its rustfmt where a host's toolchain lacks it, so the hook and the
+  # its rustfmt where a host's toolchain lacks it, so treefmt and the
   # crates' format tasks run one rustfmt (tools-at-their-pinned-versions).
   rustfmt = pkgs.writeShellApplication {
     name = "rustfmt";
@@ -26,6 +26,9 @@ in
     "*.mdx"
     # Written by cargo, devenv and bun in their own layouts.
     "*.lock"
+    # Claude Code's project files, as devenv writes them from devenv.nix.
+    ".mcp.json"
+    ".claude/settings.json"
     # Drawn images and rendered diagrams; no formatter keeps them stable.
     "*.svg"
     # Vale's own configuration and word list, which no formatter reads.
@@ -100,16 +103,22 @@ in
   settings.formatter.shellcheck.includes = [ "plugins/herdr/tests/fake/*" ];
   settings.formatter.shfmt.includes = [ "plugins/herdr/tests/fake/*" ];
 
-  # .prototools is TOML and .versionrc convco's YAML, under names with no
-  # extension.
+  # .prototools is TOML, under a name with no extension.
   programs.taplo.enable = true;
   settings.formatter.taplo.includes = [ ".prototools" ];
   programs.yamlfmt.enable = true;
-  settings.formatter.yamlfmt.includes = [ ".versionrc" ];
   programs.yamlfmt.settings.formatter = {
     type = "basic";
     retain_line_breaks_single = true;
   };
+  # The pool's two workflows stay as `sluice init actions` writes them:
+  # yamlfmt moves the comments that open and close the room for the
+  # repository's own steps, and sluice then reads the workflow as one it
+  # does not write. actionlint still reads both.
+  settings.formatter.yamlfmt.excludes = [
+    ".github/workflows/sluice.yml"
+    ".github/workflows/sluice-pr.yml"
+  ];
 
   # Biome formats and lints the TypeScript, JavaScript, CSS and JSON in
   # one pass (`biome check`), its recommended rules and nothing more; a

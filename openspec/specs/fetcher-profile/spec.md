@@ -26,12 +26,17 @@ The sluice fetcher SHALL read the head of a branch on a remote by one `refresh` 
 
 ### Requirement: The sluice fetcher refuses a sluice host it cannot ask
 
-The sluice fetcher SHALL refuse a head and a record, with no ask, where sluice host's hello names a release before 0.129.0, naming that release and 0.129.0; and SHALL refuse them in the socket's words where no sluice host answers, it sends an `error` line, or no line comes within the bound of each line. It SHALL start no sluice host and no `sluice` command.
+The sluice fetcher SHALL refuse a head and a record, with no ask, where sluice host's hello names a version before 0.129.0, by SemVer precedence with a prerelease below its release, or names no version, naming what it named and 0.129.0; and SHALL refuse them in the socket's words where no sluice host answers, it sends an `error` line, or no line comes within the bound of each line. It SHALL start no sluice host and no `sluice` command.
 
 #### Scenario: A sluice host too old for the head ask
 
-- **WHEN** the unit test `a_sluice_host_before_0_129_0_is_asked_no_head` has a stand-in sluice host whose hello names `0.126.0`, and the head of `main` on `origin` is read
-- **THEN** it is refused naming `0.126.0` and `0.129.0`, and the stand-in logged no ask
+- **WHEN** the unit test `a_sluice_host_before_0_129_0_is_asked_no_head` has a stand-in sluice host whose hello names, in turn, `0.126.0` and `0.129.0-pre.1`, and the head of `main` on `origin` is read
+- **THEN** each is refused naming what the stand-in named and `0.129.0`, and the stand-in logged no ask
+
+#### Scenario: A prerelease past the head ask
+
+- **WHEN** the unit test `a_sluice_host_of_a_prerelease_past_0_129_0_is_asked_the_head` has a stand-in sluice host whose hello names `0.130.0-pre.1`, and the head of `main` on `origin` is read
+- **THEN** the stand-in is asked the head, and the head is its answer's revision
 
 #### Scenario: No sluice host answers
 
@@ -130,3 +135,17 @@ The sluice fetcher SHALL give `sluice refresh` as its refresh, the command the s
 
 - **WHEN** the unit test `each_fetcher_says_whether_flume_fetches_for_itself` binds the host's fetcher as the core binds it, from a managed layer that gives `[host] fetcher = "sluice"`, one that gives `fetcher = "git"` and one that gives none, and asks each for its refresh
 - **THEN** the first is `sluice refresh`, the same text as the sluice merge queue profile's refresh of a place, and the other two are none
+
+### Requirement: The sluice fetcher keeps the bound and the halt of its asks
+
+The sluice fetcher's copies for status SHALL end at the moment they are given, and SHALL be the last overview's, with its time and why, where sluice host does not answer by then. Each `refresh` it asks SHALL wait 60 seconds at most for each line and SHALL end as a halted call once its process's halt is set. The git fetcher's copies SHALL be its record, read with no wait (`no-wait-on-another-tool-holds-a-resident-past-its-bounds`).
+
+#### Scenario: Copies of a silent sluice host
+
+- **WHEN** the unit test `the_sluice_fetchers_copies_end_at_their_bound` reads a repository's copies from a stand-in sluice host that answers, and again, the bound 300 milliseconds away, once it answers the hello alone
+- **THEN** the second read ends within a second and gives the first's copies with the first's time and words that name sluice host
+
+#### Scenario: A refresh halted
+
+- **WHEN** the unit test `a_halt_ends_a_refresh` asks a head of a stand-in sluice host that sends a line and no answer, and sets the halt
+- **THEN** the call ends halted within a second, with no head given

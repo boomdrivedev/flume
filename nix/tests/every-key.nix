@@ -8,12 +8,13 @@
 # folder under `~`, and no kind's or repository's table gives either. Every value is one flume reads
 # without a fault: `printed` where a multiplexer or a terminal app is
 # named, a settings file, `people-settings.json`, the reader's test makes
-# beside the file, and `[telemetry]` sending to the host's loopback with
-# one attribute.
+# beside the file, `[telemetry]` sending to the host's loopback with
+# one attribute, and `[set]` with its version and two tools.
 {
   host = {
     agents = 8;
     ends_expire = "48h";
+    max_settles = 4;
     multiplexer = "printed";
     pool = "work";
     terminal_app = "printed";
@@ -170,5 +171,13 @@
     metrics = true;
     logs = false;
     attributes."deployment.environment" = "lab";
+  };
+
+  set = {
+    version = "0.55.4";
+    tools = {
+      sluice = "0.125.0";
+      boom = "0.38.0";
+    };
   };
 }
