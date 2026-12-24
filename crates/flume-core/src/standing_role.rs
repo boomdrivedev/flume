@@ -198,7 +198,7 @@ impl Engine {
         });
         self.store
             .read(id)
-            .map(|read| read.state)
+            .map(|read| read.state.into_owned())
             .ok_or_else(|| format!("the place {id} was removed while it was woken"))
     }
 }
@@ -220,7 +220,7 @@ impl Engine {
         let Some(read) = self.store.read(id) else {
             return;
         };
-        let place = read.state.place;
+        let place = &read.state.place;
         if !place.standing_role() {
             return;
         }

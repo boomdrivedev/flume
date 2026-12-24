@@ -20,6 +20,7 @@
 
 use crate::acts::unanswered_start;
 use crate::answer::and_list;
+use crate::joined::SharedState;
 use crate::prompt::group_name;
 use crate::{Engine, Step};
 use flume_seams::*;
@@ -482,7 +483,7 @@ impl Engine {
     /// them: its live document, else those kept for it once it was
     /// tidied, `<location>@<at>` naming one; none where no document
     /// stands under the name.
-    pub(crate) fn documents_of(&self, id: &PlaceId) -> Vec<HeldState> {
+    pub(crate) fn documents_of(&self, id: &PlaceId) -> Vec<SharedState> {
         if let Some(read) = self.store.read(id) {
             return vec![read.state];
         }
@@ -505,11 +506,12 @@ impl Engine {
 /// The tidied documents of `every` of the place `id` names, as
 /// [`Engine::tidied_of`] gives them.
 pub(crate) fn tidied_in<'a>(
-    every: &'a [HeldState],
+    every: &'a [SharedState],
     id: &'a PlaceId,
 ) -> impl Iterator<Item = &'a HeldState> {
     every
         .iter()
+        .map(|held| &**held)
         .filter(|held| matches!(held.phase, Phase::Tidied { .. }))
         .filter(move |held| held.place.id == *id || held.place.location == id.0)
 }

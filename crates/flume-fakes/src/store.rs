@@ -43,6 +43,10 @@ pub struct FakeStore {
 #[derive(Default)]
 struct StoreState {
     documents: BTreeMap<PlaceId, Versioned>,
+    /// Each document as a read last gave it, given again, shared, while the
+    /// place stands at its version, as the profile over a state directory
+    /// gives a document that did not change.
+    read: BTreeMap<PlaceId, HeldRead>,
     /// The lines of each place's `made.jsonl`, which go with its folder.
     made: BTreeMap<PlaceId, Vec<String>>,
     /// The files written into each place's folder, by path, each with its
@@ -278,39 +282,61 @@ impl FakeStore {
     }
 }
 
-/// The document of a held state the store holds, as the seam reads it.
-fn read_of(versioned: &Versioned) -> HeldRead {
-    HeldRead {
-        version: versioned.version,
-        document: HeldDocument::of(&versioned.state),
+impl StoreState {
+    /// The document of the held state the store holds of `place`, as the
+    /// seam reads it: the one an earlier read gave while the place stands
+    /// at its version.
+    fn read_of(&mut self, place: &PlaceId) -> Option<HeldRead> {
+        let versioned = self.documents.get(place)?;
+        if let Some(read) = self.read.get(place) {
+            if read.version == versioned.version {
+                return Some(read.clone());
+            }
+        }
+        let read = HeldRead {
+            version: versioned.version,
+            document: HeldDocument::of(&versioned.state),
+        };
+        self.read.insert(place.clone(), read.clone());
+        Some(read)
+    }
+
+    /// Every document the store holds of `places`, as the seam reads them.
+    fn read_each(&mut self, places: &[PlaceId]) -> Vec<HeldRead> {
+        places
+            .iter()
+            .filter_map(|place| self.read_of(place))
+            .collect()
     }
 }
 
 impl Store for FakeStore {
     fn read(&self, place: &PlaceId) -> Option<HeldRead> {
         self.log.push(format!("read {place}"));
-        let read = lock(&self.state).documents.get(place).cloned();
-        if let Some(read) = &read {
-            self.read_out(&read.state);
-        }
-        read.as_ref().map(read_of)
+        let (held, read) = {
+            let mut state = lock(&self.state);
+            let held = state.documents.get(place)?.state.clone();
+            (held, state.read_of(place))
+        };
+        self.read_out(&held);
+        read
     }
 
     fn read_every(&self) -> Vec<HeldRead> {
         self.log.push("read_every");
         let hooks: Vec<Interleaved> = std::mem::take(&mut *lock(&self.during_read_every));
-        if hooks.is_empty() {
-            return lock(&self.state).documents.values().map(read_of).collect();
-        }
-        let listed: Vec<PlaceId> = lock(&self.state).documents.keys().cloned().collect();
+        let listed: Vec<PlaceId> = {
+            let mut state = lock(&self.state);
+            let listed: Vec<PlaceId> = state.documents.keys().cloned().collect();
+            if hooks.is_empty() {
+                return state.read_each(&listed);
+            }
+            listed
+        };
         for hook in hooks {
             hook();
         }
-        let state = lock(&self.state);
-        listed
-            .iter()
-            .filter_map(|place| state.documents.get(place).map(read_of))
-            .collect()
+        lock(&self.state).read_each(&listed)
     }
 
     fn write(&self, place: &PlaceId, at: Option<u64>, next: Option<&HeldState>) -> Written {
@@ -354,6 +380,7 @@ impl Store for FakeStore {
             }
             None => {
                 state.documents.remove(place);
+                state.read.remove(place);
                 state.made.remove(place);
                 state.files.remove(place);
             }

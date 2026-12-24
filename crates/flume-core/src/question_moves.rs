@@ -8,6 +8,7 @@
 //! an-act-is-done-only-after-its-event-is-committed).
 
 use crate::drive::{facts_between, facts_of_held, held_questions, phase_rank, Asked, HeldQuestion};
+use crate::joined::SharedState;
 use crate::launch::and_list;
 use crate::{Answer, Answering, Engine, Retry, Step};
 use flume_seams::*;
@@ -191,7 +192,7 @@ impl Engine {
     /// The document of the place whose id in flume's store is `id`, which
     /// stood at `known` when the run read it; read again by its id where
     /// an act moved it, as a tidy that keeps it does.
-    pub(crate) fn document_of(&self, id: &str, known: &PlaceId) -> Option<HeldState> {
+    pub(crate) fn document_of(&self, id: &str, known: &PlaceId) -> Option<SharedState> {
         if let Some(read) = self.store.read(known) {
             return Some(read.state);
         }
@@ -438,7 +439,7 @@ impl Engine {
                 )
             })
         };
-        match (&after, after.as_ref().and_then(recorded)) {
+        match (&after, after.as_deref().and_then(recorded)) {
             (Some(after), Some(record)) if record.taken => {
                 // The words the act refused with after it took the move,
                 // kept with the record, so a restart answers alike.

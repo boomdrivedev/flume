@@ -47,6 +47,7 @@
 //! a-base-place-is-submitted-only-on-its-callers-retry-once-no-place-on-it-is-live).
 
 use crate::base::base_place;
+use crate::joined::SharedState;
 use crate::launch::and_list;
 use crate::{Engine, Step};
 use flume_seams::*;
@@ -448,7 +449,11 @@ pub(crate) fn decide(
 
 /// The place of `every`, one reading of the places, that stands as the
 /// base place `base`'s fix `number`, a tidied document aside.
-pub(crate) fn fix_standing_in(every: &[HeldState], base: &PlaceId, number: u32) -> Option<PlaceId> {
+pub(crate) fn fix_standing_in(
+    every: &[SharedState],
+    base: &PlaceId,
+    number: u32,
+) -> Option<PlaceId> {
     every
         .iter()
         .find(|held| {

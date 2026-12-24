@@ -12,6 +12,7 @@ use crate::answer_takes::{mark_sent, same_take, take_words};
 use crate::base::base_place;
 use crate::held::refresh_waiting;
 use crate::hibernate::{hibernated_waiting, hibernating};
+use crate::joined::SharedState;
 use crate::launch::and_list;
 use crate::open_sessions::{answer_index, waits_on_answer};
 use crate::question_moves::{record_move, take_move, MemberMove};
@@ -1106,7 +1107,7 @@ impl Engine {
             .is_some_and(|read| !matches!(read.state.phase, Phase::Tidied { .. }));
         let tidied = if live { vec![] } else { self.tidied_of(place) };
         if !tidied.is_empty() {
-            let documents: Vec<HeldState> = tidied
+            let documents: Vec<SharedState> = tidied
                 .iter()
                 .filter_map(|id| self.store.read(id))
                 .map(|read| read.state)
@@ -1839,7 +1840,7 @@ impl Engine {
     /// (flume-confirms-an-outcome-only-once-it-acted-on-it).
     fn submit_answered(&self, place: &PlaceId, submits: u32, made: Result<(), NotMade>) -> Answer {
         let after = self.store.read(place).map(|read| read.state);
-        let refused = after.as_ref().and_then(crate::submit::refusal);
+        let refused = after.as_ref().and_then(|held| crate::submit::refusal(held));
         // A place gone or over by now had its work landed.
         let shown = after
             .as_ref()

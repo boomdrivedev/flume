@@ -85,7 +85,7 @@ impl Engine {
                 .store
                 .read_every()
                 .into_iter()
-                .map(|read| read.state.place.id)
+                .map(|read| read.state.place.id.clone())
                 .collect(),
         };
         let mut tidy = Tidied::default();
@@ -214,7 +214,7 @@ impl Engine {
             .read_every()
             .into_iter()
             .filter(|read| crate::pending::moved_by_its_merge_queue(&read.state))
-            .map(|read| read.state.place.repository)
+            .map(|read| read.state.place.repository.clone())
             .collect()
     }
 

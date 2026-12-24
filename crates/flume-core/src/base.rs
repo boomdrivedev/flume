@@ -12,6 +12,7 @@
 //! and its outcome is read from the merge queue's record of its branch.
 
 use crate::fixes::{decide, Found};
+use crate::joined::SharedState;
 use crate::start::Starts;
 use crate::{Engine, Step};
 use flume_seams::*;
@@ -89,7 +90,7 @@ pub(crate) fn submission_in_flight(held: &HeldState) -> bool {
 
 /// The places of `every` of `place`'s repository whose base is its branch
 /// that are being made or live.
-pub(crate) fn on_branch_in(every: &[HeldState], place: &PlaceRecord) -> Vec<PlaceId> {
+pub(crate) fn on_branch_in(every: &[SharedState], place: &PlaceRecord) -> Vec<PlaceId> {
     every
         .iter()
         .filter(|other| {
@@ -113,7 +114,7 @@ impl Engine {
     /// made or live on a base place's branch; none for any other place. A
     /// reader of many places gives each the reading it holds, so no base
     /// place reads the places again.
-    pub(crate) fn on_branch_count_in(every: &[HeldState], held: &HeldState) -> Option<usize> {
+    pub(crate) fn on_branch_count_in(every: &[SharedState], held: &HeldState) -> Option<usize> {
         base_place(&held.place.kind).then(|| on_branch_in(every, &held.place).len())
     }
 
@@ -194,7 +195,7 @@ impl Engine {
         });
         self.store
             .read(id)
-            .map(|read| read.state)
+            .map(|read| read.state.into_owned())
             .ok_or_else(|| format!("the place {id} was removed while it was launched"))
     }
 

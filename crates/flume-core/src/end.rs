@@ -454,7 +454,7 @@ impl Engine {
     fn batch_waits_on(&self, id: &PlaceId) -> bool {
         self.store
             .read(id)
-            .and_then(|read| read.state.role)
+            .and_then(|read| read.state.role.clone())
             .is_some_and(|address| self.batch_pending(&address))
     }
 
