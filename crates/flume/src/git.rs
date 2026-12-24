@@ -767,6 +767,28 @@ impl Reader {
         is_ancestor(&repo, commit, of)
     }
 
+    /// The newest commit that both `a` and `b` hold, as `git merge-base`
+    /// gives it; none where they hold none in common, and why where either
+    /// names no commit.
+    pub fn merge_base(&self, a: &str, b: &str) -> Result<Option<String>, String> {
+        let repo = self.open()?;
+        let a = commit_of(&repo, a)?;
+        let b = commit_of(&repo, b)?;
+        let base = repo.merge_base(a, b).map_err(|error| {
+            format!("the commits that {a} and {b} both hold could not be read: {error}")
+        })?;
+        Ok(base.map(|base| base.detach().to_string()))
+    }
+
+    /// Whether `a` and `b` hold the same files, by the id of each one's
+    /// tree, which gives each file's path, content and mode; why where
+    /// either names no tree.
+    pub fn same_files(&self, a: &str, b: &str) -> Result<bool, String> {
+        let repo = self.open()?;
+        let same = tree_of(&repo, a)?.id == tree_of(&repo, b)?.id;
+        Ok(same)
+    }
+
     /// The commits `head` holds and `start` does not, newest first, as
     /// `git rev-list <start>..<head>` gives them.
     pub fn between(&self, start: &str, head: &str) -> Result<Vec<String>, String> {
@@ -2130,6 +2152,11 @@ pub(crate) mod tests {
                 shown(Ok(Some(
                     git(&["merge-base", "--is-ancestor", &second, &second]).is_some(),
                 ))),
+            ),
+            (
+                "the newest commit two revisions both hold",
+                shown(reader.merge_base(&second, &first)),
+                shown(Ok(trimmed(git(&["merge-base", &second, &first])))),
             ),
             (
                 "the commits between two revisions",

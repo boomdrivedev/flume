@@ -255,6 +255,11 @@ held, and leave nothing made (4, 19, 22, 154).
 #### Scenario: No version named
 
 - **WHEN** a repository that declares no `change` and locks nothing launches `change`
+- **THEN** the place runs change@13, its region `main` at `propose` with one session whose agent is in `full` from its kind, and status names `flume/change@13` (22, 154, 162)
+
+#### Scenario: change@12 named
+
+- **WHEN** the same repository launches `change@12`
 - **THEN** the place runs change@12, its region `main` at `propose` with one session whose agent is in `full` from its kind, and status names `flume/change@12` (22, 154, 162)
 
 #### Scenario: change@11 named
@@ -304,8 +309,8 @@ held, and leave nothing made (4, 19, 22, 154).
 
 #### Scenario: A version flume does not hold
 
-- **WHEN** a launch names `change@13`
-- **THEN** it is refused naming change@13 and the versions held, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 and 12, and nothing is made (4)
+- **WHEN** a launch names `change@14`
+- **THEN** it is refused naming change@14 and the versions held, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 and 13, and nothing is made (4)
 
 #### Scenario: A version the repository's declaration does not hold
 
@@ -481,14 +486,15 @@ C.7; record 0055).
 
 ### Requirement: A place keeps its address and its starts take its tables
 
-A place SHALL keep the address its launch read, and its stream, its
-starts' settings and its label SHALL take the host's tables for that
-address as the configuration stands at each, a place held with no
-address taking its folder's (8, 32, 143, 180).
+A place SHALL keep the address its launch read. Its stream SHALL take
+the host's selectors for that address at its launch, and its starts'
+settings and its label the host's tables and selectors for it as the
+configuration stands at each, a place held with no address taking its
+folder's (8, 32, 143, 180).
 
 #### Scenario: Its starts take the address's tables
 
-- **WHEN** a place launched in a repository whose address is `acme/acme` starts its stage, the host giving `[repos."acme/acme".kinds.chore.agents] model = "haiku"` and `[repos."acme/acme".kinds.chore] label = "construction"`
+- **WHEN** a place launched in a repository whose address is `acme/acme` starts its stage, the host giving `[repos."acme/acme".kinds.chore.agents] model = "haiku"` and a selector of `match = { repository = "acme/acme", kind = "chore" }` with `label = "construction"`
 - **THEN** its agent starts with the model `haiku` from `host-repository`, and the place's label is `construction` from `host-repository-kind` (32, 180)
 
 #### Scenario: A place held with no address
@@ -498,7 +504,7 @@ address taking its folder's (8, 32, 143, 180).
 
 #### Scenario: A launch over git
 
-- **WHEN** a launch runs in a scratch clone whose origin is `git@github.com:acme/acme.git`, fetched from a bare remote on the host by `url.<bare>.insteadOf`, the host declaring `work` and giving `[repos."acme/acme"] stream = "work"`
+- **WHEN** a launch runs in a scratch clone whose origin is `git@github.com:acme/acme.git`, fetched from a bare remote on the host by `url.<bare>.insteadOf`, the host declaring `work` and giving a selector of `match = { repository = "acme/acme" }` with `stream = "work"`
 - **THEN** the place runs in `work` from `host-repository` and `flume status --json` gives its address `acme/acme` (56, 143)
 
 ### Requirement: Status gives a place's address and nothing holds its origin's URL
@@ -509,7 +515,7 @@ since a URL may carry a credential (56; core.30).
 
 #### Scenario: The address kept and given, the URL never
 
-- **WHEN** chore@1 is launched in a repository whose origin is `https://user:token@github.com/acme/acme.git`, the host declaring `work` and giving `[repos."acme/acme"] stream = "work"`, naming no stream and no intent with an affinity
+- **WHEN** chore@1 is launched in a repository whose origin is `https://user:token@github.com/acme/acme.git`, the host declaring `work` and giving a selector of `match = { repository = "acme/acme" }` with `stream = "work"`, naming no stream
 - **THEN** the place runs in `work` from `host-repository`, status gives its address `acme/acme` beside its repository, and neither its held state nor status holds `token` (56, 143; core.30)
 
 ### Requirement: flume finds no clone by its address

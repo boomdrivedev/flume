@@ -7,15 +7,16 @@
 
 use super::account_pools::{
     account, account_at_home, account_of, begun_fix, code_delivered, fill_first_at_homes, fix_in,
-    fix_of, home, host, of_the_surfaces, on, pool, pool_at, reads, spent, stops_at_limit,
-    two_programs, window, READER, READER_SESSION, UNREACHED,
+    home, host, of_the_surfaces, on, pool, pool_at, reads, spent, stops_at_limit, two_programs,
+    window, READER, READER_SESSION, UNREACHED,
 };
 use super::agent_effort::{effort, efforts};
 use super::agent_model::{model, models};
 use super::agent_modes::{in_mode, in_programs, the_fakes_map};
 use super::agent_settings::{drive_variables, for_every_stage, kept_open, names_gave};
 use super::base_places::{
-    conflicted_with_bolt_ahead, forecast_conflict, mend_fix, spring, spring_mended, train_on,
+    conflicted_with_bolt_ahead, forecast_conflict, mend_fix, spring, spring_mended,
+    spring_mended_at, train_on,
 };
 use super::carried_conversations::{by_hand, lost_with_host, retry_talk, talk, talking};
 use super::open_sessions::{asking, code, stops_short, taken, QUESTION};
@@ -26,10 +27,11 @@ use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{
     AccountStatus, Act, AddressStatus, AgentStatus, Answer, Cache, CopiesStatus, CopyStatus,
     DegradedPart, EffortStatus, HoldingStart, LastReadStatus, ModeStatus, ModelStatus, MoveStatus,
-    OwnTaskStatus, PlaceStatus, PoolStatus, ReadingStatus, RepositoryStatus, Retry, SessionAnswer,
-    StandingFound, WaitingOn, Waits, KEEP_OPEN,
+    OwnTaskStatus, PlaceStatus, PoolStatus, ReadingStatus, RepositoryStatus, Retry, RoomWanted,
+    SessionAnswer, StageWait, StandingFound, WaitingOn, Waits, KEEP_OPEN,
 };
 use flume_seams::*;
+use flume_seams::{PoolFrom, PriorityFrom, PriorityHeld};
 
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
@@ -179,7 +181,12 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_stage_that_moved,
         },
         Scenario {
-            name: "status: a place whose code started after the intent moved for one program, and whose review started on another program's account from the affinity, gives the intent's move with its program and the review's account from the affinity for its program",
+            name: "status: a place whose code started on agent-2 from the strategy while agent-1 was spent, and whose review started on other-1 from the strategy, gives no move and the review's account from the strategy",
+            cites: &["56", "147", "S80"],
+            run: two_programs_of_one_place,
+        },
+        Scenario {
+            name: "status: a place whose held state an earlier version wrote, its stream from intent, the intent's move for agent and its review's start from affinity, gives each as written, in the JSON form and the person's",
             cites: &["56", "147", "S80"],
             run: an_intent_that_moved_for_one_program,
         },
@@ -214,7 +221,12 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_account_past_its_threshold,
         },
         Scenario {
-            name: "status: an intent whose affinity for agent moved off work-1, past its threshold in 5-hour until 17:00, to work-2 gives the move with why threshold, the window and its end, in the JSON form and the person's",
+            name: "status: a code started again on work-2 once work-1 is past its threshold in 5-hour until 17:00 gives code's move with why threshold, the window and its end, in the JSON form and the person's",
+            cites: &["56", "147", "185"],
+            run: a_stages_move_past_a_threshold,
+        },
+        Scenario {
+            name: "status: an intent's move for agent off work-1, past its threshold in 5-hour until 17:00, to work-2, as an earlier version wrote it in a held state, is given as written with why threshold, the window and its end, in the JSON form and the person's",
             cites: &["56", "147", "185"],
             run: an_intents_move_past_a_threshold,
         },
@@ -334,7 +346,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_lost_talk_carried,
         },
         Scenario {
-            name: "status: a place whose talk start 2 took work-2, the account its lost start 1 ran under, while the intent keeps work-1 gives its agent's account work-2 from the conversation",
+            name: "status: a place whose talk start 2 took work-2, the account its lost start 1 ran under, while the strategy would choose work-1 gives its agent's account work-2 from the conversation",
             cites: &["S113", "56", "145"],
             run: the_conversations_account,
         },
@@ -502,6 +514,31 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "status: A repository that binds no merge queue: a place launched there and the repository give the copy of origin the host's fetcher keeps from the launch, with its age, read with no call",
             cites: &["56", "20", "9"],
             run: a_repository_that_binds_no_merge_queue,
+        },
+        Scenario {
+            name: "status: A stage held at the launch: a fix launched with --hold code and the words read the plan first gives code's waits on hold, with those words and since when code was held, and no other stage a waits",
+            cites: &["56", "130"],
+            run: a_held_stage_waits_on_its_hold,
+        },
+        Scenario {
+            name: "status: A failed readiness: a change whose readiness step toolchain fails with no devenv gives its first stage's waits on readiness, with toolchain: no devenv and since when the stage waited",
+            cites: &["56", "130"],
+            run: a_failed_readiness_waits_on_its_step,
+        },
+        Scenario {
+            name: "status: A stage waiting for room: on a host of one running one, a second fix's code gives its waits on the host, the host's room at its bound of one, equal to its entry's in the host's queue, since its entry's time",
+            cites: &["56", "70"],
+            run: a_waiting_stage_gives_its_queues_want,
+        },
+        Scenario {
+            name: "status: A brief and parameters: a fix launched with a brief of two lines and parameters gives its brief whole and its params as the file in the place's own folder, and a fix launched with neither gives neither",
+            cites: &["56"],
+            run: status_gives_the_input,
+        },
+        Scenario {
+            name: "status: Each source of a priority: a fix launched at 5 gives 5 from launch, a fix a caller changes to 7 gives 7 from caller, a fix a live control reprioritises to 9 gives 9 from control with the control's id, and a base place at 3's fix gives 3 from origin",
+            cites: &["56", "70", "180"],
+            run: a_priority_from_each_source,
         },
         Scenario {
             name: "status: Waiting on an entry ahead: six minutes after train--spring's submission conflicted with the waiting entry of bolt/ahead on main, status gives contested naming the conflicting submission, the entry with bolt/ahead, main as the queue, the base's revision tested against and since when, waits_on merge_queue, no stall and none delivered",
@@ -873,6 +910,8 @@ fn a_place_of_an_attached_drive(_: &()) -> Outcome {
         StreamHeld {
             name: "drv-a".into(),
             from: StreamFrom::Drive,
+            selector: None,
+            control: None,
         },
         "the stream of the drive, which has no name"
     );
@@ -2124,7 +2163,7 @@ fn one_reading_of_the_places(_: &()) -> Outcome {
         ensure_eq!(
             (
                 world.store.log.count("read_every"),
-                world.drive.log.count("places")
+                world.drive.log.count("places_of")
             ),
             (1, 1),
             format!("the readings of every place, and of the drive's, asked {asked:?}")
@@ -2466,7 +2505,8 @@ fn a_stage_that_moved(_: &()) -> Outcome {
         Some(AccountHeld {
             pool: "work".into(),
             name: "work-2".into(),
-            from: AccountFrom::Strategy
+            from: AccountFrom::Strategy,
+            pool_from: Some(PoolFrom::Host),
         }),
         "the agent's account"
     );
@@ -2486,40 +2526,110 @@ fn a_stage_that_moved(_: &()) -> Outcome {
     };
     ensure_eq!(
         status.moves,
-        vec![
-            moved(MoveOn::Stage {
-                stage: "code".into()
-            }),
-            moved(MoveOn::Intent {
-                program: Some("agent".into())
-            })
-        ],
+        vec![moved(MoveOn::Stage {
+            stage: "code".into()
+        })],
         "the place's moves"
     );
+    Ok(())
+}
+
+fn two_programs_of_one_place(_: &()) -> Outcome {
+    let world = World::new();
+    two_programs(&world, None);
+    spent(&world, "work", "agent-1", world.host.now() + 3600);
+    let id = of_the_surfaces(&world, "two", "a", None)?;
+    code_delivered(&world, &id, "a")?;
+    let code = world
+        .held(&id)
+        .and_then(|held| held.stages[0].start.clone())
+        .and_then(|start| start.account);
+    ensure_eq!(
+        code,
+        Some(AccountHeld {
+            pool: "work".into(),
+            name: "agent-2".into(),
+            from: AccountFrom::Strategy,
+            pool_from: Some(PoolFrom::Host),
+        }),
+        "code's account"
+    );
+    let json = status_json(&world, &id)?;
+    ensure_eq!(
+        json["moves"],
+        serde_json::json!([]),
+        "the place's moves in the JSON form"
+    );
+    ensure_eq!(
+        (
+            json["agent"]["stage"].as_str(),
+            json["agent"]["program"].as_str(),
+            json["agent"]["account"]["name"].as_str(),
+            json["agent"]["account"]["from"].as_str(),
+        ),
+        (
+            Some("review"),
+            Some("other"),
+            Some("other-1"),
+            Some("strategy")
+        ),
+        "the review's agent and its account in the JSON form"
+    );
+    Ok(())
+}
+
+/// The held state of the place `id` as an earlier version wrote it: its
+/// JSON as `change` makes it of the JSON the store holds now.
+fn as_written_before(
+    world: &World,
+    id: &PlaceId,
+    change: impl FnOnce(&mut serde_json::Value),
+) -> Outcome {
+    let held = world.held(id).ok_or("no held state")?;
+    let mut json = serde_json::to_value(&held).map_err(|error| error.to_string())?;
+    change(&mut json);
+    let held: HeldState = serde_json::from_value(json).map_err(|error| error.to_string())?;
+    world.store.put(id, held);
     Ok(())
 }
 
 fn an_intent_that_moved_for_one_program(_: &()) -> Outcome {
     let world = World::new();
     two_programs(&world, None);
-    let first = of_the_surfaces(&world, "two", "a", None)?;
-    code_delivered(&world, &first, "a")?;
     spent(&world, "work", "agent-1", world.host.now() + 3600);
     let id = of_the_surfaces(&world, "two", "b", None)?;
     code_delivered(&world, &id, "b")?;
+    let at = world.host.now();
+    let moved = serde_json::json!({
+        "on": "intent",
+        "program": "agent",
+        "from": "agent-1",
+        "to": "agent-2",
+        "why": "spent",
+        "at": at,
+    });
+    as_written_before(&world, &id, |json| {
+        json["place"]["stream"]["from"] = "intent".into();
+        json["moves"] = serde_json::json!([moved.clone()]);
+        if let Some(review) = json["stages"]
+            .as_array_mut()
+            .and_then(|stages| stages.iter_mut().find(|stage| stage["name"] == "review"))
+        {
+            review["start"]["account"]["from"] = "affinity".into();
+        }
+    })?;
     let status = world.status(&id)?;
     let json = serde_json::to_value(&status).map_err(|error| error.to_string())?;
     ensure_eq!(
+        json["stream"]["from"].as_str(),
+        Some("intent"),
+        "the place's stream's source in the JSON form"
+    );
+    let mut given = moved;
+    given["cache"] = "lost".into();
+    ensure_eq!(
         json["moves"],
-        serde_json::json!([{
-            "on": "intent",
-            "program": "agent",
-            "from": "agent-1",
-            "to": "agent-2",
-            "why": "spent",
-            "at": world.host.now(),
-            "cache": "lost",
-        }]),
+        serde_json::json!([given]),
         "the place's moves in the JSON form"
     );
     ensure_eq!(
@@ -2537,10 +2647,12 @@ fn an_intent_that_moved_for_one_program(_: &()) -> Outcome {
         ),
         "the review's agent and its account in the JSON form"
     );
-    let words = status.moves[0].words();
+    let words = status.moves.first().map(MoveStatus::words);
     ensure!(
-        words.starts_with("the intent moved for agent from agent-1 to agent-2"),
-        "the move's words: {words}"
+        words.as_deref().is_some_and(
+            |words| words.starts_with("the intent moved for agent from agent-1 to agent-2")
+        ),
+        "the move's words: {words:?}"
     );
     Ok(())
 }
@@ -2928,7 +3040,7 @@ fn an_account_past_its_threshold(_: &()) -> Outcome {
     Ok(())
 }
 
-fn an_intents_move_past_a_threshold(_: &()) -> Outcome {
+fn a_stages_move_past_a_threshold(_: &()) -> Outcome {
     let world = World::new();
     let now = world.host.now();
     let seventeen = now + 2 * 3600;
@@ -2939,11 +3051,11 @@ fn an_intents_move_past_a_threshold(_: &()) -> Outcome {
         Some(90),
         vec![account("work-1", None), account("work-2", None)],
     );
-    let first = fix_of(&world, None, "a", Some("the-surfaces"))?;
+    let id = fix_in(&world, None, "one")?;
     ensure_eq!(
-        account_of(&world, &first, "code"),
+        account_of(&world, &id, "code"),
         on("work", "work-1"),
-        "the intent's first place's account"
+        "code's first account"
     );
     reads(
         &world,
@@ -2951,14 +3063,26 @@ fn an_intents_move_past_a_threshold(_: &()) -> Outcome {
         now,
         vec![window("5-hour", 9_200, Some(seventeen))],
     );
-    let id = fix_of(&world, None, "b", Some("the-surfaces"))?;
+    world
+        .terminal
+        .kill(&World::identity("fix", "one", "code", 1));
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Lost),
+        "code once its agent ended"
+    );
+    let answer = world
+        .engine()
+        .retry(&id, Retry::Stage("code".into()), None, false);
+    ensure!(answer.refusal().is_none(), "the retry: {answer:?}");
     let status = world.status(&id)?;
     let json = serde_json::to_value(&status).map_err(|error| error.to_string())?;
     ensure_eq!(
         json["moves"],
         serde_json::json!([{
-            "on": "intent",
-            "program": "agent",
+            "on": "stage",
+            "stage": "code",
             "from": "work-1",
             "to": "work-2",
             "why": "threshold",
@@ -2969,12 +3093,49 @@ fn an_intents_move_past_a_threshold(_: &()) -> Outcome {
         }]),
         "the place's moves in the JSON form"
     );
-    let words = status.moves[0].words();
+    let words = status.moves.first().map(MoveStatus::words);
     ensure!(
-        words.starts_with(&format!(
+        words.as_deref().is_some_and(|words| words.starts_with(&format!(
+            "code moved from work-1 to work-2 at {now}, work-1 past its threshold in 5-hour until {seventeen},"
+        ))),
+        "the move in the person's form: {words:?}"
+    );
+    Ok(())
+}
+
+fn an_intents_move_past_a_threshold(_: &()) -> Outcome {
+    let world = World::new();
+    let now = world.host.now();
+    let seventeen = now + 2 * 3600;
+    let id = fix_in(&world, None, "one")?;
+    let moved = serde_json::json!({
+        "on": "intent",
+        "program": "agent",
+        "from": "work-1",
+        "to": "work-2",
+        "why": "threshold",
+        "at": now,
+        "window": "5-hour",
+        "until": seventeen,
+    });
+    as_written_before(&world, &id, |json| {
+        json["moves"] = serde_json::json!([moved.clone()]);
+    })?;
+    let status = world.status(&id)?;
+    let json = serde_json::to_value(&status).map_err(|error| error.to_string())?;
+    let mut given = moved;
+    given["cache"] = "lost".into();
+    ensure_eq!(
+        json["moves"],
+        serde_json::json!([given]),
+        "the place's moves in the JSON form"
+    );
+    let words = status.moves.first().map(MoveStatus::words);
+    ensure!(
+        words.as_deref().is_some_and(|words| words.starts_with(&format!(
             "the intent moved for agent from work-1 to work-2 at {now}, work-1 past its threshold in 5-hour until {seventeen},"
-        )),
-        "the move in the person's form: {words}"
+        ))),
+        "the move in the person's form: {words:?}"
     );
     Ok(())
 }
@@ -3416,27 +3577,20 @@ fn the_conversations_account(_: &()) -> Outcome {
     world.host.set_host_pool(Some("work"));
     carries_lost_to(&world, "work-2");
     let id = talking(&world)?;
-    let intent = world.held(&id).ok_or("no held state")?.place.intent;
-    let key = HostKey::Intent {
-        digest: intent.digest().to_string(),
-    };
-    let Some(HostDocument::Intent(mut affinity)) = world.store.host_document(&key) else {
-        return Err("the intent keeps no affinity".into());
-    };
-    affinity.accounts.insert(
-        "agent".into(),
-        AffinityAccount {
-            pool: "work".into(),
-            account: "work-1".into(),
-        },
+    // The strategy now takes work-1 first, so the retry's account is the
+    // conversation's.
+    pool(
+        &world,
+        "work",
+        Strategy::FillFirst,
+        vec![account_at_home("work-1"), account_at_home("work-2")],
     );
-    world.store.put_host(&key, HostDocument::Intent(affinity));
     lost_with_host(&world, &id)?;
     retry_talk(&world, &id, None, false)?;
     let json = status_json(&world, &id)?;
     ensure_eq!(
         json["agent"]["account"],
-        serde_json::json!({"pool": "work", "name": "work-2", "from": "conversation"}),
+        serde_json::json!({"pool": "work", "name": "work-2", "from": "conversation", "pool_from": "host"}),
         "the agent's account in the JSON form"
     );
     Ok(())
@@ -4844,6 +4998,222 @@ fn a_review_on_the_accounts_program(_: &()) -> Outcome {
             Some("strategy")
         ),
         "the review's agent, its program and its account in the JSON form"
+    );
+    Ok(())
+}
+
+/// Each stage of `status` that gives a `waits`, by its name.
+fn stages_waiting(status: &PlaceStatus) -> Vec<(String, StageWait)> {
+    status
+        .stages
+        .iter()
+        .filter_map(|stage| Some((stage.name.clone(), stage.waits.clone()?)))
+        .collect()
+}
+
+fn a_held_stage_waits_on_its_hold(_: &()) -> Outcome {
+    let world = World::new();
+    let since = world.host.now();
+    launched(&world.engine.launch(&Launch {
+        hold: vec!["code".into()],
+        hold_words: std::collections::BTreeMap::from([(
+            "code".to_string(),
+            "read the plan first".to_string(),
+        )]),
+        ..launch("fix", "one", Some("x"))
+    }))?;
+    let id = World::id("fix", "one");
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::OnHold),
+        "code"
+    );
+    ensure_eq!(
+        stages_waiting(&world.status(&id)?),
+        vec![(
+            "code".to_string(),
+            StageWait::Hold {
+                words: Some("read the plan first".into()),
+                since: Some(since),
+            }
+        )],
+        "each stage's waits"
+    );
+    Ok(())
+}
+
+fn a_failed_readiness_waits_on_its_step(_: &()) -> Outcome {
+    let world = World::new();
+    world
+        .place
+        .set_readiness(REPOSITORY, &[("toolchain", false, "no devenv")]);
+    let since = world.host.now();
+    launched(&world.engine.launch(&launch("change", "plan", Some("x"))))?;
+    let id = World::id("change", "plan");
+    world.settle(&id);
+    let status = world.status(&id)?;
+    let first = status.stages[0].name.clone();
+    ensure_eq!(
+        status.stages[0].state,
+        StageState::WaitingOnReadiness,
+        "the first stage"
+    );
+    ensure_eq!(
+        stages_waiting(&status),
+        vec![(
+            first,
+            StageWait::Readiness {
+                words: Some("toolchain: no devenv".into()),
+                since: Some(since),
+            }
+        )],
+        "each stage's waits"
+    );
+    Ok(())
+}
+
+fn a_waiting_stage_gives_its_queues_want(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_bound(Some(1));
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    world.settle(&World::id("fix", "one"));
+    world.host.advance(30);
+    launched(&world.engine.launch(&launch("fix", "two", Some("x"))))?;
+    let id = World::id("fix", "two");
+    world.settle(&id);
+    world.host.advance(30);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::WaitingForRoom),
+        "the second fix's code"
+    );
+    let entry = host(&world)?
+        .queue
+        .into_iter()
+        .find(|queued| queued.place == id)
+        .ok_or("the host's queue holds not the second fix")?;
+    ensure_eq!(
+        entry.wants,
+        RoomWanted::Host { bound: Some(1) },
+        "its entry's want"
+    );
+    ensure_eq!(
+        stages_waiting(&world.status(&id)?),
+        vec![(
+            "code".to_string(),
+            StageWait::Host {
+                wants: entry.wants.clone(),
+                since: entry.since,
+            }
+        )],
+        "each stage's waits"
+    );
+    ensure!(entry.since.is_some(), "its entry gives no since");
+    Ok(())
+}
+
+fn status_gives_the_input(_: &()) -> Outcome {
+    let world = World::new();
+    // The repository's fix, whose stages ask for no brief, so a fix
+    // launched with none is taken.
+    let mut fix = crate::fake_harness::flumes_own()
+        .into_iter()
+        .find(|kind| kind.name == "fix")
+        .ok_or("flume's own kinds hold no fix")?;
+    for stage in &mut fix.stages {
+        stage.prompt = stage.prompt.replace("{{brief}}", "");
+    }
+    world.kinds.set_kinds(REPOSITORY, vec![fix]);
+    let brief = "Mend the parser.\nIt drops the last field.";
+    launched(&world.engine.launch(&Launch {
+        params: Some("{\"ticket\": 7}".into()),
+        ..launch("fix", "given", Some(brief))
+    }))?;
+    launched(&world.engine.launch(&launch("fix", "bare", None)))?;
+    let given = World::id("fix", "given");
+    let bare = World::id("fix", "bare");
+    let status = world.status(&given)?;
+    ensure_eq!(
+        (status.brief, status.params),
+        (
+            Some(brief.to_string()),
+            Some(format!(
+                "{}/{}",
+                world.store.folder(&given),
+                flume_core::PARAMS_FILE
+            ))
+        ),
+        "the first fix's brief and parameters"
+    );
+    let status = world.status(&bare)?;
+    ensure_eq!(
+        (status.brief, status.params),
+        (None, None),
+        "the second fix's brief and parameters"
+    );
+    Ok(())
+}
+
+/// The priority status gives the place `id`, with its source.
+fn priority_of(world: &World, id: &PlaceId) -> Result<(i64, PriorityHeld), String> {
+    let status = world.status(id)?;
+    Ok((status.priority, status.priority_from))
+}
+
+fn a_priority_from_each_source(_: &()) -> Outcome {
+    let world = World::new();
+    world.drive.speak(VERSIONS);
+    let at = |name: &str, priority| -> Result<PlaceId, String> {
+        launched(&world.engine.launch(&Launch {
+            priority,
+            ..launch("fix", name, Some("x"))
+        }))?;
+        let id = World::id("fix", name);
+        world.settle(&id);
+        Ok(id)
+    };
+    let launched_at = at("launched", 5)?;
+    let changed = at("changed", 0)?;
+    let controlled = at("controlled", 0)?;
+    match world.engine.priority(&changed, 7) {
+        Answer::Acted { .. } => {}
+        other => return Err(format!("the caller's priority answered {other:?}")),
+    }
+    super::live_controls::reprioritised(&world, "ctl-priority", &controlled, 9)?;
+    let from = |from| PriorityHeld {
+        from,
+        control: None,
+    };
+    ensure_eq!(
+        priority_of(&world, &launched_at)?,
+        (5, from(PriorityFrom::Launch)),
+        "the launch's priority"
+    );
+    ensure_eq!(
+        priority_of(&world, &changed)?,
+        (7, from(PriorityFrom::Caller)),
+        "the caller's priority"
+    );
+    ensure_eq!(
+        priority_of(&world, &controlled)?,
+        (
+            9,
+            PriorityHeld {
+                from: PriorityFrom::Control,
+                control: Some("ctl-priority".into()),
+            }
+        ),
+        "the live control's priority"
+    );
+    spring_mended_at(&world, None, 3)?;
+    world.commit("main", &["README.md"]);
+    forecast_conflict(&world, &[])?;
+    world.engine().settle(None);
+    ensure_eq!(
+        priority_of(&world, &mend_fix(1))?,
+        (3, from(PriorityFrom::Origin)),
+        "the base place's fix's priority"
     );
     Ok(())
 }

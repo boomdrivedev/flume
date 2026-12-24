@@ -227,8 +227,9 @@ The local layer sets only what runs the host's work from hour to hour:
 - a stream's `agents`, `priority`, `session` and `multiplexer`, the
   `session` it names for a kind or a kind's stage, and its labels'
   `owed` and `reserved`;
-- the `stream` and the `label` a repository's kind, a repository or a
-  kind is given;
+- each selector's `stream` and `label`, a local selector's replacing
+  those of the managed selector of the same match and one of a new match
+  added ([the local layer's selectors](/reference/configuration/#the-local-layers-selectors));
 - every agents table of the host's, `[agents]`,
   `[agents.streams.<stream>]`, `[kinds.<kind>.agents]`,
   `[repos."<repository>".agents]` and
@@ -267,8 +268,9 @@ priority = 30
 
 The local priority is taken, and `work` ranks at 30. Its agents are
 passed over, so `work` keeps six, and status names the key with its
-pin. A pin names a key or a table of keys, as `"streams.work"` does.
-A pin that names neither makes the managed file refuse. Status gives
+pin. A pin names a key or a table of keys, as `"streams.work"` does,
+or `"selectors"`, which passes over every local selector. A pin that
+names none of them makes the managed file refuse. Status gives
 every value of the configuration with the layer it came from, and an
 account's variables by name and `<set>`.
 
@@ -647,7 +649,7 @@ refused where it is read, naming it: give it under its program's name.
 
 ### flume's own kinds
 
-The newest versions of flume's own kinds, `change@4` to `change@7`,
+The newest versions of flume's own kinds, `change@4` to `change@13`,
 `chore@2` and `fix@2`, give each stage's agent `full` in the kind's
 layer, the last of the eight. So an agent of a bare `change`, `chore` or `fix` acts without
 asking wherever no other layer gives a mode, passed to Claude Code as
@@ -1064,7 +1066,8 @@ accounts = [
 strategy = "least-busy"
 accounts = [{ name = "personal", program = "claude", env = { CLAUDE_CONFIG_DIR = "~/.claude-personal" } }]
 
-[repos."acme/acme"]
+[[selectors]]
+match = { repository = "acme/acme" }
 stream = "work"
 ```
 
@@ -1075,17 +1078,74 @@ work-2.
 
 ### A place's stream
 
-A place's stream is fixed at its launch, from the first of:
+A place's stream is taken at its launch, and no other place's record
+chooses it ([flume keeps no affinity](#flume-keeps-no-affinity)). It
+comes from the first of these, and only a live control's move, the last
+row, changes it after:
 
 | Source | Status names it |
 |---|---|
 | `flume launch --stream <stream>` | `launch` |
-| the stream of the intent's affinity ([affinity](#an-intent-keeps-an-account-per-program)) | `intent` |
-| `stream` in the host's `[repos."<repository>".kinds.<kind>]` | `host-repository-kind` |
-| `stream` in the host's `[repos."<repository>"]` | `host-repository` |
-| `stream` in the host's `[kinds.<kind>]` | `host-kind` |
+| the host's selector for its repository and kind, `match = { repository = "<repository>", kind = "<kind>" }` | `host-repository-kind` |
+| the host's selector for its kind, `match = { kind = "<kind>" }` | `host-kind` |
+| the host's selector for its repository, `match = { repository = "<repository>" }` | `host-repository` |
 | the place's drive's own stream, where an attachment of the host names the drive | `drive` |
 | `default` | `default` |
+| a live control's move of the place, after its launch | `move` |
+
+The host's selectors are one table, `[[selectors]]`, each a `match` on a
+repository, a kind or both that gives a `stream`, a `label` or both
+([`[[selectors]]`](/reference/configuration/#selectors)). The first that
+gives a stream in the order above is the place's, wherever it stands in
+the file, so a kind's selector comes before its repository's. No record
+of another place chooses it: a later place of an intent runs where the
+launch and the selectors say, whatever stream an earlier one ran in.
+A place flume launches for another place takes its stream by the same
+order, its launch naming none: a base place's landing fix by the
+selectors for its own repository and kind, else its base place's
+drive's stream ([its fixes](/guides/merge-queue/#its-fixes)), and a
+place for the notes sent on an earlier place's work by those for its
+repository and kind, else its drive's
+([notes sent from the book](/guides/kinds/#notes-sent-from-the-book)).
+Neither takes the stream of the place it serves.
+
+No edit of the selectors moves a place that stands: only a live
+control's move does. A member who holds `boomdrive.hosts.manage` for the
+place's drive asks it in flume's store, and flume host, which holds the
+place, gives the place the stream asked for its later agents
+([flume's store](/reference/state/)). Its next stage opens in the new
+stream's session and terminal, under the new stream's pool and with its
+settings, and a stage of it that waits for room waits in the new
+stream's queue, its wait going on. The agent that runs stays in the
+session and terminal it opened in, and counts against the new stream,
+toward its label's share there, from the move. A move to a stream the
+host does not run, or to one that drains for the place's drive, is not
+done: the place keeps its stream, and the answer names the stream and
+why. A move to the stream the place runs in is done, and changes
+nothing.
+
+Status names a stream or a label a selector gave by the selector, its
+match as TOML writes it:
+
+```text
+  stream work (from the selector { repository = "acme/acme" }), label operation (from the selector { repository = "acme/acme", kind = "deploy" }), intent of /home/you/Code/acme on main
+```
+
+and any other by where it came from, `stream personal (from launch)`. A
+stream a move gave names the move's control, `stream personal (from the
+move ctl-0003)`, and an agent that opened in a stream other than its
+place's ends its session's line `opened in the stream work`. Its JSON
+form gives each with `from`, the step of the order; `selector`, the
+match, which it leaves out where no selector gave it; and `control`, the
+id of the live control whose move gave the stream, which it leaves out
+where no move did:
+
+```json
+{ "name": "work", "from": "host-repository", "selector": { "repository": "acme/acme" } }
+```
+
+The stream keeps the selector of its launch until a move gives the place
+another stream; the label gives the one it reads now.
 
 Each drive that an attachment of the host names has a stream of its own,
 named by the drive's name, else by its id where the drive has no name or
@@ -1240,10 +1300,12 @@ reserved = 1
 [streams.work.labels.construction]
 owed = 2
 
-[kinds.fix]
+[[selectors]]
+match = { kind = "fix" }
 label = "construction"
 
-[repos."acme/acme".kinds.deploy]
+[[selectors]]
+match = { repository = "acme/acme", kind = "deploy" }
 label = "operation"
 ```
 
@@ -1265,12 +1327,15 @@ next agent ends, then starts before the research place and every
 construction place waiting, whatever their priorities, and no agent
 running is ended for it.
 
-A place's label is read at each start, from the first of:
+A place's label is read at each start, from the first of, in the order
+that gives its stream:
 
 | Source | Status names it |
 |---|---|
-| `label` in the host's `[repos."<repository>".kinds.<kind>]` | `host-repository-kind` |
-| `label` in the host's `[kinds.<kind>]` | `host-kind` |
+| the host's selector for its repository and kind | `host-repository-kind` |
+| the host's selector for its kind | `host-kind` |
+| the host's selector for its repository | `host-repository` |
+| the label its kind declares | `kind` |
 
 An agent counts toward the label it started under until it ends, so a
 label changed while it runs takes the place's next start. A label is
@@ -1311,9 +1376,13 @@ account's last room:
 | `least-busy` | the usable account running the fewest of flume's agents, equals in the pool's order |
 | `most-left` | the usable account with the most of its allowance left by a fresh reading, then each with no fresh reading. Equals go by the fewest of flume's agents running, then the pool's order |
 
-The intent's account for the stage's program comes first while it is
-usable ([affinity](#an-intent-keeps-an-account-per-program)). With no
-usable account the stage waits for room, and status names the pool and
+A start that carries a lost or hibernated conversation takes the
+account its earlier start ran under first, while that account is usable
+([the conversation carried](#the-conversation-carried)). Every other
+start takes the strategy's pick, whatever account an earlier agent of
+the same work ran on ([flume keeps no
+affinity](#flume-keeps-no-affinity)). With no usable account the stage
+waits for room, and status names the pool and
 the soonest time an account of it is back, neither spent nor past its
 threshold. `least-busy` counts flume's own agents alone, and not the
 sessions you run yourself under an account. A reading counts all the
@@ -1348,11 +1417,10 @@ setting a program could refuse runs on whichever account the strategy
 chooses, of any program the pool holds. With no pool, the stage runs
 flume's default, `claude`.
 
-The intent keeps to the program its last agent ran
-([affinity](#an-intent-keeps-an-account-per-program)). A stage whose
-layers name no program takes the intent's account for that program
-while that program can run the stage and the account is usable, and
-otherwise goes where the strategy chooses.
+flume keeps no record of the program an earlier stage ran. A stage
+whose layers name no program runs the program of the account the
+strategy chooses among those that can run it, though the place's
+earlier stage ran another.
 
 A conversation goes to no other program. A start that carries a lost or
 hibernated conversation takes the account its earlier start ran under
@@ -1419,7 +1487,7 @@ Take a `most-left` pool over work-1 with that reading, work-2 whose
 reading gives 60% and 30%, and work-3, for which no session has
 reported. A first
 place starts on work-2, which has 40 left to work-1's 20, and a second
-place of another intent starts there too while the reading stands.
+place starts there too while the reading stands.
 Once work-2's reading is twenty minutes old with none newer, the next
 place starts on work-1, the one account with a fresh reading. Once
 work-1 is spent, the next starts on work-3, which runs fewer of flume's
@@ -1429,10 +1497,10 @@ agents than work-2. A pool with no fresh reading anywhere chooses as
 A reading moves only when a session flume started on the account
 reports its windows, or the host's reading is newer, so every start
 between two readings goes to the account with most left, up to its own
-`agents`. An intent keeps its agents on one account in any case
-([affinity](#an-intent-keeps-an-account-per-program)), and the
-threshold stops new work on an account once a reading shows it near
-its limit.
+`agents`. A place's later stage goes where the strategy sends it too,
+though its earlier stage ran on another account ([flume keeps no
+affinity](#flume-keeps-no-affinity)), and the threshold stops new work
+on an account once a reading shows it near its limit.
 
 ### The host's reading
 
@@ -1490,7 +1558,7 @@ threshold = 85
 
 An account whose reading gives any of its windows used to the threshold
 or past it is **past its threshold**. It takes no new start, under any
-strategy or by the intent's affinity, until that window resets,
+strategy or for a lost conversation, until that window resets,
 however old the reading is. So under `fill-first` and `least-busy`
 too, an account near its limit takes no new work wherever it gives a
 reading. A window's use can fall before its `resets_at`, as when you
@@ -1503,9 +1571,9 @@ no reset holds the account only while the reading is fresh.
 Its agents running work on where they are: flume ends and moves none of
 them for the threshold. One whose turn stops at the account's usage
 limit moves as a spent account's agent does ([a spent
-account](#a-spent-account)). An intent whose account is past its
-threshold moves to another account of the program, never back, and
-status says which window held the account and until when.
+account](#a-spent-account)). A stage started again off an account past
+its threshold moves to another account, and status says which window
+held the account and until when.
 
 A reading lengthens no spent account's pause, and shortens one only
 where it reads the window of the pause's own reset under its limit ([a
@@ -1529,17 +1597,17 @@ threshold = 60
 
 An account whose reading holds it past the stream's threshold, as a
 reading holds an account past its pool's, takes no new start of that
-stream's agents, under any strategy, by the intent's affinity or for a
-lost conversation, until the window stops holding it. A start of
+stream's agents, under any strategy or for a lost conversation, until
+the window stops holding it. A start of
 another stream on the same pool reads the account by that stream's own
 threshold and the pool's. The pool's threshold still holds every
 stream's starts, so a stream's threshold at or above its pool's changes
 nothing, and a stream that states none starts as the pool allows.
 
 Its agents running work on: flume ends and moves none of them for the
-stream's threshold. An intent of the stream whose account is past it
-moves to another account, and status says which window held the account
-and until when. A stage of the stream that no account of its pool can
+stream's threshold. A stage of the stream started again off an account
+past it moves to another account, and status says which window held the
+account and until when. A stage of the stream that no account of its pool can
 take waits for room on the host, and status gives as the pool's soonest
 time the earliest an account is spent no longer and past neither
 threshold. It holds back no stage of another stream that the pool can
@@ -1713,10 +1781,9 @@ the host or the terminal restarted. `flume retry <place> --stage
 <stage>` then goes on with the lost agent's own session. Its start takes the
 account the lost start ran under first, while that account is usable,
 of the stage's program and in the stream's pool, since that account
-holds the conversation; that choice moves no intent's affinity.
-Otherwise it takes the account any start would take, by the intent's
-affinity or the pool's strategy, and carries where that account
-reaches the conversation. A stream with no pool carries where the
+holds the conversation. Otherwise it takes the pool's strategy's pick,
+as any start would, and carries where that account reaches the
+conversation. A stream with no pool carries where the
 login environment's configuration home reaches it.
 Status names the account `(its conversation's)` where it came from the
 conversation. The carried agent's prompt is flume's words, then the
@@ -1787,32 +1854,32 @@ among it. Accounts you keep apart for a reason stay apart only while
 their `projects` folders do. A pool whose homes share nothing works as
 before: each spent agent's stage starts afresh, and status says why.
 
-## An intent keeps an account per program
+## flume keeps no affinity
 
 An **intent** is the work a place serves: the name `flume launch
---intent <name>` gives, else the place's repository and base. It keeps
-one stream, which a later place of the intent takes. For each program
-its agents run, it keeps the account the first of them on that program
-started on. Its agents on that program keep to that account while it is
-usable, so they read what they share from its prompt cache. An intent
-whose stages run two programs keeps one account for each. It keeps too
-the program its last agent ran, which a stage whose layers name no
-program keeps to while that program can run it.
+--intent <name>` gives, else the place's repository and base. It is a
+fact of the place, which status gives, and it chooses nothing of where
+or when the place's agents run. flume keeps no **affinity**, no record
+of an earlier agent that picks a later agent's account or a later
+place's stream. Each start takes the account of the conversation it
+carries, else the pool's strategy's pick, and each place's stream comes
+from its launch or the host's configuration ([a place's
+stream](#a-places-stream)). So one piece of work's agents can run on
+several accounts, and the pool's accounts drain evenly. Agents on one
+account share each layer of their context that they have in common;
+agents on two accounts share no prompt cache.
 
-A start takes the intent's account for its stage's program. It leaves
-every other program's account as it was, so a start on one program is
-no move of the intent, even while another program's account is spent or
-at its bound. The account for a program moves to another account of
-that program when it is spent, past its threshold or at its bound, and
-it never moves back to an account it left. flume drops the intent an
-hour after its last place is gone. Status lists each move with the
-program whose account moved and its reason, and says that the agents
-after it start without the earlier account's cache.
+A move between accounts is a fact of a stage. A start of a stage that
+goes to another account than the stage's last start ran under, because
+that account is spent, past its threshold or at its bound, records the
+stage's move, and status says that the agents after it start without
+the earlier account's cache.
 
-An intent an earlier release recorded holds one account. flume reads it
-as the account for the program the host's configuration gives that
-account, and keeps the stream alone where the pool no longer declares
-the account.
+A place that an earlier version started gives what that version
+recorded, as written: its stream from `intent`, an agent's account
+`from the affinity for <program>`, and each move of its intent, `the
+intent moved for <program>`. Nothing reads an `intents/` folder that an
+earlier version wrote ([state](/reference/state/#the-hosts-own-documents)).
 
 ## The start check
 
@@ -1880,9 +1947,8 @@ multiplexer it opened in, each with where it came from. An agent that
 opened in a session its stream names for its kind or its stage says
 which, as `in the session work-design (stream work, kind research)` or
 `(stream work, stage release.review)`. Its
-current agent gives its account, with `from` saying whether the
-intent's affinity for the agent's program or the pool's strategy chose
-it, and each variable `env.<NAME>` from `account` as `<set>`, its
+current agent gives its account, with `from` saying whether the pool's
+strategy or the conversation it carries chose it, and each variable `env.<NAME>` from `account` as `<set>`, its
 `model` with its layer, and for a table the entry it took and the name
 passed, and its `mode` with the value passed and whether it was read
 back. Its `effort` gives the word passed, and for a table the entry it
@@ -1894,16 +1960,16 @@ program's own settings, each with its layer and its file ([what status
 gives](#what-status-gives)). The place lists its `moves` and each start
 in `unsettled`.
 
-A change whose code started on work-2 once the intent's account for
-`claude`, work-1, was spent runs its verify on work-2 from the
-affinity:
+A change whose code a caller retried once its account, work-1, was
+spent runs its code again on work-2 from the strategy, and gives the
+stage's move:
 
 ```text
-  agent flume:f5f5e14159a8:change--csv-export:verify:1 (claude) on the account work-2 of work (from the affinity for claude): working
+  agent flume:f5f5e14159a8:change--csv-export:code:2 (claude) on the account work-2 of work (from the strategy): working
     env.CLAUDE_CONFIG_DIR = <set> (from account)
     keep_open = 1h (from default)
     program = claude (from default)
-  moved: the intent moved for claude from work-1 to work-2 at 1793291334, work-1 spent, its agents after starting without work-1's cache
+  moved: code moved from work-1 to work-2 at 1793291334, work-1 spent, its agents after starting without work-1's cache
 ```
 
 A stage its pool cannot run reads `refused` on its line, with the
@@ -1939,16 +2005,34 @@ threshold, and each account with its agents running, bound, spent time,
 reading, and what holds it past its threshold ([a pool's
 accounts](#a-pools-accounts-and-their-readings)). A stream gives each
 label as `label <name>: owed <n>, reserved <m>`, with its agents
-running and its stages waiting, and a stage waiting gives its label. A
-stream that states no bound says `what its labels are owed is passed
+running and its stages waiting, and a stage waiting gives its label.
+Under each label it names the starts that label runs, each as `<place>
+<stage> on <pool>/<account>: <observation>`, or `on no account`, then
+each label a start ran under that the stream gives no share, as `label
+<name>, which the stream gives no share`, and the starts of no label
+under `no label`. Every agent the stream's count
+holds is named there once, so its number always comes with as many
+starts. A stream that states no bound says `what its labels are owed is passed
 over: it states no bound`. A stream whose labels or
 multiplexer refuse its starts says `it starts no stage:` with why, and
 one whose terminal app names no profile says `it opens no view:`, its
 stages starting as before. A table for a kind or a stage that refuses
 the starts that read it says `it starts no stage that reads <table>:`
-with the refusal ([a stream's sessions](#a-streams-sessions)). Then comes the
-local layer, with each value it set and each key passed over with its
-pin, or, where it was not taken, each key it may not set or its fault:
+with the refusal ([a stream's sessions](#a-streams-sessions)). Last
+come the stream's stages that wait to start: each waiting for room as
+`waiting for room:`, in the order they would start, then each stage of
+its live places that waits on its caller's word as `waiting on its
+caller:`, the earliest first. Each gives `waits:` and the one reason
+that holds it, the first of these: a hold, on its caller's word, with
+the hold's words; its place's readiness, which failed and waits on its
+caller's retry, with the step; its conversation, which a process still
+runs; a pause of the stream for its drive; room, under the stream's
+bound, past its other labels' reserved share or under the host's
+bound, with that bound; an account, none of its pool usable, with the
+soonest time one is free; else its turn, with how many stages ahead of
+it can start. Then comes the local layer, with each value it set and
+each key passed over with its pin, or, where it was not taken, each
+key it may not set or its fault:
 
 ```text
   stream work, priority 30: 5 agents running of 5, room for 0
@@ -1956,9 +2040,16 @@ pin, or, where it was not taken, each key it may not set or its fault:
     it names the session work-design for the kind research (from managed)
     it names the session work-review for the stage release.review (from local)
     multiplexer herdr (the host's), view terminal (the default), terminal app ghostty (the host's), title "Work Agents" (the stream's title)
-    label construction: owed 2, reserved 0, 4 agents running, 0 waiting
+    label construction: owed 2, reserved 0, 3 agents running, 0 waiting
+      change--csv-export code on work/work-1: lives, working
+      change--pdf-export code on work/work-1: lives, working
+      fix--date-parse code on work/work-2: lives, working
     label operation: owed 2, reserved 1, 1 agents running, 1 waiting
-    waiting for room: /home/you/.local/share/flume/places/f5f5e14159a8/deploy--rollout's code in work as operation, priority 0, short of the stream work's room, at its bound of 5
+      deploy--canary code on work/work-2: lives, waiting
+    no label: 1 agents running
+      research--caching talk on work/work-1: lives, working
+    waiting for room: /home/you/.local/share/flume/places/f5f5e14159a8/deploy--rollout's code in work as operation, priority 0, waits: room, the stream work at its bound of 5
+    waiting on its caller: /home/you/.local/share/flume/places/f5f5e14159a8/fix--date-format's code in work, priority 0, waits: a hold, on its caller's word: wait for the schema change
   the host's local layer is taken, setting:
     streams.work.kinds.release.stages.review.session = "work-review"
     streams.work.priority = 30
@@ -2009,12 +2100,13 @@ A move off an account past its threshold names the window and its
 reset:
 
 ```text
-  moved: the intent moved for claude from work-1 to work-2 at 1793291334, work-1 past its threshold in five_hour until 1793304000, its agents after starting without work-1's cache
+  moved: code moved from work-1 to work-2 at 1793291334, work-1 past its threshold in five_hour until 1793304000, its agents after starting without work-1's cache
 ```
 
 A stage waiting for an account of its pool names the soonest time an
 account of the pool is back, neither spent nor past its threshold:
-`short of a usable account of the pool work, the soonest back at
-1793304000`.
+`waits: an account, none of the pool work usable, the soonest free at
+1793304000`. Room comes before an account: a stage on a full host whose
+pool has none usable waits on the host's room.
 
 The [state reference](/reference/state/) lists the JSON fields.

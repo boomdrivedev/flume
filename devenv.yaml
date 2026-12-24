@@ -6,14 +6,20 @@ inputs:
     inputs:
       nixpkgs:
         follows: nixpkgs
+  # Gives check-openspec, which root:openspec runs.
+  plugin-openspec:
+    url: github:boomdrivedev/plugin-openspec/v0.1.0
+    inputs:
+      nixpkgs:
+        follows: nixpkgs
   # Rex's flake, at the URL its stable release 1.0.1 keeps.
   rex:
     url: https://pkgs.superlogical.com/rex/nix/stable/1.0.1.tar.gz
     inputs:
       nixpkgs:
         follows: nixpkgs
-  # The published schemas, at the commit whose marks.json marks versions 1 to 7
+  # The published schemas, at the commit whose marks.json marks versions 1 to 8
   # of flume host's socket stable.
   schemas:
-    url: github:boomdrivedev/schemas/ac3cdcf11df06eff7eb14e14e7c8a3bf4425d736
+    url: github:boomdrivedev/schemas/f3135766a4453a7ad47ccefc1886a829d7e2704b
     flake: false

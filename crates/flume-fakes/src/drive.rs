@@ -44,6 +44,9 @@ pub struct FakeDriveStore {
     /// What runs once just before the next commit is decided, where a test
     /// gave it.
     before_commit: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
+    /// What runs once after the next read of the deliveries is made and
+    /// before it answers, where a test gave it.
+    after_deliveries: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
     pub log: Log,
 }
 
@@ -93,6 +96,7 @@ impl FakeDriveStore {
             id: id.to_string(),
             state: Mutex::default(),
             before_commit: Mutex::default(),
+            after_deliveries: Mutex::default(),
             log: Log::default(),
         }
     }
@@ -126,6 +130,13 @@ impl FakeDriveStore {
     /// meets a commit with another act.
     pub fn before_next_commit(&self, act: impl FnOnce() + Send + 'static) {
         lock(&self.before_commit).push(Box::new(act));
+    }
+
+    /// `act` runs once, after the next read of the deliveries is made and
+    /// before it answers, so a test meets a read in flight with another
+    /// act.
+    pub fn after_next_deliveries(&self, act: impl FnOnce() + Send + 'static) {
+        lock(&self.after_deliveries).push(Box::new(act));
     }
 
     /// The store cannot be read, for `reason`, or can again where none.
@@ -262,6 +273,20 @@ impl DriveStore for FakeDriveStore {
         Ok(Places::of(state.copy()).places())
     }
 
+    fn places_of(&self, ids: &BTreeSet<String>) -> Result<Vec<PlaceFacts>, String> {
+        let asked: Vec<&str> = ids.iter().map(String::as_str).collect();
+        self.log.push(format!("places_of {}", asked.join(" ")));
+        let state = lock(&self.state);
+        if let Some(reason) = &state.unreadable {
+            return Err(reason.clone());
+        }
+        let places = Places::of(state.copy());
+        Ok(ids
+            .iter()
+            .filter_map(|id| places.get(id).cloned())
+            .collect())
+    }
+
     fn place(&self, id: &str) -> Result<Option<PlaceFacts>, String> {
         self.log.push(format!("place {id}"));
         let state = lock(&self.state);
@@ -294,7 +319,12 @@ impl DriveStore for FakeDriveStore {
 
     fn deliveries(&self, after: u64) -> Result<Vec<weir_delivery::Numbered>, String> {
         self.log.push(format!("deliveries {after}"));
-        self.delivery_events(after)
+        let given = self.delivery_events(after);
+        let acts = std::mem::take(&mut *lock(&self.after_deliveries));
+        for act in acts {
+            act();
+        }
+        given
     }
 
     /// Each launch and end of the settled log after `after`, of every
@@ -489,6 +519,13 @@ impl FakeDriveStores {
             .clone()
     }
 
+    /// Opens the store of `drive` again: a new empty store of the drive in
+    /// place of the one that was open.
+    pub fn open_again(&self, drive: &str) -> Arc<FakeDriveStore> {
+        lock(&self.stores).remove(drive);
+        self.open(drive)
+    }
+
     /// The fake store of `drive`, where one is open; the fake store of the
     /// host for `host`.
     pub fn get(&self, drive: &str) -> Option<Arc<FakeDriveStore>> {
@@ -563,6 +600,10 @@ impl DriveStore for Unopened {
     }
 
     fn places(&self) -> Result<Vec<PlaceFacts>, String> {
+        self.refused()
+    }
+
+    fn places_of(&self, _: &BTreeSet<String>) -> Result<Vec<PlaceFacts>, String> {
         self.refused()
     }
 

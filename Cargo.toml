@@ -25,6 +25,16 @@ edition = "2021"
 # LICENSE-APACHE (each-tool-is-licensed-mit-or-apache-2-0).
 license = "MIT OR Apache-2.0"
 
+# Line tables for flume's own crates, so a backtrace names each frame's file
+# and line, and no debug info for the others, which makes a clean test build
+# faster and its target folder smaller. For a debugger's variables, build
+# with CARGO_PROFILE_DEV_DEBUG=full.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [workspace.dependencies]
 # git read in flume's own process, at sluice's version and with sluice's
 # features, as sluice host reads the same clones: the refs, objects,

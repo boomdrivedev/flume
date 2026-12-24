@@ -105,6 +105,19 @@ places, and SHALL keep that reading for no other ask
 - **WHEN** status is asked of three base places together, one with a fix on its branch, then of that one alone, then of it again once another fix was launched on its branch, then of a landed place kept for its pending end
 - **THEN** each ask reads every place's document once and the fake drive store's places once, and the third gives both fixes on the branch (56, 58, 203)
 
+### Requirement: One status takes one reading of each terminal
+
+One status SHALL read each terminal once for all that it gives of it:
+what the terminal keeps, wherever the answer names it, and where it shows
+each place's clues and each base's count, whatever the count of places and
+of bases. It SHALL keep that reading for no other ask
+(status-reads-each-fact-where-it-lives-and-changes-nothing).
+
+#### Scenario: Many bases in one status
+
+- **WHEN** status is asked while 20 live places stand on 20 bases, each base with a workspace on five herdr servers, under the herdr profile
+- **THEN** each record of a tab and each record of a workspace is read once, and the host's part gives each of the 100 workspaces with its base's count
+
 ### Requirement: One answer from one core
 
 Every act's answer SHALL come from the one core, the same for the same
@@ -153,22 +166,27 @@ notes; the person's form SHALL print it as `code 3/7` (56, 58, 142).
 ### Requirement: Status gives a place's stream, intent, account and moves
 
 Status SHALL give a place's stream and intent, each with where it came
-from, its current agent's account with whether it came from the
-intent's affinity for the agent's program or the strategy, each move of
-a stage or the intent between accounts with from, to, why, when and
-that the cache was lost, an intent's naming the program whose account
-moved, and each start that began without its settings, naming its
-variables alone (56, 143, 145 to 147, 161).
+from, its current agent's account with whether its conversation or the
+strategy chose it, each stage's move between accounts with from, to,
+why, when and that the cache was lost, and each start that began
+without its settings, naming its variables alone. An earlier version's
+stream from its intent, account from an affinity and intent's move
+SHALL read as written (56, 143, 145 to 147, 161).
 
 #### Scenario: A stage that moved
 
 - **WHEN** status is asked of a place whose code stage moved from work-1 to work-2 when work-1 was spent
 - **THEN** the agent's account reads work-2 from the strategy, and the place's moves give code, work-1, work-2, spent, when, and the cache lost, in the JSON and the person's form (56, 146)
 
+#### Scenario: Two programs of one place
+
+- **WHEN** status is asked of a place whose code started on agent-2 from the strategy while agent-1 was spent, and whose review started on other-1 from the strategy
+- **THEN** the place's moves are empty, the review's agent reads other-1 from the strategy, and its line says from the strategy (56, 147, S80)
+
 #### Scenario: An intent that moved for one program
 
-- **WHEN** status is asked of a place whose code started on agent-2 after the intent moved for `agent` from agent-1, spent, and whose review started on other-1 from the affinity
-- **THEN** the place's moves give the intent's move with the program `agent`, and the person's form reads that the intent moved for `agent` from agent-1 to agent-2; the review's agent reads other-1 from the affinity, and its line says from the affinity for `other` (56, 147, S80)
+- **WHEN** status is asked of a place whose held state an earlier version wrote, its stream `from` `intent`, its moves holding the intent's move for `agent` from agent-1 to agent-2, spent, and its review's start on other-1 `from` `affinity`
+- **THEN** the place's stream reads from `intent`, its moves give the intent's move with the program `agent`, and the person's form reads that the intent moved for `agent` from agent-1 to agent-2; the review's agent reads other-1 from `affinity`, and its line says from the affinity for `other` (56, 147, S80)
 
 #### Scenario: A start without its settings
 
@@ -308,14 +326,19 @@ Status SHALL give, for the host, what the terminal's own configuration lacks for
 
 ### Requirement: Status says a move off an account past its threshold
 
-A move of a stage or an intent off an account past its threshold SHALL
-give `why` `threshold`, with the window that held the account and when
-that window resets; a move recorded before SHALL read with neither (56,
-147, 185; core.14).
+A move of a stage off an account past its threshold, or of an intent
+as an earlier version wrote it, SHALL give `why` `threshold`, with the
+window that held the account and when that window resets; a move
+recorded before SHALL read with neither (56, 147, 185; core.14).
+
+#### Scenario: A stage's move past a threshold
+
+- **WHEN** a place's code ran on work-1, work-1 is then past its threshold in `5-hour` until 17:00, and code starts again on work-2
+- **THEN** the place's moves give code's move from work-1 to work-2 with `why` `threshold`, `window` `5-hour` and `until` 17:00, and the person's form says work-1 was past its threshold in `5-hour` until 17:00 (56, 147, 185)
 
 #### Scenario: The intent's move past a threshold
 
-- **WHEN** an intent's affinity for `agent` moves from work-1, past its threshold in `5-hour` until 17:00, to work-2
+- **WHEN** a held state that an earlier version wrote holds the intent's move for `agent` from work-1, past its threshold in `5-hour` until 17:00, to work-2
 - **THEN** the place's moves give the intent's move for `agent` from work-1 to work-2 with `why` `threshold`, `window` `5-hour` and `until` 17:00, and the person's form says work-1 was past its threshold in `5-hour` until 17:00 (56, 147, 185)
 
 #### Scenario: A move recorded before
@@ -389,12 +412,11 @@ SHALL be given no own settings, in the JSON form and the person's (56,
 
 Status SHALL give the account of a start that took its lost start's
 account for the conversation it carries as from the conversation,
-beside the affinity and the strategy, in the JSON and the person's form
-(56, 145).
+beside the strategy, in the JSON and the person's form (56, 145).
 
 #### Scenario: The conversation's account
 
-- **WHEN** status is asked of a place whose talk start 2 took work-2, the account its lost start 1 ran under, while the intent keeps work-1
+- **WHEN** status is asked of a place whose talk start 2 took work-2, the account its lost start 1 ran under, while the strategy would choose work-1
 - **THEN** the agent's account reads work-2 from the conversation, and the person's form says it is its conversation's (56, 145, S113)
 
 ### Requirement: Status names each process running a waiting conversation
@@ -1036,6 +1058,106 @@ the account's line (56, 146, 184).
 
 - **WHEN** status is asked while work-4 is spent until Monday because no reset was read in "You've hit your weekly limit" and its host's reading gives its `7-day` window 100% used resetting Monday
 - **THEN** work-4 gives its spent time, Monday, and `spent_window` with `7-day` and those words, and no `spent_unread`, and the person's form gives `spent until its reading's reset in 7-day: no reset read in "You've hit your weekly limit"` under its line (56, 146, 184)
+
+### Requirement: Status gives why each stage that waits to start waits
+
+Status SHALL give each stage of a place that waits to start its
+`waits`, the one reason that holds it, with since when: on hold, with
+the hold's words; on its place's readiness, with the step that failed;
+or on the host, with the want that its entry in the host's queue gives,
+the same as that entry. No other stage SHALL give one. The person's
+form SHALL give it under the stage as `waits:` and its reason (56, 70,
+130).
+
+#### Scenario: A stage held at the launch
+
+- **WHEN** the engine scenario `a_held_stage_waits_on_its_hold` launches a fix with `--hold code` and the hold's words `read the plan first`, and its code stage is reached
+- **THEN** status gives code's `waits` on `hold`, with those words and since when code was held, and gives no other stage a `waits` (56, 130)
+
+#### Scenario: A failed readiness
+
+- **WHEN** the engine scenario `a_failed_readiness_waits_on_its_step` launches a change whose readiness step `toolchain` fails with the words `no devenv`
+- **THEN** status gives its first stage's `waits` on `readiness`, with `toolchain: no devenv` and since when the stage waited (56, 130)
+
+#### Scenario: A stage waiting for room
+
+- **WHEN** the engine scenario `a_waiting_stage_gives_its_queues_want` has the host bounded at one with one agent running, and a second fix's code stage comes to wait
+- **THEN** status gives that code stage's `waits` on `host`, its want the host's room at its bound of one, equal to the want of its entry in the host's queue, and since the time its entry gives (56, 70)
+
+#### Scenario: A stage's reason in the person's form
+
+- **WHEN** the unit test `a_stages_waits_in_the_persons_form` forms a place whose code stage waits on a hold with words, and another whose code stage waits its turn with two stages ahead of it
+- **THEN** each stage's lines give `waits:` with its reason, `a hold, on its caller's word: <words>` and `its turn, 2 stages ahead of it can start` (56)
+
+### Requirement: Status gives a place's input
+
+Status SHALL give a place's brief whole, as its launch kept it, and the
+file that holds its launch's parameters, each none where the launch
+gave none. The person's form SHALL give the brief's first line and the
+parameters' file (56).
+
+#### Scenario: A brief and parameters
+
+- **WHEN** the engine scenario `status_gives_the_input` launches a fix with a brief of two lines and parameters, and a second fix with neither
+- **THEN** status gives the first fix's `brief` whole, both lines, and its `params` as the file in the place's own folder, and gives the second fix neither (56)
+
+#### Scenario: The input in the person's form
+
+- **WHEN** the unit test `a_places_input_lines` forms a place whose brief has two lines and whose parameters lie in a file
+- **THEN** the place's lines give `brief:` with the brief's first line, and `parameters:` with the file (56)
+
+### Requirement: Status gives a place's priority with its source
+
+Status SHALL give a place's priority with where it came from: `launch`
+for its launch's, zero where it gave none; `offer` for an offer's;
+`origin` for a fix's base place's or the earlier place's of a place for
+notes; `role` for a role's entry's; `caller` for a caller's change; or
+`control`, with the live control's id. A document written before SHALL
+read as from `launch`. The person's form SHALL give the source beside a
+priority it names (56, 70).
+
+#### Scenario: Each source of a priority
+
+- **WHEN** the engine scenario `a_priority_from_each_source` launches a fix at priority 5, changes a second fix's priority to 7 by a caller, reprioritises a third to 9 by a live control, and has a base place at priority 3 launch its fix
+- **THEN** status gives the first 5 from `launch`, the second 7 from `caller`, the third 9 from `control` with the control's id, and the base place's fix 3 from `origin` (56, 70, 180)
+
+#### Scenario: An offer's priority and a role's
+
+- **WHEN** the engine scenarios `an_offers_priority_from_the_offer` and `a_roles_run_priority_from_its_entry` take an offer at priority 4, and wake a role whose entry gives priority 6
+- **THEN** status gives the offer's place 4 from `offer`, and the role's run 6 from `role` (56, 70)
+
+#### Scenario: A priority's source in the person's form
+
+- **WHEN** the unit test `a_priority_with_its_source` forms a place at priority 7 from `caller`, one at 9 from `control` with the id `c-1`, and one at zero from `launch`
+- **THEN** the first's facts give `priority 7 (from a caller's change)`, the second's `priority 9 (from the live control c-1)`, and the third's no priority (56)
+
+#### Scenario: A document written before
+
+- **WHEN** the round trip `a_held_state_with_no_priority_source` reads a held state that holds a priority and no source
+- **THEN** it reads the priority with its source `launch`, and writes it again with that source (56)
+
+### Requirement: Status gives each pool with its source
+
+Status SHALL give the pool of a place's current agent, and of each
+stream of the host, with where it came from: `stream` for the stream's
+own `pool`, or `host` for the host's. A start recorded before SHALL give
+its pool with no source. The person's form SHALL name the agent's pool
+as the stream's or the host's (56, 144).
+
+#### Scenario: The stream's pool and the host's
+
+- **WHEN** the engine scenario `each_pool_with_its_source` has `[streams.work] pool = "work"` and `[host] pool = "personal"`, and fixes start in `work` and in `default`
+- **THEN** the agent in `work` gives its account's pool `work` from `stream`, the agent in `default` gives `personal` from `host`, and the host's `streams` give `work` its pool from `stream` and `default` its pool from `host` (56, 144)
+
+#### Scenario: A start recorded before
+
+- **WHEN** the round trip `a_start_whose_pool_has_no_source` reads a held state whose start's account names its pool with no source
+- **THEN** it reads the pool with no source, and writes it again leaving the source out (56)
+
+#### Scenario: The pool's source in the person's form
+
+- **WHEN** the unit test `an_agents_pool_with_its_source` forms an agent on work-2 of `work` from `stream` by the strategy, one on personal-1 of `personal` from `host`, and one on work-3 of `work` with no source
+- **THEN** their lines give `on the account work-2 of the stream's pool work (from the strategy)`, `on the account personal-1 of the host's pool personal (from the strategy)` and `on the account work-3 of work (from the strategy)` (56, 144)
 
 ### Requirement: Status gives a base place's wait on the entries its conflict named
 

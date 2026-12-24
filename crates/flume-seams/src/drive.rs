@@ -3,6 +3,7 @@
 //! passes flume's events, and the places that the events make, as
 //! flume-events gives them. It names no tool.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -29,6 +30,13 @@ pub trait DriveStore: Send + Sync {
     /// why when the store cannot be read. The store keeps a place from its
     /// launch on.
     fn places(&self) -> Result<Vec<PlaceFacts>, String>;
+
+    /// Each place whose id is one of `ids`, as `places` gives it, in order
+    /// of id. A place that the store does not hold is not among them. It
+    /// answers why when the store cannot be read. A store reads those
+    /// places alone where it can, since it keeps every place that ended. A
+    /// store that wraps another forwards it.
+    fn places_of(&self, ids: &BTreeSet<String>) -> Result<Vec<PlaceFacts>, String>;
 
     /// The place whose id is `id`, as `places` gives it. It is none when the
     /// store does not hold the place. It answers why when the store cannot
@@ -173,7 +181,10 @@ pub trait DriveStores: Send + Sync {
     /// commit. Each refusal names the drive and why. `store(HOST_STORE)`
     /// gives flume's store of the host, `flume_host`, which belongs to no
     /// drive ([`crate::HOST_STORE`];
-    /// a-hosts-own-bookkeeping-stays-apart-from-every-drive).
+    /// a-hosts-own-bookkeeping-stays-apart-from-every-drive). A store that
+    /// can be read is the same `Arc` at each call until it is opened again,
+    /// and another from then on, since a reader keeps its position in one
+    /// opening of a store (a-reader-keeps-its-own-position).
     fn store(&self, drive: &str) -> Arc<dyn DriveStore>;
 
     /// Each drive whose store is open, in order of id. It never answers
@@ -243,6 +254,9 @@ mod tests {
             "flume_drv-a"
         }
         fn places(&self) -> Result<Vec<PlaceFacts>, String> {
+            Ok(vec![])
+        }
+        fn places_of(&self, _ids: &BTreeSet<String>) -> Result<Vec<PlaceFacts>, String> {
             Ok(vec![])
         }
         fn place(&self, _id: &str) -> Result<Option<PlaceFacts>, String> {

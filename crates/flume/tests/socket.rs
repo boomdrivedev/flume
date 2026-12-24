@@ -13,7 +13,7 @@ use flume::host::attach::{labels, Accounts, AUTH_SCHEME};
 use flume::host::config::HostConfig;
 use flume::host::follows::{self, Follows, Heard};
 use flume::host::repositories::Repositories;
-use flume::host::socket::{self, Attached, Capacities, Ended};
+use flume::host::socket::{self, Attached, Capacities, Ended, Stores};
 use flume::resident::Say;
 use flume_conformance::engine::world::{launch, launched, World};
 use flume_core::{Answer, HostCapacity, HostStatus, RoomWanted, StreamCapacity, WaitingStage};
@@ -470,10 +470,10 @@ fn without_waiting(args: &Value) -> Value {
 #[test]
 fn a_capacity_of_version_four_names_only_the_accounts_stages() {
     let capacity = waiting_in_work(vec![
-        waiting_stage(1, "atlas", RoomWanted::Host),
-        waiting_stage(2, LOCAL_DRIVE, RoomWanted::Host),
-        waiting_stage(3, "boreas", RoomWanted::Host),
-        waiting_stage(4, "atlas", RoomWanted::Host),
+        waiting_stage(1, "atlas", RoomWanted::Host { bound: Some(2) }),
+        waiting_stage(2, LOCAL_DRIVE, RoomWanted::Host { bound: Some(2) }),
+        waiting_stage(3, "boreas", RoomWanted::Host { bound: Some(2) }),
+        waiting_stage(4, "atlas", RoomWanted::Host { bound: Some(2) }),
     ]);
     let atlas = socket::listed(&capacity, &drives_of(&["atlas"]), "acct-1");
     let boreas = socket::listed(&capacity, &drives_of(&["boreas"]), "acct-2");
@@ -521,7 +521,7 @@ fn a_capacity_of_version_four_names_only_the_accounts_stages() {
 #[test]
 fn each_room_a_waiting_stage_lacks_reads_in_the_decisions_words() {
     let capacity = waiting_in_work(vec![
-        waiting_stage(1, "atlas", RoomWanted::Host),
+        waiting_stage(1, "atlas", RoomWanted::Host { bound: Some(2) }),
         waiting_stage(
             2,
             "atlas",
@@ -561,6 +561,42 @@ fn each_room_a_waiting_stage_lacks_reads_in_the_decisions_words() {
     );
 }
 
+/// host-socket's "A turn and a conversation": a stage that status gives
+/// waiting its turn, or on a process of its conversation, lacks the
+/// host's room, as does one short of the host's at its bound of 2: version
+/// 4 names no other room for either
+/// (the-cloud-shows-flumes-own-start-order-of-the-waiting-stages).
+#[test]
+fn a_turn_and_a_conversation_lack_the_host() {
+    let capacity = waiting_in_work(vec![
+        waiting_stage(1, "atlas", RoomWanted::Turn { ahead: 1 }),
+        waiting_stage(
+            2,
+            "atlas",
+            RoomWanted::Conversation {
+                processes: vec![flume_seams::LiveProcess {
+                    pid: 4242,
+                    started: 9000,
+                }],
+                unread: None,
+            },
+        ),
+        waiting_stage(3, "atlas", RoomWanted::Host { bound: Some(2) }),
+    ]);
+    let listed = socket::listed(&capacity, &drives_of(&["atlas"]), "acct-1");
+    let args = serde_json::to_value(&listed.capacity).unwrap();
+    let lacks: Vec<String> = lines_of(&args, "work")
+        .into_iter()
+        .map(|(_, _, lacks)| lacks)
+        .collect();
+    assert_eq!(lacks, ["host", "host", "host"]);
+    assert_eq!(
+        flume_host_socket::check("v4.Capacity", &args),
+        Ok(()),
+        "{args}"
+    );
+}
+
 /// host-socket's "Sixty-six stages wait": the account's `v4.Capacity` lists
 /// the first 64 of a stream's stages, its words name the account, the
 /// stream and the 2 left out, and its frame passes version 4's schema.
@@ -568,7 +604,7 @@ fn each_room_a_waiting_stage_lacks_reads_in_the_decisions_words() {
 fn a_capacity_of_version_four_lists_at_most_64_stages_in_a_stream() {
     let capacity = waiting_in_work(
         (1..=66)
-            .map(|at| waiting_stage(at, "atlas", RoomWanted::Host))
+            .map(|at| waiting_stage(at, "atlas", RoomWanted::Host { bound: Some(2) }))
             .collect(),
     );
     let listed = socket::listed(&capacity, &drives_of(&["atlas"]), "acct-1");
@@ -594,7 +630,7 @@ fn a_capacity_of_version_four_lists_at_most_64_stages_in_a_stream() {
     // Sixty-four stages leave none out, and say nothing.
     let capacity = waiting_in_work(
         (1..=64)
-            .map(|at| waiting_stage(at, "atlas", RoomWanted::Host))
+            .map(|at| waiting_stage(at, "atlas", RoomWanted::Host { bound: Some(2) }))
             .collect(),
     );
     let listed = socket::listed(&capacity, &drives_of(&["atlas"]), "acct-1");
@@ -957,6 +993,8 @@ enum Seen {
     Ping {
         at: Instant,
     },
+    /// The host's answer to a ping of the stand-in's.
+    Pong,
     Close {
         code: Option<u16>,
     },
@@ -1123,6 +1161,7 @@ impl StandIn {
                     match read {
                         Some(Ok(Message::Text(text))) => self.record(Seen::Text { at, connection, text: text.to_string() }),
                         Some(Ok(Message::Ping(_))) => self.record(Seen::Ping { at }),
+                        Some(Ok(Message::Pong(_))) => self.record(Seen::Pong),
                         Some(Ok(Message::Close(frame))) => self.record(Seen::Close {
                             code: frame.map(|frame| u16::from(frame.code)),
                         }),
@@ -1196,6 +1235,14 @@ impl StandIn {
                 _ => None,
             })
             .collect()
+    }
+
+    /// How many pings of the stand-in's the host answered.
+    fn pongs(&self) -> usize {
+        self.seen()
+            .iter()
+            .filter(|seen| matches!(seen, Seen::Pong))
+            .count()
     }
 
     /// The code of each close the stand-in read.
@@ -1524,7 +1571,11 @@ async fn the_capacity_goes_again_once_on_each_change() {
     })
     .await;
     let mut waits = running(4);
-    waits.streams[0].waiting = vec![waiting_stage(1, "atlas", RoomWanted::Host)];
+    waits.streams[0].waiting = vec![waiting_stage(
+        1,
+        "atlas",
+        RoomWanted::Host { bound: Some(4) },
+    )];
     assert_eq!(
         capacities.read(waits),
         Some(vec![]),
@@ -2378,6 +2429,21 @@ fn drives_frame(drives: &[(&str, Option<&str>)]) -> Message {
     Message::text(frame.to_string())
 }
 
+/// A text frame of the cloud's, `v8.Drives` naming `drives`, each by its
+/// id and its name, with its stores.
+fn stores_frame(drives: &[(&str, &str, &[&str])]) -> Message {
+    let drives: Vec<Value> = drives
+        .iter()
+        .map(|(id, name, stores)| serde_json::json!({ "id": id, "name": name, "stores": stores }))
+        .collect();
+    let frame = serde_json::json!({
+        "id": uuid::Uuid::new_v4().to_string(),
+        "name": "v8.Drives",
+        "args": { "drives": drives },
+    });
+    Message::text(frame.to_string())
+}
+
 /// The drives the `host.toml` at `path` names, by id and name.
 fn drives_in(path: &Path) -> Vec<(String, Option<String>)> {
     read_attachment(path)
@@ -2604,9 +2670,556 @@ async fn the_accounts_drives_are_kept_in_its_host_toml() {
     host.stop().await;
 }
 
+/// Drives by their ids, names and stores, as an attach writes them.
+fn drives_storing(drives: &[(&str, &str, &[&str])]) -> Vec<Drive> {
+    drives
+        .iter()
+        .map(|(id, name, stores)| Drive {
+            id: id.to_string(),
+            name: Some(name.to_string()),
+            stores: stores.iter().map(|store| store.to_string()).collect(),
+        })
+        .collect()
+}
+
+/// The account `acct-1`'s `host.toml` under `host`, attached to `origin`,
+/// its drives `atlas` and `boreas` each with stores in an order of its
+/// own, a tool's own key beside them and its time a minute back, so that
+/// each write moves it; and those drives.
+fn attached_with_stores(host: &ScratchHost, origin: &str) -> (PathBuf, Vec<Drive>) {
+    let drives = drives_storing(&[
+        ("drv-a", "atlas", &["timber", "flume", "notes"]),
+        ("drv-b", "boreas", &["tasks", "boom"]),
+    ]);
+    let path = host.attach("acct-1", origin);
+    let mut attachment = read_attachment(&path).unwrap().unwrap();
+    attachment.drives = drives.clone();
+    attachment.tools = toml::Table::from_iter([("a-tool".to_string(), "fast".into())]);
+    write_attachment(&path, &attachment).expect("host.toml written");
+    a_minute_back(&path);
+    (path, drives)
+}
+
+/// Sets the time of the file at `path` a minute back, so that each write
+/// moves it.
+fn a_minute_back(path: &Path) {
+    std::fs::File::options()
+        .write(true)
+        .open(path)
+        .and_then(|file| file.set_modified(std::time::SystemTime::now() - Duration::from_secs(60)))
+        .expect("host.toml's time");
+}
+
+/// A `v2.Drives` names no drive's stores, so one that names the file's
+/// drives alike in id, name and order writes nothing, whatever stores the
+/// file gives them
+/// (a-store-syncs-with-its-object-while-host-toml-names-its-drive).
+#[test]
+fn drives_alike_leave_each_drives_stores_unwritten() {
+    let host = ScratchHost::new("stores-alike");
+    let (path, _) = attached_with_stores(&host, "https://cloud.example");
+    let before = files_under(&host.root);
+    let kept = socket::keep_drives(
+        &path,
+        drives_named(&[("drv-a", Some("atlas")), ("drv-b", Some("boreas"))]),
+        Stores::OfTheFile,
+    )
+    .expect("the drives kept");
+    assert_eq!(kept.written, None, "a write for drives alike");
+    assert_eq!(kept.drives, ["drv-a", "drv-b"]);
+    assert_eq!(files_under(&host.root), before, "a file written");
+}
+
+/// A drive renamed, the drives in another order and a drive new to the
+/// file are written once: each drive that the file named keeps its own
+/// stores by its id, in the file's order, and the new one has none
+/// (a-store-syncs-with-its-object-while-host-toml-names-its-drive,
+/// flume-host-keeps-each-attachments-drives-the-same-as-its-accounts).
+#[test]
+fn drives_changed_keep_each_drives_stores_by_its_id() {
+    let host = ScratchHost::new("stores-changed");
+    let (path, _) = attached_with_stores(&host, "https://cloud.example");
+    let before = read_attachment(&path).unwrap().unwrap();
+    let told = drives_named(&[
+        ("drv-c", Some("corus")),
+        ("drv-b", Some("boreas")),
+        ("drv-a", Some("Atlas")),
+    ]);
+    let kept =
+        socket::keep_drives(&path, told.clone(), Stores::OfTheFile).expect("the drives kept");
+    assert!(kept.written.is_some(), "no write for drives that differ");
+    let after = read_attachment(&path).unwrap().unwrap();
+    assert_eq!(
+        after.drives,
+        drives_storing(&[
+            ("drv-c", "corus", &[]),
+            ("drv-b", "boreas", &["tasks", "boom"]),
+            ("drv-a", "Atlas", &["timber", "flume", "notes"]),
+        ])
+    );
+    assert_eq!(after.tools, before.tools, "the tool's own key");
+    let once = files_under(&host.root);
+    let again = socket::keep_drives(&path, told, Stores::OfTheFile).expect("the drives kept again");
+    assert_eq!(again.written, None, "a second write");
+    assert_eq!(files_under(&host.root), once, "host.toml written again");
+}
+
+/// A drive that a `v2.Drives` leaves out goes from the file, and each
+/// other keeps its stores
+/// (a-store-syncs-with-its-object-while-host-toml-names-its-drive,
+/// flume-host-keeps-each-attachments-drives-the-same-as-its-accounts).
+#[test]
+fn a_drive_left_out_goes_and_the_others_keep_their_stores() {
+    let host = ScratchHost::new("stores-left-out");
+    let (path, _) = attached_with_stores(&host, "https://cloud.example");
+    let kept = socket::keep_drives(
+        &path,
+        drives_named(&[("drv-b", Some("boreas"))]),
+        Stores::OfTheFile,
+    )
+    .expect("the drives kept");
+    assert!(kept.written.is_some(), "no write for a drive left out");
+    assert_eq!(
+        read_attachment(&path).unwrap().unwrap().drives,
+        drives_storing(&[("drv-b", "boreas", &["tasks", "boom"])])
+    );
+}
+
+/// A message that names each drive's stores is the whole answer: a store
+/// it adds, a store it leaves out, an empty list it fills and a list it
+/// gives empty are each written as the message has them, in its order; the
+/// same drives with the same stores write nothing; a drive it leaves out
+/// goes with its registered repositories; and a drive of an empty id is
+/// refused, the file as it was
+/// (a-store-syncs-with-its-object-while-host-toml-names-its-drive,
+/// flume-host-keeps-each-attachments-drives-the-same-as-its-accounts).
+#[test]
+fn a_messages_stores_are_kept_as_it_gives_them() {
+    let host = ScratchHost::new("stores-of-the-message");
+    let (path, _) = attached_with_stores(&host, "https://cloud.example");
+    let mut attachment = read_attachment(&path).unwrap().unwrap();
+    attachment.tools.insert(
+        "registered_repositories".into(),
+        toml::Value::Table(toml::Table::from_iter([
+            (
+                "drv-a".to_string(),
+                toml::Value::Array(vec!["madswan/atlas".into()]),
+            ),
+            (
+                "drv-b".to_string(),
+                toml::Value::Array(vec!["madswan/web".into()]),
+            ),
+        ])),
+    );
+    write_attachment(&path, &attachment).expect("host.toml written");
+    let tools = attachment.tools.clone();
+    let boreas: (&str, &str, &[&str]) = ("drv-b", "boreas", &["tasks", "boom"]);
+    let cases: [(&str, &[&str]); 4] = [
+        ("a store added", &["timber", "flume", "notes", "boom"]),
+        ("a store left out", &["flume", "boom"]),
+        ("a list given empty", &[]),
+        ("an empty list filled", &["flume", "timber"]),
+    ];
+    for (case, stores) in cases {
+        a_minute_back(&path);
+        let told = drives_storing(&[("drv-a", "atlas", stores), boreas]);
+        let kept = socket::keep_drives(&path, told.clone(), Stores::OfTheMessage)
+            .unwrap_or_else(|why| panic!("{case}: {why}"));
+        assert!(kept.written.is_some(), "{case}: no write");
+        assert_eq!(kept.drives, ["drv-a", "drv-b"], "{case}");
+        let after = read_attachment(&path).unwrap().unwrap();
+        assert_eq!(after.drives, told, "{case}");
+        assert_eq!(after.tools, tools, "{case}: the other keys");
+
+        a_minute_back(&path);
+        let once = files_under(&host.root);
+        let again = socket::keep_drives(&path, told, Stores::OfTheMessage)
+            .unwrap_or_else(|why| panic!("{case}, again: {why}"));
+        assert_eq!(again.written, None, "{case}: a write for stores alike");
+        assert_eq!(files_under(&host.root), once, "{case}: written again");
+    }
+
+    // A drive left out takes its registered repositories with it.
+    let atlas = drives_storing(&[("drv-a", "atlas", &["flume", "timber"])]);
+    let kept =
+        socket::keep_drives(&path, atlas.clone(), Stores::OfTheMessage).expect("the drives kept");
+    assert!(kept.written.is_some(), "no write for a drive left out");
+    assert_eq!(read_attachment(&path).unwrap().unwrap().drives, atlas);
+    assert_eq!(
+        registered_in(&path),
+        registry(&[("drv-a", &["madswan/atlas"])])
+    );
+
+    // A drive of an empty id, which version 8's schema takes.
+    let before = files_under(&host.root);
+    let empty = drives_storing(&[("", "nameless", &["flume"])]);
+    socket::keep_drives(&path, empty, Stores::OfTheMessage)
+        .expect_err("a drive of an empty id is refused");
+    assert_eq!(files_under(&host.root), before, "a file written");
+}
+
+/// Each drive takes its stores from the cloud's `v8.Drives`: an empty list
+/// fills at the next connection, every other key as it was and no other
+/// file written; a new tool's store comes with no new attach, in one write;
+/// a store that the cloud no longer keeps goes, and so does a drive left
+/// out, with its registered repositories; and drives and stores alike write
+/// nothing, on that connection or the next
+/// (a-store-syncs-with-its-object-while-host-toml-names-its-drive,
+/// flume-host-keeps-each-attachments-drives-the-same-as-its-accounts).
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn each_drive_takes_its_stores_from_the_clouds_drives() {
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("stores-taken");
+    let both = [("drv-a", Some("atlas")), ("drv-b", Some("boreas"))];
+    let path = host.attach_with("acct-1", &cloud.origin(), &both, a_tools_key());
+    let before = read_attachment(&path).unwrap().unwrap();
+    let mut untouched = files_under(&host.root);
+    untouched.remove(&path);
+    let stores_of = || read_attachment(&path).unwrap().unwrap().drives;
+
+    // An empty list fills at the next connection.
+    let filled: [(&str, &str, &[&str]); 2] = [
+        ("drv-a", "atlas", &["flume", "timber"]),
+        ("drv-b", "boreas", &["flume", "timber"]),
+    ];
+    cloud.greet(vec![drives_frame(&both), stores_frame(&filled)]);
+    let (_capacities, follow) = read_once(running(1));
+    let _held = host.hold("acct-1", follow);
+    until("the lists filled", Duration::from_secs(5), || {
+        (stores_of() == drives_storing(&filled)).then_some(())
+    })
+    .await;
+    let after = read_attachment(&path).unwrap().unwrap();
+    assert_eq!(
+        (
+            &after.host_id,
+            &after.account_id,
+            &after.cloud_origin,
+            &after.tools
+        ),
+        (
+            &before.host_id,
+            &before.account_id,
+            &before.cloud_origin,
+            &before.tools
+        ),
+        "every other key as it was"
+    );
+    let mut now = files_under(&host.root);
+    now.remove(&path);
+    assert_eq!(now, untouched, "no other file written");
+
+    // Drives and stores alike, on a socket that opens twice.
+    cloud.act(Act::Drop);
+    a_minute_back(&path);
+    let alike = files_under(&host.root);
+    for opened in 2..=3 {
+        until("the socket", Duration::from_secs(10), || {
+            (cloud.connections() == opened).then_some(())
+        })
+        .await;
+        host.read_all(&cloud).await;
+        assert_eq!(files_under(&host.root), alike, "written at open {opened}");
+        if opened == 2 {
+            cloud.act(Act::Drop);
+        }
+    }
+
+    // A new tool's store for a drive the host has, in one write.
+    let added: [(&str, &str, &[&str]); 2] = [
+        ("drv-a", "atlas", &["flume", "boom", "timber"]),
+        ("drv-b", "boreas", &["flume", "timber"]),
+    ];
+    cloud.act(Act::Send(stores_frame(&added)));
+    host.read_all(&cloud).await;
+    assert_eq!(stores_of(), drives_storing(&added));
+    a_minute_back(&path);
+    let once = files_under(&host.root);
+    cloud.act(Act::Send(stores_frame(&added)));
+    host.read_all(&cloud).await;
+    assert_eq!(files_under(&host.root), once, "host.toml written again");
+
+    // A store the cloud no longer keeps.
+    let fewer: [(&str, &str, &[&str]); 2] = [
+        ("drv-a", "atlas", &["flume"]),
+        ("drv-b", "boreas", &["flume", "timber"]),
+    ];
+    cloud.act(Act::Send(stores_frame(&fewer)));
+    host.read_all(&cloud).await;
+    assert_eq!(stores_of(), drives_storing(&fewer));
+
+    // A drive left out takes its registered repositories.
+    cloud.act(Act::Send(registered_frame("drv-a", &["madswan/atlas"])));
+    cloud.act(Act::Send(registered_frame("drv-b", &["madswan/web"])));
+    cloud.act(Act::Send(stores_frame(&fewer[..1])));
+    host.read_all(&cloud).await;
+    assert_eq!(stores_of(), drives_storing(&fewer[..1]));
+    assert_eq!(
+        registered_in(&path),
+        registry(&[("drv-a", &["madswan/atlas"])]),
+        "boreas's repositories gone"
+    );
+    host.stop().await;
+}
+
+/// The account's one drive `atlas`, attached with stores, and its socket,
+/// opened with no drives sent: the file, its time a minute back, and the
+/// socket's scope.
+async fn atlas_with_stores(
+    host: &ScratchHost,
+    cloud: &StandIn,
+) -> (PathBuf, Capacities, Tasks, JoinHandle<Ended>) {
+    let (path, drives) = attached_with_stores(host, &cloud.origin());
+    let mut attachment = read_attachment(&path).unwrap().unwrap();
+    attachment.drives = drives[..1].to_vec();
+    write_attachment(&path, &attachment).expect("host.toml written");
+    a_minute_back(&path);
+    let (capacities, follow) = read_once(running(1));
+    let (scope, held) = host.hold("acct-1", follow);
+    until_held("the socket", || cloud.texts().first().cloned()).await;
+    (path, capacities, scope, held)
+}
+
+/// Waits until the host has read every frame the stand-in sent before this,
+/// with tokio's clock held still ([`until_held`]) and no message sent: the
+/// stand-in sends a ping on its newest connection, which the host answers
+/// only once it has read it, and a ping ends no wait of a `v2.Drives`.
+async fn read_with_no_frame(cloud: &StandIn) {
+    let before = cloud.pongs();
+    cloud.act(Act::Send(Message::Ping(Default::default())));
+    until_held("the ping answered", || {
+        (cloud.pongs() > before).then_some(())
+    })
+    .await;
+}
+
+/// A drive of a `v2.Drives`, by its id and, where given, its name.
+type Named<'a> = (&'a str, Option<&'a str>);
+
+/// A drive of a `v8.Drives`, by its id and its name, with its stores.
+type Storing<'a> = (&'a str, &'a str, &'a [&'a str]);
+
+/// A `v2.Drives` and the `v8.Drives` after it are one write: with the clock
+/// held still, the file stays as it was after the `v2.Drives` alone, so no
+/// drive stands in it before its stores, and holds the drives with their
+/// stores after the `v8.Drives`, for a drive made after the host joined and
+/// for one assigned again
+/// (a-store-syncs-with-its-object-while-host-toml-names-its-drive,
+/// flume-host-keeps-each-attachments-drives-the-same-as-its-accounts).
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_v2_drives_and_the_v8_drives_after_it_are_one_write() {
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("one-write");
+    let (path, _capacities, _scope, _held) = atlas_with_stores(&host, &cloud).await;
+    let one = [("drv-a", Some("atlas"))];
+    let both = [("drv-a", Some("atlas")), ("drv-b", Some("boreas"))];
+    let atlas: Storing = ("drv-a", "atlas", &["flume", "timber"]);
+    let stored = [atlas, ("drv-b", "boreas", &["flume", "boom"])];
+    let steps: [(&str, &[Named], &[Storing]); 3] = [
+        ("a drive made", &both, &stored),
+        ("a drive taken away", &one, &stored[..1]),
+        ("a drive assigned again", &both, &stored),
+    ];
+    for (case, drives, stores) in steps {
+        a_minute_back(&path);
+        let before = files_under(&host.root);
+        cloud.act(Act::Send(drives_frame(drives)));
+        read_with_no_frame(&cloud).await;
+        assert_eq!(
+            files_under(&host.root),
+            before,
+            "{case}: written before the stores"
+        );
+        cloud.act(Act::Send(stores_frame(stores)));
+        until_held("the drives with their stores", || {
+            (files_under(&host.root).get(&path) != before.get(&path)).then_some(())
+        })
+        .await;
+        assert_eq!(
+            read_attachment(&path).unwrap().unwrap().drives,
+            drives_storing(stores),
+            "{case}: the first write"
+        );
+        let once = files_under(&host.root);
+        host.read_all(&cloud).await;
+        assert_eq!(files_under(&host.root), once, "{case}: a second write");
+    }
+    host.stop().await;
+}
+
+/// A `v2.Drives` that no `v8.Drives` follows is kept, each drive with the
+/// file's stores: at once where another frame comes next, which is then
+/// handled as any other, a `v8.Drives` that does not read among them; and
+/// where none comes, once the wait runs out, the connection ends or flume
+/// host stops
+/// (flume-host-keeps-each-attachments-drives-the-same-as-its-accounts).
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_v2_drives_with_no_v8_drives_after_it_is_kept() {
+    let both = [("drv-a", Some("atlas")), ("drv-b", Some("boreas"))];
+    let kept = drives_storing(&[
+        ("drv-a", "atlas", &["timber", "flume", "notes"]),
+        ("drv-b", "boreas", &[]),
+    ]);
+    let drives = |path: &Path| read_attachment(path).unwrap().unwrap().drives;
+
+    // Another frame comes next, with the clock held still.
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("v2-then-another");
+    let (path, _capacities, _scope, _held) = atlas_with_stores(&host, &cloud).await;
+    cloud.act(Act::Send(drives_frame(&both)));
+    cloud.act(Act::Send(registered_frame("drv-b", &["madswan/tools"])));
+    let tools = registry(&[("drv-b", &["madswan/tools"])]);
+    until_held("boreas's repositories", || {
+        (registered_in(&path) == tools).then_some(())
+    })
+    .await;
+    assert_eq!(drives(&path), kept, "another frame");
+    host.stop().await;
+
+    // The `v8.Drives` after it does not read.
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("v2-then-unread");
+    let (path, _capacities, _scope, _held) = atlas_with_stores(&host, &cloud).await;
+    cloud.act(Act::Send(drives_frame(&both)));
+    cloud.act(Act::Send(stores_frame(&[(
+        "drv-b",
+        "boreas",
+        &["No Store"],
+    )])));
+    until_held("the frame left unread", || host.unread().first().cloned()).await;
+    assert_eq!(drives(&path), kept, "a v8.Drives that does not read");
+    let unread = host.unread();
+    assert!(
+        unread.len() == 1
+            && unread[0].contains("the account acct-1")
+            && unread[0]
+                .contains("`v8.Drives` is not of its schema: /drives/0/stores/0 fails `pattern`"),
+        "{unread:?}"
+    );
+    host.stop().await;
+
+    // Nothing comes next: the clock passes and the socket stays open.
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("v2-then-silence");
+    let (path, _capacities, _scope, held) = atlas_with_stores(&host, &cloud).await;
+    cloud.act(Act::Send(drives_frame(&both)));
+    until("the drives kept", Duration::from_secs(5), || {
+        (drives(&path) == kept).then_some(())
+    })
+    .await;
+    assert!(
+        cloud.connections() == 1 && !cloud.ended(0) && !held.is_finished(),
+        "the socket stays open"
+    );
+    host.stop().await;
+
+    // The connection's end, by a drop and by a close, with the clock held
+    // still, while repositories wait for the cloud's `v2.Drives`: nothing is
+    // sent after the end, so a close keeps its own meaning.
+    for (case, end) in [
+        ("a drop", Act::Drop),
+        ("a close", Act::Close(1000, "replaced")),
+    ] {
+        let cloud = StandIn::start().await;
+        let host = ScratchHost::new("v2-then-end");
+        host.give(&[("drv-a", &["boomdrivedev/flume"])]);
+        let (path, _capacities, _scope, held) = atlas_with_stores(&host, &cloud).await;
+        cloud.act(Act::Send(drives_frame(&both)));
+        cloud.act(end);
+        until_held("the socket's end said", || {
+            host.said_of("acct-1").first().cloned()
+        })
+        .await;
+        assert_eq!(drives(&path), kept, "{case}");
+        let said = host.said_of("acct-1");
+        let replaced = said[0].contains("a newer connection of the host replaced");
+        assert_eq!(replaced, case == "a close", "{case}: {said:?}");
+        host.stop().await;
+        let ended = held.await.expect("the socket's end");
+        assert_eq!(
+            matches!(ended, Ended::Refused(_)),
+            case == "a close",
+            "{case}: {ended:?}"
+        );
+    }
+
+    // A stop, once the host has read the drives.
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("v2-then-stop");
+    let (path, _capacities, scope, held) = atlas_with_stores(&host, &cloud).await;
+    cloud.act(Act::Send(drives_frame(&both)));
+    read_with_no_frame(&cloud).await;
+    scope.stop().await;
+    assert_eq!(held.await.expect("the socket's end"), Ended::Stopped);
+    assert_eq!(drives(&path), kept, "a stop");
+    host.stop().await;
+}
+
+/// A socket that opens twice, each time on a cloud of version 7, which
+/// sends `v2.Drives`, `v3.DriveRepositories` and `v4.Spoken` and no
+/// `v8.Drives`, leaves each drive's stores as the attach wrote them, a drive
+/// of none among them, and the file unwritten
+/// (a-store-syncs-with-its-object-while-host-toml-names-its-drive).
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_socket_opened_again_leaves_each_drives_stores() {
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("stores-reconnect");
+    let (path, mut drives) = attached_with_stores(&host, &cloud.origin());
+    drives.extend(drives_storing(&[("drv-c", "corus", &[])]));
+    let mut attachment = read_attachment(&path).unwrap().unwrap();
+    attachment.drives = drives.clone();
+    attachment.tools.insert(
+        "registered_repositories".into(),
+        toml::Value::Table(toml::Table::from_iter([
+            (
+                "drv-a".to_string(),
+                toml::Value::Array(vec!["madswan/atlas".into()]),
+            ),
+            ("drv-b".to_string(), toml::Value::Array(vec![])),
+            (
+                "drv-c".to_string(),
+                toml::Value::Array(vec!["madswan/web".into()]),
+            ),
+        ])),
+    );
+    write_attachment(&path, &attachment).expect("host.toml written");
+    a_minute_back(&path);
+    let before = files_under(&host.root);
+    cloud.greet(vec![
+        drives_frame(&[
+            ("drv-a", Some("atlas")),
+            ("drv-b", Some("boreas")),
+            ("drv-c", Some("corus")),
+        ]),
+        registered_frame("drv-a", &["madswan/atlas"]),
+        registered_frame("drv-b", &[]),
+        registered_frame("drv-c", &["madswan/web"]),
+        spoken_frame(&[1, 2, 3, 4, 5, 6, 7]),
+    ]);
+    let (_capacities, follow) = read_once(running(1));
+    let _held = host.hold("acct-1", follow);
+    for opened in 1..=2 {
+        until("the socket", Duration::from_secs(5), || {
+            (cloud.connections() == opened).then_some(())
+        })
+        .await;
+        host.read_all(&cloud).await;
+        assert_eq!(
+            read_attachment(&path).unwrap().unwrap().drives,
+            drives,
+            "the drives at open {opened}"
+        );
+        if opened == 1 {
+            cloud.act(Act::Drop);
+        }
+    }
+    assert_eq!(files_under(&host.root), before, "a file written");
+    host.stop().await;
+}
+
 /// A `host.toml` that does not begin with the attach's line is a person's:
-/// at each `v2.Drives` and each `v3.DriveRepositories` it stays as the
-/// person wrote it, and one line for the connection, whichever message met
+/// at each `v2.Drives`, each `v8.Drives` and each `v3.DriveRepositories` it
+/// stays as the person wrote it, and one line for the connection, whichever message met
 /// it first, names the file and says that a person wrote it, starting with
 /// its time (flume-host-attach-writes-only-host-toml).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
@@ -2637,6 +3250,10 @@ async fn a_host_toml_a_person_wrote_stays_as_written() {
     cloud.greet(vec![
         drives_frame(&both),
         drives_frame(&both),
+        stores_frame(&[
+            ("drv-a", "atlas", &["flume", "timber"]),
+            ("drv-b", "boreas", &["flume", "timber"]),
+        ]),
         registered_frame("drv-a", &["madswan/tools"]),
     ]);
     other.greet(vec![
@@ -2674,11 +3291,12 @@ async fn a_host_toml_a_person_wrote_stays_as_written() {
 
 /// A frame of the cloud's that flume host does not take, a binary frame, a
 /// message it does not take, a `v2.Drives` its schema refuses, a
-/// `v3.DriveRepositories` its schema refuses and a `v4.Spoken` its schema
-/// refuses, is left unread in one line naming the account and the check,
+/// `v3.DriveRepositories` its schema refuses, a `v4.Spoken` its schema
+/// refuses, a `v8.Drives` its schema refuses and a `v8.DrivePhases`, is left
+/// unread in one line naming the account and the check,
 /// and no more of the frame than its message's name; the socket stays
-/// open, and a `v2.Drives`, a `v3.DriveRepositories` and a `v4.Spoken`
-/// after them are read
+/// open, and a `v2.Drives`, a `v3.DriveRepositories`, a `v4.Spoken` and a
+/// `v8.Drives` after them are read
 /// (each-stores-schema-is-closed-json-schema-one-folder-per-version).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_frame_flume_host_does_not_take_is_left_unread() {
@@ -2718,7 +3336,9 @@ async fn a_frame_flume_host_does_not_take_is_left_unread() {
     );
     assert!(unread[0].contains("it is not text"), "{unread:?}");
     assert!(
-        unread[1].contains("v3.Drives") && unread[1].contains("takes only v2.Drives"),
+        unread[1].contains("v3.Drives")
+            && unread[1].contains("takes only v2.Drives")
+            && unread[1].contains("v8.Drives"),
         "{unread:?}"
     );
     assert!(
@@ -2767,6 +3387,46 @@ async fn a_frame_flume_host_does_not_take_is_left_unread() {
             && unread[4].contains("`v4.Spoken` is not of its schema: /versions/0 fails `minimum`"),
         "{unread:?}"
     );
+
+    // Drives with stores that do not read and a drive's phases, the
+    // schema's own example, then drives with stores that do.
+    let phases = serde_json::json!({
+        "drive": "drv-a",
+        "defaults": { "inception": "read", "construction": "read", "operation": "act" },
+        "exceptions": [],
+    });
+    assert_eq!(
+        flume_host_socket::check("v8.DrivePhases", &phases),
+        Ok(()),
+        "the phases are the schema's"
+    );
+    let phases = serde_json::json!({ "id": "frame-3", "name": "v8.DrivePhases", "args": phases });
+    let atlas: [(&str, &str, &[&str]); 1] = [("drv-a", "atlas", &["flume", "timber"])];
+    cloud.act(Act::Send(stores_frame(&[(
+        "drv-a",
+        "atlas",
+        &["No Store"],
+    )])));
+    cloud.act(Act::Send(Message::text(phases.to_string())));
+    cloud.act(Act::Send(stores_frame(&atlas)));
+    until("the stores read", Duration::from_secs(5), || {
+        (read_attachment(&path).unwrap().unwrap().drives == drives_storing(&atlas)).then_some(())
+    })
+    .await;
+    let unread = host.unread();
+    assert_eq!(unread.len(), 7, "{unread:?}");
+    assert!(
+        unread[5..]
+            .iter()
+            .all(|line| line.contains("the account acct-1") && starts_with_its_time(line)),
+        "{unread:?}"
+    );
+    assert!(
+        unread[5].contains("`v8.Drives` is not of its schema: /drives/0/stores/0 fails `pattern`")
+            && !unread[5].contains("No Store"),
+        "{unread:?}"
+    );
+    assert!(unread[6].contains("it names v8.DrivePhases"), "{unread:?}");
     pass(Duration::from_secs(1)).await;
     assert!(
         cloud.connections() == 1 && !cloud.ended(0) && !held.is_finished(),
@@ -3187,7 +3847,10 @@ async fn each_connection_sends_the_repositories_of_its_host_toml() {
     let both = [("drv-a", Some("atlas")), ("drv-b", Some("boreas"))];
     host.attach_with("acct-1", &cloud.origin(), &both, toml::Table::new());
     host.give(&[("drv-a", &["boomdrivedev/flume", "boomdrivedev/boom"])]);
-    cloud.greet(vec![drives_frame(&both)]);
+    cloud.greet(vec![
+        drives_frame(&both),
+        registered_frame("drv-a", &["boomdrivedev/flume"]),
+    ]);
     let (_capacities, follow) = read_once(running(1));
     let _held = host.hold("acct-1", follow);
     let texts = until_held("two repositories", || {
@@ -3219,7 +3882,10 @@ async fn each_connection_sends_the_repositories_of_its_host_toml() {
     let atlas = [("drv-a", Some("atlas"))];
     host.attach_with("acct-1", &cloud.origin(), &atlas, toml::Table::new());
     host.give(&[("drv-a", &["boomdrivedev/flume", "boomdrivedev/flume"])]);
-    cloud.greet(vec![drives_frame(&atlas)]);
+    cloud.greet(vec![
+        drives_frame(&atlas),
+        registered_frame("drv-a", &["boomdrivedev/flume"]),
+    ]);
     let (_capacities, follow) = read_once(running(1));
     let _held = host.hold("acct-1", follow);
     let texts = until_held("the repositories", || {
@@ -3296,8 +3962,8 @@ async fn reported_after(
 }
 
 /// While a connection is open, each change of the repositories given, and
-/// each `v2.Drives` that makes the account's `host.toml` name another
-/// drive, sends one `v2.Repositories` for each drive whose repositories
+/// each `v2.Drives`, alone or with the `v8.Drives` after it, that makes the
+/// account's `host.toml` name another drive, sends one `v2.Repositories` for each drive whose repositories
 /// differ from those last sent on it, and none for any other; the same ask
 /// again sends nothing
 /// (a-connected-host-registers-the-repositories-its-configuration-gives-each-drive).
@@ -3311,7 +3977,10 @@ async fn the_repositories_go_again_at_each_change() {
         ("drv-a", &["boomdrivedev/flume"]),
         ("drv-b", &["boomdrivedev/boom"]),
     ]);
-    cloud.greet(vec![drives_frame(&first)]);
+    cloud.greet(vec![
+        drives_frame(&first),
+        registered_frame("drv-a", &["boomdrivedev/flume"]),
+    ]);
     let (_capacities, follow) = read_once(running(1));
     let _held = host.hold("acct-1", follow);
     assert_eq!(
@@ -3341,6 +4010,7 @@ async fn the_repositories_go_again_at_each_change() {
         ("drv-b", Some("boreas")),
         ("drv-c", Some("ceres")),
     ])));
+    cloud.act(Act::Send(registered_frame("drv-b", &["boomdrivedev/boom"])));
     assert_eq!(
         reported_after(&host, &cloud, 4, 5).await,
         [report("drv-b", &["boomdrivedev/boom"])]
@@ -3356,6 +4026,30 @@ async fn the_repositories_go_again_at_each_change() {
     // The same ask again.
     host.give(&[("drv-b", &["boomdrivedev/boom"])]);
     assert_eq!(reported_after(&host, &cloud, 6, 6).await, []);
+
+    // A drive made on the page, with its stores, whose repositories were
+    // given before.
+    host.give(&[
+        ("drv-b", &["boomdrivedev/boom"]),
+        ("drv-d", &["boomdrivedev/timber"]),
+    ]);
+    assert_eq!(reported_after(&host, &cloud, 6, 6).await, []);
+    cloud.act(Act::Send(drives_frame(&[
+        ("drv-a", Some("atlas")),
+        ("drv-b", Some("boreas")),
+        ("drv-c", Some("ceres")),
+        ("drv-d", Some("dione")),
+    ])));
+    cloud.act(Act::Send(stores_frame(&[
+        ("drv-a", "atlas", &["flume"]),
+        ("drv-b", "boreas", &["flume"]),
+        ("drv-c", "ceres", &["flume"]),
+        ("drv-d", "dione", &["flume"]),
+    ])));
+    assert_eq!(
+        reported_after(&host, &cloud, 6, 7).await,
+        [report("drv-d", &["boomdrivedev/timber"])]
+    );
     host.stop().await;
 }
 
@@ -3377,8 +4071,14 @@ async fn a_drives_repositories_go_only_to_its_account() {
         ("drv-b", &["boomdrivedev/boom"]),
         ("drv-c", &["boomdrivedev/weir"]),
     ]);
-    one.greet(vec![drives_frame(&a)]);
-    two.greet(vec![drives_frame(&b)]);
+    one.greet(vec![
+        drives_frame(&a),
+        registered_frame("drv-a", &["boomdrivedev/flume"]),
+    ]);
+    two.greet(vec![
+        drives_frame(&b),
+        registered_frame("drv-b", &["boomdrivedev/boom"]),
+    ]);
     let (_changed, _carried) = host.carry(&world);
     for (cloud, drive, name) in [
         (&one, "drv-a", "boomdrivedev/flume"),
@@ -3424,7 +4124,10 @@ async fn the_repositories_given_before_a_restart_go_on_the_first_connection() {
     let (again, unread) = Repositories::over(&host.root.join("state"));
     assert_eq!(unread, None);
     host.repositories = Arc::new(again);
-    cloud.greet(vec![drives_frame(&a)]);
+    cloud.greet(vec![
+        drives_frame(&a),
+        registered_frame("drv-a", &["boomdrivedev/flume"]),
+    ]);
     let (_changed, _carried) = host.carry(&world);
     let texts = until_held("the repositories", || {
         let texts = cloud.texts_of(0);
@@ -3454,7 +4157,11 @@ const ATLAS: [(&str, Option<&str>); 1] = [("atlas", Some("atlas"))];
 /// host's room.
 fn waits_on_atlas(running: u32) -> HostCapacity {
     let mut capacity = self::running(running);
-    capacity.streams[0].waiting = vec![waiting_stage(1, "atlas", RoomWanted::Host)];
+    capacity.streams[0].waiting = vec![waiting_stage(
+        1,
+        "atlas",
+        RoomWanted::Host { bound: Some(4) },
+    )];
     capacity
 }
 
@@ -3633,8 +4340,8 @@ async fn the_accounts_capacity_of_version_four_goes_again_once_on_each_change() 
     host.attach_with("acct-1", &cloud.origin(), &ATLAS, toml::Table::new());
     cloud.greet(vec![spoken_frame(&[1, 2, 3, 4])]);
     let (mut capacities, follow) = read_once(waiting_in_work(vec![
-        waiting_stage(1, "atlas", RoomWanted::Host),
-        waiting_stage(2, "atlas", RoomWanted::Host),
+        waiting_stage(1, "atlas", RoomWanted::Host { bound: Some(2) }),
+        waiting_stage(2, "atlas", RoomWanted::Host { bound: Some(2) }),
     ]));
     let _held = host.hold("acct-1", follow);
     until_held("the v4.Capacity", || {
@@ -3645,7 +4352,7 @@ async fn the_accounts_capacity_of_version_four_goes_again_once_on_each_change() 
     capacities.read(waiting_in_work(vec![waiting_stage(
         2,
         "atlas",
-        RoomWanted::Host,
+        RoomWanted::Host { bound: Some(2) },
     )]));
     until_held("one more v4.Capacity", || {
         (cloud.texts_of(0).len() >= 3).then_some(())
@@ -3670,7 +4377,7 @@ async fn the_accounts_capacity_of_version_four_goes_again_once_on_each_change() 
     let (mut capacities, follow) = read_once(waiting_in_work(vec![waiting_stage(
         1,
         "atlas",
-        RoomWanted::Host,
+        RoomWanted::Host { bound: Some(2) },
     )]));
     let _held = host.hold("acct-1", follow);
     until_held("the v4.Capacity", || {
@@ -3679,8 +4386,8 @@ async fn the_accounts_capacity_of_version_four_goes_again_once_on_each_change() 
     .await;
     assert_eq!(
         capacities.read(waiting_in_work(vec![
-            waiting_stage(1, "atlas", RoomWanted::Host),
-            waiting_stage(2, "boreas", RoomWanted::Host),
+            waiting_stage(1, "atlas", RoomWanted::Host { bound: Some(2) }),
+            waiting_stage(2, "boreas", RoomWanted::Host { bound: Some(2) }),
         ])),
         Some(vec![]),
         "the reading goes"
@@ -3697,7 +4404,7 @@ async fn the_accounts_capacity_of_version_four_goes_again_once_on_each_change() 
     // says what it left out.
     capacities.read(waiting_in_work(
         (1..=66)
-            .map(|at| waiting_stage(at, "atlas", RoomWanted::Host))
+            .map(|at| waiting_stage(at, "atlas", RoomWanted::Host { bound: Some(2) }))
             .collect(),
     ));
     until_held("the v4.Capacity of 66 stages", || {
@@ -3733,7 +4440,7 @@ async fn after_a_reconnect_the_accounts_capacity_of_version_four_goes_again_whol
     let (mut capacities, follow) = read_once(waiting_in_work(vec![waiting_stage(
         1,
         "atlas",
-        RoomWanted::Host,
+        RoomWanted::Host { bound: Some(2) },
     )]));
     let _held = host.hold("acct-1", follow);
     let first = until("the v4.Capacity", Duration::from_secs(5), || {
@@ -3765,8 +4472,8 @@ async fn after_a_reconnect_the_accounts_capacity_of_version_four_goes_again_whol
     })
     .await;
     capacities.read(waiting_in_work(vec![
-        waiting_stage(1, "atlas", RoomWanted::Host),
-        waiting_stage(2, "atlas", RoomWanted::Host),
+        waiting_stage(1, "atlas", RoomWanted::Host { bound: Some(2) }),
+        waiting_stage(2, "atlas", RoomWanted::Host { bound: Some(2) }),
     ]));
     let changed = until(
         "the v4.Capacity of the third socket",

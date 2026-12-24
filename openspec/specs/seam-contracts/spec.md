@@ -249,11 +249,12 @@ keeps from every process it starts, none by default (161).
 ### Requirement: The store keeps the host's own documents
 
 The store seam SHALL read and write the host's own documents, each
-account's spent time and reading in one document, each intent's
-affinity and each kept branch's record, by its repository and branch,
-by key, compare-and-set on a version as a place's held state is, and
-reached by every flume process on the host (102 to 104, 153;
-`one-live-place-for-each-repository-kind-and-name`).
+account's spent time and reading in one document and each kept
+branch's record, by its repository and branch, by key, compare-and-set
+on a version as a place's held state is, and reached by every flume
+process on the host. It SHALL keep no document of an intent (102 to
+104, 153; `one-live-place-for-each-repository-kind-and-name`,
+`affinity`).
 
 #### Scenario: A host document written at a moved version
 
@@ -264,25 +265,6 @@ reached by every flume process on the host (102 to 104, 153;
 
 - **WHEN** the store seam's scenario `store: a kept branch's record is read and written by its repository and branch` writes a record of the branch `fix/one` of one repository and one of `fix/one` of a second repository, then writes nothing under the first
 - **THEN** each record reads back as written under its own repository and branch, and after the third write the first reads none and the second reads as written (102, 103; `one-live-place-for-each-repository-kind-and-name`)
-
-### Requirement: The types of streams, pools and a start's record
-
-The seams SHALL pass one type each for a stream, a pool, its strategy and its accounts, an account chosen and where from, a move between accounts, an intent's naming the program whose account moved, an intent's affinity with an account for each program and the program its last agent ran, and a start's record of what its agent runs under, held as the start's `start_record` and holding digests and no value; each SHALL serialize to JSON and back unchanged (143 to 147, 153, 161).
-
-#### Scenario: A held state with a stream, an account and a record
-
-- **WHEN** a held state whose place has a stream with `from`, an intent, and a start with an account and a start's record is written and read
-- **THEN** it reads back unchanged, and the record holds each variable's digest and no value (143 to 147, 161)
-
-#### Scenario: An affinity of two programs
-
-- **WHEN** an affinity holding an account for `agent` and one for `other`, and an intent's move for `agent`, is written and read
-- **THEN** it reads back unchanged, and it once left the move's `from` for `agent` and never for `other` (147, 153)
-
-#### Scenario: An affinity with its last program
-
-- **WHEN** the unit test `an_affinity_keeps_its_last_program` writes and reads an affinity whose last program is `other`, and reads and writes again the JSON of an affinity written before, which names no last program
-- **THEN** the first reads back with `other` as its last program; the second reads with none and is written again with no field for it
 
 ### Requirement: The agent seam maps a mode and says whether it reads one back
 
@@ -371,17 +353,6 @@ conversation written before with no cause SHALL read as spent (49, 146,
 - **WHEN** a held state whose talk waits to carry a lost start's conversation, and whose talk start 2 carries it, is written and read, and one whose wait and conversation name no cause is read
 - **THEN** the first reads back unchanged with the cause lost, and the second reads with the cause spent (49, 179)
 
-### Requirement: An affinity written before reads with its one account
-
-An affinity written before SHALL read with its one account and its pool,
-and its intent's moves with no program, and SHALL never be written so
-(147, 153).
-
-#### Scenario: An affinity written before
-
-- **WHEN** the JSON of an affinity with one `pool` and `account` and an intent's move with no program is read, and written again
-- **THEN** it reads with that pool and account, no account for any program and the move with no program, and is written with no `pool` or `account` key once they are taken away (147, 153)
-
 ### Requirement: The host's facts give sessions, labels and the layers
 
 The host's facts SHALL give, as its configuration stands when asked,
@@ -459,7 +430,7 @@ core.14).
 
 #### Scenario: A move past a threshold
 
-- **WHEN** an intent's move with `why` `threshold`, `window` `5-hour` and `until` 17:00 is written and read, and a move written before with neither
+- **WHEN** a stage's move with `why` `threshold`, `window` `5-hour` and `until` 17:00 is written and read, and a move written before with neither
 - **THEN** the first reads back unchanged and the second with no window and no end (147, 185)
 
 ### Requirement: The terminal seam's attach by view
@@ -664,10 +635,9 @@ back unchanged, and one written before them SHALL read with none (21,
 ### Requirement: The types of an account taken for its conversation and an agent left
 
 The seams SHALL pass an account's choice from the conversation beside
-the affinity and the strategy, and a lost end's and a status agent's
-`left_in_pane`; each SHALL serialize to JSON and back unchanged, and an
-end or a status written before SHALL read with no agent left (43, 56,
-77, 145).
+the strategy, and a lost end's and a status agent's `left_in_pane`;
+each SHALL serialize to JSON and back unchanged, and an end or a
+status written before SHALL read with no agent left (43, 56, 77, 145).
 
 #### Scenario: An account from the conversation and an agent left
 
@@ -1361,6 +1331,15 @@ The drive store seam (`each-tool-keeps-its-own-store-for-each-drive`) SHALL give
 - **WHEN** the drive store scenarios commit a place's `PlaceLaunched`, a `QuestionAsked` and a `MoveMade` of that question, and then the move's `MoveAnswered`
 - **THEN** after the move, `places` gives the question with its id, its time and its moves and the place's move with no answer, and the moves with no answer give it; after its answer, `places` gives the move with its answer, and the moves with no answer give none
 
+### Requirement: The drive store gives the places of some ids
+
+The drive store seam SHALL give, by a set of ids, those of its places that the ids name, in order of id and with the facts that `places` gives, and none for an id that it does not hold, or why they cannot be read.
+
+#### Scenario: Some places read by their ids
+
+- **WHEN** the drive store scenarios commit two places, and read them by both ids, by one of their ids beside an id that the store does not hold, and by no id
+- **THEN** the first read equals `places`, the second gives the one place, and the third gives none
+
 ### Requirement: The types of the drive store
 
 The seam SHALL pass flume's events, each of one version of flume's store's schema, and a place as the store gives it: its id, its lease, the facts it was launched with, its end with its outcome and commit, its stages by their names, each with its runs and each run's ends, its questions with their ids, times, moves, holds and answers, and each move made on its questions with its answer. The place seam's reference to a place SHALL carry the place's drive.
@@ -1443,6 +1422,21 @@ submission of the branch itself (99, 212; core.2).
 
 - **WHEN** a profile opened `train/b` from `main` and took nothing into it
 - **THEN** read-taken of `train/b` from `main` gives none (99, 212)
+
+### Requirement: The merge queue's read-take
+
+The merge-queue seam SHALL give read-take: given a repository, a branch
+it lands on, that branch's base and an entry's id, that take as
+read-taken gives the newest, a conflict at the base's revision taken; or
+that it could not be read. It SHALL give none only where the merge queue
+no longer holds the entry, and could not read where the records read may
+be older than the entry. A profile that cannot read a take by its id
+SHALL say it could not (99, 203, 212; core.2).
+
+#### Scenario: A landed take read by its id
+
+- **WHEN** the seam's scenario that reads a take until it lands reads it by its id once it landed
+- **THEN** read-take gives the submission that read-taken gives (99, 212)
 
 ### Requirement: The types of a take
 
@@ -1831,12 +1825,12 @@ The merge-queue seam SHALL give claim-worktree: a place's worktree claimed, with
 
 ### Requirement: The drive store gives its live controls
 
-The drive store seam SHALL give each live control that its store holds, in the store's settled order, each with its id, its act and its time, and each answer of it with whether it was done, its words, its host and its time; or why the controls cannot be read. A live control SHALL change no place that it gives. It SHALL name no tool.
+The drive store seam SHALL give each live control that its store holds, in the store's settled order, each with its id, its act and its time, and each answer of it with whether it was done, its words, its host and its time; or why the controls cannot be read. A live control SHALL change no place that it gives, but a move's first answer, where done, SHALL give its place the move's stream, its launch keeping its own. It SHALL name no tool.
 
 #### Scenario: A control and its answers read back
 
-- **WHEN** the drive store scenarios commit a place's `v3.PlaceLaunched` in `work`, a `move` of it to `personal`, and then the move's answer not done naming `hst-a`
-- **THEN** after the move, the controls give it with no answer; after its answer, the controls give it answered not done by `hst-a`; and `places` gives the place as its launch made it, in `work`, throughout
+- **WHEN** the drive store scenario `a_control_and_its_answers` commits a place's `v3.PlaceLaunched` in `work`, a `move` of it to `personal` and the move's answer not done naming `hst-a`, then a second `move` of it to `personal` and that move's answer done naming `hst-a`, then that move's answer not done naming `hst-b`
+- **THEN** after the first move and after its answer, `places` gives the place in `work`, as its launch made it; after the second move's answer, the controls give it answered done by `hst-a` alone, and `places` gives the place the stream `personal`, its launch's stream `work`; and the last commit takes nothing
 
 ### Requirement: The drive store gives each launch's offers, takes and declines
 
@@ -2048,6 +2042,34 @@ The drive store seam SHALL take the names of the events that its read of launche
 - **WHEN** the unit test `the_launch_and_end_events_are_held_to_the_definition` checks the seam's launch and end events as read
 - **THEN** they are `v1.PlaceLaunched`, `v3.PlaceLaunched` and `v1.PlaceEnded`, and the check names nothing
 
+### Requirement: The types read an earlier version's affinity choices as written
+
+A held state that an earlier version wrote SHALL read and write back
+unchanged where its place's stream is `from` `intent`, a start's
+account is `from` `affinity`, or a move is `on` `intent`, with its
+program or none. The seams SHALL hold these values to read them alone,
+and no type SHALL carry an intent's affinity
+(`an-upgrade-of-flume-or-sluice-starts-with-no-state`; 143, 147).
+
+#### Scenario: A held state an earlier version wrote
+
+- **WHEN** the JSON of a held state whose place's stream is `from` `intent`, whose start's account is `from` `affinity`, and whose moves hold one `on` `intent` for `agent` and one `on` `intent` with no program is read, and written again
+- **THEN** it reads with each as written, and its JSON written again is the JSON read (143, 147)
+
+### Requirement: The types of streams, pools, an account's choice and a start's record
+
+The seams SHALL pass one type each for a stream, a pool, its strategy and its accounts, an account chosen and where from, a move between accounts, and a start's record of what its agent runs under, held as the start's `start_record` and holding digests and no value; each SHALL serialize to JSON and back unchanged (143 to 147, 153, 161).
+
+#### Scenario: A held state with a stream, an account and a record
+
+- **WHEN** a held state whose place has a stream with `from`, an intent, and a start with an account and a start's record is written and read
+- **THEN** it reads back unchanged, and the record holds each variable's digest and no value (143 to 147, 161)
+
+#### Scenario: A stage's move
+
+- **WHEN** a held state whose moves hold code's move from agent-1 to agent-2, spent, is written and read
+- **THEN** it reads back unchanged (146, 147)
+
 ### Requirement: A conflict names the entries it was contested with
 
 The merge-queue seam SHALL give a submission's or a take's conflict, on
@@ -2218,3 +2240,31 @@ The held state SHALL hold an end `of` `outlives`, with its stage, its start's nu
 
 - **WHEN** the unit test `an_outlives_end_reads_back` writes and reads such an end of `code`'s start 2 and one of the stage `talk/ease`, and the unit test `a_key_in_another_form_is_refused` reads `outlives/construct`, `outlives//1` and `outlives/construct/01`
 - **THEN** each end reads back unchanged, the first keys as `outlives/code/2`, the second key names the stage `talk/ease`, and each of the three other keys is refused naming the forms a key takes
+
+### Requirement: Git's history compares two revisions' files
+
+Git's history SHALL give the newest commit that two revisions both hold, and whether two revisions hold the same files, each file's path, content and mode. Each SHALL answer none where it cannot be read, call no remote and start no git process (`flumes-reads-start-no-git-process`).
+
+#### Scenario: The newest commit that both hold
+
+- **WHEN** a branch is cut from a base, the base gains two commits, and the branch merges the first of them
+- **THEN** the newest commit that both heads hold is that first commit
+
+#### Scenario: A merge that takes the base's side
+
+- **WHEN** a branch and its base each change one file, and the branch commits a merge of the base that holds the base's files
+- **THEN** the merge and the base's revision hold the same files, and the branch's commit before the merge and that revision do not
+
+#### Scenario: A revision the repository lacks
+
+- **WHEN** either revision is one the repository does not hold
+- **THEN** both reads answer none
+
+### Requirement: The type of an end with nothing left to do
+
+The held state SHALL hold the end of a place with nothing left to do with its words, keyed `over/nothing`. It SHALL serialize to JSON and back unchanged, its key SHALL be read back from its token alone, its recipients SHALL be each of the place's, and a notice SHALL carry it.
+
+#### Scenario: The end round-trips
+
+- **WHEN** held state that holds the end, for the recipients `east/planner` and `boomdrive`, is written and read back
+- **THEN** it reads back equal, `over/nothing` reads back to its key, and the end is noticed and owed to both

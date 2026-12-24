@@ -354,11 +354,12 @@ fn a_branch_is_judged_against_the_base_where_the_policy_lands_it() {
 /// that holds it, change@7 as the release that holds it, change@8 as the
 /// release that holds it, change@9 as the release that holds it,
 /// change@10 as the release that holds it, change@11 as the release that
-/// holds it, and change@12 as the release that holds it. A version keeps its
-/// content in every later release, so a change to what one holds is a
-/// version of its own, as change@12 is of change@11
+/// holds it, change@12 as the release that holds it, and change@13 as the
+/// release that holds it. A version keeps its content in every later
+/// release, so a change to what one holds is a version of its own, as
+/// change@13 is of change@12
 /// (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands).
-const OWN_HASHES: [(&str, &str); 16] = [
+const OWN_HASHES: [(&str, &str); 17] = [
     (
         "flume/change@1",
         "sha256:2dbf6a11e877872619f56a51c192292b306dc7a8f1b7c2728cccdb8992e7d883",
@@ -406,6 +407,10 @@ const OWN_HASHES: [(&str, &str); 16] = [
     (
         "flume/change@12",
         "sha256:6f56bfab8865ca8b4da5481680ef8c6dd02d52dae1fd791362dd41ccbf77ed11",
+    ),
+    (
+        "flume/change@13",
+        "sha256:3bc2242fa93226b317ecac3c8070641ae88cd9c6f26fe52374463c7f32b02b02",
     ),
     (
         "flume/chore@1",
@@ -780,33 +785,56 @@ fn the_modules_files_read_whole() {
         ]
     );
 
+    // Each selector keyed by its match as read, a repository's `~` the
+    // home, with its match as written, its stream and its label
+    // (the-hosts-selectors-give-a-places-stream-and-label-in-one-order).
     let fork = format!("{}/Code/upstream-fork", home());
     let acme = "acme/acme".to_string();
+    let selector = |repository: Option<&str>,
+                    written: Option<&str>,
+                    kind: Option<&str>,
+                    stream: Option<&str>,
+                    label: Option<&str>| {
+        let matching = |repository: Option<&str>| SelectorMatch {
+            repository: repository.map(str::to_string),
+            kind: kind.map(str::to_string),
+        };
+        (
+            matching(repository),
+            config::Selector {
+                written: matching(written.or(repository)),
+                stream: stream.map(str::to_string),
+                label: label.map(str::to_string),
+            },
+        )
+    };
     assert_eq!(
-        config.streams_named.kind,
-        BTreeMap::from([("change".to_string(), "work".to_string())])
-    );
-    assert_eq!(
-        config.streams_named.repository,
+        config.selectors,
         BTreeMap::from([
-            (acme.clone(), "work".to_string()),
-            (fork.clone(), "personal".to_string()),
+            selector(
+                None,
+                None,
+                Some("change"),
+                Some("work"),
+                Some("construction")
+            ),
+            selector(None, None, Some("research"), None, Some("inception")),
+            selector(Some("acme/acme"), None, None, Some("work"), None),
+            selector(
+                Some("acme/acme"),
+                None,
+                Some("fix"),
+                Some("personal"),
+                Some("operation")
+            ),
+            selector(
+                Some(&fork),
+                Some("~/Code/upstream-fork"),
+                None,
+                Some("personal"),
+                None
+            ),
         ])
-    );
-    assert_eq!(
-        config.streams_named.repository_kind,
-        BTreeMap::from([((acme.clone(), "fix".to_string()), "personal".to_string())])
-    );
-    assert_eq!(
-        config.labels_named.kind,
-        BTreeMap::from([
-            ("change".to_string(), "construction".to_string()),
-            ("research".to_string(), "inception".to_string()),
-        ])
-    );
-    assert_eq!(
-        config.labels_named.repository_kind,
-        BTreeMap::from([((acme.clone(), "fix".to_string()), "operation".to_string())])
     );
 
     let change = &config.kinds["change"];
@@ -877,7 +905,7 @@ fn the_modules_files_read_whole() {
     assert_eq!(
         config.kinds.keys().collect::<Vec<_>>(),
         ["change"],
-        "research's table gives no agents"
+        "research's label is a selector's, and it has no table"
     );
     assert_eq!(
         config.repos_agents[&acme]
@@ -901,7 +929,11 @@ fn the_modules_files_read_whole() {
             .and_then(flume_seams::PerProgram::one),
         Some("sonnet")
     );
-    assert_eq!(config.repos[&fork], BTreeMap::new());
+    assert_eq!(
+        config.repos.keys().collect::<Vec<_>>(),
+        [&acme],
+        "the fork's stream is a selector's, and it has no table"
+    );
     assert_eq!(
         config
             .every_agent

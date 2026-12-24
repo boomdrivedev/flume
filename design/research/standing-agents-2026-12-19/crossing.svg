@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 905 250" role="img" aria-label="How a message crosses from one drive to a role of another, and its answer back">
+<style>
+  :root { --ink:#1d1d1b; --muted:#6b6a66; --line:#dedbd3; --panel:#ffffff; --bg:#fbfaf7; --acc:#2f5fd0; --acc-soft:#e6edfb; --warm:#c0621b; --warm-soft:#fbeee3; --good:#2e7d4f; --good-soft:#e3f3e9; }
+  @media (prefers-color-scheme: dark) { :root { --ink:#ecebe6; --muted:#a3a19a; --line:#3a3934; --panel:#1f1f1c; --bg:#161614; --acc:#86a8ff; --acc-soft:#23304d; --warm:#f0a062; --warm-soft:#3d2b1c; --good:#6fd19a; --good-soft:#1d3326; } }
+  text { fill: var(--ink); font-family: -apple-system, "Segoe UI", Inter, sans-serif; font-size: 13px; }
+  .bg { fill: var(--bg); }
+  .muted { fill: var(--muted); } .b { font-weight: 600; } .s { font-size: 11px; } .l { font-size: 15px; }
+  .box { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; }
+  .drive { fill: var(--panel); stroke: var(--ink); stroke-width: 1.2; }
+  .role { fill: var(--acc-soft); stroke: var(--acc); stroke-width: 1.2; }
+  .op { fill: var(--warm-soft); stroke: var(--warm); stroke-width: 1.2; }
+  .goodbox { fill: var(--good-soft); stroke: var(--good); stroke-width: 1.2; }
+  .a-warm { stroke: var(--warm); fill: none; stroke-width: 2; }
+  .a-acc { stroke: var(--acc); fill: none; stroke-width: 2; }
+  .a-good { stroke: var(--good); fill: none; stroke-width: 2; }
+  .a-mute { stroke: var(--muted); fill: none; stroke-width: 1.5; stroke-dasharray: 5 4; }
+  .hw { fill: var(--warm); } .ha { fill: var(--acc); } .hg { fill: var(--good); } .hm { fill: var(--muted); }
+  .line { stroke: var(--line); stroke-width: 1; }
+  .btnp { fill: var(--acc); } .btnt { fill: var(--panel); font-size: 11px; }
+  .btn { fill: var(--panel); stroke: var(--line); }
+  .dot-y { fill: var(--warm); } .dot-w { fill: var(--good); } .dot-s { fill: var(--muted); }
+</style>
+<defs>
+  <marker id="hw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hw"/></marker>
+  <marker id="ha" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ha"/></marker>
+  <marker id="hg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hg"/></marker>
+  <marker id="hm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="hm"/></marker>
+</defs>
+<rect class="bg" x="0" y="0" width="905" height="250"/>
+<text x="20" y="32" class="b l">How a message crosses from one drive to another</text>
+<rect x="20" y="60" width="190" height="104" rx="10" class="role"/><text x="34" y="84" class="b">shop/ops</text><text x="34" y="106" class="s">on its own machine</text><text x="34" y="123" class="s">runs flume message</text><text x="34" y="140" class="s">toolkit/ops "…"</text><rect x="245" y="60" width="190" height="104" rx="10" class="drive"/><text x="259" y="84" class="b">The drive toolkit</text><text x="259" y="106" class="s">records the message</text><text x="259" y="123" class="s">shows it with its agent</text><text x="259" y="140" class="s">new</text><rect x="470" y="60" width="190" height="104" rx="10" class="drive"/><text x="484" y="84" class="b">flume, on the machine</text><text x="484" y="106" class="s">that runs its agents</text><text x="484" y="123" class="s">writes it to its own log</text><text x="484" y="140" class="s">new: taking it from the drive</text><rect x="695" y="60" width="190" height="104" rx="10" class="role"/><text x="709" y="84" class="b">toolkit/ops</text><text x="709" y="106" class="s">asleep until now</text><text x="709" y="123" class="s">wakes, reads, confirms</text><text x="709" y="140" class="s">answers on the message</text><path d="M 210 112 L 243 112" class="a-acc" marker-end="url(#ha)"/><path d="M 435 112 L 468 112" class="a-acc" marker-end="url(#ha)"/><path d="M 660 112 L 693 112" class="a-acc" marker-end="url(#ha)"/><path d="M 790 166 C 790 225, 115 225, 115 168" class="a-good" marker-end="url(#hg)"/><text x="452" y="232" text-anchor="middle">the answer goes back the same way, on the same message</text>
+</svg>

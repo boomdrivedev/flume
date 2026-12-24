@@ -12,20 +12,159 @@
 
 use flume_seams::*;
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::ops::{Deref, DerefMut};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// The store seam's profile and the core's drive stores, read as one
 /// store.
 pub struct Joined {
     store: Arc<dyn Store>,
     drives: Arc<dyn DriveStores>,
+    kept: Arc<HeldStates>,
+}
+
+/// A held state as a join gives it, shared with every other reader of it.
+/// A clone copies nothing. A change copies the state first where another
+/// reader or [`HeldStates`] shares it, so what they hold stays as it was.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SharedState(Arc<HeldState>);
+
+impl SharedState {
+    /// The state as the reader's own.
+    pub fn into_owned(self) -> HeldState {
+        Arc::unwrap_or_clone(self.0)
+    }
+}
+
+impl From<HeldState> for SharedState {
+    fn from(state: HeldState) -> SharedState {
+        SharedState(Arc::new(state))
+    }
+}
+
+impl Deref for SharedState {
+    type Target = HeldState;
+
+    fn deref(&self) -> &HeldState {
+        &self.0
+    }
+}
+
+impl DerefMut for SharedState {
+    fn deref_mut(&mut self) -> &mut HeldState {
+        Arc::make_mut(&mut self.0)
+    }
+}
+
+impl AsRef<HeldState> for SharedState {
+    fn as_ref(&self) -> &HeldState {
+        self
+    }
+}
+
+/// A place's held state as [`Joined`] reads it, with the version its
+/// document was read at.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Read {
+    pub version: u64,
+    pub state: SharedState,
+}
+
+/// The held state each join last gave, by its place's drive and trace,
+/// with the document and the filling it was joined from: flume host's one
+/// memory, which it gives every engine it builds, or an engine's own. A
+/// join whose document is the one kept and whose filling equals the one
+/// kept gives the kept state. The filling is read from flume's store at
+/// each read, so no fact of the store is older than the read. A join that
+/// gives no state is not kept
+/// (a-read-document-gives-no-fact-of-flumes-store-before-its-join).
+#[derive(Default)]
+pub struct HeldStates {
+    kept: Mutex<BTreeMap<String, BTreeMap<String, KeptState>>>,
+}
+
+struct KeptState {
+    document: HeldDocument,
+    filling: Filling,
+    state: SharedState,
+}
+
+impl HeldStates {
+    fn lock(&self) -> MutexGuard<'_, BTreeMap<String, BTreeMap<String, KeptState>>> {
+        self.kept.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// `document`, the one of `trace` in `drive`, joined with `filling`:
+    /// the kept state where it was joined from both, and otherwise a state
+    /// joined now and kept. None where the join gives none.
+    fn joined(
+        &self,
+        document: &HeldDocument,
+        trace: &str,
+        filling: Filling,
+    ) -> Option<SharedState> {
+        let drive = document.drive();
+        if let Some(kept) = self.lock().get(drive).and_then(|kept| kept.get(trace)) {
+            if kept.document.is_shared_with(document) && kept.filling == filling {
+                return Some(kept.state.clone());
+            }
+        }
+        let state = SharedState::from(document.joined(&filling).ok()?);
+        self.lock().entry(drive.to_string()).or_default().insert(
+            trace.to_string(),
+            KeptState {
+                document: document.clone(),
+                filling,
+                state: state.clone(),
+            },
+        );
+        Some(state)
+    }
+
+    /// Lets go of each state whose document is not among `documents`, a
+    /// reading of every place.
+    fn keep_only(&self, documents: &[HeldRead]) {
+        let standing: BTreeSet<(&str, &str)> = documents
+            .iter()
+            .filter_map(|read| Some((read.document.drive(), read.document.trace()?)))
+            .collect();
+        self.lock().retain(|drive, kept| {
+            kept.retain(|trace, _| standing.contains(&(drive.as_str(), trace.as_str())));
+            !kept.is_empty()
+        });
+    }
 }
 
 impl Joined {
     /// The documents of `store` joined with the places of each store of
     /// `drives`, each document with the store of its own drive.
     pub fn new(store: Arc<dyn Store>, drives: Arc<dyn DriveStores>) -> Joined {
-        Joined { store, drives }
+        Joined {
+            store,
+            drives,
+            kept: Arc::default(),
+        }
+    }
+
+    /// The same join keeping the states it gives in `kept`.
+    pub fn with_states(self, kept: Arc<HeldStates>) -> Joined {
+        Joined { kept, ..self }
+    }
+
+    /// The same documents joined with the stores of `drives`.
+    pub fn with_drives(&self, drives: Arc<dyn DriveStores>) -> Joined {
+        Joined {
+            store: self.store.clone(),
+            drives,
+            kept: self.kept.clone(),
+        }
+    }
+
+    /// Every place's document, the states kept of others let go.
+    fn documents(&self) -> Vec<HeldRead> {
+        let documents = self.store.read_every();
+        self.kept.keep_only(&documents);
+        documents
     }
 }
 
@@ -33,7 +172,7 @@ impl Joined {
 /// joins them, and each drive a document names, one whose store could not
 /// be read among them.
 pub(crate) struct EveryPlace {
-    pub held: Vec<HeldState>,
+    pub held: Vec<SharedState>,
     pub drives: BTreeSet<String>,
 }
 
@@ -102,11 +241,11 @@ fn filling(place: &PlaceFacts, ends: &[RunEndRead]) -> Option<Filling> {
 /// end of a run the document holds has no end of the store's to pair, or
 /// the document's work is over and the store holds no end of the place
 /// that a place's work can be over by.
-fn joined(read: HeldRead, place: &PlaceFacts) -> Option<Versioned> {
+fn joined(read: &HeldRead, place: &PlaceFacts, kept: &HeldStates) -> Option<Read> {
     let filling = filling(place, &read.document.run_ends())?;
-    Some(Versioned {
+    Some(Read {
         version: read.version,
-        state: read.document.joined(&filling).ok()?,
+        state: kept.joined(&read.document, read.document.trace()?, filling)?,
     })
 }
 
@@ -121,9 +260,10 @@ fn drives_of(documents: &[HeldRead]) -> BTreeSet<String> {
 /// Each of `documents` of a drive that `stores` holds, joined with the
 /// place of its trace among that drive's places.
 fn joined_every(
-    documents: Vec<HeldRead>,
+    documents: &[HeldRead],
     stores: &BTreeMap<String, Vec<PlaceFacts>>,
-) -> Vec<Versioned> {
+    kept: &HeldStates,
+) -> Vec<Read> {
     let by_id: BTreeMap<&str, BTreeMap<&str, &PlaceFacts>> = stores
         .iter()
         .map(|(drive, places)| {
@@ -135,11 +275,11 @@ fn joined_every(
         })
         .collect();
     documents
-        .into_iter()
+        .iter()
         .filter_map(|read| {
             let places = by_id.get(read.document.drive())?;
             let place = *places.get(read.document.trace()?)?;
-            joined(read, place)
+            joined(read, place, kept)
         })
         .collect()
 }
@@ -150,51 +290,55 @@ impl Joined {
     /// trace, one whose place the store holds no launch of, an over one
     /// whose place the store holds no end of, one holding an end of a run
     /// the store holds no end of, or while the store cannot be read.
-    pub fn read(&self, place: &PlaceId) -> Option<Versioned> {
+    pub fn read(&self, place: &PlaceId) -> Option<Read> {
         let read = self.store.read(place)?;
         let drive = self.drives.store(read.document.drive());
         let facts = drive.place(read.document.trace()?).ok()??;
-        joined(read, &facts)
+        joined(&read, &facts, &self.kept)
     }
 
     /// Every place's document joined with the places of the store of its
-    /// own drive, each drive's store read once; none of a drive whose store
-    /// cannot be read.
-    pub fn read_every(&self) -> Vec<Versioned> {
-        self.join_every(self.store.read_every())
+    /// own drive, each drive's store read once, for those places alone; none
+    /// of a drive whose store cannot be read.
+    pub fn read_every(&self) -> Vec<Read> {
+        self.join_every(&self.documents())
     }
 
     /// Every place's held state and each drive a document names, from one
     /// read of the documents and of each drive's store.
     pub(crate) fn every_place(&self) -> EveryPlace {
-        let documents = self.store.read_every();
+        let documents = self.documents();
         EveryPlace {
             drives: drives_of(&documents),
             held: self
-                .join_every(documents)
+                .join_every(&documents)
                 .into_iter()
                 .map(|read| read.state)
                 .collect(),
         }
     }
 
-    fn join_every(&self, documents: Vec<HeldRead>) -> Vec<Versioned> {
-        let mut stores: BTreeMap<String, Vec<PlaceFacts>> = BTreeMap::new();
-        let mut unread = BTreeSet::new();
-        for drive in documents.iter().map(|read| read.document.drive()) {
-            if stores.contains_key(drive) || unread.contains(drive) {
-                continue;
-            }
-            match self.drives.store(drive).places() {
-                Ok(places) => {
-                    stores.insert(drive.to_string(), places);
-                }
-                Err(_) => {
-                    unread.insert(drive.to_string());
-                }
+    /// Each of `documents` joined with the place of its trace. Each drive's
+    /// store is read once, for the places of these documents alone: a store
+    /// keeps every place that ended, and most have no document.
+    fn join_every(&self, documents: &[HeldRead]) -> Vec<Read> {
+        let mut asked: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
+        for read in documents {
+            if let Some(trace) = read.document.trace() {
+                asked
+                    .entry(read.document.drive())
+                    .or_default()
+                    .insert(trace.to_string());
             }
         }
-        joined_every(documents, &stores)
+        let stores = asked
+            .into_iter()
+            .filter_map(|(drive, traces)| {
+                let places = self.drives.store(drive).places_of(&traces).ok()?;
+                Some((drive.to_string(), places))
+            })
+            .collect();
+        joined_every(documents, &stores, &self.kept)
     }
 
     /// Each drive that a place's document names, in order of its id.
@@ -206,8 +350,8 @@ impl Joined {
     /// places `stores` gives for its drive, as one read of each store gave
     /// them; none of a document of another drive. A run that reads each
     /// store once reads every place through it.
-    pub fn read_every_in(&self, stores: &BTreeMap<String, Vec<PlaceFacts>>) -> Vec<Versioned> {
-        joined_every(self.store.read_every(), stores)
+    pub fn read_every_in(&self, stores: &BTreeMap<String, Vec<PlaceFacts>>) -> Vec<Read> {
+        joined_every(&self.documents(), stores, &self.kept)
     }
 
     /// The place's next held state, written by the profile as its

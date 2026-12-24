@@ -28,12 +28,17 @@
 //! that submission is never read as this place's. When the launch is
 //! refused after the place's held state is created, it undoes what it
 //! made, so nothing is left (a-launch-makes-one-place-whole-or-leaves-nothing).
-//! The place's stream is chosen once: the launch's, else its intent's
-//! affinity's, else the one that the host's configuration names for its
-//! repository and kind, its repository or its kind, else its drive's own
-//! where an attachment of the host names its drive
+//! The place's stream is chosen once: the launch's, else the first the
+//! host's selectors give, for its repository and kind, its kind, then its
+//! repository (the-hosts-selectors-give-a-places-stream-and-label-in-one-order),
+//! else its drive's own where an attachment of the host names its drive
 //! (an-attached-drives-places-run-in-a-stream-of-the-drives-own), else
-//! `default`. A stream that is none of the host's streams, or whose
+//! `default`. No record another place wrote, its intent's affinity among
+//! them, chooses it. A place flume launches for another place, a base
+//! place's fix or a place for the notes sent on an earlier place's work,
+//! takes its stream by the same order, and no launch copies an origin's
+//! stream (flume-chooses-where-and-when-an-agent-runs-from-declared-settings-alone).
+//! A stream that is none of the host's streams, or whose
 //! multiplexer names a terminal profile that flume does not carry, refuses
 //! the launch (each-place-runs-in-one-stream-that-the-host-declares).
 //! The place's intent is the launch's name, else its repository and base.
@@ -563,7 +568,7 @@ impl Engine {
     /// take reads its base now, so a decision the copy got wrong is a take
     /// its launch refuses or a decline the next run of the lead decides
     /// again.
-    fn base_held(
+    pub(crate) fn base_held(
         &self,
         repository: &str,
         base: &str,
@@ -1156,7 +1161,7 @@ impl Engine {
         let named_as = self.repository_name(repository);
         let stream_lacks = |words: String| Lack::Stream.of(words);
         let stream = self
-            .stream_of(launch, &named_as, &kind.name, &intent, &drive)
+            .stream_of(launch, &named_as, &kind.name, &drive)
             .map_err(stream_lacks)?;
         // A stream whose multiplexer names a terminal profile that the
         // resolver does not carry runs no agent. So the launch is refused
@@ -1255,6 +1260,10 @@ impl Engine {
             },
             failures: vec![],
             priority: launch.priority,
+            priority_from: PriorityHeld {
+                from: launch.priority_from,
+                control: None,
+            },
             shown: None,
             ends: vec![],
             role: role.map(str::to_string),
@@ -1523,7 +1532,7 @@ impl Engine {
             return self
                 .store
                 .read(&id)
-                .map(|read| read.state)
+                .map(|read| read.state.into_owned())
                 .ok_or_else(|| format!("the place {id} was removed while it was launched"));
         }
         let readiness = place_seam.ready(&held.place.place_ref(), &base_revision);
@@ -1583,7 +1592,7 @@ impl Engine {
             return self
                 .store
                 .read(&id)
-                .map(|read| read.state)
+                .map(|read| read.state.into_owned())
                 .ok_or_else(|| format!("the place {id} was removed while it was launched"));
         }
         let first = &kind.stages[0];
@@ -1606,7 +1615,7 @@ impl Engine {
         });
         self.store
             .read(&id)
-            .map(|read| read.state)
+            .map(|read| read.state.into_owned())
             .ok_or_else(|| format!("the place {id} was removed while it was launched"))
     }
 }
@@ -1730,7 +1739,7 @@ impl Engine {
             .as_ref()
             .and_then(|place| self.store.read(place))
             .filter(|read| !matches!(read.state.phase, Phase::Tidied { .. }))
-            .and_then(|read| read.state.role)
+            .and_then(|read| read.state.role.clone())
         {
             (vec![address], RecipientsFrom::RoleRun)
         } else if let StandingHere::One {
@@ -1786,55 +1795,76 @@ impl Engine {
         Ok((recipients, Some(from)))
     }
 
-    /// The stream that a launch's place runs in, chosen once
-    /// (each-place-runs-in-one-stream-that-the-host-declares). It is the
-    /// launch's, else the stream of its intent's affinity when one stands,
-    /// else the one that the host's configuration names for the repository,
-    /// by `name`, and `kind`, for the repository or for `kind`, else the
+    /// The stream that a launch's place runs in, chosen once from
+    /// declared settings alone
+    /// (each-place-runs-in-one-stream-that-the-host-declares,
+    /// flume-chooses-where-and-when-an-agent-runs-from-declared-settings-alone).
+    /// It is the launch's, else the first that the host's selectors give
+    /// the repository, by `name`, and `kind`, in their one order, else the
     /// own stream of the place's drive `drive` where an attachment of the
     /// host names it
     /// (an-attached-drives-places-run-in-a-stream-of-the-drives-own), else
-    /// `default`. A stream that is none of the host's streams refuses the
-    /// launch, naming the stream, and the repository by its address when it
-    /// has one. A stream that a live control drains for the launch's drive
-    /// refuses it too, naming the stream and the control
-    /// (a-paused-stream-starts-no-agent-and-a-draining-stream-takes-no-place).
+    /// `default`. No affinity is read. A launch flume makes for another
+    /// place, a base place's fix or a place for notes, names no stream, so
+    /// it comes here by the same order, and no launch copies an origin's
+    /// stream. The stream it takes goes through [`Engine::stream_taken`],
+    /// the one check that a launch and a live control's move share, whose
+    /// refusal refuses the launch.
     fn stream_of(
         &self,
         launch: &Launch,
         name: &RepositoryName,
         kind: &str,
-        intent: &IntentKey,
         drive: &str,
     ) -> Result<StreamHeld, String> {
         let stream = match &launch.stream {
             Some(name) => StreamHeld {
                 name: name.clone(),
                 from: StreamFrom::Launch,
+                selector: None,
+                control: None,
             },
-            None => match self.affinity(intent) {
-                Some((_, affinity)) => StreamHeld {
-                    name: affinity.stream,
-                    from: StreamFrom::Intent,
-                },
-                None => self
-                    .host
-                    .stream_for(name, kind)
-                    .or_else(|| {
-                        (drive != crate::drive::LOCAL_DRIVE)
-                            .then(|| self.drive_stream(drive))
-                            .flatten()
-                            .map(|name| StreamHeld {
-                                name,
-                                from: StreamFrom::Drive,
-                            })
-                    })
-                    .unwrap_or_else(|| StreamHeld {
-                        name: DEFAULT_STREAM.into(),
-                        from: StreamFrom::Default,
-                    }),
-            },
+            None => self
+                .host
+                .stream_for(name, kind)
+                .or_else(|| {
+                    (drive != crate::drive::LOCAL_DRIVE)
+                        .then(|| self.drive_stream(drive))
+                        .flatten()
+                        .map(|name| StreamHeld {
+                            name,
+                            from: StreamFrom::Drive,
+                            selector: None,
+                            control: None,
+                        })
+                })
+                .unwrap_or_else(|| StreamHeld {
+                    name: DEFAULT_STREAM.into(),
+                    from: StreamFrom::Default,
+                    selector: None,
+                    control: None,
+                }),
         };
+        self.stream_taken(stream, drive)
+    }
+
+    /// `stream`, where a place of the drive `drive` can take it: the one
+    /// check of a place's stream, which a launch's stream and a live
+    /// control's move each go through
+    /// (flume-chooses-where-and-when-an-agent-runs-from-declared-settings-alone,
+    /// a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents).
+    /// A stream that is none of the host's streams, neither one its
+    /// configuration declares, an attached drive's own nor `default`, is
+    /// refused, naming the stream and what asked it: the selector that gave
+    /// it, the launch, the drive or the live control whose move asks it. A
+    /// stream that a live control drains for `drive` is refused too, naming
+    /// the stream and the control
+    /// (a-paused-stream-starts-no-agent-and-a-draining-stream-takes-no-place).
+    pub(crate) fn stream_taken(
+        &self,
+        stream: StreamHeld,
+        drive: &str,
+    ) -> Result<StreamHeld, String> {
         if self.host_streams().contains_key(&stream.name) {
             if let Some(draining) = self.drive_controls(drive).draining(&stream.name) {
                 return Err(format!(
@@ -1844,19 +1874,14 @@ impl Engine {
             }
             return Ok(stream);
         }
-        let repository = name.address.as_deref().unwrap_or(&name.folder);
-        let named = match stream.from {
-            StreamFrom::Launch => "the launch names".to_string(),
-            StreamFrom::HostRepositoryKind => {
-                format!("the host's configuration names for {kind} in {repository}")
+        let named = match (&stream.selector, stream.from, &stream.control) {
+            (Some(selector), _, _) => format!("the host's selector {selector} gives"),
+            (None, StreamFrom::Launch, _) => "the launch names".to_string(),
+            (None, StreamFrom::Drive, _) => "the place's drive names".to_string(),
+            (None, StreamFrom::Move, Some(control)) => {
+                format!("that the live control {control}'s move asks")
             }
-            StreamFrom::HostRepository => {
-                format!("the host's configuration names for {repository}")
-            }
-            StreamFrom::HostKind => format!("the host's configuration names for {kind}"),
-            StreamFrom::Intent => "the intent's affinity stands in".to_string(),
-            StreamFrom::Drive => "the place's drive names".to_string(),
-            StreamFrom::Default => "the place takes".to_string(),
+            (None, _, _) => "the place takes".to_string(),
         };
         Err(format!(
             "the stream {} {named} is not declared by the host's configuration (143)",
@@ -2123,7 +2148,7 @@ impl Engine {
     /// statechart's own place is designed; and a held text that the kinds
     /// seam cannot read back. By `weir_engine::names` over the statechart,
     /// it refuses a template other than `stage` and `command`, an evidence
-    /// other than the kind's three, and any effect
+    /// other than the kind's four, and any effect
     /// (each-atom-is-bound-to-one-operation-of-one-seam). For each state
     /// that runs the stage template, it refuses no stage parameters, no
     /// prompt, no agent listed, no deliverable or one that flume cannot

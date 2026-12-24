@@ -161,10 +161,21 @@ pub async fn core<T: Send + 'static>(
 /// something is pending, as a watch's settle does. Then it gives the
 /// repositories where a change in the merge queue can move a place.
 pub trait Settles: Send + Sync {
-    /// Runs one watch's settle, and answers the repositories to follow
-    /// after it. Otherwise it answers the words that kept the settle from
-    /// being asked.
-    fn settle(&self) -> impl Future<Output = Result<BTreeSet<String>, String>> + Send;
+    /// Runs one watch's settle, `changed` the repositories where a change
+    /// was heard since the one before it began, and answers the
+    /// repositories to follow after it. Otherwise it answers the words that
+    /// kept the settle from being asked.
+    fn settle(
+        &self,
+        changed: BTreeSet<String>,
+    ) -> impl Future<Output = Result<BTreeSet<String>, String>> + Send;
+
+    /// How long after the watch's settle that just ran the next one is due
+    /// with no change heard, where that is sooner than its minute; none by
+    /// default.
+    fn next(&self) -> Option<Duration> {
+        None
+    }
 
     /// Gives every watch on an agent's exit `wake` to call once it hears
     /// the exit or loses its sender; nothing by default
@@ -191,10 +202,65 @@ pub trait Settles: Send + Sync {
 
     /// Ends once a place's settle that runs beside the watch moved the
     /// repositories to follow since the watch's settle last answered them,
-    /// so the resident settles again and follows the newest; never, by
+    /// so the resident settles again and follows the newest, or once such a
+    /// settle ended with a change heard while it ran; never, by
     /// default, for settles that answer each place in the watch's settle.
     fn moved(&self) -> impl Future<Output = ()> + Send {
         std::future::pending()
+    }
+}
+
+/// What the resident's subscription heard: the repositories that changed,
+/// kept together until the next settle takes them, so none is lost while a
+/// settle runs. Each is named as the resident follows it.
+#[derive(Debug, Default)]
+pub struct Heard {
+    held: std::sync::Mutex<HeardOf>,
+    notice: Notify,
+}
+
+#[derive(Debug, Default)]
+struct HeardOf {
+    changed: BTreeSet<String>,
+    /// The repositories followed when a subscription ended that no later
+    /// one has read yet: what changed in them meanwhile is not known.
+    unread: BTreeSet<String>,
+}
+
+impl Heard {
+    fn held(&self) -> std::sync::MutexGuard<'_, HeardOf> {
+        self.held.lock().unwrap_or_else(|held| held.into_inner())
+    }
+
+    /// A change heard in `repository`.
+    pub fn change(&self, repository: &str) {
+        self.held().changed.insert(repository.into());
+        self.notice.notify_one();
+    }
+
+    /// The subscription's first reading of `repository`: no change, since a
+    /// settle has just read it, unless a subscription that followed it
+    /// ended before, which may have missed one.
+    pub fn first(&self, repository: &str) {
+        let missed = self.held().unread.remove(repository);
+        if missed {
+            self.change(repository);
+        }
+    }
+
+    /// A subscription that followed `followed` ended.
+    fn ended(&self, followed: &BTreeSet<String>) {
+        self.held().unread.extend(followed.iter().cloned());
+    }
+
+    /// The repositories that changed since the last take.
+    pub(crate) fn take(&self) -> BTreeSet<String> {
+        std::mem::take(&mut self.held().changed)
+    }
+
+    /// Ends once a change was heard.
+    pub(crate) async fn notified(&self) {
+        self.notice.notified().await;
     }
 }
 
@@ -203,12 +269,13 @@ pub trait Settles: Send + Sync {
 pub trait Subscribes: Send + Sync + 'static {
     /// Holds one subscription until it ends or `stop` is cancelled. It
     /// follows the repositories that `follow` holds, and takes the newest
-    /// set each time the set changes. It notifies `heard` at each change it
-    /// hears in one of them. It answers the words that say why it ended.
+    /// set each time the set changes. It tells `heard` its first reading of
+    /// each and each change it hears in one of them, by the repository as
+    /// `follow` names it. It answers the words that say why it ended.
     fn hold(
         &self,
         follow: watch::Receiver<BTreeSet<String>>,
-        heard: Arc<Notify>,
+        heard: Arc<Heard>,
         stop: CancellationToken,
     ) -> impl Future<Output = String> + Send;
 }
@@ -258,8 +325,10 @@ pub async fn begin<S: Settles>(settles: &S, say: &Say) -> Arc<Notify> {
 /// [`GATHER`] of the first, and the changes heard while a settle runs,
 /// make one settle (one-read-in-flight). An exit a watch heard settles
 /// at once, with no wait to gather, and the exits heard together or while
-/// a settle runs make one settle. Where it hears no change, it
-/// settles `every` after the last settle. Its stop ends every watch.
+/// a settle runs make one settle. Each settle is given the repositories
+/// that changed since the one before it began. Where it hears no change, it
+/// settles `every` after the last settle, or sooner where
+/// [`Settles::next`] says so. Its stop ends every watch.
 /// The subscription follows the repositories that the newest settle gave.
 /// It runs on a scope of `tasks`, and the resident holds it again `every`
 /// after it ended. Once the token is cancelled the resident neither waits
@@ -279,7 +348,7 @@ pub async fn run<S: Settles, Q: Subscribes>(
     let subscription = tasks.scope();
     let stop = tasks.token().clone();
     let (follow, following) = watch::channel(BTreeSet::new());
-    let heard = Arc::new(Notify::new());
+    let heard = Arc::new(Heard::default());
     {
         let heard = heard.clone();
         let say = say.clone();
@@ -291,6 +360,7 @@ pub async fn run<S: Settles, Q: Subscribes>(
                 if stop.is_cancelled() {
                     return;
                 }
+                heard.ended(&following.borrow());
                 say(&format!(
                     "the merge queue's subscription ended: {words}; held again in {} seconds",
                     every.as_secs()
@@ -313,7 +383,7 @@ pub async fn run<S: Settles, Q: Subscribes>(
             _ = exits.notified() => {}
             _ = std::future::ready(()) => {}
         }
-        match settles.settle().await {
+        match settles.settle(heard.take()).await {
             Ok(followed) => {
                 follow.send_if_modified(|held| {
                     let moved = *held != followed;
@@ -324,7 +394,8 @@ pub async fn run<S: Settles, Q: Subscribes>(
             Err(words) => say(&format!("the watch's settle was not asked: {words}")),
         }
         changed.send_modify(|moves| *moves = moves.wrapping_add(1));
-        let backstop = Instant::now() + every;
+        let next = settles.next().map_or(every, |next| next.max(GATHER));
+        let backstop = Instant::now() + every.min(next);
         tokio::select! {
             _ = stop.cancelled() => break,
             _ = sleep_until(backstop) => {}
@@ -363,7 +434,10 @@ pub async fn run<S: Settles, Q: Subscribes>(
 /// those settles, and reads the repositories to follow. So a place whose
 /// settle waits on another tool holds no other place and not the watch
 /// (places-are-independent, flume-host-decides-each-places-events-in-turn,
-/// workers-within-their-tools-limit). Each call goes through
+/// workers-within-their-tools-limit). It remembers when it last settled
+/// each base place and which changes each settle came after, so a pass
+/// settles a base place only where its base, its branch or its wait may
+/// have moved. Each call goes through
 /// [`Tasks::core`] (a-settle-reads-only-the-places-where-something-is-pending).
 pub struct Watch {
     build: Build,
@@ -375,8 +449,13 @@ pub struct Watch {
     /// them.
     followed: Arc<std::sync::Mutex<BTreeSet<String>>>,
     /// Notified when a place's settle that ended moved the repositories to
-    /// follow away from those.
+    /// follow away from those, or ended owing a change.
     moved: Arc<Notify>,
+    /// Its settles of the base places.
+    bases: Arc<flume_core::BaseSettles>,
+    /// How long after the newest watch's settle the first base place's
+    /// minute ends.
+    next: std::sync::Mutex<Option<Duration>>,
 }
 
 impl Watch {
@@ -389,6 +468,8 @@ impl Watch {
             settlings: Arc::default(),
             followed: Arc::default(),
             moved: Arc::default(),
+            bases: Arc::default(),
+            next: std::sync::Mutex::default(),
         }
     }
 
@@ -408,8 +489,9 @@ impl Watch {
             self.say.clone(),
         );
         let (followed, moved) = (self.followed.clone(), self.moved.clone());
+        let (bases, settled) = (self.bases.clone(), self.bases.clone());
         self.tasks.spawn(move |stop| async move {
-            let _began = began;
+            let began = began;
             let _turn = tokio::select! {
                 // A turn that a stopped settle left begins no settle.
                 biased;
@@ -419,10 +501,13 @@ impl Watch {
             let place = id.clone();
             let settled = core(&tasks, move || {
                 let core = build()?.with_stepped(stepped);
-                let ran = core.settle_beside(&place).is_some();
+                let ran = core.settle_beside(&place, &settled).is_some();
                 Ok::<_, String>((ran, core.followed()))
             })
             .await;
+            // Let go of before it is read whether a change is owed, so a
+            // pass either passed the place over by now or begins it.
+            drop(began);
             match settled {
                 Ok(Ok((ran, follows))) => {
                     if ran {
@@ -430,7 +515,9 @@ impl Watch {
                     }
                     let differs =
                         *followed.lock().unwrap_or_else(|held| held.into_inner()) != follows;
-                    if differs {
+                    // A change heard while the settle ran, for which a pass
+                    // may have passed the place over.
+                    if differs || (ran && bases.owed(&id)) {
                         moved.notify_one();
                     }
                 }
@@ -481,10 +568,13 @@ impl Settles for Watch {
         .await;
     }
 
-    async fn settle(&self) -> Result<BTreeSet<String>, String> {
-        let (build, bound) = (self.build.clone(), self.bound);
+    async fn settle(&self, changed: BTreeSet<String>) -> Result<BTreeSet<String>, String> {
+        // Counted before anything can fail, so a settle that is not asked
+        // leaves each change owed.
+        self.bases.changed(&changed);
+        let (build, bound, bases) = (self.build.clone(), self.bound, self.bases.clone());
         let begun = core(&self.tasks, move || {
-            build().map(|core| core.begin_watch(bound))
+            build().map(|core| core.begin_watch(bound, Some(&bases)))
         })
         .await??;
         let begun = match begun {
@@ -508,8 +598,8 @@ impl Settles for Watch {
                 }
             }
         }
-        let (build, say) = (self.build.clone(), self.say.clone());
-        let followed = core(&self.tasks, move || {
+        let (build, say, bases) = (self.build.clone(), self.say.clone(), self.bases.clone());
+        let (followed, next) = core(&self.tasks, move || {
             let core = build()?;
             if let Some(begun) = &begun {
                 core.end_watch_settle(begun);
@@ -519,9 +609,13 @@ impl Settles for Watch {
             // (a-worktree-names-its-one-submitter).
             core.claim_refused_worktrees();
             say_refusals(&core, &say);
-            Ok::<_, String>(core.followed())
+            let next = begun
+                .as_ref()
+                .and_then(|begun| core.next_base(begun, &bases));
+            Ok::<_, String>((core.followed(), next))
         })
         .await??;
+        *self.next.lock().unwrap_or_else(|held| held.into_inner()) = next.map(Duration::from_secs);
         *self
             .followed
             .lock()
@@ -532,6 +626,10 @@ impl Settles for Watch {
             ));
         }
         Ok(followed)
+    }
+
+    fn next(&self) -> Option<Duration> {
+        *self.next.lock().unwrap_or_else(|held| held.into_inner())
     }
 
     async fn moved(&self) {
@@ -888,6 +986,14 @@ pub struct Opened {
     /// shares, so a watch one settle armed is read by the next
     /// (an-agent-lives-until-its-machine-sends-its-exit).
     watches: Arc<flume_core::Watches>,
+    /// Each open store's deliveries as flume host last read them, which
+    /// every core it builds shares, so each opening of a store is read from
+    /// 0 once (a-reader-keeps-its-own-position).
+    deliveries_read: Arc<flume_core::DeliveriesRead>,
+    /// Each place's held state as a core last joined it, which every core
+    /// it builds shares, so a place that stands as it did is joined once
+    /// (a-read-document-gives-no-fact-of-flumes-store-before-its-join).
+    held_states: Arc<flume_core::HeldStates>,
 }
 
 /// Each open store by its drive, and why each drive whose store did not
@@ -923,6 +1029,8 @@ impl Opened {
             worktree_claims: Arc::default(),
             lease_lapses: Arc::default(),
             watches: Arc::default(),
+            deliveries_read: Arc::default(),
+            held_states: Arc::default(),
         }
     }
 
@@ -1031,8 +1139,10 @@ impl Opened {
 
     /// The cores of `build`. Each core takes the stores of the slots as
     /// they stand when it reads them, flume host's claims, flume host's
-    /// memory of each worktree's claim, and its memory of each lease's
-    /// expiry it said a place waits on. Each makes every claim, submit,
+    /// memory of each worktree's claim, its memory of each lease's expiry
+    /// it said a place waits on, its memory of each store's deliveries and
+    /// its memory of each place's held state.
+    /// Each makes every claim, submit,
     /// take and release itself, with no submitter to ask, since flume host
     /// is the submitter (a-worktree-names-its-one-submitter).
     pub fn cores(self: &Arc<Opened>, build: Build) -> Build {
@@ -1044,6 +1154,8 @@ impl Opened {
                     .with_worktree_claims(opened.worktree_claims.clone())
                     .with_lease_lapses(opened.lease_lapses.clone())
                     .with_watches(opened.watches.clone())
+                    .with_deliveries_read(opened.deliveries_read.clone())
+                    .with_held_states(opened.held_states.clone())
                     .without_submitter()
             })
         })
@@ -1100,6 +1212,10 @@ impl DriveStore for Moving {
 
     fn places(&self) -> Result<Vec<flume_seams::PlaceFacts>, String> {
         self.drive.places()
+    }
+
+    fn places_of(&self, ids: &BTreeSet<String>) -> Result<Vec<flume_seams::PlaceFacts>, String> {
+        self.drive.places_of(ids)
     }
 
     fn place(&self, id: &str) -> Result<Option<flume_seams::PlaceFacts>, String> {
@@ -1184,6 +1300,10 @@ impl DriveStore for Shut {
     }
 
     fn places(&self) -> Result<Vec<flume_seams::PlaceFacts>, String> {
+        self.refused()
+    }
+
+    fn places_of(&self, _: &BTreeSet<String>) -> Result<Vec<flume_seams::PlaceFacts>, String> {
         self.refused()
     }
 
@@ -2407,6 +2527,8 @@ mod tests {
     /// logged in `order`.
     struct Counted {
         at: Mutex<Vec<Instant>>,
+        /// The repositories that each settle was told changed.
+        changed: Mutex<Vec<BTreeSet<String>>>,
         followed: Mutex<BTreeSet<String>>,
         wake: Mutex<Option<flume_seams::Wake>>,
         moved: Notify,
@@ -2417,6 +2539,7 @@ mod tests {
         fn new(followed: &[&str]) -> Arc<Counted> {
             Arc::new(Counted {
                 at: Mutex::new(vec![]),
+                changed: Mutex::default(),
                 followed: Mutex::new(followed.iter().map(|r| r.to_string()).collect()),
                 wake: Mutex::new(None),
                 moved: Notify::new(),
@@ -2451,8 +2574,9 @@ mod tests {
             Some(flume_core::HostStarted::default())
         }
 
-        async fn settle(&self) -> Result<BTreeSet<String>, String> {
+        async fn settle(&self, changed: BTreeSet<String>) -> Result<BTreeSet<String>, String> {
             self.order.lock().unwrap().push("settle".into());
+            self.changed.lock().unwrap().push(changed);
             self.at.lock().unwrap().push(Instant::now());
             Ok(self.followed.lock().unwrap().clone())
         }
@@ -2469,15 +2593,19 @@ mod tests {
     struct Driven {
         holds: Arc<Mutex<usize>>,
         follows: Arc<Mutex<Vec<BTreeSet<String>>>>,
-        heard: Arc<Mutex<Option<Arc<Notify>>>>,
+        heard: Arc<Mutex<Option<Arc<Heard>>>>,
         end: Arc<Notify>,
         order: Order,
     }
 
     impl Driven {
         fn hear(&self) {
+            self.hear_in("/repository");
+        }
+
+        fn hear_in(&self, repository: &str) {
             if let Some(heard) = self.heard.lock().unwrap().as_ref() {
-                heard.notify_one();
+                heard.change(repository);
             }
         }
     }
@@ -2486,14 +2614,17 @@ mod tests {
         async fn hold(
             &self,
             mut follow: watch::Receiver<BTreeSet<String>>,
-            heard: Arc<Notify>,
+            heard: Arc<Heard>,
             stop: CancellationToken,
         ) -> String {
             *self.holds.lock().unwrap() += 1;
             self.order.lock().unwrap().push("hold".into());
-            *self.heard.lock().unwrap() = Some(heard);
+            *self.heard.lock().unwrap() = Some(heard.clone());
             loop {
                 let wanted = follow.borrow_and_update().clone();
+                for repository in &wanted {
+                    heard.first(repository);
+                }
                 self.follows.lock().unwrap().push(wanted);
                 tokio::select! {
                     _ = stop.cancelled() => return "stopped".into(),
@@ -2880,9 +3011,9 @@ mod tests {
             self.watch.end_watches().await;
         }
 
-        async fn settle(&self) -> Result<BTreeSet<String>, String> {
+        async fn settle(&self, changed: BTreeSet<String>) -> Result<BTreeSet<String>, String> {
             self.order.lock().unwrap().push("settle".into());
-            self.watch.settle().await
+            self.watch.settle(changed).await
         }
     }
 
@@ -3032,6 +3163,10 @@ mod tests {
         }
 
         fn places(&self) -> Result<Vec<flume_seams::PlaceFacts>, String> {
+            panic!("a store that panics")
+        }
+
+        fn places_of(&self, _: &BTreeSet<String>) -> Result<Vec<flume_seams::PlaceFacts>, String> {
             panic!("a store that panics")
         }
 
@@ -4528,6 +4663,13 @@ mod tests {
             self.drive.places()
         }
 
+        fn places_of(
+            &self,
+            ids: &BTreeSet<String>,
+        ) -> Result<Vec<flume_seams::PlaceFacts>, String> {
+            self.drive.places_of(ids)
+        }
+
         fn place(&self, id: &str) -> Result<Option<flume_seams::PlaceFacts>, String> {
             self.drive.place(id)
         }
@@ -5182,10 +5324,10 @@ mod tests {
             let (say, lines) = kept_lines();
             let watch = Watch::new(cores, 60, say, kit.tasks().clone());
             for _ in 0..3 {
-                watch.settle().await.expect("the watch's settle");
+                assert!(watch_once(&watch).await, "the watch's settle");
             }
             world.queue.refuse_worktree_claims(Some(CLAIMED));
-            watch.settle().await.expect("the watch's settle");
+            assert!(watch_once(&watch).await, "the watch's settle");
             let refusals: Vec<String> = lines
                 .lock()
                 .unwrap()
@@ -5200,6 +5342,56 @@ mod tests {
                     "{line} names not {id} and {words}"
                 );
             }
+        });
+    }
+
+    /// Commits to `store` a delivery under `key` for `ops`, as an act of
+    /// flume's that recorded it would have.
+    fn delivered(store: &dyn DriveStore, key: &str) {
+        let Ok(weir_delivery::Recorded::Add(delivery)) = weir_delivery::record(
+            &[],
+            key,
+            "an end",
+            &["ops"],
+            "2026-11-08T15:02:00Z",
+            604_800,
+        ) else {
+            panic!("{key} was not recorded");
+        };
+        let event = flume_seams::event_of_delivery(&delivery.into()).expect("a delivery's event");
+        store.commit(&[event]).expect("the delivery taken");
+    }
+
+    /// Two settles of a place, each by a core of its own that flume host
+    /// builds, read the drive's delivery events from 0 once between them:
+    /// the second asks only after the last number the first read
+    /// (a-reader-keeps-its-own-position).
+    #[test]
+    fn flume_hosts_settles_read_a_stores_deliveries_from_0_once() {
+        use weir_resident::kit::{self, Setup};
+        kit::run(Setup::default(), |kit| async move {
+            let world = Arc::new(flume_conformance::engine::world::World::new());
+            let id = launched_refused(&kit, &world, &world_cores(&world), NO_QUEUE).await;
+            delivered(&*world.drive, "fix--two/0a1b2c3d/stage/code/1/delivered");
+            let cores = hosts_cores(&world);
+            let bases = Arc::new(flume_core::BaseSettles::default());
+            world.drive.log.clear();
+            for _ in 0..2 {
+                let (cores, id, bases) = (cores.clone(), id.clone(), bases.clone());
+                kit.tasks()
+                    .core(move || {
+                        let core = cores().expect("a core");
+                        core.settle_beside(&id, &bases).is_some()
+                    })
+                    .await;
+            }
+            let asked = world.drive.log.of("deliveries");
+            assert!(asked.len() > 1, "{asked:?}");
+            assert_eq!(
+                asked.iter().filter(|ask| *ask == "deliveries 0").count(),
+                1,
+                "{asked:?}"
+            );
         });
     }
 
@@ -5319,7 +5511,9 @@ mod tests {
     /// One watch's settle over `world`, at most [`WITHIN`]; whether it
     /// ended within it.
     async fn watch_once(watch: &Watch) -> bool {
-        tokio::time::timeout(WITHIN, watch.settle()).await.is_ok()
+        tokio::time::timeout(WITHIN, watch.settle(BTreeSet::new()))
+            .await
+            .is_ok()
     }
 
     /// settling's "Each pending place settles in its own task": A's submit
@@ -5644,7 +5838,7 @@ mod tests {
             {
                 let watch = watch.clone();
                 tasks.spawn(move |_| async move {
-                    let _ = watch.settle().await;
+                    let _ = watch.settle(BTreeSet::new()).await;
                 });
             }
             assert!(until(|| gate.0.waiting() == 1).await, "A's submit waits");
@@ -5718,6 +5912,403 @@ mod tests {
                 world.stage_state(&b, "one")
             );
             assert_eq!(world.held(&b).map(|held| held.phase), Some(Phase::Live));
+        });
+    }
+
+    /// The second repository of a test of two.
+    const OTHER: &str = "/other";
+
+    /// Declares in `world`'s `repository` the kind `train`, whose places
+    /// are base places, and `mend`, the kind of its fixes, one code stage
+    /// that lands.
+    fn declares_trains(world: &flume_conformance::engine::world::World, repository: &str) {
+        use flume_conformance::engine::world::{kind, stage};
+        use flume_seams::{Deliverable, Kind};
+        let train = Kind {
+            fix: Some("mend".into()),
+            ..kind("train", true, vec![])
+        };
+        let code = stage("code", Some(Deliverable::Commits), "{{brief}}");
+        world
+            .kinds
+            .set_kinds(repository, vec![train, kind("mend", true, vec![code])]);
+    }
+
+    /// The base place `train--<name>` of `repository` launched on main.
+    fn a_train(
+        world: &flume_conformance::engine::world::World,
+        repository: &str,
+        name: &str,
+    ) -> flume_seams::PlaceId {
+        use flume_conformance::engine::world::{launch, launched};
+        let launch = flume_seams::Launch {
+            repository: repository.into(),
+            ..launch("train", name, None)
+        };
+        launched(&world.engine.launch(&launch))
+            .expect("the base place's launch")
+            .place
+    }
+
+    /// Work on the branch of `train--<train>` of `repository`: the place
+    /// `mend--<name>`, its code begun.
+    fn works_on(
+        world: &flume_conformance::engine::world::World,
+        repository: &str,
+        train: &str,
+        name: &str,
+    ) -> flume_seams::PlaceId {
+        use flume_conformance::engine::world::{launch, launched};
+        let launch = flume_seams::Launch {
+            repository: repository.into(),
+            base: format!("train/{train}"),
+            ..launch("mend", name, Some("do it"))
+        };
+        let id = launched(&world.engine.launch(&launch))
+            .expect("the work's launch")
+            .place;
+        world.settle(&id);
+        id
+    }
+
+    /// Two repositories with one base place each, `train--spring` and
+    /// `train--summer`, and work on both branches where `busy`.
+    fn two_trains(
+        busy: bool,
+    ) -> (
+        Arc<flume_conformance::engine::world::World>,
+        flume_seams::PlaceId,
+        flume_seams::PlaceId,
+    ) {
+        use flume_conformance::engine::world::{World, REPOSITORY};
+        let world = World::new();
+        world.git.init(OTHER, "main");
+        world.kinds.set_binding(
+            OTHER,
+            flume_seams::Binding {
+                place: Some("trees".into()),
+                change: Some("plans".into()),
+                merge_queue: Some("queue".into()),
+                claims: None,
+            },
+        );
+        for repository in [REPOSITORY, OTHER] {
+            declares_trains(&world, repository);
+        }
+        let spring = a_train(&world, REPOSITORY, "spring");
+        let summer = a_train(&world, OTHER, "summer");
+        if busy {
+            works_on(&world, REPOSITORY, "spring", "one");
+            works_on(&world, OTHER, "summer", "two");
+        }
+        (Arc::new(world), spring, summer)
+    }
+
+    /// How many settles of `id` in its own task `lines` says ended.
+    fn settled(lines: &Mutex<Vec<String>>, id: &flume_seams::PlaceId) -> usize {
+        let line = format!("settled {id} in its own task");
+        let said = lines.lock().unwrap();
+        said.iter().filter(|said| **said == line).count()
+    }
+
+    /// One pass of `watch` that heard changes in `changed`, waiting for no
+    /// settle it began; the repositories to follow after it.
+    async fn begin_pass(watch: &Watch, changed: &[&str]) -> BTreeSet<String> {
+        let changed = changed.iter().map(|one| one.to_string()).collect();
+        tokio::time::timeout(WITHIN, watch.settle(changed))
+            .await
+            .expect("the pass ends")
+            .expect("the pass is asked")
+    }
+
+    /// One pass of `watch` that heard changes in `changed`, and the end of
+    /// each settle it began.
+    async fn pass(watch: &Watch, changed: &[&str]) {
+        begin_pass(watch, changed).await;
+        assert!(
+            until(|| watch.settlings.held().places.is_empty()).await,
+            "a settle that the pass began did not end"
+        );
+    }
+
+    /// A change heard in one repository settles that one's base place and
+    /// not the other's, work standing on both branches.
+    #[test]
+    fn a_change_in_one_repository_settles_no_base_place_of_another() {
+        use flume_conformance::engine::world::REPOSITORY;
+        let (world, spring, summer) = two_trains(true);
+        on_host(|tasks| async move {
+            let (say, lines) = kept_lines();
+            let watch = Watch::new(world_cores(&world), 60, say, tasks.clone());
+            pass(&watch, &[]).await;
+            assert_eq!(
+                (settled(&lines, &spring), settled(&lines, &summer)),
+                (1, 1),
+                "each base place settles at the start"
+            );
+            pass(&watch, &[REPOSITORY]).await;
+            assert_eq!(
+                (settled(&lines, &spring), settled(&lines, &summer)),
+                (2, 1),
+                "the change is in train--spring's repository alone"
+            );
+        });
+    }
+
+    /// A take of main into `train/spring` that the merge queue made itself
+    /// after a landing on main, in conflict; its id.
+    fn a_take_in_conflict(world: &flume_conformance::engine::world::World) -> String {
+        use flume_conformance::engine::world::REPOSITORY;
+        let landed = world.commit("main", &["README.md"]);
+        let conflict = flume_seams::SubmissionState::Conflict {
+            files: vec!["README.md".into()],
+            base: Some(landed),
+            words: "README.md conflicts with train/spring".into(),
+            with: vec![],
+        };
+        let taken = world
+            .queue
+            .hand_submission(REPOSITORY, "main", "train/spring", conflict);
+        taken.id
+    }
+
+    /// A take that the merge queue made after a landing is held in the pass
+    /// that its change begins: with no work on the branch its fix is
+    /// launched there, and with work the fix waits for the branch, and is
+    /// launched in the pass after the work ends, with no change heard.
+    #[test]
+    fn a_take_the_merge_queue_made_is_read_in_the_pass_its_change_begins() {
+        use flume_conformance::engine::world::REPOSITORY;
+        for busy in [false, true] {
+            let (world, spring, _) = two_trains(false);
+            let work = busy.then(|| works_on(&world, REPOSITORY, "spring", "one"));
+            on_host(|tasks| async move {
+                let watch = Watch::new(world_cores(&world), 60, quiet(), tasks.clone());
+                pass(&watch, &[]).await;
+                let taken = a_take_in_conflict(&world);
+                pass(&watch, &[]).await;
+                let take = world.held(&spring).expect("train--spring").take;
+                assert_eq!(take.takes, 0, "no change heard: {take:?}");
+                pass(&watch, &[REPOSITORY]).await;
+                let held = world.held(&spring).expect("train--spring");
+                assert_eq!((held.take.takes, &held.take.id), (1, &Some(taken)));
+                assert!(
+                    matches!(
+                        held.take.verdict,
+                        Some(flume_seams::Verdict::Conflict { .. })
+                    ),
+                    "{:?}",
+                    held.take
+                );
+                assert_eq!(held.take.fix_waits, busy, "the fix waits for the branch");
+                assert_eq!(held.fixes.len(), usize::from(!busy), "{:?}", held.fixes);
+                let Some(work) = work else { return };
+                let dropped = world.engine().drop_place(&work, true);
+                assert!(dropped.refusal().is_none(), "{dropped:?}");
+                pass(&watch, &[]).await;
+                let held = world.held(&spring).expect("train--spring");
+                assert_eq!(held.fixes.len(), 1, "launched once the branch is free");
+            });
+        }
+    }
+
+    /// A notice that never comes costs a minute at most, by the host's
+    /// clock, while another repository's changes keep coming.
+    #[test]
+    fn a_change_no_notice_told_is_read_within_a_minute() {
+        use flume_conformance::engine::world::REPOSITORY;
+        let (world, spring, summer) = two_trains(true);
+        on_host(|tasks| async move {
+            let (say, lines) = kept_lines();
+            let watch = Watch::new(world_cores(&world), 60, say, tasks.clone());
+            pass(&watch, &[]).await;
+            a_take_in_conflict(&world);
+            for step in 1..=5 {
+                world.host.advance(10);
+                pass(&watch, &[OTHER]).await;
+                assert_eq!(settled(&lines, &summer), 1 + step, "the one that changed");
+                assert_eq!(settled(&lines, &spring), 1, "{step}0 seconds after");
+            }
+            assert_eq!(
+                Settles::next(&watch),
+                Some(Duration::from_secs(10)),
+                "the next pass is due as train--spring's minute ends"
+            );
+            world.host.advance(10);
+            pass(&watch, &[OTHER]).await;
+            assert_eq!(settled(&lines, &spring), 2, "a minute after its last");
+            let take = world.held(&spring).expect("train--spring").take;
+            assert_eq!(take.takes, 1, "the take that no notice told: {take:?}");
+            pass(&watch, &[REPOSITORY]).await;
+            assert_eq!(settled(&lines, &spring), 3, "a change of its own");
+        });
+    }
+
+    /// A change heard while a base place's settle runs is owed after it:
+    /// the pass that heard it passes the place over, and the settle's end
+    /// asks for a pass that settles it once more, and once only.
+    #[test]
+    fn a_change_heard_while_a_base_places_settle_runs_settles_it_again() {
+        use flume_conformance::engine::world::REPOSITORY;
+        let (world, spring, _) = two_trains(false);
+        on_host(|tasks| async move {
+            let (say, lines) = kept_lines();
+            let watch = Watch::new(world_cores(&world), 60, say, tasks.clone());
+            pass(&watch, &[]).await;
+            let gate = Opens(world.place.hold_readiness());
+            a_take_in_conflict(&world);
+            begin_pass(&watch, &[REPOSITORY]).await;
+            assert!(
+                until(|| gate.0.waiting() == 1).await,
+                "its settle waits at the readiness of the fix it launches"
+            );
+            begin_pass(&watch, &[REPOSITORY]).await;
+            assert_eq!(settled(&lines, &spring), 1, "passed over");
+            gate.0.open();
+            tokio::time::timeout(WITHIN, watch.moved())
+                .await
+                .expect("the settle's end asks for a pass");
+            assert_eq!(settled(&lines, &spring), 2);
+            pass(&watch, &[]).await;
+            assert_eq!(settled(&lines, &spring), 3, "the change it ran beside");
+            pass(&watch, &[]).await;
+            assert_eq!(settled(&lines, &spring), 3, "served once");
+        });
+    }
+
+    /// A settle whose turn comes while another command holds the place's
+    /// settle serves no change: the next pass begins it again.
+    #[test]
+    fn a_settle_another_command_kept_from_running_serves_no_change() {
+        use flume_conformance::engine::world::REPOSITORY;
+        use flume_seams::Host;
+        let (world, spring, _) = two_trains(true);
+        on_host(|tasks| async move {
+            let (say, lines) = kept_lines();
+            let watch = Watch::new(world_cores(&world), 60, say, tasks.clone());
+            pass(&watch, &[]).await;
+            let (held, holds) = std::sync::mpsc::channel();
+            let (let_go, waits) = std::sync::mpsc::channel::<()>();
+            let another = {
+                let (world, spring) = (world.clone(), spring.clone());
+                std::thread::spawn(move || {
+                    let _lock = world.host.settle_lock(&spring, false).expect("free");
+                    held.send(()).expect("the test waits");
+                    let _ = waits.recv();
+                })
+            };
+            holds.recv().expect("another command's settle");
+            pass(&watch, &[REPOSITORY]).await;
+            assert_eq!(settled(&lines, &spring), 1, "it did not run");
+            drop(let_go);
+            another.join().expect("the other command");
+            pass(&watch, &[]).await;
+            assert_eq!(settled(&lines, &spring), 2, "the change is still owed");
+        });
+    }
+
+    /// A subscription that broke and is held again settles each base place
+    /// once, whatever changed meanwhile, over the resident's own loop; and
+    /// each repository whose base places all have work on them is followed.
+    #[test]
+    fn a_subscription_held_again_settles_each_base_place_once() {
+        use flume_conformance::engine::world::REPOSITORY;
+        let (world, spring, summer) = two_trains(true);
+        on_host(|tasks| async move {
+            let (say, lines) = kept_lines();
+            let watch = Watch::new(world_cores(&world), 60, say, tasks.clone());
+            let queue = Driven::default();
+            let running = {
+                let (tasks, queue) = (tasks.clone(), queue.clone());
+                tokio::spawn(async move {
+                    let (changed, _) = watch::channel(0);
+                    let exits = begin(&watch, &quiet()).await;
+                    let second = Duration::from_secs(1);
+                    run(&watch, queue, second, changed, exits, &tasks, quiet()).await
+                })
+            };
+            let settles = || (settled(&lines, &spring), settled(&lines, &summer));
+            let follows = || queue.follows.lock().unwrap().last().cloned();
+            let both = Some(BTreeSet::from([REPOSITORY.to_string(), OTHER.to_string()]));
+            assert!(until(|| follows() == both).await, "{:?}", follows());
+            assert!(until(|| settles() == (1, 1)).await, "{:?}", settles());
+            queue.end.notify_one();
+            assert!(until(|| settles() == (2, 2)).await, "{:?}", settles());
+            assert_eq!(*queue.holds.lock().unwrap(), 2, "held again");
+            // The passes go on each second, and settle neither again.
+            sleep(Duration::from_secs(3)).await;
+            assert_eq!(settles(), (2, 2), "once each");
+            tasks.token().cancel();
+            running.await.unwrap();
+        });
+    }
+
+    /// The changes heard together make one settle that is told each
+    /// repository, and one heard while a pass runs is told to the next.
+    #[tokio::test(start_paused = true)]
+    async fn a_settle_is_told_each_repository_that_changed() {
+        let settles = Counted::new(&["/one", "/two"]);
+        let queue = Driven::default();
+        let (stop, handle) = started(settles.clone(), queue.clone());
+        sleep(Duration::from_secs(10)).await;
+        for repository in ["/one", "/two", "/one"] {
+            queue.hear_in(repository);
+        }
+        sleep(GATHER * 2).await;
+        queue.hear_in("/two");
+        sleep(GATHER * 2).await;
+        let mut told = settles.changed.lock().unwrap().clone();
+        told.retain(|changed| !changed.is_empty());
+        assert_eq!(
+            told,
+            vec![
+                ["/one", "/two"].map(String::from).into(),
+                ["/two"].map(String::from).into(),
+            ]
+        );
+        stop.cancel();
+        handle.await.unwrap();
+    }
+
+    /// A stalled base place whose branch gets work and loses it again waits
+    /// anew: its wait is cleared while the work stands, and it stalls once
+    /// more, five whole minutes after the work ended.
+    #[test]
+    fn a_stalled_base_place_waits_five_whole_minutes_after_new_work_ends() {
+        use flume_conformance::engine::world::REPOSITORY;
+        let (world, spring, _) = two_trains(false);
+        on_host(|tasks| async move {
+            let watch = Watch::new(world_cores(&world), 60, quiet(), tasks.clone());
+            let stalls = || {
+                let held = world.held(&spring).expect("train--spring");
+                let stall = |end: &&flume_seams::EndHeld| {
+                    matches!(end.of, flume_seams::EndOf::Stall { .. })
+                };
+                held.ends.iter().filter(stall).count()
+            };
+            let waiting = || world.held(&spring).expect("train--spring").waiting;
+            pass(&watch, &[]).await;
+            world.host.advance(300);
+            pass(&watch, &[]).await;
+            assert_eq!(stalls(), 1, "stalled");
+            let work = works_on(&world, REPOSITORY, "spring", "one");
+            pass(&watch, &[]).await;
+            assert_eq!(waiting(), None, "it waits on the work");
+            world.host.advance(20);
+            let dropped = world.engine().drop_place(&work, true);
+            assert!(dropped.refusal().is_none(), "{dropped:?}");
+            pass(&watch, &[]).await;
+            assert!(waiting().is_some_and(|waiting| !waiting.stalled));
+            for _ in 0..29 {
+                world.host.advance(10);
+                pass(&watch, &[]).await;
+                assert_eq!(stalls(), 1, "within its five minutes");
+            }
+            world.host.advance(10);
+            pass(&watch, &[]).await;
+            assert_eq!(stalls(), 2, "five minutes after the work ended");
+            pass(&watch, &[]).await;
+            assert_eq!(stalls(), 2, "one new stall");
         });
     }
 }

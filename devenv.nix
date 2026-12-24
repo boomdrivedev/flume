@@ -376,6 +376,7 @@ in
     claude
     typescript
     openspec
+    inputs.plugin-openspec.packages.${pkgs.stdenv.hostPlatform.system}.check-openspec
     herdr
     sluice
     boom

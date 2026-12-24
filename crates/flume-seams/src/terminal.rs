@@ -220,6 +220,31 @@ pub struct ShownAt {
     pub bases: Vec<String>,
 }
 
+/// A place whose clues' showing one status asks for, with its live agent
+/// where it has one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShownFor {
+    pub place: crate::PlaceRef,
+    pub agent: Option<crate::Identity>,
+}
+
+/// All that one status asks of one terminal: what it keeps, where that is
+/// asked, and where it shows the clues of each place in `shown`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StatusAsk {
+    pub kept: bool,
+    pub shown: Vec<ShownFor>,
+}
+
+/// A terminal's answer to a [`StatusAsk`]: what `kept` gives, none where
+/// it was not asked, and what `shown_at` gives for each place asked, in
+/// the order asked.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StatusReading {
+    pub kept: Vec<String>,
+    pub shown: Vec<ShownAt>,
+}
+
 /// The command a person runs to see a part of the terminal: its program
 /// by its full path, its arguments, and the variables it needs of its
 /// environment with their values, which the window passes on and no
@@ -743,6 +768,22 @@ pub trait Terminal: Send + Sync {
     /// nothing of the terminal's program; none of each when it shows
     /// none.
     fn shown_at(&self, place: &crate::PlaceRef, agent: Option<&crate::Identity>) -> ShownAt;
+
+    /// All that one status asks of the terminal, in one reading, which
+    /// the terminal keeps for no other ask
+    /// (status-reads-each-fact-where-it-lives-and-changes-nothing). By
+    /// default each part is read by its own call; a terminal whose records
+    /// or program each call would read again builds it to read them once.
+    fn read_for_status(&self, ask: &StatusAsk) -> StatusReading {
+        StatusReading {
+            kept: if ask.kept { self.kept() } else { vec![] },
+            shown: ask
+                .shown
+                .iter()
+                .map(|shown| self.shown_at(&shown.place, shown.agent.as_ref()))
+                .collect(),
+        }
+    }
 
     /// What the terminal's own configuration lacks for flume's plugin
     /// there, each in words a person acts on, which status gives when

@@ -85,12 +85,12 @@ push or a rebase (22, 28, 71, 140, 157, C.2).
 #### Scenario: The kinds built in
 
 - **WHEN** flume's own kinds are read
-- **THEN** they are fix@1 and fix@2 on `fix/`, chore@1 and chore@2 on `chore/`, and change@1 to change@12 on `change/`, change@1 to change@5 each with construct, code and verify, change@2's code repeating per task group and the others' not, the stages of change@4, change@5, chore@2 and fix@2 each giving its one agent the mode `full` and no other simple version's stages giving one, all landing, each simple version's last stage's `on_fail` `code`, and change@6 to change@12 the statechart kinds of propose, apply and verify
+- **THEN** they are fix@1 and fix@2 on `fix/`, chore@1 and chore@2 on `chore/`, and change@1 to change@13 on `change/`, change@1 to change@5 each with construct, code and verify, change@2's code repeating per task group and the others' not, the stages of change@4, change@5, chore@2 and fix@2 each giving its one agent the mode `full` and no other simple version's stages giving one, all landing, each simple version's last stage's `on_fail` `code`, and change@6 to change@13 the statechart kinds of propose, apply and verify
 
 #### Scenario: Each version's prompts are its own
 
 - **WHEN** flume's own declarations are read
-- **THEN** each version's prompts are read from its own directory, change@1's code prompt is the one flume held before change@2, change@2's construct and verify are change@1's, change@3's three prompts are none of change@1's or change@2's, change@4's, chore@2's and fix@2's are as their versions' before them with the one way to ask, change@5's three, change@6's three and change@7's three are none of an earlier version's, change@8's propose is change@7's and its apply and verify are change@7's with one paragraph added, change@9's verify is change@8's and its propose and apply are change@8's with one paragraph added, change@10's propose and verify are change@9's and its apply is change@9's with one paragraph added, change@11's verify is change@10's, its apply change@10's with no `partial:` line, and its propose change@10's with one paragraph added, and change@12's propose and apply are change@11's and its verify is change@11's with one paragraph added (156, 157)
+- **THEN** each version's prompts are read from its own directory, change@1's code prompt is the one flume held before change@2, change@2's construct and verify are change@1's, change@3's three prompts are none of change@1's or change@2's, change@4's, chore@2's and fix@2's are as their versions' before them with the one way to ask, change@5's three, change@6's three and change@7's three are none of an earlier version's, change@8's propose is change@7's and its apply and verify are change@7's with one paragraph added, change@9's verify is change@8's and its propose and apply are change@8's with one paragraph added, change@10's propose and verify are change@9's and its apply is change@9's with one paragraph added, change@11's verify is change@10's, its apply change@10's with no `partial:` line, and its propose change@10's with one paragraph added, change@12's propose and apply are change@11's and its verify is change@11's with one paragraph added, and change@13's three are change@12's (156, 157)
 
 #### Scenario: No prompt asks to submit
 
@@ -933,7 +933,7 @@ it where a lock records it
 
 #### Scenario: A bare change runs change@9
 
-- **WHEN** a change named with no version is launched by a flume that holds change@1 to change@12, in a repository whose lock records `flume/change@9` at the hash flume holds it at
+- **WHEN** a change named with no version is launched by a flume that holds change@1 to change@13, in a repository whose lock records `flume/change@9` at the hash flume holds it at
 - **THEN** status names `flume/change@9`, its apply holds no paragraph that delivers all the change names, and change@9 hashes to the hash its release records
 
 ### Requirement: change@10 is change@9 whose apply delivers all its change names or stops short
@@ -963,7 +963,7 @@ no `partial:` line its apply's agent gives
 
 #### Scenario: A bare change runs change@10
 
-- **WHEN** a change named with no version is launched by a flume that holds change@1 to change@12, in a repository whose lock records `flume/change@10` at the hash flume holds it at
+- **WHEN** a change named with no version is launched by a flume that holds change@1 to change@13, in a repository whose lock records `flume/change@10` at the hash flume holds it at
 - **THEN** status names `flume/change@10`, its apply holds the paragraph as released, `partial:` line and all, and change@10 hashes to the hash its release records
 
 ### Requirement: change@11 is change@10 whose apply carries no partial line and whose propose covers all its change names
@@ -998,12 +998,12 @@ unambiguous to me"). A bare change SHALL run it where a lock records it.
 
 #### Scenario: A bare change runs change@11
 
-- **WHEN** a change named with no version is launched by a flume that holds change@1 to change@12, in a repository whose lock records `flume/change@11` at the hash flume holds it at
+- **WHEN** a change named with no version is launched by a flume that holds change@1 to change@13, in a repository whose lock records `flume/change@11` at the hash flume holds it at
 - **THEN** status names `flume/change@11`, its verify holds no paragraph that writes nothing inside the place while the checks run, and change@11 hashes to the hash its release records
 
 ### Requirement: change@12 is change@11 whose verify writes nothing inside the place while the checks run
 
-flume's own change@12 SHALL be change@11's statechart at version 12, its propose and apply prompts change@11's, and its verify prompt change@11's with one paragraph after the one that runs the checks: write nothing inside the place while they run, the report among it, and write the report once the run ends. A bare change SHALL run change@12 (`a-steps-report-is-written-where-no-gate-reads`).
+flume's own change@12 SHALL be change@11's statechart at version 12, its propose and apply prompts change@11's, and its verify prompt change@11's with one paragraph after the one that runs the checks: write nothing inside the place while they run, the report among it, and write the report once the run ends. A bare change SHALL run it where a lock records it (`a-steps-report-is-written-where-no-gate-reads`).
 
 #### Scenario: change@12 read
 
@@ -1022,5 +1022,30 @@ flume's own change@12 SHALL be change@11's statechart at version 12, its propose
 
 #### Scenario: A bare change runs change@12
 
-- **WHEN** a change named with no version is launched by a flume that holds change@1 to change@12, in a repository that locks nothing
+- **WHEN** a change named with no version is launched by a flume that holds change@1 to change@13, in a repository whose lock records `flume/change@12` at the hash flume holds it at
 - **THEN** status names `flume/change@12`, each session of its propose, apply and verify passes `full` from its kind, and change@12 hashes to the hash its release records
+
+### Requirement: change@13 is change@12 whose stages each give their agent's window
+
+flume's own change@13 SHALL be change@12's statechart at version 13,
+its three prompts change@12's, each stage's agent given Claude Code's
+own `autoCompactWindow` under `programs.claude.settings`: 600000 for
+propose and verify, which compare, and 400000 for apply, which builds.
+flume SHALL hold no field of its own for it, and a host's own value
+comes first (`each-stage-of-a-kind-declares-its-agents-window`). A bare
+change SHALL run change@13.
+
+#### Scenario: change@13 read
+
+- **WHEN** flume's own change@13 is read
+- **THEN** it is change@12's statechart at version 13, its prompts change@12's, each stage's one agent in `full` with `programs.claude.settings.autoCompactWindow` 600000 at propose and verify and 400000 at apply, and nothing else
+
+#### Scenario: Each stage's agent takes its window
+
+- **WHEN** a bare change runs through with the stand-in for Claude Code
+- **THEN** status gives `programs.claude.settings.autoCompactWindow` from the kind as 600000 for propose's agent, 400000 for apply's and 600000 for verify's
+
+#### Scenario: A bare change runs change@13
+
+- **WHEN** a change named with no version is launched by a flume that holds change@1 to change@13, in a repository that locks nothing
+- **THEN** status names `flume/change@13`, each session of its propose, apply and verify passes `full` from its kind, and change@13 hashes to the hash its release records

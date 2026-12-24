@@ -130,9 +130,14 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_change_name_taken,
         },
         Scenario {
-            name: "launch: a change launched naming no version runs change@12, the newest of flume's own, its region main at propose with one session whose agent is in full from the kind, and status names flume/change@12",
+            name: "launch: a change launched naming no version runs change@13, the newest of flume's own, its region main at propose with one session whose agent is in full from the kind, and status names flume/change@13",
             cites: &["22", "154", "19", "162"],
             run: no_version_named,
+        },
+        Scenario {
+            name: "launch: a change launched as change@12 runs change@12, its region main at propose with one session whose agent is in full from the kind, and status names flume/change@12",
+            cites: &["22", "154", "19", "162"],
+            run: change_12_named,
         },
         Scenario {
             name: "launch: a change launched as change@11 runs change@11, its region main at propose with one session whose agent is in full from the kind, and status names flume/change@11",
@@ -185,7 +190,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: change_1_named,
         },
         Scenario {
-            name: "launch: a launch naming change@13 is refused naming it and the versions flume holds, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 and 12, nothing made",
+            name: "launch: a launch naming change@14 is refused naming it and the versions flume holds, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 and 13, nothing made",
             cites: &["4", "22", "154"],
             run: a_version_flume_does_not_hold,
         },
@@ -195,7 +200,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_version_the_repository_does_not_hold,
         },
         Scenario {
-            name: "launch: a change named with no version, in a repository that locks nothing, is named flume/change@12 by status, one named change@11 flume/change@11, one named change@10 flume/change@10, one named change@9 flume/change@9, one named change@8 flume/change@8, one named change@7 flume/change@7, one named change@6 flume/change@6, one named change@5 flume/change@5, one named change@3 flume/change@3, one named change@2 flume/change@2, and one named change@1 flume/change@1",
+            name: "launch: a change named with no version, in a repository that locks nothing, is named flume/change@13 by status, one named change@12 flume/change@12, one named change@11 flume/change@11, one named change@10 flume/change@10, one named change@9 flume/change@9, one named change@8 flume/change@8, one named change@7 flume/change@7, one named change@6 flume/change@6, one named change@5 flume/change@5, one named change@3 flume/change@3, one named change@2 flume/change@2, and one named change@1 flume/change@1",
             cites: &["22", "154", "19"],
             run: the_identity_status_names,
         },
@@ -250,12 +255,12 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_carried_address,
         },
         Scenario {
-            name: "launch: a chore in a repository whose origin carries a user and a token runs in work, the stream the host names for its address, status giving the address acme/acme beside its repository and nothing holding the token",
+            name: "launch: a chore in a repository whose origin carries a user and a token runs in work, the stream the host's selector gives its address, status giving the address acme/acme beside its repository and nothing holding the token",
             cites: &["56", "143"],
             run: the_address_kept_and_given,
         },
         Scenario {
-            name: "launch: a place in a repository whose address is acme/acme takes the model and the label the host gives that address's tables at its start",
+            name: "launch: a place in a repository whose address is acme/acme takes the model the host gives that address's tables and the label its selector gives at its start",
             cites: &["32", "180"],
             run: its_starts_take_the_addresss_tables,
         },
@@ -357,6 +362,8 @@ fn a_drive_an_attachment_names(_: &()) -> Outcome {
         StreamHeld {
             name: "drv-a".into(),
             from: StreamFrom::Drive,
+            selector: None,
+            control: None,
         },
         "the place's stream, its drive's"
     );
@@ -390,6 +397,8 @@ fn no_drive_named(_: &()) -> Outcome {
         StreamHeld {
             name: DEFAULT_STREAM.into(),
             from: StreamFrom::Default,
+            selector: None,
+            control: None,
         },
         "the place's stream, local's"
     );
@@ -490,6 +499,8 @@ fn the_address_kept_and_given(_: &()) -> Outcome {
         StreamHeld {
             name: "work".into(),
             from: StreamFrom::HostRepository,
+            selector: Some(super::streams::matching(Some("acme/acme"), None)),
+            control: None,
         },
         "the place's stream"
     );
@@ -517,8 +528,10 @@ fn the_address_kept_and_given(_: &()) -> Outcome {
 }
 
 fn its_starts_take_the_addresss_tables(_: &()) -> Outcome {
-    // The address's tables are read at the start, for the model and the
-    // label (an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order).
+    // The address's tables are read at the start for the model, and its
+    // selectors for the label
+    // (an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order,
+    // the-hosts-selectors-give-a-places-stream-and-label-in-one-order).
     let world = World::new();
     world
         .git
@@ -528,7 +541,7 @@ fn its_starts_take_the_addresss_tables(_: &()) -> Outcome {
         .set_settings(Some("acme/acme"), "chore", every_stage_model("haiku"));
     world
         .host
-        .name_label(Some("acme/acme"), "chore", Some("construction"));
+        .name_label(Some("acme/acme"), Some("chore"), Some("construction"));
     let place = launched(&world.engine.launch(&launch("chore", "one", Some("x"))))?;
     let id = World::id("chore", "one");
     ensure_eq!(
@@ -545,6 +558,7 @@ fn its_starts_take_the_addresss_tables(_: &()) -> Outcome {
         Some(LabelHeld {
             name: "construction".into(),
             from: LabelFrom::HostRepositoryKind,
+            selector: Some(super::streams::matching(Some("acme/acme"), Some("chore"))),
         }),
         "the place's label"
     );
@@ -594,11 +608,17 @@ fn a_place_held_with_no_address(_: &()) -> Outcome {
 
 fn the_identity_status_names(_: &()) -> Outcome {
     let world = World::with_every_own_version();
-    let twelve = launched_as(&world, "change", "twelve")?;
+    let thirteen = launched_as(&world, "change", "thirteen")?;
+    ensure_eq!(
+        thirteen.identity.as_deref(),
+        Some("flume/change@13"),
+        "the identity of a change named with no version"
+    );
+    let twelve = launched_as(&world, "change@12", "twelve")?;
     ensure_eq!(
         twelve.identity.as_deref(),
         Some("flume/change@12"),
-        "the identity of a change named with no version"
+        "the identity of change@12"
     );
     let eleven = launched_as(&world, "change@11", "eleven")?;
     ensure_eq!(
@@ -696,7 +716,11 @@ fn launched_as(world: &World, kind: &str, name: &str) -> Result<flume_core::Plac
 }
 
 fn no_version_named(_: &()) -> Outcome {
-    a_chart_change_launched("change", 12)
+    a_chart_change_launched("change", 13)
+}
+
+fn change_12_named(_: &()) -> Outcome {
+    a_chart_change_launched("change@12", 12)
 }
 
 fn change_11_named(_: &()) -> Outcome {
@@ -889,10 +913,10 @@ fn change_1_named(_: &()) -> Outcome {
 
 fn a_version_flume_does_not_hold(_: &()) -> Outcome {
     let world = World::with_every_own_version();
-    let reason = refused(&world.engine.launch(&launch("change@13", "plan", Some("x"))))?;
+    let reason = refused(&world.engine.launch(&launch("change@14", "plan", Some("x"))))?;
     ensure!(
-        reason.contains("change@13")
-            && reason.contains("versions 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12"),
+        reason.contains("change@14")
+            && reason.contains("versions 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13"),
         "the refusal names not the version and the versions held: {reason}"
     );
     nothing_made(&world)

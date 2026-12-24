@@ -10,7 +10,7 @@
 - [x] 2.1 `devenv.nix` puts cargo-deny 0.20.2 in the shell, asserted of nixpkgs' build, and `check-toolchain.sh` holds it to that version. Check: `sluice exec <base> -- moon run root:toolchain`.
 - [x] 2.2 `deny.toml` lists the licenses that leave flume free, boom's with BSL-1.0 and CC0-1.0, reads every target and every feature, and clarifies LiveStore's crates to Apache-2.0 by their repository's `LICENSE`; `root:lint` runs `cargo deny --locked --workspace --config deny.toml check licenses`, its inputs `deny.toml`, `Cargo.toml`, `Cargo.lock` and each crate's `Cargo.toml`, tagged `check-fast` and `check-static` (design 1 to 4). Check: `sluice exec <base> -- moon run root:lint`.
 - [x] 2.3 `check-licenses-cases.sh` runs cargo-deny with the tree's `deny.toml` over scratch workspaces whose crate takes a path crate under MIT, under MIT OR GPL-3.0, under GPL-3.0, with no license, under LGPL-2.1 by a feature alone, and under AGPL-3.0 for another platform alone, and `root:lint-cases` runs it, tagged `check-fast` (design 5). Check: `sluice exec <base> -- moon run root:lint-cases`.
-- [x] 2.4 The delta of `the-gate` names `root:lint` among the root's checks and adds the requirement that no dependency binds flume's license. Check: `sluice exec <base> -- moon run root:changes`.
+- [x] 2.4 The delta of `the-gate` names `root:lint` among the root's checks and adds the requirement that no dependency binds flume's license. Check: `sluice exec <base> -- check-openspec`.
 
 ## 3. The words
 

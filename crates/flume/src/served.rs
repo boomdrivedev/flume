@@ -147,14 +147,14 @@
 //! (a-connected-host-registers-the-repositories-its-configuration-gives-each-drive).
 
 use crate::host::repositories::Repositories;
-use crate::line::{Bounds, Lines};
+use crate::line::{Bounds, Lines, Until};
 use crate::resident::LeadAsk;
 use crate::resident::{Say, GATHER};
 use flume_core::{Answer, Engine};
 use flume_seams::{DriveStore, DriveStores, Event, PlaceFacts, PlaceId};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -450,6 +450,8 @@ impl SocketDrive {
 /// a-hosts-own-bookkeeping-stays-apart-from-every-drive).
 pub struct SocketDrives {
     socket: Result<PathBuf, String>,
+    /// Each store given, by its drive, so each call gives the same one.
+    stores: Mutex<BTreeMap<String, Arc<SocketDrive>>>,
 }
 
 impl SocketDrives {
@@ -457,13 +459,21 @@ impl SocketDrives {
     /// `socket` holds the words that say why, and each read and commit answers
     /// with those words.
     pub fn new(socket: Result<PathBuf, String>) -> SocketDrives {
-        SocketDrives { socket }
+        SocketDrives {
+            socket,
+            stores: Mutex::default(),
+        }
     }
 }
 
 impl DriveStores for SocketDrives {
     fn store(&self, drive: &str) -> Arc<dyn DriveStore> {
-        Arc::new(SocketDrive::new(self.socket.clone(), drive))
+        self.stores
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(drive.to_string())
+            .or_insert_with(|| Arc::new(SocketDrive::new(self.socket.clone(), drive)))
+            .clone()
     }
 
     fn drives(&self) -> Result<Vec<String>, String> {
@@ -485,6 +495,14 @@ impl DriveStore for SocketDrive {
         })?;
         serde_json::from_value(answer["places"].clone())
             .map_err(|error| format!("flume host's places, {answer}, are not flume's: {error}"))
+    }
+
+    /// Those of flume host's answer of every place that `ids` names: the
+    /// socket has no ask for some of a store's places.
+    fn places_of(&self, ids: &BTreeSet<String>) -> Result<Vec<PlaceFacts>, String> {
+        let mut places = self.places()?;
+        places.retain(|place| ids.contains(&place.id));
+        Ok(places)
     }
 
     fn place(&self, id: &str) -> Result<Option<PlaceFacts>, String> {
@@ -762,7 +780,23 @@ impl flume_seams::Submitter for SocketSubmitter {
 /// say why. It waits for no settle, builds no core and starts no process
 /// (nothing-detached).
 pub fn settle_at(socket: &Path, settling: &Settling) -> Result<(), String> {
-    let answer = ask_at(socket, Some(&Ask::Settle(settling.clone())))?;
+    settle_bounded(socket, settling, Bounds::each(WITHIN))
+}
+
+/// Asks as [`settle_at`] does, and waits at most `within` in all, for the
+/// connection, the hello and the answer together. A hook that an agent
+/// waits on asks so
+/// (each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up).
+pub fn settle_within(socket: &Path, settling: &Settling, within: Duration) -> Result<(), String> {
+    let bounds = Bounds {
+        until: Some(Until::new(std::time::Instant::now() + within)),
+        ..Bounds::each(within)
+    };
+    settle_bounded(socket, settling, bounds)
+}
+
+fn settle_bounded(socket: &Path, settling: &Settling, bounds: Bounds) -> Result<(), String> {
+    let answer = asked_within(socket, Some(&Ask::Settle(settling.clone())), bounds)?;
     match answer.get("taken") {
         Some(Value::Bool(true)) => Ok(()),
         _ => Err(format!("flume host did not take the settle: {answer}")),
@@ -823,9 +857,12 @@ fn ask_at(socket: &Path, ask: Option<&Ask>) -> Result<Value, String> {
 /// why no answer came, or flume host's refusal. It waits at most `within`
 /// for each line, and puts no bound on the whole answer.
 fn asked_at(socket: &Path, ask: Option<&Ask>, within: Duration) -> Result<Value, String> {
-    let mut host = Lines::connect(socket, PEER, Bounds::each(within), |error| {
-        unanswered(socket, error)
-    })?;
+    asked_within(socket, ask, Bounds::each(within))
+}
+
+/// Asks as [`asked_at`] does, its waits bounded by `bounds`.
+fn asked_within(socket: &Path, ask: Option<&Ask>, bounds: Bounds) -> Result<Value, String> {
+    let mut host = Lines::connect(socket, PEER, bounds, |error| unanswered(socket, error))?;
     host.send(&crate::version::hello(), "the hello")?;
     let named = host.line("its hello")?;
     if named.get("version").and_then(Value::as_str).is_none() {
@@ -2517,6 +2554,30 @@ mod tests {
         served.handle.await.unwrap();
     }
 
+    #[test]
+    fn a_hooks_settle_ask_ends_at_its_moment() {
+        // flume host accepts the connection and answers nothing.
+        let socket = scratch("settle-silent").join("host.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        let accepted = std::thread::spawn(move || listener.accept().unwrap());
+        let asked = Settling {
+            place: "/p".into(),
+            on_quiet: false,
+        };
+        let began = std::time::Instant::now();
+        let words = settle_within(&socket, &asked, Duration::from_millis(300)).unwrap_err();
+        let took = began.elapsed();
+        assert_eq!(
+            words,
+            "flume host did not give its hello within 300ms, the most a client waits on its socket"
+        );
+        assert!(
+            took >= Duration::from_millis(300) && took < Duration::from_secs(5),
+            "the ask ended after {took:?}"
+        );
+        drop(accepted.join().unwrap());
+    }
+
     /// command-line's "A read with a control": a `read` ask gives the
     /// document of the stores. flume host serves the store of `local`,
     /// which holds one place and a `pause` of `work` answered done, and the
@@ -3154,6 +3215,34 @@ mod tests {
             // A drive with no socket refuses each call with the words that say why.
             let unsocketed = SocketDrive::new(Err("no state folder".into()), "local");
             assert_eq!(unsocketed.places(), Err("no state folder".to_string()));
+        });
+    }
+
+    /// A command reads those of a store's places that it names through the
+    /// socket's one ask of every place.
+    #[test]
+    fn the_socket_drive_reads_the_places_of_some_ids() {
+        kit::run(Setup::default(), |kit| async move {
+            let held = [a_place(ONE, "fix/one"), a_place(TWO, "fix/two")];
+            let (served, local) = over_a_store(&kit, &held);
+            let drives = SocketDrives::new(Ok(served.socket.clone()));
+            let asked = local.clone();
+            let (read, direct, none) = kit
+                .tasks()
+                .core(move || {
+                    let two = BTreeSet::from([TWO.to_string()]);
+                    let drive = drives.store("local");
+                    (
+                        drive.places_of(&two),
+                        asked.places_of(&two),
+                        drive.places_of(&BTreeSet::from(["f".repeat(32)])),
+                    )
+                })
+                .await;
+            assert_eq!(read, Ok(vec![held[1].clone()]));
+            assert_eq!(read, direct);
+            assert_eq!(none, Ok(vec![]));
+            assert_eq!(local.log.count("places"), 2, "{:?}", local.log.calls());
         });
     }
 

@@ -24,8 +24,9 @@ start ([two layers](/guides/agent-settings/#two-layers)):
 - `config.local.toml`, the local layer, read over the managed one key
   by key. It sets only a stream's `agents`, `priority`, `session` and
   `multiplexer`, the `session` it names for a kind or a kind's stage, a
-  label's `owed` and `reserved`, the `stream` and `label` of a
-  repository's kind, a repository or a kind, and every agents table.
+  label's `owed` and `reserved`, each selector's `stream` and `label`
+  ([local selectors](#the-local-layers-selectors)), and every agents
+  table.
   Each of a program's own settings and each program's `file` is a key
   of its own there. A local file that sets any other key, or that
   flume cannot read, is not taken at all, and status names each key or
@@ -79,11 +80,13 @@ effort = "high"
 instructions = "Check every scenario of the change's specs."
 
 # a clone whose origin is on no forge, named by its folder
-[repos."~/src/notes"]
+[[selectors]]
+match = { repository = "~/src/notes" }
 stream = "personal"
 
 # a clone whose origin is git@github.com:acme/acme.git, named by its address
-[repos."acme/acme"]
+[[selectors]]
+match = { repository = "acme/acme" }
 stream = "work"
 
 [repos."acme/acme".kinds.fix.agents]
@@ -111,7 +114,7 @@ attribution = { commit = "", pr = "", sessionUrl = false }
 | `fetcher` | `"git"`, `"sluice"` | The host's fetcher, through which each act reads the head of its base: a launch, a move of a standing role's checkout, a submit of a base place and a take, where the merge queue says the base lives, else at `origin`; and through which a launch records a default branch the copy lacks. `"git"` fetches for flume itself at a launch alone, one fetch of the remote in each floor of 10 seconds, which keeps when it began and ended in flume's state folder, and reads the copy for every other act. `"sluice"` asks sluice host, whose version must be 0.129.0 or later by SemVer precedence, for each head by its `refresh`, and flume calls no remote itself. The guard of an agent's call to a remote reads it too: under `"sluice"` it refuses `git fetch`, `git pull`, `git ls-remote` and `git remote update` in a place's own session, whatever the place's merge queue, and under `"git"` it lets them go ([the guard](/guides/claude-code/#what-each-hook-does)). `"git"` where none is given. The managed layer alone gives it: a local layer that sets it is not taken. Any other word refuses every command that builds flume's core, naming `host.fetcher`, `sluice` and `git`. |
 | `inbox` | `"millpond"` | The host's inbox, which keeps each standing follow of a drive whose sources this host runs, `sources`, as a source of the drive's settings ([a drive's follows](#a-drives-follows)). `"millpond"` reads the drive's settings with `millpond settings` and records new ones with `millpond settings --set`. With none, the host keeps no drive's follows. The managed layer alone gives it: a local layer that sets it is not taken. Any other word, or a value that is not a string, refuses the configuration, naming `host.inbox` and `millpond`. |
 | `sources` | a list of drives' ids, such as `["drv-a"]` | The drives whose sources this host runs. Each standing follow of such a drive becomes a source of the drive's settings on this host, through `inbox`, and a follow that ends leaves it ([a drive's follows](#a-drives-follows)). Name each drive on one host of the drive alone: two hosts that name one drive each record its settings, and the newest record stands. With none, the host records no drive's follows. The managed layer alone gives it: a local layer that sets it is not taken. A value that is not a list of non-empty ids refuses the configuration, naming `host.sources`, and a list that names a drive while `inbox` is not given refuses it, naming `host.inbox`. |
-| `pin` | a list of dotted keys, such as `"streams.work.agents"` | The keys the local layer may not set over the managed one. Each names a key the local layer could set, or a table of such keys, as `"streams.work"` does. A local key a pin holds is passed over, status naming it with its pin, and the rest of the local file is taken. |
+| `pin` | a list of dotted keys, such as `"streams.work.agents"` | The keys the local layer may not set over the managed one. Each names a key the local layer could set, or a table of such keys, as `"streams.work"` does, or `"selectors"`, which holds every local selector ([local selectors](#the-local-layers-selectors)). A local key a pin holds is passed over, status naming it with its pin, and the rest of the local file is taken. |
 
 ### A drive's follows
 
@@ -428,27 +431,101 @@ or the folder `--repository` names, and its place keeps it, so the
 place's later starts read the tables for that address. flume finds no
 clone by its address: `--repository acme/acme` is the folder
 `acme/acme`. Status gives each place's address beside its folder.
+The host's selectors name a repository the same way
+([`[[selectors]]`](#selectors)).
 
-### `stream`
+### `[[selectors]]`
 
-`stream` in `[repos."<repository>".kinds.<kind>]`, in
-`[repos."<repository>"]` and in `[kinds.<kind>]` names the stream of a
-place of that repository and kind, of that repository, or of that kind,
-in that order, where the launch and the intent name none. The
-configuration names the repository by its address, `<owner>/<name>`
-as its clone's `origin` gives it, matched exactly, else by its folder.
-The address's table comes first, whole
-([a repository's name](#a-repositorys-name)).
+The host's selectors give each place its stream and its label, in one
+table. Each `[[selectors]]` section is one selector:
 
-### `label`
+| Key | Values | Meaning |
+|---|---|---|
+| `match` | a table of `repository`, `kind` or both, each a string | the places the selector speaks for: those of the repository, of the kind, or of the kind in the repository. A repository is its address, `<owner>/<name>`, or its folder, a leading `~` your home ([a repository's name](#a-repositorys-name)) |
+| `stream` | a stream's name | the stream of a place it matches, where the launch names none |
+| `label` | one word of letters, digits, `-` and `_` | the label of a place it matches, read at each start |
 
-`label` in `[repos."<repository>".kinds.<kind>]` and in
-`[kinds.<kind>]` names the label of a place of that repository and
-kind, or of that kind, in that order. It is one word of letters,
-digits, `-` and `_`. A place's label is read at each start. The
-configuration names the repository by its address, matched exactly,
-else by its folder. The address's table comes first, whole
-([a repository's name](#a-repositorys-name)).
+A selector gives a `stream`, a `label` or both.
+
+```toml
+[[selectors]]
+match = { repository = "boomdrivedev/blueprints", kind = "research" }
+stream = "boomdrive-talks"
+
+[[selectors]]
+match = { kind = "fix" }
+label = "operation"
+
+[[selectors]]
+match = { repository = "boomdrivedev/blueprints" }
+stream = "boomdrive"
+label = "planning"
+```
+
+For a place, flume takes the first selector that gives what it asks, in
+one order: the selector for its repository and kind, then the one for
+its kind, then the one for its repository. Its stream and its label are
+each taken so, from the same selectors in the same order. The order is
+the match's: where a selector stands in the file changes nothing. Above,
+a research place of `boomdrivedev/blueprints` runs in `boomdrive-talks`
+and every other place of it in `boomdrive`; a fix of any repository has
+the label `operation`, and every other place of `boomdrivedev/blueprints`
+`planning`. A place's stream is taken at its launch: the launch's
+`--stream`, else the selectors', else its attached drive's own, else
+`default`, and holds until a live control's move of the place
+([a place's stream](/guides/agent-settings/#a-places-stream)). Its label is
+read at each start: the selectors', else its kind's own
+([labels](/guides/agent-settings/#labels)). Status gives each with the
+selector that gave it.
+
+A selector's `repository` matches a place's repository by its address,
+exactly, its case as written and with no star, where any selector names
+that address; otherwise it matches by its folder. Where one selector
+names `acme/acme`, a selector naming the folder of a clone of
+`acme/acme` gives its places nothing. Where none names the address, a
+selector naming the folder speaks for it, so a file that names
+repositories by folder reads as before.
+
+flume refuses the file, naming the selector by its match as TOML
+writes it, where:
+
+- `selectors` is not a list of tables;
+- two selectors have one match, a folder's `~` read as your home, so
+  `~/Code/acme` and `/home/you/Code/acme` are one:
+  `the selector { kind = "fix" }: two selectors have its match`;
+- a `match` is missing or empty, or holds a key but `repository` and
+  `kind`;
+- a selector gives neither a `stream` nor a `label`, or holds a key but
+  `match`, `stream` and `label`;
+- a value is not of its form, a `label` that is not one word of
+  letters, digits, `-` and `_` among them.
+
+#### The local layer's selectors
+
+The local layer may give `[[selectors]]` too, each read as the managed
+layer's are. A local selector's `stream` and `label` each replace those
+of the managed selector of the same match, the managed selector's other
+key kept, and a local selector whose match the managed layer has none
+of is added. Local selectors that refuse leave the whole local layer not
+taken, and status gives the fault. `[host] pin = ["selectors"]` passes
+over every local selector, status naming each by its match with the
+pin, and takes the rest of the local file. Status gives each selector's
+`stream` and `label` with its layer, as
+`selectors[{ kind = "fix" }].stream`.
+
+#### A stream or a label in another table
+
+A `stream` or a `label` in `[kinds.<kind>]`, `[repos."<repository>"]`
+or `[repos."<repository>".kinds.<kind>]` refuses the file: those tables
+keep the agents' settings alone. The words name the key and the
+selector to write in its place:
+
+```text
+kinds.fix.label: a place's label is given by the host's selectors, as [[selectors]] match = { kind = "fix" } label = "operation"
+```
+
+A local file that gives one is not taken, and status gives the same
+words.
 
 ### `[kinds.<kind>.agents]`
 
@@ -673,9 +750,14 @@ flume refuses the file, naming the key, for:
 - an `[agents.streams.<stream>]` naming a stream no `[streams]` table
   declares;
 - a key a stream, a pool or an account does not know;
-- a `label` that is not one word of letters, digits, `-` and `_`;
-- a `pin` that names no key the local layer could set and no table of
-  such keys;
+- a selector out of its form, naming it by its match
+  ([`[[selectors]]`](#selectors));
+- a `stream` or a `label` in `[kinds.<kind>]`, `[repos."<repository>"]`
+  or `[repos."<repository>".kinds.<kind>]`, naming the key and the
+  selector to write
+  ([a stream or a label in another table](#a-stream-or-a-label-in-another-table));
+- a `pin` that names no key the local layer could set, no table of such
+  keys and not `selectors`;
 - a `[host]` giving both `terminal` and `multiplexer`;
 - a `view` other than `terminal` and `app`;
 - a `multiplexer`, `terminal_app` or `title` that is not a string;
@@ -1072,7 +1154,7 @@ kind. A table holding both refuses the launch, naming the field.
 | `states.<state>.params` | a table | a stage's parameters: `agents`, `join`, `deliverables`, `prompt`, `on_fail`, `max_send_backs` ([a stage's sessions](/guides/kinds/#a-stages-sessions)); keys flume does not name are ignored | refused on a stage |
 | `states.<state>.final` | `true`, `false` | its region's run is over once it holds the state | `false` |
 | `states.<state>.decision` | `{ kind, answers }` | a question its caller answers while the region holds the state | none |
-| `states.<state>.transitions` | an array of `{ when, to }` | where the region moves, and on what: `final`, a stage's end; `response`, an answer; `ev`, one of `region.entered`, `place.submission` and `place.submissions` | none |
+| `states.<state>.transitions` | an array of `{ when, to }` | where the region moves, and on what: `final`, a stage's end; `response`, an answer; `ev`, one of `region.entered`, `stage.exit`, `place.submission` and `place.submissions` | none |
 | `landing_fix` | a kind's identity | refuses the launch, until a statechart kind's landing fix is designed | none |
 
 [Kinds](/guides/kinds/) says what each deliverable needs and how
@@ -1089,6 +1171,7 @@ lists what a prompt may ask for.
 | `FLUME_RECIPIENT` | `launch`, `wait`, `inbox` | the recipient where a command names none |
 | `FLUME_AGENT`, `FLUME_SECRET` | `needs`, `ack`, `hook` | the identity and secret of the agent's start, set by flume on each agent |
 | `FLUME_PLACE`, `FLUME_STAGE` | `hook`, `wait`, `inbox` | the agent's place and stage; a command run in a role's run takes its role from `FLUME_PLACE` |
+| `FLUME_RECORD` | `hook`, `ack started`, `ack received` | the file of the start's record in the place's own folder, set by flume on each agent whose profile reads that it started; where it is unset, the acks ask flume host for the record |
 | `FLUME_BRANCH` | `hook` | the place's branch, set by flume on an agent only where its place has one; the guard refuses a submit, merge or push only where it is set, never in a standing role's session |
 | `HERDR_*` | the herdr terminal | the pane a command runs in, read as its session; stripped from every herdr call flume makes and from every `sluice` command it runs |
 | `REX_BLOCK`, `REX_SERVER` | the Rex terminal | the block a command runs in, on its server, read as its session; every `REX_*` stripped from every Rex call flume makes and from every `sluice` command it runs |

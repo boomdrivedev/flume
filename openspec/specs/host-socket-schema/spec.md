@@ -12,7 +12,7 @@ The schema of flume host's socket SHALL be `sockets/flume-host/` of the copy of 
 #### Scenario: weir reads the schema
 
 - **WHEN** the test `the_generated_rust_is_what_weir_writes` reads the version folders of the pinned copy's `sockets/flume-host/` through `weir_schema` in a store's form
-- **THEN** weir refuses nothing, and reads versions 1 to 7
+- **THEN** weir refuses nothing, and reads versions 1 to 8
 
 #### Scenario: No schema folder of flume's own
 
@@ -22,7 +22,7 @@ The schema of flume host's socket SHALL be `sockets/flume-host/` of the copy of 
 #### Scenario: Each version the crate gives is marked stable
 
 - **WHEN** the test `each_version_the_crate_gives_is_marked_stable` reads `marks.json` of the pinned copy's `sockets/flume-host/`
-- **THEN** it marks each of versions 1 to 7 `stable` (`each-tool-offers-only-schema-versions-the-cloud-speaks`)
+- **THEN** it marks each of versions 1 to 8 `stable` (`each-tool-offers-only-schema-versions-the-cloud-speaks`)
 
 ### Requirement: The socket's Rust is what weir's generator writes from its schema
 
@@ -185,7 +185,7 @@ A drive's `id`, in `Drives` and in `Repositories`, SHALL be a string of 1 to 128
 #### Scenario: The socket's versions and names
 
 - **WHEN** the test `the_sockets_versions_and_names_are_weirs` reads the versions and the names that flume-host-socket gives
-- **THEN** the versions are 1 to 7, and the names are `v1.Capacity`, `v2.Drives`, `v2.Repositories`, `v3.DriveRepositories`, `v4.Capacity`, `v4.Spoken`, `v5.Versions`, `v6.DriveFollows` and `v7.DriveFollows`
+- **THEN** the versions are 1 to 8, and the names are `v1.Capacity`, `v2.Drives`, `v2.Repositories`, `v3.DriveRepositories`, `v4.Capacity`, `v4.Spoken`, `v5.Versions`, `v6.DriveFollows`, `v7.DriveFollows`, `v8.DrivePhases` and `v8.Drives`
 
 ### Requirement: Version 3 holds one drive's registered repositories
 
@@ -361,7 +361,7 @@ A follow's `id` SHALL be a lowercase version 4 UUID, its `channel` 1 to 64 lette
 #### Scenario: Alike with version 7
 
 - **WHEN** the test `the_generated_rust_is_what_weir_writes` runs `weir_schema::check` with the pinned copy's version folders and the crate's Rust folder
-- **THEN** it finds no difference, and the folder holds `mod.rs`, `v1.rs`, `v2.rs`, `v3.rs`, `v4.rs`, `v5.rs`, `v6.rs` and `v7.rs` and no other file
+- **THEN** it finds no difference, and the folder holds `mod.rs`, `v1.rs`, `v2.rs`, `v3.rs`, `v4.rs`, `v5.rs`, `v6.rs`, `v7.rs` and `v8.rs` and no other file
 
 #### Scenario: Each example of versions 5 to 7
 
@@ -381,3 +381,35 @@ In `v5.Versions`, `set` SHALL be a version or null, and `tools` SHALL hold 1 to 
 
 - **WHEN** the same test checks `v5.Versions` whose `set` is `v0.55.4`, the empty string or a version of 65 characters, one whose tool's version is `latest`, one naming no tool, 65 tools, or a tool `Weir`, `-flume` or `flume host`, one holding `host` beside its own fields, and one whose tool holds `path`
 - **THEN** the check refuses each, naming `v5.Versions` and the place
+
+### Requirement: Version 8 holds the drives with their stores, and a drive's phases
+
+Version 8 SHALL hold two messages, which the cloud sends, each naming `boomdrive.account.write`. `Drives` SHALL require `drives`, each drive requiring `id` and `stores` and holding at most `name` beside them. `DrivePhases` SHALL require `drive`, `defaults` and `exceptions`, and flume host SHALL read none. Versions 1 to 7 SHALL be as before, byte for byte (`a-released-schema-version-only-grows`).
+
+#### Scenario: The two messages, their permission and their fields
+
+- **WHEN** the test `version_eight_holds_the_drives_with_their_stores` reads version 8 through `weir_schema` in a store's form
+- **THEN** version 8 holds `v8.DrivePhases` and `v8.Drives` and no other message, each names `boomdrive.account.write`, `v8.Drives` requires `drives`, each of its drives requires `id` and `stores`, and `v8.DrivePhases` requires `drive`, `defaults` and `exceptions`
+
+### Requirement: Version 8's drives take their forms
+
+`v8.Drives` SHALL hold at most 256 drives, possibly none. A drive's `stores` SHALL hold any number of stores, possibly none, each a lowercase letter and then at most 31 lowercase letters and digits. The message and each drive SHALL hold no field they do not name.
+
+#### Scenario: Drives that read
+
+- **WHEN** the test `version_eights_drives_take_their_forms` checks `v8.Drives` with one drive of the stores `flume` and `timber`, with a drive of no name and no stores, with a store of 32 characters, with no drive, and with 256 drives
+- **THEN** the check takes each
+
+#### Scenario: Drives that do not read
+
+- **WHEN** the same test checks `v8.Drives` with a drive that has no `stores`, a store `Flume`, a store `no-store`, a store of 33 characters, a drive holding `repositories`, a field `account` beside `drives`, and 257 drives
+- **THEN** the check refuses each, naming `v8.Drives` and the place
+
+### Requirement: Version 8's Rust is what weir's generator writes
+
+`crates/flume-host-socket/src/generated/` SHALL hold `v8.rs` beside `v1.rs` to `v7.rs`, as weir's generator writes it from the pinned copy, and the crate SHALL give `flume_host_socket::v8` beside `v1` to `v7`.
+
+#### Scenario: Each example of version 8
+
+- **WHEN** the test `each_example_reads_through_its_type_and_its_schema` runs over the pinned copy
+- **THEN** `v8.DrivePhases` and `v8.Drives` each give an example, each passes its JSON Schema, and each comes back from its Rust type as the same JSON

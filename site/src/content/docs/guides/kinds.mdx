@@ -29,7 +29,7 @@ flume carries three kinds in its binary:
 All three land: once the last stage delivers, flume submits the place
 to the merge queue. A failed or conflicting submission goes back to
 `code`, the stage each kind names for a failure, with the merge queue's
-words in its prompt. The newest `change`, `change@12`, runs the same
+words in its prompt. The newest `change`, `change@13`, runs the same
 three stages as a statechart kind, named `propose`, `apply` and
 `verify`, and goes back to `apply`
 ([the versions of `change`](#where-kinds-come-from)).
@@ -112,8 +112,8 @@ that resolves to nothing refuses the launch, naming what each source
 holds, and makes nothing.
 
 flume's own kinds are `flume/fix@1`, `flume/fix@2`, `flume/chore@1`,
-`flume/chore@2` and `flume/change@1` to `flume/change@12`. A bare name
-takes the newest, `change@12`, `chore@2` or `fix@2`, unless a lock
+`flume/chore@2` and `flume/change@1` to `flume/change@13`. A bare name
+takes the newest, `change@13`, `chore@2` or `fix@2`, unless a lock
 records another. `change@1` to `change@5` share their stages,
 `construct`, `code` and `verify`, and differ in how they code a change:
 
@@ -187,6 +187,14 @@ once their run ends. The merge queue records a run of the checks only
 where the place holds exactly the head that the run read, so a file
 written inside the place while they run leaves the run unrecorded.
 
+`change@13` is `change@12` whose stages each give their agent Claude
+Code's own `autoCompactWindow`, the size its context reaches before
+Claude Code compacts it: 600000 tokens for `propose` and `verify`, which
+read and compare, and 400000 for `apply`, which builds. A host that
+wants another gives it for the kind or one stage, as
+`[kinds.change.agents.stages.apply.programs.claude.settings]`
+([a program's own settings](/guides/agent-settings/#a-programs-own-settings)).
+
 A repository that wants to stay on `change@5` or `change@6` locks
 `flume/change@5` or `flume/change@6`
 ([the version a launch takes](#the-version-a-launch-takes)).
@@ -195,7 +203,7 @@ A repository that wants to stay on `change@5` or `change@6` locks
 that they give their agents `full`
 ([flume's own kinds](/guides/agent-settings/#flumes-own-kinds))
 and say in each prompt that stopping short is the agent's one way to
-ask. `change@5` to `change@12` do both too.
+ask. `change@5` to `change@13` do both too.
 
 A place keeps the kind its launch read for its whole life
 ([a place keeps its kind](#a-place-keeps-its-kind)). `flume status`
@@ -373,7 +381,8 @@ reaches any hibernating stage, and a drop drops its place.
 The person can also write notes on what is accepted, as they read the
 book, and send them in one act. A launch that names an origin keeps it
 on its host, with what launching its kind again needs, after its place
-is tidied. Each watch of `flume host` reads the sends after its own
+is tidied. The drive's notes keep no stream for it: a place's stream is
+the host's to give each launch, never one place's to hand on. Each watch of `flume host` reads the sends after its own
 position, once for each drive whose places proposed, and for each
 origin a send's notes are on that this host keeps, it launches the
 earlier place's kind again in a new place. A note on a version that no
@@ -386,9 +395,16 @@ place of this host proposed launches nothing here.
 - **Its base and recipients.** The new place runs the earlier place's
   kind by its source and name, at its base's revision now, or the
   declaration its launch carried. It is in the same repository and
-  drive, on the same base, in the same stream, at the same priority,
-  with the same recipients and intent, and with no settings, holds or
-  mark of its own.
+  drive, on the same base, at the same priority, with the same
+  recipients and intent, and with no settings, holds or mark of its
+  own.
+- **Its stream.** Its launch names none, so it takes its stream as any
+  such launch does: the host's selectors for its repository and kind,
+  else its drive's own stream, else `default`
+  ([a place's stream](/guides/agent-settings/#a-places-stream)). It
+  never takes the earlier place's: a `study` that ran in `east` by its
+  launch, on a host whose selector of `match = { kind = "study" }`
+  gives `talks`, has its notes answered in `talks`.
 - **Its brief.** One line asks for new versions that answer each note,
   proposed under the new place's own origin. Then each note, with its
   claim and version, its paragraph, its person, its words and the words
@@ -690,7 +706,9 @@ next, in `{{words}}`.
 
 The run is over once every top region holds a final state. A kind that
 lands is then submitted through the merge queue, once none of its
-sessions is live; one that does not land waits on you, and `flume done`
+sessions is live, or ends with nothing submitted where it holds no
+change against its base ([nothing left to do](#nothing-left-to-do)). One
+that does not land waits on you, and `flume done`
 ends it. The submission's outcome is evidence the statechart reads:
 `place.submission` reads `open` while it is in flight, then `landed`,
 `failed`, `conflict`, `withdrawn` or `refused`. A transition out of a
@@ -800,10 +818,12 @@ place's location, `FLUME_STAGE`, its stage, and `FLUME_PLACE_ID`, the
 place's id in flume's store, which status gives as the place's
 `store_id`. A later launch can take the same location, so an output
 that names its run names it by `FLUME_PLACE_ID`: a planning run's
-proposal is one, and names the planning run that made it. The start's
-record holds the digest of each of these, so a run whose
-`FLUME_PLACE_ID` differs from its start's record began otherwise and
-runs nothing.
+proposal is one, and names the planning run that made it. A run that
+follows a conflict reads `FLUME_CONFLICT_REVISION` too, as
+[After a conflict](#after-a-conflict) says. The start's record holds the
+digest of each of these, so a run whose `FLUME_PLACE_ID` or
+`FLUME_CONFLICT_REVISION` differs from its start's record began
+otherwise and runs nothing.
 
 #### Its end
 
@@ -820,7 +840,9 @@ output's path.
 The stage ends `passed` once its run delivered, and `failed` once it
 failed, where its state has a transition reading `{ final = "failed" }`
 and its failures taken are fewer than its `max_send_backs`. The next
-stage of agents then starts with the failure as its `{{words}}`.
+stage of agents then starts with the failure as its `{{words}}`. A
+transition may also read the exit itself
+([nothing left to do](#nothing-left-to-do)).
 Otherwise the stage keeps working, and the place waits on you for the
 failed command stage, stalled after five minutes as for any wait.
 
@@ -831,11 +853,151 @@ refused, since a command takes no prompt. `flume stop` ends a run with
 no `--force`: the stage then neither ends nor moves on, and waits for a
 retry or a drop.
 
+#### Nothing left to do
+
+A script can find that there is nothing to change: the pins it moves
+already stand at their newest versions. Give that its own exit code, and
+let the kind read it with `stage.exit`. Any code but 0 serves, and flume
+gives none of them a meaning of its own:
+
+```sh
+#!/bin/sh
+# .config/bin/move
+set -eu
+
+update-pins "$@"
+if git diff --quiet -- pins.lock; then
+  echo "every pin stands at its newest version"
+  exit 4
+fi
+git commit -m "chore(deps): move the pins" -- pins.lock
+```
+
+```toml
+# .config/flume.toml
+[kinds.update.regions.main.states.move]
+machine = "command"
+params = { command = ["bin/move", "--level", "{{params}}"], max_send_backs = 1 }
+transitions = [
+  { when = { final = "passed" }, to = "passed" },
+  { when = { ev = "stage.exit", is = 4 }, to = "passed" },
+  { when = { final = "failed" }, to = "fix" },
+]
+```
+
+- **The exit comes first.** A transition on `stage.exit` is taken before
+  one on `{ final = "failed" }`, in whatever order the state lists them.
+  `failed` takes each exit that no transition names, so above an exit 4
+  goes to `passed`, and any other failure to `fix`.
+- **One bound holds for both.** The run still reads `failed`, with its
+  exit. A failure taken by its exit counts toward `max_send_backs` once,
+  as one taken by `failed` does, and a stage of agents that starts next
+  has it in its `{{words}}`. Once the bound is reached, neither takes a
+  failure on to another try, and the place waits on you.
+- **An exit that ends the work has no bound.** A transition on
+  `stage.exit` to a final state of one of the kind's own regions is taken
+  however many failures came before, since it asks for no other try. So
+  the exit 4 above goes to `passed` even after `max_send_backs` is spent.
+  The bound still holds for `failed`, and for the final state of a region
+  nested in a state.
+- **Only the command stage's own state reads it.** `stage.exit` reads
+  nothing in any other state, for a stage of agents, for a run that
+  stopped with no exit recorded, or for one that began otherwise than its
+  start recorded.
+
+The place then ends by itself. Where a place would be submitted and
+holds no change against its base, flume submits nothing: its work is
+over as `done`, and its place is tidied. This holds for every kind that
+lands, whether a script or an agent did the work. flume compares the
+files at the branch's head with those of the base's revision that the
+branch last took in. Commits that add up to no change count as none, and
+what the base gained since does not matter. The branch is kept where it
+holds commits that its base lacks. A place whose files flume cannot
+compare is submitted.
+
+Its launcher gets a notice of the end `over/nothing`, whose words name
+the base and its revision:
+
+```text
+nothing was left to do: update--weekly holds the files of main at 4f2a91c, so nothing is submitted
+```
+
+#### After a conflict
+
+Two changes that scripts made can touch one file, such as a lock file,
+and the merge queue then finds the second in conflict. A script can make
+its change again on the work it conflicts with, with no agent. Send the
+conflict back to the command stage from the kind's final state:
+
+```toml
+# .config/flume.toml
+[kinds.update.regions.main.states.passed]
+final = true
+transitions = [
+  { when = { all = [
+    { ev = "place.submission", is = "conflict" },
+    { ev = "place.submissions", lte = 2 },
+  ] }, to = "move" },
+]
+```
+
+While the place's newest submission stands in conflict, each run of a
+command stage, a retry's among them, reads `FLUME_CONFLICT_REVISION`:
+the base's revision that the merge queue tested against. A first run,
+and a run after a submission that failed, has no such variable, so one
+script serves them all:
+
+```sh
+#!/bin/sh
+# .config/bin/move
+set -eu
+
+if [ -n "${FLUME_CONFLICT_REVISION:-}" ]; then
+  # Take in the work this change conflicts with. The base's side of
+  # pins.lock stands, since the pins are moved again below. Any other
+  # file in conflict fails the commit, and so the script.
+  git merge --no-edit "$FLUME_CONFLICT_REVISION" || {
+    git checkout --theirs -- pins.lock
+    git add pins.lock
+    git commit --no-edit
+  }
+fi
+
+update-pins "$@"
+if git diff --quiet -- pins.lock; then
+  exit 4
+fi
+git commit -m "chore(deps): move the pins" -- pins.lock
+```
+
+flume merges and commits nothing itself: the script does. It merges the
+revision and never rebases, so each commit already on the place's branch
+stays.
+
+- **The run delivers.** The conflict is settled: the kind goes on, no
+  later stage is told of it, and the place is submitted again.
+- **The run finds nothing left to do.** The work that landed first
+  already moved the pins as far, so the script exits 4 after its merge.
+  The branch then holds the files of the revision it merged, and the
+  place ends with nothing submitted
+  ([nothing left to do](#nothing-left-to-do)). Where an earlier commit
+  of the branch still changes another file, the place is submitted.
+- **The run fails.** Where the stage's state takes its failure to a
+  stage of agents, as `move` does to `fix`, the agent takes over. Its
+  `{{words}}` hold the merge queue's words, the files contested and the
+  revision, and then how the command failed. flume cleans nothing up, so
+  the agent finds the place as the script left it, a merge half done
+  among it.
+- **The conflicts pass the limit.** The kind sets the limit: above, a
+  conflict of the third submission matches no transition, and the place
+  waits on you with the merge queue's words.
+
 ### What a statechart kind may name
 
 flume binds two templates, `stage` and `command`, one rule,
-`every-file`, and three evidences a transition may read:
+`every-file`, and four evidences a transition may read:
 `region.entered`, when its region entered the state it holds;
+`stage.exit`, the exit of the state's command, once it ended;
 `place.submission`, the outcome of the place's newest submission; and
 `place.submissions`, how many times flume submitted it. A kind
 performs no effect of its own: each template starts its sessions.
@@ -845,7 +1007,7 @@ making nothing, where it names:
 
 - a template other than `stage` and `command`, or a rule other than
   `every-file`;
-- an evidence other than those three, or any effect;
+- an evidence other than those four, or any effect;
 - a stage with no `prompt`, no deliverable, or one flume cannot read;
 - `{{file}}` in a deliverable of a stage whose agents are a list;
 - a `count:<n>` join above the agents a stage lists;

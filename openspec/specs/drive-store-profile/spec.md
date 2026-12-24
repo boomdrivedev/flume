@@ -73,6 +73,15 @@ The store's end SHALL run on flume host's tracker, under a child of its stop tok
 - **WHEN** the test `the_store_ends_with_its_token_and_lets_its_lock_go` commits a place through the profile, then stops the tasks the store was opened on as flume host's stop does, cancelling their token and waiting on each of their tasks
 - **THEN** a call on the profile answers that the store is shut, and the store opens again over the same folder with the place
 
+### Requirement: The profile reads some places in one query of each table
+
+The profile SHALL give the places of a set of ids, as `places` gives them, with one query of each table for the whole set, however many ids it holds, under one hold of the lock of the store's connection. It SHALL read no other place's rows for them, since the store keeps every place that ended.
+
+#### Scenario: Five places among fifty that ended
+
+- **WHEN** the unit test `some_places_are_read_in_the_queries_of_one` commits 50 places that ended and 5 that stand through the profile, reads one of the 5 by its id and then the 5 by theirs, ends one of them and reads the 5 again
+- **THEN** each read gives those places alone, equal to `places`' own, the read of 5 in as many queries as the read of 1, and the last read gives the end
+
 ### Requirement: The profile reads one place
 
 The profile SHALL give one place's facts by its id from its tables, as `places` gives that place, or none where the store does not hold it.
@@ -208,12 +217,17 @@ The profile SHALL hold each `LiveControlAnswered` of a commit against the contro
 
 ### Requirement: The tables hold each live control and its answers
 
-The profile's tables SHALL hold each live control by its id, with its act and its time, and each answer of it by the control and the host, with whether it was done, its words and its time. A live control SHALL change no place's row, as the fold changes no place.
+The profile's tables SHALL hold each live control by its id, with its act and its time, and each answer of it by the control and the host, with whether it was done, its words and its time. A live control SHALL change no place's row but a move's: its first answer, where done, SHALL set the place's stream now, the launch's stream kept beside it, as the fold does (`flumes-store-records-each-wait-for-room-and-each-priority`).
 
 #### Scenario: A place with a move answered not done
 
 - **WHEN** the test `the_tables_give_what_the_events_mean` commits, through the profile and through the fold, a place's `v3.PlaceLaunched` in `work`, and a `move` of it to `personal` answered not done
 - **THEN** the profile's `places` equals the fold's, giving the place its launch's stream `work`
+
+#### Scenario: A place with a move answered done
+
+- **WHEN** the same test then commits, through the profile and through the fold, a second `move` of the place to `personal` answered done
+- **THEN** the profile's `places` equals the fold's, giving the place the stream `personal` and its launch's stream `work`
 
 ### Requirement: The profile reads each launch's offers, takes and declines in its settled order
 

@@ -84,6 +84,7 @@ happens:
 | `submission refused` | the merge queue refused the submission |
 | `stalled: <move>` | the place waited on its caller under no hold's words past its bound |
 | `dropped`, `done` | the place was dropped, or declared done; sent as no notice, it waits for each recipient that is no role's address ([the end of a place's work](#the-end-of-a-places-work)) |
+| `nothing was left to do` | the place held no change against its base, so flume submitted nothing and its work is over as `done`; its words name the base and its revision |
 
 Each end is a **delivery** to each of its recipients, recorded once in
 the store of its place's drive by the write that records the end, and
@@ -238,6 +239,12 @@ defaults, so it names the others the place's ends are for beside it:
   flume sends no notice of it to any recipient, and wakes no role for
   it. It waits for each recipient that is no role's address, and for no
   one where every recipient is one.
+- A place that would be submitted and holds no change against its base
+  ends with nothing submitted, keyed `over/nothing` in place of
+  `over/done`. No caller asked for this end, so flume sends it as it
+  sends a stage's: by a notice to each recipient, a role's address among
+  them, whose run it wakes. A wait on the submission answers it, and
+  exits 0.
 - Once the place is tidied, its record stays while an end is pending,
   so `flume status <place>` still reads it:
 
@@ -665,8 +672,12 @@ flume stop change--plan --force
 
 Where the start is that of a statechart's session at work, the notice
 gives `flume retry <place> --stage <stage> --force`, which ends that
-agent alone. While the terminal does not answer whether the agent runs,
-either is refused, since there is no agent yet to end.
+agent alone.
+
+While the terminal has not answered for a start whose open it gave no
+answer, flume refuses a stop, a retry or a drop of the place, forced or
+not. The notice then names no command and says there is nothing to run,
+even where another agent of the place is the one that outlives its start.
 
 ## The answer's key
 

@@ -6,11 +6,26 @@
 //! copies one (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
 //! A clue is display only: nothing flume decides reads one back.
 
+use crate::joined::SharedState;
 use crate::start::Starts;
-use crate::terminals::{add, Terminals};
-use crate::{label, side_by_side, BaseClues, Engine, GroupStatus, PlaceClues};
+use crate::terminals::{add, ShownIn, TerminalAsks, Terminals};
+use crate::{
+    label, side_by_side, BaseClues, Engine, GroupStatus, PlaceClues, PlaceStatus, TerminalStatus,
+};
 use flume_seams::*;
 use std::collections::BTreeMap;
+
+/// What one status read of the terminals for its host's part: what the
+/// host's own keeps, each terminal the host binds, and each base's clues.
+pub(crate) struct TerminalsRead {
+    pub kept: Vec<String>,
+    pub terminals: Vec<TerminalStatus>,
+    pub bases: Vec<BaseClues>,
+}
+
+/// A base a live place stands on, by one of its places, with its count and
+/// the terminals its places run in.
+type CountedBase = (PlaceRef, BaseCount, Terminals);
 
 impl Engine {
     /// The clues of a live place with a current stage, its agent's state
@@ -28,7 +43,7 @@ impl Engine {
         }
         let index = held.current?;
         let stage = &held.stages[index];
-        let agent = stage.start.as_ref().filter(|start| !start.exited());
+        let agent = current_agent(held);
         let state = match agent {
             Some(_) if stage.state == StageState::Starting => "starting".to_string(),
             Some(start) => {
@@ -45,9 +60,9 @@ impl Engine {
         })
     }
 
-    /// The place's clues as status gives them, with where the terminal
-    /// shows them; its agent's state and its current stage's group as
-    /// status read them.
+    /// The place's clues as status gives them, its agent's state and its
+    /// current stage's group as status read them; where the terminal shows
+    /// them is for `read_terminals` or `read_shown` to give.
     pub(crate) fn place_clues(
         &self,
         held: &HeldState,
@@ -55,24 +70,95 @@ impl Engine {
         group: Option<&GroupStatus>,
     ) -> Option<PlaceClues> {
         let clues = self.clues(held, state, group)?;
-        let mut shown_at = self
-            .place_terminal(held)
-            .map(|terminal| terminal.shown_at(&held.place.place_ref(), clues.agent.as_ref()))
-            .unwrap_or_default();
-        shown_at.base = None;
-        shown_at.bases.clear();
         Some(PlaceClues {
             title: format!("{} · {}", clues.stage, clues.state),
             display_agent: held.place.short(),
             stage: clues.stage,
             state: clues.state,
-            shown_at,
+            shown_at: ShownAt::default(),
         })
+    }
+
+    /// The one reading of each terminal that a status takes, once its
+    /// `places`, those of `held` in their order, are read: where each
+    /// place's clues show, given to `places`, and what the host's part
+    /// gives of the terminals and of the bases of `every`
+    /// (status-reads-each-fact-where-it-lives-and-changes-nothing).
+    pub(crate) fn read_terminals(
+        &self,
+        held: &[&HeldState],
+        places: &mut [PlaceStatus],
+        every: &[SharedState],
+        agents: &BTreeMap<PlaceId, AgentState>,
+    ) -> TerminalsRead {
+        let mut asks = TerminalAsks::default();
+        let placed: Vec<Option<ShownIn>> = held
+            .iter()
+            .zip(places.iter())
+            .map(|(held, status)| self.ask_shown(held, status, &mut asks))
+            .collect();
+        let based: Vec<(CountedBase, Vec<ShownIn>)> = self
+            .counted_bases(every, agents)
+            .into_iter()
+            .map(|base| {
+                let shown = base
+                    .2
+                    .iter()
+                    .map(|terminal| {
+                        let place = base.0.clone();
+                        asks.shown(terminal, ShownFor { place, agent: None })
+                    })
+                    .collect();
+                (base, shown)
+            })
+            .collect();
+        let own = asks.kept(&self.terminal);
+        let bound = self.host_terminals();
+        let keeping: Vec<usize> = bound
+            .iter()
+            .map(|bound| asks.kept(&bound.terminal))
+            .collect();
+        let read = asks.read();
+        for (status, at) in places.iter_mut().zip(placed) {
+            give_shown(status, at, &read);
+        }
+        let kept = keeping.iter().map(|at| read[*at].kept.clone()).collect();
+        TerminalsRead {
+            kept: read[own].kept.clone(),
+            terminals: self.terminals_status(bound, kept),
+            bases: based
+                .into_iter()
+                .flat_map(|(base, at)| base_clues(base, &at, &read))
+                .collect(),
+        }
+    }
+
+    /// Where the terminal shows the clues of `status`, that of the one
+    /// place `held`, read for it alone.
+    pub(crate) fn read_shown(&self, held: &HeldState, status: &mut PlaceStatus) {
+        let mut asks = TerminalAsks::default();
+        let at = self.ask_shown(held, status, &mut asks);
+        give_shown(status, at, &asks.read());
+    }
+
+    /// Asks where the terminal of `held` shows the clues that `status`
+    /// gives of it; nothing where it gives none or no terminal answers.
+    fn ask_shown(
+        &self,
+        held: &HeldState,
+        status: &PlaceStatus,
+        asks: &mut TerminalAsks,
+    ) -> Option<ShownIn> {
+        status.clues.as_ref()?;
+        let terminal = self.place_terminal(held).ok()?;
+        let place = held.place.place_ref();
+        let agent = current_agent(held).map(|start| start.identity.clone());
+        Some(asks.shown(&terminal, ShownFor { place, agent }))
     }
 
     /// The count of the live places of `every` of `place`'s repository on
     /// its base, by what they do.
-    pub(crate) fn base_count(&self, every: &[HeldState], place: &PlaceRecord) -> BaseCount {
+    pub(crate) fn base_count(&self, every: &[SharedState], place: &PlaceRecord) -> BaseCount {
         let mut base = BaseCount::default();
         for other in every {
             if other.phase == Phase::Live
@@ -106,27 +192,25 @@ impl Engine {
         })
     }
 
-    /// Every repository's base a live place of `every` stands on, with its count, the
-    /// count's one line as show gives it, and where the terminal shows it.
-    /// A base comes once for each of its workspaces that each terminal its
-    /// places run in names, each with the one count. It comes once with
-    /// what a terminal names of it when that terminal names no workspace
-    /// of each session. Each agent is counted by its state in `agents`, and
+    /// Every repository's base a live place of `every` stands on, with its
+    /// count and each terminal its places run in, the host's own where none
+    /// answers. Each agent is counted by its state in `agents`, and
     /// an agent that status did not read is read once, the places side by
     /// side, its life through the status's one memo of each start's life
     /// (status-reads-each-fact-where-it-lives-and-changes-nothing,
     /// one-observation-says-whether-a-starts-agent-lives).
-    pub(crate) fn bases(
+    fn counted_bases(
         &self,
-        every: &[HeldState],
+        every: &[SharedState],
         agents: &BTreeMap<PlaceId, AgentState>,
-    ) -> Vec<BaseClues> {
+    ) -> Vec<CountedBase> {
         let live: Vec<&HeldState> = every
             .iter()
+            .map(|held| &**held)
             .filter(|held| held.phase == Phase::Live)
             .collect();
         let states = side_by_side(&live, |held| self.counted_state(held, agents));
-        let mut bases: Vec<(PlaceRef, BaseCount, Terminals)> = vec![];
+        let mut bases: Vec<CountedBase> = vec![];
         for (held, state) in live.iter().zip(states) {
             let at = held.place.place_ref();
             let index = match bases.iter().position(|(place, _, _)| {
@@ -144,33 +228,58 @@ impl Engine {
             }
         }
         bases.sort_by(|a, b| (&a.0.repository, &a.0.base).cmp(&(&b.0.repository, &b.0.base)));
+        for (_, _, terminals) in &mut bases {
+            if terminals.is_empty() {
+                terminals.push(self.terminal.clone());
+            }
+        }
         bases
-            .into_iter()
-            .flat_map(|(place, count, mut terminals)| {
-                if terminals.is_empty() {
-                    terminals.push(self.terminal.clone());
-                }
-                let at: Vec<Option<String>> = terminals
-                    .iter()
-                    .flat_map(|terminal| {
-                        let shown = terminal.shown_at(&place, None);
-                        if shown.bases.is_empty() {
-                            vec![shown.base]
-                        } else {
-                            shown.bases.into_iter().map(Some).collect()
-                        }
-                    })
-                    .collect();
-                at.into_iter().map(move |shown_at| BaseClues {
-                    shown_at,
-                    repository: place.repository.clone(),
-                    base: place.base.clone(),
-                    line: count.to_string(),
-                    count,
-                })
-            })
-            .collect()
     }
+}
+
+/// The start of the place's current stage whose agent has not exited.
+fn current_agent(held: &HeldState) -> Option<&StartHeld> {
+    let stage = &held.stages[held.current?];
+    stage.start.as_ref().filter(|start| !start.exited())
+}
+
+/// Where the terminal shows `status`'s clues, given it from the readings
+/// `read` at `at`; the base's workspaces are the host's part's to give.
+fn give_shown(status: &mut PlaceStatus, at: Option<ShownIn>, read: &[StatusReading]) {
+    let (Some(clues), Some((terminal, shown))) = (&mut status.clues, at) else {
+        return;
+    };
+    clues.shown_at = ShownAt {
+        base: None,
+        bases: vec![],
+        ..read[terminal].shown[shown].clone()
+    };
+}
+
+/// The base's clues, the count's one line as show gives it, from the
+/// readings `read` of its terminals at `at`: once for each of its
+/// workspaces that each terminal names, each with the one count, and once
+/// with what a terminal names of it when that terminal names no workspace
+/// of each session.
+fn base_clues(base: CountedBase, at: &[ShownIn], read: &[StatusReading]) -> Vec<BaseClues> {
+    let (place, count, _) = base;
+    at.iter()
+        .map(|(terminal, shown)| &read[*terminal].shown[*shown])
+        .flat_map(|shown| {
+            if shown.bases.is_empty() {
+                vec![shown.base.clone()]
+            } else {
+                shown.bases.iter().cloned().map(Some).collect()
+            }
+        })
+        .map(|shown_at| BaseClues {
+            shown_at,
+            repository: place.repository.clone(),
+            base: place.base.clone(),
+            line: count.to_string(),
+            count,
+        })
+        .collect()
 }
 
 /// Counts one live place in its base's count, its agent by `state`, the

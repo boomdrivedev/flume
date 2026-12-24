@@ -43,6 +43,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_role_configured,
         },
         Scenario {
+            name: "role waking: An offer's priority and a role's: a wake of a role whose entry gives priority 6 launches its run at 6, which status gives from its role's entry",
+            cites: &["56", "70"],
+            run: a_roles_run_priority_from_its_entry,
+        },
+        Scenario {
             name: "role waking: a role's base and brief are its run's, the brief given whole to a stage that asks for it",
             cites: &["132", "27"],
             run: a_base_and_a_brief,
@@ -469,6 +474,35 @@ pub(crate) fn addresses(world: &World) -> Result<Vec<AddressStatus>, String> {
         Answer::Status { host, .. } => Ok(host.addresses),
         other => Err(format!("status answered {other:?}")),
     }
+}
+
+fn a_roles_run_priority_from_its_entry(_: &()) -> Outcome {
+    let world = World::new();
+    world.git.init(REPOSITORY, "trunk");
+    world.git.set_default_branch(REPOSITORY, "trunk");
+    configure_at(
+        &world,
+        "east/planner",
+        "Read what is pending for you.",
+        RoleRun {
+            priority: 6,
+            ..planner_run(None, None)
+        },
+    );
+    let (_, place) = woken(&world.engine.wake("east/planner"))?;
+    let status = world.status(&place.place)?;
+    ensure_eq!(
+        (status.priority, status.priority_from),
+        (
+            6,
+            PriorityHeld {
+                from: PriorityFrom::Role,
+                control: None,
+            }
+        ),
+        "the run's priority and its source"
+    );
+    Ok(())
 }
 
 /// A role configured: the scratch host declares the stream `east`, acme
@@ -915,6 +949,8 @@ fn a_role_in_its_stream(_: &()) -> Outcome {
         StreamHeld {
             name: "east".into(),
             from: StreamFrom::Launch,
+            selector: None,
+            control: None,
         },
         "the run's stream, its address's"
     );
@@ -923,6 +959,7 @@ fn a_role_in_its_stream(_: &()) -> Outcome {
         Some(LabelHeld {
             name: "planning".into(),
             from: LabelFrom::Kind,
+            selector: None,
         }),
         "the run's label, its kind's"
     );
@@ -1977,6 +2014,8 @@ fn a_run_whose_kind_lands(_: &()) -> Outcome {
     let (woke, _) = woken(&world.engine.wake(PLANNER))?;
     ensure_eq!(woke, Woke::Launched, "the wake");
     world.settle(&planner_id());
+    let begun = world.held(&planner_id()).ok_or("the run is gone")?;
+    world.commit(&begun.place.branch, &["planned.md"]);
     deliver_turn(&world, &planner_id());
     let held = world
         .held(&planner_id())

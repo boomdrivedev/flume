@@ -12,7 +12,7 @@
 use super::account_pools::*;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::Retry;
+use flume_core::{Retry, RoomWanted};
 use flume_fakes::FakeAgent;
 use flume_seams::*;
 
@@ -147,6 +147,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "carried conversations: a lost talk whose session a person runs by hand, process 4242, waits for room at its retry naming it, never stalled, flume opening, closing and sending nothing for the place",
             cites: &["S117", "49", "207"],
             run: s117_talks_resumed_by_hand_wait_for_their_sessions,
+        },
+        Scenario {
+            name: "carried conversations: A process of its conversation: a lost talk retried while the fake agent reads its session live as process 4242, on a host with room, gives its conversation with process 4242 in its queue's entry, and not the host's room or its turn",
+            cites: &["49", "70", "207"],
+            run: a_talk_waits_on_its_conversations_process,
         },
         Scenario {
             name: "carried conversations: once the fake agent reads the lost talk's session live no more, the first settle of any place starts talk carrying its conversation",
@@ -1612,6 +1617,33 @@ fn s117_talks_resumed_by_hand_wait_for_their_sessions(_: &()) -> Outcome {
         world.agent.log.of("live").len() >= 3,
         "live was not asked again at each settle: {:?}",
         world.agent.log.of("live")
+    );
+    Ok(())
+}
+
+fn a_talk_waits_on_its_conversations_process(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_bound(Some(4));
+    let id = resumed_by_hand(&world)?;
+    let host = host(&world)?;
+    ensure!(
+        host.room.is_some_and(|room| room > 0),
+        "the host has no room: {:?}",
+        host.room
+    );
+    let wants = host
+        .queue
+        .into_iter()
+        .find(|queued| queued.place == id)
+        .map(|queued| queued.wants)
+        .ok_or("the host's queue holds not talk")?;
+    ensure_eq!(
+        wants,
+        RoomWanted::Conversation {
+            processes: vec![by_hand()],
+            unread: None,
+        },
+        "what holds talk"
     );
     Ok(())
 }

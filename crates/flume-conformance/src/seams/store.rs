@@ -6,7 +6,6 @@
 use crate::scenario::sample_held;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_seams::*;
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 pub trait StoreHarness {
@@ -74,7 +73,7 @@ pub fn scenarios<H: StoreHarness>() -> Vec<Scenario<H>> {
             run: one_store_outside_the_repository::<H>,
         },
         Scenario {
-            name: "store: the host's own documents are read and written by key, an account's holding its spent time and its reading, a document's version read alone as a read gives it, a write at a moved version refused, and every flume process reaches them",
+            name: "store: the host's own documents are read and written by key, an account's holding its spent time and its reading and a kept branch's record, a document's version read alone as a read gives it, a write at a moved version refused, and every flume process reaches them",
             cites: &["102", "103", "104", "153"],
             run: the_hosts_own_documents::<H>,
         },
@@ -356,8 +355,10 @@ fn the_hosts_own_documents<H: StoreHarness>(harness: &H) -> Outcome {
         pool: "work".into(),
         account: "work-1".into(),
     };
-    let intent = HostKey::Intent {
-        digest: "0f1e2d".into(),
+    let repository = harness.repository();
+    let kept = HostKey::Kept {
+        repository: repository.clone(),
+        branch: "fix/one".into(),
     };
     ensure!(
         harness.seam().read_host(&account).is_none(),
@@ -433,48 +434,31 @@ fn the_hosts_own_documents<H: StoreHarness>(harness: &H) -> Outcome {
         Some(spent(800)),
         "another process's read after the second writer wrote again"
     );
-    let affinity = HostDocument::Intent(Affinity {
-        stream: "work".into(),
-        accounts: BTreeMap::from([
-            (
-                "agent".into(),
-                AffinityAccount {
-                    pool: "work".into(),
-                    account: "agent-1".into(),
-                },
-            ),
-            (
-                "other".into(),
-                AffinityAccount {
-                    pool: "work".into(),
-                    account: "other-1".into(),
-                },
-            ),
-        ]),
-        moves: vec![],
-        gone: None,
-        pool: None,
-        account: None,
-        last: None,
+    let record = HostDocument::Kept(KeptBranch {
+        kind: "fix".into(),
+        name: "one".into(),
+        place: PlaceId::new(format!("{repository}/places/fix--one")),
+        head: Revision::new("c1"),
+        kept_at: 47_400,
     });
-    let version = written(harness.seam().write_host(&intent, None, Some(&affinity)))?;
+    let version = written(harness.seam().write_host(&kept, None, Some(&record)))?;
     ensure_eq!(
-        another.read_host(&intent).map(|read| read.document),
-        Some(affinity),
-        "another process's read of the intent"
+        another.read_host(&kept).map(|read| read.document),
+        Some(record),
+        "another process's read of the kept branch's record"
     );
     ensure_eq!(
-        another.host_version(&intent),
+        another.host_version(&kept),
         Some(version),
-        "another process's read of the intent's version alone"
+        "another process's read of the kept branch's record's version alone"
     );
-    written(harness.seam().write_host(&intent, Some(version), None))?;
+    written(harness.seam().write_host(&kept, Some(version), None))?;
     ensure!(
-        harness.seam().read_host(&intent).is_none(),
+        harness.seam().read_host(&kept).is_none(),
         "a removed document is read"
     );
     ensure_eq!(
-        harness.seam().host_version(&intent),
+        harness.seam().host_version(&kept),
         None,
         "the version of a removed document"
     );

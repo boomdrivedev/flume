@@ -124,8 +124,9 @@ moon runs the checks (`.moon/workspace.yml`). sluice's gate on every
 branch requires `check-static`, every check that reads only what a
 change declares, with no key and no network: each project's format,
 lint and typecheck, `events:schema-generated`, and the root's reads of
-the policies, the workflows, the manifests, the specs and the commits;
-and `check-fast` (every crate's format, lint and
+the policies, the workflows, the manifests and the commits;
+`check-openspec`, the specs and the open changes, by plugin-openspec's
+program of that name; and `check-fast` (every crate's format, lint and
 tests, the plugin's, the site's build, and the root's checks over the
 whole tree). The slow layers are run by hand: `check-tools` (the sluice
 and herdr profiles against the pinned tools, and the walkthroughs) and
@@ -135,6 +136,7 @@ with a test account's token in `FLUME_LIVE_CLAUDE_CODE_OAUTH_TOKEN`).
 ```sh
 devenv shell -- moon run :#check-static
 devenv shell -- moon run :#check-fast
+devenv shell -- moon run :#check-openspec
 devenv shell -- site-build   # the site, through moon
 devenv shell -- prose        # the prose, through Vale, for its writers
 ```

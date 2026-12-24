@@ -12,6 +12,7 @@ use crate::answer_takes::{mark_sent, same_take, take_words};
 use crate::base::base_place;
 use crate::held::refresh_waiting;
 use crate::hibernate::{hibernated_waiting, hibernating};
+use crate::joined::SharedState;
 use crate::launch::and_list;
 use crate::open_sessions::{answer_index, waits_on_answer};
 use crate::question_moves::{record_move, take_move, MemberMove};
@@ -19,6 +20,25 @@ use crate::start::{Start, Starts};
 use crate::status::waiting_on;
 use crate::{Act, Answer, Engine, Step, Tidied, MESSAGE_BOUND, POLL, RECEIVED_WITHIN};
 use flume_seams::*;
+
+/// The first start of the place whose open went unanswered and which
+/// `observed` gives as unknown, with why: while there is one, flume refuses
+/// each act that ends the place's agents, forced or not, whichever start
+/// the act is for. The refusal observes each start as it is asked, and an
+/// end's notice reads the observation flume recorded, so a notice names a
+/// forced end only where flume takes it
+/// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+pub(crate) fn unanswered_start(
+    held: &HeldState,
+    observed: impl Fn(&StartHeld) -> Option<Observation>,
+) -> Option<(&StartHeld, String)> {
+    held.live_starts()
+        .filter(|(_, start)| start.unanswered.is_some())
+        .find_map(|(_, start)| match observed(start) {
+            Some(Observation::Unknown { why }) => Some((start, why)),
+            _ => None,
+        })
+}
 
 /// What a retry names.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -125,16 +145,8 @@ impl Engine {
                 .iter()
                 .map(|room| room.account.program.as_str()),
         );
-        let affinity = self.affinity_unwritten(&place.intent);
-        let (chosen, _) = self.choose_account(
-            place,
-            &stage.name,
-            &Programs::of_pool(&runs),
-            affinity.as_ref(),
-            None,
-            &queue,
-            self.host.now(),
-        );
+        let chosen =
+            self.choose_account(place, &stage.name, &Programs::of_pool(&runs), None, &queue);
         let chosen = match &chosen {
             Choice::Chose { account, .. } => Some(account.program.as_str()),
             _ => None,
@@ -152,17 +164,13 @@ impl Engine {
     /// terminal answered for each
     /// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
     fn unread_start(&self, held: &HeldState) -> Option<String> {
-        held.live_starts()
-            .filter(|(_, start)| start.unanswered.is_some())
-            .find_map(|(_, start)| {
-                match self.observe(&held.place.id, start, crate::Look::Life) {
-                    Observation::Unknown { why } => Some(format!(
-                        "the terminal did not answer the open of {} and has not answered since whether anything of it runs: {why}; the place {} is left as it is until it answers, and force ends nothing before",
-                        start.identity, held.place.id
-                    )),
-                    _ => None,
-                }
-            })
+        let (start, why) = unanswered_start(held, |start| {
+            Some(self.observe(&held.place.id, start, crate::Look::Life))
+        })?;
+        Some(format!(
+            "the terminal did not answer the open of {} and has not answered since whether anything of it runs: {why}; the place {} is left as it is until it answers, and force ends nothing before",
+            start.identity, held.place.id
+        ))
     }
 
     /// Ends the place's live agent, one that is not quiet only when
@@ -1065,7 +1073,7 @@ impl Engine {
             .is_some_and(|read| !matches!(read.state.phase, Phase::Tidied { .. }));
         let tidied = if live { vec![] } else { self.tidied_of(place) };
         if !tidied.is_empty() {
-            let documents: Vec<HeldState> = tidied
+            let documents: Vec<SharedState> = tidied
                 .iter()
                 .filter_map(|id| self.store.read(id))
                 .map(|read| read.state)
