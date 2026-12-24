@@ -1707,6 +1707,7 @@ fn launch_at(
             .map(PlaceId::new),
         drive: args.drive.clone(),
         take_up: args.take_up.clone().map(Revision::new),
+        priority_from: flume_seams::PriorityFrom::Launch,
     })
 }
 

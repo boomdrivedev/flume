@@ -1812,7 +1812,8 @@ fn as_it_stands(path: &Path) -> (String, std::time::SystemTime) {
 
 /// `RealHost` over `config.toml` and `config.local.toml` in a scratch
 /// configuration folder, as a command reads them: the local layer
-/// taken key by key, a kind's label among it, a pinned key passed over,
+/// taken key by key, a kind's label among it by the selector of its
+/// match, a pinned key passed over,
 /// an account's variables `<set>`, a local layer setting a pool not
 /// taken, and no local file; and neither file's content or write time
 /// changed by any read
@@ -1830,7 +1831,7 @@ fn the_host_reads_both_layers_and_writes_neither() {
          [streams.work]\nagents = 6\npool = \"work\"\n\
          [pools.work]\nstrategy = \"fill-first\"\n\
          accounts = [{ name = \"w\", program = \"agent\", env = { AGENT_HOME = \"~/.agent-w\" } }]\n\
-         [kinds.fix]\nlabel = \"construction\"\n",
+         [[selectors]]\nmatch = { kind = \"fix\" }\nlabel = \"construction\"\n",
     )
     .unwrap();
     let read = || {
@@ -1851,7 +1852,7 @@ fn the_host_reads_both_layers_and_writes_neither() {
     std::fs::write(
         &local,
         "[streams.work]\nagents = 3\npriority = 30\nsession = \"office\"\n\
-         [kinds.fix]\nlabel = \"operation\"\n",
+         [[selectors]]\nmatch = { kind = \"fix\" }\nlabel = \"operation\"\n",
     )
     .unwrap();
     let before = (as_it_stands(&managed), as_it_stands(&local));
@@ -1863,7 +1864,14 @@ fn the_host_reads_both_layers_and_writes_neither() {
     assert_eq!(answer["streams"]["work"]["pool"], "work");
     assert_eq!(
         answer["label"],
-        serde_json::json!({"name": "operation", "from": "host-kind"})
+        serde_json::json!({"name": "operation", "from": "host-kind", "selector": {"kind": "fix"}})
+    );
+    assert_eq!(
+        value(&answer, "selectors[{ kind = \"fix\" }].label"),
+        (
+            serde_json::json!("\"operation\""),
+            serde_json::json!("local")
+        )
     );
     assert_eq!(
         value(&answer, "streams.work.agents"),

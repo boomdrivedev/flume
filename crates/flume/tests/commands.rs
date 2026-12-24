@@ -3567,6 +3567,67 @@ fn a_live_control_reprioritises_a_place_through_flume_host() {
     );
 }
 
+#[test]
+fn a_live_control_moves_a_place_through_flume_host() {
+    // End to end, a live control's move that flume's store holds gives the
+    // place it names the stream asked through flume host alone, with no
+    // command of flume's asked; the store gives the place's stream now, and
+    // its launch holds none, as flume host's store, which speaks no version
+    // 3, takes it
+    // (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents,
+    // flume-host-does-each-live-control-and-each-host-answers-it).
+    let host = Host::new("live-moves");
+    host.configure("[streams.work]\n[streams.personal]\n");
+    let repository = repository("live-moves", None);
+    let dir = &repository.dir;
+    let kinds = kinds_file(&host, false);
+    let launched = host.stand_in(
+        dir,
+        &[
+            "launch", "--kind", "fix", "--name", "one", "--stream", "work", "--kinds", &kinds,
+            "--json",
+        ],
+        &[],
+    );
+    assert_eq!(launched.code, 0, "{}", launched.text);
+    let place = host.place_of(&repository, "fix--one");
+    let stored = local_store(&host.flume(dir, &["store", "--json"], &[]).json());
+    assert_eq!(stored["controls"], json!([]), "{stored}");
+    // A member's move, committed through flume host's commit ask as the
+    // store's sync would bring it.
+    let asked = Event::read(
+        "v1.LiveControlAsked",
+        json!({
+            "id": "ctl-0001",
+            "control": {"act": "move", "place": stored["places"][0]["id"], "stream": "personal"},
+            "at": "2026-12-11T09:00:00Z",
+        }),
+    )
+    .expect("a live control");
+    host.drives()
+        .store("local")
+        .commit(&[asked])
+        .expect("flume host takes the control");
+    let answered = local_store(&host.flume(dir, &["store", "--json"], &[]).json());
+    let control = &answered["controls"][0];
+    assert_eq!(control["id"], json!("ctl-0001"), "{answered}");
+    assert_eq!(control["answers"][0]["done"], json!(true), "{answered}");
+    let moved = &answered["places"][0];
+    assert_eq!(
+        (&moved["stream"], &moved["launch"]["stream"]),
+        (&json!("personal"), &Value::Null),
+        "{answered}"
+    );
+    let status = host.flume(dir, &["status", &place, "--json"], &[]);
+    assert_eq!(status.code, 0, "{}", status.text);
+    assert_eq!(
+        status.json()["status"]["places"][0]["stream"],
+        json!({"name": "personal", "from": "move", "control": "ctl-0001"}),
+        "{}",
+        status.text
+    );
+}
+
 /// A declaration the launch carries of update@1, beside its program
 /// `bin/move` holding `script` and the fix's prompt: its move runs
 /// `bin/move {{params}}` by the command template, on to `done` once it

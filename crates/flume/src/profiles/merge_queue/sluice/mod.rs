@@ -173,7 +173,9 @@
 //! base and the records kept with its version, the newest entry whose
 //! `from.head` is `<base>`, a conflict at the entry's `head`, the base's
 //! revision taken ([`as_taken`]), and runs no `sluice inbox` for it; a
-//! branch the overview names no queue for holds no take
+//! branch the overview names no queue for holds no take. read-take reads
+//! one take there by its id the same way, gone only where the records hold
+//! a later entry
 //! (a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask).
 //! A place's checks are `sluice exec <base>`, the place's base its one
 //! argument, which runs under sluice's bound the checks the base's policy
@@ -1510,6 +1512,49 @@ impl MergeQueue for Sluice {
             .cloned()
             .map(as_taken);
         newest_read(base, newest).into()
+    }
+
+    /// The take `id` in sluice's records of `branch`, read as
+    /// [`as_taken`] reads the newest one, a conflict at the entry's `head`.
+    /// sluice keeps every entry, so records that lack one it answered are
+    /// most often older than it: its fetch of a branch's records can put
+    /// back those from before the entry's own write, and a branch it could
+    /// not read is named at version 0, whose records kept may be old. So the
+    /// entry is gone only where the records hold a later number, as after
+    /// a move of the queue's home; otherwise it could not be read
+    /// (a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask,
+    /// flume-reads-sluices-records-on-sluice-hosts-socket).
+    fn read_take(&self, repository: &str, branch: &str, base: &str, id: &str) -> SubmissionRead {
+        let status = match self.records_of(repository, branch) {
+            Ok(status) => status.unwrap_or_default(),
+            Err(reason) => return SubmissionRead::CouldNotRead { reason },
+        };
+        let records = || {
+            status
+                .get("submissions")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+        };
+        if let Some(record) = records().find(|record| self::id(record).as_deref() == Some(id)) {
+            return newest_read(base, Some(as_taken(record.clone())));
+        }
+        let later = id.parse::<u64>().is_ok_and(|id| {
+            records().any(|record| {
+                record
+                    .get("id")
+                    .and_then(Value::as_u64)
+                    .is_some_and(|number| number > id)
+            })
+        });
+        match later {
+            true => SubmissionRead::None,
+            false => SubmissionRead::CouldNotRead {
+                reason: format!(
+                    "sluice's records of {branch} hold neither #{id} nor a later entry, so they may be older than it"
+                ),
+            },
+        }
     }
 
     /// The record of the entry `id` in sluice's records of `branch`, read
@@ -2890,6 +2935,73 @@ mod tests {
             Vec::<String>::new(),
             "no sluice ran"
         );
+    }
+
+    /// sluice host's status of `train/x` holding the merge queue's own take
+    /// 443, found in conflict as sluice took it in, which records no
+    /// `tested`; and `train/y`'s, named at version 0.
+    fn train_x_holds_take_443(ask: &Value) -> Vec<Value> {
+        let stdout = match (ask["ask"].as_str(), ask["target"].as_str()) {
+            (Some("overview"), _) => serde_json::json!({
+                "branches": [
+                    {"branch": "train/x", "version": 1},
+                    {"branch": "train/y", "version": 0},
+                ],
+                "copies": [],
+            }),
+            (Some("status"), Some("train/x")) => serde_json::json!({
+                "submissions": [{
+                    "id": 443, "state": "conflict",
+                    "from": {"head": "main", "worktree": "main"},
+                    "branch": "train/x", "head": "d00d",
+                    "conflict": {"paths": ["README.md"], "with": []},
+                }],
+            }),
+            (Some("status"), Some("train/y")) => serde_json::json!({ "submissions": [] }),
+            _ => return vec![serde_json::json!({ "error": "not asked here" })],
+        };
+        vec![serde_json::json!({
+            "output": { "stdout": stdout.to_string(), "code": 0, "stderr": [] }
+        })]
+    }
+
+    #[test]
+    fn a_take_is_read_by_its_id_as_the_newest_is_and_gone_only_past_a_later_entry() {
+        let (seam, host, _) = StandInHost::new(Some("0.129.0"), train_x_holds_take_443);
+        let repository = host.dir.join("repository");
+        std::fs::create_dir_all(&repository).expect("the repository's folder");
+        let folder = repository.to_string_lossy().into_owned();
+        let by_id = seam.read_take(&folder, "train/x", "main", "443");
+        assert_eq!(by_id, seam.read_taken(&folder, "train/x", "main").read);
+        let revision_of = |read| match read {
+            SubmissionRead::Found { submission } => match submission.state {
+                SubmissionState::Conflict { base, .. } => base,
+                other => panic!("the entry's state {other:?}"),
+            },
+            other => panic!("the entry read {other:?}"),
+        };
+        assert_eq!(revision_of(by_id), Some(Revision::new("d00d")));
+        assert_eq!(
+            revision_of(seam.read_entry(&folder, "train/x", "443")),
+            None,
+            "an entry a wait names keeps its own reading"
+        );
+        assert_eq!(
+            seam.read_take(&folder, "train/x", "main", "442"),
+            SubmissionRead::None,
+            "a later entry stands"
+        );
+        for (branch, why) in [
+            ("train/x", "records that end before the entry"),
+            ("train/y", "a branch named at version 0, with no entry"),
+            ("train/z", "a branch the overview does not name"),
+        ] {
+            let read = seam.read_take(&folder, branch, "main", "444");
+            assert!(
+                matches!(&read, SubmissionRead::CouldNotRead { reason } if reason.contains("#444")),
+                "{why}: {read:?}"
+            );
+        }
     }
 
     #[test]

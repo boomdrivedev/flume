@@ -1,9 +1,10 @@
 //! A place's stream (each-place-runs-in-one-stream-that-the-host-declares):
-//! chosen once, at its launch, the launch's, else its intent's affinity's,
-//! else the one the host's configuration names for its repository and
-//! kind, for its repository, for its kind, else its drive's own where an
-//! attachment of the host names its drive, else `default`; kept with where
-//! it came from, and given by status. Each attached drive's stream stands
+//! chosen once, at its launch, the launch's, else the first the host's
+//! selectors give, for its repository and kind, its kind, then its
+//! repository (the-hosts-selectors-give-a-places-stream-and-label-in-one-order),
+//! else its drive's own where an attachment of the host names its drive,
+//! else `default`, and no other place's record chooses it; kept with where
+//! it came from and the selector that gave it, and given by status. Each attached drive's stream stands
 //! among the host's streams, named by the drive's name, else by its id
 //! where it has none or another attached drive has the same, and takes the
 //! host's settings unless the host declares it
@@ -12,14 +13,15 @@
 //! configuration moves its repository to another
 //! (a-launch-fixes-what-its-place-runs). A place's intent is its launch's
 //! name, else its repository and base. Status gives each stream's agents
-//! running, bound, room and queue.
+//! running, each live start they count with its label, bound, room and
+//! queue.
 
-use super::account_pools::{account, account_of, on, pool};
+use super::account_pools::{account, account_of, fix_of, on, pool};
 use super::launching::{attached_to, naming};
-use super::settling::{construct_begun, write_change};
+use super::settling::{construct_begun, deliver_fix, write_change};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::{Answer, RoomWanted, TitleFrom, TitleHeld};
+use flume_core::{Answer, CallerWait, RoomWanted, StageWait, TitleFrom, TitleHeld};
 use flume_fakes::FakeWindow;
 use flume_seams::*;
 use std::sync::Arc;
@@ -27,12 +29,12 @@ use std::sync::Arc;
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
         Scenario {
-            name: "streams: a place's stream is the host's for its repository and kind, else for its repository, else for its kind, else default, each with where it came from",
+            name: "streams: a place's stream is the host's selector's for its repository and kind, else for its kind, else for its repository, else default, each with where it came from and its selector",
             cites: &["143", "56"],
             run: each_source_in_its_order,
         },
         Scenario {
-            name: "streams: a launch naming a stream runs its place in it, from the launch, over the host's word for the repository",
+            name: "streams: a launch naming a stream runs its place in it, from the launch, over the host's selector for the repository",
             cites: &["143", "7"],
             run: the_launchs_stream,
         },
@@ -42,12 +44,12 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_undeclared_stream,
         },
         Scenario {
-            name: "streams: a stream the host's configuration names for a repository and does not declare refuses the launch naming it, and nothing is made",
+            name: "streams: a stream the host's selector for a kind gives and the host does not declare refuses the launch naming it and the selector, and nothing is made",
             cites: &["143", "4"],
-            run: an_undeclared_stream_the_host_names,
+            run: a_selectors_undeclared_stream,
         },
         Scenario {
-            name: "streams: the host's configuration moving a repository to another stream leaves a running place's later stages in its own, and a place launched after runs in the new one",
+            name: "streams: the host's selectors moving a repository to another stream leave a running place's later stages in its own, and a place launched after runs in the new one",
             cites: &["143", "8"],
             run: the_stream_fixed_at_the_launch,
         },
@@ -55,6 +57,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "streams: a place's status gives its stream with where it came from, and its intent, the launch's name or its repository and base",
             cites: &["56", "143", "7"],
             run: status_gives_the_stream_and_the_intent,
+        },
+        Scenario {
+            name: "streams: status gives a place's stream with its launch's selector and its label with the selector it reads now, each match in the JSON form, and no selector where none gave one",
+            cites: &["56", "143"],
+            run: status_names_each_selector,
         },
         Scenario {
             name: "streams: the host's part of status gives each stream's agents running, bound, room and stages waiting, and the place's own status its stream",
@@ -67,9 +74,34 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: two_streams_status_lines,
         },
         Scenario {
-            name: "streams: a later place of an intent naming no stream runs in its affinity's stream, from the intent, over the host's word for its repository",
+            name: "streams: a later place of an intent naming no stream runs in the stream the host's selector for its repository gives, though the intent's earlier place runs in personal by its launch",
             cites: &["143", "147"],
             run: a_later_place_of_an_intent,
+        },
+        Scenario {
+            name: "streams: a fix of the repository naming no stream runs in build by the host's selector for the repository, and a research place of the same base intent naming no stream in talks by the selector for research, which comes before the repository's",
+            cites: &["143", "147"],
+            run: a_talk_of_a_base_intent_a_fix_started,
+        },
+        Scenario {
+            name: "streams: a research place of the repository's base intent launched into build runs there from the launch, and a second naming no stream runs in talks by the selector for research, the first's stream reaching no later place of its intent",
+            cites: &["143", "147"],
+            run: a_talk_after_one_launched_into_build,
+        },
+        Scenario {
+            name: "streams: a research place launched fifteen minutes after its base intent's last place, a fix in build, landed and was tidied runs in talks by the host's selector for research",
+            cites: &["143", "147"],
+            run: a_talk_within_the_hour_after_a_tidy,
+        },
+        Scenario {
+            name: "streams: a stream running six agents, two of them deploys labelled operation by the host's selector for deploy and four research places of no label, gives the six starts in status, two under operation and four under no label, and its number is six",
+            cites: &["56", "70", "180"],
+            run: a_streams_count_lists_its_starts,
+        },
+        Scenario {
+            name: "streams: three fixes whose code ended short for quiet, one let go at its time and held, one stopped while kept open and held, and one let go and dropped, hold no start in their stream's list; a stop of each held one finds no live agent, and the stream counts its one live fix alone",
+            cites: &["43", "56", "70"],
+            run: quiet_ends_hold_nothing,
         },
         Scenario {
             name: "streams: a place of an attached drive named vpp runs in vpp, from drive, and a place naming no drive in default, status giving each with where it came from",
@@ -77,7 +109,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_place_of_an_attached_drive,
         },
         Scenario {
-            name: "streams: the host's word for a repository comes before the stream of the drive a place's launch names",
+            name: "streams: the host's selector for a repository comes before the stream of the drive a place's launch names",
             cites: &["143"],
             run: the_hosts_word_over_the_drives,
         },
@@ -97,7 +129,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_declared_drives_stream_keeps_its_settings,
         },
         Scenario {
-            name: "streams: the host's facts give a stream's session and its labels' shares, a kind's label in any repository with where it came from, and each value of the configuration with its layer, as the core reads them",
+            name: "streams: the host's facts give a stream's session and its labels' shares, a kind's selector's label in any repository with where it came from, and each value of the configuration with its layer, as the core reads them",
             cites: &["143", "180", "181"],
             run: the_hosts_sessions_labels_and_layers,
         },
@@ -116,6 +148,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["106", "143"],
             run: a_scripted_title,
         },
+        Scenario {
+            name: "streams: A held stage and a waiting one in one stream: work, bounded at one and running one, gives a fix whose code waits for room in its queue, short of its room at its bound of one, and a fix launched with --hold code in its waiting_on_caller, on hold with its words and since when, and personal gives neither",
+            cites: &["56", "143"],
+            run: a_streams_stages_on_their_callers,
+        },
     ]
 }
 
@@ -130,6 +167,31 @@ fn stream(name: &str, from: StreamFrom) -> StreamHeld {
     StreamHeld {
         name: name.into(),
         from,
+        selector: None,
+        control: None,
+    }
+}
+
+/// A selector's match on `repository`, `kind` or both.
+pub(super) fn matching(repository: Option<&str>, kind: Option<&str>) -> SelectorMatch {
+    SelectorMatch {
+        repository: repository.map(str::to_string),
+        kind: kind.map(str::to_string),
+    }
+}
+
+/// The stream `name` the host's selector of `repository` and `kind` gave,
+/// from the step that match names.
+fn selected(name: &str, repository: Option<&str>, kind: Option<&str>) -> StreamHeld {
+    StreamHeld {
+        name: name.into(),
+        from: match (repository, kind) {
+            (Some(_), Some(_)) => StreamFrom::HostRepositoryKind,
+            (None, _) => StreamFrom::HostKind,
+            (Some(_), None) => StreamFrom::HostRepository,
+        },
+        selector: Some(matching(repository, kind)),
+        control: None,
     }
 }
 
@@ -150,33 +212,32 @@ fn each_source_in_its_order(_: &()) -> Outcome {
         stream(DEFAULT_STREAM, StreamFrom::Default),
         "a place nothing names a stream for"
     );
+    world.host.name_stream(Some(REPOSITORY), None, Some("work"));
+    ensure_eq!(
+        launch_one("fix", "two")?,
+        selected("work", Some(REPOSITORY), None),
+        "a fix with the repository's selector alone"
+    );
     world
         .host
         .name_stream(None, Some("chore"), Some("personal"));
-    world.host.name_stream(None, Some("fix"), Some("personal"));
-    ensure_eq!(
-        launch_one("fix", "two")?,
-        stream("personal", StreamFrom::HostKind),
-        "a fix with the kind's word alone"
-    );
-    world.host.name_stream(Some(REPOSITORY), None, Some("work"));
     ensure_eq!(
         launch_one("chore", "three")?,
-        stream("work", StreamFrom::HostRepository),
-        "a chore in the repository, its word before the kind's"
+        selected("personal", None, Some("chore")),
+        "a chore in the repository, the kind's selector before the repository's"
     );
     world
         .host
-        .name_stream(Some(REPOSITORY), Some("fix"), Some("nightly"));
+        .name_stream(Some(REPOSITORY), Some("chore"), Some("nightly"));
     ensure_eq!(
-        launch_one("fix", "four")?,
-        stream("nightly", StreamFrom::HostRepositoryKind),
-        "a fix in the repository, the word for both before the repository's"
+        launch_one("chore", "four")?,
+        selected("nightly", Some(REPOSITORY), Some("chore")),
+        "a chore in the repository, the selector for both before the kind's"
     );
     ensure_eq!(
-        held_stream(&world, &World::id("fix", "four"))?,
-        stream("nightly", StreamFrom::HostRepositoryKind),
-        "the held state's stream"
+        held_stream(&world, &World::id("chore", "four"))?,
+        selected("nightly", Some(REPOSITORY), Some("chore")),
+        "the held state's stream and its selector"
     );
     Ok(())
 }
@@ -227,17 +288,17 @@ fn an_undeclared_stream(_: &()) -> Outcome {
     nothing_made(&world, "fix", "one")
 }
 
-fn an_undeclared_stream_the_host_names(_: &()) -> Outcome {
+/// streams' "A selector's undeclared stream": the selector of
+/// `{ kind = "chore" }` gives `nightly`, which the host does not declare.
+fn a_selectors_undeclared_stream(_: &()) -> Outcome {
     let world = World::new();
-    world
-        .host
-        .name_stream(Some(REPOSITORY), None, Some("nightly"));
-    let reason = refused(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    world.host.name_stream(None, Some("chore"), Some("nightly"));
+    let reason = refused(&world.engine.launch(&launch("chore", "one", Some("x"))))?;
     ensure!(
-        reason.contains("nightly") && reason.contains(REPOSITORY),
-        "the refusal does not name the stream and where it is named: {reason}"
+        reason.contains("nightly") && reason.contains("{ kind = \"chore\" }"),
+        "the refusal does not name the stream and its selector: {reason}"
     );
-    nothing_made(&world, "fix", "one")
+    nothing_made(&world, "chore", "one")
 }
 
 fn the_stream_fixed_at_the_launch(_: &()) -> Outcome {
@@ -258,13 +319,13 @@ fn the_stream_fixed_at_the_launch(_: &()) -> Outcome {
     );
     ensure_eq!(
         world.status(&id)?.stream,
-        stream("work", StreamFrom::HostRepository),
+        selected("work", Some(REPOSITORY), None),
         "the running place's stream once its later stage started"
     );
     let after = launched(&world.engine.launch(&launch("fix", "two", Some("x"))))?;
     ensure_eq!(
         after.stream,
-        stream("personal", StreamFrom::HostRepository),
+        selected("personal", Some(REPOSITORY), None),
         "a place launched after the move"
     );
     Ok(())
@@ -331,6 +392,86 @@ fn status_gives_the_stream_and_the_intent(_: &()) -> Outcome {
         three.intent.digest(),
         base_digest.as_str(),
         "a third place on the same repository and base"
+    );
+    Ok(())
+}
+
+/// host-selectors' "A place's stream and label in status", "A selector
+/// edited after the launch" and "A stream or a label no selector gave",
+/// in the JSON form.
+fn status_names_each_selector(_: &()) -> Outcome {
+    use serde_json::json;
+    let world = World::new();
+    let one_stage = |name: &str| {
+        kind(
+            name,
+            false,
+            vec![stage("work", Some(Deliverable::Commits), "{{brief}}")],
+        )
+    };
+    world
+        .kinds
+        .set_kinds(REPOSITORY, vec![one_stage("research"), one_stage("deploy")]);
+    world.kinds.set_label("deploy", Some("operation"));
+    for name in ["talks", "work"] {
+        world.host.set_stream(name, Some(Stream::default()));
+    }
+    world
+        .host
+        .name_stream(Some(REPOSITORY), Some("research"), Some("talks"));
+    world
+        .host
+        .name_label(None, Some("research"), Some("inception"));
+    launched(&world.engine.launch(&launch("research", "one", Some("x"))))?;
+    let research = World::id("research", "one");
+    let json_of = |id: &PlaceId| -> Result<serde_json::Value, String> {
+        serde_json::to_value(world.status(id)?).map_err(|error| error.to_string())
+    };
+    let talks = json!({
+        "name": "talks",
+        "from": "host-repository-kind",
+        "selector": {"repository": REPOSITORY, "kind": "research"},
+    });
+    let status = json_of(&research)?;
+    ensure_eq!(
+        (status["stream"].clone(), status["label"].clone()),
+        (
+            talks.clone(),
+            json!({"name": "inception", "from": "host-kind", "selector": {"kind": "research"}})
+        ),
+        "the research place's stream and label in the JSON form"
+    );
+    world
+        .host
+        .name_stream(Some(REPOSITORY), Some("research"), None);
+    world.host.name_label(None, Some("research"), None);
+    world.host.name_stream(Some(REPOSITORY), None, Some("work"));
+    world
+        .host
+        .name_label(Some(REPOSITORY), None, Some("planning"));
+    let status = json_of(&research)?;
+    ensure_eq!(
+        (status["stream"].clone(), status["label"].clone()),
+        (
+            talks,
+            json!({"name": "planning", "from": "host-repository", "selector": {"repository": REPOSITORY}})
+        ),
+        "the stream its launch's selector gave, the label the one it reads now"
+    );
+    world.host.name_stream(Some(REPOSITORY), None, None);
+    world.host.name_label(Some(REPOSITORY), None, None);
+    launched(&world.engine.launch(&Launch {
+        stream: Some("work".into()),
+        ..launch("deploy", "two", Some("x"))
+    }))?;
+    let status = json_of(&World::id("deploy", "two"))?;
+    ensure_eq!(
+        (status["stream"].clone(), status["label"].clone()),
+        (
+            json!({"name": "work", "from": "launch"}),
+            json!({"name": "operation", "from": "kind"})
+        ),
+        "a stream and a label no selector gave, each with no selector"
     );
     Ok(())
 }
@@ -441,6 +582,9 @@ fn two_streams_status_lines(_: &()) -> Outcome {
     Ok(())
 }
 
+/// streams' "A later place of an intent": an earlier place of the intent
+/// launched with `--stream personal` and started, a later launch of the
+/// intent naming no stream, and a launch of another intent.
 fn a_later_place_of_an_intent(_: &()) -> Outcome {
     let world = World::new();
     two_streams(&world);
@@ -452,15 +596,21 @@ fn a_later_place_of_an_intent(_: &()) -> Outcome {
     );
     world.host.set_host_pool(Some("work"));
     world.host.name_stream(Some(REPOSITORY), None, Some("work"));
-    super::account_pools::fix_of(&world, Some("personal"), "one", Some("the-surfaces"))?;
+    let earlier =
+        super::account_pools::fix_of(&world, Some("personal"), "one", Some("the-surfaces"))?;
+    ensure_eq!(
+        world.held(&earlier).map(|held| held.place.stream),
+        Some(stream("personal", StreamFrom::Launch)),
+        "the earlier place's stream"
+    );
     let later = launched(&world.engine.launch(&Launch {
         intent: Some("the-surfaces".into()),
         ..launch("fix", "two", Some("x"))
     }))?;
     ensure_eq!(
         later.stream,
-        stream("personal", StreamFrom::Intent),
-        "the later place's stream"
+        selected("work", Some(REPOSITORY), None),
+        "the later place's stream, no affinity read for it"
     );
     let other = launched(&world.engine.launch(&Launch {
         intent: Some("another".into()),
@@ -468,9 +618,340 @@ fn a_later_place_of_an_intent(_: &()) -> Outcome {
     }))?;
     ensure_eq!(
         other.stream,
-        stream("work", StreamFrom::HostRepository),
+        selected("work", Some(REPOSITORY), None),
         "another intent's place's stream"
     );
+    Ok(())
+}
+
+/// The host declares `build` and `talks`, its selector of
+/// `match = { kind = "research" }` giving `talks` and its selector of
+/// `match = { repository = "/r" }` giving `build`; the repository holds
+/// the kind `research`.
+fn build_and_talks(world: &World) {
+    for name in ["build", "talks"] {
+        world.host.set_stream(name, Some(Stream::default()));
+    }
+    world
+        .host
+        .name_stream(None, Some("research"), Some("talks"));
+    world
+        .host
+        .name_stream(Some(REPOSITORY), None, Some("build"));
+    world.kinds.set_kinds(
+        REPOSITORY,
+        vec![research_that_hibernates(), patch_that_hibernates()],
+    );
+}
+
+/// The research place `research--<name>` launched by `given`, its talk
+/// begun.
+fn talking(world: &World, given: Launch) -> Result<PlaceId, String> {
+    let id = World::id("research", &given.name);
+    launched(&world.engine.launch(&given))?;
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "talk"),
+        Some(StageState::Begun),
+        "the talk"
+    );
+    Ok(id)
+}
+
+/// The intent the held state of the place `id` serves.
+fn intent_of(world: &World, id: &PlaceId) -> Result<IntentKey, String> {
+    Ok(world.held(id).ok_or("no held state")?.place.intent)
+}
+
+/// streams' "A talk of a base intent a fix started": a fix of the
+/// repository on `main` naming no stream and no intent, then a research
+/// place of the same base intent naming no stream.
+fn a_talk_of_a_base_intent_a_fix_started(_: &()) -> Outcome {
+    let world = World::new();
+    build_and_talks(&world);
+    let fix = fix_of(&world, None, "one", None)?;
+    ensure_eq!(
+        held_stream(&world, &fix)?,
+        selected("build", Some(REPOSITORY), None),
+        "the fix's stream"
+    );
+    let talk = talking(&world, launch("research", "two", Some("x")))?;
+    ensure_eq!(
+        intent_of(&world, &talk)?,
+        intent_of(&world, &fix)?,
+        "the talk's intent, the fix's base intent"
+    );
+    ensure_eq!(
+        held_stream(&world, &talk)?,
+        selected("talks", None, Some("research")),
+        "the talk's stream"
+    );
+    ensure_eq!(
+        world.status(&talk)?.stream,
+        selected("talks", None, Some("research")),
+        "the talk's stream in status"
+    );
+    Ok(())
+}
+
+/// streams' "A talk after one launched into build": a research place of
+/// the repository's base intent launched with `--stream build`, then a
+/// second naming no stream.
+fn a_talk_after_one_launched_into_build(_: &()) -> Outcome {
+    let world = World::new();
+    build_and_talks(&world);
+    let first = talking(
+        &world,
+        Launch {
+            stream: Some("build".into()),
+            ..launch("research", "one", Some("x"))
+        },
+    )?;
+    ensure_eq!(
+        held_stream(&world, &first)?,
+        stream("build", StreamFrom::Launch),
+        "the first talk's stream"
+    );
+    let second = talking(&world, launch("research", "two", Some("x")))?;
+    ensure_eq!(
+        intent_of(&world, &second)?,
+        intent_of(&world, &first)?,
+        "the second talk's intent, the first's"
+    );
+    ensure_eq!(
+        held_stream(&world, &second)?,
+        selected("talks", None, Some("research")),
+        "the second talk's stream"
+    );
+    Ok(())
+}
+
+/// streams' "A talk within the hour after a tidy": the base intent's last
+/// place, a fix in `build`, lands and is tidied, and fifteen minutes
+/// after a research place of the intent naming no stream is launched.
+fn a_talk_within_the_hour_after_a_tidy(_: &()) -> Outcome {
+    let world = World::new();
+    build_and_talks(&world);
+    let fix = fix_of(&world, None, "one", None)?;
+    ensure_eq!(
+        held_stream(&world, &fix)?,
+        selected("build", Some(REPOSITORY), None),
+        "the fix's stream"
+    );
+    let intent = intent_of(&world, &fix)?;
+    deliver_fix(&world, &fix);
+    world.settle(&fix);
+    ensure!(
+        world
+            .held(&fix)
+            .is_none_or(|held| matches!(held.phase, Phase::Tidied { .. })),
+        "the fix was not landed and tidied: {:?}",
+        world.held(&fix).map(|held| held.phase)
+    );
+    world.host.advance(15 * 60);
+    let talk = talking(&world, launch("research", "two", Some("x")))?;
+    ensure_eq!(
+        intent_of(&world, &talk)?,
+        intent,
+        "the talk's intent, the tidied fix's"
+    );
+    ensure_eq!(
+        held_stream(&world, &talk)?,
+        selected("talks", None, Some("research")),
+        "the talk's stream"
+    );
+    Ok(())
+}
+
+/// The stream `name` as the host's part of status gives it.
+fn stream_status(world: &World, name: &str) -> Result<flume_core::StreamStatus, String> {
+    let Answer::Status { host, .. } = world.engine().status(None) else {
+        return Err("status answered no status".into());
+    };
+    host.streams
+        .into_iter()
+        .find(|stream| stream.name == name)
+        .ok_or_else(|| format!("status gives no stream {name}"))
+}
+
+/// The first start of the stage `stage` of the place `kind--name`, under
+/// `label`, as a stream's list gives it.
+fn start_of(kind: &str, name: &str, stage: &str, label: Option<&str>) -> flume_core::StreamStart {
+    flume_core::StreamStart {
+        place: World::id(kind, name),
+        stage: stage.into(),
+        start: 1,
+        label: label.map(str::to_string),
+    }
+}
+
+/// streams' "A stream's count lists its starts": `work`, of six agents,
+/// owing `operation` one; two deploys, labelled `operation` by the host's
+/// selector of `match = { kind = "deploy" }`, and four research places,
+/// of no label, each running.
+fn a_streams_count_lists_its_starts(_: &()) -> Outcome {
+    use super::labels::{labelled_kinds, placed, shared};
+    let world = World::new();
+    labelled_kinds(&world);
+    shared(&world, "work", Some(6), &[("operation", 1, 0)]);
+    let mut expected = vec![];
+    for name in ["a", "b"] {
+        placed(&world, "work", "deploy", name, 0)?;
+        expected.push(start_of("deploy", name, "work", Some("operation")));
+    }
+    for name in ["c", "d", "e", "f"] {
+        placed(&world, "work", "research", name, 0)?;
+        expected.push(start_of("research", name, "work", None));
+    }
+    let work = stream_status(&world, "work")?;
+    let mut starts = work.starts.clone();
+    starts.sort_by(|a, b| a.place.0.cmp(&b.place.0));
+    expected.sort_by(|a, b| a.place.0.cmp(&b.place.0));
+    ensure_eq!(starts, expected, "the stream's starts");
+    ensure_eq!(
+        (work.running, work.room),
+        (6, Some(0)),
+        "the stream's agents running and its room"
+    );
+    ensure_eq!(
+        usize::try_from(work.running).ok(),
+        Some(work.starts.len()),
+        "the stream's number against its list"
+    );
+    let operation = work
+        .labels
+        .iter()
+        .find(|label| label.name == "operation")
+        .ok_or("status gives no label operation")?;
+    let under = |label: Option<&str>| {
+        work.starts
+            .iter()
+            .filter(|start| start.label.as_deref() == label)
+            .count()
+    };
+    ensure_eq!(
+        (operation.running, under(Some("operation")), under(None)),
+        (2, 2, 4),
+        "operation's agents running, its starts listed and those of no label"
+    );
+    let json = serde_json::to_value(&work).map_err(|error| error.to_string())?;
+    let listed = json["starts"]
+        .as_array()
+        .ok_or("the JSON form gives no starts")?;
+    ensure_eq!(listed.len(), 6, "the JSON form's starts");
+    ensure!(
+        listed
+            .iter()
+            .filter(|start| start.get("label").is_none())
+            .count()
+            == 4,
+        "the JSON form gives a label to a start of none: {listed:?}"
+    );
+    Ok(())
+}
+
+/// A fix `name` in `work` answering to ops, its code begun, its agent's
+/// last words set.
+fn quiet_fix(world: &World, name: &str) -> Result<PlaceId, String> {
+    let mut given = launch("fix", name, Some("mend it"));
+    given.recipients = vec!["ops".into()];
+    given.stream = Some("work".into());
+    launched(&world.engine.launch(&given))?;
+    let id = World::id("fix", name);
+    world.settle(&id);
+    world.agent.set_last_words(
+        &World::identity("fix", name, "code", 1),
+        "I wait on nothing",
+    );
+    Ok(id)
+}
+
+/// Whether the place `id` holds a live start.
+fn live(world: &World, id: &PlaceId) -> bool {
+    world.held(id).is_some_and(|held| {
+        held.stages
+            .iter()
+            .any(|stage| stage.start.as_ref().is_some_and(|start| !start.exited()))
+    })
+}
+
+/// streams' "Quiet ends hold nothing", a guard: three fixes whose code
+/// ends short for quiet, each agent kept open an hour for its answer.
+/// `one`'s is let go when its hour passes and the place is then held;
+/// `two`'s is stopped while kept open and the place is then held;
+/// `three`'s is let go when its hour passes and the place is then
+/// dropped. A fourth fix works on. No ended agent is in the stream's
+/// list, a stop finds no live agent in either held place, and the stream
+/// counts the fourth alone.
+fn quiet_ends_hold_nothing(_: &()) -> Outcome {
+    let world = World::new();
+    world.terminal.add_session("ops", AgentState::Waiting);
+    world.agent.no_send_back();
+    world.host.set_stream(
+        "work",
+        Some(Stream {
+            agents: Some(6),
+            ..Stream::default()
+        }),
+    );
+    let quiet: Vec<PlaceId> = ["one", "two", "three"]
+        .into_iter()
+        .map(|name| quiet_fix(&world, name))
+        .collect::<Result<_, _>>()?;
+    let working = quiet_fix(&world, "four")?;
+    let four = World::identity("fix", "four", "code", 1);
+    world.terminal.set_state(&four, AgentState::Working);
+    world.host.advance(31 * 60);
+    world.engine().settle(None);
+    for id in &quiet {
+        ensure_eq!(
+            world.stage_state(id, "code"),
+            Some(StageState::EndedShort),
+            format!("{id}'s code")
+        );
+        ensure!(live(&world, id), "{id}'s agent is not kept open");
+    }
+    ensure_eq!(
+        stream_status(&world, "work")?.running,
+        4,
+        "the stream's agents while three are kept open"
+    );
+    let stopped = world.engine.stop(&quiet[1], false);
+    ensure!(stopped.refusal().is_none(), "the stop of two: {stopped:?}");
+    world.host.advance(61 * 60);
+    world.terminal.set_state(&four, AgentState::Working);
+    world.engine().settle(None);
+    for id in &quiet {
+        ensure!(!live(&world, id), "{id}'s agent is still live");
+    }
+    for id in &quiet[..2] {
+        let held = world.engine.hold(id, HoldOn::Waiting, "wait", None, None);
+        ensure!(held.refusal().is_none(), "the hold of {id}: {held:?}");
+    }
+    let dropped = world.engine.drop_place(&quiet[2], false);
+    ensure!(
+        dropped.refusal().is_none(),
+        "the drop of three: {dropped:?}"
+    );
+    world.engine().settle(None);
+    ensure!(live(&world, &working), "four's agent is not live");
+    let work = stream_status(&world, "work")?;
+    ensure_eq!(
+        (work.running, work.starts.clone()),
+        (1, vec![start_of("fix", "four", "code", None)]),
+        "the stream's agents and its list"
+    );
+    for id in &quiet[..2] {
+        let reason = refused(&world.engine.stop(id, false))?;
+        ensure!(
+            reason.contains("no live agent"),
+            "the stop of {id} found an agent: {reason}"
+        );
+        ensure!(
+            world.status(id)?.agent.is_none(),
+            "status gives {id} an agent"
+        );
+    }
     Ok(())
 }
 
@@ -535,7 +1016,7 @@ fn the_hosts_word_over_the_drives(_: &()) -> Outcome {
     let place = launched(&world.engine.launch(&naming("one", Some("drv-a"))))?;
     ensure_eq!(
         place.stream,
-        stream("work", StreamFrom::HostRepository),
+        selected("work", Some(REPOSITORY), None),
         "the fix of drv-a"
     );
     Ok(())
@@ -712,7 +1193,9 @@ fn the_hosts_sessions_labels_and_layers(_: &()) -> Outcome {
     world
         .host
         .set_share("work", "operation", Some(operation.clone()));
-    world.host.name_label(None, "research", Some("inception"));
+    world
+        .host
+        .name_label(None, Some("research"), Some("inception"));
     world
         .host
         .set_value("streams.work.agents", "3", ConfigLayer::Local);
@@ -733,6 +1216,7 @@ fn the_hosts_sessions_labels_and_layers(_: &()) -> Outcome {
             Some(LabelHeld {
                 name: "inception".into(),
                 from: LabelFrom::HostKind,
+                selector: Some(matching(None, Some("research"))),
             }),
             "research's label in {repository}"
         );
@@ -927,6 +1411,92 @@ fn the_display_in_status(_: &()) -> Outcome {
             Some("stream-name")
         ),
         "personal's display in the JSON form"
+    );
+    Ok(())
+}
+
+fn a_streams_stages_on_their_callers(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_stream(
+        "work",
+        Some(Stream {
+            agents: Some(1),
+            ..Stream::default()
+        }),
+    );
+    world.host.set_stream("personal", Some(Stream::default()));
+    let in_work = |name: &str, hold: bool| -> Result<PlaceId, String> {
+        launched(&world.engine.launch(&Launch {
+            stream: Some("work".into()),
+            hold: if hold { vec!["code".into()] } else { vec![] },
+            hold_words: if hold {
+                std::collections::BTreeMap::from([(
+                    "code".to_string(),
+                    "read the plan first".to_string(),
+                )])
+            } else {
+                std::collections::BTreeMap::new()
+            },
+            ..launch("fix", name, Some("x"))
+        }))?;
+        let id = World::id("fix", name);
+        world.settle(&id);
+        Ok(id)
+    };
+    let running = in_work("running", false)?;
+    let since = world.host.now();
+    let held = in_work("held", true)?;
+    world.host.advance(30);
+    let waiting = in_work("waiting", false)?;
+    ensure!(
+        world
+            .stage_state(&running, "code")
+            .is_some_and(StageState::running),
+        "the first fix's code does not run"
+    );
+    ensure_eq!(
+        (
+            world.stage_state(&held, "code"),
+            world.stage_state(&waiting, "code")
+        ),
+        (Some(StageState::OnHold), Some(StageState::WaitingForRoom)),
+        "the held fix's code and the waiting one's"
+    );
+    let work = stream_status(&world, "work")?;
+    ensure_eq!(
+        work.queue
+            .iter()
+            .map(|queued| (queued.place.clone(), queued.wants.clone()))
+            .collect::<Vec<_>>(),
+        vec![(
+            waiting,
+            RoomWanted::Stream {
+                stream: "work".into(),
+                bound: 1,
+            }
+        )],
+        "work's queue"
+    );
+    ensure_eq!(
+        work.waiting_on_caller,
+        vec![CallerWait {
+            place: held,
+            stage: "code".into(),
+            label: None,
+            priority: 0,
+            waits: StageWait::Hold {
+                words: Some("read the plan first".into()),
+                since: Some(since),
+            },
+        }],
+        "work's stages on their callers"
+    );
+    let personal = stream_status(&world, "personal")?;
+    ensure!(
+        personal.queue.is_empty() && personal.waiting_on_caller.is_empty(),
+        "personal gives a stage waiting: {:?} {:?}",
+        personal.queue,
+        personal.waiting_on_caller
     );
     Ok(())
 }

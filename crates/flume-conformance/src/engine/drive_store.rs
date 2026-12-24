@@ -314,6 +314,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["7", "46", "56", "70", "102"],
             run: through_a_waiting_places_life,
         },
+        Scenario {
+            name: "drive store: status and the store agree on a fix launched in work at each step of a live control's move of it to personal, both giving it personal once the move is done, and the store's launch of it keeping work",
+            cites: &["70", "143", "102"],
+            run: through_a_move_over_the_fakes,
+        },
     ]
 }
 
@@ -434,10 +439,11 @@ fn names(committed: &[Vec<Event>]) -> Vec<&'static str> {
 /// answer gives of the place, by its `store_id`, so a reader of `flume
 /// status` and of the store can hold the two alike: each stage with a run
 /// for each of its starts, and each run's ends from status's ends of its
-/// stage and start whose state ends a run, in order; its stream, its
+/// stage and start whose state ends a run, in order; its stream now, its
 /// priority, and each stage that waits for room while the place is making
-/// or live, as an open wait; none for a place status gives no `store_id`. Status gives no time and no run's id, so
-/// those stay blank here and out of [`agreeing`]. The facts come with the
+/// or live, as an open wait; none for a place status gives no `store_id`.
+/// Status gives no time, no run's id and no launch's stream, so those stay
+/// blank here and out of [`agreeing`]. The facts come with the
 /// drive status gives the place, whose store holds it
 /// (a-place-is-named-in-flumes-store-by-its-trace,
 /// a-places-drive-is-the-one-its-launch-names).
@@ -453,10 +459,11 @@ pub fn facts_of_status(status: &PlaceStatus) -> Option<(String, PlaceFacts)> {
         branch: status.branch.clone(),
         base: status.base.clone(),
         launched_at: String::new(),
-        stream: Some(status.stream.name.clone()),
+        stream: None,
         priority: None,
     };
     let mut facts = PlaceFacts::launched(id, None, launch);
+    facts.stream = Some(status.stream.name.clone());
     facts.ended = drive::ended_of_phase(&status.phase);
     facts.priority = Some(status.priority);
     if matches!(status.phase, Phase::Making { .. } | Phase::Live) {
@@ -587,8 +594,8 @@ pub fn facts_of_status(status: &PlaceStatus) -> Option<(String, PlaceFacts)> {
 }
 
 /// The facts of a place that status and the store hold alike: every fact
-/// but its times, its runs' ids, its launch's priority, and its questions'
-/// ids and moves, which status does not give; no question of a wait that
+/// but its times, its runs' ids, its launch's stream and priority, and its
+/// questions' ids and moves, which status does not give; no question of a wait that
 /// moved on, which the store keeps with no move and status, which gives
 /// the move the place waits on now, does not; no hold that ended, which the
 /// store keeps with its end and status gives no more once an act ended it;
@@ -617,6 +624,7 @@ pub fn agreeing(facts: &PlaceFacts) -> PlaceFacts {
         }
     }
     facts.launch.launched_at.clear();
+    facts.launch.stream = None;
     facts.launch.priority = None;
     facts.waits.retain(|wait| wait.ended_at.is_none());
     for wait in &mut facts.waits {
@@ -655,6 +663,7 @@ pub fn agreeing(facts: &PlaceFacts) -> PlaceFacts {
 /// (flume-commits-version-three-of-its-store-only-where-the-store-speaks-it).
 fn unstreamed(mut facts: PlaceFacts) -> PlaceFacts {
     facts.launch.stream = None;
+    facts.stream = None;
     facts.priority = None;
     facts.waits.clear();
     facts
@@ -3256,7 +3265,7 @@ fn status_waits(world: &World, name: &str) -> Result<Streamed, String> {
         .find(|(_, facts)| facts.launch.name == name)
         .ok_or_else(|| format!("status gives no place {name}"))?;
     Ok((
-        facts.launch.stream,
+        facts.stream,
         facts.priority,
         facts.waits.into_iter().map(|wait| wait.stage).collect(),
     ))
@@ -3311,6 +3320,70 @@ fn through_a_waiting_places_life(_: &()) -> Outcome {
         named(&world.drive, "two")?.waits.len(),
         1,
         "the store's waits of two, the one ended"
+    );
+    Ok(())
+}
+
+/// drive-stores' "Through a move over the fakes": on a host declaring
+/// `work` and `personal` whose store speaks versions 1, 2 and 3, a fix
+/// launched in `work` and then moved by a live control to `personal`,
+/// status and the store agree at each step, the store brought into line
+/// after each; once the move is done both give the fix `personal`, and the
+/// store's launch of it keeps `work`
+/// (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents,
+/// the-cloud-learns-flumes-status-from-flumes-store).
+fn through_a_move_over_the_fakes(_: &()) -> Outcome {
+    let world = World::new();
+    world.drive.speak(VERSIONS);
+    world.host.set_stream("work", Some(Stream::default()));
+    world.host.set_stream("personal", Some(Stream::default()));
+    launched(&world.engine.launch(&Launch {
+        stream: Some("work".into()),
+        ..launch("fix", "one", Some("x"))
+    }))?;
+    let id = World::id("fix", "one");
+    world.settle(&id);
+    kept_and_agreeing(&world, "once the fix runs in work")?;
+    ensure_eq!(
+        status_waits(&world, "one")?.0,
+        Some("work".to_string()),
+        "the fix's stream as status gives it before the move"
+    );
+    let place = world
+        .held(&id)
+        .and_then(|held| held.trace.map(|trace| trace.trace))
+        .ok_or("the fix names no trace")?;
+    let moved = ControlFacts {
+        id: "ctl-move".into(),
+        act: ControlActFacts::Move {
+            place,
+            stream: "personal".into(),
+        },
+        at: "2026-12-11T09:00:00Z".into(),
+        answers: vec![],
+    };
+    world.drive.commit(&[moved.asked_event()])?;
+    kept_and_agreeing(&world, "once the move is asked")?;
+    let done = world.engine().answer_controls(LOCAL_DRIVE, None)?;
+    ensure_eq!(
+        done.answered
+            .iter()
+            .map(|(id, answer)| (id.as_str(), answer.done))
+            .collect::<Vec<_>>(),
+        vec![("ctl-move", true)],
+        "the move answered"
+    );
+    kept_and_agreeing(&world, "once the move is done")?;
+    ensure_eq!(
+        status_waits(&world, "one")?.0,
+        Some("personal".to_string()),
+        "the fix's stream as status gives it after the move"
+    );
+    let stored = named(&world.drive, "one")?;
+    ensure_eq!(
+        (stored.launch.stream.as_deref(), stored.stream.as_deref()),
+        (Some("work"), Some("personal")),
+        "the store's launch's stream and the fix's stream after the move"
     );
     Ok(())
 }
