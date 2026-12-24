@@ -6959,7 +6959,13 @@ fn the_agent_seams_answers() {
         env: BTreeMap::from([("ID".into(), identity().to_string())]),
         prompt_args: vec!["do it".into()],
         folder_trust: Some(FolderTrust {
-            question: "Yes, I trust this folder".into(),
+            forms: vec![TrustForm {
+                title: "Trust this repository?".into(),
+                choice: "Yes, I trust this repository".into(),
+                opened: "Opened from".into(),
+                wrapped: "|".into(),
+            }],
+            folders: vec!["/repository".into(), "/places/fix--one".into()],
             focus: ">".into(),
             next: "down".into(),
             confirm: "enter".into(),

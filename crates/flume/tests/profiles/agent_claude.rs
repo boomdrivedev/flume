@@ -29,9 +29,10 @@ use flume::host::process::Listed;
 use flume::profiles::agent::claude::record::{self, Asking, Failure, Record, Started};
 use flume::profiles::agent::claude::{
     as_received, as_sent, digest, written, Claude, NAME, PLUGIN, REVISION, STANDING_PROMPT_FLAG,
-    TRUST_CONFIRM, TRUST_FOCUS, TRUST_NEXT, TRUST_QUESTION,
+    TRUST_CONFIRM, TRUST_FOCUS, TRUST_NEXT,
 };
 use flume::profiles::agent::claude::{carry, effort, live, settings, transcript, windows};
+use flume::profiles::terminal::common::{asked, Asked};
 use flume::profiles::{core_over, BuiltIn, DEFAULT_PROGRAM};
 use flume_conformance::scenario::pass_all;
 use flume_conformance::seams::agent::{self, AgentHarness, Efforts, Modes, OwnWay, WindowsFrom};
@@ -1909,59 +1910,267 @@ fn a_question_answered_in_the_transcript_is_no_longer_asked() {
     assert_eq!(harness.seam.asking(&folder, &who), Reading::No);
 }
 
+/// The trust question the command for `place` names.
+fn trust_of(harness: &Harness, place: &PlaceRef) -> FolderTrust {
+    harness
+        .seam
+        .command(
+            &harness.folder(),
+            &Settings::default(),
+            None,
+            &BTreeMap::new(),
+            None,
+            &BTreeMap::new(),
+            place,
+            &identity("code"),
+            &Secret("s".into()),
+            "x",
+        )
+        .folder_trust
+        .expect("the trust question")
+}
+
+/// The trust question for a place at `location` of `repository`, the paths
+/// the recorded screens name in place of the ones they were recorded at.
+fn example_trust(repository: &str, location: &str) -> FolderTrust {
+    let place = PlaceRef {
+        repository: repository.into(),
+        location: location.into(),
+        branch: "fix/one".into(),
+        base: "main".into(),
+        drive: "local".into(),
+    };
+    trust_of(&Harness::new(), &place)
+}
+
+/// `screen` with the focus moved to its last choice, as the next key
+/// leaves it.
+fn moved(screen: &str) -> String {
+    let yes = screen
+        .lines()
+        .find(|line| line.starts_with("   Yes, "))
+        .expect("a yes choice")
+        .to_string();
+    screen
+        .replace(" \u{276f} No, ", "   No, ")
+        .replace(&yes, &yes.replacen("  ", " \u{276f}", 1))
+}
+
+/// A recorded screen of 2.1.355 as it warns that the folder's settings
+/// pre-approve tools, built from the program's own text and not recorded:
+/// the release shows it only in a folder that an earlier yes covers.
+fn warned(screen: &str) -> String {
+    screen
+        .replace(
+            "\n\n \u{276f} No, exit",
+            "\n\n Yes lets it pre-approve tools, add folders and run header commands.\n\n \u{276f} No, exit",
+        )
+        .replace("No, exit", "No, continue without its permissions")
+}
+
+const REPOSITORY: &str = "/Users/someone/repository";
+const ONE: &str = "/Users/someone/repository/places/fix--one";
+
 #[test]
-fn the_trust_screen() {
-    // The command names the folder-trust dialog of Claude Code 2.1.322 by
-    // a line its screen shows, the mark of the choice in focus and the
-    // keys that move and confirm it: the dialog lists "No, exit" first
-    // and focused, with or without the warning that the folder's settings
-    // pre-approve tools, so the terminal moves the focus down to the
-    // trusting choice before it confirms
+fn the_trust_question_is_answered_in_each_form_flume_knows() {
+    // Each fixture is a screen recorded from the release its name gives,
+    // its paths written as example ones; the warned ones of 2.1.355 are
+    // built. Each is the question, its refusal in focus first, then its yes
+    // choice once the focus moved
     // (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place).
-    let harness = Harness::new();
-    let command = harness.seam.command(
-        &harness.folder(),
-        &Settings::default(),
-        None,
-        &BTreeMap::new(),
-        None,
-        &BTreeMap::new(),
-        &harness.place(),
-        &identity("code"),
-        &Secret("s".into()),
-        "x",
-    );
-    let trust = command.folder_trust.expect("the folder-trust question");
-    assert_eq!(trust.question, TRUST_QUESTION);
+    let trust = example_trust(REPOSITORY, ONE);
     assert_eq!(trust.focus, TRUST_FOCUS);
     assert_eq!(trust.next, TRUST_NEXT);
     assert_eq!(trust.confirm, TRUST_CONFIRM);
-    for name in [
-        "trust-screen-2.1.322.txt",
-        "trust-screen-settings-2.1.322.txt",
+    let long = "/Users/someone/work/a-folder-with-a-long-name/examples1";
+    let long = example_trust(
+        &format!("{long}/repository"),
+        &format!("{long}/places/fix--one"),
+    );
+    let bare = example_trust(
+        "/Users/someone/repository.git",
+        "/Users/someone/repository/places/fix--two",
+    );
+    let folder = fixture("trust-screen-2.1.355.txt");
+    let repository = fixture("trust-screen-repository-2.1.355.txt");
+    for (name, screen, trust) in [
+        ("322", fixture("trust-screen-2.1.322.txt"), &trust),
+        (
+            "322 warned",
+            fixture("trust-screen-settings-2.1.322.txt"),
+            &trust,
+        ),
+        (
+            "322 narrow",
+            fixture("trust-screen-narrow-2.1.322.txt"),
+            &long,
+        ),
+        ("355 folder warned", warned(&folder), &trust),
+        ("355 folder", folder, &trust),
+        ("355 repository warned", warned(&repository), &trust),
+        ("355 repository", repository, &trust),
+        (
+            "355 repository narrow",
+            fixture("trust-screen-repository-narrow-2.1.355.txt"),
+            &long,
+        ),
+        (
+            "355 bare clone",
+            fixture("trust-screen-repository-bare-2.1.355.txt"),
+            &bare,
+        ),
     ] {
-        let screen = fixture(name);
-        let yes = screen
-            .lines()
-            .find(|line| line.contains(&trust.question))
-            .unwrap_or_else(|| panic!("no trusting choice in {name}: {screen}"));
-        assert!(
-            !yes.contains(&trust.focus),
-            "the trusting choice is in focus at first in {name}"
+        assert_eq!(
+            asked(&screen, trust),
+            Asked::Trust { focused: false },
+            "{name}"
         );
-        let no = screen
-            .lines()
-            .position(|line| line.contains(&trust.focus) && line.contains("No, exit"))
-            .unwrap_or_else(|| panic!("no focused refusal in {name}"));
-        let at = screen
-            .lines()
-            .position(|line| line.contains(&trust.question))
-            .expect("the trusting choice");
-        assert!(
-            no < at,
-            "the trusting choice is not below the focused one in {name}"
+        assert_eq!(
+            asked(&moved(&screen), trust),
+            Asked::Trust { focused: true },
+            "{name}, the focus moved"
         );
-        assert!(!screen.contains("Bypass Permissions"));
+    }
+}
+
+#[test]
+fn a_question_flume_does_not_answer_is_read_as_another() {
+    // The home folder's form is recorded, and so are the first run's text
+    // styles and a pane too short to show the paths whole; the worktrees'
+    // form and the home folder's wrapped in a narrow pane are built from the
+    // program's own text
+    // (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place).
+    let trust = example_trust(REPOSITORY, ONE);
+    let repository = fixture("trust-screen-repository-2.1.355.txt");
+    let unknown = "flume does not know this question";
+    let home = fixture("trust-screen-home-2.1.355.txt");
+    let wrapped = home
+        .replace(
+            "repository and your home folder?",
+            "repository?\n and your home folder?",
+        )
+        .replace(
+            "repository and my home folder",
+            "repository\n   and my home folder",
+        );
+    let worktrees = repository
+        .replace(
+            "Trust this repository?",
+            "Trust every worktree listed in this folder, now or later?",
+        )
+        .replace(
+            "Yes, I trust this repository",
+            "Yes, trust every listed worktree",
+        );
+    let other = "neither the place nor the repository";
+    let swapped =
+        |from: &str, to: &str| repository.replace(&format!(" {from}\n"), &format!(" {to}\n"));
+    for (name, screen, why) in [
+        ("home", home, unknown),
+        ("home, wrapped", wrapped, unknown),
+        ("worktrees", worktrees, unknown),
+        (
+            "text style",
+            fixture("first-screen-theme-2.1.355.txt"),
+            unknown,
+        ),
+        (
+            "another repository",
+            swapped(REPOSITORY, "/Users/someone/repository-two"),
+            other,
+        ),
+        (
+            "a folder above",
+            swapped(REPOSITORY, "/Users/someone"),
+            other,
+        ),
+        (
+            "opened elsewhere",
+            swapped(ONE, "/Users/someone/repository/places/fix--two"),
+            other,
+        ),
+        (
+            "paths cut",
+            fixture("trust-screen-repository-short-2.1.355.txt"),
+            other,
+        ),
+        (
+            "no title",
+            repository.replace(" Trust this repository?\n", ""),
+            "by its title",
+        ),
+        (
+            "the other form's choice",
+            repository.replace("Yes, I trust this repository", "Yes, I trust this folder"),
+            "by its title",
+        ),
+    ] {
+        match asked(&screen, &trust) {
+            Asked::Other { why: read } => assert!(read.contains(why), "{name}: {read}"),
+            read => panic!("{name} read {read:?}:\n{screen}"),
+        }
+    }
+}
+
+#[test]
+fn a_screen_with_no_question_asks_nothing() {
+    let trust = example_trust(REPOSITORY, ONE);
+    let rule = "\u{2500}".repeat(40);
+    for screen in [
+        String::new(),
+        "$ claude\n".into(),
+        " Trust this repository?\n\n /Users/someone/repository\n".into(),
+        format!("\u{276f} do this\n  and that\n\n{rule}\n\u{276f} Try \"fix it\"\n{rule}\n  ? for shortcuts\n"),
+    ] {
+        assert_eq!(asked(&screen, &trust), Asked::Nothing, "{screen}");
+    }
+}
+
+#[test]
+fn the_trust_question_names_the_place_and_its_repository_as_git_does() {
+    // A place cut from a checkout, from a bare clone and from a folder that
+    // holds its bare clone, as Claude Code names each repository, and one
+    // reached through a link
+    // (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place).
+    let harness = Harness::new();
+    let root = harness.scratch.path("trusted");
+    let git = |args: &[&str]| {
+        let run = Command::new("git").args(args).output().expect("git runs");
+        assert!(run.status.success(), "{args:?}: {run:?}");
+    };
+    let at = |path: &str| root.join(path).to_string_lossy().into_owned();
+    std::fs::create_dir_all(root.join("held/places/one")).expect("a folder");
+    git(&["init", "-q", &at("checkout")]);
+    git(&["init", "-q", "--bare", &at("bare.git")]);
+    git(&["init", "-q", "--bare", &at("held/held.git")]);
+    std::fs::write(root.join("held/.git"), "gitdir: ./held.git\n").expect("a git file");
+    std::os::unix::fs::symlink(&root, harness.scratch.path("linked")).expect("a link");
+    let linked = harness
+        .scratch
+        .path("linked")
+        .to_string_lossy()
+        .into_owned();
+    let resolved = root.canonicalize().expect("the folder");
+    for (repository, named) in [
+        (at("checkout"), "checkout"),
+        (at("bare.git"), "bare.git"),
+        (at("held"), "held/held.git"),
+        (format!("{linked}/checkout"), "checkout"),
+    ] {
+        let place = PlaceRef {
+            repository: repository.clone(),
+            location: format!("{linked}/held/places/one"),
+            ..harness.place()
+        };
+        let trust = trust_of(&harness, &place);
+        let screen = fixture("trust-screen-repository-2.1.355.txt")
+            .replace(ONE, &resolved.join("held/places/one").to_string_lossy())
+            .replace(REPOSITORY, &resolved.join(named).to_string_lossy());
+        assert_eq!(
+            asked(&screen, &trust),
+            Asked::Trust { focused: false },
+            "{repository}: {trust:?}"
+        );
     }
 }
 

@@ -1183,7 +1183,7 @@ impl Terminal for Counted {
         self.call().screen(agent)
     }
 
-    fn answer_trust(&self, agent: &Identity) -> bool {
+    fn answer_trust(&self, agent: &Identity) -> TrustAnswer {
         self.call().answer_trust(agent)
     }
 
