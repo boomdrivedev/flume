@@ -277,13 +277,7 @@ In a session flume started, `flume hook status-line` SHALL print, on one line, t
 
 ### Requirement: The engine the module rests on pinned to the release the tree holds
 
-The plugin SHALL keep the engine types the pinned Claude Code writes, a
-`check-fast` task SHALL fail where they differ from the pinned
-release's, and its modules and tests SHALL be typed against them, so
-`$.ui.status`, `$.clock.every`, `$.process.run` with its `stdin`,
-`$.env.get`, `$.prompt.submit` with its `asUser`, `session.measure`
-with its `changed` and `rateLimits`, and the other events the modules
-register on are the pinned release's (C.4; core.22, core.39).
+The plugin SHALL keep the engine types the pinned Claude Code writes, a `check-fast` task SHALL fail where they differ from the pinned release's, and its modules and tests SHALL be typed against them, so `$.ui.status`, `$.clock.every`, `$.process.run`, `$.env.get`, `session.measure` with its `changed` and `rateLimits`, and the other events the module registers on are the pinned release's (C.4; core.22, core.39).
 
 #### Scenario: A release that moves the engine
 
@@ -322,70 +316,21 @@ named, or flume does not answer (43, C.4; weir 103).
 
 ### Requirement: The MCP tools take the command line's words
 
-`flume mcp`'s `message` SHALL take `target`, `words`, `within` and
-`answers`; its `launch`, `kind`, `name`, `brief` and the command's other
-words and switches by their long names, `base`, `recipient`, `hold`,
-`hold_submission`, `mark`, `priority`, `stall_after`, `agent`, `stream`
-and `intent`, arrays where the flag repeats; its `wake`, `address`; its
-`hibernate`, `place` and `force`; its `resume`, `place`; and `status`
-alone SHALL be read-only (7, 53, 60, 132, 212, 213).
+`flume mcp`'s `message` SHALL take `target`, `words` and `answers`; its `launch`, `kind`, `name`, `brief` and the command's other words and switches by their long names, `base`, `recipient`, `hold`, `hold_submission`, `mark`, `priority`, `stall_after`, `agent`, `stream` and `intent`, arrays where the flag repeats; its `wake`, `address`; its `hibernate`, `place` and `force`; its `resume`, `place`; and `status` alone SHALL be read-only (7, 53, 60, 132, 212, 213).
 
 #### Scenario: The tools listed
 
 - **WHEN** a scripted MCP session lists `flume mcp`'s tools
 - **THEN** it lists `status`, `message`, `launch`, `wake`, `hibernate` and `resume`, each with its input schema, `status` alone read-only
 
-### Requirement: The deliver mod runs the hook at the session's wait
-
-In a session whose environment names `FLUME_PLACE`, `FLUME_AGENT` and
-`FLUME_DELIVER`, flume's plugin SHALL run `flume hook deliver` from its
-hooks module, `hooks/flume.ts`, at the session's start and at each
-turn's end, each after the engine's own, and every ten seconds while no
-turn runs, one run at a time, each bounded at ten seconds; outside such
-a session it SHALL register no clock and run nothing (54, 214, 215,
-C.4; core.13).
-
-#### Scenario: Words at a turn's end
-
-- **WHEN** the module runs over a host whose `flume hook deliver` prints a batch, in a session naming the three variables, and a turn completes
-- **THEN** it runs `flume hook deliver` once after the turn and submits the batch once, as the user's words, and the prompt box is not written
-
-### Requirement: The deliver mod submits what the hook prints
-
-The module SHALL submit what a run that exits 0 prints by
-`$.prompt.submit` with `asUser`, leaving the prompt box as it stands,
-and SHALL submit nothing for a run that fails or prints nothing (54,
-215, C.4).
-
-#### Scenario: Nothing to deliver
-
-- **WHEN** the hook prints nothing, or exits 1, at a turn's end
-- **THEN** nothing is submitted
-
-#### Scenario: Idle ticks
-
-- **WHEN** the session is idle and the module's clock moves thirty seconds, then a turn starts and the clock moves thirty seconds more
-- **THEN** the hook runs three times while idle and none while the turn runs
-
-#### Scenario: A session without the variable
-
-- **WHEN** the module runs in a session naming `FLUME_PLACE` and `FLUME_AGENT` but no `FLUME_DELIVER`, and in one flume did not start
-- **THEN** it registers no clock and runs nothing in either
-
 ### Requirement: The plugin carries its one hooks module
 
-`hooks/hooks.json` SHALL name `./flume.ts` as its one module, which
-pins the place's line and holds the deliver part, since the pinned
-Claude Code takes one hooks module per plugin, each event's hook once
-in it and `$` into no function of another file; and the binary SHALL
-write it into the plugin it gives each agent, naming the binary by its
-absolute path, the plugin passing the pinned Claude Code's strict
-validation (C.4).
+`hooks/hooks.json` SHALL name `./flume.ts` as its one module, which pins the place's line and takes no message, since the pinned Claude Code takes one hooks module per plugin, each event's hook once in it and `$` into no function of another file; and the binary SHALL write it into the plugin it gives each agent, naming the binary by its absolute path, the plugin passing the pinned Claude Code's strict validation (C.4).
 
 #### Scenario: The plugin written for an agent
 
 - **WHEN** the binary writes the plugin for a start
-- **THEN** its `hooks/flume.ts` names the binary's absolute path where `plugins/claude` names `flume`, it holds no `hooks/line.ts`, and `claude plugin validate --strict` passes over it
+- **THEN** its `hooks/flume.ts` names the binary's absolute path where `plugins/claude` names `flume`, it holds no `hooks/line.ts`, runs no `flume hook deliver`, and `claude plugin validate --strict` passes over it
 
 ### Requirement: hibernate and resume over MCP
 
@@ -466,21 +411,6 @@ C.4).
 
 - **WHEN** the hook runs with no `FLUME_AGENT` and no `FLUME_SECRET`
 - **THEN** it prints nothing, every file under the scratch state directory has the digest it had before, and it exits 0 (C.4)
-
-### Requirement: A role's session takes its deliveries through the deliver part, its draft kept
-
-Under herdr, a standing role's session whose agent's profile offers
-deliver SHALL take each message for its address through the plugin's
-deliver part, `flume hook deliver` run while the session waits, as its
-next prompt, nothing typed into its pane by flume, each message
-recorded handed to the address by `message`; and words typed into its
-input and not submitted SHALL stay there, the person's to submit (54,
-193, 214, 215, C.4).
-
-#### Scenario: A message while words are half typed
-
-- **WHEN** under the pinned herdr and the stand-in, whose session runs the deliver part as the pinned release runs the plugin's module, the standing role `w/ops` of a scratch source is woken, its talk takes its first prompt and waits, words are typed into its pane and not submitted, and `flume message w/ops` gives it a message
-- **THEN** the talk's next prompt holds the message with its confirm and not the words typed, the stand-in logs that the plugin's module submitted it and that its input still holds the words, status gives the message handed to `w/ops` by `message` alone, and the enter typed after it submits the words as typed (54, 214, 215)
 
 ### Requirement: The setting-up-flume skill
 
@@ -629,3 +559,17 @@ Where an ack finds that its agent began otherwise than its start's record, the h
 
 - **WHEN** flume host answers nothing, and the UserPromptSubmit hook runs at the first prompt of a start whose record names `bypassPermissions`, its input's `permission_mode` reading `default`
 - **THEN** within 20 seconds the hook answers a block naming both modes, no received ack is written, and the agent's record names the mode asked and the mode begun
+
+### Requirement: A session gets its notice with its draft kept
+
+Under herdr, on a host that sets nothing for it, a notice SHALL reach a Claude Code session that flume started as a message from another session, with no approval asked of a person and nothing typed into its pane by flume, and words typed into its input and not submitted SHALL stand as typed (54, 193, 214, C.4; `each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice`).
+
+#### Scenario: A notice while words are half typed
+
+- **WHEN** the tools test `a_notice_reaches_a_session_with_its_draft_kept`, under the pinned herdr and the stand-in, which opens an inbox and holds what comes for approval unless its settings accept it, as the pinned release does, wakes the standing role `w/ops` on a host whose settings name nothing of an inbox, types words into its pane and does not submit them, and runs `flume message w/ops`
+- **THEN** the stand-in logs the notice taken and none held for approval, its input still holds the words, its script's `flume inbox --confirm` gives the message whole, and status gives it confirmed
+
+#### Scenario: A place's agent at work
+
+- **WHEN** the tools test `a_notice_reaches_a_fixs_agent_at_work` messages a fix whose stand-in works
+- **THEN** the stand-in takes the notice between two of its acts, its `flume inbox --confirm` names no recipient and gives the message, and the fix lands
