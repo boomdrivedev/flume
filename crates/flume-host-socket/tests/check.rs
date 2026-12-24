@@ -65,7 +65,9 @@ fn check_holds_a_message_to_its_schema() {
             "v4.Spoken",
             "v5.Versions",
             "v6.DriveFollows",
-            "v7.DriveFollows"
+            "v7.DriveFollows",
+            "v8.DrivePhases",
+            "v8.Drives"
         ]
     );
     for (name, examples) in &messages {

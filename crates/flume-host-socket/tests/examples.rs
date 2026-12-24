@@ -10,7 +10,7 @@
 #[path = "../examples/schema-generated/check.rs"]
 mod pinned;
 
-use flume_host_socket::{check, v1, v2, v3, v4, v5, v6, v7, Failure, Refused};
+use flume_host_socket::{check, v1, v2, v3, v4, v5, v6, v7, v8, Failure, Refused};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -22,7 +22,7 @@ fn schema() -> PathBuf {
     pinned::pinned().unwrap_or_else(|why| panic!("{why}"))
 }
 
-/// The file `file` of the version `version`, `v1` to `v7`, as JSON.
+/// The file `file` of the version `version`, `v1` to `v8`, as JSON.
 fn read(version: &str, file: &str) -> Value {
     let path = schema().join(version).join(file);
     let bytes = std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
@@ -137,6 +137,11 @@ fn each_example_reads_through_its_type_and_its_schema() {
             "v7.DriveFollows",
             holds::<v7::DriveFollows>("v7", "DriveFollows"),
         ),
+        (
+            "v8.DrivePhases",
+            holds::<v8::DrivePhases>("v8", "DrivePhases"),
+        ),
+        ("v8.Drives", holds::<v8::Drives>("v8", "Drives")),
     ];
     for (name, count) in held {
         assert!(count >= 1, "{name} gives no example");
@@ -1277,6 +1282,97 @@ fn version_fives_versions_and_tools_take_their_forms() {
         assert!(
             !failed.is_empty() && failed.iter().all(|failure| failure.at == at),
             "{case}: {failed:?}"
+        );
+    }
+}
+
+/// A `v8.Drives` of `count` drives, each with one store.
+fn drives_with_stores(count: usize) -> Value {
+    let drives: Vec<Value> = (0..count)
+        .map(|n| json!({ "id": format!("drv-{n}"), "stores": ["flume"] }))
+        .collect();
+    json!({ "drives": drives })
+}
+
+/// host-socket-schema's "Drives that read" and "Drives that do not read":
+/// `v8.Drives` holds at most 256 drives, each with its stores, each store a
+/// lowercase letter and then at most 31 lowercase letters and digits, and no
+/// field that it does not name
+/// (a-stores-schema-gives-only-limits-both-ends-check).
+#[test]
+fn version_eights_drives_take_their_forms() {
+    let of = |stores: Value| json!({ "drives": [{ "id": "drv-a", "stores": stores }] });
+    for (case, taken) in [
+        (
+            "a drive of two stores",
+            json!({ "drives": [{ "id": "drv-a", "name": "atlas", "stores": ["flume", "timber"] }] }),
+        ),
+        ("a drive of no name and no stores", of(json!([]))),
+        ("a store of 32 characters", of(json!(["s".repeat(32)]))),
+        ("no drive", drives_with_stores(0)),
+        ("256 drives", drives_with_stores(256)),
+    ] {
+        assert_eq!(
+            fails_in("v8", "Drives", &taken),
+            Vec::<Failure>::new(),
+            "{case}"
+        );
+        serde_json::from_value::<v8::Drives>(taken)
+            .unwrap_or_else(|error| panic!("v8.Drives refuses {case}: {error}"));
+    }
+
+    let mut beside = of(json!(["flume"]));
+    beside["account"] = "acct-1".into();
+    for (case, refused, at, keyword) in [
+        (
+            "a drive that has no stores",
+            json!({ "drives": [{ "id": "drv-a" }] }),
+            "/drives/0",
+            "required",
+        ),
+        (
+            "a store Flume",
+            of(json!(["Flume"])),
+            "/drives/0/stores/0",
+            "pattern",
+        ),
+        (
+            "a store no-store",
+            of(json!(["no-store"])),
+            "/drives/0/stores/0",
+            "pattern",
+        ),
+        (
+            "a store of 33 characters",
+            of(json!(["s".repeat(33)])),
+            "/drives/0/stores/0",
+            "pattern",
+        ),
+        (
+            "a drive holding repositories",
+            json!({ "drives": [{ "id": "drv-a", "stores": [], "repositories": [] }] }),
+            "/drives/0",
+            "additionalProperties",
+        ),
+        (
+            "a field account beside drives",
+            beside,
+            "",
+            "additionalProperties",
+        ),
+        ("257 drives", drives_with_stores(257), "/drives", "maxItems"),
+    ] {
+        assert_eq!(
+            fails_in("v8", "Drives", &refused),
+            vec![failure(at, keyword)],
+            "{case}"
+        );
+        let words = check("v8.Drives", &refused)
+            .expect_err("the check refuses it")
+            .to_string();
+        assert!(
+            words.contains("v8.Drives") && words.contains(at),
+            "{case}: {words}"
         );
     }
 }
