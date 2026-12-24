@@ -5,8 +5,9 @@
 // message, so flume sends it once more, finds it there, and counts the stage
 // as started. The agent works, then its pane goes quiet for a long stretch
 // while a check runs; flume looks for the stage's deliverable, finds none,
-// and the stage goes on. Output resumes, the agent commits the change, and
-// the stage ends when the deliverable exists. Drawn on a canvas, since the
+// and the stage goes on. Output resumes, a notice of one line tells the agent
+// at work that a message waits, it reads the message by its inbox and commits
+// the change, and the stage ends when the deliverable exists. Drawn on a canvas, since the
 // pane's output is a trace over time. Every position is a function of the
 // time in the loop, so the reduced-motion still and a screenshot's frame are
 // exact (the fl:frame event holds one).
@@ -19,7 +20,7 @@ const { caption } = Astro.props;
 <figure class="fl-canvas not-content">
   <canvas
     role="img"
-    aria-label="flume starts a fresh agent for the construct stage in a herdr pane and waits until it takes input. It sends the stage's prompt, but the agent's transcript has no user message: the first sending was lost. flume sends the prompt once more, finds it in the transcript, and the stage is started. The agent works, writing the proposal, design and tasks, and its output shows as a trace. Then the pane is quiet for a long stretch while the checks run. flume looks for the stage's deliverable, the committed OpenSpec change, finds none, and the stage goes on. Output resumes, the checks pass, the agent commits the change, and flume ends the stage when the deliverable exists; the next stage, code, starts with a fresh agent."
+    aria-label="flume starts a fresh agent for the construct stage in a herdr pane and waits until it takes input. It sends the stage's prompt, but the agent's transcript has no user message: the first sending was lost. flume sends the prompt once more, finds it in the transcript, and the stage is started. The agent works, writing the proposal, design and tasks, and its output shows as a trace. Then the pane is quiet for a long stretch while the checks run. flume looks for the stage's deliverable, the committed OpenSpec change, finds none, and the stage goes on. Output resumes and the checks pass. A notice of one line tells the agent, still at work, that a message waits for it, and the agent reads the message whole with flume inbox. The agent commits the change, and flume ends the stage when the deliverable exists; the next stage, code, starts with a fresh agent."
   ></canvas>
   {caption && <figcaption>{caption}</figcaption>}
 </figure>
@@ -64,11 +65,14 @@ const { caption } = Astro.props;
   const SCAN2 = [0.285, 0.31];
   const FOUND = 0.31; // the stage is started
   const QUIET = [0.46, 0.66]; // the pane is quiet
+  const NOTICED = 0.695; // a notice tells the agent at work of a message
   const ENDED = 0.78; // the deliverable exists
   const END = 0.965;
   const CHECKS = [0.36, 0.44, 0.52, 0.6, 0.68, ENDED];
 
   const PROMPT = 'construct: write the OpenSpec change for item 7';
+  // The one line that says a message waits; the agent reads it by its inbox.
+  const NOTICE = 'flume: 1 waits for place/change--csv-export/…';
   // The pane's lines, each with when it appears.
   const PANE: Array<[string, number, string]> = [
     ['$ claude', START, 'muted'],
@@ -78,8 +82,10 @@ const { caption } = Astro.props;
     ['writing proposal.md', 0.36, 'fg'],
     ['writing design.md, tasks.md', 0.4, 'fg'],
     ['running the checks…', 0.44, 'fg'],
-    ['the checks pass', 0.68, 'fg'],
-    ['git commit: openspec/changes/csv-export', 0.72, 'fg'],
+    ['the checks pass', 0.67, 'fg'],
+    [NOTICE, NOTICED, 'accent'],
+    ['$ flume inbox', NOTICED + 0.02, 'fg'],
+    ['git commit: openspec/changes/csv-export', 0.745, 'fg'],
   ];
   // The transcript's records: who, what, when.
   const LOG: Array<[string, string, number]> = [
@@ -89,8 +95,10 @@ const { caption } = Astro.props;
     ['tool', 'write proposal.md', 0.37],
     ['tool', 'write design.md, tasks.md', 0.41],
     ['tool', 'run the checks', 0.44],
-    ['tool', 'result: the checks pass', 0.68],
-    ['tool', 'git commit', 0.72],
+    ['tool', 'result: the checks pass', 0.67],
+    ['notice', NOTICE, NOTICED + 0.006],
+    ['tool', 'flume inbox: the message whole', NOTICED + 0.022],
+    ['tool', 'git commit', 0.745],
   ];
   // flume's steps, each lit at its time.
   const STEPS: Array<[string, number, 'accent' | 'bad' | 'ok']> = [
