@@ -68,13 +68,7 @@ earlier flume named by the role alone SHALL be found by its role (3,
 
 ### Requirement: A delivery pending for an address with no run wakes the role
 
-A settle that finds an end or a message pending for an address, handed
-to it by nothing, with no run live or waiting for room SHALL launch the
-address's run, inside that settle, and a message's own act SHALL do the
-same; deliveries for an address whose run is live SHALL be handed to
-that run's session at its next wait, as to any recipient; a delivery a
-run was handed and did not confirm SHALL wake no run again (43, 132,
-214, core.13, core.28).
+A settle that finds an end or a message unread at an address with no run live or waiting for room SHALL launch the address's run, inside that settle, and a message's own act SHALL do the same; a run that is live SHALL get one notice for all that waits; a delivery a run read and did not confirm SHALL wake no run again (43, 132, 214, core.13, core.28).
 
 #### Scenario: Three ends, one run
 
@@ -90,6 +84,11 @@ run was handed and did not confirm SHALL wake no run again (43, 132,
 
 - **WHEN** the planner run's `flume inbox` is handed a stop-short, the run is dropped before it confirms it, and the place is settled again
 - **THEN** no planner run is launched for it, and status gives the stop-short handed to `madswan/planner` by the inbox and pending for it (S122)
+
+#### Scenario: A run that only had a notice
+
+- **WHEN** the planner run is posted a notice of a stop-short, the run is dropped before it reads its inbox, and the host settles
+- **THEN** that settle launches one planner run, and its first prompt carries the stop-short
 
 #### Scenario: The next run is handed it
 
@@ -385,12 +384,7 @@ address (130, 132, 193).
 
 ### Requirement: A role's run takes no notice before its prompt
 
-While the current start of an address's run is starting, or started
-with its prompt not yet received, a settle SHALL hand nothing into the
-run's session, which its agent would take as its prompt, and what came
-after the prompt was filled SHALL wait for the run's next wait. A
-standing agent of the address SHALL be delivered to as before (37, 38,
-43, 132, 214).
+While the current start of an address's run is starting, or started with its prompt not yet received, a settle SHALL post and type nothing into the run's session, which its agent would take as its prompt, and what came after the prompt was filled SHALL wait until its prompt is received. A standing agent of the address SHALL be told as before (37, 38, 43, 132, 214).
 
 #### Scenario: A run not yet given its prompt
 
@@ -400,22 +394,16 @@ standing agent of the address SHALL be delivered to as before (37, 38,
 #### Scenario: What came after the prompt
 
 - **WHEN** an end comes for `east/planner` after its run's prompt was filled and before it was received
-- **THEN** the end is handed to none until the run's agent next waits, and then goes in one prompt alone (214; record 0058)
+- **THEN** the end is handed to none until a settle reads the prompt received, which posts one notice of it (214; record 0058)
 
 ### Requirement: A role's run's first prompt carries its batch
 
-Each start of an address's run SHALL fill its prompt with the batch
-pending at its address when the prompt is filled, after the kind's
-template and before the way to stop short, claiming those deliveries
-for the address under the start's identity and recording them handed
-once its prompt is read received; a start read never begun, or ended
-before its prompt was received, SHALL let its claims go and record
-nothing (28, 37, 43, 214).
+Each fresh start of an address's run SHALL fill its prompt with each unconfirmed delivery its address is owed, however old, each with its age, after the kind's template and before the way to stop short, claiming those deliveries for the address under the start's identity and recording them handed by `session-start` once its prompt is read received; a start read never begun, or ended before its prompt was received, SHALL let its claims go and record nothing (28, 37, 43, 214).
 
 #### Scenario: The first prompt carries the batch
 
 - **WHEN** a message and a fix's end are pending for `east/planner` when its run's start fills its prompt
-- **THEN** the prompt holds the kind's template, then the message and the end, each with its confirm, then the way to stop short (28, 214)
+- **THEN** the prompt holds the kind's template, then the message and the end, each with when it was recorded and its confirm, then the way to stop short (28, 214)
 
 #### Scenario: A start that never began
 
@@ -424,15 +412,12 @@ nothing (28, 37, 43, 214).
 
 ### Requirement: A role's run takes nothing while it waits on an answer
 
-While a role's run's stage ended short and waits on its answer, a
-settle SHALL hand its address's batch to no one, and its take SHALL
-answer nothing, so a delivery is never taken for the answer (42, 53,
-214).
+While a role's run's stage ended short and waits on its answer, a settle SHALL post and type no notice into its session, so a delivery is never taken for the answer (42, 53, 214).
 
 #### Scenario: A message while the run waits on its answer
 
 - **WHEN** a role's run's code ended short needing an answer, its agent kept open, and a message comes for its address
-- **THEN** nothing is typed into its session and the message stays handed to none; once a retry answers the stop-short and the agent goes quiet again, the next settle hands it the message
+- **THEN** nothing is posted or typed into its session and the message stays handed to none; once a retry's answer is received, the next settle posts one notice of it
 
 ### Requirement: A launch from a role's run reports to its address
 
@@ -495,10 +480,10 @@ nothing (42, 132, 213, 214).
 ### Requirement: A standing agent's command acts as the address it holds
 
 A command that names no recipient, with `$FLUME_RECIPIENT` unset and
-run in no role's run, SHALL act as the address a source gives the
-standing agent it runs in: the one agent of the entry's name that the
-address's delivery reaches, at the pane its stream's terminal names as
-the command's session. `flume confirm`, `flume inbox` and `flume wait`
+run in no place whose agent has an address, SHALL act as the address a
+source gives the standing agent it runs in: the one agent of the
+entry's name that the address's delivery reaches, at the pane its
+stream's terminal names as the command's session. `flume confirm`, `flume inbox` and `flume wait`
 SHALL act as that address, and a retry's or a message's answer SHALL be
 recorded as given by it (7, 43, 132, 193; core.28).
 
@@ -519,22 +504,22 @@ recorded as given by it (7, 43, 132, 193; core.28).
 
 #### Scenario: A standing agent under herdr confirms through the binary
 
-- **WHEN** under the pinned herdr and the stand-in, a scratch source's roles file gives `w/planner` the agent `w-planner` in the session `w`, a stand-in runs in `w` under that herdr name, a fix for `w/planner` delivers, and the stand-in runs `flume confirm <key>` in its pane with the delivery key its notice names and no recipient
+- **WHEN** under the pinned herdr and the stand-in, a scratch source's roles file gives `w/planner` the agent `w-planner` in the session `w`, a stand-in runs in `w` under that herdr name, a fix for `w/planner` delivers, and the stand-in runs `flume inbox` and then `flume confirm <key>` in its pane with the delivery key that inbox gives and no recipient
 - **THEN** the confirm acts as `w/planner`, and status gives the fix's code end delivered to `w/planner`, pending for no one (43, 132, 193, C.5)
 
 ### Requirement: Elsewhere a command acts as before
 
-A command that names its recipient, or runs with `$FLUME_RECIPIENT` set
-or in a role's run, SHALL act as that, and one run in a pane no single
-standing agent of a declared address is found at SHALL act as the
-terminal's session, as before; the terminal SHALL be asked for agents
-only where a source declares a standing agent (7, 132; core.15,
-core.28).
+A command that names its recipient, or runs with `$FLUME_RECIPIENT` set, SHALL act as that, one that runs in a place whose agent has an address SHALL act as that address, a role's or the place's own, and one run in a pane no single standing agent of a declared address is found at SHALL act as the terminal's session; the terminal SHALL be asked for agents only where a source declares a standing agent (7, 132; core.15, core.28; `each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice`).
 
 #### Scenario: What the command names comes first
 
 - **WHEN** in `east-planner`'s pane a confirm runs with `$FLUME_RECIPIENT` set to `ops`, and an inbox runs with `$FLUME_PLACE` naming the place of the run of `east/ops`
 - **THEN** the confirm acts as `ops` and the inbox as `east/ops` (7, 132; core.28)
+
+#### Scenario: A command of a place's agent
+
+- **WHEN** in a pane of `east`, an inbox naming no recipient runs with `$FLUME_RECIPIENT` unset and `$FLUME_PLACE` naming the fix `fix--one`
+- **THEN** it acts as the address of `fix--one`'s agent, and the fake terminal is asked for no agents
 
 #### Scenario: A pane no standing agent holds
 

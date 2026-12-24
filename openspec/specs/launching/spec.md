@@ -35,18 +35,17 @@ on readiness or waiting for room, never on an agent (2, 6, 8, 9, 70).
 
 ### Requirement: A launch's recipients
 
-A launch naming no recipient SHALL take `$FLUME_RECIPIENT`, or else the
-address a source gives the standing agent it runs in, or else the
-session that launched it as the terminal names it, or else the answerer
-behind the place's stream, the role a source of the host declares to
-stand behind it, and SHALL record the place with its priority, its
-recipients, where each came from, and its holds' words, which nothing
-after the launch changes (7, 8, 43, 70, 132, 193; core.28).
+A launch naming no recipient SHALL take `$FLUME_RECIPIENT`, else the address of the agent of the place it runs in, else that of the standing agent it runs in, else the session that launched it as the terminal names it, else the answerer behind the place's stream. It SHALL record the place with its priority, its recipients, where each came from, and its holds' words, which nothing after the launch changes (7, 8, 43, 70, 132, 193; core.28).
 
 #### Scenario: Recipients at the launch
 
 - **WHEN** one launch names two recipients, another names none with `FLUME_RECIPIENT` set, and a third names none from a session the fake terminal names
 - **THEN** status gives the first place both, the second the variable's, the third that session, and nothing after the launch changes them (7, 8)
+
+#### Scenario: A launch from a place's agent
+
+- **WHEN** a launch naming no recipient, with `FLUME_RECIPIENT` unset, runs with `$FLUME_PLACE` naming the fix `fix--one`, in a session the fake terminal names
+- **THEN** the place's one recipient is the address of `fix--one`'s agent, and status gives it as from the place it was launched in
 
 #### Scenario: A launch from no session takes its stream's answerer
 
