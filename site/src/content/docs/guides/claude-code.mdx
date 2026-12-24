@@ -411,9 +411,12 @@ it.
 flume waits two seconds at most for the socket. Where the session named
 no inbox, or nothing takes the line, `flume.log` says why and the
 multiplexer types the line, once the agent waits and asks nothing. It
-types nothing into a conversation's pane, which is yours: the message
-waits for the conversation's next session, and status says so. Under the
-printed command the inbox works as it does anywhere.
+types nothing into a conversation's pane, which is yours. There flume
+tries the inbox again at each settle, and status says that the message
+waits on the next settle. Where the inbox is never reached, the
+conversation's next session is given the message. A conversation whose
+program gives no channel at all is given it only then. Under the printed
+command the inbox works as it does anywhere.
 
 ## How flume reads an agent
 

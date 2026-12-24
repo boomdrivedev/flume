@@ -734,9 +734,11 @@ stage reads `hibernating`, neither ended nor moved on, its room and its
 account free, and counts no start. It is taken only for a stage whose
 kind hibernates it ([a stage's fields](/guides/kinds/#a-stages-fields)),
 and refused for any other, for a place with no live agent, and, unless
-forced, while an answer is being handed to the agent, or while a message
-at its address is unconfirmed, which the refusal names. flume also
-hibernates such a stage on its own: a conversation once it idles its
+forced, while an answer is being handed to the agent, or while an end at
+its address is unread or a message there unconfirmed, whose key the
+refusal names; neither refuses it where the place waits on an answer.
+flume also hibernates such a stage on its own: a conversation once it
+idles its
 `hibernate_after` ([how long a conversation
 idles](/guides/agent-settings/#how-long-a-conversation-idles)),
 and any such stage's agent kept open for an answer once its time

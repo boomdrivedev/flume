@@ -799,8 +799,9 @@ $ flume message fix--the-parser-reads-tabs "Leave the lexer as it is."
 An agent that reads a message and never confirms it is told no more of
 it, and its next fresh agent's prompt carries it. A message to a place
 whose stage hibernates resumes it at once. A stage does not hibernate on
-its own while a message at its address is unconfirmed, and `flume
-hibernate` is refused, naming the message, unless forced.
+its own while an end at its address is unread or a message there is
+unconfirmed, and `flume hibernate` is refused, naming the key, unless
+forced or the place waits on an answer.
 
 Where the place's work ends with a message unconfirmed, flume tells the
 sender: a message from `flume` at the sender's address names the place,
