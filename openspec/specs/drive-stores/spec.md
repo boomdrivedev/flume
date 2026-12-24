@@ -426,14 +426,24 @@ A reading of every place SHALL ask the store of each drive that a document names
 - **WHEN** the unit test `a_reading_by_ids_gives_what_a_reading_of_whole_stores_gives` reads places of each phase in two drives, beside one whose drive's store cannot be read, one whose store holds no launch of it and one whose document names no trace
 - **THEN** the reading equals, version for version and field for field, the join of the documents with each whole store that can be read
 
-### Requirement: A command takes the places of some ids from the answer of every place
+### Requirement: A command asks flume host for the places of some ids alone
 
-A command, which reads through flume host's socket, SHALL take the places of some ids from the answer of the socket's `places` ask, which gives every place of a store.
+A command, which reads through flume host's socket, SHALL read the places of some ids by the socket's `places-of` ask and the moves with no answer by its `unanswered` ask, so an answer does not grow with the places that ended. Where flume host refuses the ask as one it does not know, the command SHALL ask `places` and take them from its answer. Any other refusal SHALL stand (`each-command-of-flume-asks-flume-host`).
 
 #### Scenario: Through the socket
 
 - **WHEN** the unit test `the_socket_drive_reads_the_places_of_some_ids` reads one of the two places of a store by its id through flume host's socket
-- **THEN** it gets what the store itself gives for that id
+- **THEN** it gets what the store itself gives for that id, and the store is asked for every place no time
+
+#### Scenario: One place among many that ended
+
+- **WHEN** the unit test `the_answer_for_one_place_does_not_grow_with_the_ended_ones` reads one place by its id through flume host's socket, over a store that holds no other and again once it holds 200 more that ended
+- **THEN** flume host sends the same number of bytes both times
+
+#### Scenario: A flume host that knows neither ask
+
+- **WHEN** the unit test `a_host_that_knows_neither_ask_still_gets_the_client_its_answer` reads the places of some ids and the moves with no answer from a stand-in flume host that knows the `places` ask alone
+- **THEN** each is refused, `places` is asked after it, and each answer is right
 
 ### Requirement: One run reads each store once
 
