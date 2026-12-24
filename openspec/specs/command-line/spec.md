@@ -720,16 +720,34 @@ flume host's socket SHALL take `{"ask":"place","drive":<id>,"place":<id>}`, whos
 
 ### Requirement: flume host answers a read of every place
 
-flume host's socket SHALL take `{"ask":"places","drive":<id>}`, whose `drive` its form requires, and answer one `{"places": [...]}` line with every place the store of that drive holds, read from the store's tables with no run of the lead first, and close the connection. Where the drive's store is not open, it SHALL answer one `error` line naming the drive and why. A command's every read of a store's places SHALL be this ask (`reads-go-through-the-resident`).
+flume host's socket SHALL take `{"ask":"places","drive":<id>}`, whose `drive` its form requires, and answer one `{"places": [...]}` line with every place the store of that drive holds, read from the store's tables with no run of the lead first, and close the connection. Where the drive's store is not open, it SHALL answer one `error` line naming the drive and why. A command's read of every place of a store SHALL be this ask (`reads-go-through-the-resident`).
 
 #### Scenario: A read of every place
 
 - **WHEN** the unit test `a_read_of_every_place_runs_no_lead` asks `places` naming the drive `local` of flume host's socket, served in the kit over a store that holds two places, and the unit test `the_socket_drive_reads_and_commits_through_flume_host` reads the places through the socket's store of `local`
 - **THEN** each answer holds both places, and the lead ran no run for either
 
+### Requirement: flume host answers a read of the places of some ids
+
+flume host's socket SHALL take `{"ask":"places-of","drive":<id>,"places":[<id>, ...]}`, whose `drive` its form requires, and answer one `{"places": [...]}` line with those places of that drive's store that the ids name, in order of id, none for an id the store does not hold, by the store's own read of some ids and with no run of the lead first, and close the connection. Where the store is not open, it SHALL answer one `error` line naming the drive and why (`reads-go-through-the-resident`).
+
+#### Scenario: Two of three places
+
+- **WHEN** the unit test `the_places_of_some_ids_through_the_socket_are_the_stores` reads, through the socket's store of `local` over a store that holds three places, two of them, one beside an id that the store does not hold, and none
+- **THEN** each answer is what the store itself gives, and the store is asked for every place no time
+
+### Requirement: flume host answers a read of the moves with no answer
+
+flume host's socket SHALL take `{"ask":"unanswered","drive":<id>}`, whose `drive` its form requires, and answer one `{"moves": [...]}` line with each move of that drive's store that has no answer, in order of its id, by the store's own read of them and with no run of the lead first, and close the connection. Where the store is not open, it SHALL answer one `error` line naming the drive and why (`reads-go-through-the-resident`).
+
+#### Scenario: One move answered and one not
+
+- **WHEN** the unit test `the_unanswered_moves_through_the_socket_are_the_stores` reads the moves with no answer through the socket's store of `local`, over a store that holds one move answered and one with no answer
+- **THEN** the answer is what the store itself gives, the one move, and the store is asked for every place no time
+
 ### Requirement: Every process reaches flume's store through flume host
 
-Each process of flume's but flume host SHALL read a place's launch and end, and commit a place's events, through flume host's `place`, `places` and `commit` asks, each naming the place's drive. flume host SHALL read and commit through the open store of that drive, and while that store is not open, its reads and commits SHALL be refused, naming why.
+Each process of flume's but flume host SHALL read a place's launch and end, and commit a place's events, through flume host's `place`, `places`, `places-of`, `unanswered` and `commit` asks, each naming the place's drive. flume host SHALL read and commit through the open store of that drive, and while that store is not open, its reads and commits SHALL be refused, naming why.
 
 #### Scenario: A launch and a drop through flume host
 
