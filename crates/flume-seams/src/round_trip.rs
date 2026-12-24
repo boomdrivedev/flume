@@ -7539,6 +7539,7 @@ fn a_take_its_fixes_and_its_end_round_trip() {
         held: None,
         follows: false,
         fix_waits: false,
+        failed_at: None,
         cut_off: false,
     };
     assert!(open.take.open());
@@ -7564,6 +7565,11 @@ fn a_take_its_fixes_and_its_end_round_trip() {
         ..asking.clone()
     });
     round_trips(asking);
+    round_trips(TakeHeld {
+        fix_waits: true,
+        failed_at: Some(Revision::new("b0b0")),
+        ..open.take.clone()
+    });
 
     let mut landed = open.clone();
     landed.take.verdict = Some(Verdict::Landed {

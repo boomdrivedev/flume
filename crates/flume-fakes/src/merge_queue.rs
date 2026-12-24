@@ -692,6 +692,17 @@ impl FakeMergeQueue {
         Self::record(&mut queue, repository, branch, target, state, None)
     }
 
+    /// The entry `id` of `repository` held no longer, as a merge queue
+    /// that let its record go.
+    pub fn forget_entry(&self, repository: &str, id: &str) {
+        let mut queue = lock(&self.state);
+        for ((at, _), all) in &mut queue.submissions {
+            if at == repository {
+                all.retain(|submission| submission.id != id);
+            }
+        }
+    }
+
     /// The submission `id`, a hand's among them, decided by `plan` at the
     /// round that next reaches it; `Plan::Hold` keeps it open through
     /// every round until it is decided.

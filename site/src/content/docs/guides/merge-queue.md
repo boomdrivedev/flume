@@ -472,8 +472,15 @@ as the next, and acts on each once:
   fix, the base place waits on you with sluice's words. While a place on
   the branch is being made or is live, as a take can conflict while a
   change works, the fix waits, and the first settle that finds none
-  launches it.
+  launches it. No fix is launched for a conflict that's over, one whose
+  revision of `main` the branch holds by then. A failure names no
+  revision, so where the branch has moved while its fix waited, no fix is
+  launched, and the base place waits on you to ask the take again.
 - A take sluice refuses or withdraws leaves the base place as it was.
+- An open take is followed by its own entry, even once a newer take
+  stands: flume acts on that entry's outcome, then counts the newer take
+  at the next settle. Where sluice no longer holds the entry, the take is
+  refused, saying so: ask it again with `flume take`.
 
 A take that doesn't land reaches the place's recipients as an end of
 its own, keyed `take/<n>`. While a take is open, yours or sluice's,
