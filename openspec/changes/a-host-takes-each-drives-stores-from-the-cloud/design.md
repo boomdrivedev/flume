@@ -61,7 +61,7 @@ After a `v2.Drives` that reads, the connection reads one frame more before it ke
 - The frame is a `v8.Drives` that reads: the `v2.Drives` is not kept, and the `v8.Drives` is. One write at most.
 - Anything else, that is another frame, a `v8.Drives` that its schema refuses, the connection's end or error, `stop`, or the second gone: the `v2.Drives` is kept at once as today, and then what was read is handled as if it had just come.
 
-The frame read ahead is held in one variable of `connection`, which the loop's read takes before it asks the socket, so each frame keeps its one path, closes among them. The wait selects on `stop` too. A `v2.Drives` counts as read for the messages of version 2 whichever way it went; a `v8.Drives` alone does not count as one.
+The frame read ahead is held in one variable of `connection`, which the loop's read takes before it asks the socket, so each frame keeps its one path, closes among them. The wait selects on `stop` too. A ping or a pong ends no wait, since neither is a message of the cloud's. Where what was read ahead is the connection's end, nothing is sent after the `v2.Drives` is kept: a send that fails on a closing socket would hide a close with `1000` or `1008`, and the socket would be opened again. A `v2.Drives` counts as read for the messages of version 2 whichever way it went; a `v8.Drives` alone does not count as one.
 
 The two frames leave the cloud together, so with today's cloud the wait ends as soon as the second arrives. A cloud of version 7 or before sends `v3.DriveRepositories` next, which ends it as soon. Only a cloud that sends a lone `v2.Drives` runs the second out.
 

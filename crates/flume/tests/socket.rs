@@ -3108,14 +3108,16 @@ async fn a_v2_drives_with_no_v8_drives_after_it_is_kept() {
     host.stop().await;
 
     // The connection's end, by a drop and by a close, with the clock held
-    // still.
+    // still, while repositories wait for the cloud's `v2.Drives`: nothing is
+    // sent after the end, so a close keeps its own meaning.
     for (case, end) in [
         ("a drop", Act::Drop),
         ("a close", Act::Close(1000, "replaced")),
     ] {
         let cloud = StandIn::start().await;
         let host = ScratchHost::new("v2-then-end");
-        let (path, _capacities, _scope, _held) = atlas_with_stores(&host, &cloud).await;
+        host.give(&[("drv-a", &["boomdrivedev/flume"])]);
+        let (path, _capacities, _scope, held) = atlas_with_stores(&host, &cloud).await;
         cloud.act(Act::Send(drives_frame(&both)));
         cloud.act(end);
         until_held("the socket's end said", || {
@@ -3123,7 +3125,16 @@ async fn a_v2_drives_with_no_v8_drives_after_it_is_kept() {
         })
         .await;
         assert_eq!(drives(&path), kept, "{case}");
+        let said = host.said_of("acct-1");
+        let replaced = said[0].contains("a newer connection of the host replaced");
+        assert_eq!(replaced, case == "a close", "{case}: {said:?}");
         host.stop().await;
+        let ended = held.await.expect("the socket's end");
+        assert_eq!(
+            matches!(ended, Ended::Refused(_)),
+            case == "a close",
+            "{case}: {ended:?}"
+        );
     }
 
     // A stop, once the host has read the drives.

@@ -51,7 +51,8 @@
 //! tool's new store, sync with no new attach. The cloud sends the two
 //! together, so flume host waits [`DRIVES_WITHIN`] at most after a
 //! `v2.Drives` for the frame after it, and where that is a `v8.Drives` keeps
-//! it alone: no drive stands in the file before its stores. `v3.DriveRepositories` gives one drive's registered repositories whole:
+//! it alone: no drive stands in the file before its stores.
+//! `v3.DriveRepositories` gives one drive's registered repositories whole:
 //! flume host keeps them in the same file, beside its drives, in the
 //! top-level table [`REGISTERED_REPOSITORIES`] keyed by the drive's id, each
 //! drive's names once and sorted, where they differ from the file's and
@@ -91,8 +92,8 @@
 //! or of none, and the room it lacks; a stage is the account's where its
 //! place's drive is one that the account's `host.toml` names, which each
 //! connection reads as it opens and after each `v2.Drives` and each
-//! `v8.Drives`, and a stream
-//! lists the first [`WAITING_LIMIT`] of them, the rest said in one line
+//! `v8.Drives`, and a stream lists the first [`WAITING_LIMIT`] of them, the
+//! rest said in one line
 //! (the-cloud-shows-flumes-own-start-order-of-the-waiting-stages,
 //! flume-hosts-socket-version-4-carries-each-accounts-waiting-stages-and-the-clouds-spoken-versions).
 //! A connection sends no `v4.Capacity` until the cloud names version 4 in a
@@ -1356,9 +1357,9 @@ impl Talk<'_> {
         );
     }
 
-    /// Takes what one frame of the cloud's told: a `v2.Drives`, a `v8.Drives` or a
-    /// `v3.DriveRepositories` kept in the account's `host.toml` through the
-    /// core's calls, the time a write left known as flume host's own; a
+    /// Takes what one frame of the cloud's told: a `v2.Drives`, a
+    /// `v8.Drives` or a `v3.DriveRepositories` kept in the account's
+    /// `host.toml` through the core's calls, the time a write left known as flume host's own; a
     /// `v4.Spoken` kept by the connection alone, writing no file; a
     /// `v7.DriveFollows` handed to the keeper of the drives' follows,
     /// writing no file; any other frame left unread and said in one line.
@@ -1544,6 +1545,12 @@ fn told_in(frame: &Message) -> Result<Told, String> {
 /// What one read of a socket gives: a message, an error, or none at its end.
 type Read = Option<Result<Message, WsError>>;
 
+/// Whether `read` is the end of its socket: the cloud's close, an error or
+/// no more to read.
+fn ends(read: &Read) -> bool {
+    matches!(read, None | Some(Err(_) | Ok(Message::Close(_))))
+}
+
 /// The next read of `socket`: the one held in `ahead`, which it takes, else
 /// the socket's own. It takes and gives the held one with no wait between,
 /// so a call that is dropped while it waits loses none.
@@ -1637,12 +1644,11 @@ fn versions_due(
 /// version 5 in a `v4.Spoken`, the host's versions `versions` holds
 /// ([`versions_due`]) at that `v4.Spoken`, after the account's
 /// `v4.Capacity`, and at each move of `versions` to versions under an id
-/// it has not sent; each frame of the cloud's
-/// read, a `v2.Drives` with the read after it ([`after_drives`]), which is
+/// it has not sent; each frame of the cloud's read, a `v2.Drives` with the read after it ([`after_drives`]), which is
 /// kept in its place where it is a `v8.Drives` that reads and is else
-/// handled next as any other; and once the cloud has sent a `v2.Drives`, the repositories due
-/// ([`Reported::due`]) after each `v2.Drives` or `v8.Drives` and at each change of
-/// `repositories`; a ping every [`PING_EVERY`], until it drops, the cloud
+/// handled next as any other; and once the cloud has sent a `v2.Drives`,
+/// the repositories due ([`Reported::due`]) after each `v2.Drives` or
+/// `v8.Drives` and at each change of `repositories`; a ping every [`PING_EVERY`], until it drops, the cloud
 /// closes it, or `stop` is cancelled, when it sends a close with `1001` and
 /// waits no longer than [`TRY_FOR`] for the cloud's.
 async fn connection(
@@ -1731,6 +1737,11 @@ async fn connection(
                         }
                     }
                     talk.take(&mut reported, told).await;
+                    // Nothing goes on a socket whose end is read: a send
+                    // that fails there would hide the end's own meaning.
+                    if ahead.as_ref().is_some_and(ends) {
+                        continue;
+                    }
                     let mut due = reported.due(repositories.borrow_and_update().as_ref());
                     let reading = capacity.borrow().as_ref().map(|sent| sent.reading.clone());
                     if let Some(frame) =
