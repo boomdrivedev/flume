@@ -11,9 +11,9 @@ Each task names the narrowest check that shows it done, run as written. An engin
 
 ## 2. The sluice profile
 
-- [ ] 2.1 Every read in `crates/flume/src/profiles/merge_queue/sluice/mod.rs` that builds a `Submission` from a branch's status gives a waiting entry its `branch_hold` from `key_held`, where `ids` or `told` names it, and none where `key_held` is absent, null or lacks a field (design 1; merge-queue-profile). Check: `sluice exec bolt/flume-tells-how-each-submission-ended -- cargo test -p flume --lib a_held_branchs_entries_give_its_check_and_file`.
-- [ ] 2.2 `inbox` gives a `waiting` record under `<id>:held-<start>` as `BranchHeld` under that key, its hold matched in the branch's status by `<start>` and nothing parsed from the prose (design 2; merge-queue-profile). Check: `sluice exec bolt/flume-tells-how-each-submission-ended -- cargo test -p flume --lib a_holds_notice_is_given_with_its_check_and_file`.
-- [ ] 2.3 `inbox` leaves out a notice whose hold the status no longer gives, and passes the branch over with words where the status could not be read (design 2; merge-queue-profile). Check: `sluice exec bolt/flume-tells-how-each-submission-ended -- cargo test -p flume --lib a_notice_whose_hold_ended_is_left_out`.
+- [x] 2.1 Every read in `crates/flume/src/profiles/merge_queue/sluice/mod.rs` that builds a `Submission` from a branch's status gives a waiting entry its `branch_hold` from `key_held`, where `ids` or `told` names it, and none where `key_held` is absent, null or lacks a field (design 1; merge-queue-profile). Check: `sluice exec bolt/flume-tells-how-each-submission-ended -- cargo test -p flume --lib a_held_branchs_entries_give_its_check_and_file`.
+- [x] 2.2 `inbox` gives a `waiting` record under `<id>:held-<start>` as `BranchHeld` under that key, its hold matched in the branch's status by `<start>` and nothing parsed from the prose (design 2; merge-queue-profile). Check: `sluice exec bolt/flume-tells-how-each-submission-ended -- cargo test -p flume --lib a_holds_notice_is_given_with_its_check_and_file`.
+- [x] 2.3 `inbox` leaves out a notice whose hold the status no longer gives, and passes the branch over with words where the status could not be read (design 2; merge-queue-profile). Check: `sluice exec bolt/flume-tells-how-each-submission-ended -- cargo test -p flume --lib a_notice_whose_hold_ended_is_left_out`.
 
 ## 3. Telling, once for each hold
 
