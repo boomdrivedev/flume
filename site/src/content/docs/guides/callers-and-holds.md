@@ -180,6 +180,8 @@ $ flume wait fix--the-parser-reads-tabs --submission --recipient me --confirm
   over.
 - Otherwise the wait follows the host's state until an end comes, or
   until `--timeout` passes, as `<n>`, `<n>s`, `<n>m` or `<n>h`.
+- A wait on the submission goes on while the merge queue holds the
+  branch, since the submission has not ended.
 
 It exits `0` for a stage delivered or finished or a submission landed,
 `2` for any other end, and `3` for still waiting when the timeout
@@ -737,6 +739,7 @@ waiting place the inbox gives and status give:
 | an agent flume could not read past its stage's working limit, reported once for its start | `unread/<stage>/<start>`, as `unread/code/1` |
 | an agent waiting on its own work past its stage's working limit, counted from the wait, reported once for its start | `own-work/<stage>/<start>`, as `own-work/code/1` |
 | an agent that outlives its start, closed never begun, past its stage's working limit, reported once for its start | `outlives/<stage>/<start>`, as `outlives/code/1` |
+| a held branch's, reported once for each hold of the merge queue's that keeps the place's submission or take waiting | `branch-held/<branch>/<since>`, as `branch-held/main/1793288141` |
 | a stall's | `stall/<since>`, as `stall/1793288141` |
 
 A stop-short's key names its start, so a fresh agent that asks again
