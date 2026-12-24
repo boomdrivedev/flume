@@ -50,7 +50,7 @@ A take's words SHALL read reached where the agent's own record reads them receiv
 
 ### Requirement: A message to a place's agent
 
-A message naming a place SHALL wait at the address of the place's agent, or at the role's address where the place is a role's. It SHALL start, end, hold and move no stage, but as the answer to an agent kept open or as the resume of a hibernating stage, and nothing of it SHALL be typed into an agent that works or asks (53 to 55, 198, 213; `a-message-reaches-its-agent-or-waits-and-never-answers-its-question`).
+A message naming a place, but one that is its stage's answer, SHALL wait at the address of the place's agent, or at the role's address where the place is a role's. It SHALL start, end, hold and move no stage, but as the answer to an agent kept open or as the resume of a hibernating stage, and nothing of it SHALL be typed into an agent that works or asks (53 to 55, 198, 213; `a-message-reaches-its-agent-or-waits-and-never-answers-its-question`).
 
 #### Scenario: A message into a question, then into work
 
@@ -102,7 +102,7 @@ A message's target SHALL be a role's address where it is `<stream>/<role>`, each
 
 ### Requirement: A message to a hibernating stage resumes it
 
-A message naming a place whose stage hibernates SHALL be recorded at its agent's address and SHALL resume the stage at once, what waits there the resumed agent's prompt, each with its confirm, or, where the stage waits on its answer, the question then its words as that answer (53, 198, 213).
+A message naming a place whose stage hibernates SHALL resume the stage at once: recorded at its agent's address, what waits there the resumed agent's prompt, each with its confirm; or, where the stage waits on its answer, recorded as that answer on its stop-short alone, the prompt the question, its words and then what waits (53, 198, 213).
 
 #### Scenario: A message to a hibernating stage
 

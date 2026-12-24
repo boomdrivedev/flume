@@ -9,7 +9,7 @@
 
 use super::hibernation;
 use super::messages::{from, keyed_for, messages};
-use super::open_sessions::{code, stops_short};
+use super::open_sessions::{code, stops_short, QUESTION};
 use super::role_waking::{asks, configure, fix_for, planner_id, planner_run, runs};
 use super::settling::deliver_fix;
 use super::world::*;
@@ -208,6 +208,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "hibernation: Kept open for an answer: a message that comes while code's agent is kept open lengthens nothing, the settle at the end of the time hibernating it, the message waiting on the stage's answer",
             cites: &["42", "53"],
             run: kept_open_for_an_answer,
+        },
+        Scenario {
+            name: "hibernation: A message unconfirmed while the agent is kept open: a caller's unforced hibernate of code's quiet agent kept open for its answer goes ahead over a message unconfirmed, which waits until the answer resumes code's session, whose prompt holds the question, the answer and then the message",
+            cites: &["42", "212", "213"],
+            run: hibernated_over_a_message_while_kept_open,
         },
         Scenario {
             name: "hibernation: A hibernated agent waiting on its answer: east/ops' talk ended short needing an answer and hibernated at the end of its keep-open time is resumed by no message for east/ops, which waits until the answer resumes the talk, whose prompt holds the question, the answer and then the message",
@@ -1458,6 +1463,67 @@ fn kept_open_for_an_answer(_: &()) -> Outcome {
         (message.state, message.waits),
         (MessageState::Waiting, Some(MessageWaits::Answer)),
         "the message"
+    );
+    Ok(())
+}
+
+fn hibernated_over_a_message_while_kept_open(_: &()) -> Outcome {
+    let world = watched_with_a_channel();
+    let first = hibernation::patch_code("one", 1);
+    world.agent.set_session(&first, "s-1");
+    world.agent.carry_to(
+        flume_fakes::FakeAgent::LOGIN,
+        Carry::Yes {
+            session: "s-1".into(),
+        },
+    );
+    let (id, at) = hibernation::patch_asking(&world, "one")?;
+    let address = world.address(&id)?;
+    let key = recorded(&world, &address, "ops", "a note")?;
+    hibernation::taken(&world.engine().hibernate(&id, false))?;
+    world.engine().settle(None);
+    ensure_eq!(
+        hibernation::hibernation(&world, &id, "code")?.map(|held| held.why),
+        Some(HibernatedBy::Caller),
+        "code's hibernation"
+    );
+    ensure!(
+        hibernation::start_now(&world, &id, "code")?.exited(),
+        "code's agent still runs"
+    );
+    hibernation::waits_on_its_answer(&world, &id, "code", at)?;
+    let message = message_of(&world, &id, &key)?;
+    ensure_eq!(
+        (message.state, message.waits),
+        (MessageState::Waiting, Some(MessageWaits::Answer)),
+        "the message once code hibernated"
+    );
+    hibernation::taken(&world.engine().message(&id, "use notes.md"))?;
+    let start = hibernation::start_now(&world, &id, "code")?;
+    ensure_eq!(
+        (
+            start.resumes.last().map(|resume| resume.by),
+            start.start_record.session.as_deref()
+        ),
+        (Some(ResumedBy::Answer), Some("s-1")),
+        "what resumed code, and the session it resumes"
+    );
+    let words = format!(
+        "The question: {}\n\nThe answer: use notes.md\n\n{}",
+        QUESTION,
+        world.carried(&key, &address)?
+    );
+    ensure_eq!(
+        start.prompt.text,
+        hibernation::resume_prompt(&world, &start.identity, &words),
+        "the resume's prompt"
+    );
+    world.settle(&id);
+    world.settle(&id);
+    ensure_eq!(
+        world.handovers(&key),
+        vec![(address, DeliveredBy::SessionStart)],
+        "the message's hand-overs"
     );
     Ok(())
 }

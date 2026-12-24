@@ -2,7 +2,7 @@
 
 ### Requirement: A caller's acts on a stage that waits on its round
 
-A caller's message or resume to a place whose stage waits on its round SHALL resume the stage's own session as any hibernating stage's, and the stage SHALL wait on its round again once its agent is quiet with no message at its address unconfirmed. A caller's drop SHALL drop the place with no agent to end.
+A caller's message or resume to a place whose stage waits on its round SHALL resume the stage's own session as any hibernating stage's, and the stage SHALL wait on its round again once its agent is quiet with nothing unread and no message unconfirmed at its address. A caller's drop SHALL drop the place with no agent to end.
 
 #### Scenario: A message while the round goes on
 

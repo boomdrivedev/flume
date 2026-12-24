@@ -139,7 +139,7 @@ Each item says when it was recorded and how long ago, and gives the command that
 
 ### 9. Hibernation, and waking
 
-No settle hibernates an idle stage, or one that waits on its round, while its address has an unread delivery or an unconfirmed message, and `flume hibernate` unforced is refused naming the message. A message never lengthens the time that an agent is kept open for an answer, since nothing is posted to that agent. It hibernates at the end of that time, and its next session's prompt gives it the message (`each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice@e83ce2b78f33`).
+No settle hibernates an idle stage, or one that waits on its round, while its address has an unread delivery or an unconfirmed message, and `flume hibernate` unforced is refused naming the message. An agent kept open for its answer is excepted from that refusal: it is told of nothing and takes its answer alone, so it cannot confirm the message before it ends. A message never lengthens the time that an agent is kept open for an answer, since nothing is posted to that agent. It hibernates at the end of that time, and its next session's prompt gives it the message (`each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice@e83ce2b78f33`).
 
 A hibernating stage that waits on no answer is resumed by a settle that reads something unread at its address, and a role with no run is woken then, whether or not a notice covered it before. The new session's prompt reads it, so this runs once. A delivery that a run read and never confirmed wakes nothing.
 

@@ -412,9 +412,10 @@ impl Engine {
                 "an answer is being handed to the agent {identity}, until {until} at the latest; ask again once it ends, or forced to hibernate it"
             ));
         }
-        // An agent has yet to act on what waits at its address; one kept
-        // open for an answer is told of nothing, and is ended at the end of
-        // its time, which no message lengthens
+        // An agent has yet to act on what waits at its address. One kept
+        // open for its answer is excepted: it is told of nothing and takes
+        // its answer alone, so it cannot confirm a message before it ends,
+        // and the stage's next session is given what waits
         // (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
         if let Some(key) = self
             .store

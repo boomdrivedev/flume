@@ -74,10 +74,10 @@ While a role's run's stage ended short and waits on its answer, a settle SHALL p
 ### Requirement: A standing agent's command acts as the address it holds
 
 A command that names no recipient, with `$FLUME_RECIPIENT` unset and
-run in no role's run, SHALL act as the address a source gives the
-standing agent it runs in: the one agent of the entry's name that the
-address's delivery reaches, at the pane its stream's terminal names as
-the command's session. `flume confirm`, `flume inbox` and `flume wait`
+run in no place whose agent has an address, SHALL act as the address a
+source gives the standing agent it runs in: the one agent of the
+entry's name that the address's delivery reaches, at the pane its
+stream's terminal names as the command's session. `flume confirm`, `flume inbox` and `flume wait`
 SHALL act as that address, and a retry's or a message's answer SHALL be
 recorded as given by it (7, 43, 132, 193; core.28).
 
@@ -103,7 +103,7 @@ recorded as given by it (7, 43, 132, 193; core.28).
 
 ### Requirement: Elsewhere a command acts as before
 
-A command that names its recipient, or runs with `$FLUME_RECIPIENT` set, SHALL act as that, one that runs in a place SHALL act as the address of the place's agent, a role's or its own, and one run in a pane no single standing agent of a declared address is found at SHALL act as the terminal's session; the terminal SHALL be asked for agents only where a source declares a standing agent (7, 132; core.15, core.28; `each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice`).
+A command that names its recipient, or runs with `$FLUME_RECIPIENT` set, SHALL act as that, one that runs in a place whose agent has an address SHALL act as that address, a role's or the place's own, and one run in a pane no single standing agent of a declared address is found at SHALL act as the terminal's session; the terminal SHALL be asked for agents only where a source declares a standing agent (7, 132; core.15, core.28; `each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice`).
 
 #### Scenario: What the command names comes first
 

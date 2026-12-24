@@ -101,7 +101,7 @@ At each settle that reads a notice due to a standing address, the terminal of it
 
 ### Requirement: A notice names the place's brief and the end's key
 
-An end's delivery SHALL keep, as its message, one line naming the place, the first line of its brief cut at 60 characters, the end, its key and the command that reads it whole, `flume inbox` for an end the place waits on a move for and `flume status <place>` for any other. The inbox SHALL give it with `flume confirm --recipient <recipient>` and the delivery's key, and a notice SHALL name its place, brief and end (43; core.11, core.25).
+An end's delivery SHALL keep, as its message, one line naming the place, the first line of its brief cut at 60 characters, the end, its key and the command that reads it whole, `flume inbox` for an end the place waits on a move for and `flume status <place>` for any other. The inbox SHALL give it with `flume confirm --recipient <recipient>` and the delivery's key, and a notice whose oldest delivery it is SHALL name its place, brief and end (43; core.11, core.25).
 
 #### Scenario: A stop-short's notice
 

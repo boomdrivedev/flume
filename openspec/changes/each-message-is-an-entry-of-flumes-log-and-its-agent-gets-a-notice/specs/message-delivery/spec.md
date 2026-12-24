@@ -25,7 +25,7 @@ The agent of a place SHALL have the address `place/<kind>--<name>/<token>`, the 
 
 ### Requirement: A message to a place is recorded at its agent's address
 
-A message to a place SHALL be recorded as one delivery at the address of the place's agent and answered at once with its key and the place's status, whatever the agent does and whether or not one is live. It SHALL be refused, recording nothing, only where the place ended or its agent has no address, as a base place's. It SHALL wait at the address until its agent confirms it (`a-message-reaches-its-agent-or-waits-and-never-answers-its-question`).
+A message to a place, but one that is its stage's answer, SHALL be recorded as one delivery at its agent's address and answered at once with its key and the place's status, whatever the agent does and whether or not one is live. It SHALL be refused, recording nothing, only where the place ended or its agent has no address, as a base place's. It SHALL wait at the address until its agent confirms it (`a-message-reaches-its-agent-or-waits-and-never-answers-its-question`).
 
 #### Scenario: While the agent works
 
@@ -168,7 +168,7 @@ Each fresh start's prompt SHALL carry, between its kind's template and the way t
 
 ### Requirement: A place that ends tells the sender of an unconfirmed message
 
-Where a place ends with a message at its agent's address unconfirmed, a settle SHALL record one message to its sender, from `flume`, naming the place, how it ended, the message's first line and its key, once however many settles read it. A message that names no sender, that flume sent, or whose sender's own place ended SHALL tell no one, and flume's log SHALL say so (`each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice`).
+Where a place ends with a message at its agent's address unconfirmed, a role's address aside, which outlives the place, a settle SHALL record one message to its sender, from `flume`, naming the place, how it ended, the message's first line and its key, once however many settles read it. A message that names no sender, that flume sent, or whose sender's own place ended SHALL tell no one, and flume's log SHALL say so (`each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice`).
 
 #### Scenario: A fix that lands
 

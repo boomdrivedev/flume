@@ -31,7 +31,7 @@ A settle SHALL hibernate the running conversation of a stage whose kind hibernat
 
 ### Requirement: A caller hibernates a stage
 
-`flume hibernate <place>` SHALL hibernate the live agent of a place's current stage whose kind hibernates it, as a settle does, ending an agent that is not quiet only when forced; it SHALL be refused, naming the place, for a stage whose kind does not hibernate it and for a place with no live agent, and refused unforced while a message at its address is unconfirmed or an answer is being handed to the agent (31, 54, 212).
+`flume hibernate <place>` SHALL hibernate the live agent of a place's current stage whose kind hibernates it, as a settle does, one not quiet only when forced. It SHALL be refused, naming the place, for a stage whose kind does not hibernate it or a place with no live agent, and unforced while an answer is being handed to the agent or a message at its address is unconfirmed, but for an agent kept open for its answer, which is told of nothing and so cannot confirm the message (31, 54, 212).
 
 #### Scenario: A conversation hibernated at its caller's word
 
@@ -52,6 +52,11 @@ A settle SHALL hibernate the running conversation of a stage whose kind hibernat
 
 - **WHEN** a caller hibernates, unforced, a place whose talk agent is quiet with a message at its address noticed and not confirmed
 - **THEN** it is refused naming the message's key, and nothing changes (212)
+
+#### Scenario: A message unconfirmed while the agent is kept open
+
+- **WHEN** a caller hibernates, unforced, a place whose code agent is quiet and kept open for its answer, with a message at its address unconfirmed, and then answers "use notes.md"
+- **THEN** the agent is ended and code hibernates, why `caller`, still waiting on its answer, the message waiting; and the answer resumes code's session, its prompt the question, the answer and then the message with its confirm (42, 212, 213)
 
 ### Requirement: A resume carries the stage's own session
 
