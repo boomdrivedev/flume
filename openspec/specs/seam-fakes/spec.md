@@ -550,7 +550,9 @@ The fake merge queue SHALL answer take as a test scripts it, landing it
 where nothing is scripted, and log each take as `take <base> into
 <branch>`. A take it lands SHALL move the branch to a merge of the
 base's revision, and read-taken SHALL give the newest take of the base
-into the branch, never a submission of the branch itself (106, 212).
+into the branch, never a submission of the branch itself. read-take SHALL
+give one take by its id the same way, where read-entry gives a conflict
+with no revision of the base (106, 212).
 
 #### Scenario: Scripted takes
 
