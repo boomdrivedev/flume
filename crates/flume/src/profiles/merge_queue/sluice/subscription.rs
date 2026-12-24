@@ -22,13 +22,14 @@
 //! added and each time its overview changes. flume reads of each document
 //! only each branch's name, its records' `version`, which moves on every
 //! write, its `revision` and whether it is `gone`: a document whose
-//! reading differs from the folder's last is a change heard, and the
-//! first document of a folder, sent as it is added, is none, since a
-//! settle has just read it. An `error` line, or a line flume cannot read,
+//! reading differs from the folder's last is a change heard in each
+//! repository followed there, and the
+//! first document of a folder, sent as it is added, is told as its first
+//! reading, since a settle has just read it. An `error` line, or a line flume cannot read,
 //! ends the subscription with its words.
 
 use crate::git::Reader;
-use crate::resident::Subscribes;
+use crate::resident::{Heard, Subscribes};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
@@ -38,7 +39,7 @@ use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::UnixStream;
-use tokio::sync::{watch, Notify};
+use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
 /// The variable sluice's tests name the user's own directory in, which
@@ -153,8 +154,9 @@ impl Subscription {
 struct Held {
     lines: Lines<BufReader<OwnedReadHalf>>,
     writer: OwnedWriteHalf,
-    /// Each folder followed, by the repository it is of.
-    folders: BTreeMap<String, String>,
+    /// The repositories followed in each folder, as the places name them:
+    /// two names of one repository share its folder.
+    folders: BTreeMap<String, BTreeSet<String>>,
     /// Each folder's last reading.
     read: BTreeMap<String, Vec<(String, Value, Value, bool)>>,
 }
@@ -171,10 +173,11 @@ impl Held {
 
     /// The folders followed brought to those of `repositories`.
     async fn follow(&mut self, repositories: &BTreeSet<String>) -> Result<(), String> {
-        let wanted: BTreeMap<String, String> = repositories
-            .iter()
-            .map(|repository| (folder_of(repository), repository.clone()))
-            .collect();
+        let mut wanted: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        for repository in repositories {
+            let folder = wanted.entry(folder_of(repository)).or_default();
+            folder.insert(repository.clone());
+        }
         let gone: Vec<String> = self
             .folders
             .keys()
@@ -186,18 +189,19 @@ impl Held {
             self.folders.remove(&folder);
             self.read.remove(&folder);
         }
-        for (folder, repository) in wanted {
+        for (folder, repositories) in wanted {
             if !self.folders.contains_key(&folder) {
                 self.send(&serde_json::json!({ "add": folder })).await?;
-                self.folders.insert(folder, repository);
             }
+            self.folders.insert(folder, repositories);
         }
         Ok(())
     }
 
-    /// Whether `line` says a change in a folder followed, or the words
-    /// that end the subscription.
-    fn heard(&mut self, line: &str) -> Result<bool, String> {
+    /// Tells `heard` the first reading or the change that `line` says of a
+    /// folder followed, by each repository followed there, or answers the
+    /// words that end the subscription.
+    fn hear(&mut self, line: &str, heard: &Heard) -> Result<(), String> {
         let sent: Value = serde_json::from_str(line).map_err(|error| {
             format!("sluice host sent a line flume cannot read ({error}): {line}")
         })?;
@@ -205,19 +209,24 @@ impl Held {
             return Err(format!("sluice host could not read flume's line: {words}"));
         }
         let Some(document) = sent.get("document") else {
-            return Ok(false);
+            return Ok(());
         };
         let Some(folder) = document["folder"].as_str() else {
-            return Ok(false);
+            return Ok(());
         };
-        if !self.folders.contains_key(folder) {
-            return Ok(false);
-        }
+        let Some(repositories) = self.folders.get(folder) else {
+            return Ok(());
+        };
         let now = reading(&document["overview"]);
-        Ok(self
-            .read
-            .insert(folder.to_string(), now.clone())
-            .is_some_and(|before| before != now))
+        let before = self.read.insert(folder.to_string(), now.clone());
+        for repository in repositories {
+            match &before {
+                None => heard.first(repository),
+                Some(before) if *before != now => heard.change(repository),
+                Some(_) => {}
+            }
+        }
+        Ok(())
     }
 }
 
@@ -261,7 +270,7 @@ impl Subscribes for Subscription {
     async fn hold(
         &self,
         mut follow: watch::Receiver<BTreeSet<String>>,
-        heard: Arc<Notify>,
+        heard: Arc<Heard>,
         stop: CancellationToken,
     ) -> String {
         // Nothing is asked of sluice host while there is nothing to follow.
@@ -301,10 +310,8 @@ impl Subscribes for Subscription {
                     return "the resident stopped following".into();
                 },
                 line = held.lines.next_line() => match line {
-                    Ok(Some(line)) => match held.heard(&line) {
-                        Ok(true) => heard.notify_one(),
-                        Ok(false) => {}
-                        Err(words) => return words,
+                    Ok(Some(line)) => if let Err(words) = held.hear(&line, &heard) {
+                        return words;
                     },
                     Ok(None) => return "sluice host closed the subscription".into(),
                     Err(error) => return format!("reading sluice host: {error}"),
@@ -455,7 +462,7 @@ mod tests {
             two.to_string_lossy().into_owned(),
         );
         let (follow, following) = watch::channel(BTreeSet::from([one.clone()]));
-        let heard = Arc::new(Notify::new());
+        let heard = Arc::new(Heard::default());
         let stop = CancellationToken::new();
         let holding = {
             let (heard, stop) = (heard.clone(), stop.clone());
@@ -485,6 +492,11 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(5), heard.notified())
             .await
             .expect("the change heard");
+        assert_eq!(
+            heard.take(),
+            BTreeSet::from([one.clone()]),
+            "the repository that changed, as it is followed"
+        );
 
         follow.send_replace(BTreeSet::from([two.clone()]));
         assert_eq!(next(&mut received).await, json!({"remove": one}));
@@ -511,7 +523,7 @@ mod tests {
             let (stop, socket) = (stop.clone(), socket.clone());
             tokio::spawn(async move {
                 Subscription::at(socket)
-                    .hold(following, Arc::new(Notify::new()), stop)
+                    .hold(following, Arc::new(Heard::default()), stop)
                     .await
             })
         };
@@ -541,7 +553,7 @@ mod tests {
             let stop = stop.clone();
             tokio::spawn(async move {
                 Subscription::at(socket)
-                    .hold(following, Arc::new(Notify::new()), stop)
+                    .hold(following, Arc::new(Heard::default()), stop)
                     .await
             })
         };

@@ -27,6 +27,7 @@
 //! (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
 
 use crate::held::stop_short_waited;
+use crate::joined::SharedState;
 use crate::{
     end_words, to_role, Answer, Collected, DeliveryRead, EndRead, EndStatus, Engine, WaitingPlace,
 };
@@ -58,7 +59,7 @@ impl Engine {
         }
         if let Some(role) = here
             .and_then(|place| self.store.read(place))
-            .and_then(|read| read.state.role)
+            .and_then(|read| read.state.role.clone())
         {
             return Ok(Some(role));
         }
@@ -189,7 +190,7 @@ impl Engine {
     /// The document a wait reads for the place: of those its name reads,
     /// its live one, else the newest kept for its pending ends once it was
     /// tidied (flume-keeps-only-the-live-state-of-its-places).
-    fn document(&self, place: &PlaceId) -> Option<HeldState> {
+    fn document(&self, place: &PlaceId) -> Option<SharedState> {
         self.documents_of(place)
             .into_iter()
             .max_by_key(|held| match held.phase {
@@ -228,7 +229,7 @@ impl Engine {
                 let named: Vec<PlaceId> = self
                     .documents_of(id)
                     .into_iter()
-                    .map(|held| held.place.id)
+                    .map(|held| held.place.id.clone())
                     .collect();
                 if named.is_empty() {
                     return Answer::refused(format!("no place {id} stands on this host"));
@@ -238,7 +239,7 @@ impl Engine {
             None => None,
         };
         self.settle_attended();
-        let documents: Vec<HeldState> = match named {
+        let documents: Vec<SharedState> = match named {
             Some(ids) => ids
                 .iter()
                 .filter_map(|id| self.store.read(id))
@@ -417,7 +418,7 @@ impl Engine {
             }
         };
         let owing = self.owing();
-        let documents: Vec<HeldState> = self
+        let documents: Vec<SharedState> = self
             .store
             .read_every()
             .into_iter()
@@ -690,7 +691,8 @@ fn waits_on(held: &HeldState, recipient: &str) -> Option<WaitingPlace> {
 
 /// The key of the newest end of what a wait waits on: of the stage's
 /// current start since the last answer it took in its session, or of the
-/// place's current submission; none where it has none yet, refused where
+/// place's current submission, or that the place ended with nothing left
+/// to submit; none where it has none yet, refused where
 /// the place has no such stage or its kind does not land.
 fn newest(held: &HeldState, of: &WaitFor) -> Result<Option<String>, String> {
     let place = &held.place.id;
@@ -723,9 +725,11 @@ fn newest(held: &HeldState, of: &WaitFor) -> Result<Option<String>, String> {
                 ));
             }
             let submit = held.submission.submits;
-            ends.iter()
-                .rev()
-                .find(|end| matches!(&end.of, EndOf::Submission { submit: n, .. } if *n == submit))
+            ends.iter().rev().find(|end| match &end.of {
+                EndOf::Submission { submit: n, .. } => *n == submit,
+                EndOf::Nothing { .. } => true,
+                _ => false,
+            })
         }
     };
     Ok(found.map(|end| end.of.key()))

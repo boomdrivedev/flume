@@ -781,7 +781,7 @@ impl Engine {
     /// maps not the stage's mode or takes not its model, its effort, its
     /// instructions or its own settings, refused as a start refuses it, so
     /// one reading serves the choice, the wait, the refusal and the start
-    /// (an-intents-agents-keep-to-one-account-for-each-program-while-it-is-usable).
+    /// (flume-chooses-an-account-at-each-start-under-the-room-lock).
     pub(crate) fn runs_on<'a>(
         &self,
         place: &PlaceRecord,
