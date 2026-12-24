@@ -874,7 +874,7 @@ Where a landing place would be submitted, due or by a retry, and the files at it
 #### Scenario: Commits that add up to nothing
 
 - **WHEN** a fix's agent commits a change and then a commit that takes it back, and its stage delivers
-- **THEN** the place's work is over as `done` with nothing submitted, and its branch is kept and named
+- **THEN** the place's work is over as `done` with nothing submitted, its worktree and its branch are removed, and the settle names no branch kept
 
 #### Scenario: The base moved on
 
@@ -903,12 +903,12 @@ Where a landing place would be submitted, due or by a retry, and the files at it
 
 ### Requirement: A script that merged its base and left no change ends its place
 
-Where a command took in the base's revision that its place conflicted with, and the files at the head are then that revision's own, the place SHALL end as one with no change, though its branch holds commits its base lacks. Where a change is still in the files, the place SHALL be submitted. The branch SHALL be kept as any whose commits its base lacks (`no-pin-goes-back-with-a-channel-and-a-fix-goes-out-as-a-new-version`).
+Where a command took in the base's revision that its place conflicted with, and the files at the head are then that revision's own, the place SHALL end as one with no change, though its branch holds commits its base lacks. Where a change is still in the files, the place SHALL be submitted. The branch SHALL go with the place (`a-branch-goes-only-when-its-base-holds-each-change-of-it`).
 
 #### Scenario: Two quick versions of one tool
 
 - **WHEN** two places of update@1 each commit a version of one pin, the newer lands first, the older conflicts and its move runs again; the move merges the revision that the conflict was tested against, takes that revision's side, commits the merge and exits 4, which the kind reads to `passed`, while the copy's `origin/<base>` still lags behind that revision
-- **THEN** the older place's work is over as `done`, the merge queue got one submission of it and no second, no agent opened, and its branch is kept and named
+- **THEN** the older place's work is over as `done`, the merge queue got one submission of it and no second, no agent opened, its branch is removed, and the settle names no branch kept
 
 #### Scenario: An agent's repair is still in the files
 

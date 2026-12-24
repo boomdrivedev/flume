@@ -34,3 +34,4 @@ Each test that the tasks name is among those that passed. The site's build found
 - No test asserts that the profile runs no `git cherry` for a branch at the commit given. The code returns before that call.
 - No test holds a commit made between the comparison and the write of the end. The code records the head that it compared and never reads it again, and the scenario of a commit made after the end covers the judgement that follows.
 - The tools and live layers were not run, as this stage runs only the gate's checks.
+- The docs at the head of `crates/flume/src/profiles/place/git_worktree/mod.rs` still say that a branch goes only where `git cherry` names no commit. They leave out the branch at the commit given, which the docs of the seam and the comment in `remove_branch` do state. No task or spec names them, so this holds nothing up.
