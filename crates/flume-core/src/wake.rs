@@ -44,6 +44,7 @@
 //! checkouts are read before anything is made, and its place is made of
 //! them, as `standing_role.rs` says.
 
+use crate::joined::SharedState;
 use crate::message::{is_message_key, sent};
 use crate::standing::Standing;
 use crate::start::Starts;
@@ -119,7 +120,10 @@ impl Engine {
             // A run whose stage hibernates is resumed by a batch pending
             // at its address, and nothing is launched.
             let held = match self.resume_by_delivery(address) {
-                Some(id) => self.store.read(&id).map_or(held, |read| read.state),
+                Some(id) => self
+                    .store
+                    .read(&id)
+                    .map_or(held, |read| read.state.into_owned()),
                 None => held,
             };
             return Ok((standing(&held), held));
@@ -172,7 +176,7 @@ impl Engine {
     /// the kind's name as the kinds seam reads the role's `kind`, wherever
     /// it was made.
     fn run_of(&self, address: &str, run: &RoleRun) -> Option<HeldState> {
-        let standing: Vec<HeldState> = self
+        let standing: Vec<SharedState> = self
             .every_held()
             .into_iter()
             .filter(|held| !matches!(held.phase, Phase::Tidied { .. }))
@@ -181,7 +185,7 @@ impl Engine {
             .iter()
             .find(|held| held.role.as_deref() == Some(address))
         {
-            return Some(held.clone());
+            return Some(held.clone().into_owned());
         }
         let identity = role_kind(run);
         let kind = self
@@ -190,11 +194,14 @@ impl Engine {
             .read_named(&identity)
             .map_or(identity, |named| named.name);
         let short = format!("{kind}--{}", run_name(address, run));
-        standing.into_iter().find(|held| {
-            held.role.is_none()
-                && held.place.repository == run.repository
-                && held.place.short() == short
-        })
+        standing
+            .into_iter()
+            .find(|held| {
+                held.role.is_none()
+                    && held.place.repository == run.repository
+                    && held.place.short() == short
+            })
+            .map(SharedState::into_owned)
     }
 
     /// The settle's wake step. Each role's address that an end of the
@@ -262,7 +269,7 @@ impl Engine {
     /// where no source declares anything for it, why.
     pub(crate) fn addresses(
         &self,
-        every: &[HeldState],
+        every: &[SharedState],
         roles: &HostRoles,
         owing: &Owing,
     ) -> Vec<AddressStatus> {
@@ -352,7 +359,7 @@ impl Engine {
 
 impl Engine {
     /// Every place's held state on the host, tidied documents among them.
-    pub(crate) fn every_held(&self) -> Vec<HeldState> {
+    pub(crate) fn every_held(&self) -> Vec<SharedState> {
         self.store
             .read_every()
             .into_iter()
@@ -363,7 +370,7 @@ impl Engine {
 
 /// Each role's address an end of `every` stands pending for, with those
 /// ends and why the last settle did not wake it, by the address.
-fn pending_addresses(every: &[HeldState], owing: &Owing) -> BTreeMap<String, AddressStatus> {
+fn pending_addresses(every: &[SharedState], owing: &Owing) -> BTreeMap<String, AddressStatus> {
     let mut by: BTreeMap<String, AddressStatus> = BTreeMap::new();
     for held in every {
         for end in &held.ends {
@@ -422,7 +429,7 @@ fn pending_messages(owing: &Owing) -> BTreeMap<String, Vec<PendingMessage>> {
 /// Each role's run of `every` that stands, by its address, whose newest
 /// stall reached no recipient, its run being its own stream's answerer
 /// or no role standing behind its stream, with that stall.
-fn unheard_stalls(every: &[HeldState]) -> Vec<(String, PendingEnd)> {
+fn unheard_stalls(every: &[SharedState]) -> Vec<(String, PendingEnd)> {
     every
         .iter()
         .filter(|held| !matches!(held.phase, Phase::Tidied { .. }))

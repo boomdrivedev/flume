@@ -97,6 +97,142 @@ fn a_removed_place_leaves_nothing_in_the_state_directory() {
     );
 }
 
+/// Waits until every file written before now has stood unchanged long
+/// enough for the store to trust its identity, two seconds.
+fn settled() {
+    std::thread::sleep(Duration::from_millis(2_100));
+}
+
+/// The file of the place `id` in the store `store`.
+fn file_of(store: &StateDir, id: &PlaceId) -> std::path::PathBuf {
+    let folder = store.folder(id);
+    let name = Path::new(&folder).file_name().expect("a name");
+    store
+        .places()
+        .join(format!("{}.json", name.to_string_lossy()))
+}
+
+#[test]
+fn the_stores_of_one_process_parse_a_document_once_while_its_file_stands() {
+    let harness = Harness::new();
+    let id = PlaceId::new("/repository/places/fix--one");
+    let held = sample_held(&id, "/repository");
+    let one = &harness.seam;
+    let two = StateDir::at(harness.scratch.path("state/flume"));
+    assert!(matches!(
+        one.write(&id, None, Some(&held)),
+        Written::Written { .. }
+    ));
+    settled();
+    let first = one.read(&id).expect("the document");
+    let parses = one.parses();
+    let second = two.read(&id).expect("the document");
+    let every = two.read_every();
+    assert!(first.document.is_shared_with(&second.document));
+    assert!(first.document.is_shared_with(&every[0].document));
+    assert_eq!(two.parses(), parses, "a file that did not change");
+
+    // Another process writes a document of the same length over it.
+    let file = file_of(one, &id);
+    let text = std::fs::read_to_string(&file).unwrap();
+    let version = first.version.to_string();
+    let next = (first.version + 1).to_string();
+    assert_eq!(version.len(), next.len());
+    std::fs::write(&file, text.replace(&version, &next)).unwrap();
+    assert_eq!(
+        two.read(&id).map(|read| read.version),
+        Some(first.version + 1)
+    );
+}
+
+#[test]
+fn a_write_through_the_store_is_read_back_at_once_and_a_removal_reads_as_none() {
+    let harness = Harness::new();
+    let id = PlaceId::new("/repository/places/fix--one");
+    let mut held = sample_held(&id, "/repository");
+    let store = &harness.seam;
+    let another = StateDir::at(harness.scratch.path("state/flume"));
+    let Written::Written { version } = store.write(&id, None, Some(&held)) else {
+        panic!("the first write was refused");
+    };
+    settled();
+    assert_eq!(another.read(&id).map(|read| read.version), Some(version));
+    held.phase = Phase::Live;
+    held.place.address = Some("madswan/atlas".into());
+    let Written::Written { version } = store.write(&id, Some(version), Some(&held)) else {
+        panic!("the write was refused");
+    };
+    let read = another.read(&id).expect("the document");
+    assert_eq!(read.version, version);
+    assert_eq!(read.document, HeldDocument::of(&held));
+    settled();
+    assert!(another.read(&id).is_some());
+    assert!(matches!(
+        store.write(&id, Some(version), None),
+        Written::Written { .. }
+    ));
+    assert_eq!(another.read(&id), None);
+    assert!(another.read_every().is_empty());
+}
+
+#[test]
+fn a_settle_round_parses_no_more_documents_than_changed() {
+    const PLACES: usize = 50;
+    let scratch = Scratch::new("round");
+    let root = scratch.path("state/flume");
+    let world = World::new();
+    // A core for each act, as flume host builds one.
+    let core = || {
+        Engine::new(
+            world.resolver.clone(),
+            world.terminal.clone(),
+            Arc::new(StateDir::at(&root)),
+            world.drives.clone(),
+            world.history.clone(),
+            world.host.clone(),
+            world.defaults.clone(),
+        )
+        .with_fetcher(world.fetcher.clone())
+    };
+    let names: Vec<String> = (0..PLACES).map(|n| format!("n{n}")).collect();
+    for name in &names {
+        launched(&world.engine.launch(&launch("fix", name, Some("x")))).expect("the launch");
+    }
+    world.engine.settle(None);
+    // The places as they stand in the world's store, each written once here,
+    // since each write of a launch waits on the disk.
+    let store = StateDir::at(&root);
+    for held in world.store.every_versioned() {
+        assert!(matches!(
+            store.write(&held.state.place.id, None, Some(&held.state)),
+            Written::Written { .. }
+        ));
+    }
+    core().settle(None);
+    settled();
+    assert_eq!(store.read_every().len(), PLACES);
+
+    let before = store.parses();
+    core().settle(None);
+    assert_eq!(store.parses() - before, 0, "a round over what stands");
+
+    // Another process writes three of the documents.
+    let changed = &names[..3];
+    for name in changed {
+        let file = file_of(&store, &World::id("fix", name));
+        let text = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(&file, text).unwrap();
+    }
+    settled();
+    let before = store.parses();
+    core().settle(None);
+    assert_eq!(
+        store.parses() - before,
+        changed.len() as u64,
+        "a round over three documents changed"
+    );
+}
+
 #[test]
 fn a_written_document_holds_no_launch_or_end() {
     // A landed place's held state, written through the profile: its file

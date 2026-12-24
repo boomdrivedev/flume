@@ -25,6 +25,59 @@ the document (62, 102 to 104, 128, C.7).
 - **WHEN** a second engine is built over the same state directory while a stage works
 - **THEN** it reads the place whole (S12, 77)
 
+### Requirement: A place's document parsed once while its file stands
+
+The store profile SHALL look at a place's file at each read, and SHALL
+parse it again only where its device, inode, size, time of change or
+time of modification, to the nanosecond, differs from the file it last
+parsed. It SHALL take these from the opened file before it reads its
+bytes. A file that changed less than two seconds before it was read
+SHALL be parsed again at the next read.
+
+#### Scenario: A file that did not change
+
+- **WHEN** the test `the_stores_of_one_process_parse_a_document_once_while_its_file_stands` reads one document through two stores over one state directory, and then after another process wrote as many bytes over it
+- **THEN** the two reads share one document parsed once, and the read after gives what the other process wrote
+
+#### Scenario: Two quick writes under one identity
+
+- **WHEN** the test `a_file_written_twice_within_two_seconds_under_one_identity_is_read_again` reads a file written twice within two seconds, its identity forced equal
+- **THEN** the second read gives the second write
+
+#### Scenario: A settle round
+
+- **WHEN** the test `a_settle_round_parses_no_more_documents_than_changed` settles every one of fifty places through a core built for each act, none of their documents changed and then three
+- **THEN** the first round parses none, and the second three
+
+### Requirement: What is kept of the documents
+
+The stores of one process over one state directory SHALL share the
+documents kept, each reader given one shared and not copied. A write or
+a removal SHALL let go of the document kept before it. A document that
+cannot be read or parsed SHALL NOT be kept, and one whose file is gone
+SHALL go at the next read of every place
+(`a-document-flume-cannot-read-is-never-taken-as-absent-or-written-over`).
+
+#### Scenario: A document mended
+
+- **WHEN** the test `a_document_that_does_not_parse_is_not_kept_and_reads_once_mended` reads a document that does not parse, and then the same file mended
+- **THEN** the first read gives none and keeps none, and the second gives the document
+
+#### Scenario: A write through the store
+
+- **WHEN** the test `a_write_through_the_store_is_read_back_at_once_and_a_removal_reads_as_none` writes a document that another store of the process holds, and then removes it
+- **THEN** the other store reads the written document at once, and none after the removal
+
+### Requirement: A write reads the file itself
+
+A write of a place's document SHALL read the version it compares from
+the file itself, under the place's lock, and never from what is kept.
+
+#### Scenario: Two processes write at one version
+
+- **WHEN** the test `two_processes_writing_at_one_version_leave_one_write` runs two processes that write one place at one version
+- **THEN** one write lands, and the other is refused as moved
+
 ### Requirement: The host's configuration
 
 The host's configuration SHALL be read from

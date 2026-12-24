@@ -68,11 +68,11 @@ impl Engine {
                 .store
                 .read_every()
                 .into_iter()
-                .map(|read| read.state.place.id)
+                .map(|read| read.state.place.id.clone())
                 .collect(),
         };
         for id in &targets {
-            match self.store.read(id).map(|read| read.state.phase) {
+            match self.store.read(id).map(|read| read.state.phase.clone()) {
                 Some(Phase::Over { .. } | Phase::Gone { .. } | Phase::Tidied { .. }) => {
                     tidy.add(self.settle_place(id))
                 }

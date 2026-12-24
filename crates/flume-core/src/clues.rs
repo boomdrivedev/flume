@@ -6,6 +6,7 @@
 //! copies one (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
 //! A clue is display only: nothing flume decides reads one back.
 
+use crate::joined::SharedState;
 use crate::start::Starts;
 use crate::terminals::{add, ShownIn, TerminalAsks, Terminals};
 use crate::{
@@ -87,7 +88,7 @@ impl Engine {
         &self,
         held: &[&HeldState],
         places: &mut [PlaceStatus],
-        every: &[HeldState],
+        every: &[SharedState],
         agents: &BTreeMap<PlaceId, AgentState>,
     ) -> TerminalsRead {
         let mut asks = TerminalAsks::default();
@@ -157,7 +158,7 @@ impl Engine {
 
     /// The count of the live places of `every` of `place`'s repository on
     /// its base, by what they do.
-    pub(crate) fn base_count(&self, every: &[HeldState], place: &PlaceRecord) -> BaseCount {
+    pub(crate) fn base_count(&self, every: &[SharedState], place: &PlaceRecord) -> BaseCount {
         let mut base = BaseCount::default();
         for other in every {
             if other.phase == Phase::Live
@@ -200,11 +201,12 @@ impl Engine {
     /// one-observation-says-whether-a-starts-agent-lives).
     fn counted_bases(
         &self,
-        every: &[HeldState],
+        every: &[SharedState],
         agents: &BTreeMap<PlaceId, AgentState>,
     ) -> Vec<CountedBase> {
         let live: Vec<&HeldState> = every
             .iter()
+            .map(|held| &**held)
             .filter(|held| held.phase == Phase::Live)
             .collect();
         let states = side_by_side(&live, |held| self.counted_state(held, agents));

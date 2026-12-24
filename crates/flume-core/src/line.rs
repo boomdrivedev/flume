@@ -12,6 +12,7 @@
 use crate::base::submission_open;
 use crate::clues::word;
 use crate::held::waiting_now;
+use crate::joined::SharedState;
 use crate::reading::reads_change;
 use crate::start::Starts;
 use crate::status::{group_status, session_wait};
@@ -135,7 +136,7 @@ impl Engine {
 
     /// The place's documents as status reads them: its own, else each
     /// tidied one kept for its pending ends.
-    fn held_for_line(&self, place: &PlaceId) -> Vec<HeldState> {
+    fn held_for_line(&self, place: &PlaceId) -> Vec<SharedState> {
         match self.store.read(place) {
             Some(read) => vec![read.state],
             None => self

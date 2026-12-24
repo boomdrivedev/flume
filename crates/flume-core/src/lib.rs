@@ -88,6 +88,7 @@ pub use deliveries::DeliveriesRead;
 pub use ends::{confirm_command, end_words, notice, notice_to, what_ended};
 pub use fixes::cause_words;
 pub use held::Step;
+pub use joined::HeldStates;
 pub use kinds_lock::{KindsLock, LockOf};
 pub use launch::{Lack, Lacking, PARAMS_FILE};
 pub use line::{notes_words, wait_word, NOT_ITS_AGENT};
@@ -454,6 +455,17 @@ impl Engine {
         Engine { reading, ..self }
     }
 
+    /// The engine keeping the held state each read of a place joins in
+    /// `states`, flume host's one memory, shared by every engine it builds,
+    /// so a place whose document and facts stand is joined once.
+    pub fn with_held_states(self, states: Arc<HeldStates>) -> Engine {
+        let store = joined::Joined::new(self.profile.clone(), self.drives.clone());
+        Engine {
+            store: Arc::new(store.with_states(states)),
+            ..self
+        }
+    }
+
     /// The engine reaching the claims of the hand-overs in flight through
     /// `claims`: flume host's own, or its socket's client
     /// (flume-host-holds-the-claims-of-hand-overs-in-flight).
@@ -472,7 +484,7 @@ impl Engine {
     /// place committed to it.
     pub fn with_drives(self, drives: Arc<dyn DriveStores>) -> Engine {
         Engine {
-            store: Arc::new(joined::Joined::new(self.profile.clone(), drives.clone())),
+            store: Arc::new(self.store.with_drives(drives.clone())),
             drives,
             ..self
         }
