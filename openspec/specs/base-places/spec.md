@@ -741,9 +741,13 @@ queue (203, 210, 212; sluice 65).
 Once each entry a conflict named is decided and one landed, the fix
 SHALL take the base at its revision in the host's copy once it holds
 each landing on the base, read with no call to a remote, its cause what found the
-conflict, launched as any fix is. Where the branch's head already holds
-that revision, no fix SHALL run, and the base place SHALL wait on its
-caller's retry (203, 212; sluice 65).
+conflict, launched as any fix is. For a submission's or a forecast's
+conflict, where the branch's head already holds the landing of each named
+entry that landed, no fix SHALL run, wherever the base stands, and the
+base place SHALL wait on its caller's retry, with words naming each
+landing by its commit. The head SHALL be read once for every landing
+(203, 212; sluice 65;
+`a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time`).
 
 #### Scenario: A conflict with an entry that then lands
 
@@ -754,6 +758,21 @@ caller's retry (203, 212; sluice 65).
 
 - **WHEN** `train--spring`'s submission conflicted with the waiting entry of `bolt/ahead`, which then lands on `main` as `d00d`, and a take of `main` at `d00d` lands on `train/spring` before the next settle
 - **THEN** no fix is launched, and `train--spring` waits on its caller's retry of its submission (203, 212)
+
+#### Scenario: The branch holds the landing and the base moved on
+
+- **WHEN** `train--spring`'s submission, or its forecast, conflicted with the waiting entry of `bolt/ahead`, which then lands on `main` as `d00d`, `train/spring` takes `d00d` in, `main` moves on, and a settle runs
+- **THEN** no fix is launched, and `train--spring` waits on its caller's retry with words naming the entry and `d00d`, and not `main`'s newest revision (203, 212)
+
+#### Scenario: The branch lacks one of two landings
+
+- **WHEN** `train--spring`'s submission conflicted with two waiting entries that both land on `main`, `train/spring` holds the landing of the first or of neither, `main` moves on, and a settle runs
+- **THEN** that settle launches `mend--spring-1` at `main`'s newest revision, its brief naming both entries (203, 212)
+
+#### Scenario: The branch's head is read once for every landing
+
+- **WHEN** `train--spring`'s submission conflicted with two waiting entries that both land on `main`, `train/spring` holds both landings where the merge queue says it lives and the host's copy of it lacks them, and that head is refused at one settle and read at the next
+- **THEN** the first settle writes nothing and the wait stands; the second asks the fake fetcher one head, launches no fix, and `train--spring` waits on its caller's retry with words naming both landings (203, 212)
 
 ### Requirement: A contested take that is over launches no fix
 
