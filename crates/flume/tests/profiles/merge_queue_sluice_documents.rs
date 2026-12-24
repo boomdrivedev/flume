@@ -249,6 +249,7 @@ fn held(id: &str, branch: &str, words: &str, head: &str) -> SubmissionRead {
             request: None,
             head: Some(Revision::new(head)),
             priority: Some(0),
+            branch_hold: None,
         },
     }
 }
@@ -585,6 +586,7 @@ fn a_take_submits_the_base_by_name_and_is_read_from_the_branchs_records() {
                 request: None,
                 head: Some(revision.clone()),
                 priority: Some(0),
+                branch_hold: None,
             }
         }
     );
@@ -604,6 +606,7 @@ fn a_take_submits_the_base_by_name_and_is_read_from_the_branchs_records() {
                 request: None,
                 head: Some(revision.clone()),
                 priority: Some(0),
+                branch_hold: None,
             }
         }
     );

@@ -48,7 +48,10 @@ pub fn notice(held: &HeldState, of: &EndOf) -> String {
         .brief_line()
         .map(|line| format!(" ({})", cut(line, NOTICE_BRIEF)))
         .unwrap_or_default();
-    let read = if held.waiting.is_some() {
+    // A hold on the branch asks nothing of its reader, so its notice names
+    // the status that gives the hold, whatever the place waits on.
+    let asks = held.waiting.is_some() && !matches!(of, EndOf::BranchHeld { .. });
+    let read = if asks {
         "flume inbox".to_string()
     } else {
         format!("flume status {short}")
@@ -337,6 +340,14 @@ pub fn what_ended(of: &EndOf) -> String {
         EndOf::Outlives { stage, start, .. } => format!(
             "{stage} agent outlives its start {start}, closed never begun, past its limit: it holds room, and flume does not end it"
         ),
+        EndOf::BranchHeld {
+            branch,
+            check,
+            file,
+            ..
+        } => format!(
+            "still waits in the merge queue: {branch} is held, because the check {check} read {file}, and the tested files do not hold it as the check read it. Nobody's work is blamed. This work goes on by itself once a change of {branch} ends the hold"
+        ),
         EndOf::Stall { waiting, .. } => format!("stalled: {waiting}"),
         EndOf::Over {
             over,
@@ -541,6 +552,46 @@ mod tests {
             confirm_command("", &[KEY]),
             format!("flume confirm --recipient '' {KEY}")
         );
+    }
+
+    /// end-delivery's "The words".
+    #[test]
+    fn a_held_branch_is_told_in_plain_words() {
+        let of = EndOf::BranchHeld {
+            branch: "main".into(),
+            check: "root:format".into(),
+            file: "src/lib.rs".into(),
+            since: 1793288141,
+        };
+        let words = "still waits in the merge queue: main is held, because the check root:format read src/lib.rs, and the tested files do not hold it as the check read it. Nobody's work is blamed. This work goes on by itself once a change of main ends the hold";
+        assert_eq!(end_words(&of), words);
+        let mut held = crate::telemetry::tests::held();
+        let short = held.place.short();
+        for waiting in [None, Some(a_wait())] {
+            held.waiting = waiting;
+            let notice = notice(&held, &of);
+            assert!(
+                notice.contains(&format!(" {words} [branch-held/main/1793288141]; read: "))
+                    && notice.ends_with(&format!("read: flume status {short}")),
+                "{notice}"
+            );
+        }
+    }
+
+    /// A move the place waits on its caller for.
+    fn a_wait() -> Waiting {
+        Waiting {
+            on: WaitingOn {
+                act: Act::Retry,
+                stage: None,
+                why: Waits::Submission,
+                since: Some(100),
+                words: None,
+                open_until: None,
+                closed: None,
+            },
+            stalled: false,
+        }
     }
 
     /// end-delivery's "The notice of an earlier submission's failure".

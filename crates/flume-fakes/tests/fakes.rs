@@ -5228,6 +5228,86 @@ fn the_fake_merge_queue_keeps_each_priority() {
     );
 }
 
+/// seam-fakes' "Held and let go" and seam-contracts' "Given until
+/// confirmed".
+#[test]
+fn the_fake_merge_queue_holds_a_branch() {
+    let git = FakeGit::new();
+    let base = git.init("/r", "main");
+    git.set_branch("/r", "fix/one", &base);
+    git.set_branch("/r", "train/x", &base);
+    let queue = FakeMergeQueue::new(git.clone());
+    let at = place_ref();
+    let named = PlaceRef {
+        location: "/r/places/train--x".into(),
+        branch: "train/x".into(),
+        ..place_ref()
+    };
+    let one = submitted(queue.submit(&at, &worktree(git.commit("/r", "fix/one", &["a"])), 0));
+    let by_name = submitted(queue.submit(
+        &named,
+        &SubmitHead::Branch {
+            branch: "train/x".into(),
+            revision: git.commit("/r", "train/x", &["b"]),
+        },
+        0,
+    ));
+    let read = |id: &str| match queue.read_entry("/r", "main", id) {
+        SubmissionRead::Found { submission } => submission,
+        other => panic!("entry #{id} read {other:?}"),
+    };
+    let hold = BranchHold {
+        check: "root:format".into(),
+        file: "src/lib.rs".into(),
+        since: 100,
+    };
+    queue.hold_branch("/r", "main", &hold, &[&one.id, &by_name.id]);
+    let key = format!("{}:held-100", one.id);
+    let notice = vec![Owed {
+        submission: one.id.clone(),
+        outcome: SubmissionOutcome::BranchHeld {
+            branch: "main".into(),
+            hold: hold.clone(),
+        },
+        key: Some(key.clone()),
+    }];
+    for _ in 0..2 {
+        assert_eq!(handed(queue.inbox(&at)), notice, "given until confirmed");
+    }
+    assert_eq!(handed(queue.inbox(&named)), vec![], "an entry by name");
+    queue.run_round("/r", "main");
+    let waits = |id: &str| {
+        let entry = read(id);
+        assert_eq!(
+            (entry.state, entry.branch_hold),
+            (SubmissionState::Waiting, Some(hold.clone())),
+            "#{id}"
+        );
+    };
+    waits(&one.id);
+    waits(&by_name.id);
+    queue.confirm(&at, &key);
+    queue.hold_branch("/r", "main", &hold, &[&one.id]);
+    assert_eq!(handed(queue.inbox(&at)), vec![], "once confirmed");
+    waits(&one.id);
+
+    queue.release_branch("/r", "main");
+    assert_eq!(read(&one.id).branch_hold, None);
+    let later = BranchHold { since: 200, ..hold };
+    queue.hold_branch("/r", "main", &later, &[&one.id]);
+    assert_eq!(handed(queue.inbox(&at)).len(), 1, "a later hold's notice");
+    queue.release_branch("/r", "main");
+    assert_eq!(handed(queue.inbox(&at)), vec![], "the hold ended");
+    queue.run_round("/r", "main");
+    for id in [&one.id, &by_name.id] {
+        let entry = read(id);
+        assert!(
+            matches!(entry.state, SubmissionState::Landed { .. }) && entry.branch_hold.is_none(),
+            "#{id} after the hold: {entry:?}"
+        );
+    }
+}
+
 /// seam-fakes' "Each state".
 #[test]
 fn the_fake_merge_queue_scripts_a_requests_state() {

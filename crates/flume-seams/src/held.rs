@@ -1178,6 +1178,7 @@ impl EndHeld {
             | EndOf::Unread { .. }
             | EndOf::OwnWork { .. }
             | EndOf::Outlives { .. }
+            | EndOf::BranchHeld { .. }
             | EndOf::Nothing { .. }
             | EndOf::Stall { .. } => {}
         }
@@ -1268,8 +1269,10 @@ impl EndHeld {
 /// submission's outcome from the merge queue; a stall; a start whose agent
 /// flume could not read past its stage's working limit, or whose agent
 /// waited on its own work past it, each with what flume read of it; a start
-/// closed never begun whose agent outlived it past that limit; or the
-/// place's work, by a drop, by a done or with nothing left to do.
+/// closed never begun whose agent outlived it past that limit; a branch
+/// that the merge queue holds while the place's work waits for it, which
+/// ends nothing of the place; or the place's work, by a drop, by a done or
+/// with nothing left to do.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "of", rename_all = "snake_case")]
 pub enum EndOf {
@@ -1400,6 +1403,21 @@ pub enum EndOf {
         /// The outcome, with the merge queue's words.
         verdict: Verdict,
     },
+    /// The merge queue holds a branch that the place's submission, or a
+    /// base place's take, waits for: the branch, the check and the file it
+    /// holds on and since when. It ends nothing of the place, whose work
+    /// goes on waiting; it is the one report of the hold for the place,
+    /// however many settles, notices or submissions read it
+    /// (a-key-the-tree-does-not-bear-out-holds-the-branch,
+    /// each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
+    BranchHeld {
+        branch: String,
+        check: String,
+        /// The file the check read, as a path of the tree.
+        file: String,
+        /// When the hold began, by the host's clock.
+        since: Seconds,
+    },
     /// The end of the place's work by a drop or a done, recorded for those
     /// alone, in the write that makes the work over: a landing is its
     /// submission's end. No notice carries it, and it stands pending for
@@ -1472,6 +1490,7 @@ impl EndOf {
             EndOf::OwnWork { stage, start, .. } => format!("own work {stage} {start}"),
             EndOf::Outlives { stage, start, .. } => format!("outlives {stage} {start}"),
             EndOf::Take { take, .. } => format!("take {take}"),
+            EndOf::BranchHeld { branch, since, .. } => format!("branch held {branch} {since}"),
             EndOf::Stall { since, .. } => format!("stall {since}"),
             EndOf::Over { over, .. } => format!("over {}", over.word()),
             EndOf::Nothing { .. } => "over nothing".into(),
@@ -1513,6 +1532,10 @@ impl EndOf {
                 start: *start,
             },
             EndOf::Take { take, .. } => EndKey::Take { take: *take },
+            EndOf::BranchHeld { branch, since, .. } => EndKey::BranchHeld {
+                branch: branch.clone(),
+                since: *since,
+            },
             EndOf::Stall { since, .. } => EndKey::Stall { since: *since },
             EndOf::Over { over, .. } => EndKey::Over { over: over.clone() },
             EndOf::Nothing { .. } => EndKey::Nothing,
@@ -1530,6 +1553,8 @@ impl EndOf {
 /// start whose agent waited on its own work past that limit;
 /// `outlives/<stage>/<start>`, a start closed never begun whose agent
 /// outlived it past that limit;
+/// `branch-held/<branch>/<since>`, a hold of the merge queue's on a branch
+/// that the place's work waits for;
 /// `stall/<since>`; or
 /// `over/<dropped|done|nothing>`, `nothing` where a landing place held no
 /// change to submit, and a landing keyed by its submission alone. Each notice, collected
@@ -1564,6 +1589,10 @@ pub enum EndKey {
         stage: String,
         start: u32,
     },
+    BranchHeld {
+        branch: String,
+        since: Seconds,
+    },
     Stall {
         since: Seconds,
     },
@@ -1574,7 +1603,7 @@ pub enum EndKey {
 }
 
 /// The forms an end's key takes, as a refusal names them.
-pub const END_KEY_FORMS: &str = "stage/<stage>/<start>/<state>, with /<answered> after it where its start had taken answers in its session, submission/<n>/<outcome>, take/<n>, unread/<stage>/<start>, own-work/<stage>/<start>, outlives/<stage>/<start>, stall/<since>, or over/<dropped|done|nothing>";
+pub const END_KEY_FORMS: &str = "stage/<stage>/<start>/<state>, with /<answered> after it where its start had taken answers in its session, submission/<n>/<outcome>, take/<n>, unread/<stage>/<start>, own-work/<stage>/<start>, outlives/<stage>/<start>, branch-held/<branch>/<since>, stall/<since>, or over/<dropped|done|nothing>";
 
 impl std::fmt::Display for EndKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -1598,6 +1627,7 @@ impl std::fmt::Display for EndKey {
             EndKey::Unread { stage, start } => write!(f, "unread/{stage}/{start}"),
             EndKey::OwnWork { stage, start } => write!(f, "own-work/{stage}/{start}"),
             EndKey::Outlives { stage, start } => write!(f, "outlives/{stage}/{start}"),
+            EndKey::BranchHeld { branch, since } => write!(f, "branch-held/{branch}/{since}"),
             EndKey::Stall { since } => write!(f, "stall/{since}"),
             EndKey::Over { over } => write!(f, "over/{}", over.word()),
             EndKey::Nothing => write!(f, "over/nothing"),
@@ -1668,6 +1698,15 @@ impl std::str::FromStr for EndKey {
                 EndKey::Outlives {
                     stage: stage.join("/"),
                     start: small(start)?,
+                }
+            }
+            // A branch's name may hold `/`, so the time is the last part.
+            ["branch-held", branch @ .., since]
+                if !branch.is_empty() && branch.iter().all(|part| !part.is_empty()) =>
+            {
+                EndKey::BranchHeld {
+                    branch: branch.join("/"),
+                    since: number(since)?,
                 }
             }
             ["stall", since] => EndKey::Stall {

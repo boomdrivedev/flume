@@ -299,6 +299,42 @@ from a last stage that is its own fix round, as fix's and chore's
 answer. Past the bound the place waits on you with the last words, and
 a retry starts it again.
 
+## When sluice holds the branch
+
+sluice holds a branch when a check read a file that the tested files do
+not hold as the check read it. It blames nobody's work: each submission
+that the hold keeps waits, and goes on by itself once a change of the
+branch ends the hold. Nothing has ended, so flume leaves the place
+`submitted`. It sends nothing back, launches no fix and submits nothing
+again.
+
+flume tells each recipient of the place once for the hold, naming the
+branch, the check and the file:
+
+```text
+submission still waits in the merge queue: main is held, because the check root:format read src/lib.rs, and the tested files do not hold it as the check read it. Nobody's work is blamed. This work goes on by itself once a change of main ends the hold
+```
+
+A second submit during the same hold tells nobody again, and a later
+hold of the branch is told as a new one. A hold that ended before flume
+read it is told to nobody.
+
+flume finds the hold in two ways, and tells of it once whichever comes
+first:
+
+- **sluice's notice**, in the inbox of the place's worktree. flume
+  confirms it to sluice only once the hold is recorded for the
+  recipients, every branch of that inbox could be read, and each outcome
+  the inbox gave before it was acted on. Until then sluice gives it
+  again.
+- **sluice's record** of the submission, which names the hold while it
+  stands. Work sent as a pull request, a base place's submission and a
+  base place's take have no notice, so flume reads their hold there and
+  confirms nothing. A take waits on a hold of the base place's own
+  branch, and stays open.
+
+While the hold stands, `flume status` gives it under the submission.
+
 ## Branches that land on branches
 
 Work can land on a branch that itself lands: several changes gathered
