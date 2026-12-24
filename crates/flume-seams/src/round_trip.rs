@@ -1602,6 +1602,17 @@ fn a_places_address_is_never_a_roles() {
     assert_eq!(place.address(), None);
 }
 
+/// The seam-contracts spec's scenario "A send to a session with no answer".
+#[test]
+fn a_send_to_a_session_with_no_answer_round_trips() {
+    let why = "the terminal did not answer within 10 seconds";
+    round_trips(ToSession::Unknown { why: why.into() });
+    assert_eq!(
+        serde_json::to_value(ToSession::Unknown { why: why.into() }).unwrap(),
+        serde_json::json!({"unknown": {"why": why}})
+    );
+}
+
 /// The seam-contracts spec's scenario "Written and read" of "A recipient
 /// taken from the launching place".
 #[test]

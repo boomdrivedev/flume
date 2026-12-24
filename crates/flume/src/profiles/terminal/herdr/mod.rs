@@ -3127,16 +3127,21 @@ impl Terminal for Herdr {
                 }
             }
         }
-        let calls = [
-            vec!["agent", "send-keys", pane.id.as_str(), "ctrl+c"],
-            vec!["agent", "prompt", pane.id.as_str(), text],
-        ];
-        for args in calls {
-            if let Err(reason) = self.answered(&pane.socket, &args) {
-                return ToSession::Refused { reason };
-            }
+        let clear = ["agent", "send-keys", pane.id.as_str(), "ctrl+c"];
+        if let Err(reason) = self.answered(&pane.socket, &clear) {
+            return ToSession::Refused { reason };
         }
-        ToSession::Sent
+        // A prompt herdr gave no answer to within its bound may have been
+        // typed, so it is unknown, as `send` reads one.
+        let prompt = ["agent", "prompt", pane.id.as_str(), text];
+        match self.reply(&pane.socket, &prompt, self.bound) {
+            Ok(Call::Answered(_)) => ToSession::Sent,
+            Ok(Call::Refused { code, words }) => ToSession::Refused {
+                reason: format!("herdr refused ({code}): {words}"),
+            },
+            Ok(Call::Unanswered(reason)) => ToSession::Refused { reason },
+            Err(why) => ToSession::Unknown { why },
+        }
     }
 
     fn session_state(&self, session: &str) -> Option<AgentState> {

@@ -46,6 +46,15 @@ The seams SHALL give, among where a launch took its recipients from, the place w
 - **WHEN** the unit test `a_recipient_from_the_launching_place_round_trips` writes it to JSON and reads it back
 - **THEN** its `from` is `place-agent`, and it equals the value written
 
+### Requirement: A send to a session given no answer is unknown
+
+A send to a recipient's session SHALL be answered as unknown, in the terminal's words, where the terminal gave it no answer within its bound once the text was handed over, since the text may stand in the session: a sending whose outcome is unknown, never a refused one (`each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice`).
+
+#### Scenario: A send to a session with no answer
+
+- **WHEN** the unit test `a_send_to_a_session_with_no_answer_round_trips` writes the unknown answer of a send to a session to JSON and reads it back
+- **THEN** it is `unknown` with why, and equals the value written
+
 ## MODIFIED Requirements
 
 ### Requirement: The agent seam says which parts its profile builds

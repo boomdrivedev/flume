@@ -294,6 +294,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_standing_agent_asking,
         },
         Scenario {
+            name: "end delivery: A send to a standing agent with no answer: a notice typed into a standing agent whose terminal gives no answer is handed over once with no claim left, the next settle typing nothing and the one after ten minutes unread typing the line again with no second hand-over",
+            cites: &["43", "54", "132"],
+            run: a_send_to_a_standing_agent_with_no_answer,
+        },
+        Scenario {
             name: "end delivery: no agent of the standing entry's name in its session leaves the end pending, nothing claimed, and the settle goes on",
             cites: &["132", "43"],
             run: no_agent_of_the_name,
@@ -2110,6 +2115,47 @@ fn a_notice_names_its_recipient(_: &()) -> Outcome {
         vec![Vec::<String>::new()],
         "pending once the address confirmed"
     );
+    Ok(())
+}
+
+fn a_send_to_a_standing_agent_with_no_answer(_: &()) -> Outcome {
+    let world = World::new();
+    planner_stands(&world);
+    let at = world
+        .terminal
+        .add_agent(Some("madswan"), "madswan-planner", AgentState::Waiting);
+    world.queue.plan_submits(vec![Plan::Hold]);
+    world
+        .terminal
+        .unanswer_sends_to(&at, Some("no answer within its bound"));
+    let id = delivered_for_planner(&world, "one")?;
+    world.terminal.unanswer_sends_to(&at, None);
+    let line = world.told_of(&delivered("one"), PLANNER);
+    let handed = || -> Result<Vec<(String, Seconds, DeliveredBy)>, String> {
+        Ok(ends(&world, &id)?
+            .into_iter()
+            .flat_map(|end| end.deliveries)
+            .map(|delivery| (delivery.recipient, delivery.at, delivery.by))
+            .collect())
+    };
+    let once = vec![(PLANNER.to_string(), world.host.now(), DeliveredBy::Notice)];
+    ensure_eq!(world.terminal.notices(&at), vec![line.clone()], "typed");
+    ensure_eq!(handed()?, once, "the hand-over once its send had no answer");
+    ensure!(
+        Claims::read(&*world.claims)?.is_empty(),
+        "a claim of the unanswered send stands"
+    );
+    world.host.advance(60);
+    world.settle(&id);
+    ensure_eq!(world.terminal.notices(&at).len(), 1, "typed a minute later");
+    world.host.advance(9 * 60);
+    world.settle(&id);
+    ensure_eq!(
+        world.terminal.notices(&at),
+        vec![line.clone(), line],
+        "typed after ten minutes unread"
+    );
+    ensure_eq!(handed()?, once, "the hand-overs at the end");
     Ok(())
 }
 

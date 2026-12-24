@@ -655,3 +655,68 @@ fn a_stage_whose_plain_prompt_herdr_refuses_is_never_begun() {
     );
     let _ = fs::remove_dir_all(scratch);
 }
+
+#[test]
+fn a_line_herdr_does_not_answer_for_a_session_is_unknown_and_its_clearing_a_refusal() {
+    // The end-delivery and terminal-profiles specs' send to a recipient's
+    // session: a prompt herdr gave no answer to may have been typed, so it
+    // is unknown and made once; a clearing with no answer, a prompt herdr
+    // refused and one herdr could not be run for are each refused.
+    let session = &Pane {
+        id: "w1:p2".into(),
+        socket: "/run/h.sock".into(),
+    }
+    .session();
+    let answering = |name: &str,
+                     clearing: fn(&HerdrCall<'_>) -> Answer,
+                     prompt: fn(&HerdrCall<'_>) -> Answer| {
+        over_answers(name, move |call| match call.args {
+            ["pane", "get", id, ..] => printed(json!({
+                "result": { "pane": { "pane_id": id, "agent": "amp", "agent_status": "idle" } }
+            })),
+            ["agent", "send-keys", ..] => clearing(call),
+            ["agent", "prompt", ..] => prompt(call),
+            _ => taken(call),
+        })
+    };
+    let (herdr, answers, scratch) = answering("late-session", taken, late);
+    assert_eq!(
+        herdr.send_to(session, "go"),
+        ToSession::Unknown {
+            why: "herdr agent did not answer within 10 seconds".into()
+        }
+    );
+    assert_eq!(calls_of(&answers, "agent prompt"), 1);
+    let _ = fs::remove_dir_all(scratch);
+    let (herdr, answers, scratch) = answering("late-session-clearing", late, taken);
+    assert_eq!(
+        herdr.send_to(session, "go"),
+        ToSession::Refused {
+            reason: "herdr agent did not answer within 10 seconds".into()
+        }
+    );
+    assert_eq!(calls_of(&answers, "agent prompt"), 0);
+    let _ = fs::remove_dir_all(scratch);
+    let refusing: [(&str, fn(&HerdrCall<'_>) -> Answer, &str); 2] = [
+        (
+            "refused-session",
+            |_| refused("busy", "the pane is busy"),
+            "herdr refused (busy): the pane is busy",
+        ),
+        (
+            "not-run-session",
+            |_| Err(NoAnswer::NotRun("herdr could not be run".into())),
+            "herdr could not be run",
+        ),
+    ];
+    for (name, prompt, reason) in refusing {
+        let (herdr, _, scratch) = answering(name, taken, prompt);
+        assert_eq!(
+            herdr.send_to(session, "go"),
+            ToSession::Refused {
+                reason: reason.into()
+            }
+        );
+        let _ = fs::remove_dir_all(scratch);
+    }
+}

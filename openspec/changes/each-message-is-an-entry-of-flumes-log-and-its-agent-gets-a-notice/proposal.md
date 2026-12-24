@@ -24,7 +24,7 @@ On 2026-12-19 three messages never reached their agents: a plugin inside Claude 
 - **An address for each agent.** The agent of each place has an address made from the place's own id in flume, `place/<kind>--<name>/<token>`. It is that agent's default recipient. The agent of a role's place keeps the role's address.
 - **A message is a delivery at an address.** `flume message` to a place writes the message to flume's store of the host at its agent's address and returns. It is refused only where the place ended or its kind runs no agent. An answer to an agent kept open is still typed at its prompt, and a message to a hibernating stage still resumes it.
 - **One notice for all that waits.** A settle posts one line through the agent program's channel: who sent the message, its first line, how many wait, and the `flume inbox` that reads them. Ends get the same notice. The channel may post while the agent works or asks.
-- **The fallback.** Where the program gives no channel, or flume host cannot reach it, the terminal types the same line once the agent waits and asks nothing. Nothing is typed into a conversation's pane, where the message waits for the next session.
+- **The fallback.** Where the program gives no channel, or flume host cannot reach it, the terminal types the same line once the agent waits and asks nothing. Nothing is typed into a conversation's pane, where the message waits for the next session, or for a settle that reaches its channel.
 - **A notice not read is posted again** after ten minutes, then after twice as long each time, up to a day. A new message or end sets the wait back to ten minutes. It goes only to an agent that waits or that ended a turn since, and never to one that asks a person, so an agent that asks a person all night finds one line in the morning. A notice posted again hands nothing over: its time stays on the host, so an unread end adds nothing more to its drive's store.
 - **An end with nothing left to do is told as any other.** Only the end of a caller's drop or done goes with no notice.
 - **A session's start gives what waits**, however old. Each fresh start's prompt carries what its address is owed, with its age and the command that confirms it, and a resume's carries what is unread.
@@ -61,6 +61,7 @@ On 2026-12-19 three messages never reached their agents: a plugin inside Claude 
 - `seam-contracts`: the agent seam's notice part in place of its deliver part, and the host's document of a recipient's notices.
 - `seam-fakes`: the fake agent scripts its channel.
 - `stage-runs`: an answer to an agent kept open is handed by its terminal; the inbox gives the key, the names and the command that a report's notice held.
+- `terminal-profiles`: a line sent to a recipient's session that the terminal gives no answer to is unknown, no refusal.
 - `terminal-readings`: the watched send serves a prompt and an answer.
 - `the-gate`: the live walkthrough posts a notice to the pinned Claude Code and reads it back.
 

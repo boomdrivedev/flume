@@ -115,13 +115,17 @@ pub enum Sent {
 
 /// send to a recipient's session by its name: the text delivered as
 /// input, no session found by that name, or a refusal; never left
-/// typed.
+/// typed. Unknown, as a [`Sent`] is, where the terminal gave no answer
+/// within its bound once the text was handed to it, so that it may stand
+/// in the session, in the terminal's words
+/// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ToSession {
     Sent,
     NotFound,
     Refused { reason: String },
+    Unknown { why: String },
 }
 
 /// close: the agent's end, or a refusal because it did not end.

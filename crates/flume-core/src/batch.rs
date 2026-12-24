@@ -550,8 +550,10 @@ impl Engine {
         let line = notice_of(recipient, &waits);
         let sent = match through {
             Through::Start(agent) => self.post(agent, &line),
+            // As for an agent's own terminal, a send with no answer may have
+            // typed the line, so it stands as sent.
             Through::Session(Reached { terminal, at, .. }) => match terminal.send_to(&at, &line) {
-                ToSession::Sent => Ok(()),
+                ToSession::Sent | ToSession::Unknown { .. } => Ok(()),
                 ToSession::NotFound => Err(format!("no session is named {at}")),
                 ToSession::Refused { reason } => Err(reason),
             },
