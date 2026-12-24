@@ -521,6 +521,42 @@ read its branch's takes (99, 133, 203, 212).
 - **WHEN** a base place's held state written before this change holds no take, the fake merge queue's record holds a take of `main` into its branch decided in conflict before it, and a settle runs
 - **THEN** the settle launches nothing for that take, and a take made after it is read and acted on once (61, 212)
 
+### Requirement: The command that asks a take alone records its answer
+
+While a command of flume host asks a take, no settle SHALL write that
+take: the command alone SHALL record its answer
+(`a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask`).
+
+#### Scenario: A settle while a take is asked
+
+- **WHEN** the caller's take waits for the fake merge queue's answer, the merge queue's record holds a withdrawn take of its own, and a settle runs before the answer
+- **THEN** the settle writes nothing of the take, and the answer is recorded as take 1 with its own entry's id (212)
+
+### Requirement: An open take is followed by its own entry
+
+Where the newest entry is another than the one an open take holds, the
+settle SHALL read the held entry by its id and act on its outcome, and
+the newer entry SHALL be a new take from the next settle on. Where the
+merge queue no longer holds that entry, the take SHALL be held refused,
+saying so, and its caller can ask again. Where it could not be read, the
+settle SHALL act on nothing
+(`a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask`).
+
+#### Scenario: A newer take landed over a withdrawn one
+
+- **WHEN** the entry of `train--spring`'s open take is withdrawn, a newer take of `main` lands, and two settles run
+- **THEN** the first settle holds take 1 withdrawn, and the second counts the newer entry as take 2, landed (99, 212)
+
+#### Scenario: A record caught in the old way
+
+- **WHEN** a held state written before holds one open take on a withdrawn entry, with no revision and following no take, a newer take has landed, and two settles run
+- **THEN** the first settle holds take 1 withdrawn, and the second counts the newer entry as take 2, landed (61, 212)
+
+#### Scenario: A take whose entry is gone
+
+- **WHEN** the fake merge queue no longer holds the entry of `train--spring`'s open take, a settle runs while the merge queue cannot be read, and another once it can
+- **THEN** the first settle leaves the take open, the second holds it refused saying that the merge queue no longer holds its entry and launches nothing, and the caller's second ask is taken as take 2 (212)
+
 ### Requirement: A take that lands leaves the base place as before
 
 A take read landed SHALL be held landed with its commit, and SHALL
@@ -562,6 +598,49 @@ SHALL wait on its caller with the merge queue's words (112, 203, 212).
 
 - **WHEN** `train` names `mend`, a change on `train/spring` is live, and the fake merge queue's record finds a take of `main` into `train/spring` in conflict on `README.md`
 - **THEN** no fix is launched while the change works; the settle after the change lands launches `mend--spring-1`, its cause the take's conflict (203, 212)
+
+### Requirement: No fix is launched for a take's conflict that is over
+
+A take's conflict SHALL launch its fix, at once or after its wait, only
+where the branch lacks the base's revision the conflict was found at,
+read at the branch's head where the merge queue says it lives. Where the
+branch holds it, nothing SHALL be launched and the wait SHALL end. Where
+the head cannot be read, the fix SHALL wait for the next settle
+(`a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time`).
+
+#### Scenario: A fix lands while a second one waits
+
+- **WHEN** `mend--spring-1` works, a second take of `main` conflicts at `d00d` so its fix waits, and `mend--spring-1` lands holding `d00d`
+- **THEN** the next settle launches nothing, and the wait has ended (203, 212)
+
+#### Scenario: An old conflict read after a newer take landed
+
+- **WHEN** the entry of `train--spring`'s open take is found in conflict, a newer take of the same revision of `main` lands, and two settles run
+- **THEN** the first settle holds take 1 in conflict, the second counts the newer take as landed, and no fix is launched (203, 212)
+
+#### Scenario: The merge queue's old take read in conflict
+
+- **WHEN** a take of `main` that the merge queue made is open, a newer take lands holding `d00d`, the older is then found in conflict at `d00d`, and two settles run
+- **THEN** the first settle holds the older in conflict at `d00d`, the second counts the newer take, and no fix is launched (203, 212)
+
+#### Scenario: A conflicting take whose branch cannot be read
+
+- **WHEN** a take of `main` conflicts while the head of `train/spring` cannot be read, two settles run, and the head can then be read
+- **THEN** the two settles launch nothing and the fix waits, and the next settle launches `mend--spring-1` (203, 212)
+
+### Requirement: A failed take's fix is launched unless the branch has moved since
+
+A failed take gives no revision of the base, so its fix SHALL be
+launched unless the branch has moved since: a newer take landed, or its
+head is no longer the one held as the fix began to wait. A wait that
+ends so SHALL leave the base place waiting on its caller, saying that
+the branch has moved
+(`a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time`).
+
+#### Scenario: A failed take while a change works
+
+- **WHEN** a take of `main` fails naming the check `test` while a change on `train/spring` works, and the change is then dropped, or lands
+- **THEN** the settle after the drop launches `mend--spring-1`; the settle after the landing launches nothing, and `train--spring` waits on its caller with words naming `test` and that the branch has moved since (203, 212)
 
 ### Requirement: A take's fix's brief carries the merge queue's words
 
@@ -664,6 +743,20 @@ caller's retry (203, 212; sluice 65).
 
 - **WHEN** `train--spring`'s submission conflicted with the waiting entry of `bolt/ahead`, which then lands on `main` as `d00d`, and a take of `main` at `d00d` lands on `train/spring` before the next settle
 - **THEN** no fix is launched, and `train--spring` waits on its caller's retry of its submission (203, 212)
+
+### Requirement: A contested take that is over launches no fix
+
+Once a named entry of a take's conflict landed, no fix SHALL run where
+the branch holds the base's revision the conflict was found at, and the
+base place SHALL wait on its caller's retry. The branch's head SHALL be
+read where the merge queue says it lives, for any conflict that named an
+entry, and where it cannot be read the next settle SHALL ask again
+(203, 212; sluice 65).
+
+#### Scenario: A contested take that is over
+
+- **WHEN** a take of `main` at `d00d` conflicted with a waiting entry of `train/spring`'s own queue, that entry then lands, `main` moves on, and `train/spring` holds `d00d`
+- **THEN** no fix is launched; where `train/spring` lacks `d00d`, `mend--spring-1` is launched (203, 212)
 
 ### Requirement: Once each named entry left the queue unlanded, the base place waits on its caller
 
