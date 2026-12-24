@@ -457,6 +457,8 @@ mod tests {
             stream: StreamHeld {
                 name: DEFAULT_STREAM.into(),
                 from: StreamFrom::Default,
+                selector: None,
+                control: None,
             },
             intent: IntentKey::Launch {
                 name: "spring".into(),

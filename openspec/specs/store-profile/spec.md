@@ -58,12 +58,12 @@ no stream, pool or settings (32, 70, 105, 143, 144, 162, C.7).
 ### Requirement: The host's own documents
 
 The store profile SHALL keep each account's spent time and reading in
-one document at `accounts/<pool>/<account>.json` and each intent's
-affinity at `intents/<digest>.json` under `$XDG_STATE_HOME/flume/`,
-each with its version, written whole by compare-and-set under the
-store's lock and readable by the host's user alone, and reached by
-every flume process on the host; a document an earlier release wrote
-SHALL read as written (146, 147, 153, 184, C.7).
+one document at `accounts/<pool>/<account>.json` under
+`$XDG_STATE_HOME/flume/`, with its version, written whole by
+compare-and-set under the store's lock and readable by the host's user
+alone, and reached by every flume process on the host; a document an
+earlier release wrote SHALL read as written. It SHALL read and write
+nothing under `intents/` (146, 147, 153, 184, C.7; `affinity`).
 
 #### Scenario: Two processes record one account spent
 
@@ -77,8 +77,8 @@ SHALL read as written (146, 147, 153, 184, C.7).
 
 #### Scenario: An intent's document an earlier release wrote
 
-- **WHEN** `intents/<digest>.json` holds an affinity with one `pool` and `account`, as an earlier release wrote it, and an affinity of two programs is then written over it
-- **THEN** the first reads with that pool and account, and the file then holds an account for each program and no `pool` or `account` key (147, 153)
+- **WHEN** `intents/<digest>.json` holds an affinity as an earlier release wrote it, and a store over the state directory writes and reads an account's document and the host's watch
+- **THEN** each reads back as written, and the intent's file stays as it stood, byte for byte (147, 153)
 
 #### Scenario: A reading beside a spent time
 

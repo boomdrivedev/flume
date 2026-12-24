@@ -994,15 +994,17 @@ fn examples_in(version: u32, event: &str) -> Vec<Value> {
 }
 
 /// drive-store-profile's "Each event of version 3", "A place beside its
-/// deliveries" and "A place with a move answered not done": through the
-/// profile opened speaking every version of the schema and through the
-/// fold, the examples of each event of a place, version 3's among them, and
-/// of each of version 4's, which make no table, then a change of priority,
-/// the begin of two waits, the end of one, a move of a place answered not
-/// done, and the places' ends, give the same places, the moved place in its
-/// launch's stream
+/// deliveries", "A place with a move answered not done" and "A place with
+/// a move answered done": through the profile opened speaking every version
+/// of the schema and through the fold, the examples of each event of a
+/// place, version 3's among them, and of each of version 4's, which make no
+/// table, then a change of priority, the begin of two waits, the end of
+/// one, and a move of a place answered not done give the same places, the
+/// place asked to move in its launch's stream; a second move of it answered
+/// done gives the same places, the place in the move's stream and its
+/// launch keeping its own; and the places' ends give the same places
 /// (each-event-of-a-place-holds-its-own-facts,
-/// a-launch-fixes-what-its-place-runs).
+/// a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents).
 #[test]
 fn the_tables_give_what_the_events_mean() {
     kit::run(Setup::default(), |kit| async move {
@@ -1121,11 +1123,27 @@ fn the_tables_give_what_the_events_mean() {
         };
         let refused = ControlAnswerFacts {
             done: false,
-            words: Some("the launch fixes a place's stream".into()),
+            words: Some("the stream personal drains for this drive".into()),
             host: Some("hst-a".into()),
             at: "2026-12-08T09:37:00Z".into(),
         };
         events.extend([personal.asked_event(), personal.answered_event(&refused)]);
+        let not_done = events.len();
+        // drive-store-profile's "A place with a move answered done": a
+        // second move of the place to personal, which a host answers done.
+        let again = ControlFacts {
+            id: "ctl-personal-again".into(),
+            at: "2026-12-08T09:38:00Z".into(),
+            ..personal.clone()
+        };
+        let moved = ControlAnswerFacts {
+            done: true,
+            words: Some("the place runs in personal now".into()),
+            host: Some("hst-a".into()),
+            at: "2026-12-08T09:39:00Z".into(),
+        };
+        events.extend([again.asked_event(), again.answered_event(&moved)]);
+        let done = events.len();
         let mut second = examples_in(1, "PlaceEnded")[1].clone();
         second["place"] = STREAMED[1].into();
         events.push(read("v1.PlaceEnded", second));
@@ -1140,16 +1158,20 @@ fn the_tables_give_what_the_events_mean() {
         );
         let each = events.clone();
         let asked = drive.clone();
-        let (places, refused) = kit
+        let (read_back, places, refused) = kit
             .tasks()
             .core(move || {
-                for event in &each {
+                let mut read_back = vec![];
+                for (at, event) in each.iter().enumerate() {
                     asked
                         .commit(std::slice::from_ref(event))
                         .unwrap_or_else(|why| panic!("{}: {why}", event.name()));
+                    if [not_done, done].contains(&(at + 1)) {
+                        read_back.push(asked.places().expect("the places"));
+                    }
                 }
                 let refused = asked.commit(&[never]);
-                (asked.places().expect("the places"), refused)
+                (read_back, asked.places().expect("the places"), refused)
             })
             .await;
         let refused = refused.expect_err("an answer to a question never asked");
@@ -1157,6 +1179,28 @@ fn the_tables_give_what_the_events_mean() {
             refused.contains("019ad3ff-0000-7000-8000-000000000000"),
             "{refused}"
         );
+        // After the move answered not done, and after the one answered
+        // done, the tables give the fold's places.
+        let streams = |places: &[PlaceFacts]| {
+            let place = places
+                .iter()
+                .find(|place| place.id == STREAMED[1])
+                .expect("the place asked to move");
+            (place.launch.stream.clone(), place.stream.clone())
+        };
+        for (upto, stream) in [(not_done, "work"), (done, "personal")] {
+            let folded = Places::of(&events[..upto]).places();
+            assert_eq!(
+                streams(&folded),
+                (Some("work".into()), Some(stream.into())),
+                "the place's launch's stream and its stream after {upto} events"
+            );
+            let at = usize::from(upto == done);
+            assert_eq!(
+                read_back[at], folded,
+                "the tables and the fold after {upto} events"
+            );
+        }
         let folded = Places::of(&events).places();
         assert!(
             folded.iter().all(|place| place.ended.is_some()),
@@ -1187,17 +1231,19 @@ fn the_tables_give_what_the_events_mean() {
                 .iter()
                 .map(|place| (
                     place.launch.stream.as_deref(),
+                    place.stream.as_deref(),
                     place.priority,
                     place.waits.len()
                 ))
                 .collect::<Vec<_>>(),
             vec![
-                (None, Some(7), 1),
-                (None, Some(-2), 1),
-                (Some("default"), Some(9), 2),
-                (Some("work"), Some(5), 0)
+                (None, None, Some(7), 1),
+                (None, None, Some(-2), 1),
+                (Some("default"), Some("default"), Some(9), 2),
+                (Some("work"), Some("personal"), Some(5), 0)
             ],
-            "each place's stream, priority and waits, the place asked to move in work"
+            "each place's launch's stream, its stream, its priority and its waits, \
+             the moved place in personal"
         );
         let waits: Vec<(&str, Option<&str>)> = folded[2]
             .waits

@@ -447,11 +447,12 @@ whoever answers the question decides whether it is a person's (28, 41,
 
 A stop-short SHALL take an optional role or address, `flume needs
 [--found] --to <role or address> "<words>"`, among those the stage's
-prompt listed: a role alone names that role of the place's own stream,
-and an address names a role of any stream. Its end SHALL be delivered
-to that address alone and not to the place's recipients, and status
-SHALL give the whole address it named. A name outside the list SHALL be
-refused, naming the list, and the stage SHALL go on (41, 43, 56, 132).
+prompt listed: a role alone names that role of the stream its agent
+opened in, and an address names a role of any stream. Its end SHALL be
+delivered to that address alone and not to the place's recipients, and
+status SHALL give the whole address it named. A name outside the list
+SHALL be refused, naming the list, and the stage SHALL go on (41, 43,
+56, 132).
 
 #### Scenario: A question for its own stream's ops
 
@@ -472,6 +473,11 @@ refused, naming the list, and the stage SHALL go on (41, 43, 56, 132).
 
 - **WHEN** an agent stops short naming none
 - **THEN** the end goes to the place's recipients, as before
+
+#### Scenario: A role named after a move
+
+- **WHEN** the engine scenario `a_moved_agents_stop_short_names_its_own_streams_role` has a construct of a place in `east`, whose prompt listed `east/ops`, moved to `west` by a live control while it runs, and the agent stops short naming `ops`
+- **THEN** the stage ends short, and the end stands pending for `east/ops` alone (S93)
 
 ### Requirement: A hibernating stage is never stuck, lost or past its limit
 

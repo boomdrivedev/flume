@@ -255,12 +255,12 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_carried_address,
         },
         Scenario {
-            name: "launch: a chore in a repository whose origin carries a user and a token runs in work, the stream the host names for its address, status giving the address acme/acme beside its repository and nothing holding the token",
+            name: "launch: a chore in a repository whose origin carries a user and a token runs in work, the stream the host's selector gives its address, status giving the address acme/acme beside its repository and nothing holding the token",
             cites: &["56", "143"],
             run: the_address_kept_and_given,
         },
         Scenario {
-            name: "launch: a place in a repository whose address is acme/acme takes the model and the label the host gives that address's tables at its start",
+            name: "launch: a place in a repository whose address is acme/acme takes the model the host gives that address's tables and the label its selector gives at its start",
             cites: &["32", "180"],
             run: its_starts_take_the_addresss_tables,
         },
@@ -362,6 +362,8 @@ fn a_drive_an_attachment_names(_: &()) -> Outcome {
         StreamHeld {
             name: "drv-a".into(),
             from: StreamFrom::Drive,
+            selector: None,
+            control: None,
         },
         "the place's stream, its drive's"
     );
@@ -395,6 +397,8 @@ fn no_drive_named(_: &()) -> Outcome {
         StreamHeld {
             name: DEFAULT_STREAM.into(),
             from: StreamFrom::Default,
+            selector: None,
+            control: None,
         },
         "the place's stream, local's"
     );
@@ -495,6 +499,8 @@ fn the_address_kept_and_given(_: &()) -> Outcome {
         StreamHeld {
             name: "work".into(),
             from: StreamFrom::HostRepository,
+            selector: Some(super::streams::matching(Some("acme/acme"), None)),
+            control: None,
         },
         "the place's stream"
     );
@@ -522,8 +528,10 @@ fn the_address_kept_and_given(_: &()) -> Outcome {
 }
 
 fn its_starts_take_the_addresss_tables(_: &()) -> Outcome {
-    // The address's tables are read at the start, for the model and the
-    // label (an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order).
+    // The address's tables are read at the start for the model, and its
+    // selectors for the label
+    // (an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order,
+    // the-hosts-selectors-give-a-places-stream-and-label-in-one-order).
     let world = World::new();
     world
         .git
@@ -533,7 +541,7 @@ fn its_starts_take_the_addresss_tables(_: &()) -> Outcome {
         .set_settings(Some("acme/acme"), "chore", every_stage_model("haiku"));
     world
         .host
-        .name_label(Some("acme/acme"), "chore", Some("construction"));
+        .name_label(Some("acme/acme"), Some("chore"), Some("construction"));
     let place = launched(&world.engine.launch(&launch("chore", "one", Some("x"))))?;
     let id = World::id("chore", "one");
     ensure_eq!(
@@ -550,6 +558,7 @@ fn its_starts_take_the_addresss_tables(_: &()) -> Outcome {
         Some(LabelHeld {
             name: "construction".into(),
             from: LabelFrom::HostRepositoryKind,
+            selector: Some(super::streams::matching(Some("acme/acme"), Some("chore"))),
         }),
         "the place's label"
     );

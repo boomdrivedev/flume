@@ -213,9 +213,14 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_conflict_with_an_entry_queued_ahead,
         },
         Scenario {
-            name: "base places: a forecast conflict of a base place waiting on its caller in east at priority 4 launches mend--spring-1 on its branch inside a settle of every place, in east at priority 4, delivering to ops from its base place, holding its base place, its number and the forecast as its cause",
-            cites: &["9", "15", "43", "70", "143", "147", "202", "203", "S120"],
+            name: "base places: a forecast conflict of a base place waiting on its caller in east at priority 4 launches mend--spring-1 on its branch inside a settle of every place, in build by the host's selector for mend and not in east, labelled operation by that selector, at priority 4, delivering to ops from its base place, holding its base place, its number and the forecast as its cause",
+            cites: &["9", "15", "43", "70", "143", "147", "180", "202", "203", "S120"],
             run: a_forecast_conflict_launches_mend,
+        },
+        Scenario {
+            name: "base places: a forecast conflict of a base place of the attached drive drv-a, named vpp, launched in east, no selector naming a stream for mend or its repository, launches mend--spring-1 as a place of drv-a in vpp, from drive",
+            cites: &["143", "203"],
+            run: a_fix_of_an_attached_drives_base_place,
         },
         Scenario {
             name: "base places: a forecast conflict's fix is briefed to merge main at the revision forecast into the branch, resolving the files contested, before anything else, over the merge queue's words",
@@ -223,8 +228,8 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: the_brief_of_a_forecast_conflicts_fix,
         },
         Scenario {
-            name: "base places: S120, a base place whose changes landed is forecast in conflict at the host's watch once main lands a change to README.md, its fix launched for it with the merge queue's words, landed on its branch, the next forecast clear, and the caller's retry lands the base place",
-            cites: &["S120", "23", "43", "130", "203", "208", "210"],
+            name: "base places: S120, a base place whose changes landed is forecast in conflict at the host's watch once main lands a change to README.md, its fix launched for it in default, which nothing else names, with the merge queue's words, landed on its branch, the next forecast clear, and the caller's retry lands the base place",
+            cites: &["S120", "23", "43", "130", "143", "203", "208", "210"],
             run: s120_a_base_place_forecast_in_conflict_launches_its_fix,
         },
         Scenario {
@@ -441,11 +446,23 @@ fn spring_launch() -> Launch {
 /// kind of its fixes with `limit` its bound, the repository declaring
 /// both; its recipient `ops` a session that asks nothing.
 pub(crate) fn spring_mended(world: &World, limit: Option<u32>) -> Result<PlaceId, String> {
+    spring_mended_at(world, limit, 0)
+}
+
+/// [`spring_mended`], launched at `priority`.
+pub(crate) fn spring_mended_at(
+    world: &World,
+    limit: Option<u32>,
+    priority: i64,
+) -> Result<PlaceId, String> {
     world.terminal.add_session("ops", AgentState::Waiting);
     world
         .kinds
         .set_kinds(REPOSITORY, vec![train_naming("mend", limit), mend()]);
-    launched(&world.engine.launch(&spring_launch()))?;
+    launched(&world.engine.launch(&Launch {
+        priority,
+        ..spring_launch()
+    }))?;
     Ok(World::id("train", "spring"))
 }
 
@@ -2167,9 +2184,16 @@ fn a_forecast_in_conflict_with_an_entry_ahead(_: &()) -> Outcome {
     Ok(())
 }
 
+/// base-places' "A forecast conflict launches mend": the base place runs
+/// in `east` by its launch, and the host's selector for `mend` gives the
+/// fix `build` and the label `operation`.
 fn a_forecast_conflict_launches_mend(_: &()) -> Outcome {
     let world = World::new();
-    world.host.set_stream("east", Some(Stream::default()));
+    for name in ["east", "build"] {
+        world.host.set_stream(name, Some(Stream::default()));
+    }
+    world.host.name_stream(None, Some("mend"), Some("build"));
+    world.host.name_label(None, Some("mend"), Some("operation"));
     world.terminal.add_session("ops", AgentState::Waiting);
     world
         .kinds
@@ -2192,7 +2216,26 @@ fn a_forecast_conflict_launches_mend(_: &()) -> Outcome {
         ("train/spring", "mend/spring-1"),
         "the fix's base and branch"
     );
-    ensure_eq!(place.stream.name, "east", "the fix's stream");
+    let by_mend = Some(super::streams::matching(None, Some("mend")));
+    ensure_eq!(
+        place.stream,
+        StreamHeld {
+            name: "build".into(),
+            from: StreamFrom::HostKind,
+            selector: by_mend.clone(),
+            control: None,
+        },
+        "the fix's stream"
+    );
+    ensure_eq!(
+        world.status(&mend_fix(1))?.label,
+        Some(LabelHeld {
+            name: "operation".into(),
+            from: LabelFrom::HostKind,
+            selector: by_mend,
+        }),
+        "the fix's label in status"
+    );
     ensure_eq!(fix.priority, 4, "the fix's priority");
     ensure_eq!(
         (place.recipients.clone(), place.recipients_from.clone()),
@@ -2224,6 +2267,56 @@ fn a_forecast_conflict_launches_mend(_: &()) -> Outcome {
     ensure!(
         world.engine().list(false).refusal().is_none(),
         "the list refused"
+    );
+    Ok(())
+}
+
+/// base-places' "A fix of an attached drive's base place": the host
+/// attached to `drv-a`, named `vpp`, and `train--spring` of `drv-a`
+/// launched in `east`; no selector gives `mend` or its repository a
+/// stream, so its fix takes the drive's.
+fn a_fix_of_an_attached_drives_base_place(_: &()) -> Outcome {
+    let world = super::launching::attached_to(&["drv-a"]);
+    world.host.name_drive("drv-a", "vpp");
+    world.host.set_stream("east", Some(Stream::default()));
+    world.terminal.add_session("ops", AgentState::Waiting);
+    world
+        .kinds
+        .set_kinds(REPOSITORY, vec![train_naming("mend", None), mend()]);
+    launched(&world.engine.launch(&Launch {
+        stream: Some("east".into()),
+        drive: Some("drv-a".into()),
+        ..spring_launch()
+    }))?;
+    let spring = world
+        .held(&World::id("train", "spring"))
+        .ok_or("no base place")?;
+    ensure_eq!(
+        (
+            spring.place.drive.as_str(),
+            spring.place.stream.name.as_str()
+        ),
+        ("drv-a", "east"),
+        "the base place's drive and stream"
+    );
+    world.commit("main", &["README.md"]);
+    forecast_conflict(&world, &[])?;
+    world.engine().settle(None);
+    let fix = world
+        .held(&mend_fix(1))
+        .ok_or("mend--spring-1 was not launched")?;
+    ensure_eq!(
+        (fix.place.drive.as_str(), fix.place.stream.clone()),
+        (
+            "drv-a",
+            StreamHeld {
+                name: "vpp".into(),
+                from: StreamFrom::Drive,
+                selector: None,
+                control: None,
+            }
+        ),
+        "the fix's drive and stream"
     );
     Ok(())
 }
@@ -2286,14 +2379,14 @@ fn s120_a_base_place_forecast_in_conflict_launches_its_fix(_: &()) -> Outcome {
         "the base place the fix names"
     );
     ensure_eq!(
-        held.place.stream.name,
-        world
-            .held(&spring)
-            .ok_or("no base place")?
-            .place
-            .stream
-            .name,
-        "the fix's stream"
+        held.place.stream,
+        StreamHeld {
+            name: DEFAULT_STREAM.into(),
+            from: StreamFrom::Default,
+            selector: None,
+            control: None,
+        },
+        "the fix's stream, which no selector and no drive names"
     );
     mend_lands(&world, 1)?;
     ensure!(

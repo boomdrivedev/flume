@@ -40,9 +40,11 @@ pub struct LaunchFacts {
     pub branch: String,
     pub base: String,
     pub launched_at: String,
-    /// The name of the stream the place's agents run in, fixed at the
-    /// launch. It is none for a launch of version 1, and read as none from
-    /// facts that lack it.
+    /// The name of the stream that the launch gave the place's agents. A
+    /// live control's move gives the place another stream, which
+    /// [`PlaceFacts::stream`] holds, and this stays the launch's. It is
+    /// none for a launch of version 1, and read as none from facts that
+    /// lack it.
     #[serde(default)]
     pub stream: Option<String>,
     /// The place's priority at the launch. It is none for a launch of
@@ -188,7 +190,8 @@ pub struct MoveFacts {
 }
 
 /// What flume's store gives of a place. It holds the place's id, lease and
-/// launch, and its end once it ended. It holds its priority now. It holds
+/// launch, and its end once it ended. It holds its stream and its priority
+/// now. It holds
 /// each stage with its runs, in order of the stage's name. It holds each
 /// question with its answer, in order of key. It holds each move made on
 /// the questions with its answer, in order of id. It holds each wait for
@@ -203,6 +206,13 @@ pub struct PlaceFacts {
     pub stages: Vec<StageFacts>,
     pub questions: Vec<QuestionFacts>,
     pub moves: Vec<MoveFacts>,
+    /// The place's stream now: the stream of its newest live control's move
+    /// that a host answered done, else its launch's. It is none for a
+    /// launch of version 1 that no move gave a stream, and read as none
+    /// from facts that lack it
+    /// (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents).
+    #[serde(default)]
+    pub stream: Option<String>,
     /// The place's priority now: its newest change's, else its launch's. It
     /// is none for a launch of version 1 whose priority never changed, and
     /// read as none from facts that lack it.
@@ -216,11 +226,13 @@ pub struct PlaceFacts {
 
 impl PlaceFacts {
     /// A place as its `PlaceLaunched` alone makes it. It has no end, no
-    /// stage, no question and no wait, and its priority is its launch's.
+    /// stage, no question and no wait, and its stream and its priority are
+    /// its launch's.
     pub fn launched(id: &str, lease: Option<LeaseFacts>, launch: LaunchFacts) -> PlaceFacts {
         PlaceFacts {
             id: id.to_string(),
             lease,
+            stream: launch.stream.clone(),
             priority: launch.priority,
             launch,
             ended: None,
@@ -511,11 +523,22 @@ pub fn unanswered_of(places: &[PlaceFacts]) -> Vec<MoveFacts> {
 }
 
 /// The places that a list of events makes, by id. It also keeps the place
-/// and stage of each run, by the run's id.
+/// and stage of each run, by the run's id, and each live control's move
+/// that the events ask, by the control's id.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Places {
     places: BTreeMap<String, PlaceFacts>,
     runs: BTreeMap<String, (String, String)>,
+    moves: BTreeMap<String, AskedMove>,
+}
+
+/// A live control's move that `LiveControlAsked` asks: the place and the
+/// stream it names, and whether the fold has taken an answer of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct AskedMove {
+    place: String,
+    stream: String,
+    answered: bool,
 }
 
 impl Places {
@@ -639,7 +662,9 @@ impl Places {
     ///
     /// The error names the place, the stage and run, the run, the question
     /// or the move. Every other event passes, a delivery's event of
-    /// version 4 and a host's decline of version 5 among them.
+    /// version 4, a host's decline of version 5 and the live controls among
+    /// them, since [`Controls::admit`] guards a control's answers. A move's
+    /// done answer alone, of the live controls, changes a place.
     pub fn admit(events: &[Event], held: &[PlaceFacts]) -> Result<Vec<Event>, String> {
         let mut working = Places::holding(held);
         let mut taken = vec![];
@@ -931,11 +956,18 @@ impl Places {
     /// - The first `PlaceEnded` also ends each open wait of its place at the
     ///   end's time, so no wait outlives its place
     ///   (flumes-store-records-each-wait-for-room-and-each-priority).
+    /// - The first `LiveControlAsked` of an id that asks a move is kept, with
+    ///   its place and its stream.
+    /// - The first `LiveControlAnswered` of a move kept, where done and its
+    ///   place exists, sets the place's stream to the move's. Every later
+    ///   answer of the move changes nothing, as [`Controls::admit`] takes
+    ///   none
+    ///   (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents).
     ///
     /// Any other run or end, and any event of a place that does not exist,
-    /// changes nothing. An offer, a lease and a live control change no
-    /// place, a move among them, since a launch fixes a place's stream
-    /// (a-launch-fixes-what-its-place-runs). Nor does a delivery's event of
+    /// changes nothing. An offer, a lease and every other live control and
+    /// answer change no place: a move's done answer alone changes one. Nor
+    /// does a delivery's event of
     /// version 4, which names no place
     /// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it),
     /// nor a host's decline of version 5, which names a launch alone.
@@ -1125,10 +1157,30 @@ impl Places {
                     question.moves = changed.moves.iter().map(word).collect();
                 }
             }
+            Event::LiveControlAsked(asked) => {
+                if let v1::ControlAct::Move { place, stream } = &asked.control {
+                    self.moves
+                        .entry(asked.id.0.clone())
+                        .or_insert_with(|| AskedMove {
+                            place: place.0.clone(),
+                            stream: stream.clone(),
+                            answered: false,
+                        });
+                }
+            }
+            Event::LiveControlAnswered(answered) => {
+                let Some(asked) = self.moves.get_mut(answered.id.as_str()) else {
+                    return;
+                };
+                if std::mem::replace(&mut asked.answered, true) || !answered.done {
+                    return;
+                }
+                if let Some(place) = self.places.get_mut(&asked.place) {
+                    place.stream = Some(asked.stream.clone());
+                }
+            }
             Event::LaunchOffered(_)
             | Event::LeaseTaken(_)
-            | Event::LiveControlAsked(_)
-            | Event::LiveControlAnswered(_)
             | Event::Delivery(_)
             | Event::Handover(_)
             | Event::Confirmation(_)

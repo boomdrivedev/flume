@@ -144,16 +144,8 @@ impl Engine {
                 .iter()
                 .map(|room| room.account.program.as_str()),
         );
-        let affinity = self.affinity_unwritten(&place.intent);
-        let (chosen, _) = self.choose_account(
-            place,
-            &stage.name,
-            &Programs::of_pool(&runs),
-            affinity.as_ref(),
-            None,
-            &queue,
-            self.host.now(),
-        );
+        let chosen =
+            self.choose_account(place, &stage.name, &Programs::of_pool(&runs), None, &queue);
         let chosen = match &chosen {
             Choice::Chose { account, .. } => Some(account.program.as_str()),
             _ => None,
