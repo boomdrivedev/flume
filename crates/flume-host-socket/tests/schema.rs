@@ -43,7 +43,7 @@ fn versions() -> Vec<Version> {
         .iter()
         .map(|version| version.number)
         .collect();
-    assert_eq!(numbers, [1, 2, 3, 4, 5, 6, 7], "the schema's versions");
+    assert_eq!(numbers, [1, 2, 3, 4, 5, 6, 7, 8], "the schema's versions");
     schema.versions
 }
 
@@ -212,7 +212,7 @@ fn version_four_holds_the_capacity_and_the_spoken_versions() {
 /// (each-stores-events-have-one-schema-and-one-generator).
 #[test]
 fn the_sockets_versions_and_names_are_weirs() {
-    assert_eq!(flume_host_socket::VERSIONS, [1, 2, 3, 4, 5, 6, 7]);
+    assert_eq!(flume_host_socket::VERSIONS, [1, 2, 3, 4, 5, 6, 7, 8]);
     assert_eq!(
         flume_host_socket::NAMES,
         [
@@ -224,7 +224,9 @@ fn the_sockets_versions_and_names_are_weirs() {
             "v4.Spoken",
             "v5.Versions",
             "v6.DriveFollows",
-            "v7.DriveFollows"
+            "v7.DriveFollows",
+            "v8.DrivePhases",
+            "v8.Drives"
         ]
     );
 }
@@ -327,4 +329,42 @@ fn version_seven_holds_the_drives_follows() {
             "{what} is closed"
         );
     }
+}
+
+/// host-socket-schema's "The two messages, their permission and their
+/// fields": version 8 holds the account's drives, each with its stores, and
+/// a drive's phases, both of which the cloud sends
+/// (a-store-syncs-with-its-object-while-host-toml-names-its-drive).
+#[test]
+fn version_eight_holds_the_drives_with_their_stores() {
+    let eight = version(8);
+    let names: Vec<String> = eight.events.iter().map(Event::event_name).collect();
+    assert_eq!(
+        names,
+        ["v8.DrivePhases", "v8.Drives"],
+        "version 8's messages"
+    );
+    for name in ["DrivePhases", "Drives"] {
+        assert_eq!(
+            message(&eight, name).permission.as_deref(),
+            Some("boomdrive.account.write"),
+            "v8.{name}'s permission"
+        );
+    }
+    assert_eq!(
+        required(&message(&eight, "Drives").schema),
+        ["drives"],
+        "v8.Drives' required fields"
+    );
+    let shared = eight.shared.as_ref().expect("version 8's shared file");
+    assert_eq!(
+        required(&shared["$defs"]["drive"]),
+        ["id", "stores"],
+        "a drive's required fields"
+    );
+    assert_eq!(
+        required(&message(&eight, "DrivePhases").schema),
+        ["drive", "defaults", "exceptions"],
+        "v8.DrivePhases' required fields"
+    );
 }

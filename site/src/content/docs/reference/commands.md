@@ -1075,10 +1075,26 @@ when the socket opens and again when a drive is made, renamed or
 removed. While the socket is open, flume host keeps those drives in the
 account's `host.toml` where they differ from the file's, and keeps every
 other key of the file as it is. The message names no stores, so each
-drive that the file already names keeps its `stores` as the attach wrote
-them, and a drive new to the file has none. It writes no other file. A `host.toml`
+drive that the file already names keeps its `stores`, and a drive new to
+the file has none. It writes no other file. A `host.toml`
 that does not begin with the attach's line is a person's: flume host
 leaves it as it is, and says so in one line on each connection.
+
+The cloud also sends the drives with their stores, whole, as
+`{"id": …, "name": "v8.Drives", "args": {"drives": [{"id": …, "name": …, "stores": […]}, …]}}`,
+right after `v2.Drives`, and alone when only a drive's stores change.
+flume host keeps each drive in the account's `host.toml` with the
+`stores` that the message gives it, in the message's order, and writes
+nothing where the file already holds them. So the stores follow the
+cloud with no new attach: a drive made or assigned after the attach
+syncs its stores, a tool's new store syncs too, a store that the cloud
+no longer keeps leaves the list, and a list that is empty fills at the
+next connection. A `v2.Drives` and the `v8.Drives` after it make one
+write: flume host waits up to 1 second after a `v2.Drives` for the next
+frame, and keeps the `v2.Drives` by itself where that frame is no
+`v8.Drives` it can read or none comes. A cloud that sends no `v8.Drives`
+leaves each drive's `stores` as the file has them. A `host.toml` that a
+person wrote stays as written, so its person keeps its `stores`.
 
 The cloud also sends the repositories registered to each drive, one
 drive at a time and whole, as
@@ -1202,9 +1218,9 @@ settings differ.
 flume host leaves unread each frame of the cloud's that it does not
 take: one that is not text holding one JSON object with exactly `id`,
 `name` and `args`, one that names a message other than `v2.Drives`,
-`v3.DriveRepositories`, `v4.Spoken` or `v7.DriveFollows`, as
-`v6.DriveFollows`, which the cloud sends no more, or one whose `args`
-its schema refuses. It says one line for each, naming the account and
+`v3.DriveRepositories`, `v4.Spoken`, `v7.DriveFollows` or `v8.Drives`,
+as `v6.DriveFollows`, which the cloud sends no more, and
+`v8.DrivePhases`, or one whose `args` its schema refuses. It says one line for each, naming the account and
 the check it failed, and the socket stays open.
 
 flume host sends a WebSocket ping on each socket every 30 seconds, and
