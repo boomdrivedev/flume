@@ -4355,13 +4355,20 @@ fn a_message_asks_flume_host_to_settle_its_place() {
     // (a-place-moves-on-as-soon-as-a-settle-reads-that-it-may).
     let host = Host::new("message-settles");
     let repository = repository("message-settles", None);
-    let launched = launched_with(&host, &repository, "one", &["program=claude"]);
+    let kinds = kinds_file(&host, false);
+    let launched = host.stand_in(
+        &repository.dir,
+        &[
+            "launch", "--kind", "fix", "--name", "one", "--kinds", &kinds, "--json",
+        ],
+        &[],
+    );
     assert_eq!(launched.code, 0, "{}", launched.text);
     let place = host.place_of(&repository, "fix--one");
     // The watch is flume host's own, once it settled the host.
     let until = std::time::Instant::now() + Duration::from_secs(20);
     while host
-        .flume(&repository.dir, &["status", "--json"], &[])
+        .stand_in(&repository.dir, &["status", "--json"], &[])
         .json()["status"]["host"]["watch_settled"]
         .is_null()
     {
@@ -4369,7 +4376,7 @@ fn a_message_asks_flume_host_to_settle_its_place() {
         std::thread::sleep(Duration::from_millis(100));
     }
     let relay = Relay::before(&host);
-    let messaged = host.flume(
+    let messaged = host.stand_in(
         &repository.dir,
         &["message", &place, "look at the nightly job", "--json"],
         &[(
