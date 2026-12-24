@@ -192,7 +192,8 @@ pub enum Submitted {
     },
 }
 
-/// One outcome of a place's submission. A withdrawal is never one: it is
+/// One outcome of a place's submission, or the notice of a hold on its
+/// branch, which decides nothing of it. A withdrawal is never one: it is
 /// read from read-submission.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -220,6 +221,17 @@ pub enum SubmissionOutcome {
     /// (a-landing-the-forge-refused-is-held-and-neither-fails-nor-lands).
     Held {
         words: String,
+    },
+    /// The merge queue's notice that it holds `branch`, the submission's
+    /// target, and the submission waits behind the hold: no outcome of the
+    /// submission, which stays undecided. It is given again until it is
+    /// confirmed or the hold ends, and a merge queue that sends no such
+    /// notice gives none
+    /// (a-key-the-tree-does-not-bear-out-holds-the-branch,
+    /// flume-confirms-an-outcome-only-once-it-acted-on-it).
+    BranchHeld {
+        branch: String,
+        hold: BranchHold,
     },
 }
 

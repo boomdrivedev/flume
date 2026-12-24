@@ -63,6 +63,11 @@
 //! going-back, takes no verdict and steps no round for it. It stays the
 //! place's open submission, read again at each settle
 //! (a-landing-the-forge-refused-is-held-and-neither-fails-nor-lands).
+//! Where the merge queue holds the base, so that the submission waits
+//! behind the hold, by the inbox's notice or the submission's record, the
+//! place's recipients are told once for the hold, and nothing of the
+//! place moves
+//! (a-key-the-tree-does-not-bear-out-holds-the-branch).
 
 use crate::base::{base_place, submission_open, waits_after_refusal, waits_unheld};
 use crate::fixes::{decide, Found};
@@ -207,10 +212,12 @@ impl Engine {
                     let taken = self.taken_in(id, &submission);
                     // A held landing back in the queue, once another
                     // submission it carried left, ends the place's wait.
-                    let back = is_ours(&held.submission, &submission) && self.back_in_queue(id);
+                    let own = is_ours(&held.submission, &submission);
+                    let back = own && self.back_in_queue(id);
+                    let told = own && self.hold_read(id, &submission);
                     let stepped =
                         self.step_base(queue.as_ref(), &place.repository, &submission.target);
-                    taken || back || stepped
+                    taken || back || told || stepped
                 }
                 _ => {
                     self.follow_newer(held, queue.as_ref(), &submission)
@@ -374,7 +381,8 @@ impl Engine {
             }
             SubmissionState::Held { words } => self.landing_held(&place.id, words),
             state if state.open() => {
-                self.end_unheld(&place.id)
+                let told = self.hold_read(&place.id, entry);
+                told || self.end_unheld(&place.id)
                     || self.step_base(queue, &place.repository, &entry.target)
             }
             state => match recorded(queue, place, state) {
@@ -419,6 +427,57 @@ impl Engine {
         .unwrap_or(false)
     }
 
+    /// The hold on its target that the record of the place's own open
+    /// `entry` gives, told: true when it was told now
+    /// (a-key-the-tree-does-not-bear-out-holds-the-branch).
+    fn hold_read(&self, id: &PlaceId, entry: &Submission) -> bool {
+        entry
+            .branch_hold
+            .as_ref()
+            .and_then(|hold| self.branch_held(id, &entry.target, hold))
+            .unwrap_or(false)
+    }
+
+    /// The merge queue's `hold` on `branch`, which keeps the live place's
+    /// submission or its take waiting, recorded as an end of the place in
+    /// one write, once for the hold by its key, whichever read or notice
+    /// finds it. It moves nothing else of the place. Whether it was
+    /// recorded now, where the end stands, written now or before; none
+    /// where the place is not live or the write was refused
+    /// (a-key-the-tree-does-not-bear-out-holds-the-branch,
+    /// flume-confirms-an-outcome-only-once-it-acted-on-it).
+    pub(crate) fn branch_held(
+        &self,
+        id: &PlaceId,
+        branch: &str,
+        hold: &BranchHold,
+    ) -> Option<bool> {
+        let now = self.host.now();
+        let of = EndOf::BranchHeld {
+            branch: branch.into(),
+            check: hold.check.clone(),
+            file: hold.file.clone(),
+            since: hold.since,
+        };
+        self.update(id, |held| {
+            if held.phase != Phase::Live {
+                return Step::Keep(None);
+            }
+            if held.ends.iter().any(|end| end.same(&of)) {
+                return Step::Keep(Some(false));
+            }
+            held.ends.push(EndHeld {
+                of: of.clone(),
+                read_at: now,
+                delivery_recorded: false,
+                answer: None,
+                claim: None,
+            });
+            Step::Write(Some(true))
+        })
+        .flatten()
+    }
+
     /// The wait of a place whose submission the merge queue held nothing of
     /// ended, its entry read live again; true when it was ended now.
     fn end_unheld(&self, id: &PlaceId) -> bool {
@@ -449,6 +508,14 @@ impl Engine {
     /// gave it since flume's submit. A confirm the merge queue could not
     /// take leaves the outcome pending, given again by the next inbox and
     /// acted on there no more than once.
+    ///
+    /// The notice of a hold on the branch, of the place's submission or of
+    /// an earlier one still open, is told once for the hold and moves
+    /// nothing. A merge queue may read a confirmation as covering all that
+    /// it gave before, so the notice is confirmed only where its end
+    /// stands, this inbox passed no branch over, and each outcome that it
+    /// gave before the notice was acted on
+    /// (a-key-the-tree-does-not-bear-out-holds-the-branch).
     fn collect(&self, id: &PlaceId, queue: &dyn MergeQueue, place: &PlaceRef) -> Collected {
         match queue.inbox(place) {
             Inbox::CouldNotRead { reason } => {
@@ -471,6 +538,8 @@ impl Engine {
                         Step::Write(was.is_some() || moved)
                     })
                     .unwrap_or(false);
+                // Whether all that this inbox gave so far was acted on.
+                let mut whole = passed_over.is_empty();
                 for handed in outcomes {
                     let Some(read) = self.store.read(id) else {
                         break;
@@ -483,7 +552,13 @@ impl Engine {
                             let _ = queue.confirm(place, key);
                         }
                     };
-                    if earlier {
+                    if let SubmissionOutcome::BranchHeld { branch, hold } = &handed.outcome {
+                        let own = earlier || decides(ours, &handed.submission);
+                        whole &= !own || self.branch_held(id, branch, hold).is_some();
+                        if whole {
+                            confirm();
+                        }
+                    } else if earlier {
                         let told = match verdict_of(handed.outcome) {
                             Some(verdict) => {
                                 self.end_earlier(id, &handed.submission, Some(verdict))
@@ -491,6 +566,7 @@ impl Engine {
                             // A landing the forge refused ends nothing.
                             None => true,
                         };
+                        whole &= told;
                         if told {
                             confirm();
                         }
@@ -500,7 +576,7 @@ impl Engine {
                     {
                         confirm();
                     } else {
-                        self.outcome(id, handed.outcome, confirm);
+                        whole &= self.outcome(id, handed.outcome, confirm);
                     }
                     changed = true;
                 }
@@ -1926,7 +2002,8 @@ fn fix_round(held: &mut HeldState, limit: u32, cause: &str, words: &str) -> Opti
 /// merges into the place's branch and commits before anything else, and
 /// each entry it was contested with where the merge queue names one;
 /// flume merges nothing itself (flume-never-commits-merges-rebases-or-lands).
-/// A held outcome decides nothing, and reaches no verdict.
+/// A held outcome decides nothing, and reaches no verdict, nor does the
+/// notice of a hold on the branch.
 fn verdict_of(outcome: SubmissionOutcome) -> Option<Verdict> {
     Some(match outcome {
         SubmissionOutcome::Landed { commit } => Verdict::Landed {
@@ -1935,7 +2012,7 @@ fn verdict_of(outcome: SubmissionOutcome) -> Option<Verdict> {
             branch_removed: false,
         },
         SubmissionOutcome::Failed { words } => Verdict::Failed { words },
-        SubmissionOutcome::Held { .. } => return None,
+        SubmissionOutcome::Held { .. } | SubmissionOutcome::BranchHeld { .. } => return None,
         SubmissionOutcome::Conflict {
             files,
             base,

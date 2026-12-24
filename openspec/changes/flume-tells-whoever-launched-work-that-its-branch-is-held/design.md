@@ -126,7 +126,7 @@ Each was read in the merged tree, or in sluice's at v0.146.3. The fourth moved; 
 
 1. `collect` in `submit.rs` confirms an outcome after its act, and `decides`, `earlier` and `acted` sort the outcomes. `submit.rs` is as it was.
 2. The settle's arm for an open entry runs for a base place and for a request's entry, whose inbox gives nothing. Where a newer entry stands past the place's own, `own_entry` reads the place's own open one, so the hold is told there too.
-3. An end is pushed once by `EndHeld::same`, and its delivery is committed with that write (`held.rs`, `deliveries.rs`).
+3. An end is pushed once by `EndHeld::same`, and its delivery is committed with that write (`held.rs`, `deliveries.rs`), just before the document's. Where only the document's write is refused, the recipients can be told already; sluice's notice then stays owed, and the next settle records the end under the same key and tells nobody again.
 4. Moved: the exhaustive matches on `EndOf` are `key()`, `end_key()` and `recipients()` in the seams' `held.rs` and `what_ended` in `ends.rs`. `newest` in `wait.rs` passes over a form it does not name. main added none. Those on `SubmissionOutcome` are `verdict_of` and the `collect` sort in `submit.rs`, `Taken::from` in `take.rs` and `handed` in the fake.
 5. `END_KEY_FORMS` in `crates/flume-seams/src/held.rs` is the one list of key forms in the code. The site has two, in `callers-and-holds.md` and `state.md`.
 6. A place with an open submission or an open take is pending for each watch (`pending.rs`).

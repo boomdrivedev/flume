@@ -30,7 +30,10 @@
 //! branch already holds the base's revision the conflict was found at; a
 //! refusal or a withdrawal is held, and launches nothing; a landing the forge refused keeps the take
 //! open with its words. A take that does not land is an end of the place,
-//! delivered once to its recipients.
+//! delivered once to its recipients. So is a hold of the merge queue's on
+//! the base place's branch that keeps its open take waiting, told once for
+//! the hold; the take stays open, and no fix is launched for it
+//! (a-key-the-tree-does-not-bear-out-holds-the-branch).
 
 use crate::base::{base_place, queue_has};
 use crate::fixes::{decide, Found};
@@ -169,7 +172,7 @@ impl Engine {
             } => (
                 Some(submission.id),
                 submission.request,
-                Some(outcome.into()),
+                Taken::given(outcome),
             ),
             Submitted::Refused { reason } => (None, None, Some(Taken::Refused(reason))),
         };
@@ -351,6 +354,17 @@ impl Engine {
         });
         if let Some(Some((number, found))) = fix {
             self.launch_fix(id, number, Some(&found));
+        }
+        // The hold on the branch that keeps the place's open take waiting,
+        // told once and moving nothing of the take.
+        if let Some(hold) = &submission.branch_hold {
+            let open = self.store.read(id).is_some_and(|read| {
+                let take = &read.state.take;
+                take.open() && take.id.as_ref() == Some(&submission.id)
+            });
+            if open {
+                self.branch_held(id, &place.branch, hold);
+            }
         }
         self.contested(id);
     }
@@ -672,10 +686,11 @@ impl Taken {
     }
 }
 
-impl From<SubmissionOutcome> for Taken {
-    /// The outcome the merge queue's answer to a take gave.
-    fn from(outcome: SubmissionOutcome) -> Taken {
-        match outcome {
+impl Taken {
+    /// The outcome the merge queue's answer to a take gave; none for the
+    /// notice of a hold, which decides nothing.
+    fn given(outcome: SubmissionOutcome) -> Option<Taken> {
+        Some(match outcome {
             SubmissionOutcome::Landed { commit } => Taken::Decided(
                 Verdict::Landed {
                     commit,
@@ -698,7 +713,8 @@ impl From<SubmissionOutcome> for Taken {
                 }
             }
             SubmissionOutcome::Held { words } => Taken::Held(words),
-        }
+            SubmissionOutcome::BranchHeld { .. } => return None,
+        })
     }
 }
 

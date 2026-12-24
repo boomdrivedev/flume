@@ -4383,6 +4383,11 @@ fn a_key_in_another_form_is_refused() {
         "outlives//1",
         "outlives/construct/one",
         "outlives/construct/01",
+        "branch-held/main",
+        "branch-held//1",
+        "branch-held/main/one",
+        "branch-held/main/01",
+        "branch_held/main/1",
         "over/landed",
         "over/",
         "over/Dropped",
@@ -8280,6 +8285,68 @@ fn an_unread_report_reads_back() {
         claim: None,
     });
     round_trips(held);
+}
+
+/// The seam-contracts spec's scenario "A held branch's end", with a held
+/// document that holds one and an older document that holds none.
+#[test]
+fn a_held_branchs_end_reads_back() {
+    let end = EndOf::BranchHeld {
+        branch: "train/spring".into(),
+        check: "root:format".into(),
+        file: "src/lib.rs".into(),
+        since: 1793288141,
+    };
+    round_trips(end.clone());
+    assert_eq!(
+        serde_json::to_value(&end).expect("as JSON"),
+        serde_json::json!({
+            "of": "branch_held",
+            "branch": "train/spring",
+            "check": "root:format",
+            "file": "src/lib.rs",
+            "since": 1793288141
+        })
+    );
+    assert_eq!(end.key(), "branch held train/spring 1793288141");
+    let key = end.end_key();
+    assert_eq!(key.to_string(), "branch-held/train/spring/1793288141");
+    assert_eq!(
+        "branch-held/train/spring/1793288141".parse::<EndKey>(),
+        Ok(EndKey::BranchHeld {
+            branch: "train/spring".into(),
+            since: 1793288141
+        })
+    );
+    round_trips(key);
+    round_trips(SubmissionOutcome::BranchHeld {
+        branch: "main".into(),
+        hold: a_branch_hold(),
+    });
+
+    let older = held();
+    let told = EndHeld {
+        of: end,
+        read_at: 1793288200,
+        delivery_recorded: true,
+        answer: None,
+        claim: None,
+    };
+    assert!(told.noticed(), "a notice carries it");
+    assert_eq!(
+        told.recipients(&["ops".into(), "east/ops".into()]),
+        vec!["ops".to_string(), "east/ops".to_string()],
+        "owed to each of the place's recipients"
+    );
+    let mut newer = older.clone();
+    newer.ends.push(told);
+    round_trips(newer.clone());
+    let written = serde_json::to_string(&older).expect("written");
+    assert!(!written.contains("branch_held"), "{written}");
+    let read: HeldState = serde_json::from_str(&written).expect("read back");
+    assert_eq!(read, older, "an older document reads as it was written");
+    newer.ends.pop();
+    assert_eq!(newer, read, "the end alone is what the newer one adds");
 }
 
 /// The seam-contracts spec's scenario "A task of own work".

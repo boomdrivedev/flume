@@ -1,8 +1,8 @@
 use crate::{lock, FakeGit, FakeHost, Gate, Log};
 use flume_seams::{
-    BaseLives, BaseRevision, BranchClosed, BranchOpened, Confirmed, Contester, CopiesRead,
-    Forecast, Halted, Host, Inbox, LandsOn, LastRead, MergeQueue, Owed, PassedOver, PlaceRef,
-    ReadAcross, RepositoryRead, RequestRead, Revision, Seconds, Stepped, Submission,
+    BaseLives, BaseRevision, BranchClosed, BranchHold, BranchOpened, Confirmed, Contester,
+    CopiesRead, Forecast, Halted, Host, Inbox, LandsOn, LastRead, MergeQueue, Owed, PassedOver,
+    PlaceRef, ReadAcross, RepositoryRead, RequestRead, Revision, Seconds, Stepped, Submission,
     SubmissionOutcome, SubmissionRead, SubmissionState, SubmitHead, Submitted, WorktreeClaimed,
     WorktreeReleased,
 };
@@ -165,6 +165,14 @@ pub const QUEUE_REMOTE: &str = "queue";
 /// round: `push_again` lands it as the same landing, `drop_held` puts it
 /// back in the queue, and a later submit of its branch withdraws it
 /// (a-landing-the-forge-refused-is-held-and-neither-fails-nor-lands).
+///
+/// A test holds a branch on a check and a file with `hold_branch`, naming
+/// the entries the hold keeps, and ends the hold with `release_branch`.
+/// While it stands, those entries wait through every round, each read of
+/// one gives the hold, and the inbox of the place that submitted one from
+/// its worktree gives one notice of it under `<id>:held-<since>` until the
+/// place confirms it. An entry by name, a take or one of a request has no
+/// notice (a-key-the-tree-does-not-bear-out-holds-the-branch).
 ///
 /// It opens and closes the branches it lands on for base places, as a
 /// test scripts it or else by its own reading of the fake git, logged as
@@ -841,16 +849,88 @@ impl FakeMergeQueue {
         }
     }
 
+    /// `branch` of `repository` held on `hold`'s check and file since its
+    /// time, keeping the open entries `entries`, by their ids, waiting: a
+    /// take into the branch among them. Holding it again on the same hold
+    /// with another entry has the hold keep that one too.
+    pub fn hold_branch(&self, repository: &str, branch: &str, hold: &BranchHold, entries: &[&str]) {
+        let mut queue = lock(&self.state);
+        let mut told = vec![];
+        for ((at, _), all) in &mut queue.submissions {
+            for entry in all.iter_mut() {
+                if at == repository
+                    && entry.target == branch
+                    && entry.state.open()
+                    && entries.contains(&entry.id.as_str())
+                    && entry.branch_hold.as_ref() != Some(hold)
+                {
+                    entry.state = SubmissionState::Waiting;
+                    entry.branch_hold = Some(hold.clone());
+                    if entry.request.is_none() {
+                        told.push(entry.id.clone());
+                    }
+                }
+            }
+        }
+        for id in told {
+            let Some((_, Some(location))) = queue.plans.get(&id).cloned() else {
+                continue;
+            };
+            let notice = SubmissionOutcome::BranchHeld {
+                branch: branch.into(),
+                hold: hold.clone(),
+            };
+            queue
+                .inboxes
+                .entry(location)
+                .or_default()
+                .push((Some(branch.into()), Self::handed(&id, notice)));
+        }
+    }
+
+    /// The hold on `branch` of `repository` ended: its entries move at the
+    /// next round, no record gives the hold and no inbox its notice.
+    pub fn release_branch(&self, repository: &str, branch: &str) {
+        let mut queue = lock(&self.state);
+        let kept: Vec<String> = queue
+            .submissions
+            .iter_mut()
+            .filter(|((at, _), _)| at == repository)
+            .flat_map(|(_, all)| all.iter_mut())
+            .filter(|entry| entry.target == branch && entry.branch_hold.is_some())
+            .map(|entry| {
+                entry.branch_hold = None;
+                entry.id.clone()
+            })
+            .collect();
+        Self::drop_notices(&mut queue, &kept);
+    }
+
+    /// The notices of a hold to the entries `ids`, given no more.
+    fn drop_notices(queue: &mut QueueState, ids: &[String]) {
+        for pending in queue.inboxes.values_mut() {
+            pending.retain(|(_, handed)| {
+                !(matches!(handed.outcome, SubmissionOutcome::BranchHeld { .. })
+                    && ids.contains(&handed.submission))
+            });
+        }
+        queue.inboxes.retain(|_, pending| !pending.is_empty());
+    }
+
     /// One round of `base`'s queue: every open submission to it decided by
-    /// its plan, one planned to stay open left open, and a held landing,
-    /// which is not open, left held.
+    /// its plan, one planned to stay open or that a hold on the branch
+    /// keeps left open, and a held landing, which is not open, left held.
     pub fn run_round(&self, repository: &str, base: &str) {
         let open: Vec<Submission> = lock(&self.state)
             .submissions
             .iter()
             .filter(|((at, _), _)| at == repository)
             .flat_map(|(_, all)| all.iter())
-            .filter(|submission| submission.target == base && submission.state.open())
+            .filter(|submission| {
+                submission.target == base
+                    && submission.state.open()
+                    && submission.branch_hold.is_none()
+            })
             .cloned()
             .collect();
         for submission in open {
@@ -947,10 +1027,11 @@ impl FakeMergeQueue {
     /// An outcome as the inbox gives it, under its key.
     fn handed(submission: &str, outcome: SubmissionOutcome) -> Owed {
         let state = match &outcome {
-            SubmissionOutcome::Landed { .. } => "landed",
-            SubmissionOutcome::Failed { .. } => "failed",
-            SubmissionOutcome::Conflict { .. } => "conflict",
-            SubmissionOutcome::Held { .. } => "held",
+            SubmissionOutcome::Landed { .. } => "landed".to_string(),
+            SubmissionOutcome::Failed { .. } => "failed".to_string(),
+            SubmissionOutcome::Conflict { .. } => "conflict".to_string(),
+            SubmissionOutcome::Held { .. } => "held".to_string(),
+            SubmissionOutcome::BranchHeld { hold, .. } => format!("held-{}", hold.since),
         };
         Owed {
             submission: submission.into(),
@@ -1037,6 +1118,10 @@ impl FakeMergeQueue {
             .and_then(|all| all.iter_mut().find(|one| one.id == submission.id))
         {
             found.state = state;
+            // A hold keeps only what waits in the queue.
+            if !found.state.open() && found.branch_hold.take().is_some() {
+                Self::drop_notices(&mut queue, std::slice::from_ref(&submission.id));
+            }
         }
     }
 
@@ -1183,6 +1268,8 @@ impl FakeMergeQueue {
             })
         {
             held.state = SubmissionState::Withdrawn;
+            let kept = held.branch_hold.take().map(|_| held.id.clone());
+            Self::drop_notices(queue, kept.as_slice());
         }
         if let Plan::ConflictAtSubmit(files, words) = plan {
             let base = self

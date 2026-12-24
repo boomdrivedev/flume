@@ -2,9 +2,11 @@
 //! told once, by its own number, as the next submit sets it aside or once a
 //! settle reads it, moving the place no more; nothing submitted while the
 //! last one's end cannot be read; a place the merge queue holds nothing of
-//! waiting on its caller; and a decided record of the place's own
-//! acted on where no inbox gives it
-//! (flume-confirms-an-outcome-only-once-it-acted-on-it,
+//! waiting on its caller; a decided record of the place's own acted on
+//! where no inbox gives it; and a hold on the branch that keeps the work
+//! waiting, told once for the hold and moving nothing
+//! (a-key-the-tree-does-not-bear-out-holds-the-branch,
+//! flume-confirms-an-outcome-only-once-it-acted-on-it,
 //! an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it).
 
 use super::base_places::{spring, spring_mended, take, takes};
@@ -142,6 +144,56 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["111", "117"],
             run: a_live_entrys_priority,
         },
+        Scenario {
+            name: "branch held: whoever launched the work is told once, and the work goes on waiting",
+            cites: &["111", "117", "133"],
+            run: told_once_and_the_work_waits,
+        },
+        Scenario {
+            name: "branch held: a second hold of the branch is told again",
+            cites: &["111", "117"],
+            run: a_second_hold,
+        },
+        Scenario {
+            name: "branch held: a submit made during the hold is told nothing more",
+            cites: &["111", "117", "124"],
+            run: a_submit_during_the_hold,
+        },
+        Scenario {
+            name: "branch held: a hold that ended before a settle read it is told to nobody",
+            cites: &["111", "117"],
+            run: a_hold_that_ended_unread,
+        },
+        Scenario {
+            name: "branch held: the merge queue's notice is confirmed only once the recipients are told",
+            cites: &["111", "117", "124"],
+            run: a_notice_confirmed_once_told,
+        },
+        Scenario {
+            name: "branch held: a notice is not confirmed past what the inbox passed over",
+            cites: &["111", "117", "124"],
+            run: a_notice_past_what_was_not_read,
+        },
+        Scenario {
+            name: "branch held: a request's entry is told of from the record",
+            cites: &["111", "117"],
+            run: a_requests_entry_held,
+        },
+        Scenario {
+            name: "branch held: a base place's submission is told of from the record",
+            cites: &["111", "203"],
+            run: a_base_places_submission_held,
+        },
+        Scenario {
+            name: "branch held: a base place's take is told of from the record",
+            cites: &["212"],
+            run: a_base_places_take_held,
+        },
+        Scenario {
+            name: "branch held: status shows the hold while it stands",
+            cites: &["111", "117"],
+            run: status_shows_the_hold,
+        },
     ]
 }
 
@@ -157,10 +209,20 @@ fn submitted(world: &World, plans: Vec<Plan>) -> Result<PlaceId, String> {
 
 /// [`submitted`], the fix launched at `priority`.
 fn submitted_at(world: &World, priority: i64, plans: Vec<Plan>) -> Result<PlaceId, String> {
+    submitted_for(world, &["ops"], priority, plans)
+}
+
+/// [`submitted_at`], the fix's recipients `recipients`.
+fn submitted_for(
+    world: &World,
+    recipients: &[&str],
+    priority: i64,
+    plans: Vec<Plan>,
+) -> Result<PlaceId, String> {
     world.keep_watch();
     world.terminal.add_session("ops", AgentState::Waiting);
     let mut fix = launch("fix", "one", Some("mend it"));
-    fix.recipients = vec!["ops".into()];
+    fix.recipients = recipients.iter().map(|name| name.to_string()).collect();
     fix.priority = priority;
     launched(&world.engine.launch(&fix))?;
     let id = World::id("fix", "one");
@@ -1079,5 +1141,467 @@ fn a_live_entrys_priority(_: &()) -> Outcome {
     ensure_eq!(entries(&world).len(), 1, "the entries of the branch");
     ensure_eq!(ours(&world, &id)?.id, first, "the fix's submission");
     ensure_eq!(ends(&world, &id), Vec::<String>::new(), "the ends told");
+    Ok(())
+}
+
+/// The hold of the scenarios, begun at `since`.
+fn hold(since: Seconds) -> BranchHold {
+    BranchHold {
+        check: "root:format".into(),
+        file: "src/lib.rs".into(),
+        since,
+    }
+}
+
+/// The words that name a hold on `branch`.
+fn held_words(branch: &str) -> String {
+    format!("{branch} is held, because the check root:format read src/lib.rs")
+}
+
+/// The entry of the place's own submission.
+fn own_entry(world: &World, id: &PlaceId) -> Result<String, String> {
+    ours(world, id)?.id.ok_or("no entry".into())
+}
+
+/// `main` held since `since`, keeping the place's own entry, which is
+/// given.
+fn main_held(world: &World, id: &PlaceId, since: Seconds) -> Result<String, String> {
+    let entry = own_entry(world, id)?;
+    world
+        .queue
+        .hold_branch(REPOSITORY, "main", &hold(since), &[&entry]);
+    Ok(entry)
+}
+
+/// Every end recorded of a held branch, by its key, its notices to `ops`
+/// one for each.
+fn holds_told(world: &World, id: &PlaceId, branch: &str) -> Result<Vec<String>, String> {
+    let told: Vec<String> = world
+        .held(id)
+        .ok_or("the place is gone")?
+        .ends
+        .iter()
+        .filter(|end| matches!(end.of, EndOf::BranchHeld { .. }))
+        .map(|end| end.of.end_key().to_string())
+        .collect();
+    ensure_eq!(
+        notices(world, &held_words(branch)),
+        told.len(),
+        "the notices of the holds"
+    );
+    Ok(told)
+}
+
+/// The keys the merge queue was asked to confirm, in order.
+fn confirms(world: &World) -> Vec<String> {
+    world.queue.log.of("confirm")
+}
+
+fn told_once_and_the_work_waits(_: &()) -> Outcome {
+    let world = World::new();
+    let id = submitted_for(&world, &["ops", "boomdrive"], 0, vec![Plan::Hold])?;
+    let starts = world.held(&id).ok_or("the place is gone")?.stages[0].starts;
+    let entry = main_held(&world, &id, 100)?;
+    let mut after = None;
+    for settle in 1..=3 {
+        world.settle(&id);
+        ensure_eq!(
+            holds_told(&world, &id, "main")?,
+            vec!["branch-held/main/100".to_string()],
+            format!("the ends of the hold after settle {settle}")
+        );
+        open(&world, &id, 1)?;
+        ensure_eq!(line(&world, &id)?, "submitted", "the place's line");
+        let held = world.held(&id).ok_or("the place is gone")?;
+        ensure!(held.waiting.is_none(), "it waits: {:?}", held.waiting);
+        ensure_eq!(
+            (held.submission.send_backs, held.stages[0].starts),
+            (0, starts),
+            "goings-back and code's starts"
+        );
+        ensure!(held.fixes.is_empty(), "a fix: {:?}", held.fixes);
+        let ends = held.ends.clone();
+        if let Some(before) = after.replace(ends.clone()) {
+            ensure_eq!(ends, before, format!("what settle {settle} recorded"));
+        }
+    }
+    ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
+
+    let held = world.held(&id).ok_or("the place is gone")?;
+    let end = held
+        .ends
+        .iter()
+        .find(|end| matches!(end.of, EndOf::BranchHeld { .. }))
+        .ok_or("no end of the hold")?
+        .clone();
+    let pending = || end.pending(&held.place, &world.owing());
+    ensure_eq!(
+        pending(),
+        vec!["ops".to_string(), "boomdrive".to_string()],
+        "whom the end is owed"
+    );
+    let key = held.place.delivery_key(&end.of).ok_or("no delivery key")?;
+    let recorded = world
+        .delivery_events(&key)
+        .into_iter()
+        .filter(|event| matches!(event, weir_delivery::Event::Delivery(_)))
+        .count();
+    ensure_eq!(recorded, 1, "the deliveries under the key");
+    world.confirm("ops", "fix--one", &["branch-held/main/100"])?;
+    ensure_eq!(
+        pending(),
+        vec!["boomdrive".to_string()],
+        "whom the end is owed once ops confirmed it"
+    );
+
+    world.queue.release_branch(REPOSITORY, "main");
+    world.queue.plan_entry(&entry, Plan::Land);
+    world.settle(&id);
+    ensure!(
+        entries(&world)
+            .iter()
+            .all(|entry| matches!(entry.state, SubmissionState::Landed { .. })),
+        "the entry did not land: {:?}",
+        entries(&world)
+    );
+    ensure_eq!(
+        notices(&world, "submission landed"),
+        1,
+        "the notices of the landing"
+    );
+    ensure_eq!(
+        notices(&world, &held_words("main")),
+        1,
+        "the notices of the hold after it"
+    );
+    Ok(())
+}
+
+fn a_second_hold(_: &()) -> Outcome {
+    let world = World::new();
+    let id = submitted(&world, vec![Plan::Hold])?;
+    main_held(&world, &id, 100)?;
+    world.settle(&id);
+    world.queue.release_branch(REPOSITORY, "main");
+    world.settle(&id);
+    main_held(&world, &id, 200)?;
+    for _ in 0..2 {
+        world.settle(&id);
+        ensure_eq!(
+            holds_told(&world, &id, "main")?,
+            vec![
+                "branch-held/main/100".to_string(),
+                "branch-held/main/200".to_string()
+            ],
+            "the ends of the two holds"
+        );
+    }
+    open(&world, &id, 1)
+}
+
+fn a_submit_during_the_hold(_: &()) -> Outcome {
+    let world = World::new();
+    let id = submitted(&world, vec![Plan::Hold, Plan::Hold])?;
+    let first = main_held(&world, &id, 100)?;
+    world.settle(&id);
+    world.commit("fix/one", &["more.rs"]);
+    retried(&world, &id)?;
+    let second = main_held(&world, &id, 100)?;
+    ensure!(first != second, "the retry made no entry");
+    world.settle(&id);
+    ensure_eq!(
+        holds_told(&world, &id, "main")?,
+        vec!["branch-held/main/100".to_string()],
+        "the ends of the hold"
+    );
+    ensure_eq!(
+        confirms(&world),
+        vec![
+            format!("confirm {first}:held-100"),
+            format!("confirm {second}:held-100")
+        ],
+        "the confirms"
+    );
+    open(&world, &id, 2)
+}
+
+fn a_hold_that_ended_unread(_: &()) -> Outcome {
+    let world = World::new();
+    let id = submitted(&world, vec![Plan::Hold])?;
+    main_held(&world, &id, 100)?;
+    world.queue.release_branch(REPOSITORY, "main");
+    world.settle(&id);
+    ensure_eq!(
+        holds_told(&world, &id, "main")?,
+        Vec::<String>::new(),
+        "the ends of the hold"
+    );
+    ensure_eq!(confirms(&world), Vec::<String>::new(), "the confirms");
+    open(&world, &id, 1)
+}
+
+fn a_notice_confirmed_once_told(_: &()) -> Outcome {
+    let world = World::new();
+    let id = submitted(&world, vec![Plan::Hold])?;
+    let entry = main_held(&world, &id, 100)?;
+    let location = world.held(&id).ok_or("the place is gone")?.place.location;
+    let owed = || world.queue.pending(&location).len();
+    let told = vec!["branch-held/main/100".to_string()];
+
+    // Neither flume's store nor the place's document takes a write.
+    world.store.refuse_writes_of(&id, true);
+    world
+        .drive
+        .refuse_delivery("branch-held/main/100", Some("the store is locked"));
+    world.settle(&id);
+    ensure_eq!(
+        holds_told(&world, &id, "main")?,
+        Vec::<String>::new(),
+        "the ends while writes are refused"
+    );
+    ensure_eq!(confirms(&world), Vec::<String>::new(), "the confirms then");
+    // The delivery is committed before the document's write, which is
+    // refused still: the notice stays owed, and the end is told once.
+    world.drive.refuse_delivery("branch-held/main/100", None);
+    world.settle(&id);
+    ensure_eq!(
+        confirms(&world),
+        Vec::<String>::new(),
+        "the confirms while the document's write is refused"
+    );
+    world.store.refuse_writes_of(&id, false);
+
+    world.queue.refuse_confirms(Some("the records are locked"));
+    world.settle(&id);
+    ensure_eq!(holds_told(&world, &id, "main")?, told, "the end once told");
+    ensure_eq!(owed(), 1, "the notices owed while confirms are refused");
+
+    world.queue.refuse_confirms(None);
+    world.queue.log.clear();
+    world.settle(&id);
+    ensure_eq!(owed(), 0, "the notices owed once confirms are taken");
+    ensure_eq!(
+        confirms(&world),
+        vec![format!("confirm {entry}:held-100")],
+        "the confirms once taken"
+    );
+    ensure_eq!(holds_told(&world, &id, "main")?, told, "the end after it");
+    Ok(())
+}
+
+fn a_notice_past_what_was_not_read(_: &()) -> Outcome {
+    let told = vec!["branch-held/main/100".to_string()];
+    let world = World::new();
+    let id = submitted(&world, vec![Plan::Hold])?;
+    let entry = main_held(&world, &id, 100)?;
+    world
+        .queue
+        .refuse_branch(REPOSITORY, "bolt/x", "its policy cannot be read");
+    world.settle(&id);
+    ensure_eq!(
+        holds_told(&world, &id, "main")?,
+        told,
+        "the end of the hold"
+    );
+    ensure_eq!(
+        confirms(&world),
+        Vec::<String>::new(),
+        "the confirms beside a branch passed over"
+    );
+    world.queue.read_branch(REPOSITORY, "bolt/x");
+    world.settle(&id);
+    ensure_eq!(
+        confirms(&world),
+        vec![format!("confirm {entry}:held-100")],
+        "the confirms once each branch is read"
+    );
+    ensure_eq!(holds_told(&world, &id, "main")?, told, "the end after it");
+
+    let world = World::new();
+    let id = submitted(&world, vec![Plan::Hold, Plan::Hold])?;
+    let first = own_entry(&world, &id)?;
+    world.commit("fix/one", &["more.rs"]);
+    world.queue.decide_at_next_submit(Plan::Fail(FAILED.into()));
+    world
+        .drive
+        .refuse_delivery("submission/1/failed", Some("the store is locked"));
+    retried(&world, &id)?;
+    let second = main_held(&world, &id, 100)?;
+    world.settle(&id);
+    ensure_eq!(
+        holds_told(&world, &id, "main")?,
+        told,
+        "the end of the hold"
+    );
+    ensure_eq!(
+        (ends(&world, &id), confirms(&world)),
+        (vec![], vec![]),
+        "the submissions' ends and the confirms while the failure is not written"
+    );
+    world.drive.refuse_delivery("submission/1/failed", None);
+    world.settle(&id);
+    ensure_eq!(
+        ends(&world, &id),
+        vec!["submission/1/failed".to_string()],
+        "the submissions' ends"
+    );
+    ensure_eq!(
+        notices(&world, "earlier submission 1 failed"),
+        1,
+        "the notices of the failure"
+    );
+    ensure_eq!(
+        confirms(&world),
+        vec![
+            format!("confirm {first}:failed"),
+            format!("confirm {second}:held-100")
+        ],
+        "the confirms"
+    );
+    ensure_eq!(holds_told(&world, &id, "main")?, told, "the end after it");
+    open(&world, &id, 2)
+}
+
+fn a_requests_entry_held(_: &()) -> Outcome {
+    let world = World::new();
+    let id = submitted(
+        &world,
+        vec![Plan::Request {
+            then: Box::new(Plan::Hold),
+            to_place: false,
+        }],
+    )?;
+    world
+        .queue
+        .take_in(REPOSITORY, "fix/one")
+        .ok_or("no request to take in")?;
+    world.settle(&id);
+    world.queue.log.clear();
+    world.settle(&id);
+    let unheld = world.queue.log.calls();
+    main_held(&world, &id, 100)?;
+    for settle in ["the first", "the second"] {
+        world.queue.log.clear();
+        world.settle(&id);
+        ensure_eq!(
+            world.queue.log.calls(),
+            unheld,
+            format!("the calls of {settle} settle of the hold")
+        );
+        ensure_eq!(
+            holds_told(&world, &id, "main")?,
+            vec!["branch-held/main/100".to_string()],
+            "the ends of the hold"
+        );
+    }
+    ensure!(
+        !unheld.iter().any(|call| call.starts_with("confirm")),
+        "a confirm: {unheld:?}"
+    );
+    open(&world, &id, 1)
+}
+
+fn a_base_places_submission_held(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_watch();
+    let spring = spring_mended(&world, None)?;
+    world.queue.plan_submits(vec![Plan::Hold]);
+    retried(&world, &spring)?;
+    main_held(&world, &spring, 100)?;
+    for _ in 0..2 {
+        world.settle(&spring);
+        ensure_eq!(
+            holds_told(&world, &spring, "main")?,
+            vec!["branch-held/main/100".to_string()],
+            "the ends of the hold"
+        );
+        open(&world, &spring, 1)?;
+    }
+    let held = world.held(&spring).ok_or("the place is gone")?;
+    ensure!(held.fixes.is_empty(), "a fix: {:?}", held.fixes);
+    ensure_eq!(confirms(&world), Vec::<String>::new(), "the confirms");
+    Ok(())
+}
+
+fn a_base_places_take_held(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_watch();
+    let spring = spring_mended(&world, None)?;
+    world.commit("main", &["CHANGELOG.md"]);
+    world.queue.plan_takes(vec![Plan::Hold]);
+    if let Some(reason) = take(&world, &spring).refusal() {
+        return Err(format!("the take was refused: {reason}"));
+    }
+    let held_take = || {
+        world
+            .held(&spring)
+            .map(|held| held.take)
+            .ok_or("the place is gone".to_string())
+    };
+    let entry = held_take()?.id.ok_or("the take has no entry")?;
+    world
+        .queue
+        .hold_branch(REPOSITORY, "train/spring", &hold(100), &[&entry]);
+    for _ in 0..2 {
+        world.settle(&spring);
+        ensure_eq!(
+            holds_told(&world, &spring, "train/spring")?,
+            vec!["branch-held/train/spring/100".to_string()],
+            "the ends of the hold"
+        );
+        let take = held_take()?;
+        ensure!(
+            take.open() && take.verdict.is_none(),
+            "the take is not open: {take:?}"
+        );
+    }
+    world.queue.release_branch(REPOSITORY, "train/spring");
+    world
+        .queue
+        .decide_take(REPOSITORY, "train/spring", Plan::Land);
+    world.settle(&spring);
+    ensure!(
+        matches!(held_take()?.verdict, Some(Verdict::Landed { .. })),
+        "the take did not land: {:?}",
+        held_take()?
+    );
+    let held = world.held(&spring).ok_or("the place is gone")?;
+    ensure!(held.fixes.is_empty(), "a fix: {:?}", held.fixes);
+    ensure_eq!(
+        holds_told(&world, &spring, "train/spring")?.len(),
+        1,
+        "the ends of the hold after the landing"
+    );
+    Ok(())
+}
+
+fn status_shows_the_hold(_: &()) -> Outcome {
+    let world = World::new();
+    let id = submitted(&world, vec![Plan::Hold])?;
+    main_held(&world, &id, 100)?;
+    let shown = || -> Result<(serde_json::Value, String), String> {
+        let status = world.status(&id)?;
+        let state = status.line.state.clone();
+        let json = serde_json::to_value(&status).map_err(|error| error.to_string())?;
+        let submission = &json["submission"]["read"]["found"]["submission"];
+        ensure_eq!(submission["state"], "waiting", "the submission's state");
+        Ok((submission["branch_hold"].clone(), state))
+    };
+    ensure_eq!(
+        shown()?,
+        (
+            serde_json::json!({
+                "check": "root:format", "file": "src/lib.rs", "since": 100
+            }),
+            "submitted".to_string()
+        ),
+        "the hold and the line while it stands"
+    );
+    world.queue.release_branch(REPOSITORY, "main");
+    ensure_eq!(
+        shown()?,
+        (serde_json::Value::Null, "submitted".to_string()),
+        "the hold and the line once it ended"
+    );
     Ok(())
 }
