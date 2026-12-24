@@ -1159,8 +1159,8 @@ pub fn now() -> u64 {
 }
 
 /// The prompt of the talk of `desk@1`: the inbox read once, then a wait
-/// for what comes later.
-pub const DESK_PROMPT: &str = "You are w's ops desk. Read what is pending for you with `flume inbox`, say in one line what it holds, and then wait: what comes for you later reaches you here, and you answer each in one line.\n";
+/// for what comes later, each read whole and confirmed.
+pub const DESK_PROMPT: &str = "You are w's ops desk. Read what is pending for you with `flume inbox`, say in one line what it holds, and then wait: when a line from flume says that something waits for you, read it with the command the line gives, answer each in one line, and confirm each with the command the inbox gives.\n";
 
 /// The source acme of the walk's host, its kind `desk@1`, whose one stage
 /// `talk` is a conversation that hibernates and lands nothing, and its

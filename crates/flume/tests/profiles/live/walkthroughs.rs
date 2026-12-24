@@ -664,3 +664,165 @@ fn a_hosts_own_settings_reach_its_fix_agents_session_and_commit() {
         );
     }
 }
+
+/// Words a person typed into the role's session's input and did not
+/// submit.
+const DRAFT: &str = "a draft its person half typed";
+
+/// The two messages for `w/ops`, each asking for one word.
+const MESSAGES: [&str; 2] = [
+    "The nightly job failed: reply with the one word BLUEBIRD.",
+    "And the weekly one: reply with the one word REDWING.",
+];
+
+/// The word each of [`MESSAGES`] asks for, in their order.
+const ASKED: [&str; 2] = ["BLUEBIRD", "REDWING"];
+
+/// How the one line of a notice for `w/ops` ends.
+const POINTS_AT: &str = "Read it: flume inbox --recipient w/ops";
+
+/// The texts of the user turns of the transcript at `path` from the
+/// byte `from` on.
+fn user_turns(path: &str, from: u64) -> Vec<String> {
+    let bytes = std::fs::read(path).unwrap_or_default();
+    let from = usize::try_from(from).unwrap_or(usize::MAX).min(bytes.len());
+    String::from_utf8_lossy(&bytes[from..])
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter(|record| record["type"] == "user")
+        .filter_map(|record| text(&record["message"]["content"]))
+        .collect()
+}
+
+/// The row of a pane's screen that holds the prompt's input, `❯`, the
+/// last such row.
+fn prompt_row(screen: &str) -> Option<&str> {
+    screen
+        .lines()
+        .rev()
+        .find(|row| row.trim_start().starts_with('❯'))
+}
+
+#[test]
+fn a_notice_reaches_the_pinned_claude_code_and_asks_no_approval() {
+    // The standing role `w/ops`, whose kind's one stage is a conversation,
+    // is woken under a scratch configuration home that gives no setting of
+    // an inbox. Its session reads its inbox and waits. Words are typed into
+    // its input and not submitted, and two messages for `w/ops` follow one
+    // another. One notice reaches the session, by its own inbox, and the
+    // transcript holds it; no approval is asked; the session reads both
+    // messages by `flume inbox` and confirms them; the words typed are in no
+    // turn, and its input still holds them
+    // (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+    let live = Live::with_host("live-notice", |walk| {
+        desk_source(walk);
+        "\n[streams.w]\npool = \"live\"\n".into()
+    });
+    live.walk.flume(&["kinds", "lock", "--host", "acme/desk@1"]);
+    live.walk.flume(&["wake", "w/ops"]);
+    let place = flume::profiles::place::git_worktree::location(
+        &live.walk.repository.name(),
+        "desk--w-ops",
+        Some(&live.walk.home().join("data/flume")),
+    )
+    .expect("the standing role's location");
+    live.until(&place, "its talk begun", 5, |status| {
+        status["agent"]["started"] == "yes"
+    });
+    let start = live.live_start(&place);
+    let record = Record::at(&live.folder(&place), &start.identity);
+    let started = record.started().expect("the talk's started ack");
+    assert!(
+        record.inbox().is_some(),
+        "the talk's hooks kept no inbox of its session"
+    );
+    live.until(
+        &place,
+        "its talk waiting after its first prompt",
+        5,
+        |status| {
+            status["agent"]["state"] == "waiting"
+                && !user_turns(&started.transcript_path, started.from).is_empty()
+        },
+    );
+
+    let name = herdr_name(&start.identity);
+    let (socket, pane) = live
+        .sessions()
+        .into_iter()
+        .find_map(|socket| {
+            let agent = live.herdr_at(&socket, &["agent", "get", &name]);
+            let pane = agent["agent"]["pane_id"].as_str()?.to_string();
+            Some((socket, pane))
+        })
+        .unwrap_or_else(|| panic!("herdr holds no agent {name}"));
+    live.herdr_at(&socket, &["pane", "send-text", &pane, DRAFT]);
+    let began = Instant::now();
+    while !prompt_row(&live.screen_at(&socket, &pane)).is_some_and(|row| row.contains(DRAFT)) {
+        assert!(
+            began.elapsed() < Duration::from_secs(30),
+            "the talk's input never held the draft:\n{}",
+            live.screen_at(&socket, &pane)
+        );
+        std::thread::sleep(Duration::from_secs(1));
+    }
+
+    let keys: Vec<String> = MESSAGES
+        .iter()
+        .map(|words| {
+            let messaged = live.walk.flume(&["message", "w/ops", words]);
+            messaged["messaged"]["key"]
+                .as_str()
+                .unwrap_or_else(|| panic!("no message's key: {messaged}"))
+                .to_string()
+        })
+        .collect();
+    let read = live.until(
+        &place,
+        "both messages answered and confirmed",
+        5,
+        |status| {
+            let screen = live.screen_at(&socket, &pane);
+            assert!(
+                !screen.contains("Message body (this is what will be delivered):"),
+                "the notice asks its person's approval:\n{screen}"
+            );
+            let answered = records(&started.transcript_path)
+                .iter()
+                .filter(|record| record["type"] == "assistant")
+                .filter_map(|record| text(&record["message"]["content"]))
+                .collect::<Vec<_>>()
+                .join("\n");
+            status["agent"]["state"] == "waiting"
+                && ASKED.iter().all(|word| answered.contains(word))
+                && keys.iter().all(|key| {
+                    status["messages"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .any(|message| {
+                            message["key"] == key.as_str() && message["state"] == "confirmed"
+                        })
+                })
+        },
+    );
+    for message in read["messages"].as_array().into_iter().flatten() {
+        assert_eq!(message["read"]["by"], "inbox", "{message}");
+    }
+
+    let turns = user_turns(&started.transcript_path, started.from);
+    let notices: Vec<&String> = turns
+        .iter()
+        .filter(|turn| turn.contains("flume: ") && turn.contains(POINTS_AT))
+        .collect();
+    assert_eq!(notices.len(), 1, "the notices taken: {turns:?}");
+    assert!(
+        turns.iter().all(|turn| !turn.contains(DRAFT)),
+        "the draft was submitted: {turns:?}"
+    );
+    let screen = live.screen_at(&socket, &pane);
+    assert!(
+        prompt_row(&screen).is_some_and(|row| row.contains(DRAFT)),
+        "the talk's input holds the draft no longer:\n{screen}"
+    );
+}

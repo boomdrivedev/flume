@@ -17,7 +17,10 @@
 //! fix on a host that names its people's settings file for every agent and
 //! a fork's attribution for the repository, whose code agent's session
 //! runs the file's hook beside flume's plugin's and commits with no
-//! trailer, and lands.
+//! trailer, and lands; and a standing role's session, on a host with no
+//! setting of an inbox and words half typed in its pane, takes one notice
+//! of two messages by its own inbox, asks no approval, reads and confirms
+//! both, and keeps the words typed.
 //!
 //! Run by hand, outside the gate, required by no branch, in the devenv
 //! shell, so the pinned Claude Code and herdr lead `PATH`:
