@@ -2,12 +2,21 @@
 
 ### Requirement: No layer holds flume's notices back
 
-Claude Code's profile SHALL reserve the key `crossSessionInbound` for flume's notices: a table's `settings` or a launch that gives it SHALL be refused naming that owner, and a named file's SHALL be left out, so each install lets a notice in with nothing for a host to set (`each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice`, `a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key`).
+Claude Code's profile SHALL reserve the key `crossSessionInbound` for flume's notices: a table's `settings` or a launch that gives it SHALL be refused naming that owner, and a named file's SHALL be left out, so a notice gets in with nothing for a host to set (`each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice`, `a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key`).
 
 #### Scenario: The key reserved
 
 - **WHEN** the profile test `claude_code_reserves_the_setting_that_lets_notices_in` asks Claude Code's profile for its reserved keys, and for the command of a start whose layers give none
 - **THEN** `crossSessionInbound` is among them, owned by flume's notices, and the command's file holds it as `accept`
+
+### Requirement: A stricter setting leaves a notice unread
+
+A `crossSessionInbound` of the program's managed policy, or a stricter one of a repository's own Claude Code settings, stands over flume's `accept`. A notice such a setting holds or refuses SHALL be treated as any that no one read: posted again at its times, status giving the message noticed and read by nothing (`each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice`).
+
+#### Scenario: A notice taken and never read
+
+- **WHEN** the engine scenario `messages: an unread notice is posted again after twice as long each time` has the channel take each notice of a message that no inbox, wait or start reads
+- **THEN** each repeat is posted at its time, and the message stays owed to the agent's address
 
 ### Requirement: Claude Code's record keeps the inbox its session last reported
 
