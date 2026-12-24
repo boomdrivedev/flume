@@ -440,13 +440,6 @@ impl FakeMergeQueue {
         }
     }
 
-    /// The entry `id` taken off its records, so no read gives it.
-    pub fn forget_entry(&self, id: &str) {
-        for all in lock(&self.state).submissions.values_mut() {
-            all.retain(|submission| submission.id != id);
-        }
-    }
-
     /// The branch's open or held entry decided by `plan` once the next
     /// submit is asked, before its answer: after whatever its caller read
     /// first.

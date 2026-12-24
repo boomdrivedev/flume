@@ -684,7 +684,7 @@ fn waits_on_its_caller(world: &World, id: &PlaceId, says: &[&str]) -> Outcome {
 /// The place's entry taken off the merge queue's records.
 fn forget(world: &World, id: &PlaceId) -> Outcome {
     let entry = ours(world, id)?.id.ok_or("no entry")?;
-    world.queue.forget_entry(&entry);
+    world.queue.forget_entry(REPOSITORY, &entry);
     Ok(())
 }
 

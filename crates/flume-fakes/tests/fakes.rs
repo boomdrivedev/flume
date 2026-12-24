@@ -5287,7 +5287,7 @@ fn the_fake_merge_queue_scripts_how_an_entry_ends() {
     let first = submit();
     queue.decide_entry("/r", &first, Plan::Fail("test x failed".into()));
     assert_eq!(state(&first), failed("test x failed"), "decided by its id");
-    queue.forget_entry(&first);
+    queue.forget_entry("/r", &first);
     assert_eq!(state(&first), None, "taken off the records");
 
     let second = submit();
