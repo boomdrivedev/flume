@@ -73,7 +73,7 @@ fn the_engine_is_built_over_a_scratch_state_and_configuration() {
     let scratch = &repository.scratch;
     let state = scratch.path("state");
     let config = scratch.path("config.toml");
-    std::fs::write(&config, "[host]\nagents = 2\n").expect("the host's configuration");
+    std::fs::write(&config, "[host]\nmax_agents = 2\n").expect("the host's configuration");
     let config = HostConfig::read(&config).expect("the configuration read");
     // No flume host runs, so the core reaches a fake of flume's store.
     let core = core_over(&state, config, None, built_in(scratch))

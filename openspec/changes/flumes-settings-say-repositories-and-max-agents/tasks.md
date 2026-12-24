@@ -24,9 +24,9 @@ Each task names the narrowest check that shows it done; `<base>` is the branch t
 
 ## 4. The Nix module
 
-- [ ] 4.1 `nix/modules/options.nix` declares `host.max_agents`, a stream's and an account's `max_agents` and `repositories`, its `span` needs a unit of `s`, `m`, `h`, `d` or `w`, and its descriptions and `toml.nix`'s comments say so (design 7). `nix/tests/every-key.nix`, `files/every-key.toml` and `options.nix` follow, with no key that Flume refuses in `every-key`. `host.terminal` stays undeclared. Check: `sluice exec <base> -- moon run nix:test`.
-- [ ] 4.2 Flume reads the rendered files with no fault: `the_modules_files_read_whole` in `crates/flume/tests/profiles/built_in.rs` passes, its settings in the new form. Check: `sluice exec <base> -- moon run flume:test-files -- --test profiles the_modules_files_read_whole`.
-- [ ] 4.3 The unit test `known_keys_each_known_key_is_taken` reads `nix/tests/files/every-key.toml` through the pass. Check: `sluice exec <base> -- moon run flume:test-files -- --lib known_keys_each_known_key_is_taken`.
+- [x] 4.1 `nix/modules/options.nix` declares `host.max_agents`, a stream's and an account's `max_agents` and `repositories`, its `span` needs a unit of `s`, `m`, `h`, `d` or `w`, and its descriptions and `toml.nix`'s comments say so (design 7). `nix/tests/every-key.nix`, `files/every-key.toml` and `options.nix` follow, with no key that Flume refuses in `every-key`. `host.terminal` stays undeclared. Check: `sluice exec <base> -- moon run nix:test`.
+- [x] 4.2 Flume reads the rendered files with no fault: `the_modules_files_read_whole` in `crates/flume/tests/profiles/built_in.rs` passes, its settings in the new form. Check: `sluice exec <base> -- moon run flume:test-files -- --test profiles the_modules_files_read_whole`.
+- [x] 4.3 The unit test `known_keys_each_known_key_is_taken` reads `nix/tests/files/every-key.toml` through the pass. Check: `sluice exec <base> -- moon run flume:test-files -- --lib known_keys_each_known_key_is_taken`.
 
 ## 5. The other settings that the tests write, and the pages
 

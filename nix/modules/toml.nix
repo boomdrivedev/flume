@@ -5,7 +5,7 @@
 # text on either platform. Top-level keys come before tables, each sorted
 # by name, and a key is bare where TOML allows. A key whose value is null
 # is unset, and left out, so flume's own default holds. An empty table is
-# written as its header, since `[repos."<repository>"]` alone names a
+# written as its header, since `[repositories."<repository>"]` alone names a
 # repository flume reads. Beside Boomdrive's, it takes floats, written with
 # a point or an exponent so they never read as integers, and any list: a
 # non-empty list of tables only as `[[...]]` sections, any other inline, a

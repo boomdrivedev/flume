@@ -638,6 +638,18 @@ mod tests {
         refused
     }
 
+    /// The file that the Nix module renders from a setting of each key it
+    /// declares.
+    #[test]
+    fn known_keys_each_known_key_is_taken() {
+        let every = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../nix/tests/files/every-key.toml"
+        );
+        let text = std::fs::read_to_string(every).expect(every);
+        assert_eq!(super::judge(&text), Ok(()));
+    }
+
     #[test]
     fn known_keys_an_unknown_key_in_each_table() {
         for (text, words) in [

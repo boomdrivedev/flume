@@ -57,9 +57,16 @@ fails() {
 named="A mistyped declared key"
 fresh
 fails mistyped
-expect "$named" 'settings.streams.work.agents = "five" evaluates' [ "$status" -ne 0 ]
-expect "$named" "its failure names no services.flume.settings.streams.work.agents: $err" \
-  says "$err" "services.flume.settings.streams.work.agents"
+expect "$named" 'settings.streams.work.max_agents = "five" evaluates' [ "$status" -ne 0 ]
+expect "$named" "its failure names no services.flume.settings.streams.work.max_agents: $err" \
+  says "$err" "services.flume.settings.streams.work.max_agents"
+
+named="A time with no unit"
+fresh
+fails timeWithNoUnit
+expect "$named" 'settings.host.ends_expire = "48" evaluates' [ "$status" -ne 0 ]
+expect "$named" "its failure names no services.flume.settings.host.ends_expire: $err" \
+  says "$err" "services.flume.settings.host.ends_expire"
 
 named="A selector's mistyped key"
 fresh
