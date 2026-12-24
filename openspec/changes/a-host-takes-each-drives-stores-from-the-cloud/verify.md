@@ -1,47 +1,32 @@
 # Verify
 
-The whole checks fail on one lint, `flume:lint`, so the change is not
-archived. The work meets each requirement and scenario of the change's
-specs, and nothing else was found.
+The whole checks pass, OpenSpec takes the change, and the work meets each
+requirement and scenario of the change's specs.
 
 ## The whole checks
 
 `sluice exec bolt/flume-learns-what-each-drive-syncs-at-each-connection`,
 run once on `change/a-host-takes-each-drives-stores-from-the-cloud` at
-`5be5d8664`. moon said "49 completed (2 cached), 1 failed"; sluice ran
-`host-socket:schema-generated` and `site:build` again, which passed,
-recorded 49 results for `5be5d86`, said "failed: flume:lint" and exited 1.
+`12377022b`. moon said "50 completed (38 cached)"; sluice ran `flume:lint`
+again, which passed, said "passed: 49 tasks (37 replayed)", recorded 12
+results for `1237702` and exited 0.
 
-- Failed: `flume:lint`, by clippy, on a test that task 3.1 added,
-  `a_v2_drives_and_the_v8_drives_after_it_are_one_write`:
-
-  ```
-  error: very complex type used. Consider factoring parts into `type` definitions
-      --> crates/flume/tests/socket.rs:3012:16
-  3012 |     let steps: [(&str, &[(&str, Option<&str>)], &[(&str, &str, &[&str])]); 3] = [
-       = note: `-D clippy::type-complexity` implied by `-D warnings`
-  error: could not compile `flume` (test "socket") due to 1 previous error
-  ```
-
-  clippy stopped at that error, so a lint of a target it had not finished
-  may still show once this one is gone.
-- Passed, among them: `flume:test`, `host-socket:test`,
-  `host-socket:schema-generated`, `flume:calls`, `flume:format`,
-  `host-socket:lint` and `site:build`.
+- Run afresh, among them: `flume:test`, `flume:lint`, `flume:calls` and
+  `flume:format`.
+- From the cache, among them: `host-socket:test`, `host-socket:lint`,
+  `host-socket:schema-generated` and `site:build`.
 
 ## OpenSpec
 
 - `openspec instructions apply --change a-host-takes-each-drives-stores-from-the-cloud --json`:
-  `state` `all_done`, 9 of 9 tasks done.
+  `state` `all_done`, 10 of 10 tasks done.
 - `openspec validate a-host-takes-each-drives-stores-from-the-cloud --strict`:
   "Change 'a-host-takes-each-drives-stores-from-the-cloud' is valid".
-
-`openspec archive` was not run.
 
 ## The specs against the work
 
 Read against the diff of the apply stage's commits, `1531a2af3` to
-`5be5d8664`. Each test named here passed in the whole checks.
+`12377022b`. Each test named here passed in the whole checks.
 
 - `host-socket-schema`: version 8's two messages, their permission and
   their fields by `version_eight_holds_the_drives_with_their_stores`; the
