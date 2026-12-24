@@ -214,7 +214,7 @@ fn the_first_repetition(_: &()) -> Outcome {
     ensure_eq!(
         held.stages
             .iter()
-            .filter(|stage| stage.start.as_ref().is_some_and(|start| start.live))
+            .filter(|stage| stage.start.as_ref().is_some_and(|start| !start.exited()))
             .count(),
         1,
         "agents live"
@@ -609,7 +609,7 @@ fn code_start(world: &World, id: &PlaceId) -> Result<StartHeld, String> {
     world.held(id).ok_or("the place is gone")?.stages[1]
         .start
         .clone()
-        .filter(|start| start.live)
+        .filter(|start| !start.exited())
         .ok_or_else(|| "code has no live start".to_string())
 }
 

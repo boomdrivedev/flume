@@ -353,12 +353,13 @@ fn a_branch_is_judged_against_the_base_where_the_policy_lands_it() {
 /// them, change@5 as the release that holds it, change@6 as the release
 /// that holds it, change@7 as the release that holds it, change@8 as the
 /// release that holds it, change@9 as the release that holds it,
-/// change@10 as the release that holds it, and change@11 as the release
-/// that holds it. A version keeps its content in every later release, so a
-/// change to what one holds is a version of its own, as change@11 is of
-/// change@10
+/// change@10 as the release that holds it, change@11 as the release that
+/// holds it, change@12 as the release that holds it, and change@13 as the
+/// release that holds it. A version keeps its content in every later
+/// release, so a change to what one holds is a version of its own, as
+/// change@13 is of change@12
 /// (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands).
-const OWN_HASHES: [(&str, &str); 15] = [
+const OWN_HASHES: [(&str, &str); 17] = [
     (
         "flume/change@1",
         "sha256:2dbf6a11e877872619f56a51c192292b306dc7a8f1b7c2728cccdb8992e7d883",
@@ -402,6 +403,14 @@ const OWN_HASHES: [(&str, &str); 15] = [
     (
         "flume/change@11",
         "sha256:d46fd239b6ad195cd2b14bd3ef1206fcb420d205a870ff1e0ab1cdfa35560a24",
+    ),
+    (
+        "flume/change@12",
+        "sha256:6f56bfab8865ca8b4da5481680ef8c6dd02d52dae1fd791362dd41ccbf77ed11",
+    ),
+    (
+        "flume/change@13",
+        "sha256:3bc2242fa93226b317ecac3c8070641ae88cd9c6f26fe52374463c7f32b02b02",
     ),
     (
         "flume/chore@1",
@@ -958,6 +967,20 @@ fn the_modules_files_read_whole() {
             metrics: true,
             logs: false,
             attributes: BTreeMap::from([("deployment.environment".into(), "lab".into())]),
+        })
+    );
+
+    // `[set]` as set, its version and each tool's, as the set's module
+    // writes them (host-module's "A set rendered and read";
+    // flume-reads-the-sets-versions-from-its-managed-layers-set-table).
+    assert_eq!(
+        config.set,
+        Some(SetVersions {
+            version: "0.55.4".into(),
+            tools: BTreeMap::from([
+                ("boom".into(), "0.38.0".into()),
+                ("sluice".into(), "0.125.0".into()),
+            ]),
         })
     );
 }

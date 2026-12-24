@@ -24,12 +24,15 @@
 //! caller's word
 //! (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
 
+use crate::base::{base_place, on_branch_in};
+use crate::fixes::fix_standing_in;
 use crate::held::read_stall;
 use crate::hibernate::hibernation_claimed;
-use crate::pending::{pending, waits_on_a_wake};
+use crate::pending::{forecasts, pending, waits_on_a_wake, BaseRead};
 use crate::start::Starts;
-use crate::{Answer, Engine, Step, Tidied};
+use crate::{Answer, BaseSettles, Engine, Step, Tidied};
 use flume_seams::*;
+use std::collections::BTreeSet;
 
 /// How many steps one settle of a place takes at most.
 const STEPS: usize = 64;
@@ -75,6 +78,7 @@ impl Engine {
     /// waits only on its caller, is read here and never by a watch. It
     /// hands on no reading of the host: only a settle of the watch's does.
     pub fn settle(&self, place: Option<&PlaceId>) -> Answer {
+        self.settle_begins();
         let places: Vec<PlaceId> = match place {
             Some(id) => vec![id.clone()],
             None => self
@@ -110,7 +114,7 @@ impl Engine {
     /// died with no end. Only that settle renews the watch, and the watch
     /// decides nothing of what the settle does.
     pub fn settle_every(&self, bound: Seconds) -> Answer {
-        let begun = match self.begin_watch(bound) {
+        let begun = match self.begin_watch(bound, None) {
             Ok(begun) => begun,
             Err(words) => return Answer::refused(words),
         };
@@ -135,11 +139,19 @@ impl Engine {
     /// place whose settle waits on another tool holds no other place and
     /// not the watch (places-are-independent,
     /// flume-host-decides-each-places-events-in-turn,
-    /// workers-within-their-tools-limit).
-    pub fn begin_watch(&self, bound: Seconds) -> Result<WatchBegun, String> {
+    /// workers-within-their-tools-limit). `bases` is what flume host
+    /// remembers of its settles of the base places, which leaves out each
+    /// base place whose base, branch and wait cannot have moved since;
+    /// none, for a caller's watch, reads each base place pending.
+    pub fn begin_watch(
+        &self,
+        bound: Seconds,
+        bases: Option<&BaseSettles>,
+    ) -> Result<WatchBegun, String> {
         if bound == 0 {
             return Err("a watch's bound is a positive duration, and 0 seconds is none".into());
         }
+        self.settle_begins();
         let watched = Watched {
             began: self.host.now(),
             bound,
@@ -147,7 +159,7 @@ impl Engine {
             ended: None,
         };
         self.keep_watch(watched.clone());
-        let (places, unread) = self.pending_places();
+        let (places, unread) = self.pending_places(bases.map(|bases| (bases, bound)));
         Ok(WatchBegun {
             watched,
             places,
@@ -159,10 +171,23 @@ impl Engine {
     /// Settles the place `id` in its own task, as flume host settles each
     /// place a watch's settle begins: as [`Engine::settle_place`] settles
     /// it, or none where a settle of the place runs, which this one passes
-    /// over (flume-host-decides-each-places-events-in-turn).
-    pub fn settle_beside(&self, id: &PlaceId) -> Option<Tidied> {
+    /// over (flume-host-decides-each-places-events-in-turn). `bases` keeps
+    /// when the settle of a base place that ran began, read before it asks
+    /// anything, so a change heard while it runs is a new one.
+    pub fn settle_beside(&self, id: &PlaceId, bases: &BaseSettles) -> Option<Tidied> {
         let _settling = self.settling(id, false)?;
-        Some(self.settle_place(id))
+        let began = bases.begins(id, self.host.now());
+        let tidied = self.settle_place(id);
+        if let Some(began) = began {
+            bases.ran(id, began);
+        }
+        Some(tidied)
+    }
+
+    /// How long until the first base place that `begun` did not begin has
+    /// gone a watch's bound without a settle, as `bases` remembers them.
+    pub fn next_base(&self, begun: &WatchBegun, bases: &BaseSettles) -> Option<Seconds> {
+        bases.next(&begun.places, self.host.now(), begun.watched.bound)
     }
 
     /// Ends the watch's settle `begun` once each place it read pending is
@@ -270,19 +295,19 @@ impl Engine {
     /// whether the command running its settle lives.
     pub(crate) fn watch_status(
         &self,
-    ) -> (Watch, Option<Seconds>, Option<Seconds>, Option<Seconds>) {
+    ) -> (HostWatch, Option<Seconds>, Option<Seconds>, Option<Seconds>) {
         let Some(watched) = self.watched() else {
-            return (Watch::None, None, None, None);
+            return (HostWatch::None, None, None, None);
         };
         let alive = |by: &str| self.host.alive(by);
         if watched.kept(self.host.now(), alive) {
-            let watch = Watch::Bound {
+            let watch = HostWatch::Bound {
                 seconds: watched.bound,
             };
             (watch, Some(watched.began), watched.ended, None)
         } else {
             let lapsed = watched.lapses(alive);
-            (Watch::None, Some(watched.began), watched.ended, lapsed)
+            (HostWatch::None, Some(watched.began), watched.ended, lapsed)
         }
     }
 
@@ -311,7 +336,8 @@ impl Engine {
     /// settled and what its tidies did
     /// (a-settle-reads-only-the-places-where-something-is-pending).
     pub(crate) fn settle_pending(&self) -> (Vec<PlaceId>, Tidied) {
-        let (places, unread) = self.pending_places();
+        self.settle_begins();
+        let (places, unread) = self.pending_places(None);
         let mut tidy = Tidied::default();
         for id in &places {
             tidy.add(self.settle_place(id));
@@ -323,17 +349,43 @@ impl Engine {
     /// The places where something is pending, every document read once,
     /// the host's deliveries once and the clock once; and the places it
     /// reads only to wake, whose end stands pending for a role's address
-    /// nothing handed it to.
-    fn pending_places(&self) -> (Vec<PlaceId>, Vec<PlaceId>) {
-        let documents = self.store.read_every();
+    /// nothing handed it to. The places on each base place's branch, and
+    /// the place of its fix, come from that one reading too; `bases`, with
+    /// the watch's bound, says which base places' last settle still
+    /// serves, and without it each is read pending.
+    fn pending_places(
+        &self,
+        bases: Option<(&BaseSettles, Seconds)>,
+    ) -> (Vec<PlaceId>, Vec<PlaceId>) {
+        let every = self.every_held();
         let owing = self.owing();
         let now = self.host.now();
+        let live_base =
+            |held: &HeldState| held.phase == Phase::Live && base_place(&held.place.kind);
+        if let Some((bases, _)) = bases {
+            let live = every.iter().filter(|held| live_base(held));
+            bases.pass(&live.map(|held| &held.place.id).collect());
+        }
         let (mut places, mut unread) = (vec![], vec![]);
-        for read in documents {
-            if pending(&read.state, &owing, now).is_some() {
-                places.push(read.state.place.id);
-            } else if waits_on_a_wake(&read.state, &owing) {
-                unread.push(read.state.place.id);
+        for held in &every {
+            let base = live_base(held).then(|| {
+                let on_branch = on_branch_in(&every, &held.place).len();
+                BaseRead {
+                    on_branch,
+                    unlaunched: held.fixes.iter().any(|fix| {
+                        fix.ended == FixEnded::Live
+                            && fix_standing_in(&every, &held.place.id, fix.number).is_none()
+                    }),
+                    due: bases.is_none_or(|(bases, bound)| {
+                        let forecasts = forecasts(held, on_branch);
+                        bases.due(held, on_branch > 0, forecasts, now, bound)
+                    }),
+                }
+            });
+            if pending(held, &owing, now, base.as_ref()).is_some() {
+                places.push(held.place.id.clone());
+            } else if waits_on_a_wake(held, &owing) {
+                unread.push(held.place.id.clone());
             }
         }
         (places, unread)
@@ -396,6 +448,31 @@ impl Engine {
         if !runs {
             return Tidied::default();
         }
+        self.settle_begins();
+        self.settle_place(place)
+    }
+
+    /// What a caller's stop, drop or done of `place` settles first: the
+    /// places where something is pending where no caller keeps watch, as
+    /// [`Engine::settle_attended`] settles them; where one does, `place`
+    /// alone, and only where a start of it whose open went unanswered is
+    /// not exited, so the act reads the terminal's newest answer for it
+    /// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+    pub(crate) fn settle_ending(&self, place: &PlaceId) -> Tidied {
+        if self.attended() {
+            return self.settle_pending().1;
+        }
+        let unanswered = self.store.read(place).is_some_and(|read| {
+            read.state.phase == Phase::Live
+                && read
+                    .state
+                    .live_starts()
+                    .any(|(_, start)| start.unanswered.is_some())
+        });
+        if !unanswered {
+            return Tidied::default();
+        }
+        self.settle_begins();
         self.settle_place(place)
     }
 
@@ -421,7 +498,8 @@ impl Engine {
         })
     }
 
-    /// Settles one place, a base place forecast once its steps are taken,
+    /// Settles one place, a base place's take, its wait on the entries its
+    /// conflict named and its forecast read once its steps are taken,
     /// then starts what waits for room on the host, and gives what its
     /// tidy did. It holds the host's lock over the place's settle while it
     /// runs, so it waits for a settle of the place another task or command
@@ -433,14 +511,20 @@ impl Engine {
         // whose transitions were written, until one fires nothing.
         let mut ticked = false;
         self.hand_batches(Some(id));
+        // The record follows what each live start's watch heard, each exit
+        // no step still reads among it, before any step reads the record
+        // (flumes-record-of-an-agent-follows-what-it-reads-of-the-agent-now).
+        self.record(id);
         // Where a live start's profile does not build own work, when this
         // settle read its agent waiting, before any step reads its own
         // work.
         self.read_waiting(id);
         // The hold of each start no longer live ends before any step can
         // start a stage, so a start replaced in this settle was ended
-        // first (every-process-of-a-stages-agent-ends-with-the-agent).
-        self.end_live_holds(id);
+        // first, and each hold's end is asked once in the settle
+        // (every-process-of-a-stages-agent-ends-with-the-agent).
+        let mut asked = BTreeSet::new();
+        self.end_live_holds(id, &mut asked);
         // A take on a stop-short's answer whose command ended on this
         // host, or that lapsed, is settled before any step, so an answer
         // it recorded carries its stage on in this settle.
@@ -449,9 +533,16 @@ impl Engine {
             if !self.step(id, &mut tidied, &mut ticked) {
                 break;
             }
-            self.end_live_holds(id);
+            // Each step's closes are recorded with the exits they read,
+            // and the hold of each start whose exit is written ends at once
+            // (every-process-of-a-stages-agent-ends-with-the-agent).
+            self.record(id);
+            self.end_live_holds(id, &mut asked);
         }
+        self.record(id);
+        self.end_live_holds(id, &mut asked);
         self.collect_take(id);
+        self.contested(id);
         self.forecast_base(id);
         self.stall(id);
         self.hand_batches(Some(id));
@@ -512,8 +603,13 @@ impl Engine {
         let Some(mut clues) = self.clues(&held, None, group.as_ref()) else {
             return;
         };
-        clues.base = self.base_count(&held.place);
-        clues.line = self.line_of(&held, None).short;
+        // Nothing is written between the two counts, so one reading of the
+        // places gives both.
+        let every = self.every_held();
+        clues.base = self.base_count(&every, &held.place);
+        let on_branch =
+            base_place(&held.place.kind).then(|| on_branch_in(&every, &held.place).len());
+        clues.line = self.line_with(&held, on_branch, None).short;
         let place = &held.place;
         let key = format!(
             "{} · {}; {}; {}",
@@ -569,16 +665,12 @@ impl Engine {
         if hibernation_claimed(&held) {
             return self.carry_hibernation_on(id);
         }
-        let current = held.current;
         match held.stages[index].state {
-            StageState::Starting | StageState::Started => self.deliver(id, current),
-            StageState::NeverBegun => self.begun_after(id, current),
-            StageState::Begun | StageState::Stuck | StageState::Lost => self.read_end(id, current),
             StageState::Delivered | StageState::Finished | StageState::Repeating => {
                 self.run_over(id) || self.advance(id)
             }
             StageState::EndedShort => {
-                self.found_work(id, current) || self.close_session(id, current)
+                self.found_work(id, held.current) || self.close_step(id, &held, index)
             }
             // A hibernating stage takes no step and no agent of it is read:
             // it is never stuck, lost or past its limit, and waits on a
@@ -586,8 +678,122 @@ impl Engine {
             // the person's round has its round read once
             // (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
             StageState::Hibernating => self.read_round(id, index),
+            _ => self.close_step(id, &held, index),
+        }
+    }
+
+    /// The step by its state of the stage at `index` whose agent ran, the
+    /// one dispatch that a simple kind's step, a statechart's session step
+    /// and flume host's start each take: a session of a stage that no
+    /// longer works ended, and a command's run read; else `deliver` for a
+    /// starting or started stage, which closes it never begun or lost at
+    /// its agent's exit; `begun_after` for a never-begun one, then
+    /// `end_never_begun`, which ends its own living agent once quiet, and
+    /// `brought_back`, which ends what stands in its pane once quiet, or
+    /// leaves it for a person in a conversation's; `read_end`
+    /// for a begun, stuck or lost one, which closes it delivered or lost,
+    /// or ends what stands in a lost stage's pane once quiet; and
+    /// `close_session` for one ended short, which lets its agent go. It
+    /// reads the agent and the place's deliverable, and never the merge
+    /// queue (every-step-of-a-start-reads-whether-its-agent-lives-first,
+    /// places-are-independent). True when it changed something.
+    pub(crate) fn close_step(&self, id: &PlaceId, held: &HeldState, index: usize) -> bool {
+        let stage = &held.stages[index];
+        if held.chart.is_some() {
+            if stage.session.is_some() && !crate::chart::works(held, index) {
+                return self.end_left(id, held, index);
+            }
+            // A command stage's session is no agent: its run is read from
+            // its records.
+            if stage
+                .session
+                .as_ref()
+                .is_some_and(|session| !session.command.is_empty())
+            {
+                // One whose run went unanswered is closed already: what it
+                // left is ended once found.
+                if let Some(start) = stage
+                    .start
+                    .as_ref()
+                    .filter(|start| !start.exited() && start.unanswered.is_some())
+                {
+                    return self.end_late_run(id, start);
+                }
+                return matches!(
+                    stage.state,
+                    StageState::Starting | StageState::Started | StageState::Begun
+                ) && self.read_run(id, index);
+            }
+        }
+        let at = Some(index);
+        match stage.state {
+            StageState::Starting | StageState::Started => self.deliver(id, at),
+            StageState::NeverBegun => {
+                self.begun_after(id, at)
+                    || self.end_never_begun(id, at)
+                    || self.brought_back(id, at)
+            }
+            StageState::Begun | StageState::Stuck | StageState::Lost => self.read_end(id, at),
+            StageState::EndedShort => self.close_session(id, at),
             _ => false,
         }
+    }
+
+    /// Closes each start of the place `id` under `exited`, which flume
+    /// host's start observed exited, as it stood, and takes no other step
+    /// of the place: it holds the host's lock over the place's settle, as a
+    /// settle does; writes the place's observations; takes each such
+    /// start's close by its stage's state, [`Engine::close_step`], or the
+    /// hibernation claimed on it, until the close changes nothing; and
+    /// writes the observations again and ends the hold of each start whose
+    /// exit is written. No submission's outcome, take, forecast, read of a
+    /// conflict's entries, tidy, stall, clue or start of a stage is taken
+    /// here: the merge queue's part of the place and its other moves wait
+    /// for the place's own settle once flume host's watch runs, so a merge
+    /// queue that does not answer holds no place at the host's start
+    /// (every-step-of-a-start-reads-whether-its-agent-lives-first,
+    /// places-are-independent). Gives how many of those starts' records
+    /// hold their exit after it.
+    pub(crate) fn close_exited(&self, id: &PlaceId, exited: &[Identity]) -> usize {
+        let _settling = self.settling(id, true);
+        let mut asked = BTreeSet::new();
+        self.record(id);
+        for _ in 0..STEPS {
+            let Some(read) = self.store.read(id) else {
+                break;
+            };
+            let held = read.state;
+            if held.phase != Phase::Live {
+                break;
+            }
+            let stepped = if held.chart.is_none() && hibernation_claimed(&held) {
+                self.carry_hibernation_on(id)
+            } else {
+                exited
+                    .iter()
+                    .filter_map(|identity| held.index_of(identity))
+                    .any(|index| self.close_step(id, &held, index))
+            };
+            if !stepped {
+                break;
+            }
+            self.record(id);
+            self.end_live_holds(id, &mut asked);
+        }
+        self.record(id);
+        self.end_live_holds(id, &mut asked);
+        let Some(read) = self.store.read(id) else {
+            return 0;
+        };
+        let held = read.state;
+        exited
+            .iter()
+            .filter(|identity| {
+                held.index_of(identity)
+                    .and_then(|index| held.stages[index].start.as_ref())
+                    .is_some_and(StartHeld::exited)
+            })
+            .count()
     }
 
     /// Starts a live place's first stage that never started, as its launch
@@ -649,6 +855,9 @@ impl Engine {
     /// refused at its start and current, and the stage after that is not
     /// this settle's to start.
     fn advance(&self, id: &PlaceId) -> bool {
+        // The ended stage's agent's exit its watch heard is written first:
+        // the next stage starts once it is recorded.
+        self.record(id);
         let next = self.update(id, |held| {
             let Some(index) = held.current else {
                 return Step::Keep(None);
@@ -658,7 +867,7 @@ impl Engine {
                 ended.state,
                 StageState::Delivered | StageState::Finished | StageState::Repeating
             );
-            if !ends || ended.start.as_ref().is_some_and(|start| start.live) {
+            if !ends || ended.start.as_ref().is_some_and(|start| !start.exited()) {
                 return Step::Keep(None);
             }
             if ended.state == StageState::Repeating {
@@ -697,6 +906,7 @@ impl Engine {
     /// lands is submitted as any place's. The update reads the place
     /// again, so a settle beside this one that moved it on is not undone.
     fn run_over(&self, id: &PlaceId) -> bool {
+        self.record(id);
         self.update(id, |held| {
             let last = held.stages.len().checked_sub(1);
             let delivered = last
@@ -704,7 +914,7 @@ impl Engine {
                 .is_some_and(|last| {
                     let stage = &held.stages[last];
                     matches!(stage.state, StageState::Delivered | StageState::Finished)
-                        && !stage.start.as_ref().is_some_and(|start| start.live)
+                        && !stage.start.as_ref().is_some_and(|start| !start.exited())
                 });
             if held.role.is_none()
                 || held.place.kind.lands
@@ -795,5 +1005,146 @@ impl Engine {
             .place
             .remove_branch(&place.repository, &place.branch, &place.base);
         self.remove_held(&place.id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::telemetry::tests::{World, REPOSITORY};
+    use crate::Step;
+    use flume_seams::*;
+
+    /// The place `fix--<name>` launched and settled until its stage began,
+    /// its id and its start as held.
+    fn begun(world: &World, name: &str) -> (PlaceId, StartHeld) {
+        let id = world.launch(name);
+        world.engine().settle(Some(&id));
+        let held = world.store.held(&id).expect("the place");
+        assert_eq!(held.stages[0].state, StageState::Begun, "{held:?}");
+        (id, held.stages[0].start.clone().expect("its start"))
+    }
+
+    fn start_of(world: &World, id: &PlaceId) -> (StageState, StartHeld) {
+        let held = world.store.held(id).expect("the place");
+        (
+            held.stages[0].state,
+            held.stages[0].start.clone().expect("its start"),
+        )
+    }
+
+    fn running(world: &World) -> u32 {
+        world.engine().queue().running
+    }
+
+    #[test]
+    fn settle_writes_a_living_agents_observation_once() {
+        let world = World::new();
+        let (id, _) = begun(&world, "one");
+        let (_, start) = start_of(&world, &id);
+        let written = start.observed.clone().expect("an observation written");
+        assert_eq!(written.observation, Observation::lives());
+        world.host.advance(60);
+        world.engine().settle(Some(&id));
+        assert_eq!(
+            start_of(&world, &id).1.observed,
+            Some(written),
+            "no write where only its time would differ"
+        );
+    }
+
+    #[test]
+    fn settle_reads_a_begun_start_lost_at_its_exit_and_frees_its_room() {
+        let world = World::new();
+        let (id, start) = begun(&world, "one");
+        assert_eq!(running(&world), 1);
+        world.terminal.kill(&start.identity);
+        world.engine().settle(Some(&id));
+        let (state, start) = start_of(&world, &id);
+        assert_eq!(state, StageState::Lost);
+        assert!(start.exited(), "{:?}", start.observed);
+        assert_eq!(running(&world), 0, "its room free");
+    }
+
+    #[test]
+    fn settle_closes_a_coming_up_start_whose_opening_ended_never_begun() {
+        let world = World::new();
+        let (id, begun_start) = begun(&world, "one");
+        world.agent.set_started(&begun_start.identity, Reading::No);
+        world.engine().update(&id, |held| {
+            held.stages[0].state = StageState::Starting;
+            if let Some(start) = held.stages[0].start.as_mut() {
+                start.named = false;
+                start.observed = None;
+                start.opening = Some("a command that ended".into());
+                start.prompt = Prompt {
+                    text: start.prompt.text.clone(),
+                    ..Prompt::default()
+                };
+                start.begun_at = None;
+            }
+            Step::Write(())
+        });
+        world.engine().settle(Some(&id));
+        let (state, start) = start_of(&world, &id);
+        assert_eq!(state, StageState::NeverBegun);
+        assert_eq!(
+            start.observed.map(|observed| observed.observation),
+            Some(Observation::Exited {
+                exit: Exit::NeverOpened
+            })
+        );
+        assert_eq!(running(&world), 0);
+    }
+
+    #[test]
+    fn settle_frees_a_delivered_starts_room_once_its_exit_is_heard() {
+        let world = World::new();
+        let (id, start) = begun(&world, "one");
+        world.terminal.hold_exit(&start.identity);
+        world.git.commit(REPOSITORY, "fix/one", &["fix.rs"]);
+        world.engine().settle(Some(&id));
+        let (state, held) = start_of(&world, &id);
+        assert_eq!(state, StageState::Delivered);
+        assert!(!held.exited(), "closed while its agent's exit is held back");
+        assert_eq!(running(&world), 1, "it holds room until its exit");
+        world
+            .terminal
+            .send_exit(&start.identity, Exit::Code { code: 0 });
+        world.engine().settle(Some(&id));
+        // Its exit recorded, the place lands and goes with nothing live.
+        assert!(
+            world
+                .store
+                .held(&id)
+                .is_none_or(|held| held.stages[0].start.as_ref().is_some_and(StartHeld::exited)),
+            "its exit recorded"
+        );
+        assert_eq!(running(&world), 0, "its room free at its exit");
+    }
+
+    #[test]
+    fn settle_lets_a_kept_open_agent_go_at_its_exit() {
+        let world = World::new();
+        let (id, start) = begun(&world, "one");
+        let answer = world.engine().needs(
+            &start.identity.to_string(),
+            &start.secret.0,
+            "which way?",
+            StopKind::NeedsAnswer,
+        );
+        assert!(answer.refusal().is_none(), "{answer:?}");
+        world.engine().settle(Some(&id));
+        assert_eq!(start_of(&world, &id).0, StageState::EndedShort);
+        world.terminal.kill(&start.identity);
+        world.engine().settle(Some(&id));
+        let held = world.store.held(&id).expect("the place");
+        let closed = held.stages[0]
+            .end
+            .as_ref()
+            .and_then(|end| end.closed)
+            .expect("let go");
+        assert_eq!(closed.by, ClosedBy::AgentEnded);
+        assert!(held.stages[0].start.as_ref().is_some_and(StartHeld::exited));
+        assert_eq!(running(&world), 0);
     }
 }

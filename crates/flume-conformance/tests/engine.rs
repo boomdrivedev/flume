@@ -96,6 +96,66 @@ fn a_launch_takes_up_the_branch_flume_kept() {
     pass_all("kept branches", &engine::kept_branches::scenarios(), || ());
 }
 
+/// A command stage after a conflict, run alone as the drive store's
+/// scenarios are
+/// (a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound).
+#[test]
+fn a_script_makes_its_change_again_after_a_conflict() {
+    pass_all(
+        "conflict commands",
+        &engine::conflict_commands::scenarios(),
+        || (),
+    );
+}
+
+/// A kind that reads its command's exit, run alone as the drive store's
+/// scenarios are
+/// (a-command-stages-failure-goes-on-only-where-its-kind-reads-it).
+#[test]
+fn a_kind_reads_its_commands_exit() {
+    pass_all(
+        "a command's exit",
+        &engine::nothing_left::exits_read(),
+        || (),
+    );
+}
+
+/// settling's scenarios of a landing place that holds no change against its
+/// base, and statechart-kinds' of a kind's place that changed nothing: its
+/// work is over as done and nothing is submitted
+/// (a-bump-holds-one-version-and-its-script-makes-it-again-on-a-conflict).
+#[test]
+fn a_landing_place_with_no_change_is_not_submitted() {
+    pass_all(
+        "a landing place with no change",
+        &engine::nothing_left::not_submitted(),
+        || (),
+    );
+}
+
+/// settling's scenarios of a script that merged the revision its place
+/// conflicted with and left no change
+/// (no-pin-goes-back-with-a-channel-and-a-fix-goes-out-as-a-new-version).
+#[test]
+fn two_quick_versions_leave_nothing_to_submit() {
+    pass_all(
+        "two quick versions",
+        &engine::nothing_left::quick_versions(),
+        || (),
+    );
+}
+
+/// end-delivery's scenarios of the end of a place with nothing left to do
+/// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
+#[test]
+fn a_launcher_reads_that_nothing_was_left_to_do() {
+    pass_all(
+        "nothing was left to do",
+        &engine::nothing_left::told(),
+        || (),
+    );
+}
+
 /// seam-fakes' "A world's stores": a world that opens no store holds the
 /// store of `local` alone among its drives, the fake a scenario of one
 /// store reads, beside the fake store of the host, `flume_host`, which is

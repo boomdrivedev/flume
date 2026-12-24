@@ -45,6 +45,8 @@ pub struct Agent {
     /// one, and the guard acts only where it is named
     /// (a-worktree-names-its-one-submitter).
     pub branch: Option<String>,
+    /// The file of the start's record (`FLUME_RECORD`).
+    pub record_file: String,
     pub plugin: PathBuf,
     pub transcript: PathBuf,
     /// The prompt the command carries, its last word.
@@ -81,7 +83,7 @@ impl Host {
                 &scratch.path("bin/flume"),
             )),
         );
-        let printed: Arc<dyn Terminal> = Arc::new(Printed);
+        let printed: Arc<dyn Terminal> = Arc::new(Printed::default());
         world.resolver.with_terminal("printed", printed.clone());
         world.host.set_host_display(Some("printed"), None, None);
         let bin = scratch.path("bin");
@@ -200,6 +202,7 @@ impl Host {
             secret: word("FLUME_SECRET"),
             stage,
             branch,
+            record_file: word("FLUME_RECORD"),
             plugin: PathBuf::from(plugin),
             transcript,
             prompt,
@@ -257,13 +260,40 @@ impl Host {
 
     /// The hook for `event` asked with `input` as written, in `env`.
     pub fn hook_given(&self, event: &str, input: &str, env: &[(String, String)]) -> String {
+        self.hook_over(event, input, env, &|| Ok(self.engine()))
+    }
+
+    /// The hook for `event` asked with `input` as written, in `env`, its
+    /// core built by `build`.
+    fn hook_over(
+        &self,
+        event: &str,
+        input: &str,
+        env: &[(String, String)],
+        build: &dyn Fn() -> Result<Engine, String>,
+    ) -> String {
         let env: BTreeMap<String, String> = env.iter().cloned().collect();
         hook::hook(
             event,
             input,
             &Start::of(env, Some(self.path("bin/claude"))),
-            &|| Ok(self.engine()),
+            build,
         )
+    }
+
+    /// The start under `agent` run as its printed line runs it, under
+    /// `flume ack leased`: its lease written renewed, as the holder writes
+    /// it before its command starts, so its watch hears it living
+    /// (an-agent-lives-until-its-machine-sends-its-exit).
+    pub fn hold_lease(&self, agent: &Agent) {
+        hold_lease(&lease_of(&self.store, &agent.place, &agent.identity));
+    }
+
+    /// The start's command ended with 0 where its session ends, as
+    /// `flume ack leased` writes its lease ended at its command's exit, so
+    /// its watch hears it exited.
+    pub fn end_lease(&self, agent: &Agent) {
+        end_lease(&lease_of(&self.store, &agent.place, &agent.identity));
     }
 
     /// Every file under the state directory and its text.
@@ -288,8 +318,9 @@ impl Host {
 
 impl Agent {
     /// The environment Claude Code gives the agent's hooks, as the agent's
-    /// command gives it: the four FLUME_* words, `FLUME_BRANCH` where the
-    /// command names the place's branch, the plugin's root and its `PATH`.
+    /// command gives it: the four FLUME_* words, the plugin's root, its
+    /// `PATH`, `FLUME_RECORD`, and `FLUME_BRANCH` where the command names
+    /// the place's branch.
     pub fn env(&self) -> Vec<(String, String)> {
         let mut env = vec![
             ("FLUME_AGENT".into(), self.identity.clone()),
@@ -301,12 +332,61 @@ impl Agent {
                 self.plugin.to_string_lossy().into_owned(),
             ),
             ("PATH".into(), self.path.clone()),
+            ("FLUME_RECORD".into(), self.record_file.clone()),
         ];
         if let Some(branch) = &self.branch {
             env.push(("FLUME_BRANCH".into(), branch.clone()));
         }
         env
     }
+}
+
+/// Where `flume ack leased` keeps the lease of the start of `place` whose
+/// identity is written `identity`, in the place's own folder in `store`:
+/// the identity read from the place's held state.
+pub fn lease_of(store: &StateDir, place: &str, identity: &str) -> PathBuf {
+    fn find(value: &Value, written: &str) -> Option<Identity> {
+        match value {
+            Value::Object(fields) => fields
+                .get("identity")
+                .and_then(|found| serde_json::from_value::<Identity>(found.clone()).ok())
+                .filter(|found| found.to_string() == written)
+                .or_else(|| fields.values().find_map(|field| find(field, written))),
+            Value::Array(items) => items.iter().find_map(|item| find(item, written)),
+            _ => None,
+        }
+    }
+    let id = PlaceId::new(place);
+    let read = store.read(&id).expect("the place's held state");
+    let document = serde_json::to_value(&read.document).expect("the held state as JSON");
+    let start = find(&document, identity)
+        .unwrap_or_else(|| panic!("no start under {identity} in {document}"));
+    flume::profiles::terminal::printed::lease_path(&store.folder(&id), &start)
+}
+
+/// The lease at `path` written renewed now, lasting the holder's sixty
+/// seconds, as `flume ack leased` writes it before its command starts.
+pub fn hold_lease(path: &Path) {
+    let at = now();
+    write_lease(
+        path,
+        &json!({
+            "renewed": at,
+            "until": at + flume::profiles::terminal::printed::LEASE_FOR,
+            "renewals": 0,
+        }),
+    );
+}
+
+/// The lease at `path` ended with 0, as `flume ack leased` writes it at
+/// its command's exit.
+pub fn end_lease(path: &Path) {
+    write_lease(path, &json!({ "ended": 0 }));
+}
+
+fn write_lease(path: &Path, lease: &Value) {
+    std::fs::create_dir_all(path.parent().expect("a folder")).expect("the lease's folder");
+    std::fs::write(path, format!("{lease}\n")).expect("the lease");
 }
 
 /// The event Claude Code names for the word `flume hook` takes.
@@ -942,6 +1022,104 @@ fn a_subagents_input_acks_nothing() {
     assert_eq!(host.agent_status(&agent.place)["started"], "no");
 }
 
+/// The inputs of the two hooks that ack `agent`'s start, SessionStart's
+/// and its first prompt's.
+fn ack_inputs(agent: &Agent) -> [(&'static str, String); 2] {
+    let common = |mut input: Value| {
+        input["session_id"] = json!("4e3c05c8-51c4-4449-8577-4f7038e394bf");
+        input["transcript_path"] = json!(agent.transcript);
+        input.to_string()
+    };
+    [
+        ("session-start", common(json!({ "source": "startup" }))),
+        (
+            "user-prompt-submit",
+            common(json!({ "prompt": agent.prompt })),
+        ),
+    ]
+}
+
+#[test]
+fn the_acks_build_no_core_where_the_record_file_stands() {
+    // Both hooks read the start's record from the file FLUME_RECORD names
+    // and build no core, so they ask flume host nothing, and both acks are
+    // taken
+    // (flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it).
+    let host = Host::new("acks-no-core");
+    let agent = host.launch("fix");
+    for (event, input) in ack_inputs(&agent) {
+        let ran = host.hook_over(event, &input, &agent.env(), &|| {
+            panic!("{event} built a core")
+        });
+        assert_eq!(decision(&ran), None, "{event}");
+    }
+    let record = host.record(&agent);
+    assert!(record.started().is_some(), "no started ack");
+    assert!(record.received_any(), "no received ack");
+    assert_eq!(host.agent_status(&agent.place)["started"], "yes");
+}
+
+#[test]
+fn an_ack_is_taken_only_from_the_start_its_record_names() {
+    // Another secret, another start's FLUME_RECORD and a place's own
+    // folder that is gone each refuse both acks: nothing is written, the
+    // folder is not made again, and no core is asked in the file's place
+    // (each-agent-carries-an-identity-that-no-other-live-agent-carries).
+    let host = Host::new("ack-of-another");
+    let agent = host.launch("fix");
+    let other = host.launch("talk");
+    let with = |name: &str, value: &str| {
+        let mut env = agent.env();
+        let given = env
+            .iter_mut()
+            .find(|(given, _)| given == name)
+            .expect("the variable");
+        given.1 = value.into();
+        env
+    };
+    let acks_nothing = |env: &[(String, String)], what: &str| {
+        let before = host.state();
+        for (event, input) in ack_inputs(&agent) {
+            let ran = host.hook_over(event, &input, env, &|| panic!("{event} built a core"));
+            assert_eq!(decision(&ran), None, "{event} under {what}");
+        }
+        assert_eq!(host.state(), before, "an ack under {what} wrote");
+    };
+    acks_nothing(&with("FLUME_SECRET", "not-the-secret"), "another secret");
+    acks_nothing(
+        &with("FLUME_RECORD", &other.record_file),
+        "another start's record",
+    );
+    let folder = host.folder(&agent.place);
+    std::fs::remove_dir_all(&folder).expect("the place's own folder taken away");
+    acks_nothing(&agent.env(), "a folder that is gone");
+    assert!(!Path::new(&folder).exists(), "the folder was made again");
+}
+
+#[test]
+fn an_agent_with_no_record_file_acks_through_the_core() {
+    // An agent an earlier flume started has no FLUME_RECORD: each ack
+    // takes the start's record from the core, as it did
+    // (each-command-of-flume-asks-flume-host).
+    let host = Host::new("ack-by-core");
+    let agent = host.launch("fix");
+    let mut env = agent.env();
+    env.retain(|(name, _)| name != "FLUME_RECORD");
+    let built = std::cell::Cell::new(0);
+    for (event, input) in ack_inputs(&agent) {
+        let ran = host.hook_over(event, &input, &env, &|| {
+            built.set(built.get() + 1);
+            Ok(host.engine())
+        });
+        assert_eq!(decision(&ran), None, "{event}");
+    }
+    assert_eq!(built.get(), 2, "the cores the two acks built");
+    let record = host.record(&agent);
+    assert!(record.started().is_some(), "no started ack");
+    assert!(record.received_any(), "no received ack");
+    assert_eq!(host.agent_status(&agent.place)["started"], "yes");
+}
+
 #[test]
 fn a_bare_resume_acks_nothing() {
     // herdr's bare `claude --resume` carries no FLUME_* and loads no
@@ -1421,10 +1599,12 @@ struct Carried {
 /// A fill-first pool of two accounts whose configuration homes are
 /// scratch folders, the second's `projects` a link to the first's: the
 /// fix's code agent under work-1 acks in `SESSION`, its transcript in
-/// work-1's home, and takes its prompt; its turn fails at the session
-/// limit and its session ends; a settle reads it spent, and the stage's
-/// start under work-2 resumes that session
-/// (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
+/// work-1's home, and takes its prompt, each start run under its lease as
+/// its printed line runs it; its turn fails at the session limit and its
+/// session ends, and its lease with it; a settle reads it exited and
+/// spent, and the stage's start under work-2 resumes that session
+/// (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another;
+/// an-agent-lives-until-its-machine-sends-its-exit).
 fn carried(host: &Host) -> Carried {
     let first = host.path("home-1");
     let second = host.path("home-2");
@@ -1445,6 +1625,7 @@ fn carried(host: &Host) -> Carried {
     );
     host.world.host.set_host_pool(Some("work"));
     let stopped = host.launch("fix");
+    host.hold_lease(&stopped);
     let folder = first.join("projects").join(
         stopped
             .place
@@ -1490,6 +1671,7 @@ fn carried(host: &Host) -> Carried {
         json!({ "reason": "other", "transcript_path": transcript }),
         &env,
     );
+    host.end_lease(&stopped);
     host.settle(&stopped.place);
     let status = host.agent_status(&stopped.place);
     assert_eq!(
@@ -1499,6 +1681,7 @@ fn carried(host: &Host) -> Carried {
     );
     let agent = host.agent(&stopped.place);
     assert_ne!(agent.identity, stopped.identity, "{status}");
+    host.hold_lease(&agent);
     let printed = status["printed"].as_str().unwrap_or_default();
     assert!(
         printed.contains(&format!("--resume {SESSION}")),
@@ -1535,12 +1718,15 @@ fn the_stop_check_sends_back_then_lets_the_stop_through() {
     // with words naming commits and `flume needs`
     // (the-stop-check-sends-back-an-agent-that-would-go-quiet-with-nothing-done-and-nothing-said).
     // It commits; the next stop is let through, and once its session
-    // ended a settle ends the code stage at its deliverable and starts the
-    // next (a-delivered-stage-ends-once-its-agent-is-quiet-and-the-next-stage-follows).
+    // ended, and the lease its printed line holds with it, a settle ends
+    // the code stage at its deliverable and starts the next
+    // (a-delivered-stage-ends-once-its-agent-is-quiet-and-the-next-stage-follows;
+    // an-agent-lives-until-its-machine-sends-its-exit).
     // That the stop asks flume host to settle is hooks_claude's
     // the_stop_asks_flume_host_and_leaves_no_process.
     let host = Host::new("stop");
     let agent = host.launch("fix");
+    host.hold_lease(&agent);
     host.hook(&agent, "session-start", json!({ "source": "startup" }));
     host.hook(
         &agent,
@@ -1563,6 +1749,7 @@ fn the_stop_check_sends_back_then_lets_the_stop_through() {
         "session-end",
         json!({ "reason": "prompt_input_exit" }),
     );
+    host.end_lease(&agent);
     host.settle(&agent.place);
     let status = host.status(&agent.place);
     let place = &status["places"][0];

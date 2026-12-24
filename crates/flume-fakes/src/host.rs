@@ -3,9 +3,9 @@ use flume_seams::{
     AttachedDrive, ConfigLayer, ConfigValue, HoldEnded, Host, HostConfiguration, HostSettings,
     HostSource, HostSourceRead, HostUsage, KindSessions, KindSettings, LabelFrom, LabelHeld,
     NamedBy, PlaceId, Pool, PoolFrom, PoolNamed, ProfileHeld, RepositoryName, RoleEntry,
-    RoleRefused, RoleRun, RolesUnread, RoomGuard, Seconds, Secret, SelectorMatch, Settings, Share,
-    StandingAgent, StartHold, Stream, StreamDisplay, StreamFrom, StreamHeld, TelemetryTable, View,
-    ViewHeld, DEFAULT_STREAM,
+    RoleRefused, RoleRun, RolesUnread, RoomGuard, Seconds, Secret, SelectorMatch, SetVersions,
+    Settings, Share, StandingAgent, StartHold, Stream, StreamDisplay, StreamFrom, StreamHeld,
+    TelemetryTable, View, ViewHeld, DEFAULT_STREAM,
 };
 use flume_seams::{CarriedRole, HostRoles};
 use std::collections::{BTreeMap, BTreeSet};
@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
 /// The host: a clock that moves only when a test advances it or a command
-/// sleeps on it, numbered secrets, files' write times, the commands of
+/// sleeps on it, its boot once a test reboots it, numbered secrets, files' write times, the commands of
 /// flume's that live, the name its machine gives it, the bound on agents and the agents' settings its
 /// configuration states, its streams with their sessions, their kinds'
 /// and stages' sessions, labels' shares, titles and displays, the host's
@@ -108,6 +108,8 @@ impl Drop for Settling {
 
 struct HostState {
     now: Seconds,
+    /// When the host last booted, none until a test reboots it.
+    booted_at: Option<Seconds>,
     secrets: u64,
     files: BTreeMap<String, Seconds>,
     command: u64,
@@ -125,6 +127,8 @@ struct HostState {
     readers_with_storage: Vec<String>,
     /// The managed layer's `[telemetry]`, none until set.
     telemetry: Option<TelemetryTable>,
+    /// The managed layer's `[set]`, none until set.
+    set_versions: Option<SetVersions>,
     /// The drives the host's attachments name, by id with their names,
     /// none until set.
     attached_drives: BTreeMap<String, Option<String>>,
@@ -275,6 +279,7 @@ impl Default for FakeHost {
         FakeHost {
             state: Mutex::new(HostState {
                 now: 1_000_000,
+                booted_at: None,
                 secrets: 0,
                 files: BTreeMap::new(),
                 command: 1,
@@ -285,6 +290,7 @@ impl Default for FakeHost {
                 max_settles: flume_seams::MAX_SETTLES,
                 readers_with_storage: vec![],
                 telemetry: None,
+                set_versions: None,
                 attached_drives: BTreeMap::new(),
                 clones: BTreeMap::new(),
                 recipient: None,
@@ -355,6 +361,12 @@ impl FakeHost {
         lock(&self.ending).push(Box::new(then));
     }
 
+    /// The clock set to read `now`, for a scenario that names its times;
+    /// set before anything reads it.
+    pub fn set_now(&self, now: Seconds) {
+        lock(&self.state).now = now;
+    }
+
     /// A file written at the clock's now.
     pub fn write_file(&self, path: &str) {
         let mut state = lock(&self.state);
@@ -364,6 +376,17 @@ impl FakeHost {
 
     pub fn remove_file(&self, path: &str) {
         lock(&self.state).files.remove(path);
+    }
+
+    /// The host reboots: its clock moves on a second and that time is its
+    /// boot, so every start begun before it began before the boot. The
+    /// fake terminal's agents stand as the test leaves them, so a test
+    /// scripts whatever the terminal brings back
+    /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    pub fn reboot(&self) {
+        let mut state = lock(&self.state);
+        state.now += 1;
+        state.booted_at = Some(state.now);
     }
 
     /// The host restarts: every command of flume's that ran is gone, and
@@ -427,6 +450,12 @@ impl FakeHost {
     /// The managed layer's `[telemetry]`, or none.
     pub fn set_telemetry(&self, table: Option<TelemetryTable>) {
         lock(&self.state).telemetry = table;
+    }
+
+    /// The managed layer's `[set]`, or none
+    /// (flume-reads-the-sets-versions-from-its-managed-layers-set-table).
+    pub fn set_set_versions(&self, set: Option<SetVersions>) {
+        lock(&self.state).set_versions = set;
     }
 
     /// The drives the host's attachments name, each once and with no
@@ -796,6 +825,10 @@ impl Host for FakeHost {
         lock(&self.state).now
     }
 
+    fn booted_at(&self) -> Option<Seconds> {
+        lock(&self.state).booted_at
+    }
+
     fn sleep(&self, seconds: Seconds) {
         self.log.push(format!("sleep {seconds}"));
         self.advance(seconds);
@@ -852,6 +885,10 @@ impl Host for FakeHost {
 
     fn telemetry(&self) -> Option<TelemetryTable> {
         lock(&self.state).telemetry.clone()
+    }
+
+    fn set_versions(&self) -> Option<SetVersions> {
+        lock(&self.state).set_versions.clone()
     }
 
     fn attached_drives(&self) -> Vec<AttachedDrive> {

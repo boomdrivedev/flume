@@ -24,7 +24,8 @@
 //! checkout of each repository of each drive, and each drive's workspace
 //! beside them, are [`checkouts`]'s, and [`keep_checkouts`] starts their
 //! keeper with flume host, by what [`keeping_of_host`] reads at each keep
-//! (flume-host-keeps-a-main-checkout-of-each-repository). No tool is
+//! (flume-host-keeps-a-main-checkout-of-each-repository). The
+//! operating system's notice of a process's exit is [`exit`]'s. No tool is
 //! named here
 //! (code-outside-a-profile-names-no-tool).
 
@@ -32,9 +33,11 @@ pub mod attach;
 pub mod checkouts;
 pub mod clones;
 pub mod config;
+pub mod exit;
 pub mod follows;
 pub mod history;
 pub mod hold;
+pub mod mark;
 pub mod process;
 pub mod repositories;
 pub mod roles;
@@ -45,8 +48,8 @@ use crate::resident::Say;
 use config::HostConfig;
 use flume_seams::{
     HoldEnded, Host, HostConfiguration, HostRoles, HostSettings, HostSource, HostUsage, LabelHeld,
-    PlaceId, Pool, PoolNamed, RepositoryName, RoomGuard, Seconds, Secret, StartHold, Stream,
-    StreamDisplay, StreamHeld, TelemetryTable,
+    PlaceId, Pool, PoolNamed, RepositoryName, RoomGuard, Seconds, Secret, SetVersions, StartHold,
+    Stream, StreamDisplay, StreamHeld, TelemetryTable,
 };
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
@@ -341,6 +344,14 @@ impl Host for RealHost {
         std::thread::sleep(Duration::from_secs(seconds));
     }
 
+    /// The host's last boot, read once in this process and kept: a boot
+    /// does not move while a process runs
+    /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    fn booted_at(&self) -> Option<Seconds> {
+        static BOOTED: OnceLock<Option<Seconds>> = OnceLock::new();
+        *BOOTED.get_or_init(self::process::booted)
+    }
+
     fn secret(&self) -> Secret {
         let mut bytes = [0u8; 32];
         File::open("/dev/urandom")
@@ -398,6 +409,10 @@ impl Host for RealHost {
 
     fn telemetry(&self) -> Option<TelemetryTable> {
         self.config.telemetry.clone()
+    }
+
+    fn set_versions(&self) -> Option<SetVersions> {
+        self.config.set.clone()
     }
 
     fn recipient(&self) -> Option<String> {
@@ -662,6 +677,20 @@ mod tests {
             std::fs::canonicalize(&launcher).expect("the launcher is a file"),
             std::fs::canonicalize(&running).expect("the running executable is a file"),
         );
+    }
+
+    /// The seam-contracts spec's scenario "The real host's boot": a time
+    /// before this process started, and before now.
+    #[test]
+    fn the_real_host_booted_before_this_process_started() {
+        let state = std::env::temp_dir().join("flume-boot-test");
+        let host = super::RealHost::new(&state, super::HostConfig::default(), None);
+        let booted = host.booted_at().expect("the host's boot reads");
+        let started =
+            super::process::started(std::process::id()).expect("this process's start reads");
+        assert!(booted < started, "booted at {booted}, started at {started}");
+        assert!(booted < host.now(), "booted at {booted}");
+        assert_eq!(host.booted_at(), Some(booted), "kept");
     }
 
     /// The agent-processes spec's scenario "The runtime folder kept".

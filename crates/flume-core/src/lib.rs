@@ -18,6 +18,7 @@ mod answer;
 mod answer_takes;
 pub mod atoms;
 mod base;
+mod base_settles;
 mod batch;
 mod chart;
 mod clones;
@@ -43,6 +44,7 @@ mod live;
 mod live_controls;
 pub mod message;
 mod notes;
+mod observe;
 mod offers;
 mod open;
 mod open_sessions;
@@ -81,6 +83,8 @@ pub use acts::{Answering, Retry};
 pub use agent_acts::ANSWER_RECORDED_WITHIN;
 pub use answer::*;
 pub use answer_takes::take_words;
+pub use base_settles::BaseSettles;
+pub use deliveries::DeliveriesRead;
 pub use ends::{confirm_command, end_words, notice, notice_to, what_ended};
 pub use fixes::cause_words;
 pub use held::Step;
@@ -88,6 +92,7 @@ pub use kinds_lock::{KindsLock, LockOf};
 pub use launch::{Lack, Lacking, PARAMS_FILE};
 pub use line::{notes_words, wait_word, NOT_ITS_AGENT};
 pub use live_controls::ControlsDone;
+pub use observe::{HostStarted, Look, Watches};
 pub use offers::{LeaseLapses, OffersDecided};
 pub use own::shaped_as_credential;
 pub use prompt::{group_name, way_to_stop_short, KINDS_WORDS, ONE_WAY_TO_ASK};
@@ -98,8 +103,9 @@ pub use repository::{KindLands, MergeQueueBound, RepositoryStatus};
 pub use room::{HostCapacity, StreamCapacity, WaitingStage};
 pub use settle::WatchBegun;
 pub use start_record::{
-    variable_digest, AGENT_VARIABLE, PLACE_ID_VARIABLE, PLACE_VARIABLE, STAGE_VARIABLE,
-    TELEMETRYS_OWN, TERMINALS_OWN,
+    read_record, record_path, variable_digest, AGENT_VARIABLE, CONFLICT_REVISION_VARIABLE,
+    PLACE_ID_VARIABLE, PLACE_VARIABLE, RECORD_VARIABLE, STAGE_VARIABLE, TELEMETRYS_OWN,
+    TERMINALS_OWN,
 };
 pub use wait::{session_words, WaitFor, WAIT_POLL};
 pub use worktree_claims::WorktreeClaims;
@@ -203,11 +209,12 @@ pub struct Engine {
     /// engine over the fakes and each command's do
     /// (a-readiness-runs-beside-its-places-task).
     beside: Option<Beside>,
-    /// Each store's delivery events as this engine last read them, and
-    /// what one reading of them owes
+    /// Each store's delivery events as they were last read, and what one
+    /// reading of them owes: flume host's one memory, which it gives every
+    /// engine it builds, or the engine's own
     /// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it,
     /// a-reader-keeps-its-own-position).
-    reading: Mutex<deliveries::Reading>,
+    reading: Arc<DeliveriesRead>,
     /// The claims of the hand-overs in flight, which flume host holds and
     /// every other process reaches through its socket; an engine built
     /// with none holds its own in its memory
@@ -226,6 +233,15 @@ pub struct Engine {
     /// one memory, which it gives every engine it builds, or the engine's
     /// own.
     lapses: Arc<LeaseLapses>,
+    /// The watch armed on each start's agent's exit, and the wake each
+    /// calls: flume host's one memory, which it gives every engine it
+    /// builds, or the engine's own
+    /// (an-agent-lives-until-its-machine-sends-its-exit).
+    watches: Arc<Watches>,
+    /// The memo of each start's life that the status this engine answers
+    /// now reads through, so it reads each start's watch once; none
+    /// outside a status (one-observation-says-whether-a-starts-agent-lives).
+    seen: Mutex<Option<Arc<observe::Seen>>>,
 }
 
 /// The repositories and bases whose queue a command, or one watch's
@@ -339,11 +355,13 @@ impl Engine {
             stepped: Stepped::default(),
             settling: Mutex::default(),
             beside: None,
-            reading: Mutex::default(),
+            reading: Arc::default(),
             claims: Arc::new(HeldClaims::default()),
             submitter: None,
             worktree_claims: Arc::default(),
             lapses: Arc::default(),
+            watches: Arc::default(),
+            seen: Mutex::default(),
         }
     }
 
@@ -419,6 +437,21 @@ impl Engine {
     /// `lapses`, flume host's one memory, shared by every engine it builds.
     pub fn with_lease_lapses(self, lapses: Arc<LeaseLapses>) -> Engine {
         Engine { lapses, ..self }
+    }
+
+    /// The engine keeping each start's watch in `watches`, flume host's
+    /// one memory, shared by every engine it builds, so a watch armed by
+    /// one settle is read by the next.
+    pub fn with_watches(self, watches: Arc<Watches>) -> Engine {
+        Engine { watches, ..self }
+    }
+
+    /// The engine keeping what it read of each store's deliveries, and what
+    /// they owe, in `reading`, flume host's one memory, shared by every
+    /// engine it builds, so each store is read from 0 once
+    /// (a-reader-keeps-its-own-position).
+    pub fn with_deliveries_read(self, reading: Arc<DeliveriesRead>) -> Engine {
+        Engine { reading, ..self }
     }
 
     /// The engine reaching the claims of the hand-overs in flight through

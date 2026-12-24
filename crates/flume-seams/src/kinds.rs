@@ -289,9 +289,11 @@ pub enum Deliverable {
     ChangeWritten,
     TasksTicked,
     ChangeArchived,
-    /// A file at the path, relative to the place, or under `{{state}}`,
-    /// the place's own folder beside its held state
-    /// (a-report-kept-beside-the-held-state-goes-with-the-place).
+    /// A file at the path under `{{state}}`, the place's own folder beside
+    /// its held state, where no gate reads it; a place held from before
+    /// that rule may name one relative to the place, read inside it
+    /// (a-report-kept-beside-the-held-state-goes-with-the-place,
+    /// a-steps-report-is-written-where-no-gate-reads).
     Report {
         path: String,
     },

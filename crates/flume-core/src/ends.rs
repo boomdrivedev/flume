@@ -18,6 +18,7 @@
 //! stands pending, and it goes once every end is delivered or its caller
 //! drops it.
 
+use crate::acts::unanswered_start;
 use crate::answer::and_list;
 use crate::prompt::group_name;
 use crate::{Engine, Step};
@@ -30,7 +31,9 @@ pub const NOTICE_BRIEF: usize = 60;
 /// place, its brief's first line cut at [`NOTICE_BRIEF`] characters, what
 /// ended, until when a stop-short's agent is kept open for its answer,
 /// the end's key, for a stage flume ended short for its quiet agent the
-/// one command that clears it ([`clear_command`]), and the command that
+/// one command that clears it ([`clear_command`]), for an agent that
+/// outlives its start the one that ends it by force, where flume would take
+/// it ([`unanswered_start`]), and the command that
 /// reads it whole: `flume inbox` where the place, as `held` gives it when
 /// the end's delivery is recorded, waits on a move of its caller's, which
 /// gives the question and how to answer it, and `flume status <place>`
@@ -55,6 +58,9 @@ pub fn notice(held: &HeldState, of: &EndOf) -> String {
     // (a-stuck-stage-ends-short-in-flumes-words-with-one-notice,
     // a-stage-that-proposes-waits-on-the-persons-round-in-boom).
     let clear = match of {
+        EndOf::Outlives { stage, .. } if unanswered_in(held).is_none() => {
+            format!("; end it by force: {}", force_command(held, stage))
+        }
         EndOf::Stage { stage, end, .. }
             if end.idle_since.is_some() || end.no_round_on.is_some() =>
         {
@@ -62,11 +68,88 @@ pub fn notice(held: &HeldState, of: &EndOf) -> String {
         }
         _ => String::new(),
     };
+    let words = match of {
+        EndOf::Outlives { stage, start, .. } => outlives_words(held, stage, *start),
+        _ => end_words(of),
+    };
     format!(
-        "flume: {short}{brief} {} [{}]{clear}; read: {read}",
-        end_words(of),
+        "flume: {short}{brief} {words} [{}]{clear}; read: {read}",
         of.end_key()
     )
+}
+
+/// The start of the place for which flume refuses every act that ends its
+/// agents, as flume last recorded each start's observation.
+fn unanswered_in(held: &HeldState) -> Option<&StartHeld> {
+    unanswered_start(held, |start| {
+        start
+            .observed
+            .as_ref()
+            .map(|observed| observed.observation.clone())
+    })
+    .map(|(start, _)| start)
+}
+
+/// The words of the end of the start `start` of `stage`, closed never
+/// begun, whose agent outlived it past its limit: the agent, that it holds
+/// room and that flume does not end it, or, where the last observation of
+/// it is unknown, that the terminal has not answered whether it runs. Where
+/// flume refuses the forced end, for this start or another of the place,
+/// they say that there is nothing to run, and until when
+/// (a-start-holds-room-only-while-its-agent-lives,
+/// flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
+fn outlives_words(held: &HeldState, stage: &str, start: u32) -> String {
+    let start = held
+        .stages
+        .iter()
+        .filter(|held| held.name == stage)
+        .filter_map(|held| held.start.as_ref())
+        .find(|held| held.n == start);
+    let agent = start.map_or_else(
+        || "its agent".to_string(),
+        |start| format!("its agent {}", start.identity),
+    );
+    let unread = start
+        .and_then(|start| start.observed.as_ref())
+        .is_some_and(|observed| matches!(observed.observation, Observation::Unknown { .. }));
+    if unread && start.is_some_and(|start| start.unanswered.is_some()) {
+        return format!(
+            "{stage} was closed never begun, and past its limit the terminal has not answered whether {agent} runs. It is unknown, and holds its room until the terminal answers. There is nothing to run: until then flume refuses a stop, a retry or a drop of this place, forced or not."
+        );
+    }
+    let words = if unread {
+        format!(
+            "{stage} was closed never begun, and past its limit the terminal has not answered whether {agent} runs: it holds room until the terminal answers, and flume ends nothing before"
+        )
+    } else {
+        format!(
+            "{stage} was closed never begun, and {agent} outlives it past its limit: it is not quiet, so it holds room until it exits, and flume does not end it"
+        )
+    };
+    match unanswered_in(held) {
+        Some(other) => format!(
+            "{words}. There is nothing to run: the terminal has not answered whether anything of {} runs, and until it does flume refuses a stop, a retry or a drop of this place, forced or not.",
+            other.identity
+        ),
+        None => words,
+    }
+}
+
+/// The one command that ends by force the agent of a start of `stage`
+/// closed never begun: `flume stop <place> --force`, which starts nothing,
+/// and in a statechart place, whose sessions stand side by side, the retry
+/// that names the session while its stage works.
+fn force_command(held: &HeldState, stage: &str) -> String {
+    let works = held
+        .stages
+        .iter()
+        .position(|held| held.name == stage)
+        .is_some_and(|index| crate::chart::works(held, index));
+    if held.chart.is_some() && works {
+        format!("{} --force", clear_command(held, stage))
+    } else {
+        format!("flume stop {} --force", held.place.short())
+    }
 }
 
 /// The one command that clears a stage flume ended short for its quiet
@@ -238,12 +321,16 @@ pub fn what_ended(of: &EndOf) -> String {
             "{stage} agent waiting on its own work past its limit: {}, so flume neither reads it quiet nor ends it",
             and_list(&tasks.iter().map(OwnTask::words).collect::<Vec<_>>())
         ),
+        EndOf::Outlives { stage, start, .. } => format!(
+            "{stage} agent outlives its start {start}, closed never begun, past its limit: it holds room, and flume does not end it"
+        ),
         EndOf::Stall { waiting, .. } => format!("stalled: {waiting}"),
         EndOf::Over {
             over,
             words: Some(words),
         } => format!("{}: {words}", over.word()),
         EndOf::Over { over, .. } => over.word().into(),
+        EndOf::Nothing { words } => words.clone(),
     }
 }
 
@@ -309,9 +396,15 @@ impl Engine {
         // The made lines go with the place's folder, so the document kept
         // for its ends holds none of them
         // (a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it).
+        // Its tidy ended every agent of it, so no start of the document
+        // kept is live (one-observation-says-whether-a-starts-agent-lives).
+        let now = self.host.now();
         for stage in &mut kept.stages {
-            if let Some(start) = stage.start.as_mut() {
-                start.live = false;
+            if let Some(start) = stage.start.as_mut().filter(|start| !start.exited()) {
+                start.observed = Some(Observed {
+                    observation: Observation::Exited { exit: Exit::Ended },
+                    at: now,
+                });
             }
             if let Some(end) = stage.end.as_mut() {
                 end.made.clear();
@@ -379,14 +472,22 @@ impl Engine {
     /// The tidied documents of the place `id` names: the one under that
     /// id, and those kept for the place at that location.
     pub(crate) fn tidied_of(&self, id: &PlaceId) -> Vec<PlaceId> {
-        self.store
-            .read_every()
-            .into_iter()
-            .filter(|read| matches!(read.state.phase, Phase::Tidied { .. }))
-            .filter(|read| read.state.place.id == *id || read.state.place.location == id.0)
-            .map(|read| read.state.place.id)
+        tidied_in(&self.every_held(), id)
+            .map(|held| held.place.id.clone())
             .collect()
     }
+}
+
+/// The tidied documents of `every` of the place `id` names, as
+/// [`Engine::tidied_of`] gives them.
+pub(crate) fn tidied_in<'a>(
+    every: &'a [HeldState],
+    id: &'a PlaceId,
+) -> impl Iterator<Item = &'a HeldState> {
+    every
+        .iter()
+        .filter(|held| matches!(held.phase, Phase::Tidied { .. }))
+        .filter(move |held| held.place.id == *id || held.place.location == id.0)
 }
 
 #[cfg(test)]

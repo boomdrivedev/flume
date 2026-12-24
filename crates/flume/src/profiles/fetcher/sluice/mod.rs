@@ -16,11 +16,14 @@
 //! default branch is one `refresh` of `origin` with no branch, at which
 //! sluice host sets `origin/HEAD` where it is unset; a repository with no
 //! `origin` is recorded with no ask. The copies are those of sluice host's
-//! overview, as the sluice merge queue profile reads them.
+//! overview, as the sluice merge queue profile reads them, and for a
+//! status they end by its moment and are the last overview's where sluice
+//! host does not answer by then. Each ask ends at its process's halt
+//! (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
 //!
-//! A sluice host whose hello names a release before [`LEAST_RELEASE`], the
-//! first that answers the `refresh` ask, or names none, is refused with no
-//! ask. No socket, an `error` line or no line within the socket client's
+//! A sluice host whose hello names a version before [`least_version`], by
+//! SemVer precedence, the first that answers the `refresh` ask, or names
+//! none, read as weir-resident reads a version, is refused with no ask. No socket, an `error` line or no line within the socket client's
 //! bound is refused in the socket's words. The fetcher starts no sluice
 //! host, no `sluice` command and no git
 //! (the-service-manager-starts-each-resident,
@@ -28,15 +31,22 @@
 
 use crate::git::Reader;
 use crate::profiles::merge_queue::sluice::{ask, folder_of, Sluice, REFRESH};
-use flume_seams::{CopiesRead, Fetcher, HeadFor, MergeQueue as _, RemoteHead, Revision, ORIGIN};
+use crate::version::Version;
+use flume_seams::{
+    CopiesBy, CopiesRead, Fetcher, HeadFor, MergeQueue as _, RemoteHead, Revision, ORIGIN,
+};
 use serde_json::Value;
+use std::time::Instant;
+use weir_bounded::Halt;
 
 /// The profile's name in the host's configuration, `[host] fetcher`.
 pub const NAME: &str = "sluice";
 
-/// The first release of sluice whose sluice host answers the `refresh`
+/// The first version of sluice whose sluice host answers the `refresh`
 /// ask (the-head-of-a-branch-is-asked-as-sluices-refresh-of-the-branch).
-pub const LEAST_RELEASE: (u64, u64, u64) = (0, 129, 0);
+pub fn least_version() -> Version {
+    Version::new(0, 129, 0)
+}
 
 /// The host's fetcher through sluice host's socket, which the sluice
 /// merge queue profile finds and asks.
@@ -54,6 +64,15 @@ impl SluiceFetcher {
         }
     }
 
+    /// The fetcher whose asks end once `halt` is set, as the sluice merge
+    /// queue profile's do
+    /// (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
+    pub fn with_halt(self, halt: Halt) -> SluiceFetcher {
+        SluiceFetcher {
+            queue: self.queue.with_halt(halt),
+        }
+    }
+
     /// The fetcher asking through `queue`, the sluice merge queue profile,
     /// its variables and its socket among it.
     pub fn over(queue: Sluice) -> SluiceFetcher {
@@ -61,13 +80,12 @@ impl SluiceFetcher {
     }
 
     /// `ask`, a `refresh`, asked of sluice host on its socket once its
-    /// hello names a release that answers it: its `output`, or why there
-    /// is none, with no ask where the release is too old.
+    /// hello names a version that answers it: its `output`, or why there
+    /// is none, with no ask where the version is too old.
     fn refreshed(&self, ask: &Value) -> Result<ask::Output, String> {
         let host = self
             .queue
-            .socket()
-            .and_then(|socket| ask::Host::hello(&socket))
+            .host()
             .map_err(|reason| format!("sluice refresh: {reason}"))?;
         answers_refresh(host.version())?;
         host.changed(ask)
@@ -76,21 +94,23 @@ impl SluiceFetcher {
 }
 
 /// Whether the sluice host whose hello named `version` answers the
-/// `refresh` ask: where it names a release from [`LEAST_RELEASE`] on, and
-/// otherwise the words the ask is refused with, what sluice host named and
-/// the release flume needs.
+/// `refresh` ask: where it names a version from [`least_version`] on, by
+/// SemVer precedence, read as flume reads every version,
+/// [`Version::parse`], and otherwise the words the ask is refused with,
+/// what sluice host named and the version flume needs. A prerelease of
+/// 0.129.0 is before it, and one past it answers.
 fn answers_refresh(version: Option<&str>) -> Result<(), String> {
+    let least = least_version();
     let said = match version.map(str::trim).filter(|version| !version.is_empty()) {
-        Some(version) => match crate::release::of(version) {
-            Some(release) if release >= LEAST_RELEASE => return Ok(()),
+        Some(version) => match Version::parse(version) {
+            Some(named) if named >= least => return Ok(()),
             Some(_) => format!("sluice host {version} answers no refresh ask"),
-            None => format!("sluice host's hello named {version}, which names no release"),
+            None => format!("sluice host's hello named {version}, which is no version"),
         },
         None => "sluice host's hello named no version".to_string(),
     };
-    let (major, minor, patch) = LEAST_RELEASE;
     Err(format!(
-        "{said}; flume needs sluice {major}.{minor}.{patch} or later, the first whose sluice host answers the head ask"
+        "{said}; flume needs sluice {least} or later, the first whose sluice host answers the head ask"
     ))
 }
 
@@ -190,6 +210,18 @@ impl Fetcher for SluiceFetcher {
     /// profile reads them.
     fn copies(&self, repository: &str) -> CopiesRead {
         self.queue.copies(repository)
+    }
+
+    /// The `copies` of sluice host's overview, read by `until`; where it
+    /// does not answer by then, its last overview's, as the sluice merge
+    /// queue profile keeps it, with its time and why
+    /// (a-read-holds-each-change-before-its-ask-and-waits-for-no-pass).
+    fn read_copies(&self, repository: &str, until: Instant) -> CopiesBy {
+        let read = self.queue.read_repository(repository, &[], until);
+        CopiesBy {
+            copies: read.copies,
+            last_read: read.last_read,
+        }
     }
 
     /// `sluice refresh`, the merge queue profile's own text, formed with

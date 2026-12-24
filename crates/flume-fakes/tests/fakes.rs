@@ -6,6 +6,7 @@ use flume_fakes::*;
 use flume_seams::*;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 fn identity(stage: &str, start: u32) -> Identity {
     Identity {
@@ -37,6 +38,17 @@ fn the_clock_moves_only_when_advanced_or_slept_on() {
     host.sleep(60);
     assert_eq!(host.now(), at + 90);
     assert_eq!(host.log.calls(), vec!["sleep 60"]);
+}
+
+#[test]
+fn the_fake_host_reboots() {
+    // seam-fakes: the fake host reboots, giving no boot time before.
+    let host = FakeHost::default();
+    assert_eq!(host.booted_at(), None);
+    let before = host.now();
+    host.reboot();
+    assert_eq!(host.booted_at(), Some(before + 1));
+    assert_eq!(host.now(), before + 1, "the clock reads the boot");
 }
 
 #[test]
@@ -229,9 +241,6 @@ fn the_agents_answers_are_settable_unknowns_among_them() {
         2,
         "each reading logged"
     );
-    assert_eq!(agent.ended(folder, &who), Reading::No);
-    agent.set_ended(&who, Reading::Yes);
-    assert_eq!(agent.ended(folder, &who), Reading::Yes);
     agent.no_send_back();
     agent.no_on_quiet();
     agent.no_guard();
@@ -256,7 +265,6 @@ fn a_new_fake_agent_builds_its_default_parts() {
         Part::Received,
         Part::Asking,
         Part::OwnWork,
-        Part::Ended,
         Part::LastWords,
         Part::SendBack,
         Part::Guard,
@@ -297,7 +305,6 @@ fn the_agents_record_is_read_in_its_folder_alone() {
     assert_eq!(agent.asking("/state/fix--one", &who), Reading::No);
     assert_eq!(agent.asking("/state/fix--two", &who), Reading::Unknown);
     assert_eq!(agent.own_work("/state/fix--two", &who), Reading::Unknown);
-    assert_eq!(agent.ended("/state/fix--two", &who), Reading::Unknown);
     assert_eq!(
         agent.received("/state/fix--two", &who, "go"),
         Received::Unknown
@@ -866,12 +873,10 @@ fn a_carried_start_scripted_to_end_before_its_word() {
     assert_ne!(terminal.state(&carried), AgentState::Stopped);
     assert_eq!(agent.started(folder, &carried), Reading::No);
     assert_eq!(terminal.state(&carried), AgentState::Stopped);
-    assert_eq!(agent.ended(folder, &carried), Reading::Yes);
 
     let fresh = identity("code", 3);
     opened(&fresh, None);
     assert_eq!(agent.started(folder, &fresh), Reading::Yes);
-    assert_eq!(agent.ended(folder, &fresh), Reading::No);
     assert_ne!(terminal.state(&fresh), AgentState::Stopped);
 }
 
@@ -1084,6 +1089,52 @@ fn the_terminals_states_follow_the_fake_clock() {
 }
 
 /// What a place submits from its worktree at `head`.
+/// The seam-fakes spec's scenario "Each thing an open leaves".
+#[test]
+fn the_fake_terminal_scripts_an_open_with_no_answer() {
+    let terminal = FakeTerminal::new(Arc::new(FakeHost::default()));
+    let wake: flume_seams::Wake = Arc::new(|| {});
+    let heard = |who: &Identity| terminal.watch(who, wake.clone()).heard();
+    let why = "no answer within 10 seconds";
+    let three = [
+        identity("code", 1),
+        identity("code", 2),
+        identity("code", 3),
+    ];
+    for who in &three {
+        terminal.leave_next_unanswered(why);
+        let opened = terminal.open(
+            &place_ref(),
+            "/state/fix--one",
+            &AgentCommand::default(),
+            who,
+            &OpenIn::Own,
+            None,
+        );
+        assert_eq!(opened, Opened::Unanswered { why: why.into() }, "{who}");
+        assert_eq!(terminal.state(who), AgentState::Unknown, "{who}");
+        assert_eq!(heard(who), Heard::Lost { why: why.into() }, "{who}");
+        assert!(
+            matches!(terminal.close(who), Closed::Refused { .. }),
+            "{who}'s close before the terminal answers"
+        );
+    }
+    let [bare, working, nothing] = &three;
+    terminal.left_no_program(bare);
+    assert_eq!(terminal.state(bare), AgentState::Stopped);
+    assert_eq!(heard(bare), Heard::Nothing, "what it made stands");
+    assert_eq!(terminal.close(bare), Closed::Closed);
+    assert_eq!(heard(bare), Heard::Exited { exit: Exit::Gone });
+
+    terminal.came_up(working, AgentState::Working);
+    assert_eq!(terminal.state(working), AgentState::Working);
+    assert_eq!(heard(working), Heard::Nothing);
+
+    terminal.left_nothing(nothing);
+    assert_eq!(terminal.state(nothing), AgentState::Stopped);
+    assert_eq!(heard(nothing), Heard::Exited { exit: Exit::Gone });
+}
+
 fn worktree(head: Revision) -> SubmitHead {
     SubmitHead::Worktree { head }
 }
@@ -1266,6 +1317,83 @@ fn landed_id(queue: &FakeMergeQueue) -> String {
 }
 
 #[test]
+fn the_fake_merge_queue_names_a_conflicts_entries_and_reads_one_by_its_id() {
+    // seam-fakes: a conflict contested by an entry ahead.
+    let git = FakeGit::new();
+    let base = git.init("/r", "main");
+    let queue = FakeMergeQueue::new(git.clone());
+    git.set_branch("/r", "bolt/a", &base);
+    git.commit("/r", "bolt/a", &["README.md"]);
+    let ahead = queue.hand_submission("/r", "bolt/a", "main", SubmissionState::Waiting);
+    queue.plan_entry(&ahead.id, Plan::Hold);
+    let entry = Contester {
+        id: ahead.id.clone(),
+        from: "bolt/a".into(),
+    };
+    let at = PlaceRef {
+        location: "/r/places/bolt--b".into(),
+        branch: "bolt/b".into(),
+        ..place_ref()
+    };
+    git.set_branch("/r", "bolt/b", &base);
+    let head = worktree(git.commit("/r", "bolt/b", &["README.md"]));
+    queue.plan_submits(vec![Plan::ConflictWith(
+        vec!["README.md".into()],
+        format!("conflict on main: README.md with #{}", ahead.id),
+        vec![entry.clone()],
+    )]);
+    submitted(queue.submit(&at, &head));
+    queue.run_round("/r", "main");
+    let SubmissionRead::Found { submission } = queue.read_submission("/r", "bolt/b").read else {
+        panic!("bolt/b's record");
+    };
+    match submission.state {
+        SubmissionState::Conflict { files, with, .. } => {
+            assert_eq!(files, vec!["README.md".to_string()]);
+            assert_eq!(with, vec![entry.clone()], "the record names the entry");
+        }
+        other => panic!("bolt/b came to {other:?}"),
+    }
+    match outcomes(queue.inbox(&at)).as_slice() {
+        [SubmissionOutcome::Conflict { files, with, .. }] => {
+            assert_eq!(files, &vec!["README.md".to_string()]);
+            assert_eq!(with, &vec![entry.clone()], "the outcome names the entry");
+        }
+        other => panic!("bolt/b's outcomes {other:?}"),
+    }
+    match queue.read_entry("/r", "main", &ahead.id) {
+        SubmissionRead::Found { submission } => {
+            assert_eq!(submission.branch, "bolt/a");
+            assert!(submission.state.open(), "{:?}", submission.state);
+        }
+        other => panic!("the entry ahead read {other:?}"),
+    }
+    queue.decide("/r", "bolt/a", Plan::Land);
+    let landed = git.branch_head("/r", "main").expect("main");
+    assert_eq!(
+        queue.read_entry("/r", "main", &ahead.id),
+        SubmissionRead::Found {
+            submission: Submission {
+                state: SubmissionState::Landed { commit: landed },
+                ..ahead.clone()
+            }
+        }
+    );
+    assert_eq!(queue.read_entry("/r", "main", "999"), SubmissionRead::None);
+    let reads: Vec<String> = queue
+        .log
+        .calls()
+        .into_iter()
+        .filter(|call| call.starts_with("read_entry"))
+        .collect();
+    let named = format!("read_entry #{} of main", ahead.id);
+    assert_eq!(
+        reads,
+        vec![named.clone(), named, "read_entry #999 of main".to_string()]
+    );
+}
+
+#[test]
 fn the_merge_queues_outcomes_are_planned() {
     let git = FakeGit::new();
     let base = git.init("/r", "main");
@@ -1293,7 +1421,8 @@ fn the_merge_queues_outcomes_are_planned() {
             SubmissionOutcome::Conflict {
                 files: vec!["a".into()],
                 base: base.clone(),
-                words: "conflicts with main".into()
+                words: "conflicts with main".into(),
+                with: vec![],
             },
         ],
         "a withdrawal is never in the inbox"
@@ -1547,12 +1676,13 @@ fn a_repository_is_read_with_its_copies_and_only_the_branches_asked() {
     let git = FakeGit::new();
     git.init("/r", "main");
     let queue = FakeMergeQueue::new(git.clone());
-    let read = queue.read_repository("/r", &[]);
+    let until = Instant::now() + Duration::from_secs(10);
+    let read = queue.read_repository("/r", &[], until);
     assert_eq!(read.submissions, vec![]);
     assert_eq!(read.copies, CopiesRead::Read { copies: vec![] });
     assert_eq!(queue.log.count("read_submission"), 0, "no submission read");
     assert_eq!(queue.log.count("copies"), 1, "the copies read");
-    let read = queue.read_repository("/r", &["fix/one", "fix/two"]);
+    let read = queue.read_repository("/r", &["fix/one", "fix/two"], until);
     assert_eq!(read.submissions.len(), 2, "one for each branch");
     assert_eq!(
         queue.log.of("read_submission"),
@@ -1585,7 +1715,8 @@ fn a_conflict_at_submit_is_answered_and_owed_until_confirmed() {
         SubmissionOutcome::Conflict {
             files: vec!["a".into()],
             base,
-            words: "conflict on main: a with #1".into()
+            words: "conflict on main: a with #1".into(),
+            with: vec![],
         }
     );
     assert!(matches!(
@@ -1663,6 +1794,7 @@ fn the_fake_merge_queue_scripts_a_forecast() {
         files: vec!["README.md".into()],
         with: vec!["#7".into()],
         words: "would conflict: README.md with #7".into(),
+        entries: vec![],
     };
     queue.answer_forecast("/r", "train/x", conflict.clone());
     assert_eq!(queue.forecast("/r", "train/x", "main"), conflict);
@@ -1782,6 +1914,7 @@ fn the_fake_merge_queue_scripts_a_take() {
             files: vec!["README.md".into()],
             base: Some(again.clone()),
             words: "README.md conflicts".into(),
+            with: vec![],
         }
     );
     submitted(queue.take(&bolt, &again));
@@ -3709,14 +3842,11 @@ fn a_fake_agents_session_ended_after_its_stop_short() {
     }
     agent.ends_after_stop_short(&asking);
     assert_eq!(terminal.state(&asking), AgentState::Waiting, "before");
-    assert_eq!(agent.ended(folder, &asking), Reading::No, "before");
     agent.stopped_short(&asking);
     agent.stopped_short(&other);
     host.advance(3600);
     assert_eq!(terminal.state(&asking), AgentState::Stopped);
-    assert_eq!(agent.ended(folder, &asking), Reading::Yes);
     assert_eq!(terminal.state(&other), AgentState::Waiting);
-    assert_eq!(agent.ended(folder, &other), Reading::No);
     let ended: Vec<String> = agent
         .log
         .calls()
@@ -4232,6 +4362,30 @@ fn the_fake_store_reads_back_a_file_put_under_a_folder() {
 }
 
 #[test]
+fn the_fake_terminal_scripts_that_it_holds_no_agent() {
+    let terminal = FakeTerminal::new(Arc::new(FakeHost::default()));
+    let agent = identity("code", 1);
+    terminal.open(
+        &place_ref(),
+        "/host/state/flume/r%places%fix--one",
+        &AgentCommand::default(),
+        &agent,
+        &OpenIn::Own,
+        None,
+    );
+    let watch = terminal.watch(&agent, Arc::new(|| {}));
+    assert!(terminal.holds_agents());
+    terminal.holds_nothing();
+    assert!(!terminal.holds_agents());
+    assert_eq!(terminal.state(&agent), AgentState::Unknown);
+    assert!(matches!(terminal.close(&agent), Closed::Refused { .. }));
+    assert_eq!(watch.heard(), Heard::Nothing);
+    terminal.kill(&agent);
+    assert_eq!(terminal.state(&agent), AgentState::Unknown);
+    assert!(matches!(watch.heard(), Heard::Exited { .. }));
+}
+
+#[test]
 fn the_fake_terminal_keeps_a_run_and_scripts_its_state() {
     // A run is taken as an open is, logged `run` with no `open`, its
     // command kept whole; a second run under its identity is refused while
@@ -4674,4 +4828,360 @@ fn the_fake_claim_store_scripts_the_sends_of_each_drive() {
         },
         "a drive with no send given, once it reads again"
     );
+}
+
+/// A wake that counts its calls, and the count.
+fn counted_wake() -> (Wake, Arc<std::sync::atomic::AtomicUsize>) {
+    let woken = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counter = woken.clone();
+    let wake: Wake = Arc::new(move || {
+        counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    });
+    (wake, woken)
+}
+
+fn woken(count: &std::sync::atomic::AtomicUsize) -> usize {
+    count.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// The seam-fakes spec's scenario "Each way an exit is heard".
+#[test]
+fn the_fake_terminal_sends_each_watched_exit() {
+    let host = Arc::new(FakeHost::default());
+    let terminal = FakeTerminal::new(host.clone());
+    let opened = |who: &Identity| {
+        terminal.open(
+            &place_ref(),
+            "/state/fix--one",
+            &AgentCommand::default(),
+            who,
+            &OpenIn::Own,
+            None,
+        );
+    };
+    let ended = Heard::Exited { exit: Exit::Ended };
+
+    // Killed: nothing before, the exit after, the wake called once.
+    let killed = identity("code", 1);
+    opened(&killed);
+    let (wake, count) = counted_wake();
+    let watch = terminal.watch(&killed, wake);
+    assert_eq!(watch.heard(), Heard::Nothing, "a killed agent, before");
+    terminal.kill(&killed);
+    assert_eq!(woken(&count), 1, "a killed agent's wake");
+    assert_eq!(watch.heard(), ended, "a killed agent");
+    assert_eq!(watch.heard(), ended, "a killed agent, again");
+    assert_eq!(woken(&count), 1, "a killed agent's wake, once");
+    let of = |operation: &str| {
+        terminal
+            .log
+            .of(operation)
+            .into_iter()
+            .filter(|line| *line == format!("{operation} {killed}"))
+            .count()
+    };
+    assert_eq!(
+        (of("watch"), of("heard")),
+        (1, 3),
+        "one arm and each read of it logged"
+    );
+
+    // Closed.
+    let closed = identity("code", 2);
+    opened(&closed);
+    let (wake, count) = counted_wake();
+    let watch = terminal.watch(&closed, wake);
+    assert_eq!(terminal.close(&closed), Closed::Closed);
+    assert_eq!(woken(&count), 1, "a closed agent's wake");
+    assert_eq!(watch.heard(), ended, "a closed agent");
+
+    // Scheduled stopped: heard once the clock passes it.
+    let scheduled = identity("code", 3);
+    opened(&scheduled);
+    terminal.schedule(&scheduled, host.now() + 60, AgentState::Stopped);
+    let (wake, count) = counted_wake();
+    let watch = terminal.watch(&scheduled, wake);
+    assert_eq!(watch.heard(), Heard::Nothing, "a scheduled stop, before");
+    host.advance(60);
+    assert_eq!(watch.heard(), ended, "a scheduled stop");
+    assert_eq!(woken(&count), 1, "a scheduled stop's wake");
+
+    // Held back, then sent with its code.
+    let held = identity("code", 4);
+    opened(&held);
+    let (wake, count) = counted_wake();
+    let watch = terminal.watch(&held, wake);
+    terminal.hold_exit(&held);
+    terminal.set_state(&held, AgentState::Stopped);
+    assert_eq!(terminal.state(&held), AgentState::Stopped, "a held agent");
+    assert_eq!(watch.heard(), Heard::Nothing, "a held exit");
+    assert_eq!(woken(&count), 0, "a held exit's wake");
+    terminal.send_exit(&held, Exit::Code { code: 3 });
+    assert_eq!(woken(&count), 1, "a sent exit's wake");
+    assert_eq!(
+        watch.heard(),
+        Heard::Exited {
+            exit: Exit::Code { code: 3 }
+        },
+        "a sent exit"
+    );
+
+    // No sender yet.
+    let unsent = identity("code", 5);
+    opened(&unsent);
+    terminal.no_sender(&unsent);
+    let (wake, count) = counted_wake();
+    let watch = terminal.watch(&unsent, wake);
+    assert_eq!(watch.heard(), Heard::NotYet, "no sender");
+    assert_eq!(woken(&count), 0, "no sender's wake");
+
+    // Out of reach, lost for good, then brought back for a new watch.
+    let lost = identity("code", 6);
+    opened(&lost);
+    let (wake, count) = counted_wake();
+    let watch = terminal.watch(&lost, wake);
+    terminal.lose(&lost);
+    let out = Heard::Lost {
+        why: FAKE_LOST.into(),
+    };
+    assert_eq!(woken(&count), 1, "a lost sender's wake");
+    assert_eq!(watch.heard(), out, "a lost sender");
+    let (wake, again) = counted_wake();
+    assert_eq!(terminal.watch(&lost, wake).heard(), out, "armed while lost");
+    assert_eq!(woken(&again), 0, "armed while lost, its wake");
+    terminal.reach(&lost);
+    assert_eq!(watch.heard(), out, "lost for good");
+    let (wake, _) = counted_wake();
+    let back = terminal.watch(&lost, wake);
+    assert_eq!(back.heard(), Heard::Nothing, "armed once reached");
+
+    // Brought back bare: the watch on the start's run hears its exit, and
+    // one armed after hears the run gone.
+    let bare = identity("code", 7);
+    opened(&bare);
+    let (wake, count) = counted_wake();
+    let watch = terminal.watch(&bare, wake);
+    terminal.forget_all();
+    assert_eq!(woken(&count), 1, "a forgotten agent's wake");
+    assert_eq!(watch.heard(), ended, "a forgotten agent");
+    terminal.resume(&bare);
+    assert_eq!(terminal.state(&bare), AgentState::Waiting, "brought back");
+    let (wake, count) = counted_wake();
+    assert_eq!(
+        terminal.watch(&bare, wake).heard(),
+        Heard::Exited { exit: Exit::Gone },
+        "armed after a bare bring-back"
+    );
+    assert_eq!(woken(&count), 0, "gone at its arming, no wake");
+
+    // Never opened.
+    let (wake, _) = counted_wake();
+    assert_eq!(
+        terminal.watch(&identity("verify", 1), wake).heard(),
+        Heard::Exited { exit: Exit::Gone },
+        "never opened"
+    );
+    assert_eq!(terminal.log.of("watch").len(), 11, "each arm logged");
+}
+
+/// seam-contracts' "The seam's own read".
+#[test]
+fn a_read_that_waits_on_no_other_process_is_never_a_last_read() {
+    let git = FakeGit::new();
+    git.init("/r", "main");
+    let host = Arc::new(FakeHost::default());
+    let queue = FakeMergeQueue::new(git.clone());
+    let fetcher = FakeFetcher::new(git, host);
+    queue.hand_submission("/r", "fix/one", "main", SubmissionState::Waiting);
+    let past = Instant::now()
+        .checked_sub(Duration::from_secs(1))
+        .expect("a moment past");
+    let read = queue.read_repository("/r", &["fix/one"], past);
+    assert!(
+        matches!(read.submissions[0].read, SubmissionRead::Found { .. }),
+        "{read:?}"
+    );
+    assert_eq!(read.copies, CopiesRead::Read { copies: vec![] });
+    assert_eq!(read.last_read, None, "the queue answered as it read");
+    assert_eq!(
+        fetcher.read_copies("/r", past),
+        CopiesBy {
+            copies: CopiesRead::Read { copies: vec![] },
+            last_read: None,
+        },
+        "the fetcher answered as it read"
+    );
+}
+
+/// seam-fakes' "Silent, then answering".
+#[test]
+fn the_fake_merge_queue_goes_silent() {
+    let git = FakeGit::new();
+    git.init("/r", "main");
+    git.init("/s", "main");
+    let host = Arc::new(FakeHost::default());
+    let queue = FakeMergeQueue::new(git);
+    queue.time_reads_by(&host);
+    let copies = |refused: &str| CopiesRead::Read {
+        copies: vec![RemoteCopy {
+            remote: "origin".into(),
+            began: None,
+            ended: None,
+            refused: Some(refused.into()),
+        }],
+    };
+    let entry = queue.hand_submission("/r", "fix/one", "main", SubmissionState::Waiting);
+    let found = |submission: &Submission| {
+        vec![ReadAcross::from(SubmissionRead::Found {
+            submission: submission.clone(),
+        })]
+    };
+    queue.set_copies("/r", copies("first"));
+    let until = Instant::now() + Duration::from_secs(10);
+    let read = |repository: &str| queue.read_repository(repository, &["fix/one"], until);
+    let at = host.now();
+    let first = read("/r");
+    assert_eq!(
+        (first.copies.clone(), first.last_read.clone()),
+        (copies("first"), None)
+    );
+
+    queue.go_silent("no answer in 10s");
+    host.advance(60);
+    queue.set_copies("/r", copies("second"));
+    let silent = read("/r");
+    assert_eq!(silent.copies, copies("first"), "the first read's copies");
+    assert_eq!(silent.submissions, found(&entry), "and its submission");
+    assert_eq!(
+        silent.last_read,
+        Some(LastRead {
+            at,
+            words: "no answer in 10s".into(),
+        })
+    );
+    let other = read("/s");
+    assert_eq!(
+        other,
+        RepositoryRead {
+            submissions: vec![SubmissionRead::CouldNotRead {
+                reason: "no answer in 10s".into(),
+            }
+            .into()],
+            copies: CopiesRead::CouldNotRead {
+                reason: "no answer in 10s".into(),
+            },
+            last_read: None,
+        },
+        "a repository it gave no read of"
+    );
+
+    queue.answer_again();
+    let again = read("/r");
+    assert_eq!((again.copies, again.last_read), (copies("second"), None));
+    queue.read_at(7);
+    read("/r");
+    queue.go_silent("down");
+    assert_eq!(
+        read("/r").last_read.map(|read| read.at),
+        Some(7),
+        "the time the test set"
+    );
+    let bounds: Vec<String> = queue
+        .bounds()
+        .into_iter()
+        .map(|(repository, bound)| {
+            assert_eq!(bound, until, "each read's bound");
+            repository
+        })
+        .collect();
+    assert_eq!(bounds, vec!["/r", "/r", "/s", "/r", "/r", "/r"]);
+    assert_eq!(queue.log.count("copies"), 3, "the reads it answered");
+}
+
+/// The words `call` ended halted with.
+fn halted(call: impl FnOnce() + Send + 'static) -> std::thread::JoinHandle<String> {
+    std::thread::spawn(move || {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(call))
+            .expect_err("the call ended")
+            .downcast::<Halted>()
+            .expect("the call ended halted")
+            .words
+    })
+}
+
+/// seam-fakes' "Halted, its entry made or not".
+#[test]
+fn a_gate_halts_the_calls_held_at_it() {
+    let git = FakeGit::new();
+    let base = git.init("/r", "main");
+    git.set_branch("/r", "fix/one", &base);
+    let head = worktree(git.commit("/r", "fix/one", &["a"]));
+    let queue = Arc::new(FakeMergeQueue::new(git));
+    for (makes, entries) in [(true, 1), (false, 1)] {
+        queue.halted_makes_its_entry(makes);
+        let gate = queue.hold_submits();
+        let (asked, head) = (queue.clone(), head.clone());
+        let held = halted(move || {
+            asked.submit(&place_ref(), &head);
+        });
+        while gate.waiting() == 0 {
+            std::thread::yield_now();
+        }
+        gate.halt("the submit: the process stops");
+        assert_eq!(held.join().unwrap(), "the submit: the process stops");
+        assert_eq!(gate.passed(), 0, "let through");
+        assert_eq!(
+            queue.submissions("/r", "fix/one").len(),
+            entries,
+            "its entry made: {makes}"
+        );
+    }
+
+    let gate = queue.hold_takes();
+    gate.halt("the take: the process stops");
+    let asked = queue.clone();
+    let take = halted(move || {
+        asked.take(&place_ref(), &base);
+    });
+    assert_eq!(
+        take.join().unwrap(),
+        "the take: the process stops",
+        "a call that reaches a halted gate"
+    );
+    assert_eq!(queue.log.count("take"), 0, "a take it never got");
+    let gate = queue.hold_confirms();
+    gate.halt("the confirm: the process stops");
+    let asked = queue.clone();
+    let confirm = halted(move || {
+        asked.confirm(&place_ref(), "1:landed");
+    });
+    assert_eq!(confirm.join().unwrap(), "the confirm: the process stops");
+    let gate = queue.hold_repository_reads();
+    gate.halt("the read: the process stops");
+    let asked = queue.clone();
+    let read = halted(move || {
+        asked.read_repository("/r", &[], std::time::Instant::now());
+    });
+    assert_eq!(read.join().unwrap(), "the read: the process stops");
+    assert!(queue.bounds().is_empty(), "a read it never got");
+}
+
+/// seam-fakes' "Given back".
+#[test]
+fn the_fake_merge_queue_gives_an_open_entry_back() {
+    let git = FakeGit::new();
+    let base = git.init("/r", "main");
+    git.set_branch("/r", "fix/one", &base);
+    let queue = FakeMergeQueue::new(git.clone());
+    queue.give_open_entries_back();
+    let submit = |head: &SubmitHead| match queue.submit(&place_ref(), head) {
+        Submitted::Submitted { submission } => submission.id,
+        other => panic!("the submit answered {other:?}"),
+    };
+    let first = worktree(git.commit("/r", "fix/one", &["a"]));
+    let entry = submit(&first);
+    assert_eq!(submit(&first), entry, "the same head's entry given back");
+    let second = worktree(git.commit("/r", "fix/one", &["b"]));
+    assert_ne!(submit(&second), entry, "a new head's entry");
+    assert_eq!(queue.submissions("/r", "fix/one").len(), 2);
 }

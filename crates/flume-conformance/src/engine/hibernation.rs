@@ -133,6 +133,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_message_next_morning,
         },
         Scenario {
+            name: "hibernation: an answer that resumes a hibernated code counts from the answer",
+            cites: &["25", "110", "198", "213"],
+            run: an_answer_that_resumes_counts_from_the_answer,
+        },
+        Scenario {
             name: "hibernation: The answer three hours later: code hibernated at the end of its keep-open time, and a message naming its stop-short's key three hours later is recorded on the stop-short and resumes code's session with the question then the answer, code delivering once its agent commits",
             cites: &["42", "198", "213", "S125"],
             run: the_answer_three_hours_later,
@@ -256,7 +261,7 @@ pub(super) fn hibernating(
             stage.state,
             stage.starts,
             stage.end.is_none(),
-            start.live,
+            !start.exited(),
             start.hibernated.map(|held| (held.since, held.why))
         ),
         (
@@ -625,7 +630,7 @@ fn a_stage_whose_kind_does_not_hibernate_it(_: &()) -> Outcome {
         (
             world.stage_state(&id, "talk"),
             closed(&world).len(),
-            start.live,
+            !start.exited(),
             start.hibernated
         ),
         (Some(StageState::Begun), 0, true, None),
@@ -732,7 +737,7 @@ fn a_code_stage_kept_open_its_hour(_: &()) -> Outcome {
     ensure_eq!(
         (
             code.state,
-            start.live,
+            !start.exited(),
             start.hibernated.map(|held| (held.since, held.why))
         ),
         (
@@ -838,7 +843,7 @@ pub(super) fn resumed_as(
     let stage = stage_of(world, id, "talk")?;
     let start = stage.start.clone().ok_or("talk holds no start")?;
     ensure_eq!(
-        (&start.identity, start.n, stage.starts, start.live),
+        (&start.identity, start.n, stage.starts, !start.exited()),
         (identity, identity.start, starts, true),
         "talk's start, its number, the stage's starts and whether it is live"
     );
@@ -1229,7 +1234,7 @@ pub(super) fn code_resumed(world: &World, id: &PlaceId, resume: u32, answer: &st
     let stage = stage_of(world, id, "code")?;
     let start = stage.start.clone().ok_or("code holds no start")?;
     ensure_eq!(
-        (&start.identity, start.n, stage.starts, start.live),
+        (&start.identity, start.n, stage.starts, !start.exited()),
         (&resumed, 1, 1, true),
         "code's start, its number, the stage's starts and whether it is live"
     );
@@ -1302,6 +1307,89 @@ fn the_answer_three_hours_later(_: &()) -> Outcome {
         world.stage_state(&id, "code"),
         Some(StageState::Delivered),
         "code once its resumed agent committed"
+    );
+    Ok(())
+}
+
+fn an_answer_that_resumes_counts_from_the_answer(_: &()) -> Outcome {
+    let world = World::new();
+    world.agent.set_session(&patch_code("one", 1), "s-1");
+    world.agent.carry_to(
+        FakeAgent::LOGIN,
+        Carry::Yes {
+            session: "s-1".into(),
+        },
+    );
+    let id = world.patching("one")?;
+    world
+        .terminal
+        .set_state(&patch_code("one", 1), AgentState::Working);
+    let asked_at = world.commit("patch/one", &["patch.rs"]);
+    stops_short(
+        &world,
+        &id,
+        0,
+        &patch_code("one", 1),
+        QUESTION,
+        StopKind::NeedsAnswer,
+    )?;
+    world
+        .terminal
+        .set_state(&patch_code("one", 1), AgentState::Waiting);
+    world.settle(&id);
+    world.host.advance(KEEP_OPEN);
+    world.settle(&id);
+    ensure_eq!(
+        hibernation(&world, &id, "code")?.map(|held| held.why),
+        Some(HibernatedBy::KeptOpen),
+        "code's hibernation"
+    );
+    world.host.advance(HOUR);
+    let at = world.host.now();
+    let answering = Answering {
+        key: Some(code_key()),
+        by: Some("ops".into()),
+        made: None,
+    };
+    taken(
+        &world
+            .engine()
+            .message_answering(&id, "use notes.md", None, &answering),
+    )?;
+    code_resumed(&world, &id, 1, "use notes.md")?;
+    let resumed = Identity {
+        resume: 1,
+        ..patch_code("one", 1)
+    };
+    world.terminal.set_state(&resumed, AgentState::Waiting);
+    world.settle(&id);
+    let start = start_now(&world, &id, "code")?;
+    ensure_eq!(
+        (
+            world.stage_state(&id, "code"),
+            &start.identity,
+            start.asked.as_ref().map(|ask| (ask.at, ask.head.clone()))
+        ),
+        (
+            Some(StageState::Begun),
+            &resumed,
+            Some((at, asked_at.clone()))
+        ),
+        "code, resumed on its answer and making no commit, its start and the ask it took"
+    );
+    ensure_eq!(
+        start.last_ask().head,
+        asked_at.clone(),
+        "the head code's last ask holds"
+    );
+    let words = match world.engine().stop_check(&resumed.to_string()) {
+        Answer::StopCheck { words } => words,
+        other => return Err(format!("the stop check answered {other:?}")),
+    }
+    .ok_or("the resumed agent was not sent back")?;
+    ensure!(
+        words.contains("since the answer it took") && words.contains(&asked_at.0),
+        "the words name not a commit past the head at the answer, {asked_at}: {words}"
     );
     Ok(())
 }

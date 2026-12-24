@@ -22,8 +22,9 @@ use weir_resident::children::Call;
 use weir_resident::kit::{self, Setup};
 
 /// The watch's bound the tests' flume host keeps: long enough that it
-/// settles only at once and at each change its merge queue's subscription
-/// hears, so a test settles by its own commands.
+/// settles only at once, at each change its merge queue's subscription
+/// hears and at each agent's exit its watches hear, so a test settles by
+/// its own commands and by the exits it makes.
 pub const EVERY: &str = "1h";
 
 /// What flume host says on its error stream once it serves on its socket.
@@ -95,12 +96,21 @@ impl Drop for Guard {
     }
 }
 
-/// flume host, served through a kit of its own until its drop, and its
-/// guard.
+/// How a test ends its flume host: as a service manager stops it, by the
+/// kit's own end of the child, a SIGTERM to its group, or with a SIGKILL
+/// to its group, which leaves flume host no time to write a line.
+enum Ending {
+    Stop,
+    Kill,
+}
+
+/// flume host, served through a kit of its own until its drop, its
+/// process id, and its guard.
 pub struct FlumeHost {
-    end: Option<tokio::sync::oneshot::Sender<()>>,
+    end: Option<tokio::sync::oneshot::Sender<Ending>>,
     thread: Option<std::thread::JoinHandle<()>>,
     folder: PathBuf,
+    pid: u32,
     guard: Option<Guard>,
 }
 
@@ -120,8 +130,8 @@ impl FlumeHost {
             .stdout(Stdio::null())
             .stderr(Stdio::piped());
         let start = Call::new("flume host", command).with_limit(limit);
-        let (ready, readied) = std::sync::mpsc::channel::<Result<(), String>>();
-        let (end, ended) = tokio::sync::oneshot::channel::<()>();
+        let (ready, readied) = std::sync::mpsc::channel::<Result<u32, String>>();
+        let (end, ended) = tokio::sync::oneshot::channel::<Ending>();
         let log = folder.join("host.log");
         let guard = Guard::start();
         let mut guarded = guard.input();
@@ -177,8 +187,19 @@ impl FlumeHost {
                             let _ = writeln!(file, "{line}");
                         }
                     });
-                    let _ = ready.send(Ok(()));
-                    let _ = ended.await;
+                    let _ = ready.send(Ok(child.pid()));
+                    if let Ok(Ending::Kill) = ended.await {
+                        // SAFETY: killpg sends a signal to the group that
+                        // flume host leads, which the kit's child holds.
+                        unsafe { libc::killpg(child.pid() as libc::pid_t, libc::SIGKILL) };
+                        let exit = child.wait().await.expect("flume host's end");
+                        assert_eq!(
+                            std::os::unix::process::ExitStatusExt::signal(&exit.status),
+                            Some(libc::SIGKILL),
+                            "flume host's kill ended it with {exit:?}"
+                        );
+                        return;
+                    }
                     let exit = child.end().await.expect("flume host's end");
                     assert!(
                         exit.status.success(),
@@ -188,17 +209,57 @@ impl FlumeHost {
                 })
             })
             .expect("flume host's kit starts");
-        let host = FlumeHost {
+        let mut host = FlumeHost {
             end: Some(end),
             thread: Some(thread),
             folder,
+            pid: 0,
             guard: Some(guard),
         };
         match readied.recv() {
-            Ok(Ok(())) => host,
+            Ok(Ok(pid)) => {
+                host.pid = pid;
+                host
+            }
             Ok(Err(words)) => panic!("{words}"),
             Err(_) => panic!("flume host's kit ended before flume host served"),
         }
+    }
+
+    /// What flume host has said on its error stream so far, its lines as
+    /// `host.log` holds them.
+    pub fn said(&self) -> String {
+        std::fs::read_to_string(self.folder.join("host.log")).unwrap_or_default()
+    }
+
+    /// flume host's process id, the leader of its group.
+    pub fn pid(&self) -> u32 {
+        self.pid
+    }
+
+    /// Ends flume host as its drop does, a SIGTERM to its group, and gives
+    /// all that it said on its error stream, before its folder goes.
+    pub fn stop(mut self) -> String {
+        self.ended(Ending::Stop)
+    }
+
+    /// Kills flume host's group with a SIGKILL, as a service manager's
+    /// last resort does, and gives all that it said on its error stream,
+    /// before its folder goes.
+    pub fn kill(mut self) -> String {
+        self.ended(Ending::Kill)
+    }
+
+    /// Ends flume host by `ending`, waits for its kit's end, and reads its
+    /// log; the drop then takes its folder away.
+    fn ended(&mut self, ending: Ending) -> String {
+        if let Some(end) = self.end.take() {
+            let _ = end.send(ending);
+        }
+        if let Some(Err(panic)) = self.thread.take().map(std::thread::JoinHandle::join) {
+            std::panic::resume_unwind(panic);
+        }
+        std::fs::read_to_string(self.folder.join("host.log")).unwrap_or_default()
     }
 }
 

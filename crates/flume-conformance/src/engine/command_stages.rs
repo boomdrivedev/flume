@@ -303,7 +303,7 @@ fn a_retry_with_words_then_without(_: &()) -> Outcome {
     let start = run.start.ok_or("the move has no start")?;
     ensure_eq!(start.n, 2, "the move's start");
     ensure!(
-        start.live && start.command,
+        !start.exited() && start.command,
         "the move's second start: {start:?}"
     );
     ensure!(
@@ -359,7 +359,7 @@ fn a_stop_and_a_retry(_: &()) -> Outcome {
         .start
         .ok_or("the move has no start")?;
     ensure_eq!(start.n, 2, "the move's start after the retry");
-    ensure!(start.live, "the move's second start is not live");
+    ensure!(!start.exited(), "the move's second start is not live");
     Ok(())
 }
 
@@ -689,7 +689,7 @@ fn a_move_that_commits(_: &()) -> Outcome {
         "the exit recorded"
     );
     ensure!(
-        !run.start.is_some_and(|start| start.live),
+        !run.start.is_some_and(|start| !start.exited()),
         "the run is still live"
     );
     ensure!(
@@ -912,7 +912,10 @@ fn a_host_whose_bound_is_spent(_: &()) -> Outcome {
     let id = launched_update(&world, "a")?;
     let run = the_move(&world, "a", 1)?;
     let start = run.start.ok_or("the move did not start")?;
-    ensure!(start.live && start.command, "the move's start: {start:?}");
+    ensure!(
+        !start.exited() && start.command,
+        "the move's start: {start:?}"
+    );
     ensure_eq!(start.account, None, "the run's account");
     ensure!(
         start.prompt.text.is_empty(),

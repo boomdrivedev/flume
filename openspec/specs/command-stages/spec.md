@@ -126,7 +126,7 @@ A failed run SHALL be an end, `failed`, recorded once and delivered to the place
 
 ### Requirement: A failure no stage takes waits on its caller
 
-Where a command stage's run failed and its `stage.end` reads nothing, because no transition of its state reads `failed` or its failures taken reached its bound, the stage SHALL keep working and the place SHALL wait on its caller for a failed command stage, with the failure's words, and stall after five minutes as any wait does (`a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes`).
+Where a command stage's run failed, no transition of its state reads `failed` or its failures taken reached its bound, and no transition takes its exit within the bound or to an end of the kind, the stage SHALL keep working and the place SHALL wait on its caller for a failed command stage, with the failure's words, and stall after five minutes as any wait does (`a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes`).
 
 #### Scenario: Past its bound
 
@@ -178,3 +178,125 @@ flume's launcher SHALL keep `FLUME_PLACE_ID` in the environment of the command i
 
 - **WHEN** a command stage's run's environment file gives `FLUME_PLACE_ID` another id before its printed line is run
 - **THEN** the program does not run, the launcher exits non-zero, and its word in `launched.json` reads not matched, naming `FLUME_PLACE_ID` as the variable that differed and holding none of either id
+
+### Requirement: A command's run whose open went unanswered holds its stage
+
+A command's run whose open went unanswered SHALL fail its stage in words that say the terminal did not answer, and SHALL count in no room. flume SHALL end what the open left as soon as it is found, with no force and no quiet to wait for, and SHALL start no other run of the stage before the terminal has answered that nothing of it runs (`a-command-stage-runs-one-declared-command-in-place-of-an-agent`).
+
+#### Scenario: A run that comes up late
+
+- **WHEN** the engine scenario `late opens: a command's late run is ended before another runs` starts a command stage whose run goes unanswered, its kind taking the failure back to the same stage, and the fake terminal then brings the run up
+- **THEN** the stage fails naming the terminal's words, no second run starts while the first is unread, a settle closes the late run once found, and the second run starts only after its exit
+
+### Requirement: A command's run after a conflict is given the revision tested against
+
+While the place's newest submission stands in conflict, flume SHALL give each command stage's run, a retry's among them, `FLUME_CONFLICT_REVISION` in its environment: the base's revision that the merge queue tested against. A run started at any other time SHALL be given no such variable. flume SHALL merge, rebase and commit nothing itself (`a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound`, `flume-never-keeps-a-place-current-with-its-base`).
+
+#### Scenario: A conflict runs the move again
+
+- **WHEN** update@1's state `passed` sends a conflict to `main.move`, its first move commits, and the merge queue finds the place's first submission in conflict
+- **THEN** the fake terminal's run of `main.move#1/1` gives no `FLUME_CONFLICT_REVISION`, its run of `main.move#2/1` gives it the base's revision that the merge queue tested against, no agent opens, and the fakes record no merge, rebase or commit of flume's
+
+#### Scenario: The move made again is submitted again
+
+- **WHEN** the run of `main.move#2/1` commits on the place's branch and exits 0
+- **THEN** the place is submitted a second time with no caller's act and no agent opened, and its goings-back are one
+
+#### Scenario: A failed submission gives no revision
+
+- **WHEN** update@1's state `passed` sends a failed submission and a conflict to `main.move`, the first submission conflicts and the second fails
+- **THEN** the run of `main.move#2/1` gives `FLUME_CONFLICT_REVISION` and the run of `main.move#3/1` gives none
+
+#### Scenario: A retry after a conflict
+
+- **WHEN** the run of `main.move#2/1` failed past the move's bound, and the caller retries `main.move`
+- **THEN** its command runs again under start 2, and that run gives `FLUME_CONFLICT_REVISION` the same revision
+
+### Requirement: The start's record holds the conflict's revision by its digest
+
+The start's record of a run that is given `FLUME_CONFLICT_REVISION` SHALL hold the variable's digest beside those of the run's other variables, and no value. A run that begins without it, or with another revision, SHALL have begun otherwise and run nothing (`a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word`).
+
+#### Scenario: A run that lost its revision
+
+- **WHEN** flume's launcher asks for the start of `main.move#2/1`, run after a conflict, with every variable of the run but `FLUME_CONFLICT_REVISION`
+- **THEN** its word reads not matched, names `FLUME_CONFLICT_REVISION` alone as the variable that differed, and holds no revision
+
+### Requirement: The kind's agent takes over a conflict its command failed on
+
+Where a command stage's run fails while the place's newest submission stands in conflict, and no agent was given the conflict's words, the next stage that runs agents SHALL start with those words, the files contested and the revision tested against among them, and then the command's failure.
+
+#### Scenario: The move fails after a conflict
+
+- **WHEN** the run of `main.move#2/1`, run after a conflict, exits 2, and `main.move` sends its failure to `main.fix`
+- **THEN** `main.fix`'s one agent starts with a prompt that holds the merge queue's words, the files contested, the base's revision tested against, and then that `main.move#2/1` exited with 2 and where its output lies
+
+#### Scenario: A move that fails before any conflict
+
+- **WHEN** the run of `main.move#1/1` exits 2 before the place was ever submitted
+- **THEN** `main.fix`'s prompt holds the move's failure and no word of a conflict
+
+### Requirement: A conflict its command took in is told to no later agent
+
+Once a command stage's run that was given a conflict's revision delivers and its stage passes, flume SHALL give the conflict's words to no stage entered after it.
+
+#### Scenario: A stage of agents after the move
+
+- **WHEN** a kind sends a conflict to `main.move`, whose pass goes on to `main.check`, a stage of one agent, and the move run after the conflict delivers
+- **THEN** `main.check`'s agent starts with a prompt that holds no word of the conflict
+
+### Requirement: A command's tries after a conflict keep to the kind's limit
+
+A conflict that a kind sends to a command stage SHALL count as one going-back of the submission, as one sent to an agent does. Where the kind's transitions take a conflict no further, the place SHALL wait on its caller with the merge queue's words. A kind that sends a conflict to a stage of agents SHALL run that stage as before (`a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound`).
+
+#### Scenario: Conflicts past the kind's limit
+
+- **WHEN** update@1's state `passed` sends a conflict to `main.move` while `place.submissions` is at most 2, and the merge queue finds the place's first three submissions in conflict
+- **THEN** the move runs three times, no fourth run starts, the place's goings-back are two, and the place waits on its caller with the third conflict's words
+
+#### Scenario: A kind that sends a conflict to its agent
+
+- **WHEN** update@1's state `passed` sends a conflict to `main.fix`, and the merge queue finds the place's first submission in conflict
+- **THEN** `main.fix`'s agent starts with the merge queue's words, the files contested and the revision, and `main.move` does not run again
+
+### Requirement: A kind takes a failure on by its exit
+
+A failed run's exit SHALL be read by its state's transitions within the stage's bound, while its failures taken are fewer than it, or once its failure was taken. A failure taken by its exit SHALL count once as one taken by `failed` does, and its words SHALL go to the stage that runs agents next (`a-command-stages-failure-goes-on-only-where-its-kind-reads-it`).
+
+#### Scenario: An exit sent to an agent
+
+- **WHEN** a kind's `main.move` reads only `{ ev = "stage.exit", is = 2 }`, to `main.fix`, and its run exits 2
+- **THEN** `main.fix`'s agent starts with the failure's words, and status gives one failure of `main.move` taken
+
+#### Scenario: Past the bound by its exit
+
+- **WHEN** that kind gives `max_send_backs = 1`, its fix leads back to `main.move`, and the move exits 2 again
+- **THEN** no agent starts, and the place waits on its caller for the failed command stage
+
+#### Scenario: An exit that nothing takes
+
+- **WHEN** that kind's move exits 5
+- **THEN** the place waits on its caller for the failed command stage at once
+
+### Requirement: An exit that ends the work has no bound
+
+Past the stage's bound, a failed run's exit SHALL be read where the tick that reads it takes the stage to a final state of a top region of the kind, since such an exit asks for no other try. A transition on `failed`, and one to the final state of a nested region, SHALL keep the bound (`a-command-stages-failure-goes-on-only-where-its-kind-reads-it`).
+
+#### Scenario: Nothing left to do past the bound
+
+- **WHEN** update@1's `main.move` gives `max_send_backs = 1`, reads exit 4 to its final state `passed` and any other failure to `main.fix`, `passed` sends a conflict to `main.move`, the move's first run fails and is fixed, the submission conflicts, and the move's next run takes the conflict in, leaves no change and exits 4
+- **THEN** the place's work is over as `done`, and nothing more is submitted
+
+#### Scenario: Two exits past the bound
+
+- **WHEN** a kind's `main.move` gives `max_send_backs = 1`, reads exit 4 to its final state `passed` and exit 2 to `main.fix`, its one failure was taken, and its run exits 2
+- **THEN** no agent starts, and the place waits on its caller for the failed command stage
+
+#### Scenario: A failure to a final state past the bound
+
+- **WHEN** a kind's `main.move` gives `max_send_backs = 1`, reads `{ final = "failed" }` to a final state, its one failure was taken, and its run fails again
+- **THEN** the place waits on its caller for the failed command stage
+
+#### Scenario: A nested region's final state past the bound
+
+- **WHEN** a command stage in a region nested in a state gives `max_send_backs = 1`, reads exit 4 to that region's final state, its one failure was taken, and its run exits 4
+- **THEN** the stage keeps working, and the place waits on its caller for the failed command stage

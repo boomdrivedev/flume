@@ -110,8 +110,20 @@
 //! finds the part by its name, the own session `flume`, or an own server
 //! held by its socket alone by the session listed at that socket, and
 //! starts no server, where attach starts one. The profile settles nothing,
-//! keeps no watch and decides nothing of whether flume runs attended
-//! (no-terminal-settles-a-place). flume's herdr plugin keeps no watch and
+//! keeps no watch over the host and decides nothing of whether flume runs
+//! attended (no-terminal-settles-a-place). Its open keeps in the agent's
+//! record the process it checked running the agent's program, by its id
+//! and the time it started, before it answers opened. It arms one watch on
+//! each agent's exit, [`watch`]'s: the operating system's exit notice on
+//! that process alone, so neither a reused id nor the program run again
+//! in the pane, herdr's restore after its own restart among them, is ever
+//! watched as the agent; where the record keeps no process, as one
+//! written before or after an open whose process's start did not read,
+//! herdr's `pane.exited` and `pane.closed` for its pane, by one
+//! subscription to each server's socket, reading and keeping no process;
+//! gone at once for a pane or a server that is gone, and its sender out of
+//! reach where the subscription does not answer within the profile's bound
+//! or ends (an-agent-lives-until-its-machine-sends-its-exit). flume's herdr plugin keeps no watch and
 //! no process of its own: at herdr's startup of a server it writes what
 //! herdr's configuration lacks for it into that server's `setup.json`, with
 //! the server's socket, and exits. setup is those words of each server
@@ -187,22 +199,33 @@
 //! naming what herdr gave, and any other state started
 //! (flume-refuses-a-launch-that-asks-for-more-than-it-runs).
 //!
+//! An open or a run that herdr gives any call no answer is unanswered,
+//! never refused, naming that call and its bound: herdr is asked nothing
+//! after it, nothing is closed, and the record written before herdr was
+//! asked to make anything stands, by which [`late`] finds what comes up.
+//! A call that never ran before herdr was asked to make anything is a
+//! refusal
+//! (the-terminal-seam-opens-one-agent-per-identity-and-answers-within-its-bound).
+//!
 //! Every herdr call runs under a bound, ten seconds where the call states
 //! none, and one that does not answer within it is unknown or a refusal
 //! naming the bound; each runs with the caller's `HERDR_*` stripped and the
 //! recorded server's socket passed
 //! (the-terminal-seam-opens-one-agent-per-identity-and-answers-within-its-bound).
 
+mod late;
+mod watch;
+
 use super::common::{
-    asks, base_label, digest, focused, program_process, quoted, read_json, runs_program,
-    write_json, Running,
+    asks, base_label, digest, focused, program_process, quoted, read_json, write_json, Running,
 };
+use super::unanswered::{NoAnswer, Silence};
 use crate::host::process::program_path;
 use flume_seams::{
-    AgentCommand, AgentState, AgentsIn, Attached, Closed, Clues, FolderTrust, Identity, Key,
-    KeyName, NamedAgent, OpenIn, Opened, PlaceRef, ProgramProcess, Relay, RelayScreen, Sent,
-    SentWatching, SessionRuns, Shown, ShownAt, Terminal, TerminalTidy, ToSession, Typed, View,
-    ViewCommand,
+    AgentCommand, AgentState, AgentsIn, Attached, Closed, Clues, Exit, FolderTrust, Heard,
+    Identity, Key, KeyName, NamedAgent, OpenIn, Opened, PlaceRef, ProgramProcess, Relay,
+    RelayScreen, Sent, SentWatching, SessionRuns, Shown, ShownAt, StatusAsk, StatusReading,
+    Terminal, TerminalTidy, ToSession, Typed, View, ViewCommand, Wake, Watch,
 };
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -448,24 +471,6 @@ pub trait Runs: Send + Sync + std::fmt::Debug {
     fn run(&self, call: &HerdrCall<'_>) -> Result<(bool, String, String), NoAnswer>;
 }
 
-/// Why a call of herdr's gave no answer, in words naming it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum NoAnswer {
-    /// herdr ran and gave no answer within the call's bound, or could not
-    /// be waited on: what it was asked may have been done.
-    Late(String),
-    /// herdr could not be run: nothing was asked of it.
-    NotRun(String),
-}
-
-impl From<NoAnswer> for String {
-    fn from(answer: NoAnswer) -> String {
-        match answer {
-            NoAnswer::Late(words) | NoAnswer::NotRun(words) => words,
-        }
-    }
-}
-
 /// herdr run as a process of its program, every `HERDR_*` of the
 /// caller's stripped and the socket passed where one is named, ended once
 /// its bound has passed.
@@ -487,6 +492,12 @@ pub struct Herdr {
     login: Arc<OnceLock<BTreeMap<String, String>>>,
     plugin: Option<PathBuf>,
     session_home: Option<PathBuf>,
+    /// The subscription to each server's pane events that the watches of
+    /// agents whose process it reads none of share.
+    subscriptions: Arc<watch::Subscriptions>,
+    /// The hearing of one open's calls, on the profile that open asks
+    /// alone; none on every other.
+    silence: Option<Arc<Silence>>,
 }
 
 /// A workspace or a tab open made, as its record names it: its id and
@@ -510,6 +521,12 @@ impl Record {
     fn label(&self) -> &str {
         self.value["label"].as_str().unwrap_or(&self.id)
     }
+
+    /// What held it when a tidy kept it, none where no tidy did: a tab so
+    /// recorded is a gone place's, and stands for no live one.
+    fn kept(&self) -> Option<&str> {
+        self.value["kept"].as_str()
+    }
 }
 
 /// A pane as open recorded it for an agent: its id, its server, the
@@ -528,6 +545,13 @@ struct Kept {
     /// The program the open checked running in the pane, by its absolute
     /// path; none in a record written before.
     program: Option<PathBuf>,
+    /// The process its open checked running the program, by its id, and
+    /// when it started, in seconds since the epoch, which its watch takes
+    /// and no other; none where the open could not read when it started,
+    /// and in a record written before
+    /// (an-agent-lives-until-its-machine-sends-its-exit).
+    pid: Option<u32>,
+    started: Option<u64>,
 }
 
 /// The foreground processes `pane process-info` answered with.
@@ -602,6 +626,8 @@ impl Herdr {
             login: Arc::default(),
             plugin: None,
             session_home: None,
+            subscriptions: Arc::default(),
+            silence: None,
         }
     }
 
@@ -904,15 +930,21 @@ impl Herdr {
     /// on each server, oldest first; one recorded before records were
     /// kept by server read as its server's.
     fn base_records(&self, place: &PlaceRef) -> Vec<Record> {
+        let of_base = self.of_base(place);
+        let mut records = self.records_of("workspaces", "workspace");
+        records.retain(of_base);
+        records
+    }
+
+    /// Whether a workspace's record is one of the place's repository and
+    /// base.
+    fn of_base<'a>(&self, place: &'a PlaceRef) -> impl Fn(&Record) -> bool + 'a {
         let before = self.workspace_record_before(place);
-        self.records_of("workspaces", "workspace")
-            .into_iter()
-            .filter(|record| {
-                record.path == before
-                    || (record.value["repository"].as_str() == Some(place.repository.as_str())
-                        && record.value["base"].as_str() == Some(place.base.as_str()))
-            })
-            .collect()
+        move |record| {
+            record.path == before
+                || (record.value["repository"].as_str() == Some(place.repository.as_str())
+                    && record.value["base"].as_str() == Some(place.base.as_str()))
+        }
     }
 
     /// The workspace recorded for the place's repository and base on the
@@ -927,14 +959,18 @@ impl Herdr {
     /// first; one recorded before records were kept by server read as its
     /// server's.
     fn tab_records(&self, place: &PlaceRef) -> Vec<Record> {
+        let of_place = self.of_place(place);
+        let mut records = self.records_of("tabs", "tab");
+        records.retain(of_place);
+        records
+    }
+
+    /// Whether a tab's record is one of the place's.
+    fn of_place<'a>(&self, place: &'a PlaceRef) -> impl Fn(&Record) -> bool + 'a {
         let before = self.tab_record_before(&place.location);
-        self.records_of("tabs", "tab")
-            .into_iter()
-            .filter(|record| {
-                record.path == before
-                    || record.value["place"].as_str() == Some(place.location.as_str())
-            })
-            .collect()
+        move |record| {
+            record.path == before || record.value["place"].as_str() == Some(place.location.as_str())
+        }
     }
 
     fn kept(&self, identity: &Identity) -> Option<Kept> {
@@ -960,22 +996,94 @@ impl Herdr {
                 .get("program")
                 .and_then(Value::as_str)
                 .map(PathBuf::from),
+            pid: record
+                .get("pid")
+                .and_then(Value::as_u64)
+                .and_then(|pid| u32::try_from(pid).ok()),
+            started: record.get("started").and_then(Value::as_u64),
         })
     }
 
     fn keep(&self, identity: &Identity, kept: &Kept) -> Result<(), String> {
-        write_json(
-            &self.agent_record(identity),
-            &json!({
-                "pane": kept.pane.id,
-                "socket": kept.pane.socket,
-                "name": kept.name,
-                "place": kept.place,
-                "trust": kept.trust,
-                "ran": kept.ran,
-                "program": kept.program,
-            }),
-        )
+        // What the open recorded before herdr made its pane stays.
+        let mut record = read_json(&self.agent_record(identity))
+            .filter(Value::is_object)
+            .unwrap_or_else(|| json!({}));
+        record["pane"] = json!(kept.pane.id);
+        record["socket"] = json!(kept.pane.socket);
+        record["name"] = json!(kept.name);
+        record["place"] = json!(kept.place);
+        record["trust"] = json!(kept.trust);
+        record["ran"] = json!(kept.ran);
+        record["program"] = json!(kept.program);
+        if let (Some(pid), Some(started)) = (kept.pid, kept.started) {
+            record["pid"] = json!(pid);
+            record["started"] = json!(started);
+        }
+        write_json(&self.agent_record(identity), &record)
+    }
+
+    /// The watch on the agent's exit: the exit notice on the process its
+    /// open kept in its record, and no other; where the record keeps no
+    /// process, its pane's exit, reading and keeping no process, so the
+    /// watch never takes a process the open did not keep, the program run
+    /// again by herdr's restore after its own restart among them; gone
+    /// where no record stands (an-agent-lives-until-its-machine-sends-its-exit).
+    /// For a start whose open went unanswered, its pane's exit once what
+    /// the open left is found; until then its sender is out of reach, in
+    /// the look's words, and gone once nothing of it runs.
+    fn watch_of(&self, identity: &Identity, wake: Wake) -> Box<dyn Watch> {
+        let gone =
+            || -> Box<dyn Watch> { Box::new(watch::Fixed(Heard::Exited { exit: Exit::Gone })) };
+        if let Some(record) = self.left(identity) {
+            return match self.found_late(identity, record) {
+                Found::At(pane) => self.pane_watch(&pane, wake),
+                Found::Gone => gone(),
+                Found::Unknown(why) => Box::new(watch::Fixed(Heard::Lost { why })),
+            };
+        }
+        let Some(kept) = self.kept(identity) else {
+            return gone();
+        };
+        if let (Some(pid), Some(started)) = (kept.pid, kept.started) {
+            return match watch::ProcessWatch::on(pid, started, wake) {
+                Ok(watch) => Box::new(watch),
+                Err(_) => gone(),
+            };
+        }
+        self.pane_watch(&kept.pane, wake)
+    }
+
+    /// The watch on the pane's exit, by its server's subscription, the
+    /// pane read standing once the subscription is made: gone for a pane
+    /// or a server gone, and its sender out of reach for a subscription or
+    /// a read that does not answer.
+    fn pane_watch(&self, pane: &Pane, wake: Wake) -> Box<dyn Watch> {
+        let subscription = match self.subscriptions.of(&pane.socket, self.bound) {
+            Ok(subscription) => subscription,
+            Err(watch::Unsubscribed::Gone) => {
+                return Box::new(watch::Fixed(Heard::Exited { exit: Exit::Gone }))
+            }
+            Err(watch::Unsubscribed::Lost(why)) => {
+                return Box::new(watch::Fixed(Heard::Lost { why }))
+            }
+        };
+        let watch = watch::PaneWatch::on(subscription, &pane.id, wake);
+        match self.ask(&pane.socket, &["pane", "get", &pane.id]) {
+            Call::Answered(info) if info["pane"]["pane_id"].as_str() == Some(pane.id.as_str()) => {
+                Box::new(watch)
+            }
+            Call::Answered(_) => Box::new(watch::Fixed(Heard::Exited { exit: Exit::Gone })),
+            Call::Refused { code, .. }
+                if code == "pane_not_found" || code == "server_not_running" =>
+            {
+                Box::new(watch::Fixed(Heard::Exited { exit: Exit::Gone }))
+            }
+            Call::Refused { code, words } => Box::new(watch::Fixed(Heard::Lost {
+                why: format!("herdr refused ({code}): {words}"),
+            })),
+            Call::Unanswered(why) => Box::new(watch::Fixed(Heard::Lost { why })),
+        }
     }
 
     /// Every pane flume opened, as its records name them, by server and
@@ -996,11 +1104,12 @@ impl Herdr {
             .collect()
     }
 
-    /// Every tab flume made for a place still recorded, by server and id.
+    /// Every tab flume made for a place still recorded, by server and id,
+    /// but one a tidy kept, whose place is gone.
     fn place_tabs(&self) -> BTreeSet<(PathBuf, String)> {
         self.records_of("tabs", "tab")
             .into_iter()
-            .filter(|record| record.value.get("place").is_some())
+            .filter(|record| record.value.get("place").is_some() && record.kept().is_none())
             .map(|record| (record.socket, record.id))
             .collect()
     }
@@ -1008,8 +1117,12 @@ impl Herdr {
     /// The agent's pane: by its recorded id while herdr lists it there,
     /// else found again by the agent's herdr name, taken only once herdr
     /// lists the pane under that name, its new id recorded before
-    /// anything is sent.
+    /// anything is sent. What an unanswered open left is looked for as
+    /// [`late`] says.
     fn found(&self, identity: &Identity) -> Found {
+        if let Some(record) = self.left(identity) {
+            return self.found_late(identity, record);
+        }
         let Some(mut kept) = self.kept(identity) else {
             return Found::Gone;
         };
@@ -1428,15 +1541,17 @@ impl Herdr {
     /// environment: a split beside the pane named, or, on the server of
     /// the session `at` names or of flume's own, in the place's tab of the
     /// workspace of its repository and base, each made and recorded with
-    /// its server when first needed
+    /// its server when first needed; the open's record, by `asked`, written
+    /// before herdr is asked to make any of them
     /// (an-agent-runs-in-its-streams-session-unless-its-settings-name-another-place).
     fn new_pane(
         &self,
         place: &PlaceRef,
-        short: &str,
         at: &OpenIn,
         made: &[String],
+        asked: &late::Asked<'_>,
     ) -> Result<Pane, String> {
+        let short = asked.identity.place.as_str();
         let split = |pane: &Pane| -> Result<Pane, String> {
             let mut args: Vec<&str> = vec!["pane", "split", &pane.id, "--direction", "right"];
             args.extend(made.iter().map(String::as_str));
@@ -1448,10 +1563,15 @@ impl Herdr {
             })
         };
         let socket = match at {
-            OpenIn::Beside { pane } => return split(&self.named_pane(pane)?),
+            OpenIn::Beside { pane } => {
+                let beside = self.named_pane(pane)?;
+                self.record_asked(place, &beside.socket, asked)?;
+                return split(&beside);
+            }
             OpenIn::Own => self.socket_of(&self.server)?,
             OpenIn::Session { name } => self.socket_of(&Server::Session(name.clone()))?,
         };
+        self.record_asked(place, &socket, asked)?;
         let workspace = self.standing_workspace(place, &socket)?;
         let Some(workspace) = workspace else {
             let label = base_label(place);
@@ -1462,16 +1582,7 @@ impl Herdr {
             let workspace = created["workspace"]["workspace_id"]
                 .as_str()
                 .ok_or_else(|| format!("herdr gave no workspace in {created}"))?;
-            write_json(
-                &self.workspace_record(place, &socket),
-                &json!({
-                    "workspace": workspace,
-                    "socket": socket,
-                    "repository": place.repository,
-                    "base": place.base,
-                    "label": label,
-                }),
-            )?;
+            self.keep_workspace(place, workspace, &socket)?;
             let tab = created["tab"]["tab_id"]
                 .as_str()
                 .ok_or_else(|| format!("herdr gave no tab in {created}"))?;
@@ -1483,16 +1594,17 @@ impl Herdr {
             .tab_records(place)
             .into_iter()
             .find(|tab| tab.socket == socket)
-            .map(|tab| tab.id)
         {
             let panes = self.answered(&socket, &["pane", "list", "--workspace", &workspace])?;
             let in_tab = panes["panes"]
                 .as_array()
                 .into_iter()
                 .flatten()
-                .find(|pane| pane["tab_id"].as_str() == Some(tab.as_str()))
+                .find(|pane| pane["tab_id"].as_str() == Some(tab.id.as_str()))
                 .and_then(|pane| pane["pane_id"].as_str());
             if let Some(id) = in_tab {
+                // A tab a tidy kept is the place's own again.
+                mark_kept(&tab, None);
                 return split(&Pane {
                     id: id.into(),
                     socket: socket.clone(),
@@ -1508,6 +1620,24 @@ impl Herdr {
             .ok_or_else(|| format!("herdr gave no tab in {created}"))?;
         self.keep_tab(place, tab, &workspace, &socket, short)?;
         pane_id(&created, "root_pane").map(|id| Pane { id, socket })
+    }
+
+    fn keep_workspace(
+        &self,
+        place: &PlaceRef,
+        workspace: &str,
+        socket: &Path,
+    ) -> Result<(), String> {
+        write_json(
+            &self.workspace_record(place, socket),
+            &json!({
+                "workspace": workspace,
+                "socket": socket,
+                "repository": place.repository,
+                "base": place.base,
+                "label": base_label(place),
+            }),
+        )
     }
 
     fn keep_tab(
@@ -1550,7 +1680,7 @@ impl Herdr {
         if listed {
             return Ok(Some(record.id));
         }
-        let _ = fs::remove_file(&record.path);
+        self.forget_workspace(&record);
         Ok(None)
     }
 
@@ -1595,7 +1725,7 @@ impl Herdr {
         let first = self.visible(pane);
         let mut last = first.clone();
         let mut still = Instant::now();
-        while !asks(&last, trust) && Instant::now() < deadline {
+        while !asks(&last, trust) && Instant::now() < deadline && !self.silent() {
             std::thread::sleep(TRUST_BEAT);
             let screen = self.visible(pane);
             if screen != last {
@@ -1632,7 +1762,7 @@ impl Herdr {
             let Some(focused) = focused(&screen, trust) else {
                 return Trusted::Answered;
             };
-            if Instant::now() >= deadline {
+            if Instant::now() >= deadline || self.silent() {
                 return Trusted::Unanswered(screen);
             }
             let waiting = sent
@@ -1669,9 +1799,14 @@ impl Herdr {
         }
     }
 
-    /// The pane closed, its agent's record and the start's folder with it.
+    /// The pane closed, its agent's record and the start's folder with it;
+    /// each left as it stands where herdr gave a call of the open's no
+    /// answer, the close's among them.
     fn abandon(&self, identity: &Identity, pane: &Pane, bin: &Path) {
         let _ = self.ask(&pane.socket, &["pane", "close", &pane.id]);
+        if self.silent() {
+            return;
+        }
         let _ = fs::remove_file(self.agent_record(identity));
         if let Some(start) = bin.parent() {
             let _ = fs::remove_dir_all(start);
@@ -1684,26 +1819,28 @@ impl Herdr {
     /// (a-start-opens-only-where-the-terminal-runs-the-program-the-settings-name).
     /// While herdr shows nothing in the foreground, as when a loaded host's
     /// shell has not yet run the line herdr answered for, the pane is read
-    /// again until `deadline`, the start's own bound.
-    fn runs(&self, pane: &Pane, program: &Path, deadline: Instant) -> Result<(), String> {
+    /// again until `deadline`, the start's own bound. It answers the id of
+    /// the process it read running the program, which the open keeps.
+    fn runs(&self, pane: &Pane, program: &Path, deadline: Instant) -> Result<u32, String> {
         loop {
             match self.runs_now(pane, program) {
                 Err(Ran::Nothing(_)) if Instant::now() + TAKEN_BEAT < deadline => {
                     std::thread::sleep(TAKEN_BEAT);
                 }
                 Err(Ran::Nothing(reason) | Ran::Other(reason)) => return Err(reason),
-                Ok(()) => return Ok(()),
+                Ok(pid) => return Ok(pid),
             }
         }
     }
 
-    /// One reading of whether the pane's foreground runs `program`.
-    fn runs_now(&self, pane: &Pane, program: &Path) -> Result<(), Ran> {
+    /// One reading of whether the pane's foreground runs `program`, and
+    /// the id of the process that runs it where one does.
+    fn runs_now(&self, pane: &Pane, program: &Path) -> Result<u32, Ran> {
         let info = self
             .answered(&pane.socket, &["pane", "process-info", "--pane", &pane.id])
             .map_err(Ran::Other)?;
-        match runs_program(&foreground(&info), program) {
-            Ok(()) => Ok(()),
+        match program_process(&foreground(&info), program) {
+            Ok(pid) => Ok(pid),
             Err(ran) if ran.is_empty() => Err(Ran::Nothing(format!(
                 "herdr shows nothing running in the pane {}, not {}",
                 pane.id,
@@ -1804,6 +1941,11 @@ impl Herdr {
     /// where it stands for a live place or is gone, or what was kept and
     /// what holds it
     /// (when-a-place-goes-what-the-terminal-made-for-it-goes-and-nothing-a-person-put-there).
+    /// A workspace kept is recorded with what holds it, as `kept`, which
+    /// status's `kept` reads, asking herdr nothing; one that holds a live
+    /// place's tab keeps no such words. The record of a tab a tidy kept in
+    /// it goes once herdr no longer lists that tab
+    /// (an-agent-lives-until-its-machine-sends-its-exit).
     fn tidy_workspace(
         &self,
         place: &PlaceRef,
@@ -1811,26 +1953,47 @@ impl Herdr {
         opened: &BTreeSet<(PathBuf, String)>,
     ) -> Result<Option<String>, String> {
         let (workspace, socket) = (&record.id, &record.socket);
-        if let Some(kept) = self.held_workspace(record, opened) {
-            return Err(kept);
-        }
         let label = base_label(place);
-        match self.live_tabs(workspace, socket)? {
-            Some(true) => return Ok(None),
-            Some(false) => {}
-            None => {
-                // herdr closes a workspace with its last tab.
-                let _ = fs::remove_file(&record.path);
-                return Ok(Some(format!("the workspace {label}")));
-            }
+        let Some(listed) = self.listed_tabs(workspace, socket)? else {
+            // herdr closes a workspace with its last tab.
+            self.forget_workspace(record);
+            return Ok(Some(format!("the workspace {label}")));
+        };
+        self.forget_kept_tabs(workspace, socket, &listed);
+        let places = self.place_tabs();
+        if listed
+            .iter()
+            .any(|tab| places.contains(&(socket.clone(), tab.clone())))
+        {
+            mark_kept(record, None);
+            return Ok(None);
+        }
+        // Panes herdr could not be read for may be a person's, so the
+        // workspace is left as it stands.
+        let foreign = self
+            .foreign_panes(socket, workspace, opened, |_| true)
+            .map_err(|reason| {
+                format!(
+                    "the workspace {} ({workspace}), which herdr could not be read for: {reason}",
+                    record.label()
+                )
+            })?;
+        if !foreign.is_empty() {
+            let kept = format!(
+                "the workspace {} ({workspace}), held by the pane {} flume did not open",
+                record.label(),
+                foreign.join(", ")
+            );
+            mark_kept(record, Some(&kept));
+            return Err(kept);
         }
         match self.ask(socket, &["workspace", "close", workspace]) {
             Call::Answered(_) => {
-                let _ = fs::remove_file(&record.path);
+                self.forget_workspace(record);
                 Ok(Some(format!("the workspace {label}")))
             }
             Call::Refused { code, .. } if code == "workspace_not_found" => {
-                let _ = fs::remove_file(&record.path);
+                self.forget_workspace(record);
                 Ok(None)
             }
             Call::Refused { code, words } => Err(format!(
@@ -1840,51 +2003,128 @@ impl Herdr {
         }
     }
 
-    /// Whether the workspace holds a tab flume made for a place still
-    /// recorded; none where herdr no longer lists the workspace.
-    fn live_tabs(&self, workspace: &str, socket: &Path) -> Result<Option<bool>, String> {
-        let tabs = match self.ask(socket, &["tab", "list", "--workspace", workspace]) {
-            Call::Answered(tabs) => tabs,
-            Call::Refused { code, .. } if code == "workspace_not_found" => return Ok(None),
-            Call::Refused { code, words } => {
-                return Err(format!("herdr refused ({code}): {words}"))
-            }
-            Call::Unanswered(words) => return Err(words),
-        };
-        let places = self.place_tabs();
-        Ok(Some(
-            tabs["tabs"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|tab| tab["tab_id"].as_str())
-                .any(|tab| places.contains(&(socket.to_path_buf(), tab.to_string()))),
-        ))
+    /// The tabs herdr lists in the workspace, by id; none where herdr no
+    /// longer has the workspace.
+    fn listed_tabs(
+        &self,
+        workspace: &str,
+        socket: &Path,
+    ) -> Result<Option<BTreeSet<String>>, String> {
+        match self.ask(socket, &["tab", "list", "--workspace", workspace]) {
+            Call::Answered(tabs) => Ok(Some(
+                tabs["tabs"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|tab| tab["tab_id"].as_str())
+                    .map(str::to_string)
+                    .collect(),
+            )),
+            Call::Refused { code, .. } if code == "workspace_not_found" => Ok(None),
+            Call::Refused { code, words } => Err(format!("herdr refused ({code}): {words}")),
+            Call::Unanswered(words) => Err(words),
+        }
     }
 
-    /// The base's workspace `record` names, named with what holds it,
-    /// where it holds no tab of a live place and a pane flume did not open
-    /// stands in it; none otherwise.
-    fn held_workspace(
-        &self,
-        record: &Record,
-        opened: &BTreeSet<(PathBuf, String)>,
-    ) -> Option<String> {
-        let (workspace, socket) = (&record.id, &record.socket);
-        if self.live_tabs(workspace, socket).ok()?? {
-            return None;
-        }
-        let foreign = self
-            .foreign_panes(socket, workspace, opened, |_| true)
-            .ok()?;
-        (!foreign.is_empty()).then(|| {
-            format!(
-                "the workspace {} ({workspace}), held by the pane {} flume did not open",
-                record.label(),
-                foreign.join(", ")
-            )
-        })
+    /// The record of a workspace herdr no longer has dropped, and that of
+    /// each tab a tidy kept in it, so nothing names or asks about either
+    /// again.
+    fn forget_workspace(&self, record: &Record) {
+        let _ = fs::remove_file(&record.path);
+        self.forget_kept_tabs(&record.id, &record.socket, &BTreeSet::new());
     }
+
+    /// The record of each tab a tidy kept in the workspace dropped, but of
+    /// those in `listed`.
+    fn forget_kept_tabs(&self, workspace: &str, socket: &Path, listed: &BTreeSet<String>) {
+        for tab in self.records_of("tabs", "tab") {
+            if tab.kept().is_some()
+                && tab.socket == socket
+                && tab.value["workspace"].as_str() == Some(workspace)
+                && !listed.contains(&tab.id)
+            {
+                let _ = fs::remove_file(&tab.path);
+            }
+        }
+    }
+
+    /// Where the place's clues show, as `shown_at` gives it, from the
+    /// records of every workspace and every tab.
+    fn shown_among(
+        &self,
+        workspaces: &[Record],
+        tabs: &[Record],
+        place: &PlaceRef,
+        agent: Option<&Identity>,
+    ) -> ShownAt {
+        let pane = agent.and_then(|agent| self.pane(agent));
+        let (of_place, of_base) = (self.of_place(place), self.of_base(place));
+        // A tab a tidy kept is no longer the place's.
+        let tabs: Vec<&Record> = tabs
+            .iter()
+            .filter(|tab| of_place(tab) && tab.kept().is_none())
+            .collect();
+        let tab = pane
+            .as_ref()
+            .and_then(|pane| tabs.iter().find(|tab| tab.socket == pane.socket))
+            .or(tabs.last());
+        let bases: Vec<&Record> = workspaces.iter().filter(|base| of_base(base)).collect();
+        let base = match tab {
+            Some(tab) => bases.iter().find(|base| base.socket == tab.socket),
+            None => bases.last(),
+        };
+        ShownAt {
+            place: tab.map(|tab| tab.named()),
+            agent: pane.map(|pane| pane.session()),
+            base: base.map(|base| base.named()),
+            bases: bases.iter().map(|base| base.named()).collect(),
+        }
+    }
+}
+
+/// `record` written again with `kept`, the words of what holds its
+/// workspace or tab, or with none, keeping when it was made, so the order of
+/// the records stays; nothing written where it holds them already.
+fn mark_kept(record: &Record, kept: Option<&str>) {
+    let mut value = record.value.clone();
+    match (kept, value.as_object_mut()) {
+        (Some(words), Some(map)) => {
+            map.insert("kept".into(), json!(words));
+        }
+        (None, Some(map)) => {
+            map.remove("kept");
+        }
+        (_, None) => return,
+    }
+    if value == record.value {
+        return;
+    }
+    let made = fs::metadata(&record.path).and_then(|meta| meta.modified());
+    if write_json(&record.path, &value).is_ok() {
+        if let Ok(made) = made {
+            let _ = fs::File::options()
+                .write(true)
+                .open(&record.path)
+                .and_then(|file| file.set_modified(made));
+        }
+    }
+}
+
+/// Each tab of `tabs` and workspace of `workspaces` that a tidy kept, in
+/// that tidy's words, but a workspace in which a live place's tab is
+/// recorded on its server.
+fn kept_among(workspaces: &[Record], tabs: &[Record]) -> Vec<String> {
+    let standing = workspaces.iter().filter(|record| {
+        !tabs.iter().any(|tab| {
+            tab.kept().is_none()
+                && tab.socket == record.socket
+                && tab.value["workspace"].as_str() == Some(record.id.as_str())
+        })
+    });
+    tabs.iter()
+        .chain(standing)
+        .filter_map(|record| record.kept().map(str::to_string))
+        .collect()
 }
 
 /// The pane the calling command runs in, as herdr's environment names it.
@@ -2019,7 +2259,9 @@ fn linked(link: &Path, to: &Path) -> std::io::Result<()> {
 /// in the start's folder `start` as `shell`, whose path it gives. The
 /// shell first makes its mark, `shell.ran` in `start`, which this removes
 /// where one is left from before, so flume reads that the shell runs in
-/// the pane before it types there
+/// the pane before it types there; the mark names the shell's process, so
+/// flume tells the pane of an unanswered open where the system hides the
+/// shell's environment
 /// (a-zsh-pane-shell-starts-as-sh-so-no-global-zshenv-sets-its-path).
 /// Then it sets `PATH` to `path`, flume's for the place, before anything
 /// starts, since herdr may run this shell under another, a login shell
@@ -2067,7 +2309,7 @@ pub fn write_pane_shell(start: &Path, login: &str, path: &str) -> Result<PathBuf
         _ => (String::new(), "/bin/sh -i".to_string()),
     };
     let script = format!(
-        "#!/bin/sh\n# flume's pane shell: PATH is flume's, whatever shell ran this one, and no startup file of the host's is read, so PATH stays as flume set it.\n# Its mark, which flume reads before it types into the pane.\n: > {}\nunset ENV BASH_ENV\nPATH={}\nexport PATH\nSHELL={}\nexport SHELL\n{env}exec {exec}\n",
+        "#!/bin/sh\n# flume's pane shell: PATH is flume's, whatever shell ran this one, and no startup file of the host's is read, so PATH stays as flume set it.\n# Its mark, its process, which flume reads before it types into the pane.\necho \"$$\" > {}\nunset ENV BASH_ENV\nPATH={}\nexport PATH\nSHELL={}\nexport SHELL\n{env}exec {exec}\n",
         quoted(&ran.display().to_string()),
         quoted(path),
         quoted(login)
@@ -2318,19 +2560,26 @@ impl Terminal for Herdr {
         session: Option<&str>,
     ) -> Opened {
         let beside = matches!(at, OpenIn::Beside { .. });
-        if self.state(identity) != AgentState::Stopped {
-            return Opened::Refused {
-                reason: format!("an agent is live under {identity}"),
-            };
-        }
-        if let Some(name) = session {
-            if let Some(holder) = self.named(name) {
-                if holder != *identity && self.state(&holder) != AgentState::Stopped {
-                    return Opened::Refused {
-                        reason: format!("the live agent {holder} carries the session name {name}"),
-                    };
+        if self.silence.is_none() {
+            if self.state(identity) != AgentState::Stopped {
+                return Opened::Refused {
+                    reason: format!("an agent is live under {identity}"),
+                };
+            }
+            if let Some(name) = session {
+                if let Some(holder) = self.named(name) {
+                    if holder != *identity && self.state(&holder) != AgentState::Stopped {
+                        return Opened::Refused {
+                            reason: format!(
+                                "the live agent {holder} carries the session name {name}"
+                            ),
+                        };
+                    }
                 }
             }
+            return self.listened(identity, |herdr| {
+                herdr.open(place, folder, command, identity, at, session)
+            });
         }
         let Some(kind) = command.kind.as_deref() else {
             return Opened::Refused {
@@ -2420,9 +2669,16 @@ impl Terminal for Herdr {
             Ok(made) => made,
             Err(reason) => return Opened::Refused { reason },
         };
-        let pane = match self.new_pane(place, &identity.place, at, &made) {
+        let asked = late::Asked {
+            identity,
+            command,
+            start: &start,
+            ran: false,
+            beside,
+        };
+        let pane = match self.new_pane(place, at, &made, &asked) {
             Ok(pane) => pane,
-            Err(reason) => return Opened::Refused { reason },
+            Err(reason) => return self.unmade(identity, reason),
         };
         let kept = Kept {
             pane: pane.clone(),
@@ -2434,6 +2690,8 @@ impl Terminal for Herdr {
                 .filter(|trust| !trust.question.is_empty()),
             ran: false,
             program: Some(program.clone()),
+            pid: None,
+            started: None,
         };
         if let Err(reason) = self.keep(identity, &kept) {
             self.abandon(identity, &pane, &bin);
@@ -2600,9 +2858,28 @@ impl Terminal for Herdr {
                 return Opened::Refused { reason: words };
             }
         }
-        if let Err(reason) = self.runs(&pane, &program, deadline) {
-            self.abandon(identity, &pane, &bin);
-            return Opened::Refused { reason };
+        let pid = match self.runs(&pane, &program, deadline) {
+            Ok(pid) => pid,
+            Err(reason) => {
+                self.abandon(identity, &pane, &bin);
+                return Opened::Refused { reason };
+            }
+        };
+        // The open keeps the process it checked running the program, by
+        // its id and the time it started, before it answers opened, so the
+        // agent's watch takes that process and no other; where its start
+        // does not read, it keeps neither, and the watch is its pane's
+        // (an-agent-lives-until-its-machine-sends-its-exit).
+        if let Some(started) = crate::host::process::started(pid) {
+            let kept = Kept {
+                pid: Some(pid),
+                started: Some(started),
+                ..kept
+            };
+            if let Err(reason) = self.keep(identity, &kept) {
+                self.abandon(identity, &pane, &bin);
+                return Opened::Refused { reason };
+            }
         }
         if let Some(name) = session {
             let named = Named {
@@ -2640,10 +2917,15 @@ impl Terminal for Herdr {
         session: Option<&str>,
     ) -> Opened {
         let beside = matches!(at, OpenIn::Beside { .. });
-        if self.state(identity) != AgentState::Stopped {
-            return Opened::Refused {
-                reason: format!("a run or an agent is live under {identity}"),
-            };
+        if self.silence.is_none() {
+            if self.state(identity) != AgentState::Stopped {
+                return Opened::Refused {
+                    reason: format!("a run or an agent is live under {identity}"),
+                };
+            }
+            return self.listened(identity, |herdr| {
+                Terminal::run(herdr, place, folder, command, identity, at, session)
+            });
         }
         let start = Path::new(folder)
             .join("herdr")
@@ -2658,9 +2940,16 @@ impl Terminal for Herdr {
             Ok(made) => made,
             Err(reason) => return Opened::Refused { reason },
         };
-        let pane = match self.new_pane(place, &identity.place, at, &made) {
+        let asked = late::Asked {
+            identity,
+            command,
+            start: &start,
+            ran: true,
+            beside,
+        };
+        let pane = match self.new_pane(place, at, &made, &asked) {
             Ok(pane) => pane,
-            Err(reason) => return Opened::Refused { reason },
+            Err(reason) => return self.unmade(identity, reason),
         };
         let kept = Kept {
             pane: pane.clone(),
@@ -2669,6 +2958,8 @@ impl Terminal for Herdr {
             trust: None,
             ran: true,
             program: None,
+            pid: None,
+            started: None,
         };
         if let Err(reason) = self.keep(identity, &kept) {
             self.abandon(identity, &pane, &bin);
@@ -2944,10 +3235,17 @@ impl Terminal for Herdr {
                 Err(reason) => tidy.kept.push(format!(
                     "the tab {label} ({tab}), which herdr could not be read for: {reason}"
                 )),
-                Ok(foreign) if !foreign.is_empty() => tidy.kept.push(format!(
-                    "the tab {label} ({tab}), held by the pane {} flume did not open",
-                    foreign.join(", ")
-                )),
+                Ok(foreign) if !foreign.is_empty() => {
+                    // The tab kept is recorded with what holds it, which
+                    // status's `kept` reads, and stands for no live place
+                    // (an-agent-lives-until-its-machine-sends-its-exit).
+                    let kept = format!(
+                        "the tab {label} ({tab}), held by the pane {} flume did not open",
+                        foreign.join(", ")
+                    );
+                    mark_kept(record, Some(&kept));
+                    tidy.kept.push(kept);
+                }
                 Ok(_) => match self.ask(socket, &["tab", "close", tab]) {
                     Call::Answered(_) => {
                         tidy.closed.push(format!("the tab {label}"));
@@ -2980,12 +3278,36 @@ impl Terminal for Herdr {
         tidy
     }
 
+    /// Each tab and workspace a tidy kept, with what held it then, from
+    /// the records alone, but a workspace in which a live place's tab is
+    /// recorded on its server: it asks herdr nothing
+    /// (an-agent-lives-until-its-machine-sends-its-exit).
     fn kept(&self) -> Vec<String> {
-        let opened = self.opened_panes();
-        self.records_of("workspaces", "workspace")
-            .iter()
-            .filter_map(|record| self.held_workspace(record, &opened))
-            .collect()
+        kept_among(
+            &self.records_of("workspaces", "workspace"),
+            &self.records_of("tabs", "tab"),
+        )
+    }
+
+    /// The records of workspaces and of tabs read once for all that is
+    /// asked: herdr is asked nothing of what it keeps.
+    fn read_for_status(&self, ask: &StatusAsk) -> StatusReading {
+        let workspaces = self.records_of("workspaces", "workspace");
+        let tabs = self.records_of("tabs", "tab");
+        StatusReading {
+            kept: if ask.kept {
+                kept_among(&workspaces, &tabs)
+            } else {
+                vec![]
+            },
+            shown: ask
+                .shown
+                .iter()
+                .map(|shown| {
+                    self.shown_among(&workspaces, &tabs, &shown.place, shown.agent.as_ref())
+                })
+                .collect(),
+        }
     }
 
     fn show(&self, place: &PlaceRef, clues: &Clues) -> Shown {
@@ -3019,7 +3341,7 @@ impl Terminal for Herdr {
         let token = format!("flume={}", clues.base);
         for record in self.base_records(place) {
             let (workspace, socket) = (&record.id, &record.socket);
-            match self.answered(
+            match self.ask(
                 socket,
                 &[
                     "workspace",
@@ -3031,8 +3353,19 @@ impl Terminal for Herdr {
                     &token,
                 ],
             ) {
-                Ok(_) => shown = true,
-                Err(reason) => failures.push(format!("the workspace {workspace}: {reason}")),
+                Call::Answered(_) => shown = true,
+                // A workspace herdr no longer has is no failure: its record
+                // goes, so nothing asks about it again
+                // (an-agent-lives-until-its-machine-sends-its-exit).
+                Call::Refused { code, .. } if code == "workspace_not_found" => {
+                    self.forget_workspace(&record);
+                }
+                Call::Refused { code, words } => failures.push(format!(
+                    "the workspace {workspace}: herdr refused ({code}): {words}"
+                )),
+                Call::Unanswered(words) => {
+                    failures.push(format!("the workspace {workspace}: {words}"));
+                }
             }
         }
         if !failures.is_empty() {
@@ -3051,23 +3384,12 @@ impl Terminal for Herdr {
     /// newest where the place has no tab; and each of the base's
     /// workspaces, on every server; each from the records alone.
     fn shown_at(&self, place: &PlaceRef, agent: Option<&Identity>) -> ShownAt {
-        let pane = agent.and_then(|agent| self.pane(agent));
-        let tabs = self.tab_records(place);
-        let tab = pane
-            .as_ref()
-            .and_then(|pane| tabs.iter().find(|tab| tab.socket == pane.socket))
-            .or(tabs.last());
-        let bases = self.base_records(place);
-        let base = match tab {
-            Some(tab) => bases.iter().find(|base| base.socket == tab.socket),
-            None => bases.last(),
-        };
-        ShownAt {
-            place: tab.map(Record::named),
-            agent: pane.map(|pane| pane.session()),
-            base: base.map(Record::named),
-            bases: bases.iter().map(Record::named).collect(),
-        }
+        self.shown_among(
+            &self.records_of("workspaces", "workspace"),
+            &self.records_of("tabs", "tab"),
+            place,
+            agent,
+        )
     }
 
     fn setup(&self) -> Vec<String> {
@@ -3275,6 +3597,11 @@ impl Terminal for Herdr {
         }
     }
 
+    /// One watch on the agent's exit, [`watch`]'s.
+    fn watch(&self, agent: &Identity, wake: Wake) -> Box<dyn Watch> {
+        self.watch_of(agent, wake)
+    }
+
     /// A relay of the agent's pane, found as every operation finds it,
     /// refused where herdr holds none of the agent or answers unknown, in
     /// herdr's words; its handle's calls bounded at one second
@@ -3447,6 +3774,8 @@ mod tests {
     use super::*;
 
     mod hand_off;
+    mod status_reading;
+    mod unanswered;
 
     #[test]
     fn the_callers_pane_is_named_by_herdrs_environment() {
@@ -3614,6 +3943,53 @@ mod tests {
             start: 1,
             resume: 0,
         }
+    }
+
+    /// The terminal-profiles spec's scenario "herdr's calls": each call
+    /// the profile makes of an agent, its watch's subscription among them,
+    /// names no other machine and names the recorded server's socket; a
+    /// watch on a server that does not run hears its agent gone
+    /// (an-agent-lives-until-its-machine-sends-its-exit).
+    #[test]
+    fn no_herdr_call_names_another_machine() {
+        let (herdr, answers, _scratch) = over_answers("machines", |call| match &call.args[..2] {
+            ["pane", "get"] => pane_got(call),
+            _ => printed(json!({ "result": {} })),
+        });
+        let agent = identity();
+        let _ = herdr.state(&agent);
+        let _ = herdr.screen(&agent);
+        let _ = herdr.send(&agent, "go on");
+        let _ = Terminal::program_process(&herdr, &agent);
+        let watch = herdr.watch(&agent, Arc::new(|| {}));
+        assert_eq!(
+            watch.heard(),
+            Heard::Exited { exit: Exit::Gone },
+            "a watch on a server that does not run"
+        );
+        let calls = answers.log.lock().expect("the log").clone();
+        assert!(!calls.is_empty(), "no call made");
+        for call in &calls {
+            assert!(
+                !call.contains("--remote") && !call.contains("--machine"),
+                "{call}"
+            );
+            assert!(call.ends_with("HERDR_SOCKET_PATH=/run/h.sock"), "{call}");
+        }
+        assert_eq!(
+            herdr.subscriptions.made(),
+            vec![PathBuf::from("/run/h.sock")],
+            "the sockets subscribed to"
+        );
+        let request = watch::subscription_request();
+        assert!(
+            !request.contains("--remote") && !request.contains("--machine"),
+            "{request}"
+        );
+        assert!(
+            request.contains("\"pane.exited\"") && request.contains("\"pane.closed\""),
+            "{request}"
+        );
     }
 
     /// What a test's herdr answers a call: success, output and errors, or
@@ -3979,6 +4355,8 @@ mod tests {
                     trust: None,
                     ran: false,
                     program: None,
+                    pid: None,
+                    started: None,
                 },
             )
             .unwrap();
@@ -4060,6 +4438,210 @@ mod tests {
             Some(herdr.workspace_record_before(&place))
         );
         let _ = fs::remove_dir_all(records);
+    }
+
+    /// The terminal-profiles spec's scenario "kept asks herdr nothing":
+    /// one workspace a tidy kept for a person's pane, one recorded with no
+    /// tidy's words, and one a tidy kept in which a live place's tab is
+    /// now recorded.
+    #[test]
+    fn herdrs_kept_reads_its_records_and_asks_herdr_nothing() {
+        let (herdr, answers, scratch) = over_answers("kept", |_| printed(json!({ "result": {} })));
+        let records = scratch.join("records");
+        let person = "the workspace main (w1), held by the pane w1:p9 flume did not open";
+        let workspace = |name: &str, value: Value| {
+            write_json(&records.join("workspaces").join(name), &value).unwrap();
+        };
+        workspace(
+            "kept.json",
+            json!({"workspace": "w1", "socket": "/run/h.sock", "kept": person}),
+        );
+        workspace(
+            "bare.json",
+            json!({"workspace": "w2", "socket": "/run/h.sock"}),
+        );
+        workspace(
+            "taken.json",
+            json!({
+                "workspace": "w3",
+                "socket": "/run/h.sock",
+                "kept": "the workspace other (w3), held by the pane w3:p1 flume did not open",
+            }),
+        );
+        write_json(
+            &records.join("tabs").join("live.json"),
+            &json!({"tab": "w3:t2", "socket": "/run/h.sock", "workspace": "w3", "place": "/r/places/fix--two"}),
+        )
+        .unwrap();
+        assert_eq!(Terminal::kept(&herdr), vec![person.to_string()]);
+        assert!(
+            answers.log.lock().expect("the log").is_empty(),
+            "kept called herdr: {:?}",
+            answers.log.lock().expect("the log")
+        );
+        let _ = fs::remove_dir_all(scratch);
+    }
+
+    /// The terminal-profiles spec's scenario "A tab a person's pane
+    /// holds": a tidy keeps the place's tab for the person's pane `w1:p9`
+    /// in it, and once herdr lists that tab no more, a tidy of another
+    /// place on the base drops its record.
+    #[test]
+    fn a_tab_a_persons_pane_holds_is_named_until_herdr_lists_it_no_more() {
+        let gone = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let closed = gone.clone();
+        let (herdr, answers, scratch) = over_answers("kept-tab", move |call| {
+            let closed = closed.load(std::sync::atomic::Ordering::SeqCst);
+            match call.args {
+                ["pane", "list", ..] if closed => printed(json!({ "result": { "panes": [
+                    { "pane_id": "w1:p8", "tab_id": "w1:t8" }
+                ] } })),
+                ["pane", "list", ..] => printed(json!({ "result": { "panes": [
+                    { "pane_id": "w1:p9", "tab_id": "w1:t2" }
+                ] } })),
+                ["tab", "list", ..] if closed => {
+                    printed(json!({ "result": { "tabs": [{ "tab_id": "w1:t8" }] } }))
+                }
+                ["tab", "list", ..] => {
+                    printed(json!({ "result": { "tabs": [{ "tab_id": "w1:t2" }] } }))
+                }
+                _ => printed(json!({ "result": {} })),
+            }
+        });
+        let socket = Path::new("/run/h.sock");
+        let place = place();
+        write_json(
+            &herdr.workspace_record(&place, socket),
+            &json!({
+                "workspace": "w1",
+                "socket": socket,
+                "repository": place.repository,
+                "base": place.base,
+                "label": "r main",
+            }),
+        )
+        .unwrap();
+        herdr
+            .keep_tab(&place, "w1:t2", "w1", socket, "fix--one")
+            .unwrap();
+        let tab = "the tab fix--one (w1:t2), held by the pane w1:p9 flume did not open";
+        let workspace = "the workspace r main (w1), held by the pane w1:p9 flume did not open";
+        let both = vec![tab.to_string(), workspace.to_string()];
+        let tidied = herdr.tidy(&place);
+        assert_eq!((tidied.closed, tidied.kept), (vec![], both.clone()));
+        let asked = answers.log.lock().expect("the log").len();
+        assert_eq!(Terminal::kept(&herdr), both);
+        assert_eq!(
+            answers.log.lock().expect("the log").len(),
+            asked,
+            "kept called herdr"
+        );
+        assert_eq!(herdr.shown_at(&place, None).place, None);
+
+        gone.store(true, std::sync::atomic::Ordering::SeqCst);
+        let other = PlaceRef {
+            location: "/r/places/fix--two".into(),
+            branch: "fix/two".into(),
+            ..place
+        };
+        let _ = herdr.tidy(&other);
+        assert_eq!(
+            Terminal::kept(&herdr),
+            vec![
+                "the workspace r main (w1), held by the pane w1:p8 flume did not open".to_string()
+            ]
+        );
+        let _ = fs::remove_dir_all(scratch);
+    }
+
+    /// A tidy that herdr gives no panes of the workspace closes nothing in
+    /// it: a person's pane may stand there.
+    #[test]
+    fn a_workspace_whose_panes_are_unread_is_not_closed() {
+        let (herdr, answers, scratch) = over_answers("unread-panes", |call| match call.args {
+            ["pane", "list", ..] => printed(json!({
+                "error": { "code": "busy", "message": "not now" }
+            })),
+            ["tab", "list", ..] => {
+                printed(json!({ "result": { "tabs": [{ "tab_id": "w1:t8" }] } }))
+            }
+            _ => printed(json!({ "result": {} })),
+        });
+        let place = place();
+        write_json(
+            &herdr.workspace_record(&place, Path::new("/run/h.sock")),
+            &json!({
+                "workspace": "w1",
+                "socket": "/run/h.sock",
+                "repository": place.repository,
+                "base": place.base,
+            }),
+        )
+        .unwrap();
+        let tidied = herdr.tidy(&place);
+        assert!(
+            tidied.kept.iter().any(|kept| kept.contains("not now")),
+            "{tidied:?}"
+        );
+        let log = answers.log.lock().expect("the log").clone();
+        assert!(
+            !log.iter().any(|call| call.contains("workspace close")),
+            "{log:?}"
+        );
+        let _ = fs::remove_dir_all(scratch);
+    }
+
+    /// The terminal-profiles spec's scenario "A workspace herdr no longer
+    /// has": of the base's two recorded workspaces, herdr answers
+    /// `workspace_not_found` for `w9`.
+    #[test]
+    fn a_show_that_herdr_answers_a_workspace_gone_drops_its_record() {
+        let (herdr, answers, scratch) = over_answers("workspace-gone", |call| match call.args {
+            ["workspace", "report-metadata", "w9", ..] => printed(json!({
+                "error": { "code": "workspace_not_found", "message": "no such workspace" }
+            })),
+            _ => printed(json!({ "result": {} })),
+        });
+        let records = scratch.join("records").join("workspaces");
+        for (name, workspace, socket) in
+            [("here", "w1", "/run/h.sock"), ("gone", "w9", "/run/g.sock")]
+        {
+            write_json(
+                &records.join(format!("{name}.json")),
+                &json!({"workspace": workspace, "socket": socket, "repository": "/r", "base": "main"}),
+            )
+            .unwrap();
+        }
+        let clues = |line: &str| Clues {
+            stage: "code".into(),
+            state: "working".into(),
+            agent: None,
+            base: flume_seams::BaseCount {
+                running: 1,
+                ..flume_seams::BaseCount::default()
+            },
+            line: line.into(),
+        };
+        assert_eq!(herdr.show(&place(), &clues("code · working")), Shown::Shown);
+        assert!(
+            !records.join("gone.json").exists() && records.join("here.json").exists(),
+            "the gone workspace's record is kept, or the other's dropped"
+        );
+        let asked = answers.log.lock().expect("the log").len();
+        assert_eq!(herdr.show(&place(), &clues("code · waiting")), Shown::Shown);
+        let _ = Terminal::kept(&herdr);
+        let other = PlaceRef {
+            location: "/r/places/fix--two".into(),
+            branch: "fix/two".into(),
+            ..place()
+        };
+        let _ = herdr.tidy(&other);
+        let later: Vec<String> = answers.log.lock().expect("the log")[asked..].to_vec();
+        assert!(
+            !later.is_empty() && later.iter().all(|call| !call.contains("w9")),
+            "a later call names the gone workspace: {later:?}"
+        );
+        let _ = fs::remove_dir_all(scratch);
     }
 
     #[test]

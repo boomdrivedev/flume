@@ -97,7 +97,7 @@ impl Engine {
         let start = held.stages[index].start.clone().expect("a live start");
         let agent = self.agent(&start.program);
         let folder = self.store.folder(&held.place.id);
-        if self.state_of(agent.as_deref(), &folder, &start) == AgentState::Stopped {
+        if self.state_of(agent.as_deref(), &held.place.id, &start) == AgentState::Stopped {
             return Answer::refused(format!("the agent {identity} is not live"));
         }
         let stream = start.stream.as_deref().unwrap_or(&held.place.stream.name);
@@ -250,12 +250,15 @@ impl Engine {
         ))
     }
 
-    /// The stop check: words naming the deliverable, each thing the stage
-    /// declares it makes with no line, and the way to stop short, for an
-    /// agent of a stage that is not a conversation, about to go quiet
-    /// with its deliverable missing or a thing unmade, nothing said, no
-    /// own work and no question open; none otherwise
-    /// (the-stop-check-sends-back-an-agent-that-would-go-quiet-with-nothing-done-and-nothing-said).
+    /// The stop check: words naming the deliverable and each thing the
+    /// stage declares it makes with no line, each owed since the stage's
+    /// last ask, its entry or the answer its start took with the head then,
+    /// and the way to stop short, for an agent of a stage that is not a
+    /// conversation, about to go quiet with its deliverable missing or a
+    /// thing unmade, nothing said, no own work and no question open; none
+    /// otherwise
+    /// (the-stop-check-sends-back-an-agent-that-would-go-quiet-with-nothing-done-and-nothing-said,
+    /// after-an-answer-a-stage-owes-new-work-traced-to-its-start).
     pub fn stop_check(&self, identity: &str) -> Answer {
         let words = self.stop_words(identity);
         Answer::StopCheck { words }
@@ -277,7 +280,7 @@ impl Engine {
         {
             return None;
         }
-        let state = self.state_of(Some(agent.as_ref()), &folder, start);
+        let state = self.state_of(Some(agent.as_ref()), &place.id, start);
         if self.read_own_work(agent.as_ref(), &folder, start, state) != Reading::No
             || self.read_asking(agent.as_ref(), &folder, start) != Reading::No
         {
@@ -289,9 +292,10 @@ impl Engine {
             return None;
         }
         let stop_short = agent.stop_short(&start.identity);
+        let since = since_last_ask(start);
         let unmade = (!facts.unmade.is_empty()).then(|| {
             format!(
-                "It makes {} besides, and {} holds no line naming {} since the stage started: write one JSON line for each thing, its name and what it is, with its address, or the branch and revision that bring it up.",
+                "It makes {} besides, and {} holds no line naming {} {since}: write one JSON line for each thing, its name and what it is, with its address, or the branch and revision that bring it up.",
                 facts.unmade.join(", "),
                 self.made_path(&place.id),
                 if facts.unmade.len() == 1 { "it" } else { "each" },
@@ -308,36 +312,46 @@ impl Engine {
         let change = change.as_deref().unwrap_or("the place's change");
         let what = match declared.deliverables.first()? {
             Deliverable::Commits => format!(
-                "commits: a commit on {} made since the stage started",
+                "commits: a commit on {} made {since}",
                 place.branch
             ),
             Deliverable::ChangeWritten => format!(
-                "change written: the change {change}, its planning complete, in a commit made since the stage started"
+                "change written: the change {change}, its planning complete, in a commit made {since}"
             ),
             Deliverable::TasksTicked => match start.group.as_ref().filter(|_| declared.repeats) {
-                Some(group) => group_words(group, facts.change.as_ref(), change),
+                Some(group) => group_words(group, facts.change.as_ref(), change, &since),
                 None => format!(
-                    "tasks ticked: every task of the change {change} ticked, in a commit made since the stage started"
+                    "tasks ticked: every task of the change {change} ticked, in a commit made {since}"
                 ),
             },
             Deliverable::ChangeArchived => format!(
-                "change archived: the change {change} archived on {}, in a commit made since the stage started",
+                "change archived: the change {change} archived on {}, in a commit made {since}",
                 place.branch
             ),
             Deliverable::Report { path } => format!(
-                "report: the file {} written since the stage started",
+                "report: the file {} written {since}",
                 self.report_path(place, path)
             ),
             Deliverable::CommittedReport { path } => format!(
-                "committed report: the file {path} in a commit made since the stage started"
+                "committed report: the file {path} in a commit made {since}"
             ),
             Deliverable::Unreadable { .. } => return None,
         };
         let unmade = unmade
             .map(|unmade| format!(" {unmade}"))
             .unwrap_or_default();
+        // A commits deliverable never counts while a file git tracks differs
+        // from the head (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
+        let tree = match (&facts.tree, facts.changed.as_slice()) {
+            (Some(why), _) => format!(" Its commit does not count while {why}."),
+            (None, []) => String::new(),
+            (None, changed) => format!(
+                " Its commit does not count while a file git tracks differs from the head: commit or restore {}.",
+                changed.join(", ")
+            ),
+        };
         Some(format!(
-            "The {} stage's deliverable does not exist yet. It is {what}.{unmade} Deliver it before you stop, or stop short: {stop_short}",
+            "The {} stage's deliverable does not exist yet. It is {what}.{tree}{unmade} Deliver it before you stop, or stop short: {stop_short}",
             declared.name,
         ))
     }
@@ -357,12 +371,26 @@ pub(crate) fn keep_open(start: &StartHeld) -> Seconds {
         .unwrap_or(KEEP_OPEN)
 }
 
+/// Since when the start's stage owes its work, in the stop check's words:
+/// since the stage started, where its last ask is its entry, or since the
+/// answer it took, with the branch's head then
+/// (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
+fn since_last_ask(start: &StartHeld) -> String {
+    match &start.asked {
+        Some(ask) => format!(
+            "since the answer it took, when the branch's head was {}",
+            ask.head
+        ),
+        None => "since the stage started".to_string(),
+    }
+}
+
 /// What a repetition delivers, in the stop check's words: its group, by
-/// its number and title, every task of it ticked in a commit made since
-/// it started, and the tasks of it left unticked at the head; or, where
-/// the change no longer holds the group, that its heading is to stay as
-/// it was.
-fn group_words(group: &GroupHeld, change: Option<&ChangeRead>, path: &str) -> String {
+/// its number and title, every task of it ticked in a commit made
+/// `since` its last ask, and the tasks of it left unticked at the head;
+/// or, where the change no longer holds the group, that its heading is to
+/// stay as it was.
+fn group_words(group: &GroupHeld, change: Option<&ChangeRead>, path: &str, since: &str) -> String {
     let named = group_text(Some(group));
     let named = named.lines().next().unwrap_or_default();
     let facts = match change {
@@ -388,6 +416,6 @@ fn group_words(group: &GroupHeld, change: Option<&ChangeRead>, path: &str) -> St
         None => String::new(),
     };
     format!(
-        "tasks ticked: every task of your task group, {named}, of the change {path} ticked, in a commit made since the stage started{left}"
+        "tasks ticked: every task of your task group, {named}, of the change {path} ticked, in a commit made {since}{left}"
     )
 }

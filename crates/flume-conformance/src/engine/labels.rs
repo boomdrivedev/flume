@@ -18,7 +18,7 @@
 use super::settling::{construct_begun, write_change};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::{Answer, HostStatus, LabelStatus, Reserves, Retry, RoomWanted};
+use flume_core::{Answer, HoldingStart, HostStatus, LabelStatus, Reserves, Retry, RoomWanted};
 use flume_fakes::place_location;
 use flume_seams::*;
 
@@ -767,6 +767,18 @@ fn the_labels_in_status(_: &()) -> Outcome {
         .iter()
         .find(|stream| stream.name == "work")
         .ok_or("status gives no stream work")?;
+    // The label's start is the host's start under it in its stream.
+    let construction: Vec<HoldingStart> = host
+        .holding
+        .iter()
+        .filter(|start| start.stream == "work" && start.label.as_deref() == Some("construction"))
+        .cloned()
+        .collect();
+    ensure_eq!(
+        construction.len(),
+        1,
+        "the host's starts under construction"
+    );
     ensure_eq!(
         work.labels,
         vec![
@@ -777,6 +789,7 @@ fn the_labels_in_status(_: &()) -> Outcome {
                 reserve: 1,
                 keep_free: 0,
                 running: 1,
+                holding: construction,
                 waiting: 0,
             },
             LabelStatus {
@@ -786,6 +799,7 @@ fn the_labels_in_status(_: &()) -> Outcome {
                 reserve: 2,
                 keep_free: 1,
                 running: 0,
+                holding: vec![],
                 waiting: 0,
             },
         ],
@@ -807,6 +821,7 @@ fn the_labels_in_status(_: &()) -> Outcome {
             "reserve": 2,
             "keep_free": 1,
             "running": 0,
+            "holding": [],
             "waiting": 0,
         }),
         "operation in the JSON form"

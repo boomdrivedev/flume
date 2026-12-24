@@ -4,7 +4,9 @@
 //! path and a path in a commit since, each as git's default
 //! simplification of history reads it, the repository's common git
 //! directory, its default branch as the host's copy holds it, origin's
-//! URL as configured, a revision's files and a branch name's validity. A
+//! URL as configured, a revision's files, the newest commit that two
+//! revisions both hold, whether two hold the same files, and a branch
+//! name's validity. A
 //! revision the reader cannot read holds nothing since and touches
 //! nothing. It makes no call to a remote and starts no git: the host's
 //! fetcher reads a branch on a remote for an act and records a default
@@ -117,6 +119,17 @@ impl History for GitHistory {
         Reader::at(repository)
             .paths(&revision.0)
             .unwrap_or_default()
+    }
+
+    fn merge_base(&self, repository: &str, a: &Revision, b: &Revision) -> Option<Revision> {
+        Reader::at(repository)
+            .merge_base(&a.0, &b.0)
+            .ok()?
+            .map(Revision::new)
+    }
+
+    fn same_files(&self, repository: &str, a: &Revision, b: &Revision) -> Option<bool> {
+        Reader::at(repository).same_files(&a.0, &b.0).ok()
     }
 
     fn common_dir(&self, repository: &str) -> Option<String> {

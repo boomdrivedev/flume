@@ -99,8 +99,8 @@ running agent SHALL be ended or moved for the stream's threshold
 
 #### Scenario: Past the stream's threshold
 
-- **WHEN** a fill-first pool `willdan` stating a threshold of 90 holds work-1 and work-2, the stream `vpp` takes it stating `threshold = 60` and the stream `willdan` takes it stating none, and work-1's fresh reading gives its `five_hour` window 65% used, resetting at 17:00; then a place in `vpp` and a place in `willdan` each start a stage
-- **THEN** the stage in `vpp` starts on work-2, and the stage in `willdan` starts on work-1
+- **WHEN** a fill-first pool `weyland` stating a threshold of 90 holds work-1 and work-2, the stream `vpp` takes it stating `threshold = 60` and the stream `weyland` takes it stating none, and work-1's fresh reading gives its `five_hour` window 65% used, resetting at 17:00; then a place in `vpp` and a place in `weyland` each start a stage
+- **THEN** the stage in `vpp` starts on work-2, and the stage in `weyland` starts on work-1
 
 #### Scenario: Under the stream's threshold
 
@@ -109,7 +109,7 @@ running agent SHALL be ended or moved for the stream's threshold
 
 #### Scenario: The pool's threshold still holds
 
-- **WHEN** `vpp` states `threshold = 95` on the pool `willdan`, stating 90, and work-1's fresh reading gives a window 92% used
+- **WHEN** `vpp` states `threshold = 95` on the pool `weyland`, stating 90, and work-1's fresh reading gives a window 92% used
 - **THEN** a stage in `vpp` starts on work-2, and status gives `vpp`'s threshold as 95 with no account past it
 
 #### Scenario: Its agents run on

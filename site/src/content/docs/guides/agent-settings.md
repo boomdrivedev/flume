@@ -649,7 +649,7 @@ refused where it is read, naming it: give it under its program's name.
 
 ### flume's own kinds
 
-The newest versions of flume's own kinds, `change@4` to `change@7`,
+The newest versions of flume's own kinds, `change@4` to `change@13`,
 `chore@2` and `fix@2`, give each stage's agent `full` in the kind's
 layer, the last of the eight. So an agent of a bare `change`, `chore` or `fix` acts without
 asking wherever no other layer gives a mode, passed to Claude Code as
@@ -1591,7 +1591,7 @@ it, as it sets a pool's:
 
 ```toml
 [streams.vpp]
-pool = "willdan"
+pool = "weyland"
 threshold = 60
 ```
 
@@ -1621,7 +1621,7 @@ time it resets:
   stream vpp, priority 20: 1 agents running of 2, room for 1
     its agents open in the session vpp, the stream's name
     multiplexer herdr (the host's), view terminal (the default), terminal app ghostty (the default), title "vpp" (the stream's name)
-    threshold 60% on the pool willdan
+    threshold 60% on the pool weyland
       work-1 past it in five_hour until 61200
 ```
 
@@ -2007,9 +2007,10 @@ accounts](#a-pools-accounts-and-their-readings)). A stream gives each
 label as `label <name>: owed <n>, reserved <m>`, with its agents
 running and its stages waiting, and a stage waiting gives its label.
 Under each label it names the starts that label runs, each as `<place>
-<stage>:<start>`, then each label a start ran under that the stream
-gives no share, as `label <name>, which the stream gives no share`, and
-the starts of no label under `no label`. Every agent the stream's count
+<stage> on <pool>/<account>: <observation>`, or `on no account`, then
+each label a start ran under that the stream gives no share, as `label
+<name>, which the stream gives no share`, and the starts of no label
+under `no label`. Every agent the stream's count
 holds is named there once, so its number always comes with as many
 starts. A stream that states no bound says `what its labels are owed is passed
 over: it states no bound`. A stream whose labels or
@@ -2040,13 +2041,13 @@ key it may not set or its fault:
     it names the session work-review for the stage release.review (from local)
     multiplexer herdr (the host's), view terminal (the default), terminal app ghostty (the host's), title "Work Agents" (the stream's title)
     label construction: owed 2, reserved 0, 3 agents running, 0 waiting
-      /home/you/.local/share/flume/places/f5f5e14159a8/change--csv-export code:1
-      /home/you/.local/share/flume/places/f5f5e14159a8/change--pdf-export code:2
-      /home/you/.local/share/flume/places/f5f5e14159a8/fix--date-parse code:1
+      change--csv-export code on work/work-1: lives, working
+      change--pdf-export code on work/work-1: lives, working
+      fix--date-parse code on work/work-2: lives, working
     label operation: owed 2, reserved 1, 1 agents running, 1 waiting
-      /home/you/.local/share/flume/places/f5f5e14159a8/deploy--canary code:1
+      deploy--canary code on work/work-2: lives, waiting
     no label: 1 agents running
-      /home/you/.local/share/flume/places/f5f5e14159a8/research--caching talk:1
+      research--caching talk on work/work-1: lives, working
     waiting for room: /home/you/.local/share/flume/places/f5f5e14159a8/deploy--rollout's code in work as operation, priority 0, waits: room, the stream work at its bound of 5
     waiting on its caller: /home/you/.local/share/flume/places/f5f5e14159a8/fix--date-format's code in work, priority 0, waits: a hold, on its caller's word: wait for the schema change
   the host's local layer is taken, setting:

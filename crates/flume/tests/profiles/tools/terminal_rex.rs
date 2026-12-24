@@ -334,6 +334,7 @@ LC_ALL=C
 export LC_ALL
 log="$STAND_IN_LOG/${REX_BLOCK#block:}"
 mkdir -p "$log"
+printf '%s' "$$" > "$log/pid"
 printf '%s\0' "$@" > "$log/argv"
 printf '%s\n' "$0" > "$log/program"
 if [ -n "$A_SECRET" ]; then printf '%s' "$A_SECRET" > "$log/secret"; fi
@@ -390,6 +391,11 @@ stty -icanon -isig -echo -icrnl min 1 time 0 2>/dev/null
 if [ -n "$STAND_IN_PASTE" ]; then printf '\033[?2004h'; fi
 report idle
 if [ -n "$STAND_IN_SLOW" ]; then sleep "$STAND_IN_SLOW"; fi
+if [ -n "$STAND_IN_EXIT_ON" ]; then
+  # Exits with the code the test writes to its log's `exit`, once it does.
+  while [ ! -e "$log/exit" ]; do sleep 0.1; done
+  exit "$(cat "$log/exit")"
+fi
 if [ -n "$STAND_IN_CAT" ]; then
   # Once the test says go, after open has read the program, a block
   # running `cat` in raw mode, so every key and character a relay types
@@ -498,6 +504,40 @@ const START: Duration = Duration::from_secs(20);
 /// The bound on the start of a program that never reports, which no
 /// bound sees begin.
 const NEVER_UP_START: Duration = Duration::from_secs(4);
+
+/// Ends the stand-in whose process id `pid` names, as its own exit would,
+/// returning once the process is gone.
+fn end_stand_in(pid: &str) {
+    let pid: i32 = pid.trim().parse().expect("the stand-in's process id");
+    // The stand-in waits on a `dd` of its keys with an EXIT trap set, so
+    // its shell takes a SIGTERM only once that `dd` ends: the signal goes
+    // to the group the stand-in leads in its block, its `dd` and `cat`
+    // with it, and to the stand-in alone where it leads none.
+    // SAFETY: asks only which group a process the test started is in.
+    let leads = unsafe { libc::getpgid(pid) } == pid;
+    let target = if leads { -pid } else { pid };
+    // SAFETY: a signal to a process the test started, by its id, or to
+    // the group it leads.
+    unsafe {
+        libc::kill(target, libc::SIGTERM);
+    }
+    // SAFETY: signal 0 asks only whether the process stands.
+    let stands = || unsafe { libc::kill(pid, 0) } == 0;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while stands() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    if stands() {
+        // SAFETY: as above.
+        unsafe {
+            libc::kill(target, libc::SIGKILL);
+        }
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while stands() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
 
 /// A test's own folder for the Rex profile: its state, the stand-in and
 /// the programs beside it, the stand-ins' logs, a scratch repository and
@@ -875,6 +915,167 @@ fn a_rex_call_that_never_answers_is_refused_within_its_bound() {
     assert_eq!(
         flume::profiles::terminal::rex::BOUND,
         Duration::from_secs(10)
+    );
+}
+
+/// A wake that counts its calls, and the count.
+fn counted_wake() -> (Wake, Arc<std::sync::atomic::AtomicUsize>) {
+    let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let calls = count.clone();
+    (
+        Arc::new(move || {
+            calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }),
+        count,
+    )
+}
+
+/// What `watch` heard once it heard an exit or lost its sender, waiting up
+/// to `within`.
+fn heard_within(watch: &dyn Watch, within: Duration) -> Heard {
+    let deadline = Instant::now() + within;
+    loop {
+        let heard = watch.heard();
+        if matches!(heard, Heard::Exited { .. } | Heard::Lost { .. }) || Instant::now() >= deadline
+        {
+            return heard;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// An agent opened to exit with the code the test writes once it says so,
+/// and its block.
+fn opened_to_exit(fixture: &Fixture, profile: &Rex, who: &Identity) -> Block {
+    opened(
+        fixture,
+        profile,
+        who,
+        &fixture.command(&[("STAND_IN_EXIT_ON", "1")]),
+    )
+}
+
+/// The stand-in in `block` exits with `code`.
+fn exit_with(fixture: &Fixture, block: &Block, code: i32) {
+    let id = block.id.strip_prefix("block:").unwrap_or(&block.id);
+    fs::write(fixture.path("log").join(id).join("exit"), code.to_string())
+        .expect("the stand-in's exit written");
+}
+
+/// The terminal-profiles spec's scenario "A block's exit code": `rex
+/// wait`'s payload gives the code its program exited with.
+#[test]
+fn rexs_watch_hears_its_blocks_exit_code() {
+    let fixture = Fixture::new();
+    let profile = fixture.profile();
+    let who = identity(1);
+    let block = opened_to_exit(&fixture, &profile, &who);
+    let (wake, woken) = counted_wake();
+    let watch = profile.watch(&who, wake);
+    assert_eq!(watch.heard(), Heard::Nothing, "the watch while it runs");
+    exit_with(&fixture, &block, 7);
+    assert_eq!(
+        heard_within(watch.as_ref(), Duration::from_secs(10)),
+        Heard::Exited {
+            exit: Exit::Code { code: 7 }
+        }
+    );
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(
+        woken.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "the wake at its exit"
+    );
+}
+
+/// The terminal-profiles spec's scenario "A block that exited before its
+/// watch": its code at the first answer, read from its process.
+#[test]
+fn rexs_watch_on_an_exited_block_hears_its_code_at_once() {
+    let fixture = Fixture::new();
+    let profile = fixture.profile();
+    let who = identity(1);
+    let block = opened_to_exit(&fixture, &profile, &who);
+    exit_with(&fixture, &block, 2);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while profile.state(&who) != AgentState::Stopped {
+        assert!(Instant::now() < deadline, "the stand-in did not exit");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let (wake, woken) = counted_wake();
+    let watch = profile.watch(&who, wake);
+    assert_eq!(
+        watch.heard(),
+        Heard::Exited {
+            exit: Exit::Code { code: 2 }
+        },
+        "the first answer"
+    );
+    assert_eq!(
+        woken.load(std::sync::atomic::Ordering::SeqCst),
+        0,
+        "no wait ran to wake"
+    );
+    // `rex wait` on a block that closed is not found, status 3.
+    let closed = profile.close(&who);
+    assert_eq!(closed, Closed::Closed);
+    let waited = Command::new(rex_program())
+        .args([
+            "--autostart=false",
+            "-S",
+            &format!("unix://{}", block.socket.display()),
+            "wait",
+            &block.id,
+            "--json",
+        ])
+        .env_remove("REX_SERVER")
+        .output()
+        .expect("rex wait runs");
+    assert_eq!(waited.status.code(), Some(3), "{waited:?}");
+    assert!(waited.stdout.is_empty(), "{waited:?}");
+}
+
+/// The terminal-profiles spec's scenario "A server that does not answer":
+/// within its bound the watch's sender is out of reach, naming the bound.
+#[test]
+fn rexs_watch_is_out_of_reach_while_its_server_does_not_answer() {
+    let fixture = Fixture::new();
+    let profile = fixture.profile();
+    let who = identity(1);
+    opened(&fixture, &profile, &who, &fixture.command(&[]));
+    let pid = fixture.freeze("flume");
+    let began = Instant::now();
+    let (wake, _) = counted_wake();
+    let heard = profile.watch(&who, wake).heard();
+    let arming = began.elapsed();
+    fixture.thaw(pid);
+    assert!(
+        matches!(&heard, Heard::Lost { why } if why.contains("within 3 seconds")),
+        "a watch on a server that does not answer heard {heard:?}"
+    );
+    assert!(arming < BOUND * 2, "the watch waited {arming:?} on Rex");
+    // A wait whose server goes ends with no payload: its sender is lost.
+    let (wake, woken) = counted_wake();
+    let watch = profile.watch(&who, wake);
+    assert_eq!(
+        watch.heard(),
+        Heard::Nothing,
+        "the watch once its server answers"
+    );
+    // SAFETY: a signal to the server this test started under its state.
+    unsafe { libc::kill(pid, libc::SIGKILL) };
+    assert!(
+        matches!(
+            heard_within(watch.as_ref(), Duration::from_secs(10)),
+            Heard::Lost { .. }
+        ),
+        "a wait whose server went heard {:?}",
+        watch.heard()
+    );
+    assert_eq!(
+        woken.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "the wake at the loss"
     );
 }
 
@@ -2534,9 +2735,10 @@ fn show_labels_the_places_window_and_its_bases_rex_session() {
 #[test]
 fn show_passes_over_a_window_rex_closed_and_fails_naming_a_server_that_does_not_answer() {
     // The place's agent closed, so Rex closes its window with its last
-    // block: show passes over the window and labels the base's Rex
-    // session; the server stopped so it answers nothing: show fails within
-    // its bound, naming the window and the Rex session
+    // block: show passes over the window, drops its record and labels the
+    // base's Rex session. The place's next agent opened in a window of its
+    // own, and the server stopped so it answers nothing: show fails within
+    // its bound, naming that window and the Rex session
     // (rex-is-flumes-second-terminal-bound-and-checked-as-herdr-is).
     let fixture = Fixture::new();
     let profile = fixture.profile();
@@ -2546,7 +2748,6 @@ fn show_passes_over_a_window_rex_closed_and_fails_naming_a_server_that_does_not_
     let (session, _) = profile
         .base_session(&place)
         .expect("the base's Rex session");
-    let (window, _) = profile.window(&place).expect("the place's window");
     assert_eq!(profile.close(&who), Closed::Closed);
     assert!(
         fixture.windows("flume", &session).is_empty(),
@@ -2561,9 +2762,17 @@ fn show_passes_over_a_window_rex_closed_and_fails_naming_a_server_that_does_not_
         fixture.sessions("flume"),
         vec![format!("repository main · {ONE_RUNNING}")]
     );
+    assert_eq!(
+        profile.window(&place),
+        None,
+        "show kept the record of a window Rex closed"
+    );
+    let next = identity(2);
+    opened(&fixture, &profile, &next, &fixture.command(&[]));
+    let (window, _) = profile.window(&place).expect("the next agent's window");
     let pid = fixture.freeze("flume");
     let began = Instant::now();
-    let shown = profile.show(&place, &clues(&who, "code · run 2 · working"));
+    let shown = profile.show(&place, &clues(&next, "code · run 2 · working"));
     let took = began.elapsed();
     fixture.thaw(pid);
     let Shown::Failed { reason } = shown else {
@@ -2698,10 +2907,6 @@ impl Agent for StandIn {
         Reading::No
     }
 
-    fn ended(&self, _folder: &str, _agent: &Identity) -> Reading {
-        Reading::No
-    }
-
     fn last_words(&self, _folder: &str, _agent: &Identity) -> Option<String> {
         None
     }
@@ -2714,7 +2919,7 @@ impl Agent for StandIn {
         "name it by flume needs --to".into()
     }
 
-    /// Started, received, asking, own work, ended and last words, read
+    /// Started, received, asking, own work and last words, read
     /// from its own marks, as the commands' stand-in reads them, so the
     /// core reads none of them from its terminal; and none of the rest.
     fn parts(&self) -> Parts {
@@ -2723,7 +2928,6 @@ impl Agent for StandIn {
             Part::Received,
             Part::Asking,
             Part::OwnWork,
-            Part::Ended,
             Part::LastWords,
         ])
     }
@@ -2972,6 +3176,16 @@ impl TerminalHarness for Harness {
     fn submitted(&self, identity: &Identity) -> Vec<String> {
         let block = self.seam.block(identity).expect("the block recorded");
         self.fixture.got(&block.id)
+    }
+
+    /// The stand-in in the agent's block ended by its process id.
+    fn end_program(&self, identity: &Identity) {
+        let block = self.seam.block(identity).expect("the block recorded");
+        let pid = self
+            .fixture
+            .kept_text(&block.id, "pid")
+            .expect("the stand-in's process id");
+        end_stand_in(&pid);
     }
 
     /// Rex holds no start at a question it can read.

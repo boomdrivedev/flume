@@ -57,6 +57,50 @@ fn put(terminals: &mut Vec<PlaceTerminal>, profile: Option<String>, terminal: Ar
     }
 }
 
+/// All that one status asks of the terminals, gathered first, so each is
+/// read once however many places and bases it shows.
+#[derive(Default)]
+pub(crate) struct TerminalAsks(Vec<(Arc<dyn Terminal>, StatusAsk)>);
+
+/// Where the answer to one place's ask stands in the terminals' readings:
+/// its terminal's, and its own among those the terminal shows.
+pub(crate) type ShownIn = (usize, usize);
+
+impl TerminalAsks {
+    fn of(&mut self, terminal: &Arc<dyn Terminal>) -> usize {
+        match self.0.iter().position(|(other, _)| same(other, terminal)) {
+            Some(index) => index,
+            None => {
+                self.0.push((terminal.clone(), StatusAsk::default()));
+                self.0.len() - 1
+            }
+        }
+    }
+
+    /// Asks what `terminal` keeps: which reading gives it.
+    pub fn kept(&mut self, terminal: &Arc<dyn Terminal>) -> usize {
+        let index = self.of(terminal);
+        self.0[index].1.kept = true;
+        index
+    }
+
+    /// Asks where `terminal` shows `shown`'s clues.
+    pub fn shown(&mut self, terminal: &Arc<dyn Terminal>, shown: ShownFor) -> ShownIn {
+        let index = self.of(terminal);
+        let asked = &mut self.0[index].1.shown;
+        asked.push(shown);
+        (index, asked.len() - 1)
+    }
+
+    /// Each terminal's one reading.
+    pub fn read(self) -> Vec<StatusReading> {
+        self.0
+            .iter()
+            .map(|(terminal, ask)| terminal.read_for_status(ask))
+            .collect()
+    }
+}
+
 /// A stream's setting that names a profile, and the seam whose profiles
 /// it names.
 #[derive(Clone, Copy)]
@@ -168,6 +212,16 @@ impl AgentOn<'_> {
         closed
     }
 
+    /// One watch on the agent's exit, armed by its terminal; its sender
+    /// out of reach, naming why, where no profile answers for its terminal
+    /// (an-agent-lives-until-its-machine-sends-its-exit).
+    pub fn watch(&self, wake: Wake) -> Box<dyn Watch> {
+        match &self.terminal {
+            Ok(terminal) => terminal.watch(self.identity, wake),
+            Err(reason) => Box::new(crate::observe::Unreached(reason.clone())),
+        }
+    }
+
     /// The process the terminal reads running the agent's program, unknown
     /// where no profile answers for its terminal.
     pub fn program_process(&self) -> ProgramProcess {
@@ -208,6 +262,22 @@ impl Engine {
             host: self.host.clone(),
             terminal: self.terminal_of(start),
         }
+    }
+
+    /// What stands under the identity of `start`, a start of the place
+    /// `id`, as its terminal reads it: stopped where nothing does, and
+    /// unknown, which is something standing, where it cannot say. A
+    /// terminal that holds no agent holds nothing once the start's
+    /// observation is exited, whatever state it answers
+    /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    pub(crate) fn stands(&self, id: &PlaceId, start: &StartHeld) -> AgentState {
+        let holds_none = self
+            .terminal_of(start)
+            .is_ok_and(|terminal| !terminal.holds_agents());
+        if holds_none && self.observe(id, start, crate::Look::Life).exited() {
+            return AgentState::Stopped;
+        }
+        self.agent_on(start).state()
     }
 
     /// The terminal the stream `stream`'s agents open in as the host's
@@ -306,17 +376,23 @@ impl Engine {
         })
     }
 
-    /// The terminals the host binds as status gives them, the host's own
-    /// named by the profile the resolver gives it by where no stream
-    /// takes it, each with its watch none, since no terminal keeps one or
-    /// settles (no-terminal-settles-a-place).
-    pub(crate) fn terminals_status(&self) -> Vec<crate::TerminalStatus> {
-        self.host_terminals()
+    /// The terminals `bound`, those the host binds, as status gives them,
+    /// each with what it keeps as `kept` read it: the host's own named by
+    /// the profile the resolver gives it by where no stream takes it, each
+    /// with its watch none, since no terminal keeps one or settles
+    /// (no-terminal-settles-a-place).
+    pub(crate) fn terminals_status(
+        &self,
+        bound: Vec<HostTerminal>,
+        kept: Vec<Vec<String>>,
+    ) -> Vec<crate::TerminalStatus> {
+        bound
             .into_iter()
-            .map(|bound| crate::TerminalStatus {
+            .zip(kept)
+            .map(|(bound, kept)| crate::TerminalStatus {
                 profile: bound.profile.or_else(|| self.profile_of(&bound.terminal)),
-                kept: bound.terminal.kept(),
-                watch: Watch::None,
+                kept,
+                watch: HostWatch::None,
             })
             .collect()
     }
@@ -357,7 +433,7 @@ impl Engine {
     pub(crate) fn place_terminal(&self, held: &HeldState) -> Result<Arc<dyn Terminal>, String> {
         let starts = || held.stages.iter().filter_map(|stage| stage.start.as_ref());
         match starts()
-            .find(|start| start.live)
+            .find(|start| !start.exited())
             .or_else(|| starts().max_by_key(|start| start.started_at))
         {
             Some(start) => self.terminal_of(start),

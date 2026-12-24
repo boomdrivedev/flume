@@ -15,19 +15,20 @@ use super::agent_model::{model, models};
 use super::agent_modes::{in_mode, in_programs, the_fakes_map};
 use super::agent_settings::{drive_variables, for_every_stage, kept_open, names_gave};
 use super::base_places::{
-    forecast_conflict, mend_fix, spring, spring_mended, spring_mended_at, train_on,
+    conflicted_with_bolt_ahead, forecast_conflict, mend_fix, spring, spring_mended,
+    spring_mended_at, train_on,
 };
 use super::carried_conversations::{by_hand, lost_with_host, retry_talk, talk, talking};
 use super::open_sessions::{asking, code, stops_short, taken, QUESTION};
-use super::settling::deliver_fix;
+use super::settling::{deliver_fix, fix_begun};
 use super::statecharts::persona;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{
     AccountStatus, Act, AddressStatus, AgentStatus, Answer, Cache, CopiesStatus, CopyStatus,
-    DegradedPart, EffortStatus, ModeStatus, ModelStatus, MoveStatus, OwnTaskStatus, PlaceStatus,
-    PoolStatus, ReadingStatus, Retry, RoomWanted, SessionAnswer, StageWait, StandingFound,
-    WaitingOn, Waits, KEEP_OPEN,
+    DegradedPart, EffortStatus, HoldingStart, LastReadStatus, ModeStatus, ModelStatus, MoveStatus,
+    OwnTaskStatus, PlaceStatus, PoolStatus, ReadingStatus, RepositoryStatus, Retry, RoomWanted,
+    SessionAnswer, StageWait, StandingFound, WaitingOn, Waits, KEEP_OPEN,
 };
 use flume_seams::*;
 use flume_seams::{PoolFrom, PriorityFrom, PriorityHeld};
@@ -73,6 +74,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "status: three places of one repository each give their own submission from one read of the merge queue naming all three branches, and each live agent's state is read once for its place and its base's count",
             cites: &["58", "99", "139"],
             run: one_read_for_every_place,
+        },
+        Scenario {
+            name: "status: three base places, one with a fix on its branch, asked together, then one alone, then a tidied place kept for its pending end, each read every place's document once and the drive's places once, and an ask after a place launched reads it",
+            cites: &["58", "56", "203"],
+            run: one_reading_of_the_places,
         },
         Scenario {
             name: "status: a fake terminal scripted to lack one entry for flume's plugin gives it as the host's terminal setup, and status opens, sends to and closes nothing",
@@ -260,9 +266,9 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_profile_that_offers_no_hooks,
         },
         Scenario {
-            name: "status: a place whose fake agent reads received, asking, own work, ended and last words from its terminal and builds every other part gives those five degraded, in that order, each with how flume reads it from the terminal",
+            name: "status: a place whose fake agent reads received, asking, own work and last words from its terminal and builds every other part gives those four degraded, in that order, each with how flume reads it from the terminal",
             cites: &["56", "171", "174"],
-            run: a_profile_that_reads_the_five_from_its_terminal,
+            run: a_profile_that_reads_the_four_from_its_terminal,
         },
         Scenario {
             name: "status: an agent whose profile builds every part names none degraded, its JSON holding no degraded",
@@ -495,6 +501,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: copies_that_could_not_be_read,
         },
         Scenario {
+            name: "status: a merge queue that does not answer leaves its part as last read, with its age",
+            cites: &["56", "57", "58", "203"],
+            run: a_silent_merge_queue,
+        },
+        Scenario {
             name: "status: A repository's copy: a repository status names gives the copy its merge queue keeps beside its binding, with its age",
             cites: &["56", "20"],
             run: a_repositorys_copy,
@@ -528,6 +539,21 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "status: Each source of a priority: a fix launched at 5 gives 5 from launch, a fix a caller changes to 7 gives 7 from caller, a fix a live control reprioritises to 9 gives 9 from control with the control's id, and a base place at 3's fix gives 3 from origin",
             cites: &["56", "70", "180"],
             run: a_priority_from_each_source,
+        },
+        Scenario {
+            name: "status: Waiting on an entry ahead: six minutes after train--spring's submission conflicted with the waiting entry of bolt/ahead on main, status gives contested naming the conflicting submission, the entry with bolt/ahead, main as the queue, the base's revision tested against and since when, waits_on merge_queue, no stall and none delivered",
+            cites: &["56", "130", "203"],
+            run: waiting_on_an_entry_ahead,
+        },
+        Scenario {
+            name: "status: contested is left out of a change and of a base place whose conflict named no entry",
+            cites: &["61", "203"],
+            run: contested_left_out_of_other_places,
+        },
+        Scenario {
+            name: "status: A fix's revision: a forecast conflict at main's revision launches mend--spring-1, which status gives that revision as its onto",
+            cites: &["56", "203"],
+            run: a_fixs_revision,
         },
     ]
 }
@@ -612,6 +638,133 @@ fn copies_that_could_not_be_read(_: &()) -> Outcome {
         status.head,
         world.git.branch_head(REPOSITORY, "train/one"),
         "the head"
+    );
+    Ok(())
+}
+
+/// place-status' "A silent merge queue after a read" and "A silent merge
+/// queue never read".
+fn a_silent_merge_queue(_: &()) -> Outcome {
+    const WORDS: &str = "the merge queue's host did not answer in 10s";
+    let world = World::new();
+    world.host.set_now(500);
+    world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
+    let id = fix_begun(&world, "one")?;
+    deliver_fix(&world, &id);
+    world.settle(&id);
+    let began = world.host.now();
+    world.queue.set_copies(
+        REPOSITORY,
+        CopiesRead::Read {
+            copies: vec![origin_copy(began)],
+        },
+    );
+    let read = || -> Result<(PlaceStatus, RepositoryStatus), String> {
+        match world
+            .engine()
+            .status_of(Some(&id), &[REPOSITORY.to_string()])
+        {
+            Answer::Status {
+                places,
+                repositories,
+                ..
+            } => Ok((
+                places.into_iter().next().ok_or("no place")?,
+                repositories.into_iter().next().ok_or("no repository")?,
+            )),
+            other => Err(format!("status answered {other:?}")),
+        }
+    };
+    let remotes = |copies: &Option<CopiesStatus>| match copies {
+        Some(CopiesStatus::Read(copies)) => copies
+            .iter()
+            .map(|copy| (copy.remote.clone(), copy.began.clone(), copy.ended.clone()))
+            .collect(),
+        _ => vec![],
+    };
+    let at = 1_000;
+    world.host.advance(at - world.host.now());
+    let (fix, repository) = read()?;
+    ensure!(
+        matches!(
+            fix.submission.as_ref().map(|submission| &submission.read),
+            Some(SubmissionRead::Found { .. })
+        ),
+        "the fix's submission: {:?}",
+        fix.submission
+    );
+    ensure_eq!(remotes(&fix.copies).len(), 1, "the fix's copies");
+    ensure_eq!(fix.last_read, None, "the fix's last read, read in time");
+    ensure_eq!(
+        repository.last_read,
+        None,
+        "the repository's last read, read in time"
+    );
+
+    world.queue.go_silent(WORDS);
+    world.host.advance(60);
+    let (silent, silent_repository) = read()?;
+    let last_read = Some(LastReadStatus {
+        at,
+        age: 60,
+        words: WORDS.into(),
+    });
+    ensure_eq!(silent.submission, fix.submission, "the fix's submission");
+    ensure_eq!(
+        remotes(&silent.copies),
+        remotes(&fix.copies),
+        "the fix's copies, as last read"
+    );
+    ensure_eq!(silent.last_read, last_read.clone(), "the fix's last read");
+    ensure_eq!(
+        silent.cannot_read,
+        Vec::<String>::new(),
+        "what the fix could not read"
+    );
+    ensure_eq!(
+        remotes(&silent_repository.copies),
+        remotes(&repository.copies),
+        "the repository's copies, as last read"
+    );
+    ensure_eq!(
+        silent_repository.last_read,
+        last_read,
+        "the repository's last read"
+    );
+
+    // One whose merge queue never answered.
+    let world = World::new();
+    world.queue.go_silent(WORDS);
+    let id = fix_begun(&world, "one")?;
+    let status = world.status(&id)?;
+    ensure_eq!(
+        status.submission.map(|submission| submission.read),
+        Some(SubmissionRead::CouldNotRead {
+            reason: WORDS.into()
+        }),
+        "a submission never read"
+    );
+    ensure_eq!(
+        status.copies,
+        Some(CopiesStatus::CouldNotRead(WORDS.into())),
+        "copies never read"
+    );
+    ensure_eq!(status.last_read, None, "no last read");
+    ensure_eq!(
+        status.cannot_read,
+        vec![format!("the merge queue: {WORDS}")],
+        "what it could not read"
+    );
+    ensure_eq!(
+        status.head,
+        world.git.branch_head(REPOSITORY, "fix/one"),
+        "its head"
+    );
+    ensure!(status.agent.is_some(), "its agent is not given");
+    ensure_eq!(
+        status.current,
+        Some("code".to_string()),
+        "its current stage"
     );
     Ok(())
 }
@@ -1376,23 +1529,17 @@ fn a_profile_that_offers_no_hooks(_: &()) -> Outcome {
 
 /// The place-status spec's scenario "A profile that reads the five from
 /// its terminal".
-fn a_profile_that_reads_the_five_from_its_terminal(_: &()) -> Outcome {
+fn a_profile_that_reads_the_four_from_its_terminal(_: &()) -> Outcome {
     let world = World::new();
     building_every_part(&world);
     world
         .agent
         .reads_from_its_terminal(&flume_fakes::FakeAgent::FROM_TERMINAL);
     let (agent, json) = fix_with_a_mode(&world, &launch("fix", "one", Some("mend it")))?;
-    let five = [
-        Part::Received,
-        Part::Asking,
-        Part::OwnWork,
-        Part::Ended,
-        Part::LastWords,
-    ];
+    let four = [Part::Received, Part::Asking, Part::OwnWork, Part::LastWords];
     ensure_eq!(
         agent.degraded,
-        five.map(|part| DegradedPart {
+        four.map(|part| DegradedPart {
             part,
             read: part.read().into(),
         })
@@ -1413,10 +1560,6 @@ fn a_profile_that_reads_the_five_from_its_terminal(_: &()) -> Outcome {
             {
                 "part": "own_work",
                 "read": "read from the terminal, none once two settles a minute or more apart read the agent waiting, and running until then"
-            },
-            {
-                "part": "ended",
-                "read": "read from the terminal, ended once it reads the agent stopped"
             },
             {
                 "part": "last_words",
@@ -2003,6 +2146,79 @@ fn one_read_for_every_place(_: &()) -> Outcome {
     Ok(())
 }
 
+fn one_reading_of_the_places(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring(&world)?;
+    train_on(&world, "summer", "main")?;
+    train_on(&world, "autumn", "main")?;
+    launched(&world.engine.launch(&Launch {
+        base: "train/spring".into(),
+        ..launch("fix", "one", Some("x"))
+    }))?;
+    let one = World::id("fix", "one");
+    let read_once = |asked: Option<&PlaceId>| -> Result<Vec<PlaceStatus>, String> {
+        world.store.log.clear();
+        world.drive.log.clear();
+        let given = places(world.engine.status(asked))?;
+        ensure_eq!(
+            (
+                world.store.log.count("read_every"),
+                world.drive.log.count("places_of")
+            ),
+            (1, 1),
+            format!("the readings of every place, and of the drive's, asked {asked:?}")
+        );
+        Ok(given)
+    };
+    let all = read_once(None)?;
+    ensure_eq!(all.len(), 4, "the places given");
+    for place in &all {
+        let expected = match place.name.as_str() {
+            "spring" => Some(vec![one.clone()]),
+            "one" => None,
+            _ => Some(vec![]),
+        };
+        ensure_eq!(
+            place.on_branch,
+            expected,
+            format!("{}'s on_branch", place.name)
+        );
+    }
+    let alone = read_once(Some(&spring))?;
+    ensure_eq!(
+        alone[0].on_branch,
+        Some(vec![one.clone()]),
+        "spring's on_branch, asked alone"
+    );
+    launched(&world.engine.launch(&Launch {
+        base: "train/spring".into(),
+        ..launch("fix", "two", Some("x"))
+    }))?;
+    let again = read_once(Some(&spring))?;
+    ensure_eq!(
+        again[0].on_branch,
+        Some(vec![one.clone(), World::id("fix", "two")]),
+        "spring's on_branch once another place was launched on it"
+    );
+    let landed = World::id("fix", "three");
+    launched(&world.engine.launch(&Launch {
+        recipients: vec!["bomdrive".into()],
+        ..launch("fix", "three", Some("x"))
+    }))?;
+    world.settle(&landed);
+    world.commit("fix/three", &["three.rs"]);
+    world.settle(&landed);
+    let tidied = read_once(Some(&landed))?;
+    ensure!(
+        matches!(
+            tidied.as_slice(),
+            [place] if place.name == "three" && matches!(place.phase, Phase::Tidied { .. })
+        ),
+        "the tidied place, asked alone: {tidied:?}"
+    );
+    Ok(())
+}
+
 fn a_line_in_status(_: &()) -> Outcome {
     let world = World::new();
     let id = super::account_pools::begun_fix(&world, "parser")?;
@@ -2459,6 +2675,19 @@ fn a_pool_with_a_spent_account(_: &()) -> Outcome {
     fix_in(&world, None, "one")?;
     fix_in(&world, None, "two")?;
     let host = host(&world)?;
+    // The account's starts are the host's starts on it.
+    let on_work_1: Vec<HoldingStart> = host
+        .holding
+        .iter()
+        .filter(|start| {
+            start
+                .account
+                .as_ref()
+                .is_some_and(|account| account.pool == "work" && account.name == "work-1")
+        })
+        .cloned()
+        .collect();
+    ensure_eq!(on_work_1.len(), 2, "the host's starts on work-1");
     ensure_eq!(
         host.pools,
         vec![PoolStatus {
@@ -2470,6 +2699,7 @@ fn a_pool_with_a_spent_account(_: &()) -> Outcome {
                     name: "work-1".into(),
                     program: "agent".into(),
                     running: 2,
+                    holding: on_work_1,
                     bound: Some(4),
                     spent_until: None,
                     spent_unread: None,
@@ -2486,6 +2716,7 @@ fn a_pool_with_a_spent_account(_: &()) -> Outcome {
                     name: "work-2".into(),
                     program: "agent".into(),
                     running: 0,
+                    holding: vec![],
                     bound: None,
                     spent_until: Some(until),
                     spent_unread: None,
@@ -2542,6 +2773,7 @@ fn a_pool_with_readings(_: &()) -> Outcome {
             "name": name,
             "program": "agent",
             "running": 0,
+            "holding": [],
             "bound": null,
             "spent_until": null,
             "reading": reading,
@@ -2685,6 +2917,7 @@ fn a_home_the_login_environment_cannot_read(_: &()) -> Outcome {
             "name": "work-4",
             "program": "agent",
             "running": 0,
+            "holding": [],
             "bound": null,
             "spent_until": null,
             "reading": {"unread": flume_core::NONE_REPORTED},
@@ -3781,6 +4014,119 @@ fn an_efforts_table_entry(_: &()) -> Outcome {
         json["effort"]["entry"].clone(),
         serde_json::json!("agent"),
         "the entry in the JSON form"
+    );
+    Ok(())
+}
+
+fn waiting_on_an_entry_ahead(_: &()) -> Outcome {
+    let world = World::new();
+    let read = world.host.now();
+    let (spring, ahead, submission) = conflicted_with_bolt_ahead(&world)?;
+    let tested = world.git.branch_head(REPOSITORY, "main").ok_or("no main")?;
+    world.host.advance(6 * 60);
+    world.engine().settle(None);
+    world.engine().settle(None);
+    let status = world.status(&spring)?;
+    let contested = status.contested.clone().ok_or("no contested")?;
+    ensure_eq!(
+        contested.cause,
+        FixCause::Conflicted { submission },
+        "what found the conflict"
+    );
+    ensure_eq!(
+        contested.with,
+        vec![Contester {
+            id: ahead.id.clone(),
+            from: "bolt/ahead".into()
+        }],
+        "the entries"
+    );
+    ensure_eq!(contested.queue, "main", "the queue");
+    ensure_eq!(contested.onto, Some(tested), "the revision tested against");
+    ensure_eq!(contested.since, read, "since when");
+    ensure_eq!(
+        status.waits_on,
+        Some(flume_core::WaitsOn::MergeQueue),
+        "whom it waits on"
+    );
+    ensure!(!status.stalled, "stalled while it waits on the entry");
+    ensure!(
+        world
+            .terminal
+            .notices("ops")
+            .iter()
+            .all(|notice| !notice.contains("stalled")),
+        "delivered to ops: {:?}",
+        world.terminal.notices("ops")
+    );
+    let json = status_json(&world, &spring)?;
+    ensure_eq!(json["contested"]["queue"], "main", "the queue in JSON");
+    ensure_eq!(
+        json["contested"]["with"][0]["from"],
+        "bolt/ahead",
+        "the entry in JSON"
+    );
+    Ok(())
+}
+
+fn contested_left_out_of_other_places(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring_mended(&world, None)?;
+    world.commit("main", &["README.md"]);
+    world.queue.plan_submits(vec![flume_fakes::Plan::Conflict(
+        vec!["README.md".into()],
+        "README.md conflicts with main".into(),
+    )]);
+    match world
+        .engine()
+        .retry(&spring, Retry::Submission, None, false)
+    {
+        Answer::Acted { .. } => {}
+        other => return Err(format!("the retry answered {other:?}")),
+    }
+    world.engine().settle(None);
+    ensure!(
+        world.held(&mend_fix(1)).is_some(),
+        "mend--spring-1 was not launched"
+    );
+    let change = World::id("change", "other");
+    launched(
+        &world
+            .engine
+            .launch(&launch("change", "other", Some("plan it"))),
+    )?;
+    for id in [&spring, &change] {
+        ensure_eq!(
+            world.status(id)?.contested,
+            None,
+            format!("{id}'s contested")
+        );
+        let json = status_json(&world, id)?;
+        ensure!(
+            json.get("contested").is_none(),
+            "{id}'s contested in JSON: {json}"
+        );
+    }
+    Ok(())
+}
+
+fn a_fixs_revision(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring_mended(&world, Some(2))?;
+    world.commit("main", &["README.md"]);
+    let (_, onto) = forecast_conflict(&world, &[])?;
+    world.engine().settle(None);
+    let status = world.status(&spring)?;
+    ensure_eq!(
+        status.fixes.first().and_then(|fix| fix.onto.clone()),
+        Some(onto.clone()),
+        "mend--spring-1's onto"
+    );
+    let json = status_json(&world, &spring)?;
+    ensure_eq!(
+        json["fixes"][0]["onto"],
+        serde_json::json!(onto.to_string()),
+        "the fix's onto in JSON"
     );
     Ok(())
 }

@@ -634,18 +634,6 @@ impl Agent for Claude {
         }
     }
 
-    /// The SessionEnd hook's mark.
-    fn ended(&self, folder: &str, agent: &Identity) -> Reading {
-        let record = Record::at(folder, agent);
-        if !record.readable() {
-            Reading::Unknown
-        } else if record.ended() {
-            Reading::Yes
-        } else {
-            Reading::No
-        }
-    }
-
     /// The reason the StopFailure hook recorded, else the last message of
     /// the start's own part of the transcript.
     fn last_words(&self, folder: &str, agent: &Identity) -> Option<String> {
@@ -699,7 +687,6 @@ impl Agent for Claude {
             Part::Received,
             Part::Asking,
             Part::OwnWork,
-            Part::Ended,
             Part::LastWords,
             Part::Spent,
             Part::Windows,

@@ -2,7 +2,7 @@
 
 ## Why
 
-willdan-planner found this on 2026-12-18 on a switchboard change. afterthought-operator and boomdrive-operator relayed it. Verify sent the place back, and its stage `main.apply#1/1` sat `waiting_for_room`. The planner ran `flume retry --stage main.apply#1/1 --words ...`. flume started `main.apply#2/1`, and `main.apply#1/1`'s wait went on, so both ran. The two agents worked the same change branch, and one committed a format fix made from files the other had formatted.
+A client's planner found this on 2026-12-18 on a switchboard change. afterthought-operator and boomdrive-operator relayed it. Verify sent the place back, and its stage `main.apply#1/1` sat `waiting_for_room`. The planner ran `flume retry --stage main.apply#1/1 --words ...`. flume started `main.apply#2/1`, and `main.apply#1/1`'s wait went on, so both ran. The two agents worked the same change branch, and one committed a format fix made from files the other had formatted.
 
 The host ran flume 0.55.0. The fix of 2026-12-15 is on main but in no release (`a-restarted-stage-ends-earlier-agents-and-counts-its-entrys-work`). On main a retry of a session whose entry is over is refused, and names the session of the entry that works. Main still has three faults:
 

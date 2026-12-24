@@ -11,11 +11,11 @@
 pub mod commands;
 pub mod git;
 pub mod host;
+pub mod line;
 pub mod mode;
 pub mod own;
 pub mod per_program;
 pub mod profiles;
-pub mod release;
 pub mod resident;
 pub mod served;
 pub mod shell;

@@ -27,6 +27,8 @@ struct Host {
     /// Whether the host's service manager runs flume host, as it does
     /// until a test ends it.
     serves: std::cell::Cell<bool>,
+    /// The watch's bound flume host is served with.
+    every: std::cell::Cell<&'static str>,
     repository: Repository,
     user: PathBuf,
 }
@@ -37,6 +39,8 @@ struct Agent {
     identity: String,
     secret: String,
     stage: String,
+    /// The file of the start's record (`FLUME_RECORD`).
+    record_file: String,
     plugin: PathBuf,
     transcript: PathBuf,
     /// The prompt the command carries, its last word.
@@ -104,6 +108,7 @@ impl Host {
         let host = Host {
             flume_host: std::cell::RefCell::new(None),
             serves: std::cell::Cell::new(true),
+            every: std::cell::Cell::new(flume_host::EVERY),
             repository,
             user: resident::user_scratch(),
         };
@@ -164,13 +169,24 @@ impl Host {
     fn flume_host(&self) {
         if self.serves.get() && self.flume_host.borrow().is_none() {
             let mut command = self.command(&[]);
-            command.args(["host", "--every", flume_host::EVERY]);
+            command.args(["host", "--every", self.every.get()]);
             *self.flume_host.borrow_mut() = Some(flume_host::FlumeHost::serve(
                 command,
                 self.user.clone(),
                 weir_resident::kit::LIMIT,
             ));
         }
+    }
+
+    /// flume host's process held still from now until the hold is dropped.
+    fn hold_flume_host(&self) -> Held {
+        let pid = self
+            .flume_host
+            .borrow()
+            .as_ref()
+            .expect("the host's flume host")
+            .pid();
+        Held::hold(pid)
     }
 
     /// The host's flume host ended, as where the host's service manager
@@ -286,6 +302,7 @@ impl Host {
             identity,
             secret: word("FLUME_SECRET"),
             stage,
+            record_file: word("FLUME_RECORD"),
             plugin: PathBuf::from(plugin),
             transcript,
             prompt,
@@ -408,6 +425,31 @@ impl Host {
         (ran, left)
     }
 
+    /// The start under `agent` run as its printed line runs it, under
+    /// `flume ack leased`: its lease written renewed, as the holder writes
+    /// it before its command starts, so its watch hears it living
+    /// (an-agent-lives-until-its-machine-sends-its-exit).
+    fn hold_lease(&self, agent: &Agent) {
+        super::hooks::hold_lease(&self.lease(agent));
+    }
+
+    /// The start's command ended with 0 where its session ends, as
+    /// `flume ack leased` writes its lease ended at its command's exit, so
+    /// the watch flume host keeps on it hears it exited and wakes flume
+    /// host.
+    fn end_lease(&self, agent: &Agent) {
+        super::hooks::end_lease(&self.lease(agent));
+    }
+
+    /// Where `flume ack leased` keeps the start's lease.
+    fn lease(&self, agent: &Agent) -> PathBuf {
+        super::hooks::lease_of(
+            &StateDir::at(self.path("state/flume")),
+            &agent.place,
+            &agent.identity,
+        )
+    }
+
     /// Every file under flume's state directory and its text.
     fn state(&self) -> Vec<(PathBuf, Vec<u8>)> {
         let mut found = vec![];
@@ -430,7 +472,7 @@ impl Host {
 
 impl Agent {
     /// The environment Claude Code gives the agent's hooks: the four
-    /// FLUME_* words, the plugin's root and its `PATH`.
+    /// FLUME_* words, the plugin's root, its `PATH` and `FLUME_RECORD`.
     fn env(&self) -> Vec<(String, String)> {
         vec![
             ("FLUME_AGENT".into(), self.identity.clone()),
@@ -442,9 +484,42 @@ impl Agent {
                 self.plugin.to_string_lossy().into_owned(),
             ),
             ("PATH".into(), self.path.clone()),
+            ("FLUME_RECORD".into(), self.record_file.clone()),
         ]
     }
 }
+
+/// flume host's process stopped by a SIGSTOP: its socket stays open and
+/// answers nothing. The drop lets it go on, so its stop at the test's end
+/// still ends it clean, also where the test panics.
+struct Held {
+    pid: libc::pid_t,
+}
+
+impl Held {
+    fn hold(pid: u32) -> Held {
+        let pid = libc::pid_t::try_from(pid).expect("a process id");
+        // SAFETY: kill sends a signal to the flume host this test serves
+        // and touches no memory.
+        let sent = unsafe { libc::kill(pid, libc::SIGSTOP) };
+        assert_eq!(sent, 0, "flume host was not stopped");
+        Held { pid }
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        // SAFETY: as in `hold`.
+        unsafe { libc::kill(self.pid, libc::SIGCONT) };
+    }
+}
+
+/// The time Claude Code gives a hook, as `plugins/claude/hooks/hooks.json`
+/// sets it.
+const HOOKS_TIME: Duration = Duration::from_secs(20);
+
+/// The watch's bound of a flume host whose own look moves a start.
+const LOOKS_EVERY: &str = "1s";
 
 /// The event Claude Code names for the word `flume hook` takes.
 fn event_name(word: &str) -> &'static str {
@@ -478,13 +553,25 @@ fn commit_in(place: &str, file: &str) {
 }
 
 /// The place's status once `holds` holds, read again each quarter of a
-/// second, with no bound on the time it waits.
-fn until_it_holds(host: &Host, place: &str, holds: impl Fn(&Value) -> bool) -> Value {
+/// second for at most `within`. Panics with the last status read where
+/// `within` passes first, so a status that never holds fails the test in
+/// seconds.
+fn until_it_holds(
+    host: &Host,
+    place: &str,
+    within: Duration,
+    holds: impl Fn(&Value) -> bool,
+) -> Value {
+    let until = std::time::Instant::now() + within;
     loop {
         let status = host.status(place);
         if holds(&status) {
             return status;
         }
+        assert!(
+            std::time::Instant::now() < until,
+            "the status did not hold within {within:?}: {status}"
+        );
         std::thread::sleep(Duration::from_millis(250));
     }
 }
@@ -547,10 +634,13 @@ fn the_stop_asks_flume_host_and_leaves_no_process() {
     // flume host to settle the place and starts no process: when the hook
     // ends, no process that it started runs (nothing-detached;
     // a-session-in-a-herdr-pane-is-herdrs-child-and-flume-owns-its-place).
-    // flume host settles the place, and the next stage starts with no
-    // settle of the test's.
+    // Once its session ended, and the lease its printed line holds with
+    // it, flume host hears the exit and settles the place, and the next
+    // stage starts with no settle of the test's
+    // (an-agent-lives-until-its-machine-sends-its-exit).
     let host = Host::new("stop-host");
     let agent = host.launch("fix");
+    host.hold_lease(&agent);
     host.hook(&agent, "session-start", json!({ "source": "startup" }));
     host.hook(
         &agent,
@@ -566,7 +656,8 @@ fn the_stop_asks_flume_host_and_leaves_no_process() {
         "session-end",
         json!({ "reason": "prompt_input_exit" }),
     );
-    let status = until_it_holds(&host, &agent.place, |status| {
+    host.end_lease(&agent);
+    let status = until_it_holds(&host, &agent.place, Duration::from_secs(30), |status| {
         status["places"][0]["current"] == "review"
     });
     assert_eq!(
@@ -608,5 +699,128 @@ fn with_no_flume_host_the_stop_leaves_no_process() {
         store.read(&id).expect("the place's held state"),
         before,
         "the place's held state as it was"
+    );
+}
+
+/// The record in the place's own folder that the hooks of `agent` write.
+fn record_of(host: &Host, agent: &Agent) -> flume::profiles::agent::claude::record::Record {
+    let store = StateDir::at(host.path("state/flume"));
+    flume::profiles::agent::claude::record::Record::named(
+        &store.folder(&PlaceId::new(&agent.place)),
+        &agent.identity,
+    )
+}
+
+/// The hook for `event` run as [`Host::hook`] runs it, which ends within
+/// the time Claude Code gives it and says nothing on its error stream.
+fn hook_in_time(host: &Host, agent: &Agent, event: &str, input: Value) -> Ran {
+    let began = std::time::Instant::now();
+    let ran = host.hook(agent, event, input);
+    let took = began.elapsed();
+    assert!(took < HOOKS_TIME, "the hook {event} ended after {took:?}");
+    assert_eq!(ran.err, "", "the hook {event}'s error stream");
+    ran
+}
+
+#[test]
+fn a_start_goes_on_by_itself_after_flume_host_was_silent() {
+    // flume host answers nothing for longer than Claude Code gives a hook.
+    // Both acks are written meanwhile, and once flume host runs again its
+    // own look moves the start on, with no act asked of it
+    // (flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it,
+    // flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    let host = Host::new("silent-host");
+    host.every.set(LOOKS_EVERY);
+    let agent = host.launch("fix");
+    host.hold_lease(&agent);
+    let held = host.hold_flume_host();
+    let began = std::time::Instant::now();
+    hook_in_time(
+        &host,
+        &agent,
+        "session-start",
+        json!({ "source": "startup" }),
+    );
+    let ran = hook_in_time(
+        &host,
+        &agent,
+        "user-prompt-submit",
+        json!({ "prompt": agent.prompt }),
+    );
+    assert_eq!(decision(&ran), None, "the first prompt let through");
+    let record = record_of(&host, &agent);
+    assert!(record.started().is_some(), "no started ack");
+    assert!(record.received_any(), "no received ack");
+    let silent = HOOKS_TIME + Duration::from_secs(1);
+    std::thread::sleep(silent.saturating_sub(began.elapsed()));
+    drop(held);
+    until_it_holds(&host, &agent.place, Duration::from_secs(30), |status| {
+        status["places"][0]["stages"][0]["state"] == "begun"
+    });
+}
+
+#[test]
+fn a_start_goes_on_by_itself_after_flume_host_was_away() {
+    // The SessionStart hook runs while no flume host answers. Its ack is
+    // written, and a flume host served later over the same state reads it
+    // at its own look
+    // (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    let host = Host::new("away-host");
+    host.every.set(LOOKS_EVERY);
+    let agent = host.launch("fix");
+    host.hold_lease(&agent);
+    host.end_flume_host();
+    hook_in_time(
+        &host,
+        &agent,
+        "session-start",
+        json!({ "source": "startup" }),
+    );
+    assert!(
+        record_of(&host, &agent).started().is_some(),
+        "no started ack"
+    );
+    host.serves.set(true);
+    let status = until_it_holds(&host, &agent.place, Duration::from_secs(30), |status| {
+        status["places"][0]["stages"][0]["state"] != "starting"
+    });
+    assert_eq!(
+        status["places"][0]["stages"][0]["state"], "started",
+        "{status}"
+    );
+}
+
+#[test]
+fn a_prompt_in_another_mode_is_blocked_while_flume_host_is_silent() {
+    // The hook asks a silent flume host for the settle for a bound of its
+    // own, so its block of the prompt reaches Claude Code in time
+    // (each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up).
+    let host = Host::new("silent-mode");
+    let agent = host.launch_with("fix", &["--agent", "mode=full"]);
+    let _held = host.hold_flume_host();
+    let ran = hook_in_time(
+        &host,
+        &agent,
+        "user-prompt-submit",
+        json!({ "prompt": agent.prompt, "permission_mode": "default" }),
+    );
+    let blocked = decision(&ran).expect("the prompt blocked");
+    assert_eq!(blocked["decision"], "block", "{blocked}");
+    let reason = blocked["reason"].as_str().unwrap_or_default();
+    assert!(
+        reason.contains("`manual`") && reason.contains("`bypassPermissions`"),
+        "{blocked}"
+    );
+    let record = record_of(&host, &agent);
+    assert!(!record.received_any(), "the prompt held back was acked");
+    let mode = record
+        .unsettled()
+        .expect("the word that it began otherwise")
+        .unsettled
+        .mode
+        .expect("the modes");
+    assert_eq!(
+        (mode.asked.as_str(), mode.began.as_deref()),
+        ("bypassPermissions", Some("manual"))
     );
 }

@@ -22,6 +22,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
+use weir_bounded::Halt;
 
 /// The variable an agent flume started is named in
 /// (each-agent-carries-an-identity-that-no-other-live-agent-carries).
@@ -337,9 +338,9 @@ enum Command {
     /// `--confirm` the end is confirmed as it is answered, unless a
     /// delivery owed to the recipient before it was not given, and
     /// otherwise it stays pending until `flume confirm` names its key or a
-    /// later one's. Exits 0 for a stage delivered or finished or a
-    /// submission landed, 2 for any other end, 3 for still waiting at the
-    /// timeout.
+    /// later one's. Exits 0 for a stage delivered or finished, a
+    /// submission landed or a place that ended with nothing left to
+    /// submit, 2 for any other end, 3 for still waiting at the timeout.
     Wait {
         /// A location, or `<kind>--<name>` in the repository.
         place: String,
@@ -582,6 +583,17 @@ enum Ack {
         #[arg(last = true, required = true, value_name = "PROGRAM")]
         command: Vec<String>,
     },
+    /// A printed start's lease, held while its command runs: refused,
+    /// running nothing, where the secret is not its start's; else the lease
+    /// written in the place's own folder, its command run as the one child,
+    /// the lease renewed each twenty seconds for sixty, and at the child's
+    /// exit ended with its code, flume host asked to settle the place, and
+    /// that code its exit.
+    Leased {
+        /// The command's program and then its arguments, after `--`.
+        #[arg(last = true, required = true, value_name = "PROGRAM")]
+        command: Vec<String>,
+    },
     /// A command stage's run's exit, which its run script tells once its
     /// command ended: recorded in the run's folder with the start's
     /// secret, then flume host is asked to settle the place, as an agent's
@@ -741,7 +753,12 @@ pub type Build = std::sync::Arc<dyn Fn() -> Result<Engine, String> + Send + Sync
 /// The binary's build of the core over a child call: flume host binds it
 /// to its children, and every other command to its own `Direct`
 /// (each-process-a-tool-starts-goes-through-weir-residents-child-call).
-pub type BuildOver = std::sync::Arc<dyn Fn(ChildCall) -> Result<Engine, String> + Send + Sync>;
+/// The core's waits on another tool's resident end at the halt beside it:
+/// flume host gives the one that its stop sets, and every other command one
+/// that nothing sets
+/// (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
+pub type BuildOver =
+    std::sync::Arc<dyn Fn(ChildCall, Halt) -> Result<Engine, String> + Send + Sync>;
 
 /// How a command reaches its child call, once a read of a repository or a
 /// build needs it: the same child call at each ask.
@@ -781,7 +798,7 @@ impl<'a> OwnCalls<'a> {
         &'b self,
         over: &'b BuildOver,
     ) -> impl Fn() -> Result<Engine, String> + 'b {
-        move || over(self.calls()?)
+        move || over(self.calls()?, Halt::default())
     }
 }
 
@@ -916,6 +933,7 @@ where
                 )),
                 bound => Ok(bound),
             })
+            .map_err(crate::resident::Refused::Words)
             .and_then(|bound| {
                 crate::resident::host(
                     hosted.unwrap_or_else(|| std::sync::Arc::new(crate::profiles::core)),
@@ -923,13 +941,21 @@ where
                     bound,
                 )
             });
+        // A start that weir-resident refused has said why in flume host's
+        // log, once, so its outcome carries no text
+        // (an-older-client-never-ends-a-newer-resident).
         return match hosted {
             Ok(()) => Outcome {
                 text: String::new(),
                 usage: false,
                 code: 0,
             },
-            Err(reason) => Outcome {
+            Err(crate::resident::Refused::StartsNoResident) => Outcome {
+                text: String::new(),
+                usage: false,
+                code: 1,
+            },
+            Err(crate::resident::Refused::Words(reason)) => Outcome {
                 text: format!("refused: {reason}"),
                 usage: false,
                 code: 1,
@@ -969,6 +995,7 @@ where
                     crate::profiles::ack_received(digest, mode.as_deref(), build)
                 }
                 Ack::Launched { command } => return launch_command(command, build),
+                Ack::Leased { command } => return ack_leased(command, build),
                 Ack::Exited { code } => ack_exited(*code, build),
             };
             return match acked {
@@ -1435,7 +1462,8 @@ pub fn found_past(program: &str, path: &str, own: &Path) -> Option<PathBuf> {
 /// cannot speak as its start
 /// (a-commands-run-script-keeps-its-output-and-tells-its-exit), and
 /// `FLUME_PLACE_ID`, its place's id in flume's store, kept with
-/// `FLUME_PLACE` and `FLUME_STAGE`, so the command and each process it
+/// `FLUME_PLACE` and `FLUME_STAGE`, and with `FLUME_CONFLICT_REVISION`
+/// where the run is given one, so the command and each process it
 /// starts read them (a-place-is-named-in-flumes-store-by-its-trace); for an
 /// agent, both kept, so it stops short through flume
 /// (an-agent-stops-short-only-through-flume-with-its-starts-secret).
@@ -1503,6 +1531,55 @@ fn launch_command(command: &[String], build: &dyn Fn() -> Result<Engine, String>
         text: format!("refused: {program} could not be run: {error}"),
         usage: false,
         code: 127,
+    }
+}
+
+/// A printed start's lease held while `command` runs, the start found by
+/// its identity and secret before anything runs; the place settled at the
+/// command's exit, whose code is the lease's exit
+/// (an-agent-lives-until-its-machine-sends-its-exit).
+fn ack_leased(command: &[String], build: &dyn Fn() -> Result<Engine, String>) -> Outcome {
+    let refused = |reason: String| Outcome {
+        text: format!("refused: {reason}"),
+        usage: false,
+        code: 1,
+    };
+    let (Ok(identity), Ok(secret)) = (std::env::var(AGENT), std::env::var(SECRET)) else {
+        return refused(format!(
+            "flume ack leased runs only in a start flume printed, and {AGENT} or {SECRET} is not set"
+        ));
+    };
+    let Some((program, args)) = command.split_first() else {
+        return refused("flume ack leased names no program".into());
+    };
+    let (place, folder, named) =
+        match build().and_then(|core| core.lease_folder(&identity, &secret)) {
+            Ok(found) => found,
+            Err(reason) => return refused(reason),
+        };
+    let path = crate::profiles::terminal::printed::lease_path(&folder, &named);
+    let mut run = std::process::Command::new(program);
+    run.args(args);
+    let code = match crate::profiles::terminal::printed::hold_lease(
+        &path,
+        &mut run,
+        crate::profiles::terminal::printed::RENEW_EVERY,
+        crate::profiles::terminal::printed::LEASE_FOR,
+    ) {
+        Ok(code) => code,
+        Err(reason) => return refused(reason),
+    };
+    let text = match crate::served::settle(&crate::served::Settling {
+        place: place.0,
+        on_quiet: false,
+    }) {
+        Ok(()) => String::new(),
+        Err(why) => format!("{identity} exited with {code}; its place was not settled: {why}"),
+    };
+    Outcome {
+        text,
+        usage: false,
+        code: u8::try_from(code.rem_euclid(256)).unwrap_or(1),
     }
 }
 
@@ -1776,7 +1853,7 @@ mod tests {
         let given = std::sync::Arc::new(std::sync::Mutex::new(None::<ChildCall>));
         let over: BuildOver = {
             let (given, state) = (given.clone(), state.clone());
-            std::sync::Arc::new(move |calls: ChildCall| {
+            std::sync::Arc::new(move |calls: ChildCall, _: Halt| {
                 *given.lock().expect("the child call given") = Some(calls.clone());
                 crate::profiles::core_over(
                     &state,
