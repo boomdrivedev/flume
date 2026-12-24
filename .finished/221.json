@@ -1,0 +1,50 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 221,
+  "branch": "bolt/flume-schedules-each-agent-from-declared-settings",
+  "head": "251ee326e0869ebcbca195fe804b2d353f5df303",
+  "from": {
+    "agent": "fix/flume-schedules-each-agent-from-declared-settings-1",
+    "worktree": "fix/flume-schedules-each-agent-from-declared-settings-1",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/fix--flume-schedules-each-agent-from-declared-settings-1",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-21T21:05:43Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "tested": {
+    "combination": "b9c1b8f8710b065042277f18408796760dcc79ae",
+    "on": "ab72cf37b098430d5843b7841591dbac04aa4bf1",
+    "submissions": [
+      221
+    ]
+  },
+  "result": "failed",
+  "failed": [
+    {
+      "task": "flume:test",
+      "hash": "c45a846c9908d78800259c78de7243fe5c0a280dbed7ab4423cf750630086fd3",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice-remote/origin/.logs/bolt/flume-schedules-each-agent-from-declared-settings/c8-macos-arm64/flume:test.log",
+      "system": "macos-arm64"
+    }
+  ],
+  "run_logs": [
+    {
+      "system": "macos-arm64",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice-remote/origin/.logs/bolt/flume-schedules-each-agent-from-declared-settings/c8-macos-arm64/run.out"
+    }
+  ],
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-24T01:57:24Z"
+  },
+  "drive": "local",
+  "under_test_ms": 457000,
+  "span": "00-cbfd3c5a2c58cfaa3770425cf3bec3f1-5e76d6a9b2364d44-01",
+  "sent_back": {
+    "name": "blamed",
+    "at": "2026-12-21T21:13:55Z"
+  }
+}

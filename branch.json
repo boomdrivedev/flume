@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/flume-schedules-each-agent-from-declared-settings",
+  "log": "sluice/log@1",
+  "base": "11107c76f353a6b3c48b32a913da0ece3a2898f3",
+  "verified": false,
+  "window": 3,
+  "next_place": 17,
+  "next_candidate": 10,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "11107c76f353a6b3c48b32a913da0ece3a2898f3",
+  "made_from": "main",
+  "kept": "2026-12-24T02:05:20Z",
+  "pool_starts": {
+    "forge": [
+      5
+    ]
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 204,
+  "branch": "bolt/flume-schedules-each-agent-from-declared-settings",
+  "head": "5a3e91d5ca4c0375fbf0f9eb7d358fc63ad75c0b",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-21T12:16:25Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "failed",
+  "tested": {
+    "combination": "2f8ede4b8c07505335e96c63838800f90153e5f4",
+    "on": "c078be1c0323878bb614d7d22c95d7804f8fa970",
+    "submissions": [
+      204
+    ]
+  },
+  "result": "failed",
+  "failed": [
+    {
+      "task": "flume:test",
+      "hash": "a4396a5096217489223a320981ebe9cd8ce95670cc5013af51380028bc628713",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice-remote/origin/.logs/bolt/flume-schedules-each-agent-from-declared-settings/c3/flume:test.log",
+      "system": "macos-arm64"
+    }
+  ],
+  "run_logs": [
+    {
+      "system": "macos-arm64",
+      "log": "/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/flume/flume.git/sluice-remote/origin/.logs/bolt/flume-schedules-each-agent-from-declared-settings/c3/run.out"
+    }
+  ],
+  "under_test_ms": 674000,
+  "span": "00-ca791422540aa2b8e0ac5a9c4ffb4955-65721049ceaa08f6-01",
+  "sent_back": {
+    "name": "blamed",
+    "at": "2026-12-21T12:30:01Z"
+  }
+}

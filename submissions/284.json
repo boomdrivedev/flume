@@ -1,0 +1,47 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 284,
+  "branch": "bolt/flume-schedules-each-agent-from-declared-settings",
+  "head": "f57902640e177e879834aef89d1a70475d42b7ae",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-23T03:49:03Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 19,
+  "state": "conflict",
+  "conflict": {
+    "paths": [
+      "crates/flume-conformance/src/engine/account_pools.rs",
+      "crates/flume-conformance/src/engine/answers.rs",
+      "crates/flume-conformance/src/engine/host_queue.rs",
+      "crates/flume-conformance/src/engine/place_status.rs",
+      "crates/flume-core/src/answer.rs",
+      "crates/flume-core/src/room.rs",
+      "crates/flume-core/src/status.rs",
+      "crates/flume-fakes/src/host.rs",
+      "crates/flume/src/commands/print.rs",
+      "crates/flume/src/host/config.rs",
+      "crates/flume/src/profiles/drive/livestore.rs",
+      "nix/tests/files/every-key.toml",
+      "openspec/specs/account-pools/spec.md",
+      "openspec/specs/host-module/spec.md",
+      "openspec/specs/host-queue/spec.md",
+      "openspec/specs/host-socket/spec.md",
+      "openspec/specs/place-status/spec.md",
+      "openspec/specs/seam-contracts/spec.md",
+      "site/src/content/docs/guides/merge-queue.md",
+      "site/src/content/docs/reference/state.md"
+    ],
+    "with": []
+  },
+  "span": "00-2ce2dbed04a957ea87b926222dd150aa-ffb3efa1c774feaf-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-23T03:49:17Z"
+  }
+}

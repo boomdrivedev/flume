@@ -1,0 +1,9 @@
+{"id":194,"state":"landed","worktree":"change/flume-takes-each-agents-account-from-the-pools-strategy"}
+{"id":195,"state":"withdrawn","worktree":"change/flume-reads-the-hosts-selectors"}
+{"id":197,"state":"landed","worktree":"change/flume-reads-the-hosts-selectors"}
+{"id":206,"state":"landed","worktree":"main"}
+{"id":211,"state":"landed","worktree":"change/flumes-work-takes-its-stream-and-label-from-the-hosts-selectors"}
+{"id":215,"state":"landed","worktree":"change/a-live-control-moves-work-to-another-stream-for-its-later-agents"}
+{"id":219,"state":"landed","worktree":"change/status-says-where-each-fact-came-from-and-why-work-waits"}
+{"id":221,"state":"withdrawn","worktree":"fix/flume-schedules-each-agent-from-declared-settings-1"}
+{"id":325,"state":"landed","worktree":"fix/flume-schedules-each-agent-from-declared-settings-1"}

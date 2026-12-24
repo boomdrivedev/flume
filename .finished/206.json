@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 206,
+  "branch": "bolt/flume-schedules-each-agent-from-declared-settings",
+  "head": "45433ac6c686d362f3fbb02e476c33f09778bb02",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-21T12:25:41Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "landed",
+  "tested": {
+    "combination": "e6e731f0a84b7d0d35d4b989f07655a81d6f3334",
+    "on": "c078be1c0323878bb614d7d22c95d7804f8fa970",
+    "submissions": [
+      206
+    ]
+  },
+  "result": "passed",
+  "landed_as": "7c9714382b0732f8d4a316bdfd37ef61e89f9f65",
+  "under_test_ms": 876000,
+  "span": "00-50a99408e4c4d600742891d8192d35d8-dfe3e7a9ac61e0e6-01"
+}

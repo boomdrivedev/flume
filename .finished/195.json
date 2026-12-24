@@ -1,0 +1,37 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 195,
+  "branch": "bolt/flume-schedules-each-agent-from-declared-settings",
+  "head": "70c3fc509f2ccf4c666bc8f28394cfcfe49fe6a9",
+  "from": {
+    "agent": "change/flume-reads-the-hosts-selectors",
+    "worktree": "change/flume-reads-the-hosts-selectors",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--flume-reads-the-hosts-selectors",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-20T21:07:53Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "withdrawn",
+  "conflict": {
+    "paths": [
+      "crates/flume-conformance/src/engine/account_pools.rs",
+      "crates/flume-conformance/src/engine/streams.rs",
+      "crates/flume-core/src/launch.rs",
+      "openspec/specs/streams/spec.md",
+      "site/src/content/docs/guides/agent-settings.md"
+    ],
+    "with": []
+  },
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-21T10:04:14Z"
+  },
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "span": "00-dae694ee2be7b24811c99be9ae6ca5a5-ca28723d2550111f-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-20T21:07:56Z"
+  }
+}

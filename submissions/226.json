@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 226,
+  "branch": "bolt/flume-schedules-each-agent-from-declared-settings",
+  "head": "d32e5473b17485808c4d785d58f1b65d91bcf4ca",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-21T23:12:43Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 5,
+  "state": "conflict",
+  "conflict": {
+    "paths": [
+      "crates/flume-fakes/src/host.rs"
+    ],
+    "with": []
+  },
+  "span": "00-4fab6d62d42eb1e1176b7b206f673048-9193a828c0836f79-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-21T23:13:16Z"
+  }
+}
