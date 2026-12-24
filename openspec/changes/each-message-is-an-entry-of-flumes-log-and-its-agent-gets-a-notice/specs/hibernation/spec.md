@@ -31,7 +31,7 @@ A settle SHALL hibernate the running conversation of a stage whose kind hibernat
 
 ### Requirement: A caller hibernates a stage
 
-`flume hibernate <place>` SHALL hibernate the live agent of a place's current stage whose kind hibernates it, as a settle does, one not quiet only when forced. It SHALL be refused, naming the place, for a stage whose kind does not hibernate it or a place with no live agent, and unforced while an answer is being handed to the agent or a message at its address is unconfirmed, but for an agent kept open for its answer, which is told of nothing and so cannot confirm the message (31, 54, 212).
+`flume hibernate <place>` SHALL hibernate the live agent of a place's current stage whose kind hibernates it, as a settle does, one not quiet only when forced. It SHALL be refused, naming the place, for a stage whose kind does not hibernate it or a place with no live agent, and unforced while an answer is being handed to the agent, or, naming its key, while anything at its address is unread or a message there unconfirmed, but where its place waits on an answer (31, 54, 212).
 
 #### Scenario: A conversation hibernated at its caller's word
 
@@ -108,11 +108,11 @@ What is unread at the address of a place whose current stage hibernates, a role'
 
 ### Requirement: A role's place holding a batch is not hibernated on its idling
 
-A place whose address, a role's or its agent's own, holds something unread or a message unconfirmed SHALL NOT be hibernated on its idling, since its agent has yet to act on it; a message SHALL never lengthen the time that an agent is kept open for an answer, whose end hibernates it (198, 212, 214; `each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice`).
+A place whose address, a role's or its agent's own, holds something unread or a message unconfirmed SHALL NOT be hibernated on its idling, since its agent has yet to act on it; a message SHALL never lengthen the time that an agent is kept open for an answer, whose end hibernates the agent where its kind hibernates the stage and otherwise lets it go (198, 212, 214; `each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice`).
 
 #### Scenario: Kept open for an answer
 
-- **WHEN** a code agent kept open for its answer has a message come to its address and stay unconfirmed, and its time kept open ends
+- **WHEN** a code agent kept open for its answer, whose kind hibernates the stage, has a message come to its address and stay unconfirmed, and its time kept open ends
 - **THEN** its end gives the same time kept open until as before the message, the settle at that time hibernates it, and status gives the message waiting on the stage's answer
 
 #### Scenario: A batch the terminal could not hand

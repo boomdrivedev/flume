@@ -90,6 +90,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: while_the_stage_waits_on_an_answer,
         },
         Scenario {
+            name: "messages: no notice while an answer is handed to the agent",
+            cites: &["42", "54"],
+            run: while_an_answer_is_handed,
+        },
+        Scenario {
+            name: "messages: no notice once the agent's hibernation has begun",
+            cites: &["54", "212"],
+            run: once_its_hibernation_has_begun,
+        },
+        Scenario {
             name: "messages: a program with no channel is typed the notice once it waits",
             cites: &["43", "54", "95"],
             run: a_program_with_no_channel,
@@ -183,6 +193,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "messages: a start carries an expired message and says how old it is",
             cites: &["28", "43"],
             run: a_start_carries_an_expired_message,
+        },
+        Scenario {
+            name: "end delivery: A claim of a session that is over: a message whose notice's claim is left sending is noticed by no settle while its session lives, and the place's next start lets go of the claim, its prompt carrying the message, recorded handed once by session-start",
+            cites: &["28", "43", "75"],
+            run: a_claim_of_a_session_that_is_over,
         },
         Scenario {
             name: "messages: a start with nothing waiting carries nothing",
@@ -735,6 +750,121 @@ fn while_the_stage_waits_on_an_answer(_: &()) -> Outcome {
         vec![world.notice("east/planner", &[&key])?],
         "the notices once answered"
     );
+    Ok(())
+}
+
+fn while_an_answer_is_handed(_: &()) -> Outcome {
+    let world = watched_with_a_channel();
+    let run = planner_begun(&world)?;
+    let agent = World::identity("turn", "east-planner", "plan", 1);
+    stops_short(
+        &world,
+        &run,
+        0,
+        &agent,
+        "Which queue?",
+        StopKind::NeedsAnswer,
+    )?;
+    world.settle(&run);
+    // The agent works as the answer comes, so the act sleeps with the start
+    // marked; the message and a settle come meanwhile.
+    does(&world, &agent, AgentState::Working);
+    let key = recorded(&world, "east/planner", "operator", "a note")?;
+    let met = Arc::new(Mutex::new(None));
+    let seen = met.clone();
+    let (engine, store) = (world.engine(), world.store.clone());
+    let (terminal, posts) = (world.terminal.clone(), world.agent.clone());
+    let (place, who) = (run.clone(), agent.clone());
+    world.host.at_next_sleep(move || {
+        drop(engine.settle(Some(&place)));
+        let marked = store.held(&place).is_some_and(|held| {
+            held.stages
+                .iter()
+                .filter_map(|stage| stage.start.as_ref())
+                .any(|start| start.handing.is_some())
+        });
+        *seen.lock().expect("what the settle met") = Some((marked, posts.posted(&who).len()));
+        terminal.set_state(&who, AgentState::Waiting);
+    });
+    let retried = world.engine().retry(
+        &run,
+        Retry::Stage("plan".into()),
+        Some("the main queue".into()),
+        false,
+    );
+    ensure!(retried.refusal().is_none(), "the retry: {retried:?}");
+    ensure_eq!(
+        met.lock().expect("what the settle met").take(),
+        Some((true, 0)),
+        "the start marked handing, and the posts of the settle meanwhile"
+    );
+    world.settle(&run);
+    ensure_eq!(
+        world.agent.posted(&agent),
+        vec![world.notice("east/planner", &[&key])?],
+        "the notices once the answer was handed"
+    );
+    Ok(())
+}
+
+fn once_its_hibernation_has_begun(_: &()) -> Outcome {
+    let world = watched_with_a_channel();
+    let talk = hibernation::talk_of("one", 1);
+    world.agent.set_session(&talk, "s-1");
+    world.agent.carry_to(
+        flume_fakes::FakeAgent::LOGIN,
+        Carry::Yes {
+            session: "s-1".into(),
+        },
+    );
+    let id = hibernation::research(&world, "one")?;
+    // The hibernation is left begun, as by a command stopped before it
+    // ended the agent.
+    let read = world.store.versioned(&id).ok_or("no place")?;
+    let mut held = read.state;
+    let start = held
+        .stages
+        .iter_mut()
+        .find_map(|stage| stage.start.as_mut())
+        .ok_or("talk holds no start")?;
+    start.hibernated = Some(HibernationHeld {
+        since: world.host.now(),
+        why: HibernatedBy::Caller,
+        account: None,
+    });
+    ensure!(
+        matches!(
+            world.store.write(&id, Some(read.version), Some(&held)),
+            Written::Written { .. }
+        ),
+        "the hibernation begun was not written"
+    );
+    let key = recorded(&world, &world.address(&id)?, "ops", "commit lock.rs")?;
+    // Working, the agent is ended by no settle, so its hibernation stays
+    // begun while the message waits.
+    does(&world, &talk, AgentState::Working);
+    world.settle(&id);
+    ensure_eq!(
+        (world.agent.posted(&talk).len(), world.handovers(&key)),
+        (0, vec![]),
+        "the posts and the hand-overs once the hibernation began"
+    );
+    does(&world, &talk, AgentState::Waiting);
+    world.engine().settle(None);
+    world.engine().settle(None);
+    let start = hibernation::start_now(&world, &id, "talk")?;
+    ensure_eq!(
+        start.resumes.last().map(|resume| resume.by),
+        Some(ResumedBy::Delivery),
+        "what resumed talk"
+    );
+    let item = world.carried(&key, &world.address(&id)?)?;
+    ensure!(
+        start.prompt.text.contains(&item),
+        "the resumed talk's prompt: {}",
+        start.prompt.text
+    );
+    ensure_eq!(world.agent.posted(&talk).len(), 0, "the posts to the first");
     Ok(())
 }
 
@@ -1340,6 +1470,52 @@ fn a_start_carries_an_expired_message(_: &()) -> Outcome {
             && prompt.contains("9 days ago")
             && prompt.contains(&confirm),
         "the start's prompt: {prompt}"
+    );
+    Ok(())
+}
+
+fn a_claim_of_a_session_that_is_over(_: &()) -> Outcome {
+    let world = watched_with_a_channel();
+    let id = fix_for(&world, "one", &["ops"])?;
+    let address = world.address(&id)?;
+    let key = world.message(&id, "ops", "commit lock.rs")?;
+    Claims::claim(
+        &*world.claims,
+        &[Claim {
+            drive: HOST_STORE.into(),
+            key: key.clone(),
+            recipient: address.clone(),
+            at: world.host.now(),
+            sending: true,
+            start: None,
+        }],
+    )?;
+    world.settle(&id);
+    ensure_eq!(
+        (
+            world.agent.posted(&code("one", 1)).len(),
+            world.handovers(&key),
+            Claims::read(&*world.claims)?.len()
+        ),
+        (0, vec![], 1),
+        "the posts, the hand-overs and the claims while the session lives"
+    );
+    code_afresh(&world, &id)?;
+    let prompt = prompt_of(&world, &id, "code")?;
+    let item = world.carried(&key, &address)?;
+    ensure!(
+        prompt.contains(&item),
+        "the second start's prompt: {prompt}"
+    );
+    world.settle(&id);
+    ensure_eq!(
+        world.handovers(&key),
+        vec![(address, DeliveredBy::SessionStart)],
+        "the hand-overs"
+    );
+    ensure!(
+        Claims::read(&*world.claims)?.is_empty(),
+        "a claim of the message stands"
     );
     Ok(())
 }

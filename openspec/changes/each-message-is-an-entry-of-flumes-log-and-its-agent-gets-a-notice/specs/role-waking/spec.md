@@ -50,7 +50,7 @@ While the current start of an address's run is starting, or started with its pro
 
 ### Requirement: A role's run's first prompt carries its batch
 
-Each fresh start of an address's run SHALL fill its prompt with each unconfirmed delivery its address is owed, however old, each with its age, after the kind's template and before the way to stop short, claiming those deliveries for the address under the start's identity and recording them handed by `session-start` once its prompt is read received; a start read never begun, or ended before its prompt was received, SHALL let its claims go and record nothing (28, 37, 43, 214).
+Each fresh start of an address's run SHALL fill its prompt with each unconfirmed delivery its address is owed and no other start claimed, however old, with its age, after its template and before the way to stop short, claiming those deliveries for the address under the start's identity and recording them handed by `session-start` once its prompt is read received; a start read never begun, or ended before its prompt was received, SHALL let its claims go and record nothing (28, 37, 43, 214).
 
 #### Scenario: The first prompt carries the batch
 

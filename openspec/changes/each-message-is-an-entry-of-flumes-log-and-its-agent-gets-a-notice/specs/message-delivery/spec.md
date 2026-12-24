@@ -111,7 +111,7 @@ A notice SHALL be one line that names the oldest unread delivery, a message by i
 
 ### Requirement: The program's channel takes the notice
 
-Where a recipient's place has a live start whose profile builds the notice part, a settle SHALL post the notice through it while the agent works, waits or asks, once its observation is living, its prompt is received and its stage waits on no answer. The terminal SHALL be typed nothing, and each delivery it covers first SHALL be recorded handed by `notice` once the channel took it (`each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice`).
+Where a recipient's place has a live start whose profile builds the notice part, a settle SHALL post the notice through it while the agent works, waits or asks, once its observation is living and its prompt is received, as "No notice goes to an agent that takes an answer or is ending" gives. The terminal SHALL be typed nothing, and each delivery it covers first SHALL be recorded handed by `notice` once the channel took it (`each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice`).
 
 #### Scenario: While the agent works, and while it asks
 
@@ -123,14 +123,28 @@ Where a recipient's place has a live start whose profile builds the notice part,
 - **WHEN** the engine scenario `messages: no notice before the prompt is received` records a message after a fix's prompt was filled and settles before and after its receipt
 - **THEN** nothing is posted before the receipt, and the settle after it posts one notice
 
+### Requirement: No notice goes to an agent that takes an answer or is ending
+
+A settle SHALL post and type no notice to an agent while its place waits on an answer or an answer is being handed to the agent, so a notice is never taken for the answer, nor once the agent's hibernation has begun, since it is ending. What waits SHALL go to it once it has the answer, or to the stage's next session (`each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice`).
+
 #### Scenario: While the stage waits on an answer
 
 - **WHEN** the engine scenario `messages: no notice while the stage waits on an answer` has a message come for `east/planner`, whose run's code ended short needing an answer with its agent kept open, settles, and then a retry answers it and the place settles
 - **THEN** nothing is posted before the answer, and the settle after the answer is received posts one notice
 
+#### Scenario: While an answer is handed
+
+- **WHEN** the engine scenario `messages: no notice while an answer is handed to the agent` has a message wait for `east/planner`, whose run's stage ended short needing an answer with its agent kept open and at work, a retry answers it, and the place settles while the retry waits to type the answer, and again once it is received
+- **THEN** nothing is posted while the answer is being handed, and the settle after it posts one notice
+
+#### Scenario: Once its hibernation has begun
+
+- **WHEN** the engine scenario `messages: no notice once the agent's hibernation has begun` has a message come for a talk's agent whose hibernation began and which has not ended, the place settles, and the agent then goes quiet and the host settles
+- **THEN** nothing is posted to that agent, and the talk's resume by `delivery` carries the message in its prompt
+
 ### Requirement: The terminal types the notice where no channel takes it
 
-Where the profile gives no channel, or the channel is not reached, the start's terminal SHALL type the notice only while it reads the agent waiting and nothing reads it asking, in the same settle, and flume's log SHALL say why the channel was not reached. In a conversation's pane nothing SHALL be typed, and what waits SHALL wait for the next session (`a-message-reaches-its-agent-or-waits-and-never-answers-its-question`).
+Where the profile gives no channel, or the channel is not reached, the start's terminal SHALL type the notice only while it reads the agent waiting and nothing reads it asking, in the same settle, and flume's log SHALL say why the channel was not reached. In a conversation's pane nothing SHALL be typed (`a-message-reaches-its-agent-or-waits-and-never-answers-its-question`).
 
 #### Scenario: A program with no channel
 
@@ -142,6 +156,10 @@ Where the profile gives no channel, or the channel is not reached, the start's t
 - **WHEN** the engine scenario `messages: a channel not reached falls back to the terminal` scripts the fake agent's channel to be not reached, saying why, messages its fix while it waits, and settles
 - **THEN** one settle asks the channel and types the line, and flume's log holds why it was not reached
 
+### Requirement: What waits for a conversation with no channel reached
+
+What waits for a conversation whose program gives no channel SHALL wait for its next session. Where the channel is not reached, each settle that finds the notice due SHALL try it again, status saying that a waiting message waits on the next settle, and the next session SHALL be given what the channel never took (`a-message-reaches-its-agent-or-waits-and-never-answers-its-question`).
+
 #### Scenario: A conversation's pane
 
 - **WHEN** the engine scenario `messages: a conversation with no channel is typed nothing` messages a place whose talk's fake agent waits and gives no channel, settles, and then the talk is hibernated by force and the host settles
@@ -149,7 +167,7 @@ Where the profile gives no channel, or the channel is not reached, the start's t
 
 ### Requirement: A session's start carries what waits
 
-Each fresh start's prompt SHALL carry, between its kind's template and the way to stop short, each unconfirmed delivery its address is owed, read or not and however old, but a caller's drop's or done's end: each with how long ago it was recorded and the command that confirms it. Each SHALL be recorded handed by `session-start` once the prompt is received, and none where the start never began (`each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice`).
+Each fresh start's prompt SHALL carry, between its kind's template and the way to stop short, each unconfirmed delivery its address is owed, read or not and however old, but a caller's drop's or done's end and what another start has claimed: each with its age and the command that confirms it. Each SHALL be recorded handed by `session-start` once the prompt is received, and none where the start never began (`each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice`).
 
 #### Scenario: A session that ended before it confirmed
 

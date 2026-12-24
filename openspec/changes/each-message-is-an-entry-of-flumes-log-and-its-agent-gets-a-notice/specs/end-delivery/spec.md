@@ -19,6 +19,15 @@ At its next wait a recipient with no storage of its own SHALL be sent one notice
 - **WHEN** the unit test `a_drops_or_a_dones_end_is_carried_by_no_notice` reads the delivery keys of a place's ends `over/dropped`, `over/done` and `over/nothing`
 - **THEN** a notice carries the last alone, which wakes a role as any other end does
 
+### Requirement: A new start lets go of a claim to the session before it
+
+A new start of an address SHALL let go of each claim of a notice in flight to the session before it, since that session is over, and carry the claimed deliveries in its own prompt as it does any other that waits (`flume-host-holds-the-claims-of-hand-overs-in-flight`).
+
+#### Scenario: A claim of a session that is over
+
+- **WHEN** a claim of a message to a begun fix's address is left sending, the fix settles, and its code agent then stops and code is retried
+- **THEN** nothing is posted to the first agent, the second start's prompt carries the message, its one hand-over is recorded by `session-start`, and no claim is left
+
 ## MODIFIED Requirements
 
 ### Requirement: A notice is never sent into a question or left typed
@@ -138,7 +147,7 @@ A notice's `flume inbox`, and each `flume confirm` that inbox gives, SHALL name 
 
 ### Requirement: A notice's hand-over waits on its send's answer
 
-A notice's hand-over SHALL be recorded only once the program's channel took it or its send by the terminal counts as sent: answered sent, or given no answer, since the line may have been typed, and then posted again as any notice not read. A send refused SHALL record nothing and take its claim back, leaving the end to the next settle's notice. A settle that reads another's claim of a notice whose send is in flight SHALL record nothing of it (43, 75; weir 103; core.25).
+A notice's hand-over SHALL be recorded only once the program's channel took it or its send by the terminal, to a place's agent or any other session, counts as sent: answered sent, or given no answer, since the line may stand typed, and then posted again if unread. A send refused SHALL record nothing and take its claim back, leaving the end to the next settle's notice. A settle that reads another's claim of a notice whose send is in flight SHALL record nothing of it (43, 75; weir 103; core.25).
 
 #### Scenario: A notice refused while another settle reads its claim
 
@@ -149,6 +158,11 @@ A notice's hand-over SHALL be recorded only once the program's channel took it o
 
 - **WHEN** a message comes for a begun fix whose fake agent waits and gives no channel, the fake terminal types the settle's notice and gives no answer, and the place is settled a minute later and again ten minutes after the notice, the message unread
 - **THEN** the hand-over is recorded once, by `notice`, and status gives the message noticed; the settle a minute later types nothing, and the one after ten minutes types the line again and records no second hand-over (43, 54)
+
+#### Scenario: A send to a standing agent with no answer
+
+- **WHEN** a fix's code end comes for `madswan/planner`, whose standing agent waits, the fake terminal types the settle's notice into its session and gives no answer, and the place is settled a minute later and again ten minutes after the notice, the end unread
+- **THEN** the hand-over is recorded once, by `notice`, and no claim is left; the settle a minute later types nothing, and the one after ten minutes types the line again and records no second hand-over (43, 54, 132)
 
 #### Scenario: A send the start's terminal refused
 
@@ -188,7 +202,7 @@ wait as itself with `--confirm` (43, 62).
 
 ### Requirement: A delivery is claimed before it is handed
 
-A settle SHALL claim every delivery of a notice or a batch at flume host before it sends, read the store and the times of the recipient's notices again, and drop what was handed or noticed meanwhile. Once the send counts as sent it SHALL commit each hand-over and let go of the claims; a send refused or not found SHALL let go of the claims and record nothing. A claim still sending SHALL be recorded by no other settle and hold its delivery out of every later one (43, 75, C.7).
+A settle SHALL claim every delivery of a notice or a batch at flume host before it sends, read the store and the times of the recipient's notices again, and drop what was handed or noticed meanwhile. Once the send counts as sent it SHALL commit each hand-over and let go of the claims; a send refused or not found SHALL let go of the claims and record nothing. A claim still sending SHALL be recorded by no other settle and hold its delivery out of every later one, until a new start (43, 75, C.7).
 
 #### Scenario: Two settles at once
 
