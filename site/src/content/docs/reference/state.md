@@ -961,7 +961,11 @@ to it by the inbox: `place`, `kind`, `name`, and `end`, as status's
 `ends` gives one, its `key`, `delivery` and `drive` among it; `confirmed`,
 `true` where this inbox confirmed it, as `--confirm` does; and
 `expired`, whether its span has passed for the recipient. An end not
-confirmed is given again by the next inbox. `waiting` gives each place that waits on its caller and
+confirmed is given again by the next inbox. `cannot_read` gives each
+store the inbox could not read, its `drive`, left out where the host's
+drives could not be read, and `why`; and `not_handed` each delivery it
+read and could not hand over, its `key` and `why`, owed still. Each is
+left out where there is none. `waiting` gives each place that waits on its caller and
 on the recipient, marked nothing: `place`, `kind`, `name`, `stream`;
 `brief`, its brief's first line that holds anything, trimmed, left out
 where it has none; `waiting_on`, the move as status gives it;

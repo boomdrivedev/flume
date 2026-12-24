@@ -138,8 +138,13 @@ pub fn person(answer: &Answer) -> String {
             waiting,
             messages,
             left_owed,
+            not_handed,
+            cannot_read,
         } => {
-            if ends.is_empty() && messages.is_empty() {
+            // Only an inbox that read every store can say that nothing is
+            // owed.
+            let unread = flume_core::unread_lines(recipient, not_handed, cannot_read);
+            if ends.is_empty() && messages.is_empty() && unread.is_empty() {
                 lines.push(format!("nothing pending for {recipient}"));
             }
             for collected in ends {
@@ -185,6 +190,7 @@ pub fn person(answer: &Answer) -> String {
                     left_owed.join(", ")
                 ));
             }
+            lines.extend(unread);
             for place in waiting {
                 lines.extend(waiting_place_lines(recipient, place));
             }
@@ -3094,6 +3100,7 @@ mod tests {
     };
     use flume_core::{CopyStatus, KindLands, MergeQueueBound, TakeStatus};
     use flume_core::{DegradedPart, ModelStatus};
+    use flume_core::{NotHanded, StoreUnread};
     use flume_seams::{
         AccountFrom, AccountHeld, AccountMove, AgentState, AnswerGiven, AnswerHeld, BaseFix,
         DecisionHeld, Declared, EndHeld, EndOf, FixCause, FixKind, FixOf, ForecastHeld, Given,
@@ -5206,6 +5213,8 @@ mod tests {
             waiting: vec![],
             messages: vec![],
             left_owed: vec![],
+            not_handed: vec![],
+            cannot_read: vec![],
         };
         assert_eq!(
             person(&inbox),
@@ -6813,6 +6822,8 @@ mod tests {
             waiting: vec![],
             messages: vec![],
             left_owed: vec![],
+            not_handed: vec![],
+            cannot_read: vec![],
         };
         assert_eq!(
             person(&inbox),
@@ -7043,6 +7054,8 @@ mod tests {
             waiting: vec![],
             messages: vec![],
             left_owed: vec![],
+            not_handed: vec![],
+            cannot_read: vec![],
         };
         assert_eq!(
             person(&inbox),
@@ -7091,6 +7104,8 @@ mod tests {
             }],
             messages: vec![],
             left_owed: vec![],
+            not_handed: vec![],
+            cannot_read: vec![],
         };
         assert_eq!(
             person(&inbox),
@@ -7101,6 +7116,41 @@ mod tests {
                 "  its stop-short stage/construct/1/ended-short needs an answer, asking east/ops",
                 "    its agent kept open for the answer until 3700: retry with --words, or message it",
                 "  the move it waits on on hold since 160, for 3600 seconds: east-planner has it",
+            ]
+            .join("\n")
+        );
+    }
+
+    #[test]
+    fn an_inbox_that_could_not_read_a_store_never_says_nothing_is_pending() {
+        // end-delivery's "An inbox says what it could not read": the
+        // person's form names each delivery not handed over and each store
+        // not read, with why, and says "nothing pending" only where every
+        // store was read.
+        let inbox = |not_handed: Vec<NotHanded>, cannot_read: Vec<StoreUnread>| Answer::Inbox {
+            recipient: "ops".into(),
+            ends: vec![],
+            waiting: vec![],
+            messages: vec![],
+            left_owed: vec![],
+            not_handed,
+            cannot_read,
+        };
+        assert_eq!(person(&inbox(vec![], vec![])), "nothing pending for ops");
+        assert_eq!(
+            person(&inbox(
+                vec![NotHanded {
+                    key: "message/east/ops/1b2c3d4e".into(),
+                    why: "the store is shut".into(),
+                }],
+                vec![StoreUnread {
+                    drive: Some("east".into()),
+                    why: "the deliveries of flume's store flume_east of the drive east could not be read: the store is shut".into(),
+                }],
+            )),
+            [
+                "not handed over, and owed to ops still: [message/east/ops/1b2c3d4e]: the store is shut",
+                "more may be owed to ops than this inbox gives: the deliveries of flume's store flume_east of the drive east could not be read: the store is shut",
             ]
             .join("\n")
         );
@@ -7138,6 +7188,8 @@ mod tests {
             }],
             messages: vec![],
             left_owed: vec![],
+            not_handed: vec![],
+            cannot_read: vec![],
         };
         let words = person(&inbox);
         assert!(

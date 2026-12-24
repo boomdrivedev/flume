@@ -1488,7 +1488,11 @@ position in each store to the last of the unbroken run of deliveries it
 gave there from that position, never past a delivery owed to the
 recipient that it did not give, as an end of another place is when the
 inbox names one; `left_owed` names each delivery it gave and left owed.
-Prints `nothing pending for <recipient>` when there is none. The
+Where a store could not be read, the inbox names it with why, under
+`cannot_read`, since more may be owed than it gives; and `not_handed`
+names each delivery it read and could not hand over, with why, owed
+still. Prints `nothing pending for <recipient>` when there is none and
+every store was read. The
 recipient defaults as for `flume wait`: run in the session of a place's
 agent, it is that agent's address.
 
@@ -1617,7 +1621,9 @@ position after it, with when it moved there; a key at or before the
 position writes nothing and says where the position stands. A key no
 end is under, or one whose end is another recipient's, is refused,
 naming the key and what failed, and the keys after it are not
-confirmed. A recipient that keeps its own position, one [`[host]
+confirmed. Where a store could not be read, a key that no other store
+holds is refused saying so and why: nothing of it was confirmed, and
+the same command can run again. A recipient that keeps its own position, one [`[host]
 readers_with_storage`](/reference/configuration/) names, is refused,
 naming it and `--after`. The recipient defaults as for `flume wait`.
 

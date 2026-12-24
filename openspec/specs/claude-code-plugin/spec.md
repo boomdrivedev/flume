@@ -291,7 +291,7 @@ as the session the terminal names, never as a role's address,
 confirming on receipt each end it is handed, and SHALL give the agent,
 as added context, each end and each waiting place it answers with the
 key, whether its agent is kept open and until when, and how to answer,
-hold or leave it; or nothing where it answers nothing, no session is
+hold or leave it, and what it did not read; or nothing where it answers nothing, no session is
 named, or flume does not answer (43, C.4; weir 103).
 
 #### Scenario: A restarted pane

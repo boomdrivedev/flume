@@ -567,8 +567,8 @@ impl World {
                         Arc::new(flume_core::deliveries::StoreEvents { events, last }),
                     );
                 }
-                Err(_) => {
-                    read.unread.insert(drive);
+                Err(why) => {
+                    read.unread.insert(drive, why);
                 }
             }
         }

@@ -333,7 +333,7 @@ An end SHALL stay owed to a recipient until that recipient confirms its delivery
 recipient it names, through weir's confirm, in the store that holds the
 key, moving the recipient's position there to the key's number. A key
 at or before the position SHALL commit nothing and say where the
-position stands. A key no store holds, or one whose delivery does not
+position stands. A key no store holds, each being read, or one whose delivery does not
 name the recipient, SHALL be refused in weir's words naming the key or
 the reader, confirming none of the keys after it (43; weir 106).
 
@@ -592,6 +592,20 @@ that recipient in its store (43, 214, core.25).
 
 - **WHEN** a message is owed to `east/planner` with an end of a fix, and `flume inbox --recipient east/planner` runs
 - **THEN** the answer gives the end under `ends` and the message under `messages`, with its key, its number, its sender and its words, each handed to `east/planner` by the inbox and owed to it
+
+### Requirement: An inbox says what it could not read
+
+`flume inbox` SHALL name, in its words and as `cannot_read` in its JSON, each store it could not read, by its drive, with why, and, where the host's drives could not be read, why. It SHALL name, as `not_handed`, each delivery that it read and could not hand over, by its key, with why, given in neither `ends` nor `messages` and owed still. Its words SHALL say that nothing is pending only where it names neither (43, core.25).
+
+#### Scenario: An inbox over a store that cannot be read
+
+- **WHEN** an end for `ops` is in the store of `local`, a message for `ops` is in the store of `east`, which cannot be read, and `ops` runs `flume inbox --confirm` twice
+- **THEN** the first gives the end by its key, the second gives nothing, and each names `east` with why
+
+#### Scenario: A store read once and not again by one inbox
+
+- **WHEN** a store gives an end and a message for `ops` at an inbox's first reading and cannot be read at its hand-over
+- **THEN** the inbox gives neither, names the key of each with why, and the next inbox, the store read, gives both
 
 ### Requirement: The inbox confirms on receipt where --confirm is given
 
