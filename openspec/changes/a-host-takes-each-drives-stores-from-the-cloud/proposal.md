@@ -26,7 +26,7 @@ None.
 
 ## Impact
 
-- Pin: `devenv.yaml` and `devenv.lock` move the input `schemas`, `github:boomdrivedev/schemas`. On 2026-12-23 its newest commit, `ac3cdcf11df06eff7eb14e14e7c8a3bf4425d736`, holds versions 1 to 7. The cloud's deploy publishes version 8, and this change is built once it has (design.md, "Migration Plan").
+- Pin: `devenv.yaml` and `devenv.lock` move the input `schemas`, `github:boomdrivedev/schemas`. Its commit `f3135766a4453a7ad47ccefc1886a829d7e2704b`, which the person published on 2026-12-23, holds what production runs and marks versions 1 to 8 stable (design.md, "Migration Plan").
 - `crates/flume-host-socket/`: `src/generated/`, `src/lib.rs` and the tests.
 - `crates/flume/src/host/socket.rs` and `crates/flume/tests/socket.rs`.
 - `site/src/content/docs/reference/commands.md`, the part on the cloud's frames.

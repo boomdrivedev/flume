@@ -35,7 +35,7 @@ The design departs from none of them, and proposes no claim: it builds what thes
 
 ### 1. Version 8 comes from the pinned published copy
 
-The input `schemas` of `devenv.yaml` moves to the commit of `boomdrivedev/schemas` whose `sockets/flume-host/marks.json` marks version 8 stable, as versions 5 to 7 were taken. `examples/schema-generated --write` writes `v8.rs` and `mod.rs`. weir names the message `v8::Drives`, and its variant of `Event` `V8Drives`.
+The input `schemas` of `devenv.yaml` moves to `f3135766a4453a7ad47ccefc1886a829d7e2704b` of `boomdrivedev/schemas`, whose `sockets/flume-host/marks.json` marks version 8 stable. Versions 5 to 7 were taken the same way. `examples/schema-generated --write` writes `v8.rs` and `mod.rs`. weir names the message `v8::Drives`, and its variant of `Event` `V8Drives`.
 
 - Not taken: a copy of the cloud's `v8/` in this repository, or a pin of the cloud's own repository. The first is a schema folder of the tool's own, which `a-tool-builds-each-schema-only-from-its-pinned-set` refuses. The second is a private repository, which a build of flume elsewhere cannot read.
 - Not taken: a hand-written reader of `v8.Drives` until the set is published. It is a second definition of a published message.
@@ -74,14 +74,12 @@ The connection takes the file's drives after a `v8.Drives` as after a `v2.Drives
 
 ## Risks / Trade-offs
 
-- [The published schemas hold no version 8 when the apply starts] → Task 1.1 stops short, naming the deploy that publishes it. Nothing else of the change is built before it.
-- [The commit that publishes version 8 has another layout, such as a branch in place of `marks.json`, which `each-schema-the-cloud-reads-is-defined-in-the-cloud-and-published` foresees] → Task 1.1 stops short, since host-socket-schema's requirement on the marks would change with it.
 - [The cloud gives a drive an empty list by mistake] → The host's tools stop that drive's sync until the next `v8.Drives`. The list is the cloud's to give, and each connection gives it again.
 - [A drive with an empty id, which version 8's schema does not refuse] → weir refuses to write a file that it could not read back, so the file stays, and one line says why.
 - [A `v2.Drives` of an older cloud is kept up to 1 second later] → Nothing waits on it but the version 2 messages of that connection.
 
 ## Migration Plan
 
-The order is: the cloud's staging and then its production deploy the build that holds version 8, whose publish writes `sockets/flume-host/v8/` to `boomdrivedev/schemas` and marks it stable; then this change is built and lands. A bolt may pin a beta set, but `each_version_the_crate_gives_is_marked_stable` holds this repository's gate to a stable one.
+Production already speaks version 8, and the person published it: `f3135766a4453a7ad47ccefc1886a829d7e2704b`, main of `boomdrivedev/schemas` since 17:46Z on 2026-12-23, holds what production runs, `sockets/flume-host/v8/` among it, and marks version 8 stable. What is left of the order is this change: it is built on that commit and lands. A bolt may pin a beta set, but `each_version_the_crate_gives_is_marked_stable` holds this repository's gate to a stable one.
 
-A host takes the fix with its next version of flume, and fills each empty list at its next connection with no act of a person. Rolled back, flume host leaves `v8.Drives` unread and keeps the lists that the file has.
+Building on this version changes nothing on a host until its flume moves there. A host takes the fix with its next version of flume, and fills each empty list at its next connection with no act of a person. Rolled back, flume host leaves `v8.Drives` unread and keeps the lists that the file has.
