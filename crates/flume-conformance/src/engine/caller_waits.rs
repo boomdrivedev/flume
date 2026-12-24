@@ -663,6 +663,7 @@ fn a_lost_stage_waits_on_its_caller(_: &()) -> Outcome {
         "the move and since when"
     );
     ensure!(!status.stalled, "stalled at once");
+    world.reads("ops");
     world.host.advance(STALL_AFTER - 1);
     world.settle(&id);
     ensure!(!world.status(&id)?.stalled, "stalled before five minutes");
@@ -685,6 +686,8 @@ fn stalled_after_five_minutes(_: &()) -> Outcome {
     world.terminal.add_session("lead", AgentState::Waiting);
     world.engine.settle_every(30);
     let (id, asked) = construct_asks(&world, "plan", &["ops", "lead"], None)?;
+    world.reads("ops");
+    world.reads("lead");
     for _ in 0..9 {
         world.host.advance(30);
         world.settle(&id);
@@ -916,6 +919,7 @@ fn the_stall_reaches_the_answerer(_: &()) -> Outcome {
     world.host.set_recipient(None);
     world.terminal.set_session(Some("ops"));
     let (id, _) = asks_in_east(&world, &[], None)?;
+    world.reads("ops");
     world.host.advance(STALL_AFTER);
     world.settle(&id);
     let held = world.held(&id).ok_or("no place")?;
@@ -978,6 +982,7 @@ fn the_stall_reaches_the_answerer(_: &()) -> Outcome {
 
 fn the_role_a_question_named(_: &()) -> Outcome {
     let world = World::new();
+    world.agent.give_channel();
     east_and_west(&world);
     answerer_behind(&world, "east");
     let (id, _) = asks_in_east(&world, &["east/planner"], Some("ops"))?;
@@ -1007,6 +1012,7 @@ fn the_role_a_question_named(_: &()) -> Outcome {
 /// (the-answerer-behind-a-stream-gets-each-stall-of-its-places).
 fn another_streams_role_named(_: &()) -> Outcome {
     let world = World::new();
+    world.agent.give_channel();
     east_and_west(&world);
     answerer_behind(&world, "east");
     answerer_behind(&world, "west");
@@ -1038,6 +1044,7 @@ fn another_streams_role_named(_: &()) -> Outcome {
 
 fn the_answerer_is_the_recipient(_: &()) -> Outcome {
     let world = World::new();
+    world.agent.give_channel();
     east_and_west(&world);
     answerer_behind(&world, "east");
     let (id, _) = asks_in_east(&world, &["east/operator"], None)?;
@@ -1050,22 +1057,20 @@ fn the_answerer_is_the_recipient(_: &()) -> Outcome {
     // The question woke the answerer's run and went in its first prompt;
     // the stall came after it, at the run's wait.
     ensure_eq!(
-        world.terminal.notices("east/operator"),
+        world.agent.posted(&World::identity("turn", "east-operator", "plan", 1)),
         vec![world.told_of(
             "flume: change--plan (one of two designs) stalled: a retry of construct [stall/1000000]; read: flume inbox", "east/operator"
         )],
-        "the notices into the answerer's run's pane"
+        "the notices to the answerer's run"
     );
     let prompt = world
         .held(&World::id("turn", "east-operator"))
         .and_then(|held| held.stages[0].start.clone())
         .map(|start| start.prompt.text)
         .unwrap_or_default();
-    let question = world.told_of(
-        "flume: change--plan (one of two designs) construct needs an answer, its agent kept open for the answer until 1003600 [stage/construct/1/ended-short]; read: flume inbox", "east/operator"
-    );
+    let question = "flume: change--plan (one of two designs) construct needs an answer, its agent kept open for the answer until 1003600 [stage/construct/1/ended-short]; read: flume inbox";
     ensure!(
-        prompt.contains(&question),
+        prompt.contains(question),
         "the answerer's run's first prompt: {prompt}"
     );
     Ok(())
@@ -1318,6 +1323,7 @@ fn nothing_waits(_: &()) -> Outcome {
 
 fn s98_the_users_question_held_and_lapsed(_: &()) -> Outcome {
     let world = World::new();
+    world.agent.give_channel();
     east_and_west(&world);
     answerer_behind(&world, "east");
     answerer_behind(&world, "west");

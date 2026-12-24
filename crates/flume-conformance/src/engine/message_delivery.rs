@@ -570,10 +570,7 @@ fn a_place_an_agent_launches(_: &()) -> Outcome {
         "the chore's recipients"
     );
     ensure!(
-        matches!(
-            status.recipients_from,
-            Some(RecipientsFrom::PlaceAgent { .. })
-        ),
+        matches!(status.recipients_from, Some(RecipientsFrom::PlaceAgent)),
         "where they came from: {:?}",
         status.recipients_from
     );
@@ -1175,8 +1172,10 @@ fn a_fresh_start_carries_what_was_read(_: &()) -> Outcome {
     world.engine().inbox(&address, None, false);
     code_afresh(&world, &id)?;
     let prompt = prompt_of(&world, &id, "code")?;
+    let item = world.carried(&key, &address)?;
+    let way = way_to_stop_short(&*world.agent, &code("one", 2));
     ensure!(
-        prompt.contains(&world.carried(&key, &address)?),
+        prompt.contains(&format!("{item}\n\n{way}")),
         "the second start's prompt: {prompt}"
     );
     world.settle(&id);

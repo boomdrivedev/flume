@@ -1462,7 +1462,10 @@ mod tests {
                 .map(|delivery| delivery.key.clone())
                 .collect()
         };
-        assert_eq!(keys(unread(&owes(&engine), "ops")), [first.clone()]);
+        assert_eq!(
+            keys(unread(&owes(&engine), "ops")),
+            std::slice::from_ref(&first)
+        );
         engine.hand_over(
             std::slice::from_ref(&first),
             "ops",
@@ -1483,7 +1486,7 @@ mod tests {
         fakes.host.advance(seconds("2027-01-01T00:00:00Z").unwrap());
         let owing = owes(&engine);
         assert!(owing.deliveries[&third].owed[0].expired);
-        assert_eq!(keys(unread(&owing, "ops")), [third.clone()]);
+        assert_eq!(keys(unread(&owing, "ops")), std::slice::from_ref(&third));
         assert!(due(None, asks, fakes.host.now()));
         engine.confirm("ops", &[third]);
         assert!(unconfirmed(&owes(&engine), "ops").is_empty());

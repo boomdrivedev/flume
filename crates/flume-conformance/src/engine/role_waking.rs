@@ -163,7 +163,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_run_not_yet_given_its_prompt,
         },
         Scenario {
-            name: "role waking: an end east/planner's run's prompt carries, which the run's inbox hands to east/planner while flume runs unattended, after a settle read the claim standing and before it reads the prompt received, is recorded handed by that inbox alone: the start's claim is let go, and no notice is recorded after the inbox's hand-over",
+            name: "role waking: an end east/planner's run's prompt carries, which the run's inbox hands to east/planner while flume runs unattended, after a settle read the claim standing and before it reads the prompt received, is recorded handed by that inbox and by the run's start, each once: the start's claim is let go, and no notice is sent after the inbox's hand-over",
             cites: &["43", "75", "214"],
             run: an_inbox_before_the_prompt_is_read_received,
         },
@@ -1444,9 +1444,9 @@ fn s99_one_declaration_two_streams(_: &()) -> Outcome {
 fn a_run_an_earlier_flume_named(_: &()) -> Outcome {
     let world = World::new();
     world.keep_watch();
-    configure(
+    configure_turn(
         &world,
-        "Read what is pending for you.",
+        PLANNER,
         RoleRun {
             name: Some("planner".into()),
             ..planner_run(None, None)
@@ -1466,7 +1466,7 @@ fn a_run_an_earlier_flume_named(_: &()) -> Outcome {
     let one = delivered_for_planner(&world, "one")?;
     ensure_eq!(runs(&world), vec![earlier.clone()], "the runs on the host");
     ensure_eq!(
-        world.terminal.notices(PLANNER),
+        world.typed(&World::identity("turn", "planner", "plan", 1)),
         vec![world.told_of(&code_delivered("one"), PLANNER)],
         "the notices into the earlier run's pane"
     );
@@ -1542,7 +1542,7 @@ fn a_run_not_yet_given_its_prompt(_: &()) -> Outcome {
         .map(|start| start.prompt.text)
         .unwrap_or_default();
     ensure!(
-        prompt.contains(&world.told_of(&code_delivered("one"), PLANNER)),
+        prompt.contains(&code_delivered("one")),
         "the run's prompt carries not the end: {prompt}"
     );
     ensure_eq!(
@@ -1556,7 +1556,7 @@ fn a_run_not_yet_given_its_prompt(_: &()) -> Outcome {
             .iter()
             .map(|handover| (handover.recipient.clone(), handover.by))
             .collect::<Vec<_>>()),
-        Some(vec![(PLANNER.to_string(), DeliveredBy::Notice)]),
+        Some(vec![(PLANNER.to_string(), DeliveredBy::SessionStart)]),
         "the end handed to the address in the run's prompt"
     );
     ensure_eq!(
@@ -1610,7 +1610,7 @@ fn an_inbox_before_the_prompt_is_read_received(_: &()) -> Outcome {
         .map(|start| start.prompt.text)
         .unwrap_or_default();
     ensure!(
-        prompt.contains(&world.told_of(&code_delivered("one"), PLANNER)),
+        prompt.contains(&code_delivered("one")),
         "the run's prompt carries not the end: {prompt}"
     );
     let end = world
@@ -1654,7 +1654,10 @@ fn an_inbox_before_the_prompt_is_read_received(_: &()) -> Outcome {
             .iter()
             .map(|handover| (handover.recipient.clone(), handover.by))
             .collect::<Vec<_>>()),
-        Some(vec![(PLANNER.to_string(), DeliveredBy::Inbox)]),
+        Some(vec![
+            (PLANNER.to_string(), DeliveredBy::Inbox),
+            (PLANNER.to_string(), DeliveredBy::SessionStart),
+        ]),
         "the end's hand-overs once the prompt was read received"
     );
     ensure_eq!(
@@ -1844,6 +1847,7 @@ fn a_standing_door(_: &()) -> Outcome {
     let id = World::id("fix", "one");
     world.settle(&id);
     asks(&world, &id)?;
+    world.reads("east/operator");
     world.host.advance(5 * 60);
     world.settle(&id);
     ensure!(
@@ -2138,12 +2142,10 @@ fn a_planners_run_is_lost(_: &()) -> Outcome {
         .and_then(|held| held.stages[0].start.clone())
         .map(|start| start.prompt.text)
         .unwrap_or_default();
-    let stall = world.told_of(
-        "flume: turn--east-planner stalled: a retry of plan [stall/1000000]; read: flume inbox",
-        "east/operator",
-    );
     ensure!(
-        prompt.contains(&stall),
+        prompt.contains(
+            "flume: turn--east-planner stalled: a retry of plan [stall/1000000]; read: flume inbox"
+        ),
         "the operator's run's first prompt: {prompt}"
     );
     let held = world.held(&id).ok_or("no place")?;
@@ -2154,7 +2156,7 @@ fn a_planners_run_is_lost(_: &()) -> Outcome {
             .into_iter()
             .map(|delivery| (delivery.recipient, delivery.by))
             .collect::<Vec<_>>(),
-        vec![("east/operator".to_string(), DeliveredBy::Notice)],
+        vec![("east/operator".to_string(), DeliveredBy::SessionStart)],
         "the stall's deliveries"
     );
     Ok(())

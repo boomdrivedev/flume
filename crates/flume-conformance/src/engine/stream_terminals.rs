@@ -274,14 +274,14 @@ fn a_multiplexer_changed_while_a_change_runs(_: &()) -> Outcome {
     world.host.set_display("trial", Some("fake"), None, None);
     other.log.clear();
     world.terminal.log.clear();
-    if let Some(reason) = world.engine().message(&id, "keep it short").refusal() {
-        return Err(format!("the message was refused: {reason}"));
-    }
+    let key = world.message(&id, "ops", "keep it short")?;
+    world.settle(&id);
     ensure_eq!(
         other.sent_to(&construct).last().cloned(),
-        Some("keep it short".to_string()),
-        "the message's words through other"
+        Some(world.notice(&world.address(&id)?, &[&key])?),
+        "the message's notice through other"
     );
+    world.reads(&world.address(&id)?);
     write_change(&world, "one");
     world.settle(&id);
     world.settle(&id);

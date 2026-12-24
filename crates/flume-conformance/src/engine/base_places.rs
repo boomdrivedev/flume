@@ -1148,6 +1148,15 @@ fn s112_a_failed_base_place_takes_a_fix(_: &()) -> Outcome {
         "a place was launched for the failure: {:?}",
         world.store.places()
     );
+    ensure_eq!(
+        world.terminal.notices("ops"),
+        vec![world.told_of(
+            &notice_waiting("spring", "submission failed", "submission/1/failed"),
+            "ops"
+        )],
+        "the notices of the failure"
+    );
+    world.reads("ops");
     let fix = World::id("fix", "spring-test");
     launched(&world.engine.launch(&Launch {
         base: "train/spring".into(),
@@ -1167,26 +1176,13 @@ fn s112_a_failed_base_place_takes_a_fix(_: &()) -> Outcome {
         world.held(&spring).is_none(),
         "the base place did not land and go"
     );
-    let notices = world.terminal.notices("ops");
     ensure_eq!(
-        notices
-            .iter()
-            .filter(|text| {
-                **text
-                    == world.told_of(
-                        &notice_waiting("spring", "submission failed", "submission/1/failed"),
-                        "ops",
-                    )
-            })
-            .count(),
-        1,
-        "notices of the failure: {notices:?}"
-    );
-    ensure!(
-        notices
-            .iter()
-            .any(|text| text.starts_with("flume: train--spring submission landed")),
-        "no notice of the landing: {notices:?}"
+        (
+            world.noticed("ops", "flume: train--spring submission failed"),
+            world.noticed("ops", "flume: train--spring submission landed")
+        ),
+        (1, 1),
+        "how often a notice told ops of the failure and of the landing"
     );
     ensure!(
         world
@@ -2438,13 +2434,10 @@ fn s120_a_base_place_forecast_in_conflict_launches_its_fix(_: &()) -> Outcome {
         },
         "the fix's stream, which no selector and no drive names"
     );
+    world.reads("ops");
     mend_lands(&world, 1)?;
     ensure!(
-        world
-            .terminal
-            .notices("ops")
-            .iter()
-            .any(|text| text.starts_with("flume: mend--spring-1 ")),
+        world.noticed("ops", "flume: mend--spring-1 ") > 0,
         "ops was delivered nothing of the fix"
     );
     forecast_clear(&world)?;
@@ -2726,16 +2719,12 @@ fn the_bound_spent(_: &()) -> Outcome {
             && words.contains("Its kind's 1 fix was launched, as many as it allows"),
         "its words give neither the merge queue's words nor the bound spent: {words}"
     );
+    world.reads("ops");
     world.host.advance(6 * 60);
     world.engine().settle(None);
     world.engine().settle(None);
     ensure!(world.status(&spring)?.stalled, "not stalled");
-    let stalls = world
-        .terminal
-        .notices("ops")
-        .into_iter()
-        .filter(|text| text.starts_with("flume: train--spring stalled"))
-        .count();
+    let stalls = world.noticed("ops", "flume: train--spring stalled");
     ensure_eq!(stalls, 1, "the stalls delivered to ops");
     Ok(())
 }

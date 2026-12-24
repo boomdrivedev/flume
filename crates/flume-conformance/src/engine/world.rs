@@ -408,6 +408,26 @@ impl World {
         }
     }
 
+    /// The recipient's inbox reads all that it is owed, as its agent reads
+    /// what a notice names, so its next notice waits on nothing before it.
+    pub fn reads(&self, recipient: &str) {
+        self.engine().inbox(recipient, None, true);
+    }
+
+    /// How many times a notice to `recipient` carried a delivery whose
+    /// message holds `what`.
+    pub fn noticed(&self, recipient: &str, what: &str) -> usize {
+        self.owing()
+            .deliveries
+            .values()
+            .filter(|delivery| delivery.message.contains(what))
+            .flat_map(|delivery| &delivery.handovers)
+            .filter(|handover| {
+                handover.recipient == recipient && handover.by == DeliveredBy::Notice
+            })
+            .count()
+    }
+
     /// Every notice typed into the agent's own session, in order: each text
     /// sent to it that is one line naming an inbox.
     pub fn typed(&self, agent: &Identity) -> Vec<String> {

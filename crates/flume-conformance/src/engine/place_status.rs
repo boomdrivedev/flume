@@ -2343,6 +2343,7 @@ fn a_stalled_place_with_a_pending_end(_: &()) -> Outcome {
     super::role_waking::answerer_behind(&world, DEFAULT_STREAM);
     let (id, asked) =
         super::caller_waits::construct_asks(&world, "plan", &["ops", "madswan/planner"], None)?;
+    world.reads("ops");
     world.host.advance(STALL_AFTER);
     let stalled_at = world.host.now();
     world.settle(&id);

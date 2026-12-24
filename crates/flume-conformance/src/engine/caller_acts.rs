@@ -28,7 +28,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_retry_of_a_hibernating_conversation,
         },
         Scenario {
-            name: "stop: A hibernating conversation stopped: a stop of a place whose talk hibernates is taken and talk reads stopped, and a message after it is refused naming the place's want of a live agent, nothing typed and nothing started",
+            name: "stop: A hibernating conversation stopped: a stop of a place whose talk hibernates is taken and talk reads stopped, and a message after it waits for the next session, nothing typed and nothing started",
             cites: &["51", "53", "212"],
             run: a_hibernating_conversation_stopped,
         },
@@ -73,12 +73,12 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: s9_a_drop_that_keeps_the_branch,
         },
         Scenario {
-            name: "message: refused into a question with nothing typed; given once the agent waits",
+            name: "message: one that comes while the agent asks waits with nothing typed, and one line tells the agent once it waits",
             cites: &["S6", "53", "54", "55", "I5"],
             run: s6_a_message_into_a_question_then_into_work,
         },
         Scenario {
-            name: "message: one not delivered within ten minutes is refused",
+            name: "message: one to an agent that works on is taken at once and typed never while it works, and one to an agent that ended waits for the next session",
             cites: &["54", "53"],
             run: a_message_past_its_bound,
         },
@@ -462,33 +462,30 @@ fn s6_a_message_into_a_question_then_into_work(_: &()) -> Outcome {
     let id = world.begun("build", Some(Deliverable::Commits), "one")?;
     let work = World::identity("build", "one", "work", 1);
     world.agent.set_asking(&work, Reading::Yes);
-    refused(&world.engine.message(&id, "use the second"))?;
-    ensure!(
-        world
-            .terminal
-            .sent_to(&work)
-            .iter()
-            .all(|text| text != "use the second"),
-        "words were typed"
-    );
+    let key = world.message(&id, "ops", "use the second")?;
+    world.settle(&id);
+    ensure_eq!(world.typed(&work).len(), 0, "lines typed into a question");
     world.agent.set_asking(&work, Reading::No);
     world.terminal.set_state(&work, AgentState::Working);
-    world
-        .terminal
-        .schedule(&work, world.host.now() + 120, AgentState::Waiting);
-    // A settle reads the agent no longer asking, which ends the place's
-    // wait on a person, before the tell, which changes no stage.
     world.settle(&id);
+    ensure_eq!(world.typed(&work).len(), 0, "lines typed into work");
     let before = world.held(&id).ok_or("no place")?.stages;
-    taken(&world.engine.message(&id, "use the second"))?;
+    world.terminal.set_state(&work, AgentState::Waiting);
+    world.settle(&id);
     ensure_eq!(
-        world.terminal.sent_to(&work).last().cloned(),
-        Some("use the second".to_string()),
-        "the words sent"
+        world.typed(&work),
+        vec![world.notice(&world.address(&id)?, &[&key])?],
+        "the lines typed once the agent waits"
     );
+    let states = |stages: &[StageHeld]| -> Vec<(StageState, u32)> {
+        stages
+            .iter()
+            .map(|stage| (stage.state, stage.starts))
+            .collect()
+    };
     ensure_eq!(
-        world.held(&id).ok_or("no place")?.stages,
-        before,
+        states(&world.held(&id).ok_or("no place")?.stages),
+        states(&before),
         "the stages after a message"
     );
     Ok(())
@@ -500,25 +497,31 @@ fn a_message_past_its_bound(_: &()) -> Outcome {
     let work = World::identity("build", "one", "work", 1);
     world.terminal.set_state(&work, AgentState::Working);
     let at = world.host.now();
-    refused(&world.engine.message(&id, "later"))?;
-    ensure!(
-        world.host.now() - at >= 600,
-        "the message gave up before ten minutes"
-    );
-    ensure!(
-        world
-            .terminal
-            .sent_to(&work)
-            .iter()
-            .all(|text| text != "later"),
-        "words were typed"
-    );
+    world.message(&id, "ops", "later")?;
+    ensure_eq!(world.host.now(), at, "the clock once the message was taken");
+    for _ in 0..3 {
+        world.host.advance(5 * 60);
+        world.settle(&id);
+    }
+    ensure_eq!(world.typed(&work).len(), 0, "lines typed into work");
     let none = World::new();
     let other = none.begun("build", Some(Deliverable::Commits), "two")?;
-    none.terminal
-        .kill(&World::identity("build", "two", "work", 1));
+    let gone = World::identity("build", "two", "work", 1);
+    none.terminal.kill(&gone);
     none.settle(&other);
-    refused(&none.engine.message(&other, "anyone?"))?;
+    none.message(&other, "ops", "anyone?")?;
+    none.settle(&other);
+    let waits: Vec<Option<flume_core::MessageWaits>> = none
+        .status(&other)?
+        .messages
+        .into_iter()
+        .map(|message| message.waits)
+        .collect();
+    ensure_eq!(
+        (waits, none.typed(&gone).len()),
+        (vec![Some(flume_core::MessageWaits::NextSession)], 0),
+        "what the message to an agent that ended waits on, and the lines typed"
+    );
     Ok(())
 }
 
@@ -1953,11 +1956,9 @@ fn a_hibernating_conversation_stopped(_: &()) -> Outcome {
         world.terminal.log.count("open"),
         world.terminal.sent_to(&talk_of("one", 1)).len(),
     );
-    let reason = refused(&world.engine().message(&id, "go on"))?;
-    ensure!(
-        reason.contains(&id.to_string()) && reason.contains("no live agent"),
-        "the message's refusal names not the place's want of a live agent: {reason}"
-    );
+    let key = world.message(&id, "ops", "go on")?;
+    world.settle(&id);
+    ensure_eq!(world.handovers(&key), vec![], "the message's hand-overs");
     ensure_eq!(
         (
             world.terminal.log.count("open"),

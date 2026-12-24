@@ -363,6 +363,7 @@ fn one_notice_for_the_stage(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session("ops", AgentState::Waiting);
     let id = code_begun(&world, "plan", &["ops"])?;
+    world.reads("ops");
     world.tick_groups(&branch("plan"), "plan", GROUPS, 2);
     world.settle(&id);
     world.tick_groups(&branch("plan"), "plan", GROUPS, 4);
@@ -681,6 +682,7 @@ fn a_retry_after_a_stop_short(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session("ops", AgentState::Waiting);
     let id = code_begun(&world, "plan", &["ops"])?;
+    world.reads("ops");
     world.tick_groups(&branch("plan"), "plan", GROUPS, 2);
     world.settle(&id);
     let second = code_start(&world, &id)?;

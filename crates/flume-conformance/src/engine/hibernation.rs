@@ -388,8 +388,30 @@ fn asking_own_work_a_tell_refuse_a_callers_hibernate(_: &()) -> Outcome {
         "the refusal names not the agent's own work: {reason}"
     );
     world.agent.set_own_work(&talk, Reading::No);
-    // A message handed to the agent while it works: the caller's hibernate
-    // asked while it waits for the agent to take it.
+    // A message at its address that its agent has not confirmed.
+    let key = world.message(&id, "ops", "go on")?;
+    let reason = refused(&world.engine().hibernate(&id, false))?;
+    ensure!(
+        reason.contains(&format!("has not confirmed {key}")) && reason.contains(&talk.to_string()),
+        "the refusal names not the message unconfirmed: {reason}"
+    );
+    ensure_eq!(
+        (world.stage_state(&id, "talk"), closed(&world).len()),
+        (Some(StageState::Begun), 0),
+        "talk, and the agents closed"
+    );
+    world.confirm_every(&world.address(&id)?);
+    // An answer handed to the agent kept open for it while it works: the
+    // caller's hibernate asked while it waits for the agent to take it.
+    let secret = start_now(&world, &id, "talk")?.secret;
+    let asked = world.engine.needs(
+        &talk.to_string(),
+        &secret.0,
+        QUESTION,
+        StopKind::NeedsAnswer,
+    );
+    ensure!(asked.refusal().is_none(), "the stop-short: {asked:?}");
+    world.settle(&id);
     world.terminal.set_state(&talk, AgentState::Working);
     let during: Arc<Mutex<Option<During>>> = Arc::default();
     let into = during.clone();
@@ -413,17 +435,21 @@ fn asking_own_work_a_tell_refuse_a_callers_hibernate(_: &()) -> Outcome {
         });
         *into.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((answer, mark));
     });
-    taken(&world.engine().message(&id, "go on"))?;
+    taken(
+        &world
+            .engine()
+            .retry(&id, flume_core::Retry::Current, Some("go on".into()), false),
+    )?;
     let (answer, mark) = during
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .take()
-        .ok_or("the hibernate was not asked during the message")?;
+        .ok_or("the hibernate was not asked during the answer")?;
     ensure!(mark.is_some(), "the start was not marked handing");
     let reason = refused(&answer)?;
     ensure!(
-        reason.contains("a message is being handed") && reason.contains(&talk.to_string()),
-        "the refusal names not the message being handed: {reason}"
+        reason.contains("an answer is being handed") && reason.contains(&talk.to_string()),
+        "the refusal names not the answer being handed: {reason}"
     );
     ensure_eq!(
         (
@@ -432,7 +458,7 @@ fn asking_own_work_a_tell_refuse_a_callers_hibernate(_: &()) -> Outcome {
             closed(&world).len()
         ),
         (None, Some(StageState::Begun), 0),
-        "the mark once the message ended, talk, and the agents closed"
+        "the mark once the answer was handed, talk, and the agents closed"
     );
     taken(&world.engine().hibernate(&id, false))
 }
@@ -557,26 +583,11 @@ fn asking_own_work_a_tell_hold_a_settle_off(_: &()) -> Outcome {
         world.settle(&id);
         settle_through(&world, &id, 20 * 60, HOUR - 20 * 60, "talk")?;
     }
-    // A message being handed to the agent once it is past its time: the
-    // settle beside it passes it over, and its quiet starts again. A
-    // caller keeps watch, so the message settles its place alone first, a
-    // minute before the agent's time, and that time passes while the
-    // message is handed.
-    world.keep_watch();
-    world.host.advance(20 * 60 - 60);
-    world.agent.receives_at(&talk, Some(2));
-    let (other, host) = (world.engine(), world.host.clone());
-    let place = id.clone();
-    world.host.at_next_sleep(move || {
-        host.advance(2 * 60);
-        other.settle(Some(&place));
-    });
-    taken(&world.engine().message(&id, "go on"))?;
-    ensure_eq!(
-        (world.stage_state(&id, "talk"), closed(&world).len()),
-        (Some(StageState::Begun), 0),
-        "talk once a settle read it while a message was handed"
-    );
+    // A message at its address that its agent has not confirmed: no settle
+    // hibernates it, and once it is confirmed its quiet starts again.
+    world.message(&id, "ops", "go on")?;
+    settle_through(&world, &id, 20 * 60, 2 * HOUR, "talk")?;
+    world.confirm_every(&world.address(&id)?);
     world.settle(&id);
     settle_through(&world, &id, 20 * 60, HOUR - 20 * 60, "talk")?;
     world.host.advance(20 * 60);
@@ -838,7 +849,25 @@ pub(super) fn resumed_as(
         "talk's start, its number, the stage's starts and whether it is live"
     );
     let resume = start.resumes.last().ok_or("talk's start holds no resume")?;
-    let kept = (by != ResumedBy::Caller).then_some(words);
+    let kept = matches!(by, ResumedBy::Answer).then_some(words);
+    // A message that resumes the stage is carried whole from its agent's
+    // address, where it waits.
+    let given = match by {
+        ResumedBy::Message => {
+            let address = world.address(id)?;
+            let key = world
+                .owing()
+                .in_order()
+                .filter(|delivery| {
+                    delivery.key.contains(&address) && delivery.message.ends_with(words)
+                })
+                .last()
+                .map(|delivery| delivery.key.clone())
+                .ok_or("no message of the resume's words at the address")?;
+            world.carried(&key, &address)?
+        }
+        _ => words.to_string(),
+    };
     ensure_eq!(
         (
             &resume.identity,
@@ -860,7 +889,7 @@ pub(super) fn resumed_as(
     );
     ensure_eq!(
         world.prompt(id, identity),
-        Some(resume_prompt(world, identity, words)),
+        Some(resume_prompt(world, identity, &given)),
         "the resume's prompt"
     );
     Ok(())
@@ -1070,14 +1099,15 @@ pub(super) fn afresh_after_hibernated(
         "talk's fresh start's conversation"
     );
     let given = match words {
-        Some(words) => format!("{HIBERNATED_WORDS}\n\n{words}"),
-        None => format!("{HIBERNATED_WORDS}\n\n"),
+        Some(words) => format!("\n\nA message to {}:\n{words}\n", world.address(id)?),
+        None => String::new(),
     };
     ensure!(
         start
             .prompt
             .text
             .starts_with("Talk one over.\n\nweigh the options\n\n")
+            && start.prompt.text.contains(HIBERNATED_WORDS)
             && start.prompt.text.contains(&given),
         "the fresh start's prompt is not talk's with flume's words before the resume's: {}",
         start.prompt.text
@@ -1447,6 +1477,9 @@ fn hibernating_again(_: &()) -> Outcome {
         (first.clone(), Some(StageState::Begun)),
         "talk's first resume"
     );
+    world.settle(&id);
+    world.confirm_every(&world.address(&id)?);
+    world.settle(&id);
     world.host.advance(HOUR);
     let at = world.host.now();
     world.settle(&id);
@@ -1482,11 +1515,8 @@ fn hibernating_again(_: &()) -> Outcome {
             .map(|resume| (resume.identity.to_string(), resume.words.clone()))
             .collect::<Vec<_>>(),
         vec![
-            (first.to_string(), Some("go on".to_string())),
-            (
-                talk_resumed("one", 1, 2).to_string(),
-                Some("and now?".to_string())
-            )
+            (first.to_string(), None),
+            (talk_resumed("one", 1, 2).to_string(), None)
         ],
         "talk's resumes"
     );
@@ -1533,11 +1563,11 @@ fn spent_after_a_resume(_: &()) -> Outcome {
     );
     let spent = "The stage's earlier agent stopped at its account's usage limit, and this agent starts the stage afresh. What it committed is on the place's branch and what it left is in the place: read them and carry the stage on from there.";
     ensure!(
-        start
-            .prompt
-            .text
-            .contains(&format!("{spent}\n\nuse notes.md")),
-        "code's fresh start's prompt is not flume's words then the resume's: {}",
+        start.prompt.text.contains(&format!(
+            "{spent}\n\nA message to {}:\nuse notes.md\n",
+            world.address(&id)?
+        )),
+        "code's fresh start's prompt is not flume's words then the message: {}",
         start.prompt.text
     );
     Ok(())

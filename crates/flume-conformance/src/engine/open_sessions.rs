@@ -156,7 +156,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_retry_with_no_words_while_kept_open,
         },
         Scenario {
-            name: "answer: a message to a place whose code waits on an answer once its agent was let go is refused with nothing typed, naming the retry that answers it",
+            name: "answer: a message to a place whose code waits on an answer once its agent was let go is recorded and waits on that answer, nothing typed",
             cites: &["42", "53", "198", "S104"],
             run: a_message_once_the_agent_is_let_go,
         },
@@ -1412,10 +1412,17 @@ fn a_message_once_the_agent_is_let_go(_: &()) -> Outcome {
     world.host.advance(KEEP_OPEN);
     world.settle(&id);
     let sendings = world.terminal.log.count("send");
-    let reason = refused(&world.engine.message(&id, "notes.md"))?;
-    ensure!(
-        reason.contains(&format!("flume retry {id} --words")),
-        "the refusal names not the retry: {reason}"
+    world.message(&id, "ops", "notes.md")?;
+    world.settle(&id);
+    ensure_eq!(
+        world
+            .status(&id)?
+            .messages
+            .into_iter()
+            .map(|message| message.waits)
+            .collect::<Vec<_>>(),
+        vec![Some(flume_core::MessageWaits::Answer)],
+        "what the message waits on"
     );
     ensure_eq!(
         world.terminal.log.count("send"),
@@ -1569,6 +1576,7 @@ fn a_second_stop_short_in_one_session(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session("ops", AgentState::Waiting);
     let (id, _) = asking_for(&world, "one", &["ops"])?;
+    world.reads("ops");
     taken(
         &world
             .engine
@@ -1592,6 +1600,7 @@ fn a_second_stop_short_in_one_session(_: &()) -> Outcome {
                 end.end.answer.is_some(),
                 end.deliveries
                     .iter()
+                    .filter(|delivery| delivery.by == DeliveredBy::Notice)
                     .map(|delivery| delivery.recipient.clone())
                     .collect(),
             )

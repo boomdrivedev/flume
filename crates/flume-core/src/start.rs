@@ -504,8 +504,8 @@ impl Engine {
     /// and after them the kinds `kinds` that a role's entry names
     /// (a-repetitions-prompt-differs-from-the-others-only-in-its-last-parts).
     /// The start's `batch`, what waits at the address of the place's agent,
-    /// comes after the kind's template and before the way to
-    /// stop short.
+    /// comes just before the way to stop short, wherever its template puts
+    /// that way.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn fill(
         &self,
@@ -541,10 +541,11 @@ impl Engine {
             .map(|origin| crate::prompt::proposing_text(origin, &stage.proposes));
         let stop_short = agent.map(|agent| {
             let way = way_to_stop_short(agent, identity);
-            match &proposing {
-                Some(proposing) => format!("{proposing}\n\n{way}"),
-                None => way,
-            }
+            [batch, proposing.as_deref(), Some(&way)]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join("\n\n")
         });
         let fill = |part: PromptPart| -> Option<String> {
             match part {
@@ -576,10 +577,6 @@ impl Engine {
             }
         };
         let mut text = render(&stage.prompt, fill)?;
-        if let Some(batch) = batch {
-            text.push_str("\n\n");
-            text.push_str(batch);
-        }
         if !asks(&stage.prompt, PromptPart::Needs) {
             text.push_str("\n\n");
             text.push_str(&stop_short.clone().ok_or(PromptPart::Needs)?);
