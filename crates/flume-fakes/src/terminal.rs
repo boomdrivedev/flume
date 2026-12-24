@@ -2,8 +2,8 @@ use crate::{lock, FakeHost, Log};
 use flume_seams::{
     AgentCommand, AgentState, AgentsIn, Attached, Closed, Clues, Exit, Heard, Host, Identity,
     KeyName, NamedAgent, OpenIn, Opened, PlaceRef, ProgramProcess, Relay, RelayScreen, Seconds,
-    Sent, SentWatching, SessionRuns, Shown, ShownAt, Terminal, TerminalTidy, ToSession, Typed,
-    View, ViewCommand, Wake, Watch, NO_PROCESS,
+    Sent, SentWatching, SessionRuns, Shown, ShownAt, Terminal, TerminalTidy, ToSession,
+    TrustAnswer, Typed, View, ViewCommand, Wake, Watch, NO_PROCESS,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -405,6 +405,7 @@ struct Running {
     at: OpenIn,
     folder: Option<String>,
     screen: Option<String>,
+    question: Option<String>,
     typed: String,
     cleared: usize,
     leaves_typed: bool,
@@ -424,6 +425,7 @@ impl Running {
             at: OpenIn::Own,
             folder: None,
             screen: Some("the agent's screen".into()),
+            question: None,
             typed: String::new(),
             cleared: 0,
             leaves_typed: false,
@@ -869,6 +871,15 @@ impl FakeTerminal {
     pub fn set_screen(&self, agent: &Identity, screen: Option<&str>) {
         if let Some(running) = lock(&self.state).agents.get_mut(&agent.to_string()) {
             running.screen = screen.map(str::to_string);
+        }
+    }
+
+    /// The question flume does not answer that the terminal reads on the
+    /// agent's screen at each settle, whatever state it reads the agent
+    /// in, or none.
+    pub fn hold_at_question(&self, agent: &Identity, screen: Option<&str>) {
+        if let Some(running) = lock(&self.state).agents.get_mut(&agent.to_string()) {
+            running.question = screen.map(str::to_string);
         }
     }
 
@@ -1490,6 +1501,14 @@ impl Terminal for FakeTerminal {
             .agents
             .get(&agent.to_string())
             .and_then(|running| running.screen.clone())
+    }
+
+    fn answer_trust(&self, agent: &Identity) -> TrustAnswer {
+        lock(&self.state)
+            .agents
+            .get(&agent.to_string())
+            .and_then(|running| running.question.clone())
+            .map_or(TrustAnswer::NotAsked, |screen| TrustAnswer::Held { screen })
     }
 
     fn close(&self, agent: &Identity) -> Closed {

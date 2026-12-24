@@ -11,16 +11,18 @@
 //! [`command_stages`](super::command_stages), its move's transitions as the
 //! scenario says.
 
+use super::carried_conversations::{by_hand, research, talk};
 use super::command_stages::{
     command_stage, exits, launcher_says, the_move, update_launch, update_of, MOVE, PARAMS, UPDATE,
 };
 use super::conflict_commands::{conflict, conflict_to};
 use super::end_delivery::{any_run, collected, end_keyed, fix_with, kept_pending_for, tidied};
+use super::kept_branches::record;
 use super::selected::V1_PLACE_ENDED;
 use super::statecharts::{at, one, one_stage, settles, ON_PASSED};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::Answer;
+use flume_core::{Answer, BranchKept};
 use flume_fakes::Plan;
 use flume_seams::*;
 
@@ -467,7 +469,7 @@ pub fn not_submitted() -> Vec<Scenario<()>> {
             run: a_script_with_nothing_to_do,
         },
         Scenario {
-            name: "nothing left: a fix whose agent committed a change and then took it back is over as done with nothing submitted, its branch kept and named",
+            name: "nothing left: a fix whose agent committed a change and then took it back is over as done with nothing submitted, its worktree and its branch removed and no branch named as kept",
             cites: &["66", "67", "113"],
             run: commits_that_add_up_to_nothing,
         },
@@ -566,12 +568,12 @@ fn a_fix_taken_back(world: &World) -> Result<(PlaceId, Revision), String> {
 }
 
 /// The place settled three times: the branches its tidies kept and named.
-fn kept_branches(world: &World, id: &PlaceId) -> Result<Vec<String>, String> {
+fn kept_branches(world: &World, id: &PlaceId) -> Result<Vec<BranchKept>, String> {
     let mut kept = vec![];
     for _ in 0..3 {
         match world.engine().settle(Some(id)) {
             Answer::Settled { tidy, .. } => {
-                kept.extend(tidy.branches_kept.into_iter().map(|kept| kept.branch));
+                kept.extend(tidy.branches_kept);
             }
             other => return Err(format!("the settle answered {other:?}")),
         }
@@ -607,13 +609,13 @@ fn commits_that_add_up_to_nothing(_: &()) -> Outcome {
     let (id, _) = a_fix_taken_back(&world)?;
     ensure_eq!(
         kept_branches(&world, &id)?,
-        vec!["fix/one".to_string()],
+        vec![],
         "the branches kept and named"
     );
     over_with_nothing(&world, &id, 0)?;
     ensure!(
-        world.git.branch_exists(REPOSITORY, "fix/one"),
-        "the branch was removed"
+        !world.git.branch_exists(REPOSITORY, "fix/one"),
+        "the branch stands"
     );
     Ok(())
 }
@@ -723,7 +725,7 @@ fn nothing_changed(_: &()) -> Outcome {
 pub fn quick_versions() -> Vec<Scenario<()>> {
     vec![
         Scenario {
-            name: "nothing left: of two places that each move one pin the newer lands and the older conflicts, and the older's move, run again, merges the revision it conflicted with, takes its side and exits 4: the older is over as done with one submission of it and no second, no agent opened, and its branch kept and named",
+            name: "nothing left: of two places that each move one pin the newer lands and the older conflicts, and the older's move, run again, merges the revision it conflicted with, takes its side and exits 4: the older is over as done with one submission of it and no second, no agent opened, its branch removed and none named as kept",
             cites: &["66", "67", "112"],
             run: two_quick_versions_of_one_tool,
         },
@@ -788,8 +790,12 @@ fn two_quick_versions_of_one_tool(_: &()) -> Outcome {
     exits(&world, "a", 2, 1, 4);
     ensure_eq!(
         kept_branches(&world, &id)?,
-        vec!["update/a".to_string()],
+        vec![],
         "the branches kept and named"
+    );
+    ensure!(
+        !world.git.branch_exists(REPOSITORY, "update/a"),
+        "the branch stands"
     );
     ensure_eq!(
         world.queue.submissions(REPOSITORY, "update/a").len(),
@@ -805,13 +811,13 @@ fn two_quick_versions_of_one_tool(_: &()) -> Outcome {
     ensure_eq!(world.ended(&kept), Some("done".into()), "the store's end");
     let short: String = onto.0.chars().take(7).collect();
     let words = kept.ends.iter().find_map(|end| match &end.of {
-        EndOf::Nothing { words } => Some(words.clone()),
+        EndOf::Nothing { words, .. } => Some(words.clone()),
         _ => None,
     });
     ensure_eq!(
         words,
         Some(format!(
-            "nothing was left to do: update--a holds the files of main at {short}, so nothing is submitted"
+            "nothing was left to do: update--a holds the files of main at {short}, so nothing is submitted; the last commit of its branch update/a is {merge}"
         )),
         "the end's words"
     );
@@ -847,7 +853,7 @@ fn an_agents_repair_is_still_in_the_files(_: &()) -> Outcome {
 pub fn told() -> Vec<Scenario<()>> {
     vec![
         Scenario {
-            name: "nothing left: ops, waiting in the fake terminal, gets a notice of over/nothing that says nothing was left to do, its inbox gives the end with the base and its revision, and no end over/done is recorded",
+            name: "nothing left: ops, waiting in the fake terminal, gets a notice of over/nothing that says nothing was left to do, its inbox gives the end with the base, its revision and the full id of the commit that the branch stood at, and no end over/done is recorded",
             cites: &["42", "66"],
             run: a_launcher_in_a_pane,
         },
@@ -880,12 +886,17 @@ fn a_fix_with_nothing_left(world: &World, recipients: &[&str]) -> Result<PlaceId
 }
 
 /// The words of the end of the fix `one`, whose base stands at `main`'s
-/// head.
+/// head, its branch at its own: read before the end, whose tidy takes the
+/// branch.
 fn nothing_was_left(world: &World) -> Result<String, String> {
+    let head = world
+        .git
+        .branch_head(REPOSITORY, "fix/one")
+        .ok_or("no fix/one")?;
     let base = world.git.branch_head(REPOSITORY, "main").ok_or("no main")?;
     let short: String = base.0.chars().take(7).collect();
     Ok(format!(
-        "nothing was left to do: fix--one holds the files of main at {short}, so nothing is submitted"
+        "nothing was left to do: fix--one holds the files of main at {short}, so nothing is submitted; the last commit of its branch fix/one is {head}"
     ))
 }
 
@@ -894,9 +905,9 @@ fn a_launcher_in_a_pane(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session("ops", AgentState::Waiting);
     let id = a_fix_with_nothing_left(&world, &["ops"])?;
+    let words = nothing_was_left(&world)?;
     settles(&world, &id, 2);
     world.engine().settle(None);
-    let words = nothing_was_left(&world)?;
     let notices = world.terminal.notices("ops");
     ensure_eq!(
         notices
@@ -1001,4 +1012,183 @@ fn a_settle_repeated(_: &()) -> Outcome {
     world.engine().settle(None);
     ensure_eq!(world.drive.events().len(), taken, "the store's events");
     over_with_nothing(&world, &id, 0)
+}
+
+/// Every scenario of a branch that stays though its commits add up to no
+/// change.
+pub fn kept_after_the_end() -> Vec<Scenario<()>> {
+    vec![
+        Scenario {
+            name: "nothing left: a conversation's place over with nothing left to do, kept by a process that runs its session, a commit made on its branch since, is removed once the session ends, its branch kept and named with its commits, its record holding the new head",
+            cites: &["66", "67"],
+            run: a_commit_made_after_the_end,
+        },
+        Scenario {
+            name: "nothing left: a place kept by an untracked file, whose end over/nothing names no commit as an older flume wrote it, is removed once the file is gone, its branch kept and named with the commits its base lacks",
+            cites: &["66", "67"],
+            run: an_end_that_recorded_no_commit,
+        },
+        Scenario {
+            name: "nothing left: a fix whose agent committed a change and then took it back, dropped before its stage ends, is removed with the end over/dropped, its branch kept and named",
+            cites: &["66", "67"],
+            run: a_dropped_place_whose_commits_add_up_to_nothing,
+        },
+    ]
+}
+
+/// The place `id` over as done with nothing left to do and kept: its held
+/// state, and the commit its end recorded.
+fn over_and_kept(world: &World, id: &PlaceId) -> Result<(HeldState, Option<Revision>), String> {
+    let held = world.held(id).ok_or("the place is gone")?;
+    ensure!(
+        matches!(
+            held.phase,
+            Phase::Over {
+                over: Over::Done,
+                ..
+            }
+        ),
+        "the place's phase: {:?}",
+        held.phase
+    );
+    ensure!(world.place.exists(&id.0), "the worktree is gone");
+    let head = held
+        .ends
+        .iter()
+        .find_map(|end| match &end.of {
+            EndOf::Nothing { head, .. } => Some(head.clone()),
+            _ => None,
+        })
+        .ok_or("no end over/nothing")?;
+    Ok((held, head))
+}
+
+/// The place `id` removed, and its branch `branch` kept at `head`, named
+/// once in `kept` with each commit its base lacks, and recorded.
+fn branch_stays(
+    world: &World,
+    id: &PlaceId,
+    branch: &str,
+    head: &Revision,
+    kept: Vec<BranchKept>,
+) -> Outcome {
+    ensure!(!world.place.exists(&id.0), "the worktree stands");
+    let commits = world.git.lacking(REPOSITORY, branch, "main");
+    ensure!(commits.contains(head), "the base lacks {commits:?}");
+    ensure_eq!(
+        kept,
+        vec![BranchKept {
+            place: id.clone(),
+            branch: branch.into(),
+            commits,
+            reason: None,
+        }],
+        "the branches kept and named"
+    );
+    ensure_eq!(
+        world.git.branch_head(REPOSITORY, branch),
+        Some(head.clone()),
+        "the branch's head"
+    );
+    ensure_eq!(
+        record(world, branch).map(|record| record.head),
+        Some(head.clone()),
+        "the head of the branch's record"
+    );
+    Ok(())
+}
+
+/// tidying's "A commit made after the end".
+fn a_commit_made_after_the_end(_: &()) -> Outcome {
+    let world = World::new();
+    let branch = "research/one";
+    world.kinds.set_kinds(
+        REPOSITORY,
+        vec![Kind {
+            lands: true,
+            ..research()
+        }],
+    );
+    world.agent.set_session(&talk(1), "s-1");
+    launched(
+        &world
+            .engine
+            .launch(&launch("research", "one", Some("weigh the options"))),
+    )?;
+    let id = World::id("research", "one");
+    world.settle(&id);
+    let base = world.git.branch_head(REPOSITORY, "main").ok_or("no main")?;
+    world.commit(branch, &["weighed.rs"]);
+    let back = world.commit(branch, &["weighed.rs"]);
+    world.git.holds_files_of(&back, &base);
+    world.terminal.kill(&talk(1));
+    world.settle(&id);
+    world.agent.live_runs("s-1", &[by_hand()]);
+    let finished = world.engine().finish(&id, false);
+    ensure!(
+        finished.refusal().is_none(),
+        "the finish was refused: {finished:?}"
+    );
+    ensure_eq!(
+        kept_branches(&world, &id)?,
+        vec![],
+        "the branches named while the session runs"
+    );
+    let (_, head) = over_and_kept(&world, &id)?;
+    ensure_eq!(head, Some(back), "the commit the end recorded");
+
+    let after = world.commit(branch, &["later.rs"]);
+    world.agent.live_ended("s-1");
+    let kept = kept_branches(&world, &id)?;
+    ensure_eq!(world.queue.log.count("submit"), 0, "submissions");
+    branch_stays(&world, &id, branch, &after, kept)
+}
+
+/// tidying's "An end that recorded no commit".
+fn an_end_that_recorded_no_commit(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, back) = a_fix_taken_back(&world)?;
+    world.place.set_holds(
+        &id.0,
+        Holds {
+            untracked: vec!["notes.txt".into()],
+            ..Holds::default()
+        },
+    );
+    settles(&world, &id, 3);
+    let (mut held, head) = over_and_kept(&world, &id)?;
+    ensure_eq!(head, Some(back.clone()), "the commit the end recorded");
+    for end in &mut held.ends {
+        if let EndOf::Nothing { head, .. } = &mut end.of {
+            *head = None;
+        }
+    }
+    world.store.put(&id, held);
+    world.place.set_holds(&id.0, Holds::default());
+    let kept = kept_branches(&world, &id)?;
+    branch_stays(&world, &id, "fix/one", &back, kept)
+}
+
+/// tidying's "A dropped place whose commits add up to nothing".
+fn a_dropped_place_whose_commits_add_up_to_nothing(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, back) = a_fix_taken_back(&world)?;
+    // The agent still works, so the drop's own settle ends no stage.
+    world.terminal.set_state(
+        &World::identity("fix", "one", "code", 1),
+        AgentState::Working,
+    );
+    let answer = world.engine.drop_place(&id, true);
+    let Answer::Acted {
+        tidy: Some(tidy), ..
+    } = answer
+    else {
+        return Err(format!("the drop answered {answer:?}"));
+    };
+    end_keyed(&world, &id, "over/dropped")?;
+    ensure!(
+        end_keyed(&world, &id, "over/nothing").is_err(),
+        "an end over/nothing was recorded"
+    );
+    branch_stays(&world, &id, "fix/one", &back, tidy.branches_kept)
 }

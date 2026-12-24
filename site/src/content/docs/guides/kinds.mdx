@@ -911,15 +911,26 @@ over as `done`, and its place is tidied. This holds for every kind that
 lands, whether a script or an agent did the work. flume compares the
 files at the branch's head with those of the base's revision that the
 branch last took in. Commits that add up to no change count as none, and
-what the base gained since does not matter. The branch is kept where it
-holds commits that its base lacks. A place whose files flume cannot
-compare is submitted.
+what the base gained since does not matter. A place whose files flume
+cannot compare is submitted.
 
 Its launcher gets a notice of the end `over/nothing`, whose words name
-the base and its revision:
+the base, its revision and the branch's last commit in full:
 
 ```text
-nothing was left to do: update--weekly holds the files of main at 4f2a91c, so nothing is submitted
+nothing was left to do: update--weekly holds the files of main at 4f2a91c, so nothing is submitted; the last commit of its branch update/weekly is 9c1e07b2d4a85f3360e1c7b9a2f4d8e6135b7c90
+```
+
+The branch goes with the place, even where it holds commits that its
+base lacks, since they add up to no change. Where something was
+committed to it after the end, flume judges it as any other branch, and
+keeps it while its base lacks a commit of it. To have a removed branch
+back, make it again from the commit that the words name. This works
+while git still holds that commit, which git prunes in time, as no
+branch names it:
+
+```sh
+git branch update/weekly 9c1e07b2d4a85f3360e1c7b9a2f4d8e6135b7c90
 ```
 
 #### After a conflict
@@ -979,8 +990,9 @@ stays.
 - **The run finds nothing left to do.** The work that landed first
   already moved the pins as far, so the script exits 4 after its merge.
   The branch then holds the files of the revision it merged, and the
-  place ends with nothing submitted
-  ([nothing left to do](#nothing-left-to-do)). Where an earlier commit
+  place ends with nothing submitted. The branch goes with it, though it
+  holds the script's earlier commit, where nothing was committed to it
+  since ([nothing left to do](#nothing-left-to-do)). Where an earlier commit
   of the branch still changes another file, the place is submitted.
 - **The run fails.** Where the stage's state takes its failure to a
   stage of agents, as `move` does to `fix`, the agent takes over. Its

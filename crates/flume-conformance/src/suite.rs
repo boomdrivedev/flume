@@ -176,8 +176,16 @@ impl Place for LaxPlace {
         self.0.place.remove(place)
     }
 
-    fn remove_branch(&self, repository: &str, branch: &str, base: &str) -> BranchRemoved {
-        self.0.place.remove_branch(repository, branch, base)
+    fn remove_branch(
+        &self,
+        repository: &str,
+        branch: &str,
+        base: &str,
+        ended_at: Option<&Revision>,
+    ) -> BranchRemoved {
+        self.0
+            .place
+            .remove_branch(repository, branch, base, ended_at)
     }
 
     fn make_checkouts(&self, location: &str, checkouts: &[Checkout]) -> MakeOutcome {

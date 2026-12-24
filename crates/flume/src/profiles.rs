@@ -540,9 +540,17 @@ impl Place for BoundPlace {
         }
     }
 
-    fn remove_branch(&self, repository: &str, branch: &str, base: &str) -> BranchRemoved {
+    fn remove_branch(
+        &self,
+        repository: &str,
+        branch: &str,
+        base: &str,
+        ended_at: Option<&Revision>,
+    ) -> BranchRemoved {
         match self.data(base, None) {
-            Ok(data) => self.bound(data).remove_branch(repository, branch, base),
+            Ok(data) => self
+                .bound(data)
+                .remove_branch(repository, branch, base, ended_at),
             // Without the merge queue's data for the base, nothing judges
             // the branch, so the branch stays
             // (a-branch-goes-only-when-its-base-holds-each-change-of-it).

@@ -31,10 +31,10 @@ failed step (65, 66).
 - **WHEN** one place's read names a file neither committed nor ignored, and another's remove fails at a teardown step
 - **THEN** both are kept, status names the file for the first and the step for the second (S10)
 
-### Requirement: A branch goes only when its base holds its work
+### Requirement: A branch goes only where remove-branch lets it go
 
 When a place goes, its branch SHALL go through the place seam's
-remove-branch only when it holds no commit whose change its base lacks;
+remove-branch, which keeps one with a commit whose change its base lacks;
 a branch it keeps SHALL be named once, in the answer to the act that
 removed its place, and recorded among the host's own documents with the
 place's repository, kind and name, the place and the branch's head. A
@@ -117,3 +117,22 @@ core.18).
 
 - **WHEN** the command that woke `east/ops` is gone while its place was being made, one checkout made
 - **THEN** the next settle removes that checkout and the location, and no held state of the place stands (2, 76)
+
+### Requirement: The branch of ended work goes at the commit compared
+
+Where a place ended with nothing left to do, its tidy SHALL give remove-branch the commit that the end recorded, and the branch SHALL go where its head is still that commit, whatever commits it holds. A branch at another head, and one whose end recorded no commit, SHALL be judged by its commits as any other. So SHALL the branch of a place that ended in any other way (`a-branch-goes-only-when-its-base-holds-each-change-of-it`).
+
+#### Scenario: A commit made after the end
+
+- **WHEN** a place of a landing kind that holds a conversation ends with nothing left to do, its branch holding commits that add up to no change, a process that runs its session keeps the place, a commit is made on the branch, and the session then ends
+- **THEN** the next settle removes the place, and the branch is kept and named with its commits, its record holding the new head
+
+#### Scenario: An end that recorded no commit
+
+- **WHEN** the held end of such a place, kept by an untracked file, names no commit, as an older flume wrote it, and the file is then gone
+- **THEN** the next settle removes the place, and the branch is kept and named, since its base lacks its commits
+
+#### Scenario: A dropped place whose commits add up to nothing
+
+- **WHEN** a fix's agent commits a change and then a commit that takes it back, and its caller drops the fix before its stage ends
+- **THEN** the place is removed, its end is `over/dropped`, and its branch is kept and named

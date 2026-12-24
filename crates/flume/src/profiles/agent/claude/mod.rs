@@ -36,10 +36,11 @@ pub mod windows;
 pub mod withheld;
 pub mod wrapper;
 
+use crate::git::Reader;
 use flume_seams::{
     Agent, AgentCommand, Carry, FolderTrust, Guarded, Identity, Live, ModeEntry, Offered, OwnTask,
     Part, Parts, PerProgram, PlaceRef, Reading, Received, Reserved, Secret, Settings, Spent,
-    Unsettled, Windows,
+    TrustForm, Unsettled, Windows,
 };
 use record::Record;
 use sha2::{Digest, Sha256};
@@ -70,13 +71,73 @@ const MANIFEST: &str = ".claude-plugin/plugin.json";
 
 /// A line of the folder-trust dialog Claude Code 2.1.322 shows in a
 /// folder new to it, with or without its warning that the folder's
-/// `.claude/settings.json` pre-approves tools: its confirming choice,
-/// short enough that no width of pane wraps it. The dialog lists "No,
-/// exit" first and focused, so the terminal moves the focus down until
+/// `.claude/settings.json` pre-approves tools, and which 2.1.355 shows
+/// too: its confirming choice. The dialog lists "No, exit" first and
+/// focused, so the terminal moves the focus down until
 /// the line of "Yes, I trust this folder" carries the focus mark, and
 /// only then confirms, in herdr's key names
 /// (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place).
 pub const TRUST_QUESTION: &str = "Yes, I trust this folder";
+
+/// The confirming choice of the question 2.1.355 asks in a worktree of a
+/// repository new to it, which names the repository and the folder it was
+/// opened from.
+pub const TRUST_REPOSITORY: &str = "Yes, I trust this repository";
+
+/// Each form of the question flume answers, its lines whole: the folder's
+/// as 2.1.322 and as 2.1.355 title it, and the repository's of 2.1.355.
+/// Any other is a person's to answer, "Trust this repository and your home
+/// folder?" and "Trust every worktree listed in this folder, now or
+/// later?" among them, since a yes to either widens what the agent may do
+/// (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place).
+pub fn trust_forms() -> Vec<TrustForm> {
+    let form = |title: &str, choice: &str, opened: &str, wrapped: &str| TrustForm {
+        title: title.into(),
+        choice: choice.into(),
+        opened: opened.into(),
+        wrapped: wrapped.into(),
+    };
+    vec![
+        form("Accessing workspace:", TRUST_QUESTION, "", ""),
+        form(
+            "Trust this folder?",
+            TRUST_QUESTION,
+            TRUST_OPENED,
+            TRUST_WRAPPED,
+        ),
+        form(
+            "Trust this repository?",
+            TRUST_REPOSITORY,
+            TRUST_OPENED,
+            TRUST_WRAPPED,
+        ),
+    ]
+}
+
+/// The words 2.1.355 puts before the folder it was opened in.
+const TRUST_OPENED: &str = "Opened from";
+
+/// The mark 2.1.355 leads each row of a path with, where the pane is too
+/// narrow for one row to hold it.
+const TRUST_WRAPPED: &str = "\u{2502}";
+
+/// The paths the question may name for `place`: its folder, and the
+/// repository it was cut from, by the path flume holds and as Claude Code
+/// names it, the folder that holds its common `.git`, or a bare clone's own
+/// git directory. The repository is read where flume holds it and never
+/// through the place's own files, which its agent writes.
+fn trust_folders(place: &PlaceRef) -> Vec<String> {
+    let mut folders = vec![place.location.clone(), place.repository.clone()];
+    if let Ok(common) = Reader::at(&place.repository).common_dir() {
+        folders.push(match common.strip_suffix("/.git") {
+            Some(top) => top.into(),
+            None => common,
+        });
+    }
+    folders.retain(|folder| !folder.is_empty());
+    folders.dedup();
+    folders
+}
 
 /// The mark on the line of the dialog's choice in focus.
 pub const TRUST_FOCUS: &str = "\u{276f}";
@@ -487,7 +548,8 @@ impl Agent for Claude {
             env,
             prompt_args: vec![prompt.to_string()],
             folder_trust: Some(FolderTrust {
-                question: TRUST_QUESTION.into(),
+                forms: trust_forms(),
+                folders: trust_folders(place),
                 focus: TRUST_FOCUS.into(),
                 next: TRUST_NEXT.into(),
                 confirm: TRUST_CONFIRM.into(),

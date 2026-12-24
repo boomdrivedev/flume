@@ -376,8 +376,14 @@ impl Place for Inside {
     fn remove(&self, place: &PlaceRef) -> Removed {
         self.0.remove(place)
     }
-    fn remove_branch(&self, repository: &str, branch: &str, base: &str) -> BranchRemoved {
-        self.0.remove_branch(repository, branch, base)
+    fn remove_branch(
+        &self,
+        repository: &str,
+        branch: &str,
+        base: &str,
+        ended_at: Option<&Revision>,
+    ) -> BranchRemoved {
+        self.0.remove_branch(repository, branch, base, ended_at)
     }
     fn make_checkouts(&self, location: &str, checkouts: &[Checkout]) -> MakeOutcome {
         self.0.make_checkouts(location, checkouts)
