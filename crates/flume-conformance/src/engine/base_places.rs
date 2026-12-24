@@ -413,6 +413,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_old_conflict_read_after_a_newer_take_landed,
         },
         Scenario {
+            name: "base places: the merge queue's own take, open, passed over by a newer landed one and then read in conflict, launches no fix",
+            cites: &["203", "212"],
+            run: the_merge_queues_old_take_read_in_conflict,
+        },
+        Scenario {
             name: "base places: a conflicting take's fix waits while train/spring's head cannot be read, and is launched at the settle that reads it",
             cites: &["203", "212"],
             run: a_conflicting_take_whose_branch_cannot_be_read,
@@ -3717,6 +3722,37 @@ fn an_old_conflict_read_after_a_newer_take_landed(_: &()) -> Outcome {
         "the newer take: {:?}",
         held.take
     );
+    Ok(())
+}
+
+/// base-places' "The merge queue's old take read in conflict".
+fn the_merge_queues_old_take_read_in_conflict(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring_mended(&world, None)?;
+    let moved = world.commit("main", &["README.md"]);
+    let older = the_merge_queues_take(&world, SubmissionState::Waiting);
+    world.engine().settle(None);
+    let open = take_of(&world, &spring)?;
+    ensure_eq!(
+        (open.id.as_ref(), open.verdict, open.revision),
+        (Some(&older.id), None, None),
+        "the merge queue's own take while open"
+    );
+    let (newer, _) = a_take_landed(&world, &moved);
+    world
+        .queue
+        .comes_to(REPOSITORY, &older, take_in_conflict(&moved));
+    world.engine().settle(None);
+    let held = take_of(&world, &spring)?;
+    ensure!(
+        matches!(held.verdict, Some(Verdict::Conflict { .. })),
+        "the older take's conflict was not held: {held:?}"
+    );
+    ensure_eq!(held.revision, Some(moved), "the revision it was found at");
+    world.engine().settle(None);
+    let held = world.held(&spring).ok_or("train--spring is gone")?;
+    ensure!(held.fixes.is_empty(), "fixes: {:?}", held.fixes);
+    ensure_eq!(held.take.id, Some(newer.id), "the take held last");
     Ok(())
 }
 

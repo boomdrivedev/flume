@@ -216,7 +216,8 @@ impl Engine {
     /// where it holds none, no entry read before the take was asked. Where
     /// the newest entry is another than the one it holds, the one it holds
     /// is read by its id and acted on, the newer one a new take from the
-    /// next settle on; where the merge queue no longer holds it, the take
+    /// next settle on; where the merge queue no longer holds it, which the
+    /// seam's read-take says only of records newer than the entry, the take
     /// is held refused, saying so. A newer entry, one the merge queue made after a landing on the base
     /// among them, is a new take: counted, its id and the base's revision
     /// it took held. A held state written before follows the newest take
@@ -268,14 +269,16 @@ impl Engine {
                 .is_some_and(|newest| matches!(newest.state, SubmissionState::Landed { .. }));
         let submission = match passed {
             None => newest,
-            Some(own) => match queue.read_entry(&place.repository, &place.branch, own) {
-                SubmissionRead::Found { submission } => Some(submission),
-                SubmissionRead::None => {
-                    self.refuse_gone_take(id, own, limit, now, &place_of);
-                    return;
+            Some(own) => {
+                match queue.read_take(&place.repository, &place.branch, &place.base, own) {
+                    SubmissionRead::Found { submission } => Some(submission),
+                    SubmissionRead::None => {
+                        self.refuse_gone_take(id, own, limit, now, &place_of);
+                        return;
+                    }
+                    SubmissionRead::CouldNotRead { .. } => return,
                 }
-                SubmissionRead::CouldNotRead { .. } => return,
-            },
+            }
         };
         let made = submission
             .as_ref()

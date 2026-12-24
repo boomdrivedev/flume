@@ -618,6 +618,11 @@ the head cannot be read, the fix SHALL wait for the next settle
 - **WHEN** the entry of `train--spring`'s open take is found in conflict, a newer take of the same revision of `main` lands, and two settles run
 - **THEN** the first settle holds take 1 in conflict, the second counts the newer take as landed, and no fix is launched (203, 212)
 
+#### Scenario: The merge queue's old take read in conflict
+
+- **WHEN** a take of `main` that the merge queue made is open, a newer take lands holding `d00d`, the older is then found in conflict at `d00d`, and two settles run
+- **THEN** the first settle holds the older in conflict at `d00d`, the second counts the newer take, and no fix is launched (203, 212)
+
 #### Scenario: A conflicting take whose branch cannot be read
 
 - **WHEN** a take of `main` conflicts while the head of `train/spring` cannot be read, two settles run, and the head can then be read
