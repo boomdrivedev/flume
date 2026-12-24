@@ -201,11 +201,11 @@ impl Engine {
             self.worktree_claims.forget(id);
             return None;
         };
-        let place = read.state.place;
-        if !has_worktree(&place) {
+        let place = &read.state.place;
+        if !has_worktree(place) {
             return None;
         }
-        let answer = match self.bound(&place).ok().and_then(|bound| bound.merge_queue) {
+        let answer = match self.bound(place).ok().and_then(|bound| bound.merge_queue) {
             Some(queue) => queue.claim_worktree(&place.place_ref()),
             None => WorktreeClaimed::NotOffered,
         };
@@ -223,7 +223,7 @@ impl Engine {
             .read_every()
             .into_iter()
             .filter(|read| read.state.phase == Phase::Live && has_worktree(&read.state.place))
-            .map(|read| read.state.place.id)
+            .map(|read| read.state.place.id.clone())
             .filter(|id| self.worktree_claims.wants(id))
             .collect();
         for id in live {
@@ -268,14 +268,11 @@ impl Engine {
     /// so a place kept after it asks none again.
     fn release_here(&self, id: &PlaceId) -> Option<String> {
         let read = self.store.read(id)?;
-        let place = read.state.place;
-        if !has_worktree(&place) || self.worktree_claims.none_stands(id) {
+        let place = &read.state.place;
+        if !has_worktree(place) || self.worktree_claims.none_stands(id) {
             return None;
         }
-        let queue = self
-            .bound(&place)
-            .ok()
-            .and_then(|bound| bound.merge_queue)?;
+        let queue = self.bound(place).ok().and_then(|bound| bound.merge_queue)?;
         match queue.release_worktree(&place.place_ref()) {
             WorktreeReleased::Refused { reason } => Some(reason),
             WorktreeReleased::Released | WorktreeReleased::NotOffered => {

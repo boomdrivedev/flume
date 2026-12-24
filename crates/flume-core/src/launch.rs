@@ -1534,7 +1534,7 @@ impl Engine {
             return self
                 .store
                 .read(&id)
-                .map(|read| read.state)
+                .map(|read| read.state.into_owned())
                 .ok_or_else(|| format!("the place {id} was removed while it was launched"));
         }
         let readiness = place_seam.ready(&held.place.place_ref(), &base_revision);
@@ -1594,7 +1594,7 @@ impl Engine {
             return self
                 .store
                 .read(&id)
-                .map(|read| read.state)
+                .map(|read| read.state.into_owned())
                 .ok_or_else(|| format!("the place {id} was removed while it was launched"));
         }
         let first = &kind.stages[0];
@@ -1617,7 +1617,7 @@ impl Engine {
         });
         self.store
             .read(&id)
-            .map(|read| read.state)
+            .map(|read| read.state.into_owned())
             .ok_or_else(|| format!("the place {id} was removed while it was launched"))
     }
 }
@@ -1741,7 +1741,7 @@ impl Engine {
             .as_ref()
             .and_then(|place| self.store.read(place))
             .filter(|read| !matches!(read.state.phase, Phase::Tidied { .. }))
-            .and_then(|read| read.state.role)
+            .and_then(|read| read.state.role.clone())
         {
             (vec![address], RecipientsFrom::RoleRun)
         } else if let StandingHere::One {

@@ -21,6 +21,7 @@
 use crate::base::{base_place, on_branch_in, submission_open};
 use crate::ends::tidied_in;
 use crate::held::waiting_now;
+use crate::joined::SharedState;
 use crate::list::waits_on;
 use crate::live::waits_on_session;
 use crate::reading::{find_group, reads_change};
@@ -151,7 +152,7 @@ struct Ask {
 /// Each end expired for a recipient on the host, of every place and every
 /// tidied document of `every`, as `owing`, one read of each store's
 /// delivery events, gives them, each naming the drive of its store.
-pub(crate) fn expired(every: &[HeldState], owing: &Owing) -> Vec<ExpiredEnd> {
+pub(crate) fn expired(every: &[SharedState], owing: &Owing) -> Vec<ExpiredEnd> {
     let mut expired = vec![];
     for held in every {
         let place = &held.place;
@@ -199,7 +200,7 @@ impl Engine {
             .map(|read| read.state);
         let every = self.store.every_place();
         let held: Vec<&HeldState> = match (place, &named) {
-            (None, _) => every.held.iter().collect(),
+            (None, _) => every.held.iter().map(|held| &**held).collect(),
             (Some(_), Some(named)) => vec![named],
             (Some(id), None) => tidied_in(&every.held, id).collect(),
         };

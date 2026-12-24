@@ -186,6 +186,29 @@ Each read of a place SHALL join its document with the place's launch and end in 
 - **WHEN** the core's unit test `a_document_the_store_lacks_reads_as_no_place` reads, through the join, a document whose place the fake drive store holds no launch of, and an over document whose place it holds no end of
 - **THEN** neither reads, alone or among every place
 
+### Requirement: A held state joined once while its document and its facts stand
+
+The core SHALL keep the held state each join gave, with its document and the facts it was filled from, in one memory that every core of flume host shares. It SHALL read the facts from flume's store at each read, and SHALL give the kept state only where the document is the one kept and the facts equal those kept. It SHALL NOT keep a join that gives no state (`a-read-document-gives-no-fact-of-flumes-store-before-its-join`).
+
+#### Scenario: Two cores of one memory
+
+- **WHEN** the core's unit test `a_place_that_stands_as_it_did_is_joined_once_for_every_core` reads a place through two joins that share one memory, its document and its facts as they stood
+- **THEN** both give one state, joined once, and a write of the place is in the next read
+
+#### Scenario: The store moves under an unchanged document
+
+- **WHEN** the core's unit tests `a_run_and_its_end_in_the_store_are_in_the_next_read_of_an_unchanged_document` and `a_places_end_in_the_store_is_in_the_next_read_of_an_unchanged_document` commit a run, a run's end and a place's end to the store, the document unchanged
+- **THEN** the next read gives each, among them a place whose join gave no state before
+
+### Requirement: A kept held state is never changed
+
+An act that changes a held state it read SHALL change its own copy, and never the kept one.
+
+#### Scenario: A state changed by its reader
+
+- **WHEN** the core's unit test `a_change_to_a_state_read_leaves_the_kept_one_as_it_was` changes the state a read gave
+- **THEN** the next read gives the state as it was
+
 ### Requirement: The held document keeps no run's count or end
 
 A place's held document SHALL hold no stage's count of starts, and no outcome or time of an end of a run whose outcome is `delivered`, `ended-short`, `finished`, `lost` or `never-begun`. flume's store SHALL hold them, as the acts that make them commit them. A stuck end, and the ends of a submission, a stall, a drop and a done, SHALL stay whole in the document.
