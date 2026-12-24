@@ -6164,11 +6164,18 @@ mod tests {
             );
             begin_pass(&watch, &[REPOSITORY]).await;
             assert_eq!(settled(&lines, &spring), 1, "passed over");
+            // A settle of the first pass that ended before that pass wrote
+            // what to follow left a notice, which is not this settle's.
+            let _ = futures::FutureExt::now_or_never(watch.moved());
             gate.0.open();
-            tokio::time::timeout(WITHIN, watch.moved())
-                .await
-                .expect("the settle's end asks for a pass");
-            assert_eq!(settled(&lines, &spring), 2);
+            loop {
+                tokio::time::timeout(WITHIN, watch.moved())
+                    .await
+                    .expect("the settle's end asks for a pass");
+                if settled(&lines, &spring) == 2 {
+                    break;
+                }
+            }
             pass(&watch, &[]).await;
             assert_eq!(settled(&lines, &spring), 3, "the change it ran beside");
             pass(&watch, &[]).await;
