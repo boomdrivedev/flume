@@ -17,6 +17,7 @@
 //! whose brief cannot be filled stays owed, and one refused otherwise is
 //! held with its words and never launched again.
 
+use crate::joined::Read;
 use crate::{DriveNotesStatus, Engine, NotesLaunchStatus, NotesReadStatus, Step};
 use flume_seams::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -33,7 +34,10 @@ fn notes_key(drive: &str) -> HostKey {
 }
 
 /// The origin `held`'s place names, and what launching its kind again
-/// needs, as its launch fixed it; none where it names no origin, its
+/// needs, as its launch fixed it, and no stream, which the place launched
+/// for notes takes by the host's order
+/// (flume-keeps-each-origin-on-its-host-and-reads-the-sends-at-each-watch);
+/// none where it names no origin, its
 /// repository binds no claims profile, or it holds no kind's source.
 /// `now` is when it was launched where its trace gives no time.
 fn origin_kept(held: &HeldState, now: Seconds) -> Option<(String, OriginKept)> {
@@ -57,7 +61,6 @@ fn origin_kept(held: &HeldState, now: Seconds) -> Option<(String, OriginKept)> {
             .as_ref()
             .map_or_else(|| place.name.clone(), |of| of.stem.clone()),
         base: place.base.clone(),
-        stream: place.stream.name.clone(),
         priority: held.priority,
         recipients: place.recipients.clone(),
         intent: match &place.intent {
@@ -242,7 +245,7 @@ impl Engine {
     /// between its make and its keep. Of two places of one origin, the
     /// later launched is kept. A drive whose notes keep each is not
     /// written.
-    fn keep_held_origins(&self, documents: &[Versioned]) {
+    fn keep_held_origins(&self, documents: &[Read]) {
         let now = self.host.now();
         let mut by_drive: BTreeMap<String, BTreeMap<String, OriginKept>> = BTreeMap::new();
         for read in documents {
@@ -393,10 +396,13 @@ impl Engine {
     /// what the place of `origin` proposed, as that earlier place's: its
     /// kind again by `<source>/<name>`, so it resolves at its base's
     /// revision now, or the declaration its launch carried; in its
-    /// repository and drive, on its base, in its stream, at its priority,
-    /// with its recipients and the intent its launch named, and no
-    /// settings, holds, mark, stall bound or parameters of its own; named
-    /// `<stem>-notes-<entry>`; and keeping the notes it answers. Its brief
+    /// repository and drive, on its base, at its priority, with its
+    /// recipients and the intent its launch named, and no settings, holds,
+    /// mark, stall bound or parameters of its own; named
+    /// `<stem>-notes-<entry>`; and keeping the notes it answers. Its launch
+    /// names no stream, so the new place takes its stream by the host's
+    /// order for its repository, its kind and its drive, never the earlier
+    /// place's (each-place-runs-in-one-stream-that-the-host-declares). Its brief
     /// is the notes and what the earlier place proposed, as the claim
     /// store's last round on its origin gives it, read once; where that
     /// read could not run or gives no version, nothing is launched and the
@@ -439,8 +445,8 @@ impl Engine {
             base: kept.base.clone(),
             declaration: kept.declaration.clone(),
             priority: kept.priority,
+            priority_from: PriorityFrom::Origin,
             recipients: kept.recipients.clone(),
-            stream: Some(kept.stream.clone()),
             intent: kept.intent.clone(),
             drive: Some(drive.to_string()),
             ..Launch::default()

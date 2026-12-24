@@ -154,7 +154,7 @@ impl Engine {
                 .filter_map(|stage| stage.start.as_ref())
                 .find(|start| !start.exited() && start.identity.to_string() == identity)
                 .cloned()?;
-            Some((read.state.place.id, start))
+            Some((read.state.place.id.clone(), start))
         });
         let Some((place, start)) = found else {
             return Err(format!("no live start is {identity}"));

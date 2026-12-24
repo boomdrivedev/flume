@@ -13,9 +13,14 @@
 //! (a-paused-stream-starts-no-agent-and-a-draining-stream-takes-no-place).
 //! A control of a place is taken by the host that holds the place's
 //! document. A `reprioritise` is done in the write of that document that
-//! changes the place's priority and records the control. A `move` is no
-//! act: the launch fixes a place's stream, so the host answers it not
-//! done, naming why, and writes nothing (a-launch-fixes-what-its-place-runs).
+//! changes the place's priority and records the control. A `move` is done
+//! in the write of that document that gives the place the stream asked,
+//! from `move` and naming the control, and records the control: the
+//! place's later agents start in the new stream, and its running agent
+//! stays where it opened. A move to a stream the host does not run, or one
+//! that drains for the place's drive, writes nothing and is answered not
+//! done, by the one check that a launch's stream goes through
+//! (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents).
 //! The record decides the answer, after a restart too, and goes once the
 //! store holds this host's answer of its control.
 
@@ -192,8 +197,11 @@ impl Engine {
     /// words, and done no more. A control of a stream is done by one write
     /// of the drive's controls, and answered not done, naming the stream,
     /// where the host runs no such stream. A reprioritise is done by the act
-    /// that changes the place's priority, and a move is answered not done,
-    /// naming that the launch fixes a place's stream. A control of a place
+    /// that changes the place's priority, and a move by the act that gives
+    /// the place its stream, answered not done where the host does not run
+    /// the stream or it drains for the place's drive
+    /// (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents).
+    /// A control of a place
     /// is left for the host that holds the place where the store holds it
     /// live and this host holds no document of it, answered not done where
     /// the place's
@@ -388,11 +396,12 @@ impl Engine {
     /// said as the store's error where the store holds no such place; not
     /// done where the place's work is over; left for the host that holds
     /// the place where this host holds no document of it; and otherwise
-    /// done by the act its document's write records it in. Where that act
-    /// refuses, it is not done with the act's words. A move is no act: it
-    /// is not done, naming the stream the launch fixed, and nothing is
-    /// written. A done control's place alone is brought into line before
-    /// its answer.
+    /// done by the act its document's write records it in: a reprioritise
+    /// by [`Engine::set_priority`], a move by [`Engine::set_stream`]. Where
+    /// that act refuses, it is not done with the act's words, and nothing
+    /// is written. A done control's place alone is brought into line before
+    /// its answer
+    /// (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents).
     fn place_control(
         &self,
         drive: &dyn DriveStore,
@@ -420,7 +429,7 @@ impl Engine {
             .get(place)
             .and_then(|document| self.document_of(place, &document.place));
         if let Some(record) = held.as_ref().and_then(|held| recorded(held, &control.id)) {
-            return self.kept_then(held.as_ref(), done(record.words.clone()));
+            return self.kept_then(held.as_deref(), done(record.words.clone()));
         }
         if stored.ended.is_some() {
             return not_done(format!("the work of the place {place} is over"));
@@ -433,16 +442,77 @@ impl Engine {
             ControlActFacts::Reprioritise { priority, .. } => {
                 self.set_priority(&id, *priority, Some(&control.id))
             }
-            ControlActFacts::Move { stream, .. } => Err(no_move(&held, stream)),
+            ControlActFacts::Move { stream, .. } => self.set_stream(&id, stream, &control.id),
             _ => Err(format!("the live control {} names no place", control.id)),
         };
         match acted {
             Ok(words) => {
                 let after = self.document_of(place, &id);
-                self.kept_then(after.as_ref(), done(words))
+                self.kept_then(after.as_deref(), done(words))
             }
             Err(why) => not_done(why),
         }
+    }
+
+    /// The act of a live control's move, the control `control`, of the
+    /// place `place` to the stream `stream`, in one write of the place's
+    /// document. A control the place records already is answered done with
+    /// the record's words, and nothing is set again. A place that runs in
+    /// `stream` already is answered done, its words saying that nothing
+    /// changed, and records the control. A stream that
+    /// [`Engine::stream_taken`] refuses for the place's drive, one the host
+    /// does not run or one that drains, writes nothing, and the refusal's
+    /// words answer it not done. Otherwise the place takes `stream`, from
+    /// `move` and naming the control, and records the control, its words
+    /// naming the new stream and saying that its running agent stays where
+    /// it opened: every later read of the place's stream, its next start's
+    /// and its queue's, takes the new one. It commits no event: the
+    /// control and its done answer hold the move in flume's store. A place
+    /// whose work is over refuses it
+    /// (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents,
+    /// flume-host-does-each-live-control-once-and-its-record-decides-the-answer).
+    pub(crate) fn set_stream(
+        &self,
+        place: &PlaceId,
+        stream: &str,
+        control: &str,
+    ) -> Result<String, String> {
+        let over = || format!("the work of the place {place} is over");
+        let set = self.update(place, |held| {
+            if held.phase != Phase::Live {
+                return Step::Keep(Err(over()));
+            }
+            if let Some(record) = recorded(held, control) {
+                return Step::Keep(Ok(record.words.clone()));
+            }
+            let name = place_named(held);
+            let from = held.place.stream.name.clone();
+            let words = if from == stream {
+                format!(
+                    "the place {name} ran in the stream {stream} already, so nothing changed"
+                )
+            } else {
+                let asked = StreamHeld {
+                    name: stream.to_string(),
+                    from: StreamFrom::Move,
+                    selector: None,
+                    control: Some(control.to_string()),
+                };
+                match self.stream_taken(asked, crate::drive::drive_of(&held.place)) {
+                    Ok(taken) => held.place.stream = taken,
+                    Err(why) => return Step::Keep(Err(why)),
+                }
+                format!(
+                    "the place {name} runs in the stream {stream} now, moved from {from}: its later agents start in {stream}, and an agent of it that runs stays where it opened"
+                )
+            };
+            held.done_controls.push(ControlDone {
+                id: control.to_string(),
+                words: words.clone(),
+            });
+            Step::Write(Ok(words))
+        });
+        set.unwrap_or_else(|| Err(over()))
     }
 
     /// `outcome`, once the place of `held` alone is brought into line in
@@ -456,17 +526,4 @@ impl Engine {
         }
         outcome
     }
-}
-
-/// Why flume host does not move the place of `held` to `stream`: the
-/// launch fixes a place's stream, and the place runs in its launch's
-/// stream until its work is over. A move is no act, so nothing is written
-/// (a-launch-fixes-what-its-place-runs,
-/// flume-host-does-each-live-control-once-and-its-record-decides-the-answer).
-fn no_move(held: &HeldState, stream: &str) -> String {
-    format!(
-        "the launch fixes a place's stream, so flume host moves no agent of the place {} to the stream {stream}: it runs in the stream {} until its work is over",
-        place_named(held),
-        held.place.stream.name
-    )
 }

@@ -29,7 +29,10 @@ const TRIES: usize = 32;
 impl Engine {
     /// A place's held state and the version that flume read it at.
     pub fn held(&self, place: &PlaceId) -> Option<Versioned> {
-        self.store.read(place)
+        self.store.read(place).map(|read| Versioned {
+            version: read.version,
+            state: read.state.into_owned(),
+        })
     }
 
     /// Writes a new place's first held state and answers its version. The
@@ -600,6 +603,12 @@ pub(crate) fn refresh_waiting(next: &mut HeldState, now: Seconds, on_branch: Opt
     if moved {
         next.holds.retain(|hold| hold.on != HoldOn::Waiting);
     }
+}
+
+/// Whether the wait that the base place `held` holds is not the one that
+/// `on_branch` places on its branch give at `now`.
+pub(crate) fn wait_moved(held: &HeldState, on_branch: usize, now: Seconds) -> bool {
+    waiting_read(held, Some(on_branch), Some(now)) != held.waiting
 }
 
 /// The move that the place waits on its caller for, as status, the place's

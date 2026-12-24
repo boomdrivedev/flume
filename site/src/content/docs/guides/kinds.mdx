@@ -381,7 +381,8 @@ reaches any hibernating stage, and a drop drops its place.
 The person can also write notes on what is accepted, as they read the
 book, and send them in one act. A launch that names an origin keeps it
 on its host, with what launching its kind again needs, after its place
-is tidied. Each watch of `flume host` reads the sends after its own
+is tidied. The drive's notes keep no stream for it: a place's stream is
+the host's to give each launch, never one place's to hand on. Each watch of `flume host` reads the sends after its own
 position, once for each drive whose places proposed, and for each
 origin a send's notes are on that this host keeps, it launches the
 earlier place's kind again in a new place. A note on a version that no
@@ -394,9 +395,16 @@ place of this host proposed launches nothing here.
 - **Its base and recipients.** The new place runs the earlier place's
   kind by its source and name, at its base's revision now, or the
   declaration its launch carried. It is in the same repository and
-  drive, on the same base, in the same stream, at the same priority,
-  with the same recipients and intent, and with no settings, holds or
-  mark of its own.
+  drive, on the same base, at the same priority, with the same
+  recipients and intent, and with no settings, holds or mark of its
+  own.
+- **Its stream.** Its launch names none, so it takes its stream as any
+  such launch does: the host's selectors for its repository and kind,
+  else its drive's own stream, else `default`
+  ([a place's stream](/guides/agent-settings/#a-places-stream)). It
+  never takes the earlier place's: a `study` that ran in `east` by its
+  launch, on a host whose selector of `match = { kind = "study" }`
+  gives `talks`, has its notes answered in `talks`.
 - **Its brief.** One line asks for new versions that answer each note,
   proposed under the new place's own origin. Then each note, with its
   claim and version, its paragraph, its person, its words and the words

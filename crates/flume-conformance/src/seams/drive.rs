@@ -286,7 +286,7 @@ pub fn scenarios<H: DriveStoreHarness>() -> Vec<Scenario<H>> {
             run: two_waits_and_an_end::<H>,
         },
         Scenario {
-            name: "drive store: a move of a place and its answer not done read back through the controls, and the place through places as its launch made it, in work, throughout",
+            name: "drive store: a move of a place answered not done leaves the place in work, as its launch made it; a second move answered done by hst-a gives the place the stream personal, its launch keeping work; and that move's answer by hst-b takes nothing",
             cites: &["102", "103"],
             run: a_control_and_its_answers::<H>,
         },
@@ -880,6 +880,7 @@ fn a_question_under_two_ids<H: DriveStoreHarness>(harness: &H) -> Outcome {
 fn place_v3(id: &str, branch: &str) -> PlaceFacts {
     let mut place = place(id, branch);
     place.launch.stream = Some("work".into());
+    place.stream = Some("work".into());
     place.launch.priority = Some(5);
     place.priority = Some(5);
     place
@@ -1019,16 +1020,20 @@ fn controls(store: &dyn DriveStore) -> Result<Vec<ControlFacts>, String> {
 
 /// seam-contracts' "A control and its answers read back": a place's
 /// `v3.PlaceLaunched` in `work`, a `move` of it to `personal`, and the
-/// move's answer not done naming `hst-a`. After the move, the controls give
-/// it with no answer; after its answer, the controls give it answered not
-/// done by `hst-a`; and the places give the place as its launch made it,
-/// in `work`, throughout, since no live control changes a place
-/// (a-launch-fixes-what-its-place-runs).
+/// move's answer not done naming `hst-a`; then a second `move` of it to
+/// `personal` and that move's answer done naming `hst-a`; then that move's
+/// answer not done naming `hst-b`. After the first move and after its
+/// answer, the places give the place as its launch made it, in `work`;
+/// after the second move's answer, the controls give it answered done by
+/// `hst-a` alone, and the places give the place the stream `personal`, its
+/// launch's stream `work`; and the last commit takes nothing
+/// (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents,
+/// flume-host-does-each-live-control-and-each-host-answers-it).
 fn a_control_and_its_answers<H: DriveStoreHarness>(harness: &H) -> Outcome {
     harness.speak_every_version();
     let store = harness.seam();
     let held = place_v3(PLACE, "fix/store-drives");
-    let mut moved = control(
+    let mut refused = control(
         "ctl-move",
         ControlActFacts::Move {
             place: PLACE.into(),
@@ -1036,10 +1041,10 @@ fn a_control_and_its_answers<H: DriveStoreHarness>(harness: &H) -> Outcome {
         },
         "2026-12-11T09:00:00Z",
     );
-    store.commit(&[held.launched_event(), moved.asked_event()])?;
+    store.commit(&[held.launched_event(), refused.asked_event()])?;
     ensure_eq!(
         controls(&*store)?,
-        vec![moved.clone()],
+        vec![refused.clone()],
         "the controls after the move"
     );
     ensure_eq!(
@@ -1047,22 +1052,63 @@ fn a_control_and_its_answers<H: DriveStoreHarness>(harness: &H) -> Outcome {
         vec![held.clone()],
         "the place in work after the move"
     );
-    let answer = control_answer(false, Some("hst-a"), "2026-12-11T09:00:05Z");
+    let not_done = control_answer(false, Some("hst-a"), "2026-12-11T09:00:05Z");
     ensure_eq!(
-        store.commit(&[moved.answered_event(&answer)])?,
+        store.commit(&[refused.answered_event(&not_done)])?,
         1,
         "the events the move's answer took"
     );
-    moved.answers = vec![answer];
+    refused.answers = vec![not_done];
     ensure_eq!(
         controls(&*store)?,
-        vec![moved],
+        vec![refused.clone()],
         "the controls after the move's answer"
     );
     ensure_eq!(
         places(&*store)?,
-        vec![held],
-        "the place in work after the move's answer"
+        vec![held.clone()],
+        "the place in work after the move's answer not done"
+    );
+    let mut moved = control(
+        "ctl-move-again",
+        ControlActFacts::Move {
+            place: PLACE.into(),
+            stream: "personal".into(),
+        },
+        "2026-12-11T09:10:00Z",
+    );
+    let done = control_answer(true, Some("hst-a"), "2026-12-11T09:10:05Z");
+    ensure_eq!(
+        store.commit(&[moved.asked_event(), moved.answered_event(&done)])?,
+        2,
+        "the events the second move and its answer took"
+    );
+    moved.answers = vec![done];
+    ensure_eq!(
+        controls(&*store)?,
+        vec![refused, moved.clone()],
+        "the controls after the second move's answer, done by hst-a alone"
+    );
+    let mut personal = held.clone();
+    personal.stream = Some("personal".into());
+    ensure_eq!(
+        places(&*store)?,
+        vec![personal.clone()],
+        "the place in personal, its launch in work, after the second move's answer done"
+    );
+    ensure_eq!(
+        store.commit(&[moved.answered_event(&control_answer(
+            false,
+            Some("hst-b"),
+            "2026-12-11T09:10:06Z",
+        ))])?,
+        0,
+        "the events the second move's answer by hst-b took"
+    );
+    ensure_eq!(
+        places(&*store)?,
+        vec![personal],
+        "the place in personal after the answer by hst-b"
     );
     Ok(())
 }

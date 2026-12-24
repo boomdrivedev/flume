@@ -14,9 +14,13 @@
 //! among them, counts toward its kind's bound, which is flume's default
 //! for a stage's when the kind gives none. Past the bound, the base place
 //! waits on its caller with what was found. A fix is its base place's: it
-//! runs on its branch, of the identity its launch resolved, named
-//! `<base place's name>-<n>`, in its stream, at its priority, serving the
-//! intent its launch named, and delivering to its recipients. Its brief
+//! runs on its branch and in its drive, of the identity its launch
+//! resolved, named `<base place's name>-<n>`, at its priority, serving the
+//! intent its launch named, and delivering to its recipients. Its launch
+//! names no stream: the fix takes its stream by the host's order, the
+//! selectors for its own repository and kind, else its drive's own, else
+//! `default`, never its base place's
+//! (each-place-runs-in-one-stream-that-the-host-declares). Its brief
 //! is one line saying what it is for, over the merge queue's words whole.
 //! The fix's own settle writes how it ended onto its base place before it
 //! is tidied. So a fix's end is never lost, and every fix written live
@@ -43,6 +47,7 @@
 //! a-base-place-is-submitted-only-on-its-callers-retry-once-no-place-on-it-is-live).
 
 use crate::base::base_place;
+use crate::joined::SharedState;
 use crate::launch::and_list;
 use crate::{Engine, Step};
 use flume_seams::*;
@@ -442,6 +447,26 @@ pub(crate) fn decide(
     Some(number)
 }
 
+/// The place of `every`, one reading of the places, that stands as the
+/// base place `base`'s fix `number`, a tidied document aside.
+pub(crate) fn fix_standing_in(
+    every: &[SharedState],
+    base: &PlaceId,
+    number: u32,
+) -> Option<PlaceId> {
+    every
+        .iter()
+        .find(|held| {
+            !matches!(held.phase, Phase::Tidied { .. })
+                && held
+                    .place
+                    .fix_of
+                    .as_ref()
+                    .is_some_and(|of| of.place == *base && of.number == number)
+        })
+        .map(|held| held.place.id.clone())
+}
+
 impl Engine {
     /// Where a fix of the base place `held` named `name` is made, as its
     /// place profile gives the location of `<kind>--<name>`, the kind its
@@ -477,7 +502,9 @@ impl Engine {
     /// holds it, once it holds each landing on the base, taken by the fix
     /// its kind names, decided by compare-and-set in the write that ends
     /// the wait, or no fix where the branch's head holds that revision
-    /// already, the base place then waiting on its caller's retry; where
+    /// already, or, for a take's conflict, the one it was found at, the
+    /// base place then waiting on its caller's retry, and the next settle
+    /// asking again where that head could not be read; where
     /// none landed, the base place waiting on its caller, a forecast's
     /// wait ending with no words
     /// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time,
@@ -566,12 +593,20 @@ impl Engine {
         {
             return;
         }
-        let Ok(head) = self.base_place_held(place, queue.as_ref()) else {
+        // A take's conflict is over once the branch holds the revision it
+        // was found at. A submission's or a forecast's met the entry, so
+        // only the revision that holds the entry's landing ends it.
+        let of_take = matches!(
+            wait.cause,
+            FixCause::TakeConflicted { .. } | FixCause::TakeFailed { .. }
+        );
+        let ends_it = match &wait.onto {
+            Some(onto) if of_take => onto,
+            _ => &revision,
+        };
+        let Some(holds) = self.branch_holds(place, queue.as_ref(), ends_it) else {
             return;
         };
-        let holds = !self
-            .history
-            .holds_since(&place.repository, &revision, &head);
         let found = Found::landed(place, &wait, &revision, &landed);
         let limit = self.defaults.send_backs;
         let now = self.host.now();
@@ -581,6 +616,16 @@ impl Engine {
                 return Step::Keep(None);
             }
             held.contested = None;
+            if holds && of_take {
+                held.submission.waiting = Some(format!(
+                    "{what} conflicted with {}, and {} holds {} at {ends_it} already, so it waits on its caller's retry: {}",
+                    entries_named(&landed),
+                    held.place.branch,
+                    held.place.base,
+                    wait.words
+                ));
+                return Step::Write(None);
+            }
             if holds {
                 held.submission.waiting = Some(format!(
                     "{what} conflicted with {}, which {} holds at {revision}, and {} holds that revision already, so it waits on its caller's retry: {}",
@@ -618,28 +663,18 @@ impl Engine {
     /// The place standing as the base place `base`'s fix `number`, by the
     /// base place and number it holds, a tidied document aside.
     pub(crate) fn fix_standing(&self, base: &PlaceId, number: u32) -> Option<PlaceId> {
-        self.store
-            .read_every()
-            .into_iter()
-            .map(|read| read.state)
-            .find(|held| {
-                !matches!(held.phase, Phase::Tidied { .. })
-                    && held
-                        .place
-                        .fix_of
-                        .as_ref()
-                        .is_some_and(|of| of.place == *base && of.number == number)
-            })
-            .map(|held| held.place.id)
+        fix_standing_in(&self.every_held(), base, number)
     }
 
     /// Launches the base place `base`'s fix `number`, written live onto
     /// it, inside the settle, as `wake.rs` launches a role's run: of the
-    /// identity its launch resolved, on its branch, named as written, in
-    /// its stream at its priority, serving the intent its launch named,
+    /// identity its launch resolved, on its branch and in its drive, named
+    /// as written, at its priority, serving the intent its launch named,
     /// delivering to its recipients, with its stall bound and nothing else
     /// of its own, its brief what `found` found, or what the base place
-    /// holds of its cause where none is given. A launch refused because
+    /// holds of its cause where none is given. It names no stream, so the
+    /// fix takes its stream by the host's order for its own repository and
+    /// kind and its drive, as any launch does. A launch refused because
     /// the fix's place now stands takes that place as the fix; any other
     /// refusal is held on the fix with its words, counting toward the
     /// bound, and the base place waits on its caller with them.
@@ -671,9 +706,10 @@ impl Engine {
                 .then(|| fixes_as.from.declaration_file.clone())
                 .flatten(),
             priority: held.priority,
+            priority_from: PriorityFrom::Origin,
             recipients: place.recipients.clone(),
             stall_after: Some(held.stall_after),
-            stream: Some(place.stream.name.clone()),
+            drive: Some(place.drive.clone()),
             intent: match &place.intent {
                 IntentKey::Launch { name, .. } => Some(name.clone()),
                 IntentKey::Base { .. } => None,

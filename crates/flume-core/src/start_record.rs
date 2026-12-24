@@ -222,6 +222,7 @@ mod tests {
             pool: "main".into(),
             name: "work-1".into(),
             from: flume_seams::AccountFrom::Strategy,
+            pool_from: Some(flume_seams::PoolFrom::Host),
         };
         let env = BTreeMap::from([
             ("HOME_DIR".to_string(), "/s/work-1".to_string()),

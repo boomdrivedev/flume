@@ -14,6 +14,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HeldState {
@@ -31,6 +32,13 @@ pub struct HeldState {
     /// caller after.
     #[serde(default)]
     pub priority: i64,
+    /// Where its priority came from, written in the write that sets the
+    /// priority; read as its launch's where a document holds none, as one
+    /// written before does
+    /// (status-gives-each-fact-of-each-place-with-where-it-came-from,
+    /// an-upgrade-of-flume-or-sluice-starts-with-no-state).
+    #[serde(default)]
+    pub priority_from: PriorityHeld,
     /// The clues last shown for the place, so a settle shows them again
     /// only when they change. Never read to decide anything.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -191,6 +199,9 @@ pub struct HoldHeld {
 /// and whether the fix of its conflicting or failed take waits for the
 /// places on its branch, decided at the first settle that finds none
 /// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time);
+/// the branch's head as the host's copy held it when a failed take's fix
+/// began to wait, none where it was unread or no such fix waits, so the
+/// end of the wait tells whether the branch has moved since;
 /// and whether flume host ended before the merge queue answered the take
 /// it is still marked asking, so the next settle follows the take's entry
 /// or refuses the take (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
@@ -219,6 +230,8 @@ pub struct TakeHeld {
     pub follows: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fix_waits: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed_at: Option<Revision>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cut_off: bool,
 }
@@ -1996,9 +2009,10 @@ impl CheckoutHeld {
 }
 
 /// An intent's key: the name a launch gave it, else the repository and
-/// base the place is cut from, each with the digest that names the
-/// intent's document on the host, the SHA-256 in hex of `name:<name>` or
-/// `base:<repository id>:<base>`.
+/// base the place is cut from, each with its digest, the SHA-256 in hex
+/// of `name:<name>` or `base:<repository id>:<base>`. It is a fact of the
+/// place, and chooses nothing of where or when its agents run
+/// (flume-chooses-where-and-when-an-agent-runs-from-declared-settings-alone).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "from", rename_all = "kebab-case")]
 pub enum IntentKey {
@@ -2013,7 +2027,7 @@ pub enum IntentKey {
 }
 
 impl IntentKey {
-    /// The digest that names the intent's document.
+    /// The intent's digest, as its key holds it.
     pub fn digest(&self) -> &str {
         match self {
             IntentKey::Launch { digest, .. } | IntentKey::Base { digest, .. } => digest,
@@ -2097,10 +2111,11 @@ const ENDED_PHASES: [&str; 3] = ["over", "gone", "tidied"];
 /// start alone, and no held state but by [`HeldDocument::joined`], which
 /// fills each fact from the store. So a reader that has not joined it reads
 /// no outcome at all
-/// (a-read-document-gives-no-fact-of-flumes-store-before-its-join).
+/// (a-read-document-gives-no-fact-of-flumes-store-before-its-join). A
+/// clone shares the document and copies nothing of it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct HeldDocument(serde_json::Value);
+pub struct HeldDocument(Arc<serde_json::Value>);
 
 /// An end of a run as a held document gives it: the stage and the start
 /// it ended, with no outcome and no time, which flume's store holds.
@@ -2192,7 +2207,13 @@ impl HeldDocument {
                 end.remove("read_at");
             }
         }
-        HeldDocument(document)
+        HeldDocument(Arc::new(document))
+    }
+
+    /// Whether this and `other` are one document shared, and not only two
+    /// that hold the same.
+    pub fn is_shared_with(&self, other: &HeldDocument) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
     }
 
     /// The id of flume's store's place the document is of: its trace's;
@@ -2242,8 +2263,8 @@ impl HeldDocument {
     /// of it, `filling` gives another number of ends of runs than the
     /// document holds, or the document, filled, cannot be read as a held
     /// state (a-read-document-gives-no-fact-of-flumes-store-before-its-join).
-    pub fn joined(self, filling: &Filling) -> Result<HeldState, String> {
-        let mut document = self.0;
+    pub fn joined(&self, filling: &Filling) -> Result<HeldState, String> {
+        let mut document = serde_json::Value::clone(&self.0);
         let launch: [serde_json::Value; 6] = [
             filling.name.clone().into(),
             filling.branch.clone().into(),
@@ -2305,7 +2326,7 @@ impl HeldDocument {
 /// (a-read-document-gives-no-fact-of-flumes-store-before-its-join).
 pub fn read_document(document: serde_json::Value) -> Result<HeldDocument, String> {
     if document.is_object() {
-        Ok(HeldDocument(document))
+        Ok(HeldDocument(Arc::new(document)))
     } else {
         Err(format!("a held document is a JSON object, not {document}"))
     }
@@ -2980,6 +3001,12 @@ pub struct StartHeld {
     /// a start written before, which is the host's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal: Option<ProfileHeld>,
+    /// The name of the stream its agent opened in, which a live control's
+    /// move of the place leaves the agent in. None in a start written
+    /// before, which opened in its place's stream
+    /// (each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stream: Option<String>,
     /// Its program's own settings beyond the keys its settings hold: each
     /// file a layer named for its program, and how its command passed the
     /// keys. None when no layer gave its program an entry, and in a start
@@ -3479,30 +3506,65 @@ pub struct StartRecord {
     pub session: Option<String>,
 }
 
+/// Where a place's priority came from, and, for a live control's
+/// reprioritise, the control's id
+/// (status-gives-each-fact-of-each-place-with-where-it-came-from).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PriorityHeld {
+    pub from: PriorityFrom,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub control: Option<String>,
+}
+
+/// What gave a place's priority: its launch, zero where it gave none; an
+/// offer's; the place it was launched for, a fix's base place or the
+/// earlier place of a place for notes; a role's entry; a caller's change;
+/// or a live control's reprioritise.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PriorityFrom {
+    #[default]
+    Launch,
+    Offer,
+    Origin,
+    Role,
+    Caller,
+    Control,
+}
+
 /// The account a start runs under: its pool, its name, and whether the
-/// intent's affinity, the pool's strategy or the conversation it carries
-/// chose it.
+/// pool's strategy or the conversation it carries chose it, or an
+/// intent's affinity where an earlier version chose it; and where its
+/// pool came from, its stream's or the host's, left out of the JSON where
+/// none and read as none where a start recorded before holds none
+/// (status-gives-each-fact-of-each-place-with-where-it-came-from).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountHeld {
     pub pool: String,
     pub name: String,
     pub from: AccountFrom,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pool_from: Option<crate::PoolFrom>,
 }
 
-/// What chose a start's account: the intent's affinity, the pool's
-/// strategy, or, for a lost conversation's start, the account its lost
-/// start ran under, which holds its conversation.
+/// What chose a start's account: the pool's strategy, or, for a lost or
+/// hibernated conversation's start, the account its earlier start ran
+/// under, which holds its conversation
+/// (flume-chooses-an-account-at-each-start-under-the-room-lock).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AccountFrom {
+    /// An intent's affinity, which an earlier version wrote: no start of
+    /// this version gives it, and a held state that holds it reads as
+    /// written (an-upgrade-of-flume-or-sluice-starts-with-no-state).
     Affinity,
     Strategy,
     Conversation,
 }
 
 /// A move from one account to another: of a stage, whose start went to
-/// another account than its last, or of an intent, whose affinity moved;
-/// why, and when. The agents after it start without the earlier
+/// another account than its last, or of an intent, as an earlier version
+/// wrote it; why, and when. The agents after it start without the earlier
 /// account's cache. A stage's move after its agent stopped at its
 /// account's usage limit says whether its conversation went with it, none
 /// for any other. A move off an account past its threshold names the
@@ -3524,16 +3586,19 @@ pub struct AccountMove {
     pub until: Option<Seconds>,
 }
 
-/// What moved between accounts: a stage, or the intent's affinity for
-/// the program whose account moved, none on a move recorded before an
-/// intent kept an account per program
-/// (an-intents-agents-keep-to-one-account-for-each-program-while-it-is-usable).
+/// What moved between accounts: a stage, or, as an earlier version wrote
+/// it, an intent.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "on", rename_all = "snake_case")]
 pub enum MoveOn {
     Stage {
         stage: String,
     },
+    /// An intent's affinity's move for the program whose account moved,
+    /// none where the version that wrote it kept one account for the
+    /// intent. Only an earlier version wrote it: no start of this version
+    /// gives it, and a held state that holds it reads as written
+    /// (an-upgrade-of-flume-or-sluice-starts-with-no-state).
     Intent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         program: Option<String>,

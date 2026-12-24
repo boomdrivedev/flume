@@ -13,9 +13,9 @@
 //! `made.jsonl` a stage's run wrote there
 //! (a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it).
 //! The host's own documents lie beside the places, an account's spent
-//! time at `accounts/<pool>/<account>.json`, an intent's affinity at
-//! `intents/<digest>.json`, the host's watch at `watch.json` and a drive's
-//! notes at `notes/<drive>.json`, its id escaped as a digest is
+//! time at `accounts/<pool>/<account>.json`, the host's watch at
+//! `watch.json` and a drive's notes at `notes/<drive>.json`, its id
+//! escaped as an account's name is
 //! (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work),
 //! and a kept branch's record at `kept/<repository>%3A<branch>.json`, the
 //! repository and the branch each escaped as a drive's id is and joined by
@@ -25,15 +25,23 @@
 //! user alone. No document of deliveries lies here: each delivery is an
 //! event of the store of its drive, and a `deliveries.json` an earlier
 //! release left is read by nothing
-//! (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it). A file an agent's command lists is
+//! (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it),
+//! and so is an `intents/` folder an earlier version wrote, which no key
+//! reaches (an-upgrade-of-flume-or-sluice-starts-with-no-state). A file an agent's command lists is
 //! written into the place's folder whole, beside and renamed over,
 //! readable by the host's user alone, and goes with the folder. Nothing is
 //! written into a repository
 //! (flume-keeps-its-held-state-on-its-host-outside-every-repository).
+//!
+//! A place's document is parsed again only where its file changed: `kept`
+//! holds each as the process last parsed it. A write reads the file
+//! itself, under the place's lock.
+
+mod kept;
 
 use flume_seams::{
-    read_document, HeldDocument, HeldRead, HeldState, HostDocument, HostKey, HostVersioned,
-    PlaceId, Store, Written, MADE,
+    HeldDocument, HeldRead, HeldState, HostDocument, HostKey, HostVersioned, PlaceId, Store,
+    Written, MADE,
 };
 use serde::Serialize;
 use std::fs::{self, File, OpenOptions};
@@ -41,12 +49,16 @@ use std::io::{ErrorKind, Read, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The store in one state directory, `<state>/flume`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct StateDir {
     root: PathBuf,
+    /// The places' documents as this process last parsed them, shared by
+    /// every store of the process over this directory.
+    kept: Arc<kept::Kept>,
 }
 
 /// Temporary files' numbers in this process.
@@ -60,7 +72,15 @@ impl StateDir {
 
     /// The store under `root`, which holds `places/`.
     pub fn at(root: impl Into<PathBuf>) -> StateDir {
-        StateDir { root: root.into() }
+        let root = root.into();
+        let kept = kept::Kept::under(&root);
+        StateDir { root, kept }
+    }
+
+    /// How many times this process parsed a place's document of this
+    /// directory.
+    pub fn parses(&self) -> u64 {
+        self.kept.parses()
     }
 
     /// The directory the store's documents lie in.
@@ -85,17 +105,6 @@ impl StateDir {
         self.places().join(Self::flat(place))
     }
 
-    /// The document at `path` as it is kept, which holds no fact flume's
-    /// store holds of the place, none where there is none or it is no
-    /// document (a-read-document-gives-no-fact-of-flumes-store-before-its-join).
-    fn read_document(path: &Path) -> Option<HeldRead> {
-        let document: Document<serde_json::Value> = read_json(path)?;
-        Some(HeldRead {
-            version: document.version,
-            document: read_document(document.state).ok()?,
-        })
-    }
-
     /// The place's lock, held while the file lives.
     fn lock(&self, place: &PlaceId) -> std::io::Result<File> {
         lock_at(&self.lock_file(place))
@@ -117,7 +126,6 @@ impl StateDir {
                 self.root.join("accounts").join(flat_name(pool)),
                 flat_name(account),
             ),
-            HostKey::Intent { digest } => (self.root.join("intents"), flat_name(digest)),
             HostKey::Watch => (self.root.clone(), "watch".into()),
             HostKey::Notes { drive } => (self.root.join("notes"), flat_name(drive)),
             HostKey::Controls { drive } => (self.root.join("controls"), flat_name(drive)),
@@ -178,7 +186,10 @@ impl StateDir {
             return Written::Moved;
         };
         let document = self.document(place);
-        let current = Self::read_document(&document).map(|versioned| versioned.version);
+        let current = self
+            .kept
+            .read_file(&document)
+            .map(|versioned| versioned.version);
         if current != at {
             return Written::Moved;
         }
@@ -187,6 +198,7 @@ impl StateDir {
             if fs::remove_file(&document).is_err() && document.exists() {
                 return Written::Moved;
             }
+            self.kept.forget(&document);
             let _ = fs::remove_file(self.lock_file(place));
             drop(lock);
             return Written::Written {
@@ -214,6 +226,7 @@ impl StateDir {
         if placed.is_err() {
             return Written::Moved;
         }
+        self.kept.forget(&document);
         if at.is_none() {
             let _ = fs::create_dir_all(self.folder_path(place));
         }
@@ -312,7 +325,7 @@ fn next_version(current: Option<u64>) -> u64 {
 
 impl Store for StateDir {
     fn read(&self, place: &PlaceId) -> Option<HeldRead> {
-        Self::read_document(&self.document(place))
+        self.kept.read(&self.document(place))
     }
 
     fn read_every(&self) -> Vec<HeldRead> {
@@ -331,9 +344,10 @@ impl Store for StateDir {
             })
             .collect();
         documents.sort();
+        self.kept.keep_only(&documents);
         documents
             .iter()
-            .filter_map(|path| Self::read_document(path))
+            .filter_map(|path| self.kept.read(path))
             .collect()
     }
 
