@@ -509,7 +509,6 @@ fn held() -> HeldState {
                 hibernated: None,
                 resumes: vec![],
                 handing: None,
-                messages: vec![],
                 counts: Some(Counted {
                     start: 1,
                     at: 3,
@@ -3365,7 +3364,6 @@ fn each_part_reads_back_from_its_word() {
         "send_back",
         "guard",
         "on_quiet",
-        "deliver",
         "mode",
         "instructions",
         "carry",
@@ -3422,7 +3420,6 @@ fn each_part_reads_back_from_its_word() {
             "send-back",
             "guard",
             "on-quiet",
-            "deliver",
             "mode",
             "instructions",
             "carry",
@@ -3464,7 +3461,6 @@ fn a_profile_that_keeps_the_seams_defaults_builds_no_part() {
     );
     assert_eq!(Bare.send_back(), Offered::NotOffered);
     assert_eq!(Bare.on_quiet(), Offered::NotOffered);
-    assert_eq!(Bare.deliver(), Offered::NotOffered);
     assert_eq!(Bare.reports_windows(), Offered::NotOffered);
     assert_eq!(Bare.mode_read_back(), Offered::NotOffered);
     // No part's lesser reading names a terminal, the names spelled in
@@ -3484,8 +3480,8 @@ fn a_profile_that_keeps_the_seams_defaults_builds_no_part() {
     let parts = Parts::of(&[Part::OnQuiet, Part::SendBack, Part::SendBack]);
     assert!(parts.builds(Part::SendBack) && parts.builds(Part::OnQuiet));
     assert_eq!(parts.offered(Part::SendBack), Offered::Offered);
-    assert_eq!(parts.offered(Part::Deliver), Offered::NotOffered);
-    assert_eq!(parts.degraded().len(), 13);
+    assert_eq!(parts.offered(Part::Mode), Offered::NotOffered);
+    assert_eq!(parts.degraded().len(), 12);
     assert!(!parts.degraded().contains(&Part::SendBack));
     assert_eq!(Parts::all().degraded(), vec![]);
     assert_eq!(
@@ -3564,53 +3560,20 @@ fn a_start_begun_in_another_process_says_so() {
 }
 
 #[test]
-fn a_profile_that_names_no_deliver_offers_none() {
-    // An agent profile that says nothing of deliver offers none.
-    assert_eq!(Bare.deliver(), Offered::NotOffered);
-}
-
-#[test]
-fn a_start_with_messages_waiting_round_trips() {
-    // A start holding one message taken and one waiting reads back equal;
-    // a start written before reads with no message waiting.
-    let mut state = held();
-    let start = state.stages[0].start.as_mut().expect("the fixture's start");
-    start.messages = vec![
-        MessageHeld {
-            words: "use the second".into(),
-            at: 40,
-            by: Some("ops".into()),
-            taken_at: Some(45),
-        },
-        MessageHeld {
-            words: "and the third".into(),
-            at: 50,
-            by: None,
-            taken_at: None,
-        },
-    ];
-    round_trips(state.clone());
-    let json = serde_json::to_value(&state).expect("held state as JSON");
-    assert_eq!(
-        json["stages"][0]["start"]["messages"],
-        serde_json::json!([
-            {"words": "use the second", "at": 40, "by": "ops", "taken_at": 45},
-            {"words": "and the third", "at": 50},
-        ])
-    );
-    let mut before = json.clone();
-    before["stages"][0]["start"]
-        .as_object_mut()
-        .expect("a start")
-        .remove("messages");
+fn a_start_written_with_messages_reads_without_them() {
+    // The seam-contracts spec's scenario "A state written before": a held
+    // state whose start holds `messages`, one taken and one not, reads back
+    // whole without them and is written with none.
+    let state = held();
+    let mut before = serde_json::to_value(&state).expect("held state as JSON");
+    assert!(before["stages"][0]["start"].get("messages").is_none());
+    before["stages"][0]["start"]["messages"] = serde_json::json!([
+        {"words": "use the second", "at": 40, "by": "ops", "taken_at": 45},
+        {"words": "and the third", "at": 50},
+    ]);
     let read: HeldState = serde_json::from_value(before).expect("a start written before");
-    assert_eq!(
-        read.stages[0]
-            .start
-            .as_ref()
-            .map(|start| start.messages.len()),
-        Some(0)
-    );
+    assert_eq!(read, state);
+    round_trips(read);
 }
 
 #[test]

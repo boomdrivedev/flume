@@ -141,10 +141,6 @@ enum Command {
         /// location or `<kind>--<name>` in the repository.
         target: String,
         words: String,
-        /// How long to wait for a place's agent, as `<n>`, `<n>s`, `<n>m`
-        /// or `<n>h`.
-        #[arg(long)]
-        within: Option<String>,
         /// The key of the stop-short the words answer, as the inbox and
         /// status give it, its agent kept open for its answer: taken only
         /// while the place waits on that stop-short and only once, and
@@ -318,8 +314,7 @@ enum Command {
     /// From an agent program's hook: what the hook for `event` does with
     /// the input on standard input, in an agent flume started; nothing
     /// elsewhere. `status-line` reads no input and prints the place's
-    /// line, `deliver` reads none and prints what the agent takes at its
-    /// wait, and `usage` keeps the usage windows on its input as its
+    /// line, and `usage` keeps the usage windows on its input as its
     /// account's reading. It always exits 0.
     Hook {
         /// One of the plugin's hooks; any other does nothing.
@@ -1168,20 +1163,18 @@ fn act(
         Command::Message {
             target,
             words,
-            within,
             answers,
         } => {
-            let within = within.as_deref().map(read_span).transpose()?;
             let key = key_of(answers)?;
             if flume_core::message::names_an_address(target) {
                 let core = build()?;
                 let answering = answering(&core, env, key);
-                core.message_address(target, words, within, &answering)
+                core.message_address(target, words, &answering)
             } else {
                 let place = named(target)?;
                 let core = build()?;
                 let answering = answering(&core, env, key);
-                core.message_answering(&place, words, within, &answering)
+                core.message_answering(&place, words, &answering)
             }
         }
         Command::Answer {

@@ -864,12 +864,11 @@ pub fn fake_own() -> OwnWay {
     }
 }
 
-/// `agent` scripted with [`fake_modes`], reading the mode back, offering
-/// to deliver, taking own settings as `own` says, and taking the efforts
+/// `agent` scripted with [`fake_modes`], reading the mode back,
+/// taking own settings as `own` says, and taking the efforts
 /// `efforts` gives, so that with carry, which a scenario scripts, it
 /// builds every part.
 fn scripted(agent: FakeAgent, own: &OwnWay, efforts: &Efforts) -> FakeAgent {
-    agent.offer_deliver();
     let modes = fake_modes();
     for (mode, value) in &modes.four {
         agent.map_mode(*mode, value);

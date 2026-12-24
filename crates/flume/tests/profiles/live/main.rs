@@ -17,12 +17,7 @@
 //! fix on a host that names its people's settings file for every agent and
 //! a fork's attribution for the repository, whose code agent's session
 //! runs the file's hook beside flume's plugin's and commits with no
-//! trailer, and lands; and a standing role's session, woken in its stream,
-//! words typed into its input and not submitted, takes two messages for
-//! its address through flume's plugin's deliver part, its hooks module
-//! submitting them by `$.prompt.submit` while the session waits, nothing
-//! typed into its pane by flume, and its input holds the words as typed
-//! once it answered.
+//! trailer, and lands.
 //!
 //! Run by hand, outside the gate, required by no branch, in the devenv
 //! shell, so the pinned Claude Code and herdr lead `PATH`:

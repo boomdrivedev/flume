@@ -1392,7 +1392,6 @@ impl Engine {
                 hibernated: None,
                 resumes: resumed,
                 handing: None,
-                messages: vec![],
                 counts,
                 boom: match &resumes {
                     Some(from) => from.boom.clone(),
@@ -1602,7 +1601,6 @@ impl Engine {
                 hibernated: None,
                 resumes: vec![],
                 handing: None,
-                messages: vec![],
                 counts,
                 boom: None,
                 asked: None,

@@ -1264,7 +1264,7 @@ fn a_message_while_the_round_goes_on(_: &()) -> Outcome {
     delivered_draft(&world, &id, FakeClaimStore::waiting(&["a@1"]))?;
     world.terminal.comes_up(AgentState::Working);
     world.host.advance(60);
-    let answered = world.engine().message(&id, "add the term too", None);
+    let answered = world.engine().message(&id, "add the term too");
     if let Some(reason) = answered.refusal() {
         return Err(format!("the message was refused: {reason}"));
     }

@@ -3032,11 +3032,6 @@ pub struct StartHeld {
     /// unforced, while it stands.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handing: Option<Seconds>,
-    /// Each message to its place waiting for its agent's take, where its
-    /// agent's profile offers deliver, in the order sent. None in a start
-    /// written before.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub messages: Vec<MessageHeld>,
     /// The earlier start of its stage its deliverable counts from, where
     /// it began at one: none when it counts from itself, and in a start
     /// written before.
@@ -3428,20 +3423,6 @@ impl ResumedBy {
             ResumedBy::Round => "round",
         }
     }
-}
-
-/// A message to a place waiting on its start for its agent's deliver
-/// part: its words, when it was sent, who sent it when the sending
-/// command named one, and when the agent took it, none until it did
-/// (a-message-reaches-a-waiting-agent-or-nothing-at-all).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MessageHeld {
-    pub words: String,
-    pub at: Seconds,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub by: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub taken_at: Option<Seconds>,
 }
 
 /// A start's own settings beyond its keys: each file a layer named for

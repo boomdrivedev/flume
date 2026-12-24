@@ -75,7 +75,6 @@ fn tools() -> Value {
                 "properties": {
                     "target": text("A role's address, `<stream>/<role>`; else a place, by its location or `<kind>--<name>` in the repository the server runs in."),
                     "words": text("The words."),
-                    "within": text("How long to wait for a place's agent, as `<n>`, `<n>s`, `<n>m` or `<n>h`."),
                     "answers": text("The key of the stop-short the words answer, as the inbox and status give it.")
                 },
                 "required": ["target", "words"],
@@ -166,7 +165,6 @@ fn words(name: &str, arguments: &Value) -> Option<Vec<String>> {
     };
     match name {
         "message" => {
-            flag(&mut words, "within", "within");
             flag(&mut words, "answers", "answers");
             words.push("--".into());
             words.push(string("target").unwrap_or_default());
@@ -708,10 +706,10 @@ mod tests {
         assert_eq!(
             words(
                 "message",
-                &json!({"target": "east/planner", "words": "--look", "within": "5m"})
+                &json!({"target": "east/planner", "words": "--look"})
             ),
             Some(
-                ["message", "--within", "5m", "--", "east/planner", "--look"]
+                ["message", "--", "east/planner", "--look"]
                     .map(str::to_string)
                     .to_vec()
             )

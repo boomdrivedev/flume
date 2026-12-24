@@ -153,9 +153,9 @@ pub const RECEIVED_WITHIN: Seconds = 60;
 /// own work (flume-runs-every-program-its-terminal-can-start-under-a-profile).
 pub const OWN_WORK_AFTER: Seconds = 60;
 
-/// How long a message waits for its agent where its caller gives no bound
-/// (a-message-reaches-a-waiting-agent-or-nothing-at-all).
-pub const MESSAGE_BOUND: Seconds = 10 * 60;
+/// How long an answer waits for the agent kept open to take it
+/// (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
+pub const ANSWER_BOUND: Seconds = 10 * 60;
 
 /// How often a command that waits on an agent reads it again.
 pub const POLL: Seconds = 5;

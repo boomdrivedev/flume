@@ -29,8 +29,7 @@ use crate::ends::notice_to;
 use crate::joined::SharedState;
 use crate::message::is_message_key;
 use crate::standing::{Reached, Standing};
-use crate::start::Starts;
-use crate::{Answer, Engine, Step};
+use crate::{Engine, Step};
 use flume_seams::*;
 
 /// One delivery of a recipient's batch: the drive whose store holds it,
@@ -363,9 +362,6 @@ impl Engine {
         if batch(&self.owing(), &self.claims_read(), recipient).is_empty() {
             return;
         }
-        if self.takes_itself(recipient) {
-            return;
-        }
         if is_address(recipient) && self.resume_by_delivery(recipient).is_some() {
             return;
         }
@@ -529,145 +525,6 @@ impl Engine {
             let_go.push(claim.which());
         }
         self.release_claims(&let_go);
-    }
-}
-
-impl Engine {
-    /// The deliver part's take: refused unless `identity` names the live
-    /// agent of the place's current stage, `secret` is its start's and
-    /// its profile offers deliver; nothing while its asking mark stands,
-    /// its prompt is not received or its stage waits on an answer;
-    /// otherwise the oldest message waiting on its start, alone, marked
-    /// taken, and else, for a role's run, its address's batch, recorded
-    /// handed in one write with no send between; the words, or nothing
-    /// (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
-    pub fn take(&self, place: &PlaceId, identity: &str, secret: &str) -> Answer {
-        let none = Answer::Taken { words: None };
-        let Some(read) = self.store.read(place) else {
-            return Answer::refused(format!("no place {place} stands on this host"));
-        };
-        let held = read.state;
-        let Some((index, start)) = held
-            .current
-            .and_then(|index| {
-                held.stages[index]
-                    .start
-                    .as_ref()
-                    .map(|start| (index, start))
-            })
-            .filter(|(_, start)| !start.exited() && start.identity.to_string() == identity)
-        else {
-            return Answer::refused(format!(
-                "no live agent of {place}'s current stage is {identity}"
-            ));
-        };
-        if start.secret.0 != secret {
-            return Answer::refused(format!("the secret is not {identity}'s start's"));
-        }
-        let Some(agent) = self.agent(&start.program) else {
-            return Answer::refused(format!(
-                "no agent profile runs the program {}",
-                start.program
-            ));
-        };
-        if agent.deliver() != Offered::Offered {
-            return Answer::refused(format!(
-                "the profile of {}, which {identity} runs, offers no deliver part",
-                start.program
-            ));
-        }
-        let folder = self.store.folder(place);
-        if start.prompt.received_at.is_none()
-            || self.read_asking(agent.as_ref(), &folder, start) == Reading::Yes
-        {
-            return none;
-        }
-        // While the stage waits on an answer, the one message its start
-        // holds is that answer, handed to the agent kept open; nothing
-        // else is taken for it.
-        let waits = crate::open_sessions::waits_on_answer(&held).is_some();
-        let at = self.host.now();
-        let start_identity = start.identity.clone();
-        let taken = self
-            .update(place, |held| {
-                let Some(start) = held.stages[index]
-                    .start
-                    .as_mut()
-                    .filter(|start| !start.exited() && start.identity == start_identity)
-                else {
-                    return Step::Keep(None);
-                };
-                match start
-                    .messages
-                    .iter_mut()
-                    .find(|message| message.taken_at.is_none())
-                {
-                    Some(message) => {
-                        message.taken_at = Some(at);
-                        Step::Write(Some(message.words.clone()))
-                    }
-                    None => Step::Keep(None),
-                }
-            })
-            .flatten();
-        if let Some(words) = taken {
-            return Answer::Taken { words: Some(words) };
-        }
-        let Some(address) = held.role.as_deref().filter(|_| !waits) else {
-            return none;
-        };
-        let items = self.take_batch(address, at);
-        if items.is_empty() {
-            return none;
-        }
-        Answer::Taken {
-            words: Some(batch_words(&items, address)),
-        }
-    }
-
-    /// `recipient`'s batch taken by its agent's deliver part: claimed at
-    /// flume host and recorded handed, each by its way at `at`, in the
-    /// store of its delivery, one commit for each store, with no send
-    /// between, and its claims let go of; the items taken.
-    fn take_batch(&self, recipient: &str, at: Seconds) -> Vec<Item> {
-        let Some(items) = self.claim_batch(recipient, at, None) else {
-            return vec![];
-        };
-        let wanted: Vec<(String, DeliveredBy)> = items
-            .iter()
-            .map(|item| (item.key.clone(), item.by))
-            .collect();
-        let answers = self.hand_over_each(&wanted, recipient, at, false);
-        self.release(recipient, at, &items);
-        items
-            .into_iter()
-            .zip(answers)
-            .filter_map(|(item, answer)| match answer {
-                Ok(true) => Some(item),
-                Ok(false) => None,
-                Err(why) => {
-                    self.log(&format!(
-                        "a delivery {recipient}'s agent took was not recorded: {why}"
-                    ));
-                    None
-                }
-            })
-            .collect()
-    }
-
-    /// Whether `recipient` is a role's address whose run's live agent's
-    /// profile offers deliver, so its agent takes its batch itself and a
-    /// settle hands it nothing by the terminal.
-    fn takes_itself(&self, recipient: &str) -> bool {
-        is_address(recipient)
-            && self.every_held().iter().any(|held| {
-                held.role.as_deref() == Some(recipient)
-                    && !matches!(held.phase, Phase::Tidied { .. })
-                    && held.live_start().is_some_and(|(_, start)| {
-                        self.agent(&start.program)
-                            .is_some_and(|agent| agent.deliver() == Offered::Offered)
-                    })
-            })
     }
 }
 

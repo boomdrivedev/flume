@@ -3244,7 +3244,6 @@ fn every_owed_delivery_given(_: &()) -> Outcome {
     let message = |words: &str| match world.engine.message_address(
         "east/planner",
         words,
-        None,
         &flume_core::Answering::default(),
     ) {
         Answer::Messaged { key, .. } => Ok(key),

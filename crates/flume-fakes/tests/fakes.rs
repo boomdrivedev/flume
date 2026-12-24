@@ -276,12 +276,11 @@ fn a_new_fake_agent_builds_its_default_parts() {
     }
     assert_eq!(
         parts.degraded(),
-        vec![Part::Deliver, Part::Mode, Part::Carry, Part::OwnSettings]
+        vec![Part::Mode, Part::Carry, Part::OwnSettings]
     );
     assert_eq!(agent.send_back(), Offered::Offered);
     assert_eq!(agent.on_quiet(), Offered::Offered);
     assert_eq!(agent.reports_windows(), Offered::Offered);
-    assert_eq!(agent.deliver(), Offered::NotOffered);
     assert_eq!(agent.mode_read_back(), Offered::NotOffered);
     agent.pass_no_instructions();
     assert!(!agent.parts().builds(Part::Instructions));

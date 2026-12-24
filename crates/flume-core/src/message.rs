@@ -18,8 +18,8 @@
 //! (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
 //! The act refuses, naming why and recording nothing, an address that no
 //! source declares or two declare, whose stream the host does not
-//! declare, or whose entry is at fault. It refuses a bound or an answer's
-//! key with an address the same way.
+//! declare, or whose entry is at fault. It refuses an answer's key with an
+//! address the same way.
 
 use crate::deliveries::{time, token};
 use crate::{Answer, Answering, CollectedMessage, Engine, Found, Woke};
@@ -116,25 +116,12 @@ impl Engine {
 
     /// Messages the role's address `address` `words`, from the recipient
     /// `answering` names as the sending command's: refused, recording
-    /// nothing, with a bound or a key, or for an address no source of the
+    /// nothing, with a key, or for an address no source of the
     /// host can take; otherwise recorded as a delivery at the address,
     /// its run woken where its source gives it one and none stands, and
     /// answered at once with the delivery's key, the address and what the
     /// act found of it.
-    pub fn message_address(
-        &self,
-        address: &str,
-        words: &str,
-        bound: Option<Seconds>,
-        answering: &Answering,
-    ) -> Answer {
-        if bound.is_some() {
-            return Answer::refused(format!(
-                "{address} is a role's address, and a bound is how long a message waits for a \
-                 place's agent: a message to an address waits at it, with no bound, until its \
-                 session takes it; nothing was recorded"
-            ));
-        }
+    pub fn message_address(&self, address: &str, words: &str, answering: &Answering) -> Answer {
         if let Some(key) = &answering.key {
             return Answer::refused(format!(
                 "{address} is a role's address, and an answer naming {key} goes to the place that \

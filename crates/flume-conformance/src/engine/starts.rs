@@ -611,7 +611,7 @@ fn blocked_without_a_mark(_: &()) -> Outcome {
     let agent = agent_status(&world, &id)?;
     ensure_eq!(agent.state, AgentState::Unknown, "the agent's state");
     ensure_eq!(agent.asking, Reading::No, "the agent's mark");
-    let told = world.engine().message(&id, "go on", Some(30));
+    let told = world.engine().message(&id, "go on");
     ensure!(
         told.refusal().is_some(),
         "a message into a dialog was taken"

@@ -45,9 +45,9 @@ use std::sync::{Arc, Mutex};
 /// report none, after which its profile builds no windows. Its parts
 /// follow its scripts: started, instructions, received, asking, own work,
 /// last words, send-back, guard, on-quiet and windows built unless
-/// a script degrades them, spent always, and deliver, the mode, carry and
+/// a script degrades them, spent always, and the mode, carry and
 /// own settings once scripted; the seam reads whether it offers
-/// send-back, on-quiet and deliver, reports windows and reads its mode
+/// send-back and on-quiet, reports windows and reads its mode
 /// back from them. It takes every model until scripted to take none, then
 /// refusing every name in the seam's default words; its command passes
 /// the model its settings give as `--model <name>`, each model asked of
@@ -77,7 +77,6 @@ struct AgentModel {
     /// The own values the program names, each passed as written.
     own_modes: Vec<String>,
     mode_read_back: bool,
-    deliver: bool,
     /// The mode is named at the start's first prompt, never in the word
     /// that it started.
     mode_at_prompt: bool,
@@ -145,8 +144,8 @@ struct Record {
     session: Option<String>,
     /// Its session ends once it stops short, as scripted.
     ends_after_stop_short: bool,
-    /// Each text its program's own channel submitted, as a deliver part
-    /// submits what the take gave it, each counted as a sending.
+    /// Each text its program took from a terminal other than the fake's,
+    /// each counted as a sending.
     submitted: Vec<String>,
     /// The windows its program last reported, with when they were taken,
     /// as scripted.
@@ -244,15 +243,14 @@ impl FakeAgent {
         self.with(agent, |model| model.record = Some(record));
     }
 
-    /// The agent receives a prompt at its `sending`th sending, or never.
-    /// The agent's program submits `text` by its own channel, as a
-    /// deliver part submits what its take gave it: a sending it may read
-    /// received.
+    /// The agent's program takes `text`, handed to it by a terminal other
+    /// than the fake's: a sending it may read received.
     pub fn submits(&self, agent: &Identity, text: &str) {
         let text = text.to_string();
         self.with(agent, |record| record.submitted.push(text));
     }
 
+    /// The agent receives a prompt at its `sending`th sending, or never.
     pub fn receives_at(&self, agent: &Identity, sending: Option<usize>) {
         self.with(agent, |record| record.receives_at = sending);
     }
@@ -484,12 +482,6 @@ impl FakeAgent {
     /// The program names `value` among its own modes, passed as written.
     pub fn own_mode(&self, value: &str) {
         lock(&self.state).own_modes.push(value.to_string());
-    }
-
-    /// The program takes words by its own channel at its agent's wait:
-    /// its profile offers deliver.
-    pub fn offer_deliver(&self) {
-        lock(&self.state).deliver = true;
     }
 
     /// The program's word that it started names the mode it began in.
@@ -904,7 +896,6 @@ impl Agent for FakeAgent {
             (Part::SendBack, !state.no_send_back),
             (Part::Guard, !state.no_guard),
             (Part::OnQuiet, !state.no_on_quiet),
-            (Part::Deliver, state.deliver),
             (Part::Mode, state.mode_read_back),
             (Part::Instructions, !state.no_instructions),
             (Part::Carry, !state.carries.is_empty()),

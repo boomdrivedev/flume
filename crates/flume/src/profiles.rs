@@ -1054,9 +1054,9 @@ pub use drive::livestore::OffersWait;
 
 /// Whether the hook for `event` reads its input on standard input. Every
 /// hook of the agent program reads its input, and so does the report of
-/// the usage windows. The status line and the deliver word read none.
+/// the usage windows. The status line reads none.
 pub fn hook_reads_input(event: &str) -> bool {
-    event != agent::claude::status_line::EVENT && event != agent::claude::hook::DELIVER
+    event != agent::claude::status_line::EVENT
 }
 
 /// What the agent program's hook for `event` answers to `input`, in the

@@ -455,7 +455,7 @@ fn a_message_to_an_agent_that_exited(_: &()) -> Outcome {
     let code = World::identity("fix", "one", "code", 1);
     world.terminal.send_exit(&code, Exit::Code { code: 3 });
     let sent = world.terminal.sent_to(&code).len();
-    let reason = refused(&world.engine().message(&id, "go on", Some(30)))?;
+    let reason = refused(&world.engine().message(&id, "go on"))?;
     ensure!(
         reason.contains(&code.to_string()) && reason.contains("exited with code 3"),
         "the refusal names not the agent's exit: {reason}"

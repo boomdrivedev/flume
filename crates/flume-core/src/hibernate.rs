@@ -36,7 +36,7 @@ use crate::acts::{asked, waited_key, Answering, Taking};
 use crate::open_sessions::waits_on_answer;
 use crate::question_moves::take_move;
 use crate::start::{Start, StartReason};
-use crate::{Answer, Engine, Step, MESSAGE_BOUND};
+use crate::{Answer, Engine, Step, ANSWER_BOUND};
 use flume_seams::*;
 
 /// What a hibernate of a place's current stage finds: the stage's index
@@ -164,7 +164,7 @@ impl Engine {
             handed: false,
             asks: true,
         };
-        let claimed = match self.claim_answer(place, &key, answering, MESSAGE_BOUND, &taking) {
+        let claimed = match self.claim_answer(place, &key, answering, ANSWER_BOUND, &taking) {
             Ok(claimed) => claimed,
             Err(reason) => return Answer::refused(reason),
         };

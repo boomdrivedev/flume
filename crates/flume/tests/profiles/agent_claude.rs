@@ -675,7 +675,6 @@ fn claude_code_builds_every_part() {
     assert_eq!(parts.degraded(), vec![]);
     assert_eq!(seam.send_back(), Offered::Offered);
     assert_eq!(seam.on_quiet(), Offered::Offered);
-    assert_eq!(seam.deliver(), Offered::Offered);
     assert_eq!(seam.reports_windows(), Offered::Offered);
     assert_eq!(seam.mode_read_back(), Offered::Offered);
 }
@@ -697,9 +696,8 @@ fn the_command_for_a_code_stage() {
     // own beside its record, as given, newlines and all, since herdr types
     // no argument that holds a newline
     // (claude-codes-standing-prompt-goes-by-a-file-of-the-starts-own). Its
-    // environment is the four FLUME_* words over its account's environment,
-    // and `FLUME_DELIVER`, since the pinned release offers deliver. It
-    // passes no `--permission-mode` where the settings give no mode, and
+    // environment is the four FLUME_* words over its account's environment.
+    // It passes no `--permission-mode` where the settings give no mode, and
     // nothing of the caller's session
     // (an-agent-gets-only-its-prompts-settings-identity-and-place-in-its-login-environment).
     let harness = Harness::new();
@@ -767,7 +765,6 @@ fn the_command_for_a_code_stage() {
             ("FLUME_SECRET".into(), "s3cret".into()),
             ("FLUME_PLACE".into(), harness.place().location),
             ("FLUME_STAGE".into(), "code".into()),
-            ("FLUME_DELIVER".into(), "1".into()),
             ("FLUME_BRANCH".into(), "fix/one".into()),
         ]),
         "the environment holds the account's and flume's words alone"

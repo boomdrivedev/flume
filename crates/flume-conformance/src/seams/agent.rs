@@ -439,7 +439,6 @@ fn answers_agree_with_the_parts<H: AgentHarness>(harness: &H) -> Outcome {
     for (part, answer) in [
         (Part::SendBack, seam.send_back()),
         (Part::OnQuiet, seam.on_quiet()),
-        (Part::Deliver, seam.deliver()),
         (Part::Windows, seam.reports_windows()),
         (Part::Mode, seam.mode_read_back()),
     ] {
@@ -486,7 +485,7 @@ fn answers_agree_with_the_parts<H: AgentHarness>(harness: &H) -> Outcome {
             // Offered or not as the parts say, by the answers above; the
             // instructions are refused by the core, which asks the profile
             // nothing of them.
-            Part::SendBack | Part::OnQuiet | Part::Deliver | Part::Mode | Part::Instructions => {}
+            Part::SendBack | Part::OnQuiet | Part::Mode | Part::Instructions => {}
         }
     }
     Ok(())

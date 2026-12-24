@@ -37,9 +37,9 @@ pub mod withheld;
 pub mod wrapper;
 
 use flume_seams::{
-    Agent, AgentCommand, Carry, FolderTrust, Guarded, Identity, Live, ModeEntry, Offered, OwnTask,
-    Part, Parts, PerProgram, PlaceRef, Reading, Received, Reserved, Secret, Settings, Spent,
-    Unsettled, Windows,
+    Agent, AgentCommand, Carry, FolderTrust, Guarded, Identity, Live, ModeEntry, OwnTask, Part,
+    Parts, PerProgram, PlaceRef, Reading, Received, Reserved, Secret, Settings, Spent, Unsettled,
+    Windows,
 };
 use record::Record;
 use sha2::{Digest, Sha256};
@@ -140,25 +140,9 @@ pub const STAGE: &str = "FLUME_STAGE";
 /// branch (a-worktree-names-its-one-submitter).
 pub const BRANCH: &str = "FLUME_BRANCH";
 
-/// The variable that gates the deliver part of the plugin's hooks module,
-/// set in the agent's environment only where the profile offers deliver.
-pub const DELIVER_VARIABLE: &str = "FLUME_DELIVER";
-
-/// Whether the pinned Claude Code offers the deliver part: offered. The
-/// pinned 2.1.322 runs a plugin's hooks module in an interactive session
-/// and submits the words its `$.prompt.submit` hands it, `asUser`, as a
-/// turn of their own once the session is idle, leaving the prompt box as
-/// the person left it, which was read on that release; its engine types
-/// are vendored and its engine runs the module's tests, and the live
-/// walkthrough of a role's session reads a batch taken through the deliver
-/// part with words half typed in its input left as typed
-/// (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
-pub const DELIVER: Offered = Offered::Offered;
-
 /// The plugin's files, as `plugins/claude` holds them, by their path in
 /// the plugin: its manifests, its hooks, its one hooks module, which pins
-/// the place's line under the prompt and holds the deliver part, and the
-/// one it registers, which passes the account's usage windows to `flume
+/// the place's line under the prompt, and the one it registers, which passes the account's usage windows to `flume
 /// hook usage`, the /launch command, and the setting-up-flume skill,
 /// which binds a repository's profiles.
 pub const PLUGIN: [(&str, &str); 7] = [
@@ -296,9 +280,6 @@ pub struct Claude {
     plugins: PathBuf,
     /// The binary the plugin's hooks call.
     binary: PathBuf,
-    /// Whether the profile offers deliver: [`DELIVER`] at the pinned
-    /// release, unless built otherwise.
-    deliver: Offered,
 }
 
 impl Claude {
@@ -323,17 +304,6 @@ impl Claude {
         Claude {
             plugins: data.join("flume/plugins/claude"),
             binary: binary.to_path_buf(),
-            deliver: DELIVER,
-        }
-    }
-
-    /// The profile answering deliver not offered, so the terminal hands
-    /// every batch and message, as for a release that runs no hooks module
-    /// in an interactive session.
-    pub fn without_deliver(self) -> Claude {
-        Claude {
-            deliver: Offered::NotOffered,
-            ..self
         }
     }
 
@@ -476,10 +446,6 @@ impl Agent for Claude {
         // standing role's place has none (a-worktree-names-its-one-submitter).
         if !place.branch.is_empty() {
             env.insert(BRANCH.into(), place.branch.clone());
-        }
-        // The deliver part runs only where the profile offers deliver.
-        if self.deliver == Offered::Offered {
-            env.insert(DELIVER_VARIABLE.into(), "1".into());
         }
         AgentCommand {
             program,
@@ -677,12 +643,10 @@ impl Agent for Claude {
     /// the change that builds it
     /// (flume-runs-every-program-its-terminal-can-start-under-a-profile):
     /// the plugin's module passes each report of the windows to `flume hook
-    /// usage`, the start's first prompt's UserPromptSubmit input names the
-    /// mode the session runs in, and deliver is [`DELIVER`] at the pinned
-    /// release, so the module takes every batch and message while its
-    /// session waits.
+    /// usage`, and the start's first prompt's UserPromptSubmit input names
+    /// the mode the session runs in.
     fn parts(&self) -> Parts {
-        let parts = Parts::of(&[
+        Parts::of(&[
             Part::Started,
             Part::Received,
             Part::Asking,
@@ -693,16 +657,11 @@ impl Agent for Claude {
             Part::SendBack,
             Part::Guard,
             Part::OnQuiet,
-            Part::Deliver,
             Part::Mode,
             Part::Instructions,
             Part::Carry,
             Part::OwnSettings,
-        ]);
-        match self.deliver {
-            Offered::Offered => parts,
-            Offered::NotOffered => parts.without(Part::Deliver),
-        }
+        ])
     }
 
     /// The windows `flume hook usage` kept beside the start's record, with
@@ -974,12 +933,8 @@ mod tests {
             "{module}"
         );
         assert!(!module.contains("const FLUME = \"flume\";"), "{module}");
-        assert!(module.contains("\"hook\", \"deliver\""), "{module}");
+        assert!(!module.contains("\"deliver\""), "{module}");
         assert!(!plugin.join("hooks/line.ts").exists(), "a line.ts written");
-        assert!(
-            !plugin.join("hooks/deliver.ts").exists(),
-            "a deliver.ts written"
-        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1004,41 +959,6 @@ mod tests {
         let skill =
             fs::read_to_string(plugin.join("skills/setting-up-flume/SKILL.md")).expect("the skill");
         assert!(skill.contains("sluice refresh"), "{skill}");
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn deliver_is_offered_at_the_pinned_release() {
-        // The pinned release offers deliver, and its command sets
-        // FLUME_DELIVER=1 beside the four FLUME_* words.
-        let dir = scratch("pinned");
-        let claude = Claude::new(&dir, Path::new("/opt/flume/bin/flume"));
-        assert_eq!(DELIVER, Offered::Offered);
-        assert_eq!(claude.deliver(), Offered::Offered);
-        let command = command_of(&claude, &dir);
-        assert_eq!(
-            command.env.get(DELIVER_VARIABLE).map(String::as_str),
-            Some("1")
-        );
-        for variable in [AGENT, SECRET, PLACE, STAGE] {
-            assert!(command.env.contains_key(variable), "{variable}");
-        }
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn the_command_names_no_flume_deliver_where_deliver_is_not_offered() {
-        // A profile that does not offer deliver sets no FLUME_DELIVER in
-        // the command.
-        let dir = scratch("unoffered");
-        let claude = Claude::new(&dir, Path::new("/opt/flume/bin/flume")).without_deliver();
-        assert_eq!(claude.deliver(), Offered::NotOffered);
-        let command = command_of(&claude, &dir);
-        assert!(
-            !command.env.contains_key(DELIVER_VARIABLE),
-            "{:?}",
-            command.env
-        );
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -274,7 +274,7 @@ fn a_multiplexer_changed_while_a_change_runs(_: &()) -> Outcome {
     world.host.set_display("trial", Some("fake"), None, None);
     other.log.clear();
     world.terminal.log.clear();
-    if let Some(reason) = world.engine().message(&id, "keep it short", None).refusal() {
+    if let Some(reason) = world.engine().message(&id, "keep it short").refusal() {
         return Err(format!("the message was refused: {reason}"));
     }
     ensure_eq!(

@@ -58,12 +58,6 @@ use std::time::Duration;
 /// directory.
 pub const PLUGIN_ROOT: &str = "CLAUDE_PLUGIN_ROOT";
 
-/// The word `flume hook` takes from the deliver part of the plugin's hooks module, which
-/// runs it at the session's start, at each turn's end and on an idle
-/// clock: no event of Claude Code's, and it reads no input
-/// (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
-pub const DELIVER: &str = "deliver";
-
 /// The hooks' events, by the word `flume hook` takes for each and the
 /// event Claude Code names.
 pub const EVENTS: [(&str, &str); 8] = [
@@ -478,23 +472,6 @@ fn began_otherwise(
     )
 }
 
-/// `flume hook deliver`: the words the core's take answers for the
-/// agent `FLUME_AGENT` names, under the secret `FLUME_SECRET` gives, in
-/// the place `FLUME_PLACE` names, which the deliver part submits as the
-/// user's; nothing where it answers none, is refused, or the environment
-/// names no start
-/// (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
-fn deliver(start: &Start, build: &dyn Fn() -> Result<Engine, String>) -> String {
-    let (Some(agent), Some(secret), Some(place)) = (&start.agent, &start.secret, &start.place)
-    else {
-        return String::new();
-    };
-    match build().map(|core| core.take(&PlaceId::new(place.clone()), agent, secret)) {
-        Ok(Answer::Taken { words: Some(words) }) => words,
-        _ => String::new(),
-    }
-}
-
 /// The words a refused command is answered with
 /// (an-agent-never-submits-merges-or-pushes-and-flume-refuses-each-try).
 fn guard_reason(act: &str) -> String {
@@ -570,9 +547,6 @@ pub fn hook(
 ) -> String {
     if event == status_line::EVENT {
         return status_line::line(start.place.as_deref(), start.agent.as_deref(), build);
-    }
-    if event == DELIVER {
-        return deliver(start, build);
     }
     if event == windows::EVENT {
         if let (Some(agent), Some(secret)) = (&start.agent, &start.secret) {

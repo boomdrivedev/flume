@@ -347,7 +347,6 @@ pub enum Part {
     SendBack,
     Guard,
     OnQuiet,
-    Deliver,
     Mode,
     Instructions,
     Carry,
@@ -355,8 +354,8 @@ pub enum Part {
 }
 
 impl Part {
-    /// The fifteen, in their order.
-    pub const ALL: [Part; 15] = [
+    /// The fourteen, in their order.
+    pub const ALL: [Part; 14] = [
         Part::Started,
         Part::Received,
         Part::Asking,
@@ -367,7 +366,6 @@ impl Part {
         Part::SendBack,
         Part::Guard,
         Part::OnQuiet,
-        Part::Deliver,
         Part::Mode,
         Part::Instructions,
         Part::Carry,
@@ -387,7 +385,6 @@ impl Part {
             Part::SendBack => "send-back",
             Part::Guard => "guard",
             Part::OnQuiet => "on-quiet",
-            Part::Deliver => "deliver",
             Part::Mode => "mode",
             Part::Instructions => "instructions",
             Part::Carry => "carry",
@@ -422,7 +419,6 @@ impl Part {
             Part::OnQuiet => {
                 "not offered, so the host's watch, or a command where none keeps watch, settles its place"
             }
-            Part::Deliver => "not offered, so words reach it by the terminal's send while it waits",
             Part::Mode => "recorded and not compared with the mode it began in",
             Part::Instructions => {
                 "not passed, so instructions given for its program are refused"
@@ -747,16 +743,6 @@ pub trait Agent: Send + Sync {
     /// [`Agent::parts`].
     fn mode_read_back(&self) -> Offered {
         self.parts().offered(Part::Mode)
-    }
-
-    /// Whether the program takes words as one prompt the next time its
-    /// agent waits by its own channel, leaving its input as a person left
-    /// it: its deliver part, which the core's take answers
-    /// (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
-    /// Read from its [`Agent::parts`], so a profile that says nothing of
-    /// it offers none.
-    fn deliver(&self) -> Offered {
-        self.parts().offered(Part::Deliver)
     }
 
     /// Each key of its program's settings that another of flume's
