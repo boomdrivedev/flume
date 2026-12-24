@@ -10,9 +10,8 @@
 //! prompts say the rest.
 
 use super::common::git;
-use super::walk::{now, stage};
-use super::Live;
-use super::{desk_source, session_limit_after};
+use super::walk::{desk_source, now, stage};
+use super::{session_limit_after, Live};
 use flume::profiles::agent::claude::record::Record;
 use flume::profiles::terminal::herdr::herdr_name;
 use serde_json::{json, Value};
