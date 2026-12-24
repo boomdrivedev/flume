@@ -770,7 +770,7 @@ fn kinds_file(host: &Host, lands: bool) -> String {
     std::fs::create_dir_all(dir.join("prompts")).expect("the kinds' folder");
     std::fs::write(
         dir.join("prompts/work.md"),
-        "Do the work of the {{kind}} {{name}} in {{place}}. To stop short: {{needs}}\n",
+        "Do the work of the {{kind}} {{name}} in {{place}}. {{#words}}You are started again with these words: {{words}} {{/words}}To stop short: {{needs}}\n",
     )
     .expect("the prompt");
     let stage = |kind: &str, name: &str| {

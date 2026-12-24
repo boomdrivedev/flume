@@ -235,8 +235,9 @@ fn host_of(folder: &std::path::Path, answers: &std::path::Path, log: &std::path:
     user
 }
 
-/// A submission of `branch` to main, number `id`, held with `words`.
-fn held(id: &str, branch: &str, words: &str) -> SubmissionRead {
+/// A submission of `branch` to main, number `id`, held with `words`, with
+/// the `head` and the priority 0 that its record gives.
+fn held(id: &str, branch: &str, words: &str, head: &str) -> SubmissionRead {
     SubmissionRead::Found {
         submission: Submission {
             id: id.into(),
@@ -246,11 +247,16 @@ fn held(id: &str, branch: &str, words: &str) -> SubmissionRead {
                 words: words.into(),
             },
             request: None,
-            head: None,
-            priority: None,
+            head: Some(Revision::new(head)),
+            priority: Some(0),
         },
     }
 }
+
+/// The heads of #7, of fix/one, and of #9, of train/x, in the records of
+/// main.
+const FIX_HEAD: &str = "f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1";
+const TRAIN_HEAD: &str = "7a1b2c3d7a1b2c3d7a1b2c3d7a1b2c3d7a1b2c3d";
 
 /// The moment a status begun now needs its answers by.
 fn within() -> std::time::Instant {
@@ -436,7 +442,7 @@ fn a_refused_record_is_held_with_its_refused_words() {
     assert_eq!(
         read,
         vec![ReadAcross {
-            read: held("7", "fix/one", FORGE),
+            read: held("7", "fix/one", FORGE, FIX_HEAD),
             passed_over: vec![],
         }]
     );
@@ -461,11 +467,11 @@ fn a_refused_record_without_them_is_held_saying_sluices_record_gives_none() {
         stand_in.read(&["fix/one", "train/x"]),
         vec![
             ReadAcross {
-                read: held("7", "fix/one", HELD_UNSAID),
+                read: held("7", "fix/one", HELD_UNSAID, FIX_HEAD),
                 passed_over: vec![],
             },
             ReadAcross {
-                read: held("9", "train/x", HELD_UNSAID),
+                read: held("9", "train/x", HELD_UNSAID, TRAIN_HEAD),
                 passed_over: vec![],
             },
         ]
@@ -577,8 +583,8 @@ fn a_take_submits_the_base_by_name_and_is_read_from_the_branchs_records() {
                 target: "train/x".into(),
                 state: SubmissionState::Waiting,
                 request: None,
-                head: None,
-                priority: None,
+                head: Some(revision.clone()),
+                priority: Some(0),
             }
         }
     );
@@ -596,8 +602,8 @@ fn a_take_submits_the_base_by_name_and_is_read_from_the_branchs_records() {
                     commit: Revision::new("e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1"),
                 },
                 request: None,
-                head: None,
-                priority: None,
+                head: Some(revision.clone()),
+                priority: Some(0),
             }
         }
     );

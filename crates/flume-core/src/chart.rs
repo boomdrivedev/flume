@@ -578,9 +578,9 @@ impl Engine {
                         counts: None,
                         session: Some(session.clone()),
                         round: None,
-sent_back: sent_back.clone(),
-untaken: None,
-});
+                        sent_back: sent_back.clone(),
+                        untaken: None,
+                    });
                 }
             }
             Step::Write(Some(started))

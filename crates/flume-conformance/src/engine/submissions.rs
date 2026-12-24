@@ -732,7 +732,7 @@ fn a_place_an_older_flume_left(_: &()) -> Outcome {
 fn a_merge_queue_that_does_not_answer(_: &()) -> Outcome {
     let world = World::new();
     let id = submitted(&world, vec![Plan::Hold])?;
-    world.queue.unreadable("no sluice host answers");
+    world.queue.unreadable("the merge queue is down");
     for _ in 0..12 {
         world.host.advance(5 * 60);
         world.settle(&id);
