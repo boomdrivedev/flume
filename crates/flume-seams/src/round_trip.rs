@@ -6409,6 +6409,7 @@ fn a_submission_and_its_outcomes() {
                     request,
                     head: None,
                     priority: None,
+                    branch_hold: None,
                 },
             });
         }
@@ -6442,6 +6443,41 @@ fn a_submission_and_its_outcomes() {
         },
     ] {
         round_trips(verdict);
+    }
+}
+
+/// seam-contracts' "With a hold and without".
+#[test]
+fn a_submissions_branch_hold_round_trips() {
+    let held = Submission {
+        state: SubmissionState::Waiting,
+        branch_hold: Some(a_branch_hold()),
+        ..a_submission()
+    };
+    round_trips(held.clone());
+    round_trips(a_submission());
+    assert_eq!(
+        serde_json::to_value(&held).unwrap()["branch_hold"],
+        serde_json::json!({
+            "check": "root:format",
+            "file": "src/lib.rs",
+            "since": 1793288141
+        })
+    );
+    let written = serde_json::to_value(a_submission()).unwrap();
+    assert!(written.get("branch_hold").is_none(), "{written}");
+    let before: Submission = serde_json::from_value(serde_json::json!({
+        "id": "7", "branch": "fix/one", "target": "main", "state": "under_test"
+    }))
+    .unwrap();
+    assert_eq!(before, a_submission(), "one written before the field");
+}
+
+fn a_branch_hold() -> BranchHold {
+    BranchHold {
+        check: "root:format".into(),
+        file: "src/lib.rs".into(),
+        since: 1793288141,
     }
 }
 
@@ -6528,6 +6564,7 @@ fn a_submission() -> Submission {
         request: None,
         head: None,
         priority: None,
+        branch_hold: None,
     }
 }
 

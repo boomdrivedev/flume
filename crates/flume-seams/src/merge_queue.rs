@@ -123,6 +123,24 @@ pub struct Submission {
     /// record gives none (a-submission-carries-its-places-priority).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub priority: Option<i64>,
+    /// The hold on its target that keeps it waiting, none where no hold
+    /// keeps it or the merge queue's record gives none
+    /// (a-key-the-tree-does-not-bear-out-holds-the-branch).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_hold: Option<BranchHold>,
+}
+
+/// Why the merge queue holds a branch: a check read a file that the tree
+/// it tested does not hold as the check read it. It blames nobody, and
+/// each entry behind the hold waits until a change of the branch ends it
+/// (a-key-the-tree-does-not-bear-out-holds-the-branch).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BranchHold {
+    pub check: String,
+    /// The file the check read, as a path of the tree.
+    pub file: String,
+    /// When the hold began, by the host's clock.
+    pub since: Seconds,
 }
 
 /// read-request: whether the merge queue still holds a request that a

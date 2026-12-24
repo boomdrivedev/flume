@@ -410,6 +410,7 @@ fn place_status() -> PlaceStatus {
                     request: Some("56".into()),
                     head: None,
                     priority: None,
+                    branch_hold: None,
                 },
             },
             request: Some("56".into()),

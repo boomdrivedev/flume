@@ -872,6 +872,7 @@ fn newest_read(branch: &str, newest: Option<Value>) -> SubmissionRead {
                 request: request(&record),
                 head: head(&record),
                 priority: priority(&record),
+                branch_hold: None,
             },
         },
         (None, _) => SubmissionRead::CouldNotRead {
@@ -1403,6 +1404,7 @@ impl Sluice {
             request: request(&entry),
             head: head(&entry),
             priority: priority(&entry),
+            branch_hold: None,
         };
         if !matches!(
             submission.state,
@@ -2914,6 +2916,7 @@ mod tests {
                     request: None,
                     head: None,
                     priority: None,
+                    branch_hold: None,
                 }
             }
         );

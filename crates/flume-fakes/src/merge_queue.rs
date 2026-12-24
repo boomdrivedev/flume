@@ -1006,6 +1006,7 @@ impl FakeMergeQueue {
             request,
             head,
             priority: Some(priority),
+            branch_hold: None,
         };
         queue
             .submissions

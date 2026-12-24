@@ -510,6 +510,7 @@ impl MergeQueueHarness for Harness {
             request: None,
             head: None,
             priority: None,
+            branch_hold: None,
         }
     }
 
@@ -561,6 +562,7 @@ impl MergeQueueHarness for Harness {
             request: None,
             head: None,
             priority: None,
+            branch_hold: None,
         }
     }
 

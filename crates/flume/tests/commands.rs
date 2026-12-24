@@ -271,6 +271,7 @@ impl HoldingQueue {
             request: None,
             head: None,
             priority: None,
+            branch_hold: None,
         }
     }
 }

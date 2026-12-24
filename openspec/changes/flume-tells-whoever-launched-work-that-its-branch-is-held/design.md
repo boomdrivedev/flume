@@ -109,34 +109,31 @@ What a reader gets wrong that passes over this delivery: nothing about the place
 
 This change proposes no claim: the first two already state the rule.
 
-## What differs on main
+## What the tree holds as this is built
 
-This place was cut from the bolt at `ef91d71e0`. The bolt has since taken main in up to `ad4f07d78`, and holds it at `8d8b4b636`. main has one landing past that, `bd768dfbb`, which merges into the bolt with no conflict. The build starts from the bolt with both.
-
-In the bolt, and not in this place's tree:
+The branch holds the bolt at `8d8b4b636`, which holds main up to `ad4f07d78`:
 
 - **`collect_take` in `crates/flume-core/src/take.rs`** returns while a command asks the take, follows the place's open take by its own entry where a newer one stands past it, refuses one that is gone, and decides with `fix_when` when a fix may start. Decision 3's third caller goes where that function has read the take as the place's own and still open.
 - **The seam, the profile and the fake have `read_take`**, one more read that gives a `Submission`. It gives `branch_hold` too.
 - **`status.rs` and `print.rs`** give each fact's source and why work waits. The hold's line goes beside the submission's, in that form.
 - **The host's settings have selectors and streams.** Nothing here reads them.
-- `submit.rs` is the same.
 
-On main alone:
+main alone holds `18e9a8e69`: **a read of the store gives a shared document**, which a write takes by `into_owned`. The new end is written through `update`, as the others are, and nothing here keeps a reference to a document that was read.
 
-- **A read of the store gives a shared document** (`SharedState` in `crates/flume-core/src/joined.rs`), which a write takes by `into_owned`. The new end is written through `update`, as the others are.
+## What was checked again
 
-## What a builder must check again
+Each was read in the merged tree, or in sluice's at v0.146.3. The fourth moved; the others stand.
 
-Each was read in this tree at `ef91d71e0`, or in sluice's at v0.146.3:
+1. `collect` in `submit.rs` confirms an outcome after its act, and `decides`, `earlier` and `acted` sort the outcomes. `submit.rs` is as it was.
+2. The settle's arm for an open entry runs for a base place and for a request's entry, whose inbox gives nothing. Where a newer entry stands past the place's own, `own_entry` reads the place's own open one, so the hold is told there too.
+3. An end is pushed once by `EndHeld::same`, and its delivery is committed with that write (`held.rs`, `deliveries.rs`).
+4. Moved: the exhaustive matches on `EndOf` are `key()`, `end_key()` and `recipients()` in the seams' `held.rs` and `what_ended` in `ends.rs`. `newest` in `wait.rs` passes over a form it does not name. main added none. Those on `SubmissionOutcome` are `verdict_of` and the `collect` sort in `submit.rs`, `Taken::from` in `take.rs` and `handed` in the fake.
+5. `END_KEY_FORMS` in `crates/flume-seams/src/held.rs` is the one list of key forms in the code. The site has two, in `callers-and-holds.md` and `state.md`.
+6. A place with an open submission or an open take is pending for each watch (`pending.rs`).
+7. flume's store gives a delivery as `v4.Delivery`.
+8. sluice's status gives `key_held` with `ids`, `told` and `since`, and its inbox a hold's notice as `waiting` with the key `<id>:held-<start>`, while the hold keeps the entry waiting.
 
-1. `collect` in `submit.rs` still confirms an outcome after its act, and `decides`, `earlier` and `acted` still sort the outcomes.
-2. The settle's arm for an open entry still runs for a base place and for a request's entry, whose inbox gives nothing.
-3. An end is still pushed once by `EndHeld::same`, and its delivery committed with that write (`held.rs`, `deliveries.rs`).
-4. Every exhaustive match on `EndOf`: `key()`, `recipients()`, `what_ended` in `ends.rs`, `newest` in `wait.rs`, and those that main added.
-5. `END_KEY_FORMS` in `crates/flume-seams/src/held.rs` is the one list of key forms in the code.
-6. A place with an open submission or an open take is still pending for each watch (`pending.rs`), so a hold is read with no new watch.
-7. Which event version flume's store gives a delivery.
-8. sluice's status still gives `key_held` with `ids`, `told` and `since`, and its inbox a hold's notice as `waiting` with the key `<id>:held-<start>`.
+No reader in this tree takes the forms of an end as a closed list but the seams' own types: the Claude Code plugin's hooks and the herdr plugin's scripts read no end, and the site's lists are prose.
 
 ## Risks / Trade-offs
 
