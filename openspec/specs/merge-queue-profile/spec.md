@@ -515,6 +515,25 @@ where there is none (112, 203, C.6; sluice 65).
 - **WHEN** the unit test `an_entry_is_read_by_its_id_from_sluice_hosts_status` asks read-entry of entry 7 of `main` through a stand-in sluice host whose status of `main` holds entry 7 landed as `e5e5` from the head `bolt/x`, then of entry 8, which it holds not
 - **THEN** the first gives entry 7 landed with commit `e5e5`, its branch `bolt/x`, the second gives none, and no `sluice` command ran (203, C.6)
 
+### Requirement: A take is read by its id as the newest take is
+
+The sluice profile SHALL answer read-take from the records read-taken
+reads, the entry's `head` the revision its conflict is found at. It SHALL
+give none only where those records hold a later number than the one
+asked. Otherwise it SHALL say it could not read the take, since sluice's
+fetch of a branch's records can put back those from before the entry's
+own write (99, 203, 212).
+
+#### Scenario: A take found in conflict as sluice took it in
+
+- **WHEN** the unit test `a_take_is_read_by_its_id_as_the_newest_is_and_gone_only_past_a_later_entry` reads entry 443 of `train/x`, a take of `main` in `conflict` whose record has no `tested`, by read-taken and by read-take
+- **THEN** both give its conflict at the entry's `head`, and read-entry gives it with no revision (203, 212)
+
+#### Scenario: A take the records lack
+
+- **WHEN** the same test reads by read-take entry 442, which the records of `train/x` lack while they hold 443, then entry 444 of `train/x`, of a branch at version 0 with no entry and of a branch the overview does not name
+- **THEN** the first gives none, and each other could not be read, naming #444 (212)
+
 ### Requirement: A repository's read for status ends at its bound
 
 The profile's read of a repository for status SHALL end at the moment it is given, whatever number of lines and asks it takes. Every other ask SHALL wait 60 seconds at most for each line, the whole of a change's answer unbounded (`sluice-host-sends-a-line-every-ten-seconds-while-it-makes-a-change`). Each ask SHALL bound its connect as it bounds a line, so a sluice host that takes no connection holds none.
