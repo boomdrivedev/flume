@@ -24,6 +24,7 @@
 //! bound
 //! (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
 
+use super::agent_settings::{beside_the_agents, env_of};
 use super::carried_conversations::{lost_with_host, retry_talk, talk, talking};
 use super::settling::deliver_fix;
 use super::world::*;
@@ -1026,11 +1027,7 @@ fn no_pool_anywhere(_: &()) -> Outcome {
             .terminal
             .opened(&World::identity("fix", name, "code", 1))
             .ok_or("code was not opened")?;
-        let given: Vec<&String> = command
-            .env
-            .keys()
-            .filter(|variable| !variable.starts_with("AGENT_"))
-            .collect();
+        let given = beside_the_agents(&command);
         ensure!(given.is_empty(), "{name}'s agent was given {given:?}");
         let agent = world.status(place)?.agent.ok_or("no agent")?;
         ensure!(
@@ -1069,15 +1066,9 @@ fn no_pool_and_a_drive_variable(_: &()) -> Outcome {
         .terminal
         .opened(&World::identity("fix", "one", "code", 1))
         .ok_or("code was not opened")?;
-    let given: BTreeMap<&str, &str> = command
-        .env
-        .iter()
-        .filter(|(variable, _)| !variable.starts_with("AGENT_"))
-        .map(|(variable, value)| (variable.as_str(), value.as_str()))
-        .collect();
     ensure_eq!(
-        given,
-        BTreeMap::from([("TOOL_DRIVE", "drv-a")]),
+        beside_the_agents(&command),
+        env_of(&[("TOOL_DRIVE", "drv-a")]),
         "code's environment beside the login environment"
     );
     let agent = world.status(&id)?.agent.ok_or("no agent")?;

@@ -442,6 +442,22 @@ pub(crate) fn decide(
     Some(number)
 }
 
+/// The place of `every`, one reading of the places, that stands as the
+/// base place `base`'s fix `number`, a tidied document aside.
+pub(crate) fn fix_standing_in(every: &[HeldState], base: &PlaceId, number: u32) -> Option<PlaceId> {
+    every
+        .iter()
+        .find(|held| {
+            !matches!(held.phase, Phase::Tidied { .. })
+                && held
+                    .place
+                    .fix_of
+                    .as_ref()
+                    .is_some_and(|of| of.place == *base && of.number == number)
+        })
+        .map(|held| held.place.id.clone())
+}
+
 impl Engine {
     /// Where a fix of the base place `held` named `name` is made, as its
     /// place profile gives the location of `<kind>--<name>`, the kind its
@@ -618,19 +634,7 @@ impl Engine {
     /// The place standing as the base place `base`'s fix `number`, by the
     /// base place and number it holds, a tidied document aside.
     pub(crate) fn fix_standing(&self, base: &PlaceId, number: u32) -> Option<PlaceId> {
-        self.store
-            .read_every()
-            .into_iter()
-            .map(|read| read.state)
-            .find(|held| {
-                !matches!(held.phase, Phase::Tidied { .. })
-                    && held
-                        .place
-                        .fix_of
-                        .as_ref()
-                        .is_some_and(|of| of.place == *base && of.number == number)
-            })
-            .map(|held| held.place.id)
+        fix_standing_in(&self.every_held(), base, number)
     }
 
     /// Launches the base place `base`'s fix `number`, written live onto
@@ -727,7 +731,8 @@ impl Engine {
     /// Writes how the fix `held` ended onto its base place's fixes, by
     /// compare-and-set, once its work is over: landed with its commit, or
     /// dropped, the base place then waiting on its caller with words
-    /// naming the fix; a base place whose document is gone takes nothing.
+    /// naming the fix and whether it held nothing to submit; a base place
+    /// whose document is gone takes nothing.
     /// True once written or nothing is to be written, so the fix is tidied
     /// only after.
     pub(crate) fn fix_ended(&self, held: &HeldState, over: &Over) -> bool {
@@ -742,6 +747,15 @@ impl Engine {
         };
         let short = held.place.short();
         let id = &held.place.id;
+        let nothing = held
+            .ends
+            .iter()
+            .any(|end| matches!(end.of, EndOf::Nothing { .. }));
+        let how = if nothing {
+            "ended with nothing to submit"
+        } else {
+            "was dropped"
+        };
         let written = self.update(&of.place, |base| {
             let Some(fix) = base
                 .fixes
@@ -756,7 +770,7 @@ impl Engine {
             fix.ended = ended.clone();
             if ended == FixEnded::Dropped && base.phase == Phase::Live {
                 base.submission.waiting = Some(format!(
-                    "its fix {short}, launched for {}, was dropped",
+                    "its fix {short}, launched for {}, {how}",
                     cause_words(&of.cause)
                 ));
             }

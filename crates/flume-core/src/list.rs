@@ -11,7 +11,7 @@
 //! nothing and refuses nothing
 //! (flumes-list-answers-at-once-from-the-held-state).
 
-use crate::base::{base_place, submission_open};
+use crate::base::{base_place, queue_has};
 use crate::held::waiting_now;
 use crate::line::{stage_at, state_words, SEPARATOR};
 use crate::room::StreamRoom;
@@ -209,7 +209,7 @@ fn landed_or_dropped(phase: &Phase) -> bool {
 pub(crate) fn waits_on(held: &HeldState, state: &str, on_branch: Option<usize>) -> Option<WaitsOn> {
     if held.phase != Phase::Live {
         None
-    } else if on_branch.is_some_and(|count| count > 0) && !submission_open(held) {
+    } else if on_branch.is_some_and(|count| count > 0) && !queue_has(held) {
         Some(WaitsOn::Places)
     } else if waiting_now(held, on_branch).is_some() {
         Some(WaitsOn::Caller)

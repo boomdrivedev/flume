@@ -184,12 +184,12 @@ configuration decides (144, 162, 195).
 #### Scenario: A host and a repository that give none
 
 - **WHEN** a fix is launched where no layer gives `programs`
-- **THEN** the fake agent's command passes no own settings and lists no file, and status gives no own settings (S100, 195)
+- **THEN** the fake agent's command passes no own settings and lists no file of them, and status gives no own settings (S100, 195)
 
 #### Scenario: A file that gives no key
 
 - **WHEN** the host's `[agents.programs.agent]` names a file holding `{}` and no layer gives a key
-- **THEN** the fake agent's command passes no own settings and lists no file, and status names the file with no key (195)
+- **THEN** the fake agent's command passes no own settings and lists no file of them, and status names the file with no key (195)
 
 ### Requirement: A reserved key a layer writes refuses the launch or the stage
 

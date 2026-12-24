@@ -70,7 +70,8 @@ prompt's rendering SHALL settle nothing (119, 121, 122, 190, 208, 225).
 Once a landing kind's last stage has delivered and its agent has ended,
 a settle SHALL submit the place's own branch at its head to its base
 through the merge queue seam, holding no wait on the verdict, unless the
-launch holds the submission or the place's work is over. A landed place
+launch holds the submission, the place holds no change against its base
+or the place's work is over. A landed place
 SHALL be tidied by flume, the merge queue removing nothing of it. A kind
 that does not land SHALL never reach the merge queue (66, 111, 113).
 
@@ -287,13 +288,13 @@ pending then as the new submission's outcome (99, 101, 111, 133).
 
 ### Requirement: Each outcome is confirmed once acted on
 
-A settle SHALL confirm each outcome its inbox or a decided submit gives,
-through the merge queue seam's confirm, once the place's state holds what
-it decided; an outcome of a submission other than the one flume last made
-SHALL decide nothing and be confirmed with no act; one whose act was not
-written, or whose confirm the merge queue could not take, SHALL be left
-unconfirmed for the next inbox, acted on there no more than once (74,
-111, 112, 124, 133).
+A settle SHALL confirm each outcome of its inbox or of a decided submit,
+through the merge queue seam's confirm, once the place's state holds
+what it decided. One of an earlier submission SHALL move the place no
+more and be confirmed once told, and one of a submission the place never
+made with no act. One whose act was not written, or whose confirm the
+merge queue could not take, SHALL be left for the next inbox, acted on
+there no more than once (74, 111, 112, 124, 133).
 
 #### Scenario: A second settle is given no outcome already acted on
 
@@ -309,6 +310,11 @@ unconfirmed for the next inbox, acted on there no more than once (74,
 
 - **WHEN** the second submission fails while every write of the place is refused, then a settle acts on it while the merge queue refuses confirms, then a settle runs with confirms taken, and then the fix round delivers and flume submits the place anew
 - **THEN** the first settle confirms nothing and leaves the failure pending, the second sends code back once and leaves it pending, the third asks no inbox and leaves it pending, and the fourth's inbox gives it again, which sends nothing back and is confirmed (74, 111, 124, 133)
+
+#### Scenario: An outcome of a submission the place never made
+
+- **WHEN** the engine scenario "submit: an outcome of a submission the place never made is confirmed and told to nobody" has the fake inbox give a fix the failure of an entry that no submit of the fix made
+- **THEN** the settle confirms it, the fix's ends hold none of it, and its recipient is delivered nothing
 
 ### Requirement: A watch reads only the places where something is pending
 
@@ -334,6 +340,51 @@ place waits on (119, 208, 225; core.62).
 
 - **WHEN** the unit test `a_start_that_holds_room_is_pending_whatever_its_place_waits_on` holds a fix whose code start closed never begun after two sendings, its fake agent working, the place waiting on its caller's retry, then sends that agent's exit and settles the place
 - **THEN** the fix is pending while its start's record holds no exit, and once the settle writes the exit it is pending no more
+
+### Requirement: flume host settles a base place where it may have moved
+
+Under flume host, a live base place SHALL be pending as one only where a
+change was heard in its repository, or a minute passed, since its last
+settle that ran began, where it was not settled since flume host
+started, or where its own state asks a settle. A settle that did not run
+SHALL serve no change. Where no flume host keeps watch, each live base
+place SHALL be pending
+(a-settle-reads-only-the-places-where-something-is-pending).
+
+#### Scenario: A change in one repository
+
+- **WHEN** the unit test `a_change_in_one_repository_settles_no_base_place_of_another` holds two repositories with one base place each, work on both branches, and after one whole pass a change is heard in one
+- **THEN** the next pass settles that one's base place and not the other's
+
+#### Scenario: A take read in the pass its change begins
+
+- **WHEN** the unit test `a_take_the_merge_queue_made_is_read_in_the_pass_its_change_begins` has the fake merge queue make a take in conflict after a landing, with no work on the branch and with work on it, and a change is heard
+- **THEN** that pass holds the conflict; with no work it launches the fix, and with work the fix waits, and the pass after the work ends launches it
+
+#### Scenario: A notice that never comes
+
+- **WHEN** the unit test `a_change_no_notice_told_is_read_within_a_minute` hears a change of another repository every ten seconds and none of a base place's own
+- **THEN** the base place is settled once its minute ends, and not before
+
+#### Scenario: A change heard while its settle runs
+
+- **WHEN** the unit test `a_change_heard_while_a_base_places_settle_runs_settles_it_again` hears a change while the base place's settle waits at the readiness of the fix it launches
+- **THEN** the pass passes the place over, and the settle's end makes one more pass, which settles it once more
+
+### Requirement: A base place's own state asks a settle
+
+A live base place SHALL be pending while a take of it is open or was cut
+off, its take's fix waits and its branch is free, it waits on entries a
+conflict named, a fix of it is written live and does not stand, the wait
+it holds is not the one its branch's places give now, or its forecast
+would be asked and a place stood on its branch since the last. Each
+SHALL be read from the pass's one reading of the places
+(a-settle-reads-only-the-places-where-something-is-pending).
+
+#### Scenario: A base place stalled again
+
+- **WHEN** the unit test `a_stalled_base_place_waits_five_whole_minutes_after_new_work_ends` launches work on a stalled base place's branch and drops it
+- **THEN** its wait is cleared while the work stands, and it stalls once more five whole minutes after the work ended
 
 ### Requirement: A settle of the pending places moves each place in time
 
@@ -487,13 +538,34 @@ after it ended, settling each minute meanwhile (124, 203, 225; record
 - **WHEN** the subscription ends a second after the resident starts
 - **THEN** it is held again a minute later, and the minute's settle ran meanwhile
 
+### Requirement: Each settle is told the repositories that changed
+
+Each settle of flume host's watch SHALL be told every repository heard
+to change since the one before it began. The first reading of each
+repository by a subscription held again SHALL count as a change in it,
+since one may have been missed meanwhile. flume host SHALL settle sooner
+than a minute after its last settle where a base place's own minute ends
+sooner
+(flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription).
+
+#### Scenario: Changes heard together
+
+- **WHEN** the unit test `a_settle_is_told_each_repository_that_changed` hears changes in two repositories together, and later one more
+- **THEN** one settle is told both repositories, and a later one the third change's alone
+
+#### Scenario: Each base place once after a break
+
+- **WHEN** the unit test `a_subscription_held_again_settles_each_base_place_once` ends the subscription of flume host over two repositories whose base places have work on them
+- **THEN** both repositories are followed, and once it is held again each base place is settled once
+
 ### Requirement: The resident hears sluice on sluice host's socket
 
 The sluice profile's subscription SHALL connect to sluice host's socket,
 say its hello, ask a subscription and add and remove each followed
 repository's folder, starting no sluice command and no sluice host; a
 document SHALL be a change only where a branch's records' version,
-revision or gone moved since the folder's last, and an error line or no
+revision or gone moved since the folder's last, told by each followed
+repository of that folder as its places name it, and an error line or no
 socket SHALL end it with words (record 0082).
 
 #### Scenario: Followed, heard and ended
@@ -794,3 +866,204 @@ Where the merge queue answers a submit with the entry that was the branch's newe
 
 - **WHEN** the engine scenario `submit: an entry the merge queue gives back stays the place's submission` retries the submission of a fix whose entry waits, the fake merge queue giving the same entry back, and the entry then lands with no outcome in the fix's inbox
 - **THEN** status gives that entry as the fix's submission after the retry, and the next settle ends the fix's work, landed
+
+### Requirement: A landing place with no change ends in place of its submission
+
+Where a landing place would be submitted, due or by a retry, and the files at its head are those of the base's revision that it last took in, flume SHALL make its work over as `done` and submit nothing. A change SHALL be read by content, never by commits. A base place, a place whose own entry is open in the queue, and one whose files cannot be compared SHALL be submitted as before (`a-bump-holds-one-version-and-its-script-makes-it-again-on-a-conflict`).
+
+#### Scenario: A script with nothing to do
+
+- **WHEN** update@1 reads its move's exit 4 to `passed`, and the move exits 4 with nothing committed
+- **THEN** the place's work is over as `done`, no agent opens, the merge queue is asked for no submission, the store holds `PlaceEnded` `done`, and the worktree and the branch are removed
+
+#### Scenario: Commits that add up to nothing
+
+- **WHEN** a fix's agent commits a change and then a commit that takes it back, and its stage delivers
+- **THEN** the place's work is over as `done` with nothing submitted, and its branch is kept and named
+
+#### Scenario: The base moved on
+
+- **WHEN** a place changed nothing, and its base gained a commit that the place never took in
+- **THEN** the place's work is over as `done` with nothing submitted
+
+#### Scenario: The base's own change taken in
+
+- **WHEN** a place holds a change of one file, and merged a newer revision of its base that changed another
+- **THEN** the place is submitted
+
+#### Scenario: A submission on hold
+
+- **WHEN** the launch holds the submission of a place that changed nothing, and its caller then retries naming the submission
+- **THEN** the place's work is not over before the retry, and is over as `done` after it, with nothing submitted
+
+#### Scenario: Files that cannot be compared
+
+- **WHEN** git's history cannot give the files at the place's head
+- **THEN** the place is submitted
+
+#### Scenario: A store that refuses the end
+
+- **WHEN** the fake drive store refuses the end of a place that changed nothing, and then takes events again
+- **THEN** the place stays live with nothing submitted, and the next settle makes its work over as `done`, once
+
+### Requirement: A script that merged its base and left no change ends its place
+
+Where a command took in the base's revision that its place conflicted with, and the files at the head are then that revision's own, the place SHALL end as one with no change, though its branch holds commits its base lacks. Where a change is still in the files, the place SHALL be submitted. The branch SHALL be kept as any whose commits its base lacks (`no-pin-goes-back-with-a-channel-and-a-fix-goes-out-as-a-new-version`).
+
+#### Scenario: Two quick versions of one tool
+
+- **WHEN** two places of update@1 each commit a version of one pin, the newer lands first, the older conflicts and its move runs again; the move merges the revision that the conflict was tested against, takes that revision's side, commits the merge and exits 4, which the kind reads to `passed`, while the copy's `origin/<base>` still lags behind that revision
+- **THEN** the older place's work is over as `done`, the merge queue got one submission of it and no second, no agent opened, and its branch is kept and named
+
+#### Scenario: An agent's repair is still in the files
+
+- **WHEN** the older place's branch also holds an agent's repair of another file, and its move merges, takes the revision's side of the pin, commits and exits 4
+- **THEN** the files differ from the revision's, and the place is submitted again at its head
+
+### Requirement: An earlier submission's end is told before the next submit sets it aside
+
+Where the read before a submit finds the place's undecided submission failed, in conflict or withdrawn, flume SHALL record that end, by that submission's number, in the write that claims the new submit. The end SHALL start, launch and count nothing (`flume-confirms-an-outcome-only-once-it-acted-on-it`).
+
+#### Scenario: A withdrawal no settle read
+
+- **WHEN** the engine scenario "submit: a withdrawal no settle read is told before the next submit" withdraws a fix's submission 1, and its caller retries the submission before any settle
+- **THEN** the fix's recipient is delivered submission 1 withdrawn once, submission 2 is made and open, and no later settle tells it again
+
+#### Scenario: A failure or a conflict no settle read
+
+- **WHEN** the engine scenario "submit: a failure or a conflict no settle read is told before the next submit and moves the place no more" fails a bolt's submission 2, or puts it in conflict, and its caller retries the submission before any settle
+- **THEN** the recipient is delivered submission 2 failed once with its key `submission/2/failed`, or `submission/2/conflict`, submission 3 is open with no verdict, and no fix is launched and no going-back counted for submission 2
+
+### Requirement: An earlier submission left undecided is read by its id until its end is known
+
+Where a submit replaces an undecided submission, flume SHALL keep that submission's number and id and read its entry by its id at each settle until it is decided or gone, or the place's work is over. A landing, a failure or a conflict SHALL be told once. A withdrawal SHALL be told unless flume's own submit made it (`flume-confirms-an-outcome-only-once-it-acted-on-it`).
+
+#### Scenario: flume's own submit withdraws the open entry
+
+- **WHEN** the engine scenario "submit: the withdrawal that flume's own submit makes is told to nobody" retries a fix's submission at a new head while submission 1 is open
+- **THEN** the fake merge queue withdraws entry 1, no recipient is delivered it, and the fix keeps no earlier submission after the next settle
+
+#### Scenario: The earlier one is decided as the next is made
+
+- **WHEN** the engine scenario "submit: an earlier submission decided as the next is made is told once" has the fake merge queue fail submission 1, and in another run land it, after the read before submission 2 and before its answer
+- **THEN** a later settle tells submission 1's end once, and submission 2 stays the place's own, open
+
+#### Scenario: A refused submit withdrew nothing
+
+- **WHEN** the engine scenario "submit: a withdrawal beside a refused submit is told" has the fake merge queue refuse submission 2 while a hand withdraws submission 1
+- **THEN** the recipient is delivered submission 1 withdrawn once
+
+#### Scenario: An earlier entry that cannot be read
+
+- **WHEN** the engine scenario "submit: an earlier submission that cannot be read is kept" makes the read by its id fail for two settles, then answer with a failure
+- **THEN** the first two settles tell nothing and keep it, and the third tells the failure once
+
+### Requirement: flume submits nothing while it cannot read what became of the last submission
+
+Where a place has a submission with no verdict, and the merge queue's records cannot be read before a submit, flume SHALL submit nothing. A due submit SHALL wait for the next settle, and a caller's retry SHALL be refused, saying so (`flume-confirms-an-outcome-only-once-it-acted-on-it`).
+
+#### Scenario: The records cannot be read
+
+- **WHEN** the engine scenario "submit: nothing is submitted while the last submission's end cannot be read" makes the fake merge queue unreadable, and the caller retries the submission of a fix whose submission 1 is undecided
+- **THEN** the retry is refused naming the read and its words, the fake merge queue logs no second submit, and the fix keeps submission 1 as it was
+
+### Requirement: An inbox's outcome of an earlier submission is told, then confirmed
+
+Where an inbox gives an outcome of an earlier submission whose end flume has not told, the settle SHALL record that end and then confirm it. Where the write is refused, it SHALL confirm nothing (`flume-confirms-an-outcome-only-once-it-acted-on-it`).
+
+#### Scenario: The inbox finds it first
+
+- **WHEN** the engine scenario "submit: an inbox's outcome of an earlier submission is told and then confirmed" has the fake inbox give submission 1's failure while submission 2 is open, the first time while every write of the place is refused
+- **THEN** the first settle confirms nothing, the second records submission 1 failed and then confirms it, and submission 2 stays open with no verdict
+
+### Requirement: A decided record is acted on where the inbox gave nothing of it
+
+Where the records hold the place's own submission failed or in conflict, and that settle's inbox was read and gave no outcome of it, the settle SHALL act on the record as on the inbox's outcome. The same outcome, given by a later inbox, SHALL only be confirmed (`flume-confirms-an-outcome-only-once-it-acted-on-it`).
+
+#### Scenario: An outcome no inbox gives
+
+- **WHEN** the engine scenario "submit: a decided record is acted on where the inbox gives nothing of it" fails a change's submission in the fake merge queue's record alone, then has a later inbox give the same failure
+- **THEN** the settle sends the change back to code once with the record's words, its recipient is delivered the failure once, and the later inbox's outcome is confirmed with no act
+
+### Requirement: An entry decided after a lost answer is the place's submission
+
+Where a place waits on its caller after a refusal, and the records hold a decided entry of its branch newer than the newest one before the submit, a settle SHALL make that entry the place's submission and act on its end (`an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it`).
+
+#### Scenario: The submit's entry failed before flume read it
+
+- **WHEN** the engine scenario "submit: an entry decided after a lost answer is acted on" loses the answer of a fix's submit, whose entry the fake merge queue makes and then fails, and in another run withdraws, before the next settle
+- **THEN** that settle acts on the failure as the submission's, or leaves the fix waiting with the withdrawal, its recipient is delivered it once, and the fake merge queue is given one submit
+
+### Requirement: A place whose submission the merge queue does not hold waits on its caller
+
+Where a settle's reads are answered and give no live entry of the place, no open request of it and no outcome to act on, and the place waits on its submission alone, it SHALL wait on its caller, its words naming what the records hold. A read with no answer SHALL change nothing (`a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes`).
+
+#### Scenario: Nothing in the merge queue
+
+- **WHEN** the engine scenario "submit: a place the merge queue holds nothing of waits on its caller and stalls" removes a submitted fix's entry from the fake merge queue, settles, and settles again after five minutes
+- **THEN** the first settle gives the fix waiting on a retry of the submission, its words saying that the merge queue holds nothing of it, and the second delivers the stall once
+
+#### Scenario: A place an older flume left so
+
+- **WHEN** the engine scenario "submit: a place an older flume left submitted waits on its caller" reads a bolt's document with three submits, no entry, no request and no verdict, whose set-aside entry the records hold failed
+- **THEN** the next settle has the bolt wait on its caller, its words naming that entry and its failure
+
+#### Scenario: A read with no answer
+
+- **WHEN** the engine scenario "submit: a merge queue that does not answer changes no submitted place" makes the fake merge queue unreadable for an hour of the fake clock
+- **THEN** the fix's line says `submitted` as before, and no stall is delivered
+
+### Requirement: A live entry read during that wait becomes the place's submission
+
+Where a place waits because the merge queue held nothing of it, and a settle reads a live entry of its branch on its base, whoever sent it, that entry SHALL become the place's submission and the wait SHALL end (`a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes`).
+
+#### Scenario: A hand sends the branch
+
+- **WHEN** the engine scenario "submit: a hand's entry ends the wait and is followed to its landing" submits a waiting fix's branch by hand, settles, lands it and settles
+- **THEN** the first settle ends the wait and the line says `submitted`, the second ends the fix's work, landed, and flume made no submit more
+
+### Requirement: A submission withdrawn for a newer entry of its branch is told, and the newer one followed
+
+Where the place's undecided submission is read decided, other than landed, while a newer live entry stands for its branch on its base, a settle SHALL tell the end as an earlier submission's and make the live entry the place's submission. It SHALL count that entry as one submission more, so that each end keeps its own number (`flume-confirms-an-outcome-only-once-it-acted-on-it`).
+
+#### Scenario: A hand's submit withdraws flume's
+
+- **WHEN** the engine scenario "submit: a submission a hand's replaced is told withdrawn, and the hand's followed" submits a fix's branch by hand while submission 1 is open, then withdraws the hand's entry
+- **THEN** the recipient is delivered submission 1 withdrawn and, after the hand's entry is withdrawn, submission 2 withdrawn, each once
+
+### Requirement: A landing set aside ends the work where it landed the place's head
+
+Where flume has submitted a place, and the newest entry of its branch is one flume set aside, landed on its base at the place's own head, a settle SHALL make the place's work over, landed with that entry's commit. A set-aside landing of another head SHALL not (`flume-confirms-an-outcome-only-once-it-acted-on-it`).
+
+#### Scenario: A landing an older flume lost
+
+- **WHEN** the engine scenario "submit: a landing set aside at the place's head ends its work" reads a fix's document with one submit and no entry, whose set-aside entry the records hold landed at the fix's head, and in another run at an older head
+- **THEN** in the first the next settle ends the fix's work, landed with the entry's commit, and in the second the fix waits on its caller
+
+### Requirement: A request the merge queue has not taken in is read at most once in five minutes
+
+While the place's submission is a request with no entry, a settle SHALL read the request once five minutes have passed since its submit or its last read. One that is closed, gone or a draft SHALL have the place wait on its caller, its words saying which. An open one SHALL end such a wait. Status SHALL make no such read (`a-host-fetches-only-for-an-act-even-under-load`).
+
+#### Scenario: The request is closed, gone or a draft
+
+- **WHEN** the engine scenario "submit: a request closed, gone or a draft has its place wait on its caller" closes a fix's request, then takes it away, then gives it as a draft, settling at one, five, ten and fifteen minutes of the fake clock
+- **THEN** the fake merge queue logs no read of the request at one minute and one at each of the others, and from the first read on the fix waits on its caller with words naming the request and its state
+
+#### Scenario: The request is open again
+
+- **WHEN** the same scenario then opens the request again and settles at twenty minutes
+- **THEN** the wait ends and the line says `submitted`
+
+### Requirement: A submit and a take carry the place's priority
+
+Each submit and each take SHALL give the merge queue the priority the place has as it is made, zero and negative numbers too, and flume SHALL choose none. A submit at the own head of the place's live entry SHALL give that entry's priority instead, so that the entry stays (`a-submission-carries-its-places-priority`).
+
+#### Scenario: A change of priority goes with the next submission
+
+- **WHEN** the engine scenario "submit: each submission carries its place's priority" submits a fix of priority 5, whose caller then sets -2, and the fix delivers a new head and is submitted again, and a base place of priority 3 is submitted by name and asked a take
+- **THEN** the fake merge queue logs the submits at 5, -2 and 3 and the take at 3
+
+#### Scenario: The entry given back keeps its priority
+
+- **WHEN** the engine scenario "submit: a submit at a live entry's head names that entry's priority" changes a fix's priority from 5 to 9 while its entry is open, and its caller retries the submission at the same head
+- **THEN** the fake merge queue logs the second submit at 5 and gives the entry back, which stays the fix's submission

@@ -614,7 +614,7 @@ flume retry <place> --submission
 | Flag | |
 |---|---|
 | `--stage <stage>` | The stage to start again; the current one where none is named. The stages after it run again in order. |
-| `--words <words>` | Words for the stage's agent, after the question its stage stopped on; the answer, to an agent kept open for it. |
+| `--words <words>` | Words for the stage's agent, after the words its stage was sent back with and the question it stopped on; the answer, to an agent kept open for it. Kept until an agent has read them, and refused where none would. |
 | `--answers <key>` | The key of the stop-short the words answer, as the inbox and status give it. Taken only while the place waits on that stop-short, once, with words and naming its stage; refused otherwise, before any agent is ended, naming the answer taken, who gave it and when, or the move the place waits on now ([the answer's key](/guides/callers-and-holds/#the-answers-key)). |
 | `--force` | End an agent of the place that is not quiet. |
 | `--submission` | Submit the place's head again, starting no agent. |
@@ -659,6 +659,26 @@ or, where no entry works, the decision standing and its answer.
 of the place but its entry's sessions, ends the hold on that stage and
 starts each session it held. The statechart decides where the run goes
 next, never a retry.
+
+A retry with `--words` is refused, ending and changing nothing, where
+it names the submission, a stage whose prompt has no `{{words}}`, or a
+statechart stage's path that no run waits on hold at. Where readiness
+fails again, it is refused with the step that failed and its words are
+kept for the next retry with none
+([retrying](/guides/callers-and-holds/#retrying)). A retry of a path
+that could not start one of its runs is refused naming that run and why,
+and the others run.
+
+A retry with `--submission` answers by what became of the submit:
+
+| The submit | The answer | Exit |
+|---|---|---|
+| the merge queue took the place's head, gave its open entry back, or holds it landed | done, with the place's status | `0` |
+| the merge queue refused it, or flume could not make it | refused, with the words | `1` |
+| flume host gave no answer | refused: it is not known yet whether the submit was made, and `flume status <place>` says once a settle has read it | `1` |
+
+A submit that the merge queue takes and decides at once, as in conflict
+with the base, answers done.
 
 ## `flume answer`
 
@@ -773,7 +793,9 @@ flume priority <place> <n>
 
 Sets the place's priority, a whole number, negative allowed. A settle
 starts waiting stages by their stream's priority, then their place's,
-highest first, equals in the order they came to wait.
+highest first, equals in the order they came to wait. The merge queue is
+given the priority too: a change of it goes with the place's next
+submission, and the one already queued keeps its own.
 
 ## `flume tidy`
 
@@ -1420,7 +1442,7 @@ takes.
 
 | Exit | |
 |---|---|
-| `0` | a stage delivered or finished, or a submission landed |
+| `0` | a stage delivered or finished, a submission landed, or the place ended with nothing left to submit |
 | `2` | any other end |
 | `3` | still waiting when the timeout passed |
 | `1` | refused |
@@ -1909,8 +1931,8 @@ collects for the session
 | Command | |
 |---|---|
 | `flume needs [--found] [--to <role or address>] <words>` | The stage ends short with the words: it needs an answer. `--found` says it found work a stage before its own must do again instead. `--to` names the role the words are for, one the stage's prompt lists: a role alone, `<role>`, is the place's own stream's, and an address, `<stream>/<role>`, any stream's. The end goes to that role alone, in place of the place's recipients; a name the prompt did not list is refused, naming those it did, and the stage goes on ([asking a role](/guides/callers-and-holds/#asking-a-role)). Where its multiplexer can type into a running agent, the agent is kept open for the answer, but for found work that starts the kind's fix round ([the agent kept open](/guides/callers-and-holds/#the-agent-kept-open)). |
-| `flume ack started --session <id> --transcript <path> --plugin-version <v> [--source <how>]` | The agent started under its identity and secret, in a session with a transcript. `--source` says how the session began, `startup` where none is given. flume takes it only where the agent runs the program its start recorded and every variable of the record matches. Otherwise it refuses, naming each variable that differed and whether the program did, and starts a settle of the place. |
-| `flume ack received --digest <hex> [--mode <mode>]` | The agent received a prompt, by the SHA-256 digest of its text with paste tags taken off and whitespace collapsed. At the start's first prompt, where its start passed a mode, flume takes it only where `--mode` names that mode as the program names it. Otherwise it refuses, naming the mode asked and the one given, records the start begun without its settings and starts a settle of the place. A later prompt compares no mode. |
+| `flume ack started --session <id> --transcript <path> --plugin-version <v> [--source <how>]` | The agent started under its identity and secret, in a session with a transcript. `--source` says how the session began, `startup` where none is given. flume takes it only where the agent runs the program its start recorded and every variable of the record matches. Otherwise it refuses, naming each variable that differed and whether the program did, and starts a settle of the place. It reads the start's record from the file `FLUME_RECORD` names and needs no answer from flume host; where the variable is unset, it asks flume host for the record. |
+| `flume ack received --digest <hex> [--mode <mode>]` | The agent received a prompt, by the SHA-256 digest of its text with paste tags taken off and whitespace collapsed. At the start's first prompt, where its start passed a mode, flume takes it only where `--mode` names that mode as the program names it. Otherwise it refuses, naming the mode asked and the one given, records the start begun without its settings and starts a settle of the place. A later prompt compares no mode. It reads the start's record where `flume ack started` does. |
 | `flume ack launched -- <program> [<argument>…]` | flume's launcher, of a command stage's run and of an agent whose program has no profile of its own, which a terminal runs in the program's place under the start's `FLUME_AGENT` and `FLUME_SECRET`. It finds the program as a command does, a path as given or the first file of that name on `PATH` that is not flume itself, and compares the start with its environment, each variable of the start's record and the program, found the same way. It writes its word once, in `ran/<identity>/launched.json` of the place's own folder: when, whether the start matched, each variable that differed, by its name alone, whether the program differed, and `pid`, its own process. Where the start matched, it becomes the program in that same process, its arguments whole: a command with `FLUME_AGENT` and `FLUME_SECRET` unset, so it runs as its own process and cannot speak as its start; an agent with both kept, so it can stop short through flume, its start taken once the terminal reads its program running in that process and waiting. Otherwise it runs nothing, an agent's place is settled through flume host, and it exits `125`, saying how the start began otherwise. A second launcher under one start, as one a person runs by hand in the pane, writes nothing, runs nothing and exits `125`, naming the process the first became; with no live start under its identity and secret, it writes nothing and runs nothing. |
 | `flume ack leased -- <command> [<argument>…]` | The lease of a start the printed command printed, which each line it prints runs first, before the hold's and the launcher's words. One whose secret is not its start's is refused, running nothing. Otherwise it writes the start's lease, `printed/<identity>.lease` in the place's own folder, runs its command as its one child, renews the lease every twenty seconds for sixty while the child runs, and at the child's exit writes the lease ended with its code, 128 and the signal for a child a signal ended, asks flume host to settle the place, and exits with that code. A lease whose holder is itself ended lapses once its time passes, and the start is read exited ([how flume hears an agent's exit](/guides/places-and-herdr/#how-flume-hears-an-agents-exit)). |
 | `flume ack exited <code>` | The command of a command stage's run exited with `<code>`: it records `{"exit": <code>}` in `ran/<identity>/exit.json` of the place's own folder and asks flume host to settle the place, as an agent's quiet does. One whose secret is not its start's is refused, and writes nothing. |

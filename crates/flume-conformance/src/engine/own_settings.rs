@@ -23,7 +23,7 @@ use flume_core::Retry;
 use flume_fakes::FakeAgent;
 use flume_seams::*;
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
@@ -257,6 +257,19 @@ pub(super) fn own_passed(world: &World, identity: &Identity) -> Result<Option<Va
     serde_json::from_str(text)
         .map(Some)
         .map_err(|error| format!("{identity}'s own file is no JSON: {error}"))
+}
+
+/// The command of the first code start of the fix `id` lists its start's
+/// record and no other file.
+fn lists_its_record_alone(world: &World, id: &PlaceId, command: &AgentCommand) -> Outcome {
+    let code = World::identity("fix", "one", "code", 1);
+    let record = flume_core::record_path(&world.store.folder(id), &code);
+    ensure_eq!(
+        command.files.keys().collect::<Vec<_>>(),
+        vec![&record],
+        "the files the command lists"
+    );
+    Ok(())
 }
 
 /// Where the current agent's own setting `key` of `agent`'s came from.
@@ -880,11 +893,7 @@ fn nothing_where_no_layer_gives_own_settings(_: &()) -> Outcome {
         "the command passes own settings: {:?}",
         command.args
     );
-    ensure!(
-        command.files.is_empty(),
-        "files listed: {:?}",
-        command.files
-    );
+    lists_its_record_alone(&world, &id, &command)?;
     ensure_eq!(world.agent.log.count("own"), 0, "keys the fake was given");
     let start = start_of(&world, &id, "code")?;
     ensure_eq!(start.own, None, "the start's own settings");
@@ -904,11 +913,7 @@ fn a_file_that_gives_no_key(_: &()) -> Outcome {
         .set_every_agent(by_file("agent", HOST_FILE, json!({}), json!({})));
     let id = fix_begun(&world, &launch("fix", "one", Some("mend it")))?;
     let command = opened(&world, &World::identity("fix", "one", "code", 1))?;
-    ensure!(
-        command.files.is_empty(),
-        "files listed: {:?}",
-        command.files
-    );
+    lists_its_record_alone(&world, &id, &command)?;
     ensure_eq!(world.agent.log.count("own"), 0, "keys the fake was given");
     let own = start_of(&world, &id, "code")?
         .own
@@ -1201,11 +1206,7 @@ fn an_entry_for_a_program_no_stage_runs(_: &()) -> Outcome {
         "code"
     );
     let command = opened(&world, &World::identity("fix", "one", "code", 1))?;
-    ensure!(
-        command.files.is_empty(),
-        "files listed: {:?}",
-        command.files
-    );
+    lists_its_record_alone(&world, &id, &command)?;
     ensure_eq!(world.agent.log.count("own"), 0, "keys the fake was given");
     ensure_eq!(start_of(&world, &id, "code")?.own, None, "the start's own");
     Ok(())
@@ -1362,9 +1363,10 @@ fn a_named_file_not_passed(_: &()) -> Outcome {
     let code = World::identity("fix", "one", "code", 1);
     let command = opened(&world, &code)?;
     let own = FakeAgent::own_file(&world.store.folder(&id), &code);
+    let record = flume_core::record_path(&world.store.folder(&id), &code);
     ensure_eq!(
-        command.files.keys().collect::<Vec<_>>(),
-        vec![&own],
+        command.files.keys().collect::<BTreeSet<_>>(),
+        BTreeSet::from([&own, &record]),
         "the files the command lists"
     );
     ensure!(

@@ -193,7 +193,7 @@ use crate::version::Version;
 use flume_seams::{
     BaseLives, BaseRevision, BranchClosed, BranchOpened, Confirmed, Contester, CopiesRead,
     Forecast, Inbox, LandsOn, LastRead, MergeQueue, Owed, PassedOver, PlaceRef, ReadAcross,
-    ReadyStep, RemoteCopy, RepositoryRead, Revision, Seconds, Stepped, Submission,
+    ReadyStep, RemoteCopy, RepositoryRead, RequestRead, Revision, Seconds, Stepped, Submission,
     SubmissionOutcome, SubmissionRead, SubmissionState, SubmitHead, Submitted, WorktreeClaimed,
     WorktreeReleased,
 };
@@ -868,6 +868,8 @@ fn newest_read(branch: &str, newest: Option<Value>) -> SubmissionRead {
                 target: text(&record, "branch").unwrap_or_default(),
                 state,
                 request: request(&record),
+                head: head(&record),
+                priority: priority(&record),
             },
         },
         (None, _) => SubmissionRead::CouldNotRead {
@@ -944,6 +946,58 @@ fn request(record: &Value) -> Option<String> {
     let from = record.get("from").and_then(|from| text(from, "worktree"))?;
     let number = from.strip_prefix("pull/")?;
     number.parse::<u64>().is_ok().then(|| number.to_string())
+}
+
+/// The head a record's submission was made at, none where it gives none.
+fn head(record: &Value) -> Option<Revision> {
+    text(record, "head").map(Revision::new)
+}
+
+/// The priority a record's submission was made with, none where it gives
+/// none (a-submission-carries-its-places-priority).
+fn priority(record: &Value) -> Option<i64> {
+    record.get("priority").and_then(Value::as_i64)
+}
+
+/// Where the pull request `asked` stands, from what sluice printed of it:
+/// not held where it is closed or decided, a draft, which sluice takes in
+/// no more, another pull request's or none at all, by the kind of sluice's
+/// error; held in any other state; and any other answer could not be read.
+fn request_of(asked: &str, stdout: &str, stderr: &str) -> RequestRead {
+    let unread = || RequestRead::CouldNotRead {
+        reason: format!(
+            "pull request #{asked} could not be read: {}",
+            refusal(stdout, stderr)
+        ),
+    };
+    let not_held = |words: String| RequestRead::NotHeld { words };
+    let Ok(answer) = serde_json::from_str::<Value>(stdout.trim()) else {
+        return unread();
+    };
+    if let Some(error) = answer.get("error") {
+        return match text(error, "kind").as_deref() {
+            Some("not_found") => not_held(format!(
+                "sluice holds no pull request #{asked}: {}",
+                refusal(stdout, stderr)
+            )),
+            _ => unread(),
+        };
+    }
+    let (Some(number), Some(state)) = (request(&answer), text(&answer, "state")) else {
+        return unread();
+    };
+    if number != asked {
+        return not_held(format!(
+            "sluice holds pull request #{number}, not pull request #{asked}"
+        ));
+    }
+    if ["closed", "landed", "failed", "conflict"].contains(&state.as_str()) {
+        return not_held(format!("pull request #{asked} is {state}"));
+    }
+    match answer.get("draft").and_then(Value::as_bool) {
+        Some(true) => not_held(format!("pull request #{asked} is a draft")),
+        _ => RequestRead::Held,
+    }
 }
 
 /// Whether a record was submitted from `branch`: by a worktree on it, or
@@ -1345,6 +1399,8 @@ impl Sluice {
             target: target.into(),
             state,
             request: request(&entry),
+            head: head(&entry),
+            priority: priority(&entry),
         };
         if !matches!(
             submission.state,
@@ -1370,7 +1426,7 @@ impl Sluice {
 }
 
 impl MergeQueue for Sluice {
-    fn submit(&self, place: &PlaceRef, head: &SubmitHead) -> Submitted {
+    fn submit(&self, place: &PlaceRef, head: &SubmitHead, priority: i64) -> Submitted {
         // A base place's branch is submitted by name from the repository,
         // which holds no worktree of it, and every other place from its
         // worktree (a-submission-by-name-is-the-branchs-own-work).
@@ -1384,9 +1440,10 @@ impl MergeQueue for Sluice {
                 &place.base,
                 Some(branch),
                 &place.drive,
+                priority,
             ),
             SubmitHead::Worktree { .. } => {
-                ask::submit(&place.location, &place.base, None, &place.drive)
+                ask::submit(&place.location, &place.base, None, &place.drive, priority)
             }
         };
         self.submitted(place, &ask, &place.branch, &place.base, false)
@@ -1400,7 +1457,7 @@ impl MergeQueue for Sluice {
         Some(REFRESH.into())
     }
 
-    fn take(&self, place: &PlaceRef, _revision: &Revision) -> Submitted {
+    fn take(&self, place: &PlaceRef, _revision: &Revision, priority: i64) -> Submitted {
         // The base by name into the base place's branch, from the
         // repository, which holds no worktree of either; sluice takes the
         // base's head as it stands, which flume read as the revision.
@@ -1409,6 +1466,7 @@ impl MergeQueue for Sluice {
             &place.branch,
             Some(&place.base),
             &place.drive,
+            priority,
         );
         self.submitted(place, &ask, &place.base, &place.branch, true)
     }
@@ -1482,6 +1540,29 @@ impl MergeQueue for Sluice {
             .and_then(|from| text(from, "head").or_else(|| text(from, "worktree")))
             .unwrap_or_default();
         newest_read(&from, record)
+    }
+
+    /// Where the pull request of the place's worktree stands, asked of
+    /// sluice host in one `submit` ask with `status`, which submits
+    /// nothing: no other read of sluice's gives a request that it has not
+    /// taken in. sluice reads one of a worktree alone, so a place with none,
+    /// a base place, could not be read.
+    fn read_request(&self, place: &PlaceRef, request: &str) -> RequestRead {
+        if !Path::new(&place.location).is_dir() {
+            return RequestRead::CouldNotRead {
+                reason: format!(
+                    "sluice reads a pull request from its worktree, and {} has none, so pull request #{request} is unread",
+                    place.branch
+                ),
+            };
+        }
+        let ask = ask::request_status(&place.location, &place.base);
+        match self.host().and_then(|host| host.submitted(&ask)) {
+            Ok(output) => request_of(request, &output.stdout, &output.stderr),
+            Err(reason) => RequestRead::CouldNotRead {
+                reason: format!("pull request #{request} could not be read: {reason}"),
+            },
+        }
     }
 
     fn inbox(&self, place: &PlaceRef) -> Inbox {
@@ -2117,9 +2198,107 @@ mod tests {
             "folder": location,
             "branch": "main",
             "drive": drive,
+            "priority": 0,
             "no_wait": true,
             "json": true,
         })
+    }
+
+    /// merge-queue-profile's "Three submits".
+    #[test]
+    fn a_submit_names_its_places_priority() {
+        let (seam, host, _) = StandInHost::new(Some("0.122.0"), answers_each);
+        let place = host.place();
+        let by_name = SubmitHead::Branch {
+            branch: "train/a".into(),
+            revision: Revision::new("aaa111"),
+        };
+        seam.submit(&place, &from_its_worktree(), 5);
+        seam.submit(&place, &by_name, 0);
+        seam.take(&place, &Revision::new("bbb222"), -3);
+        let named: Vec<Value> = host
+            .asks()
+            .iter()
+            .map(|ask| ask["priority"].clone())
+            .collect();
+        assert_eq!(
+            named,
+            [5, 0, -3].map(|priority| serde_json::json!(priority)),
+            "{:?}",
+            host.asks()
+        );
+    }
+
+    /// merge-queue-profile's "A record with both, and an old one".
+    #[test]
+    fn a_record_gives_its_head_and_priority() {
+        let read = |record: Value| match newest_read("fix/one", Some(record)) {
+            SubmissionRead::Found { submission } => (submission.head, submission.priority),
+            other => panic!("the record read {other:?}"),
+        };
+        let old = serde_json::json!({ "id": 7, "branch": "main", "state": "waiting" });
+        assert_eq!(read(old.clone()), (None, None), "an old record");
+        let mut both = old;
+        both["head"] = serde_json::json!("aaa111");
+        both["priority"] = serde_json::json!(4);
+        assert_eq!(read(both), (Some(Revision::new("aaa111")), Some(4)));
+    }
+
+    /// merge-queue-profile's "Each answer" and "Another pull request".
+    #[test]
+    fn a_request_is_read_by_sluices_status_of_it() {
+        let request = |answer: Value, code: i32| {
+            let (seam, host, ran) = StandInHost::answering(
+                Some("0.122.0"),
+                std::sync::Arc::new(move |_: &Value| {
+                    Some(submitted_lines(&format!("{answer}\n"), code))
+                }),
+            );
+            let place = host.place();
+            std::fs::create_dir_all(&place.location).expect("the worktree");
+            let read = seam.read_request(&place, "56");
+            assert_eq!(
+                host.asks(),
+                vec![serde_json::json!({
+                    "ask": "submit",
+                    "folder": place.location,
+                    "branch": "main",
+                    "status": true,
+                    "json": true,
+                })]
+            );
+            assert_eq!(ran_lines(&ran), Vec::<String>::new());
+            read
+        };
+        let stands = |number: u64, state: &str, draft: bool| {
+            serde_json::json!({
+                "pull_request": number, "branch": "main", "state": state,
+                "head": "aaa111", "draft": draft,
+            })
+        };
+        let error = |kind: &str| serde_json::json!({ "error": { "kind": kind, "message": "nothing submitted" } });
+        assert_eq!(
+            request(stands(56, "waiting for its checks", false), 0),
+            RequestRead::Held
+        );
+        let closed = serde_json::json!({ "pull_request": 56, "branch": "main", "state": "closed" });
+        for (answer, code, why) in [
+            (stands(56, "waiting for its checks", true), 0, "draft"),
+            (closed, 1, "closed"),
+            (error("not_found"), 1, "nothing submitted"),
+            (stands(57, "waiting", false), 0, "#57"),
+        ] {
+            match request(answer, code) {
+                RequestRead::NotHeld { words } => {
+                    assert!(words.contains("#56") && words.contains(why), "{words}")
+                }
+                other => panic!("{why} read {other:?}"),
+            }
+        }
+        assert!(matches!(
+            request(error("internal"), 1),
+            RequestRead::CouldNotRead { reason } if reason.contains("#56")
+        ));
     }
 
     #[test]
@@ -2169,7 +2348,7 @@ mod tests {
         };
         for head in [from_its_worktree(), by_name] {
             assert_eq!(
-                seam.submit(&place, &head),
+                seam.submit(&place, &head, 0),
                 Submitted::Refused {
                     reason: "sluice 0.95.1 is too old to be handed this work; flume needs sluice 0.114.0 or later, the first release that takes a submission's drive".into(),
                 },
@@ -2193,7 +2372,7 @@ mod tests {
         ];
         for (version, said) in named {
             let (seam, host, ran) = StandInHost::new(version, answers_each);
-            let Submitted::Refused { reason } = seam.submit(&host.place(), &from_its_worktree())
+            let Submitted::Refused { reason } = seam.submit(&host.place(), &from_its_worktree(), 0)
             else {
                 panic!("{version:?} was handed the work");
             };
@@ -2215,7 +2394,7 @@ mod tests {
     fn a_sluice_that_takes_no_drive_is_handed_no_work() {
         for version in ["0.97.0", "0.113.0", "0.0.0", "0.114.0-rc.1"] {
             let (seam, host, ran) = StandInHost::new(Some(version), answers_each);
-            let Submitted::Refused { reason } = seam.submit(&host.place(), &from_its_worktree())
+            let Submitted::Refused { reason } = seam.submit(&host.place(), &from_its_worktree(), 0)
             else {
                 panic!("{version} was handed the work");
             };
@@ -2238,7 +2417,7 @@ mod tests {
         for version in ["0.114.0", "0.122.0", "0.122.0-bolt.a-bolt.1", "1.0.0"] {
             let (seam, host, ran) = StandInHost::new(Some(version), answers_each);
             let place = host.place();
-            let Submitted::Submitted { submission } = seam.submit(&place, &from_its_worktree())
+            let Submitted::Submitted { submission } = seam.submit(&place, &from_its_worktree(), 0)
             else {
                 panic!("{version} was handed no work");
             };
@@ -2265,7 +2444,7 @@ mod tests {
         for place in [attached, host.place()] {
             assert!(
                 matches!(
-                    seam.submit(&place, &from_its_worktree()),
+                    seam.submit(&place, &from_its_worktree(), 0),
                     Submitted::Submitted { .. }
                 ),
                 "{place:?}"
@@ -2309,7 +2488,8 @@ mod tests {
             submitted_lines(&format!("{document}\n"), 7)
         }
         let (seam, host, _) = StandInHost::new(Some("0.122.0"), claimed);
-        let Submitted::Refused { reason } = seam.submit(&host.place(), &from_its_worktree()) else {
+        let Submitted::Refused { reason } = seam.submit(&host.place(), &from_its_worktree(), 0)
+        else {
             panic!("a claimed submit was taken");
         };
         assert!(
@@ -2687,6 +2867,8 @@ mod tests {
                         commit: Revision::new("e5e5")
                     },
                     request: None,
+                    head: None,
+                    priority: None,
                 }
             }
         );
@@ -3063,7 +3245,7 @@ mod tests {
                 seam.read_submissions(&place.repository, &["fix/one"]);
             }),
             ("submit", |seam, place| {
-                seam.submit(place, &from_its_worktree());
+                seam.submit(place, &from_its_worktree(), 0);
             }),
             ("claim", |seam, place| {
                 seam.claim_worktree(place);

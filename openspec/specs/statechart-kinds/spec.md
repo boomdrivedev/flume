@@ -34,8 +34,8 @@ stage template's text alone and read as before.
 A launch of a statechart kind SHALL be refused, naming it and making
 nothing, where its statechart names a template other than `stage` and
 `command`, a rule other than `every-file`, an evidence other than
-`region.entered`, `place.submission` and `place.submissions`, or any
-effect (4, 175, 178).
+`region.entered`, `place.submission`, `place.submissions` and
+`stage.exit`, or any effect (4, 175, 178).
 
 #### Scenario: A template flume does not bind
 
@@ -231,7 +231,8 @@ stage ended SHALL be ended once quiet (31, 112, 131, 175).
 
 Once every top region of a statechart holds a final state and no
 session of its place is live, a place whose kind lands SHALL be
-submitted as after a last stage's delivery, and one whose kind does not
+submitted as after a last stage's delivery, or end where it holds no
+change against its base, and one whose kind does not
 land SHALL wait on its caller, or end done for a role's run (111, 114,
 130, 176).
 
@@ -244,6 +245,11 @@ land SHALL wait on its caller, or end done for a role's run (111, 114,
 
 - **WHEN** a statechart kind that does not land reaches a final state in each top region
 - **THEN** the place waits on its caller, whose done makes its work over (114, 130)
+
+#### Scenario: Nothing changed
+
+- **WHEN** a kind that lands reaches a final state in each top region, and its branch holds no commit
+- **THEN** the place's work is over as `done` and the merge queue is asked for no submission
 
 ### Requirement: The submission's outcome is evidence
 
@@ -353,3 +359,83 @@ Each session SHALL have at most one run, a session that waits for room counting 
 
 - **WHEN** over the fakes, on a host of one agent whose fake drive store speaks versions 1, 2 and 3, build's second session waits for room while its first works, and the first delivers so build passes under a join of `any`
 - **THEN** build's second session reads stopped, and the store holds its `RoomWaitEnded` before test's session's `StageStarted` (30, 70, 175)
+
+### Requirement: A command's exit is evidence
+
+`stage.exit` SHALL read the exit of a command stage's run, an integer, for the transitions of the state that runs it, once that run ended with an exit recorded. It SHALL read nothing for a stage of agents, for a run that works or stopped with no exit recorded, for one that began otherwise than recorded, and in any other state (`each-atom-is-bound-to-one-operation-of-one-seam`).
+
+#### Scenario: A guard reads an exit
+
+- **WHEN** update@1's `main.move` has `{ when = { ev = "stage.exit", is = 4 }, to = "passed" }`, and its run exits 4
+- **THEN** the region `main` moves to `passed` and no agent opens
+
+#### Scenario: An exit no guard names
+
+- **WHEN** that `main.move` also has `{ when = { final = "failed" }, to = "fix" }`, and its run exits 2
+- **THEN** the run reads `failed` and `main.fix`'s agent starts with the failure's words
+
+#### Scenario: The exit is read before the failure
+
+- **WHEN** `main.move` lists its transition on `failed` before its transition on the exit 4, and its run exits 4
+- **THEN** the region moves to `passed`, and `main.fix` never starts
+
+#### Scenario: A kind that does not read the exit
+
+- **WHEN** update@1, which reads no `stage.exit`, has its move exit 4
+- **THEN** the run reads `failed` and `main.fix`'s agent starts, as for any exit but 0
+
+#### Scenario: A start that differed
+
+- **WHEN** the launcher's word says that the move began otherwise than recorded, and an exit 4 is recorded
+- **THEN** no guard on the exit holds, and the run's failure goes to `main.fix`
+
+### Requirement: A retry of a run ends each hold that kept it
+
+A retry that starts a run on hold SHALL end, in the write that starts it, the hold on the run's name and the hold on its stage's path. No later entry of the stage SHALL wait on either. A hold that kept nothing of the run SHALL stand (`a-stage-or-submission-on-hold-runs-only-on-a-retry-that-names-it`).
+
+#### Scenario: The stage's hold ends by a retry of its run
+
+- **WHEN** the engine scenario "statechart: a retry of a held run ends its stage's hold, and the next entry runs" launches a kind with its stage's path on hold, retries the run by its name, and has the kind enter the stage again
+- **THEN** the place holds no hold after the retry, and the second entry's run starts with no retry
+
+#### Scenario: A hold put after the run began
+
+- **WHEN** the engine scenario "statechart: a retry of a run no hold kept leaves the stage's hold" retries a lost run of a stage whose path a caller held after the run began
+- **THEN** the run starts and the hold on the path stands
+
+### Requirement: The other held runs of an entry stay held
+
+Where a retry of one run ends its stage's hold, each other run of the entry that only that hold kept SHALL stay on hold, by a hold on its own name with the same words, since and maker, ended by a retry of that run (`a-stage-or-submission-on-hold-runs-only-on-a-retry-that-names-it`).
+
+#### Scenario: Two runs, one retried
+
+- **WHEN** the engine scenario "statechart: a retry of one held run leaves its siblings on hold" holds a stage's path whose entry has two runs, retries the first by its name, reads status, and retries the second by its name
+- **THEN** after the first retry one agent runs and the second run is on hold with the hold's words and since, and after the second retry both run and the place holds no hold
+
+### Requirement: A retry by a stage's path gives its words to each run it starts
+
+A retry naming a stage's path SHALL give its words to each run that it starts, each run's own question before them. It SHALL be refused, saying why and with the hold standing, where it has words and the hold alone keeps no run of the stage. Where a run's start is refused, the retry SHALL be refused naming that run and why, and the others SHALL run (`a-retry-runs-the-stage-it-names-afresh-with-its-words`).
+
+#### Scenario: One run and two
+
+- **WHEN** the engine scenario "statechart: a retry by the stage's path gives each run it starts the words" holds a stage's path of one agent, and in another run of two, and retries the path with words
+- **THEN** the prompt of each agent opened holds the words
+
+#### Scenario: No run to read them
+
+- **WHEN** the engine scenario "statechart: a retry with words of a stage with no run on hold is refused" holds a stage's path before the kind enters it and retries the path with words, then with none
+- **THEN** the first is refused saying that no run of the stage is there to read them, and the hold stands, and the second ends the hold
+
+### Requirement: A stage sent back gives each run its words until it passes
+
+Each run of the first entry whose sessions run agents after a send-back SHALL keep the send-back's words. A later entry of a stage whose last entry did not pass SHALL keep that entry's, where no newer send-back gave others (`a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound`).
+
+#### Scenario: A run that never began
+
+- **WHEN** the engine scenario "statechart: a run sent back keeps its words through a start that never began" conflicts a statechart place's submission, has the start of `main.build#2/1` never begin, and its caller retries it with words
+- **THEN** its agent's prompt holds the merge queue's words, then the retry's
+
+#### Scenario: Entered again from a decision
+
+- **WHEN** the engine scenario "statechart: a stage entered again after a stop keeps the words it was sent back with" stops a sent-back stage's entry at a decision whose answer enters it again
+- **THEN** the new entry's agent gets the words that the last entry was sent back with

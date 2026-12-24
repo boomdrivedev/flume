@@ -181,7 +181,10 @@ pub trait DriveStores: Send + Sync {
     /// commit. Each refusal names the drive and why. `store(HOST_STORE)`
     /// gives flume's store of the host, `flume_host`, which belongs to no
     /// drive ([`crate::HOST_STORE`];
-    /// a-hosts-own-bookkeeping-stays-apart-from-every-drive).
+    /// a-hosts-own-bookkeeping-stays-apart-from-every-drive). A store that
+    /// can be read is the same `Arc` at each call until it is opened again,
+    /// and another from then on, since a reader keeps its position in one
+    /// opening of a store (a-reader-keeps-its-own-position).
     fn store(&self, drive: &str) -> Arc<dyn DriveStore>;
 
     /// Each drive whose store is open, in order of id. It never answers

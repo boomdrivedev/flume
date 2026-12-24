@@ -392,9 +392,10 @@ question and the answer its words (45, 49, 51, 77, 179, 198, 207).
 
 A fresh start the core makes on its own of a stage, after a spent
 account its program carries no conversation from or after a start
-begun without its settings, SHALL carry after flume's own words the
-words its earlier start was given and each answer that start took in
-its session, in order (42, 146, 161).
+begun without its settings, SHALL carry the words the stage was sent
+back with, then flume's own words, then the other words its earlier
+start was given and each answer that start took in its session, in
+order (42, 146, 161).
 
 #### Scenario: Spent after an answer
 
@@ -804,6 +805,25 @@ Where the agent of a start closed never begun has stayed not quiet, or unread, f
 - **WHEN** the engine scenario `late opens: an agent that starts late is counted and stopped once quiet` runs
 - **THEN** `ops` gets no `outlives` end
 
+### Requirement: A start goes on from a word written while flume host was silent
+
+Where an agent said that it is up while flume host was slow or away, flume host SHALL read that word at its next look at the place, within its watch's bound once it answers again. It SHALL move the start on with no act of a caller, and SHALL NOT wait for the stage's limit (`flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it`, `flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages`).
+
+#### Scenario: flume host is silent for longer than the hook may take
+
+- **WHEN** a fix's code agent starts while flume host answers nothing, its SessionStart and UserPromptSubmit hooks run, and flume host answers again only after more than the 20 seconds that Claude Code gives each hook
+- **THEN** the code stage reads begun within a few of the watch's bounds, with no settle, retry or other act asked and nothing said by the agent again
+
+#### Scenario: flume host is away
+
+- **WHEN** a fix's code agent starts while no flume host runs, its SessionStart hook runs, and flume host is then started
+- **THEN** the code stage reads started within a few of the watch's bounds, with no act asked, and it is not closed never begun
+
+#### Scenario: The prompt is typed once the word is read
+
+- **WHEN** a fix's fake agent waits at its empty prompt with no started word through a settle, its word is then written, and the host is settled at its watch's bound
+- **THEN** the first settle sends nothing, the next sends the prompt once, and the stage reads begun once the prompt is received
+
 ### Requirement: A notice names a forced end only where flume takes it
 
 The notice of an agent that outlives its start SHALL name the command that ends the agent by force only where flume would take it. While the terminal has not answered for an unanswered start of the place, whichever start the end is of, it SHALL name none and say that there is nothing to run (`each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one`).
@@ -817,3 +837,64 @@ The notice of an agent that outlives its start SHALL name the command that ends 
 
 - **WHEN** the engine scenario `late opens: a busy agent beside an unanswered start is said with no command` runs a statechart stage of two sessions past the limit, the agent of one working after its start closed never begun and the open of the other unanswered
 - **THEN** the notice of the working agent says that there is nothing to run, naming the unanswered start and no command that ends the agent, and a forced stop and a forced retry are each refused naming the unanswered start
+
+### Requirement: Work sent back keeps the words it was sent back with
+
+A stage that a failed or conflicting submission or found work sent back SHALL keep those words, held by the place from the write that sends it back. Each fresh agent of the stage, whoever starts it, SHALL get them first in its words, once (`a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound`, `a-retry-runs-the-stage-it-names-afresh-with-its-words`).
+
+#### Scenario: A conflict, and a start that never began
+
+- **WHEN** the engine scenario "fix round: a conflict's words outlive a start that never began" puts a fix's submission in conflict, has the start of its fix round never begin, and its caller retries the stage with no words
+- **THEN** the fresh agent's prompt holds the merge queue's words whole, the files contested and the base's revision tested against, once
+
+#### Scenario: Found work, and a start that never began
+
+- **WHEN** the engine scenario "fix round: a finding's words outlive a start that never began" has a change's verify find work, the start of code never begin, and its caller retry code with no words
+- **THEN** the fresh agent's prompt holds the findings, once
+
+#### Scenario: A hold, and the send-back made under it
+
+- **WHEN** the engine scenario "fix round: a hold keeps the words of a send-back" holds a change's code while its submission is open, fails the submission, and retries code by its name
+- **THEN** code stays on hold with no agent opened until the retry, and the fresh agent's prompt holds the merge queue's words
+
+#### Scenario: flume's own fresh start
+
+- **WHEN** the engine scenario "fix round: flume's own fresh start keeps the words of a send-back" has the fix round's agent stop at its account's usage limit, its conversation not carried
+- **THEN** the next agent's prompt holds the merge queue's words once, then flume's words
+
+### Requirement: A send-back's words stand until others replace them
+
+The words a stage was sent back with SHALL stand through a start that never began, a wait for room, a hold, a stop-short, each repetition of the stage and its delivery. Only a later send-back SHALL replace them, one past the kind's bound too, and only a retry of an earlier stage SHALL clear them (`a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound`).
+
+#### Scenario: Each repetition
+
+- **WHEN** the engine scenario "repeating stages: each repetition of a stage sent back gets the words" has verify untick a task of each of two groups and find work
+- **THEN** the prompt of each of code's two repetitions holds the findings
+
+#### Scenario: Past the kind's bound
+
+- **WHEN** the engine scenario "fix round: a retry past the bound gets the last failure's words" fails a place's submission once more than its kind allows, with other words, and its caller retries the fix stage
+- **THEN** the fresh agent's prompt holds the last failure's words and none of the one before
+
+### Requirement: A fresh agent reads the send-back, the question and the answer in order
+
+A fresh agent's words SHALL be, in order, the words its stage was sent back with, flume's own where flume makes the start, the question that the stage's last agent stopped with, and the retry's words. An agent still open, and one resumed in its session, SHALL get the question with the answer alone (`a-retry-runs-the-stage-it-names-afresh-with-its-words`).
+
+#### Scenario: A fresh agent takes the answer
+
+- **WHEN** the engine scenario "fix round: a fresh agent after a stop-short gets the send-back, the question and the answer" has a fix round's agent stop short needing an answer, let go at its time, and its caller retry with an answer
+- **THEN** the fresh agent's prompt holds the merge queue's words, then the question, then the answer, each once
+
+#### Scenario: The agent kept open takes it
+
+- **WHEN** the engine scenario "fix round: an agent kept open gets the answer alone" has the caller answer while that agent is kept open
+- **THEN** the words typed into its session hold the question and the answer, and none of the merge queue's
+
+### Requirement: The held stage's words
+
+A held stage SHALL carry the words it was sent back with, and the question and the words of a retry whose start has not begun, each left out of the JSON where none. A document written before either SHALL read with none (`a-retry-runs-the-stage-it-names-afresh-with-its-words`).
+
+#### Scenario: Round trips, and an older document
+
+- **WHEN** the unit test `a_stages_kept_words_round_trip` writes to JSON and reads back a stage with each, then reads one written before the fields
+- **THEN** the first equals the value written, and the second reads with none

@@ -147,11 +147,11 @@
 //! (a-connected-host-registers-the-repositories-its-configuration-gives-each-drive).
 
 use crate::host::repositories::Repositories;
-use crate::line::{Bounds, Lines};
+use crate::line::{Bounds, Lines, Until};
 use crate::resident::LeadAsk;
 use crate::resident::{Say, GATHER};
 use flume_core::{Answer, Engine};
-use flume_seams::{DriveStore, DriveStores, Event, PlaceFacts, PlaceId};
+use flume_seams::{DriveStore, DriveStores, Event, NotMade, PlaceFacts, PlaceId};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -450,6 +450,8 @@ impl SocketDrive {
 /// a-hosts-own-bookkeeping-stays-apart-from-every-drive).
 pub struct SocketDrives {
     socket: Result<PathBuf, String>,
+    /// Each store given, by its drive, so each call gives the same one.
+    stores: Mutex<BTreeMap<String, Arc<SocketDrive>>>,
 }
 
 impl SocketDrives {
@@ -457,13 +459,21 @@ impl SocketDrives {
     /// `socket` holds the words that say why, and each read and commit answers
     /// with those words.
     pub fn new(socket: Result<PathBuf, String>) -> SocketDrives {
-        SocketDrives { socket }
+        SocketDrives {
+            socket,
+            stores: Mutex::default(),
+        }
     }
 }
 
 impl DriveStores for SocketDrives {
     fn store(&self, drive: &str) -> Arc<dyn DriveStore> {
-        Arc::new(SocketDrive::new(self.socket.clone(), drive))
+        self.stores
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(drive.to_string())
+            .or_insert_with(|| Arc::new(SocketDrive::new(self.socket.clone(), drive)))
+            .clone()
     }
 
     fn drives(&self) -> Result<Vec<String>, String> {
@@ -747,20 +757,26 @@ impl SocketSubmitter {
 }
 
 impl flume_seams::Submitter for SocketSubmitter {
-    fn act(&self, act: &flume_seams::SubmitterAct) -> Result<(), String> {
-        let socket = self.socket.as_ref().map_err(Clone::clone)?;
+    /// An act that flume host refused, or that no flume host was asked, is
+    /// refused; one that it was asked and gave no answer to is unanswered,
+    /// since flume host may have made it.
+    fn act(&self, act: &flume_seams::SubmitterAct) -> Result<(), NotMade> {
+        let socket = self
+            .socket
+            .as_ref()
+            .map_err(|words| NotMade::Refused(words.clone()))?;
         let ask = Ask::Submitter {
             act: act.clone(),
             lines: true,
         };
-        let answer = asked_at(socket, Some(&ask), self.within)?;
+        let answer = lines_at(socket, Some(&ask), self.within)?;
         match answer.get("taken") {
             Some(Value::Bool(true)) => Ok(()),
-            _ => Err(format!(
+            _ => Err(NotMade::Unanswered(format!(
                 "flume host did not take the {} of {}: {answer}",
                 act.word(),
                 act.place()
-            )),
+            ))),
         }
     }
 }
@@ -770,7 +786,23 @@ impl flume_seams::Submitter for SocketSubmitter {
 /// say why. It waits for no settle, builds no core and starts no process
 /// (nothing-detached).
 pub fn settle_at(socket: &Path, settling: &Settling) -> Result<(), String> {
-    let answer = ask_at(socket, Some(&Ask::Settle(settling.clone())))?;
+    settle_bounded(socket, settling, Bounds::each(WITHIN))
+}
+
+/// Asks as [`settle_at`] does, and waits at most `within` in all, for the
+/// connection, the hello and the answer together. A hook that an agent
+/// waits on asks so
+/// (each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up).
+pub fn settle_within(socket: &Path, settling: &Settling, within: Duration) -> Result<(), String> {
+    let bounds = Bounds {
+        until: Some(Until::new(std::time::Instant::now() + within)),
+        ..Bounds::each(within)
+    };
+    settle_bounded(socket, settling, bounds)
+}
+
+fn settle_bounded(socket: &Path, settling: &Settling, bounds: Bounds) -> Result<(), String> {
+    let answer = asked_within(socket, Some(&Ask::Settle(settling.clone())), bounds)?;
     match answer.get("taken") {
         Some(Value::Bool(true)) => Ok(()),
         _ => Err(format!("flume host did not take the settle: {answer}")),
@@ -831,30 +863,52 @@ fn ask_at(socket: &Path, ask: Option<&Ask>) -> Result<Value, String> {
 /// why no answer came, or flume host's refusal. It waits at most `within`
 /// for each line, and puts no bound on the whole answer.
 fn asked_at(socket: &Path, ask: Option<&Ask>, within: Duration) -> Result<Value, String> {
-    let mut host = Lines::connect(socket, PEER, Bounds::each(within), |error| {
-        unanswered(socket, error)
-    })?;
-    host.send(&crate::version::hello(), "the hello")?;
-    let named = host.line("its hello")?;
+    asked_within(socket, ask, Bounds::each(within))
+}
+
+/// Asks as [`asked_at`] does, its waits bounded by `bounds`.
+fn asked_within(socket: &Path, ask: Option<&Ask>, bounds: Bounds) -> Result<Value, String> {
+    lines_within(socket, ask, bounds).map_err(|not_made| not_made.words().to_string())
+}
+
+/// [`asked_at`], telling a refusal from no answer: refused where flume host
+/// said so, or was never given the ask, and unanswered where it was given
+/// the ask and no answer came.
+fn lines_at(socket: &Path, ask: Option<&Ask>, within: Duration) -> Result<Value, NotMade> {
+    lines_within(socket, ask, Bounds::each(within))
+}
+
+/// Asks as [`lines_at`] does, its waits bounded by `bounds`.
+fn lines_within(socket: &Path, ask: Option<&Ask>, bounds: Bounds) -> Result<Value, NotMade> {
+    let mut host = Lines::connect(socket, PEER, bounds, |error| unanswered(socket, error))
+        .map_err(NotMade::Refused)?;
+    host.send(&crate::version::hello(), "the hello")
+        .map_err(NotMade::Refused)?;
+    let named = host.line("its hello").map_err(NotMade::Refused)?;
     if named.get("version").and_then(Value::as_str).is_none() {
-        return Err(format!("flume host's hello names no version: {named}"));
+        return Err(NotMade::Refused(format!(
+            "flume host's hello names no version: {named}"
+        )));
     }
     let Some(ask) = ask else {
         return Ok(named);
     };
     host.send(
-        &serde_json::to_value(ask).map_err(|e| e.to_string())?,
+        &serde_json::to_value(ask).map_err(|e| NotMade::Refused(e.to_string()))?,
         "the ask",
-    )?;
-    let mut answer = host.line("its answer")?;
+    )
+    .map_err(NotMade::Unanswered)?;
+    let mut answer = host.line("its answer").map_err(NotMade::Unanswered)?;
     while answer.get("waiting").is_some() {
-        answer = host.line("its answer")?;
+        answer = host.line("its answer").map_err(NotMade::Unanswered)?;
     }
     if let Some(words) = answer.get("error") {
         let words = words
             .as_str()
             .map_or_else(|| words.to_string(), str::to_string);
-        return Err(format!("flume host refused the ask: {words}"));
+        return Err(NotMade::Refused(format!(
+            "flume host refused the ask: {words}"
+        )));
     }
     Ok(answer)
 }
@@ -2525,6 +2579,30 @@ mod tests {
         served.handle.await.unwrap();
     }
 
+    #[test]
+    fn a_hooks_settle_ask_ends_at_its_moment() {
+        // flume host accepts the connection and answers nothing.
+        let socket = scratch("settle-silent").join("host.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        let accepted = std::thread::spawn(move || listener.accept().unwrap());
+        let asked = Settling {
+            place: "/p".into(),
+            on_quiet: false,
+        };
+        let began = std::time::Instant::now();
+        let words = settle_within(&socket, &asked, Duration::from_millis(300)).unwrap_err();
+        let took = began.elapsed();
+        assert_eq!(
+            words,
+            "flume host did not give its hello within 300ms, the most a client waits on its socket"
+        );
+        assert!(
+            took >= Duration::from_millis(300) && took < Duration::from_secs(5),
+            "the ask ended after {took:?}"
+        );
+        drop(accepted.join().unwrap());
+    }
+
     /// command-line's "A read with a control": a `read` ask gives the
     /// document of the stores. flume host serves the store of `local`,
     /// which holds one place and a `pause` of `work` answered done, and the
@@ -3570,6 +3648,61 @@ mod tests {
         });
     }
 
+    /// place-submitter's "A refused submit over the socket": the retried
+    /// submit that flume host's fake merge queue refuses is answered with an
+    /// `error` line of its words
+    /// (flume-confirms-an-outcome-only-once-it-acted-on-it).
+    #[test]
+    fn a_refused_submit_is_answered_with_its_words() {
+        kit::run(Setup::default(), |kit| async move {
+            let (world, id) = a_held_fix();
+            let words = "the queue is closed";
+            world
+                .queue
+                .plan_submits(vec![flume_fakes::Plan::Refuse(words.into())]);
+            let socket = kit.state().join("host.sock");
+            serving_world(&world, &socket, kit.tasks().scope());
+            let answer = asked(
+                &socket,
+                &json!({"ask": "submitter", "act": "submit", "place": id.0, "retried": true}),
+            )
+            .await
+            .expect("an answer");
+            let error = answer["error"].as_str().expect("an error line");
+            assert!(error.contains(words), "{answer}");
+            assert_eq!(world.queue.log.count("submit"), 1, "flume host's submits");
+        });
+    }
+
+    /// place-submitter's "A socket that answers nothing": one that takes the
+    /// ask and closes.
+    #[test]
+    fn a_client_with_no_answer_says_it_is_not_known_yet() {
+        use flume_seams::{Submitter as _, SubmitterAct};
+        use std::io::{BufRead as _, Write as _};
+        let dir = scratch("closes");
+        let socket = dir.join("h.sock");
+        let listener =
+            std::os::unix::net::UnixListener::bind(&socket).expect("the stand-in's socket");
+        let host = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("a connection");
+            let mut lines = std::io::BufReader::new(stream.try_clone().unwrap()).lines();
+            lines.next();
+            writeln!(stream, "{}", json!({ "version": "1.0.0" })).unwrap();
+            lines.next().expect("the ask").expect("the ask's line");
+        });
+        let not_made = SocketSubmitter::new(Ok(socket))
+            .act(&SubmitterAct::Submit {
+                place: PlaceId::new("/p"),
+                retried: true,
+            })
+            .expect_err("an act with no answer was taken");
+        assert!(matches!(not_made, NotMade::Unanswered(_)), "{not_made:?}");
+        assert!(not_made.to_string().contains("not known yet"), "{not_made}");
+        host.join().expect("the stand-in");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     /// place-submitter's "A submit that takes long" and "A client that
     /// reads one line", and a client that leaves before its answer.
     #[tokio::test(start_paused = true)]
@@ -3664,8 +3797,11 @@ mod tests {
             match answers {
                 true => assert_eq!(made, Ok(())),
                 false => {
-                    let words = made.expect_err("an act with no answer was taken");
-                    assert!(words.contains("200ms"), "the bound: {words}");
+                    let not_made = made.expect_err("an act with no answer was taken");
+                    assert!(
+                        matches!(&not_made, NotMade::Unanswered(words) if words.contains("200ms")),
+                        "no answer within the bound: {not_made:?}"
+                    );
                 }
             }
             let ask = host.join().expect("the stand-in");

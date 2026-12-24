@@ -19,6 +19,17 @@ pub trait HistoryHarness {
     /// The branch moved back to `revision`, as an agent's reset does.
     fn reset(&self, repository: &str, branch: &str, revision: &Revision);
 
+    /// A branch made at `from`.
+    fn cut(&self, repository: &str, branch: &str, from: &Revision);
+
+    /// A merge of `from` into the branch, committed, with the files of
+    /// both.
+    fn merge(&self, repository: &str, branch: &str, from: &Revision) -> Revision;
+
+    /// A merge of `from` into the branch, committed, with `from`'s files
+    /// alone.
+    fn merge_taking(&self, repository: &str, branch: &str, from: &Revision) -> Revision;
+
     /// The default branch the harness made the repository of
     /// [`HistoryHarness::branch`] with.
     fn made_default(&self) -> String;
@@ -98,6 +109,21 @@ pub fn scenarios<H: HistoryHarness>() -> Vec<Scenario<H>> {
             name: "history: a branch at origin as the host's copy holds it: none with no origin, the revision the fetch left, and lacking where the copy holds none of it",
             cites: &["9", "126"],
             run: a_branch_at_origin_held::<H>,
+        },
+        Scenario {
+            name: "history: the newest commit that a branch and its base both hold is the base's commit that the branch last merged, though the base moved on",
+            cites: &["25", "111"],
+            run: the_newest_commit_both_hold::<H>,
+        },
+        Scenario {
+            name: "history: a merge that takes the base's side holds the base's files, and the branch's commit before it does not",
+            cites: &["25", "111"],
+            run: a_merge_that_takes_the_bases_side::<H>,
+        },
+        Scenario {
+            name: "history: neither the newest commit both hold nor whether the files are the same is read of a revision the repository lacks",
+            cites: &["25", "111"],
+            run: a_revision_the_repository_lacks::<H>,
         },
     ]
 }
@@ -179,6 +205,61 @@ fn a_revisions_files<H: HistoryHarness>(harness: &H) -> Outcome {
         Vec::<String>::new(),
         "a revision the repository does not hold"
     );
+    Ok(())
+}
+
+/// seam-contracts' "The newest commit that both hold".
+fn the_newest_commit_both_hold<H: HistoryHarness>(harness: &H) -> Outcome {
+    let (repository, base, first) = harness.branch();
+    harness.cut(&repository, "work", &first);
+    harness.commit(&repository, "work", "work.rs");
+    let taken = harness.commit(&repository, &base, "one.rs");
+    let newest = harness.commit(&repository, &base, "two.rs");
+    let head = harness.merge(&repository, "work", &taken);
+    ensure_eq!(
+        harness.seam().merge_base(&repository, &head, &newest),
+        Some(taken),
+        "the newest commit both heads hold"
+    );
+    Ok(())
+}
+
+/// seam-contracts' "A merge that takes the base's side".
+fn a_merge_that_takes_the_bases_side<H: HistoryHarness>(harness: &H) -> Outcome {
+    let (repository, base, first) = harness.branch();
+    harness.cut(&repository, "work", &first);
+    let before = harness.commit(&repository, "work", "work.rs");
+    let theirs = harness.commit(&repository, &base, "base.rs");
+    let merged = harness.merge_taking(&repository, "work", &theirs);
+    ensure_eq!(
+        harness.seam().same_files(&repository, &merged, &theirs),
+        Some(true),
+        "the merge against the base"
+    );
+    ensure_eq!(
+        harness.seam().same_files(&repository, &before, &theirs),
+        Some(false),
+        "the commit before the merge against the base"
+    );
+    Ok(())
+}
+
+/// seam-contracts' "A revision the repository lacks".
+fn a_revision_the_repository_lacks<H: HistoryHarness>(harness: &H) -> Outcome {
+    let (repository, _, held) = harness.branch();
+    let lacking = Revision::new("0123456789abcdef0123456789abcdef01234567");
+    for (a, b) in [(&held, &lacking), (&lacking, &held)] {
+        ensure_eq!(
+            harness.seam().merge_base(&repository, a, b),
+            None,
+            "the newest commit both hold"
+        );
+        ensure_eq!(
+            harness.seam().same_files(&repository, a, b),
+            None,
+            "whether the files are the same"
+        );
+    }
     Ok(())
 }
 

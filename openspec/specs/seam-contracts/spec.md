@@ -2227,3 +2227,67 @@ The held state SHALL hold an end `of` `outlives`, with its stage, its start's nu
 
 - **WHEN** the unit test `an_outlives_end_reads_back` writes and reads such an end of `code`'s start 2 and one of the stage `talk/ease`, and the unit test `a_key_in_another_form_is_refused` reads `outlives/construct`, `outlives//1` and `outlives/construct/01`
 - **THEN** each end reads back unchanged, the first keys as `outlives/code/2`, the second key names the stage `talk/ease`, and each of the three other keys is refused naming the forms a key takes
+
+### Requirement: Git's history compares two revisions' files
+
+Git's history SHALL give the newest commit that two revisions both hold, and whether two revisions hold the same files, each file's path, content and mode. Each SHALL answer none where it cannot be read, call no remote and start no git process (`flumes-reads-start-no-git-process`).
+
+#### Scenario: The newest commit that both hold
+
+- **WHEN** a branch is cut from a base, the base gains two commits, and the branch merges the first of them
+- **THEN** the newest commit that both heads hold is that first commit
+
+#### Scenario: A merge that takes the base's side
+
+- **WHEN** a branch and its base each change one file, and the branch commits a merge of the base that holds the base's files
+- **THEN** the merge and the base's revision hold the same files, and the branch's commit before the merge and that revision do not
+
+#### Scenario: A revision the repository lacks
+
+- **WHEN** either revision is one the repository does not hold
+- **THEN** both reads answer none
+
+### Requirement: The type of an end with nothing left to do
+
+The held state SHALL hold the end of a place with nothing left to do with its words, keyed `over/nothing`. It SHALL serialize to JSON and back unchanged, its key SHALL be read back from its token alone, its recipients SHALL be each of the place's, and a notice SHALL carry it.
+
+#### Scenario: The end round-trips
+
+- **WHEN** held state that holds the end, for the recipients `east/planner` and `boomdrive`, is written and read back
+- **THEN** it reads back equal, `over/nothing` reads back to its key, and the end is noticed and owed to both
+
+### Requirement: The merge queue's submit and take are given a priority
+
+The merge queue seam's submit and take SHALL each be given a priority, a whole number, and a submission SHALL carry the head and the priority that the merge queue's record gives, each none where it gives none (`a-submission-carries-its-places-priority`).
+
+#### Scenario: The record gives back what was sent
+
+- **WHEN** the merge queue seam's scenario "submit carries its priority, and the record gives it with the head" submits a branch at priority 7 and reads it by its branch and by its id
+- **THEN** each read gives the entry with priority 7 and the head submitted
+
+### Requirement: The merge queue's read of a request
+
+The merge queue seam SHALL give the read of a request the place's submit opened: held, not held with words saying why, or that it could not be read. A profile that opens no requests SHALL keep the seam's default, which says that it could not (`a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes`).
+
+#### Scenario: A profile that keeps the seam's default
+
+- **WHEN** the unit test `a_merge_queue_that_keeps_the_seams_default_reads_no_request` asks the read of a merge queue that implements none
+- **THEN** it answers could not read, naming the request and that its profile reads none
+
+### Requirement: The submitter tells a refusal from no answer
+
+The submitter seam SHALL answer an act that was not made as refused, with the words, and an act with no answer as unanswered, with the words, so that no caller takes one for the other (`a-worktree-names-its-one-submitter`).
+
+#### Scenario: Scripted by the fake
+
+- **WHEN** the test `the_fake_submitter_scripts_a_refusal_and_no_answer` scripts each and asks a submit
+- **THEN** the first is answered refused and the second unanswered, each with its words
+
+### Requirement: The types of an earlier submission
+
+A place's held submission SHALL carry the earlier submissions whose ends are not known, each with its number, its id and whether flume's own submit replaced it, and a submission's end SHALL carry whether it is an earlier one's. A document written before either SHALL read with none (`flume-confirms-an-outcome-only-once-it-acted-on-it`).
+
+#### Scenario: Round trips, and an older document
+
+- **WHEN** the unit test `an_earlier_submission_round_trips` writes to JSON and reads back a held state with two earlier submissions and an earlier submission's end, then reads a held state and an end written before the fields
+- **THEN** each equals the value written, and the older ones read with no earlier submission

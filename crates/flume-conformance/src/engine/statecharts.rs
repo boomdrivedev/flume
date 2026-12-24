@@ -1036,7 +1036,7 @@ fn a_join_of_all_of_any_and_of_a_count(_: &()) -> Outcome {
 
 /// One region `main`: `build`, then `test`, which a session's found work
 /// sends back to `build` up to its bound, stopping past it.
-const BUILD_TEST: &str = r#"[kinds.bt]
+pub const BUILD_TEST: &str = r#"[kinds.bt]
 title = "Build and test"
 
 [kinds.bt.regions.main]
@@ -1223,7 +1223,7 @@ fn a_rule_that_matches_no_file(_: &()) -> Outcome {
 
 /// `one`, its `main.work` a stage of `n` listed sessions, each committing
 /// `out/<n>.md`.
-fn listed_sessions(n: usize) -> Kind {
+pub fn listed_sessions(n: usize) -> Kind {
     let stage = chart_stage(
         listed(n),
         Deliverable::CommittedReport {
@@ -1975,7 +1975,7 @@ fn a_hold_on_a_stages_path(_: &()) -> Outcome {
 
 /// `bt` landing, its final state `passed` taking a failed submission back
 /// to `build` where `back`.
-fn landing(back: bool) -> Kind {
+pub fn landing(back: bool) -> Kind {
     let mut text = BUILD_TEST.replace(
         "title = \"Build and test\"\n",
         "title = \"Build and test\"\nlands = true\n",
@@ -1991,7 +1991,7 @@ fn landing(back: bool) -> Kind {
 
 /// `bt`'s place `a` run to its test stage's delivery and the run's end at
 /// `passed`, its submission made in that settle.
-fn to_passed(world: &World) -> Result<PlaceId, String> {
+pub fn to_passed(world: &World) -> Result<PlaceId, String> {
     let id = to_test(world, 1)?;
     world.commit("bt/a", &["report.md"]);
     world.settle(&id);

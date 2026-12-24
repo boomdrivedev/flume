@@ -422,13 +422,13 @@ impl Engine {
             };
             start.dialog = None;
             stage.end = None;
-            stage.state = match &received {
+            match &received {
                 Some(record) => {
                     received_now(start, record.as_deref(), now);
-                    StageState::Begun
+                    stage.begun();
                 }
-                None => StageState::Started,
-            };
+                None => stage.state = StageState::Started,
+            }
             Step::Write(true)
         })
         .unwrap_or(false)

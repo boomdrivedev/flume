@@ -45,6 +45,8 @@ pub struct Agent {
     /// one, and the guard acts only where it is named
     /// (a-worktree-names-its-one-submitter).
     pub branch: Option<String>,
+    /// The file of the start's record (`FLUME_RECORD`).
+    pub record_file: String,
     pub plugin: PathBuf,
     pub transcript: PathBuf,
     /// The prompt the command carries, its last word.
@@ -200,6 +202,7 @@ impl Host {
             secret: word("FLUME_SECRET"),
             stage,
             branch,
+            record_file: word("FLUME_RECORD"),
             plugin: PathBuf::from(plugin),
             transcript,
             prompt,
@@ -257,12 +260,24 @@ impl Host {
 
     /// The hook for `event` asked with `input` as written, in `env`.
     pub fn hook_given(&self, event: &str, input: &str, env: &[(String, String)]) -> String {
+        self.hook_over(event, input, env, &|| Ok(self.engine()))
+    }
+
+    /// The hook for `event` asked with `input` as written, in `env`, its
+    /// core built by `build`.
+    fn hook_over(
+        &self,
+        event: &str,
+        input: &str,
+        env: &[(String, String)],
+        build: &dyn Fn() -> Result<Engine, String>,
+    ) -> String {
         let env: BTreeMap<String, String> = env.iter().cloned().collect();
         hook::hook(
             event,
             input,
             &Start::of(env, Some(self.path("bin/claude"))),
-            &|| Ok(self.engine()),
+            build,
         )
     }
 
@@ -303,8 +318,9 @@ impl Host {
 
 impl Agent {
     /// The environment Claude Code gives the agent's hooks, as the agent's
-    /// command gives it: the four FLUME_* words, `FLUME_BRANCH` where the
-    /// command names the place's branch, the plugin's root and its `PATH`.
+    /// command gives it: the four FLUME_* words, the plugin's root, its
+    /// `PATH`, `FLUME_RECORD`, and `FLUME_BRANCH` where the command names
+    /// the place's branch.
     pub fn env(&self) -> Vec<(String, String)> {
         let mut env = vec![
             ("FLUME_AGENT".into(), self.identity.clone()),
@@ -316,6 +332,7 @@ impl Agent {
                 self.plugin.to_string_lossy().into_owned(),
             ),
             ("PATH".into(), self.path.clone()),
+            ("FLUME_RECORD".into(), self.record_file.clone()),
         ];
         if let Some(branch) = &self.branch {
             env.push(("FLUME_BRANCH".into(), branch.clone()));
@@ -1003,6 +1020,104 @@ fn a_subagents_input_acks_nothing() {
         json!({ "source": "startup", "agent_id": "a1b2", "agent_type": "Explore" }),
     );
     assert_eq!(host.agent_status(&agent.place)["started"], "no");
+}
+
+/// The inputs of the two hooks that ack `agent`'s start, SessionStart's
+/// and its first prompt's.
+fn ack_inputs(agent: &Agent) -> [(&'static str, String); 2] {
+    let common = |mut input: Value| {
+        input["session_id"] = json!("4e3c05c8-51c4-4449-8577-4f7038e394bf");
+        input["transcript_path"] = json!(agent.transcript);
+        input.to_string()
+    };
+    [
+        ("session-start", common(json!({ "source": "startup" }))),
+        (
+            "user-prompt-submit",
+            common(json!({ "prompt": agent.prompt })),
+        ),
+    ]
+}
+
+#[test]
+fn the_acks_build_no_core_where_the_record_file_stands() {
+    // Both hooks read the start's record from the file FLUME_RECORD names
+    // and build no core, so they ask flume host nothing, and both acks are
+    // taken
+    // (flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it).
+    let host = Host::new("acks-no-core");
+    let agent = host.launch("fix");
+    for (event, input) in ack_inputs(&agent) {
+        let ran = host.hook_over(event, &input, &agent.env(), &|| {
+            panic!("{event} built a core")
+        });
+        assert_eq!(decision(&ran), None, "{event}");
+    }
+    let record = host.record(&agent);
+    assert!(record.started().is_some(), "no started ack");
+    assert!(record.received_any(), "no received ack");
+    assert_eq!(host.agent_status(&agent.place)["started"], "yes");
+}
+
+#[test]
+fn an_ack_is_taken_only_from_the_start_its_record_names() {
+    // Another secret, another start's FLUME_RECORD and a place's own
+    // folder that is gone each refuse both acks: nothing is written, the
+    // folder is not made again, and no core is asked in the file's place
+    // (each-agent-carries-an-identity-that-no-other-live-agent-carries).
+    let host = Host::new("ack-of-another");
+    let agent = host.launch("fix");
+    let other = host.launch("talk");
+    let with = |name: &str, value: &str| {
+        let mut env = agent.env();
+        let given = env
+            .iter_mut()
+            .find(|(given, _)| given == name)
+            .expect("the variable");
+        given.1 = value.into();
+        env
+    };
+    let acks_nothing = |env: &[(String, String)], what: &str| {
+        let before = host.state();
+        for (event, input) in ack_inputs(&agent) {
+            let ran = host.hook_over(event, &input, env, &|| panic!("{event} built a core"));
+            assert_eq!(decision(&ran), None, "{event} under {what}");
+        }
+        assert_eq!(host.state(), before, "an ack under {what} wrote");
+    };
+    acks_nothing(&with("FLUME_SECRET", "not-the-secret"), "another secret");
+    acks_nothing(
+        &with("FLUME_RECORD", &other.record_file),
+        "another start's record",
+    );
+    let folder = host.folder(&agent.place);
+    std::fs::remove_dir_all(&folder).expect("the place's own folder taken away");
+    acks_nothing(&agent.env(), "a folder that is gone");
+    assert!(!Path::new(&folder).exists(), "the folder was made again");
+}
+
+#[test]
+fn an_agent_with_no_record_file_acks_through_the_core() {
+    // An agent an earlier flume started has no FLUME_RECORD: each ack
+    // takes the start's record from the core, as it did
+    // (each-command-of-flume-asks-flume-host).
+    let host = Host::new("ack-by-core");
+    let agent = host.launch("fix");
+    let mut env = agent.env();
+    env.retain(|(name, _)| name != "FLUME_RECORD");
+    let built = std::cell::Cell::new(0);
+    for (event, input) in ack_inputs(&agent) {
+        let ran = host.hook_over(event, &input, &env, &|| {
+            built.set(built.get() + 1);
+            Ok(host.engine())
+        });
+        assert_eq!(decision(&ran), None, "{event}");
+    }
+    assert_eq!(built.get(), 2, "the cores the two acks built");
+    let record = host.record(&agent);
+    assert!(record.started().is_some(), "no started ack");
+    assert!(record.received_any(), "no received ack");
+    assert_eq!(host.agent_status(&agent.place)["started"], "yes");
 }
 
 #[test]

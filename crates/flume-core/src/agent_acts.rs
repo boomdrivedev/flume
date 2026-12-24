@@ -150,6 +150,8 @@ impl Engine {
                         crate::deliver::received_now(start, Some(record), now);
                     }
                 }
+                // The agent stops short on words that it read.
+                stage.untaken = None;
                 stage.state = StageState::EndedShort;
                 stage.end = Some(StageEnd {
                     words: Some(words.to_string()),

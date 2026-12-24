@@ -97,7 +97,11 @@ impl Engine {
             &held,
             index,
             &identity,
-            None,
+            crate::start::fresh_words(
+                &held.stages[index],
+                untaken_words(&held.stages[index]).as_deref(),
+            )
+            .as_deref(),
             agent.as_deref(),
             group.as_ref().map(Option::as_ref),
             &listed,
@@ -545,7 +549,13 @@ impl Engine {
                 // A statechart kind's stage by its path: its hold ended and
                 // each of its sessions it held started.
                 None if crate::chart::is_chart_stage(&held, name) => {
-                    return self.retry_chart_stage(place, name, force, answering.made.as_ref());
+                    return self.retry_chart_stage(
+                        place,
+                        name,
+                        words,
+                        force,
+                        answering.made.as_ref(),
+                    );
                 }
                 None => return Answer::refused(format!("the place {place} has no stage {name}")),
             },
@@ -556,6 +566,13 @@ impl Engine {
             }
             Retry::Submission => None,
         };
+        // A submission runs no agent to read words
+        // (a-retry-runs-the-stage-it-names-afresh-with-its-words).
+        if index.is_none() && words.is_some() {
+            return Answer::refused(format!(
+                "the submission of the place {place} runs no agent, so nothing of it reads words: retry the stage that they are for, or the submission with none"
+            ));
+        }
         // A session of a stage's entry that is over is never retried, before
         // anything of it is ended or answered: an agent of it would work
         // beside the stage's later entry or the stages after it, so the
@@ -592,6 +609,18 @@ impl Engine {
             // session (a-resume-goes-on-with-the-hibernating-stages-own-session).
             if hibernated_waiting(&held) == Some(index) {
                 return self.answer_hibernated(place, index, words, Act::Retry, answering);
+            }
+        }
+        // Words for a fresh agent whose prompt has no place for them would
+        // reach nobody. A lost conversation's go to its session where its
+        // program carries it
+        // (a-retry-runs-the-stage-it-names-afresh-with-its-words).
+        if let Some(index) = index.filter(|_| words.is_some()) {
+            let carried = held.declared(index).conversation && carries_lost(&held.stages[index]);
+            if !carried {
+                if let Some(why) = takes_no_words(&held, index) {
+                    return Answer::refused(why);
+                }
             }
         }
         // An answer naming its key, carried by a fresh agent: claimed on
@@ -660,12 +689,6 @@ impl Engine {
                 return Answer::refused(reason);
             }
         }
-        let ends = match index {
-            Some(index) => HoldOn::Stage {
-                stage: held.stages[index].name.clone(),
-            },
-            None => HoldOn::Submission,
-        };
         // The answer a fresh agent will carry, recorded on the stop-short
         // it answers.
         let answer = words.as_ref().and_then(|words| {
@@ -682,10 +705,28 @@ impl Engine {
                 },
             ))
         });
+        // What the stage's fresh agent is given is kept with the stage until
+        // an agent has read it, so a start that never begins loses none.
+        let given = words.is_some();
+        let untaken = index.and_then(|index| untaken_after(&held.stages[index], words));
         self.update(place, |held| {
             take_move(held, answering.made.as_ref());
-            held.holds
-                .retain(|hold| hold.on != ends && hold.on != HoldOn::Waiting);
+            if let Some(index) = index {
+                held.stages[index].untaken = untaken.clone();
+                // The stages after a simple kind's run again from nothing,
+                // so what they were sent back with is over.
+                if held.chart.is_none() {
+                    for stage in held.stages.iter_mut().skip(index + 1) {
+                        stage.sent_back = None;
+                        stage.untaken = None;
+                    }
+                }
+            }
+            match index {
+                Some(index) => end_holds(held, index),
+                None => held.holds.retain(|hold| hold.on != HoldOn::Submission),
+            }
+            held.holds.retain(|hold| hold.on != HoldOn::Waiting);
             // The retry replaces the run that holds the place: a wait for
             // room ends in this write, before the fresh run starts or
             // waits again, its words and its carry gone with it, so the
@@ -714,9 +755,9 @@ impl Engine {
             Step::Write(())
         });
         let Some(index) = index else {
-            self.submit(place, true);
+            let made = self.submit(place, true);
             self.settle_place(place);
-            return self.acted(Act::Retry, place);
+            return self.submit_answered(place, held.submission.submits, made);
         };
         // A simple kind's first stage, or a statechart place's session,
         // waiting on readiness runs it again
@@ -733,8 +774,10 @@ impl Engine {
             let readiness = bound
                 .place
                 .ready(&held.place.place_ref(), &held.place.base_revision);
-            let failed = readiness.failed().is_some();
-            let waits = failed && !held.place.kind.starts_unready;
+            let failed = readiness
+                .failed()
+                .map(|step| format!("{}: {}", step.step, step.words));
+            let waits = failed.is_some() && !held.place.kind.starts_unready;
             self.update(place, |held| {
                 held.readiness = readiness.clone();
                 if waits {
@@ -742,11 +785,17 @@ impl Engine {
                 }
                 Step::Write(())
             });
-            if waits {
+            if let Some(failed) = failed.filter(|_| waits) {
+                if given {
+                    return Answer::refused(format!(
+                        "readiness failed again, so no agent of {} read the retry's words: {failed}. The words are kept, and the next retry with none gives them",
+                        held.stages[index].name
+                    ));
+                }
                 return self.acted(Act::Retry, place);
             }
         }
-        let words = answered(&held.stages[index], words);
+        let words = untaken.as_ref().and_then(asked_of);
         let room = lost.as_ref().or(left.as_ref()).map(|_| self.host.room());
         let order = lost
             .as_ref()
@@ -815,25 +864,10 @@ impl Engine {
             Step::Write(())
         });
         drop(room);
-        match self.start_stage(place, index, words) {
-            Start::Opened(_) | Start::Held(_) | Start::NeverBegun(_) | Start::WaitingForRoom => {
-                self.acted(Act::Retry, place)
-            }
-            Start::Refused(part) => Answer::refused(format!(
-                "the stage {}'s prompt asks for {}, which has nothing to fill it",
-                held.stages[index].name,
-                part.name()
-            )),
-            Start::Holds(words) => Answer::refused(words),
-            Start::NotOpened(reason) => {
-                Answer::refused(format!("the terminal did not open the agent: {reason}"))
-            }
-            Start::Unanswered(words) => Answer::refused(words),
-            Start::Unrecorded(reason) | Start::Lapsed(reason) | Start::Over(reason) => {
-                Answer::refused(reason)
-            }
-            Start::Unresolved(reason) => Answer::refused(reason),
-            Start::NoPlace => Answer::refused(format!("no place {place} stands on this host")),
+        let start = self.start_stage(place, index, words);
+        match came_to(start, place, &held.stages[index].name) {
+            Ok(()) => self.acted(Act::Retry, place),
+            Err(reason) => Answer::refused(reason),
         }
     }
 
@@ -1803,6 +1837,32 @@ impl Engine {
         }
     }
 
+    /// The answer to a retry of the submission, from what became of it:
+    /// `made`, how its submit was answered, and the place as the settle
+    /// after it left it, `submits` its count before. Done where the merge
+    /// queue took it, gave its entry back or holds it landed; refused with
+    /// the words where the merge queue refused it or it was not made; and
+    /// where no answer came and the place does not show it, refused as not
+    /// known yet
+    /// (flume-confirms-an-outcome-only-once-it-acted-on-it).
+    fn submit_answered(&self, place: &PlaceId, submits: u32, made: Result<(), NotMade>) -> Answer {
+        let after = self.store.read(place).map(|read| read.state);
+        let refused = after.as_ref().and_then(crate::submit::refusal);
+        // A place gone or over by now had its work landed.
+        let shown = after
+            .as_ref()
+            .is_none_or(|held| held.phase != Phase::Live || held.submission.submits > submits);
+        match (made, refused) {
+            (Ok(()), Some(words)) => Answer::refused(words),
+            (Ok(()), None) => self.acted(Act::Retry, place),
+            (Err(_), None) if shown => self.acted(Act::Retry, place),
+            (Err(NotMade::Refused(words)), _) => Answer::refused(words),
+            (Err(NotMade::Unanswered(words)), _) => Answer::refused(format!(
+                "whether the submission of the place {place} was made is not known yet, read `flume status {place}`: {words}"
+            )),
+        }
+    }
+
     /// The answer to an act taken: the place's status as it then stands.
     pub(crate) fn acted(&self, act: Act, place: &PlaceId) -> Answer {
         Answer::Acted {
@@ -1866,18 +1926,69 @@ fn start_under<'a>(held: &'a mut HeldState, identity: &Identity) -> Option<&'a m
     held.stages[index].start.as_mut()
 }
 
-/// A retry's words for a stage: where the stage ended short, the
-/// question its agent stopped with, then the retry's words as the answer.
-fn answered(stage: &StageHeld, words: Option<String>) -> Option<String> {
-    let question = stage
-        .end
-        .as_ref()
-        .filter(|_| stage.state == StageState::EndedShort)
-        .and_then(|end| end.words.clone());
-    match (question, words) {
-        (Some(question), Some(answer)) => Some(asked(&question, &answer)),
+/// What the stage keeps of a retry with `words` until an agent has read it:
+/// the question its last agent stopped with, where the stage ended short,
+/// else the one no agent has read an answer to yet; and the retry's words,
+/// else those of an earlier retry that no agent read. None where there is
+/// neither (a-retry-runs-the-stage-it-names-afresh-with-its-words).
+pub(crate) fn untaken_after(stage: &StageHeld, words: Option<String>) -> Option<Untaken> {
+    let kept = stage.untaken.clone().unwrap_or_default();
+    let question = match stage.state {
+        StageState::EndedShort => stage.end.as_ref().and_then(|end| end.words.clone()),
+        _ => kept.question,
+    };
+    let untaken = Untaken {
+        question,
+        words: words.or(kept.words),
+    };
+    (untaken != Untaken::default()).then_some(untaken)
+}
+
+/// The words a fresh agent is given of a retry: the question, then the
+/// retry's words as the answer.
+pub(crate) fn asked_of(untaken: &Untaken) -> Option<String> {
+    match (&untaken.question, &untaken.words) {
+        (Some(question), Some(answer)) => Some(asked(question, answer)),
         (Some(question), None) => Some(format!("The question: {question}")),
-        (None, words) => words,
+        (None, words) => words.clone(),
+    }
+}
+
+/// What the stage keeps of a retry that no agent has read, as a fresh agent
+/// is given it.
+pub(crate) fn untaken_words(stage: &StageHeld) -> Option<String> {
+    stage.untaken.as_ref().and_then(asked_of)
+}
+
+/// Why words can reach no fresh agent of the stage at `index`, where its
+/// prompt asks for none; none where it asks for them.
+pub(crate) fn takes_no_words(held: &HeldState, index: usize) -> Option<String> {
+    let stage = held.declared(index);
+    (!crate::prompt::asks(&stage.prompt, PromptPart::Words)).then(|| {
+        format!(
+            "the prompt of the stage {} takes no words, so its agent would read none: retry it with none",
+            held.stages[index].name
+        )
+    })
+}
+
+/// What the start of the stage `name` a retry asked came to: made, or why
+/// not.
+pub(crate) fn came_to(start: Start, place: &PlaceId, name: &str) -> Result<(), String> {
+    match start {
+        Start::Opened(_) | Start::Held(_) | Start::NeverBegun(_) | Start::WaitingForRoom => Ok(()),
+        Start::Refused(part) => Err(format!(
+            "the stage {name}'s prompt asks for {}, which has nothing to fill it",
+            part.name()
+        )),
+        Start::NotOpened(reason) => Err(format!("the terminal did not open the agent: {reason}")),
+        Start::Holds(reason)
+        | Start::Unanswered(reason)
+        | Start::Unrecorded(reason)
+        | Start::Lapsed(reason)
+        | Start::Over(reason)
+        | Start::Unresolved(reason) => Err(reason),
+        Start::NoPlace => Err(format!("no place {place} stands on this host")),
     }
 }
 
@@ -2230,6 +2341,40 @@ pub(crate) fn entry_at(held: &HeldState, index: usize) -> Option<(String, u32)> 
         .map(|session| (session.stage.clone(), session.entry))
 }
 
+/// Ends each hold that kept the stage at `index`, in the write of the retry
+/// that starts it: the hold on its name, and, where it is a statechart
+/// kind's run on hold, the hold on its stage's path, so no later entry of
+/// the stage waits on it. Each other run of the entry that only the path's
+/// hold kept stays on hold by its own name, with that hold's words, since
+/// and maker, which a retry naming it ends. A hold on the path that kept
+/// nothing of the run stands
+/// (a-stage-or-submission-on-hold-runs-only-on-a-retry-that-names-it).
+fn end_holds(held: &mut HeldState, index: usize) {
+    let name = held.stages[index].name.clone();
+    let entry = entry_at(held, index).filter(|_| held.stages[index].state == StageState::OnHold);
+    if let Some((path, _)) = &entry {
+        let kept_it = |hold: &Hold| matches!(&hold.on, HoldOn::Stage { stage } if stage == path);
+        if let Some(at) = held.holds.iter().position(kept_it) {
+            let hold = held.holds.remove(at);
+            let others: Vec<String> = (0..held.stages.len())
+                .filter(|&other| {
+                    other != index
+                        && held.stages[other].state == StageState::OnHold
+                        && entry_at(held, other) == entry
+                        && held.hold_on(&held.stages[other].name).is_none()
+                })
+                .map(|other| held.stages[other].name.clone())
+                .collect();
+            held.holds.extend(others.into_iter().map(|stage| Hold {
+                on: HoldOn::Stage { stage },
+                ..hold.clone()
+            }));
+        }
+    }
+    held.holds
+        .retain(|hold| !matches!(&hold.on, HoldOn::Stage { stage } if *stage == name));
+}
+
 /// Whether the stage at `index` is a command stage's session.
 fn is_run(held: &HeldState, index: usize) -> bool {
     held.stages[index]
@@ -2294,17 +2439,10 @@ impl Engine {
         ) {
             return Answer::refused(reason);
         }
-        let path = held.stages[index]
-            .session
-            .as_ref()
-            .map(|session| session.stage.clone())
-            .unwrap_or_default();
         self.update(place, |held| {
             take_move(held, answering.made.as_ref());
-            held.holds.retain(|hold| {
-                !matches!(&hold.on, HoldOn::Stage { stage } if *stage == name || *stage == path)
-                    && hold.on != HoldOn::Waiting
-            });
+            end_holds(held, index);
+            held.holds.retain(|hold| hold.on != HoldOn::Waiting);
             Step::Write(())
         });
         match self.start_stage(place, index, None) {

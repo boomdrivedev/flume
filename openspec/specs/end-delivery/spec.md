@@ -680,3 +680,46 @@ wants a part launches a place named for that part (the person,
 
 - **WHEN** a fix's code agent, whose last words begin with the line `partial: b.rs is left, since docs/b.md does not exist` and go on with its report, delivers for `ops`, and the settle hands the end to its pane
 - **THEN** the fake terminal records one notice naming `code delivered` with no line after it and the end's key, and status gives no `partial` field, on the stage's end or on the end recorded
+
+### Requirement: A place with nothing left to do tells every recipient
+
+The end of a landing place that held no change SHALL be recorded once, keyed `over/nothing`, in the write that makes its work over, in place of `over/done`. It SHALL reach each recipient, a role's address among them, by a notice, a wait or the inbox as a stage's end does. Its words SHALL say that nothing was left to do and name the base and its revision (`each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it`).
+
+#### Scenario: A launcher in a pane
+
+- **WHEN** a place launched with the recipient `ops`, which waits in the fake terminal, ends with no change
+- **THEN** `ops` gets a notice of `over/nothing` that says nothing was left to do, its inbox gives the end with the base and its revision, and no end `over/done` is recorded
+
+#### Scenario: A launcher that waits
+
+- **WHEN** a caller confirmed the place's earlier ends and waits on it as it ends with no change
+- **THEN** the wait answers with `over/nothing` and exits 0
+
+#### Scenario: A role alone
+
+- **WHEN** the place's one recipient is `east/planner`, which its source declares with a run
+- **THEN** a run of `east/planner` is launched for the end, and the tidied place's document stays until the end is confirmed
+
+#### Scenario: A settle repeated
+
+- **WHEN** the place is settled again after the end was recorded
+- **THEN** no second end is recorded and nothing more is committed to the store
+
+### Requirement: An earlier submission's end is an end of its own
+
+An end of an earlier submission SHALL be recorded and delivered to the place's recipients as any submission's, keyed by its own number, marked as an earlier one's, its notice saying that a later submission was made. An end already recorded SHALL not be recorded again (`flume-confirms-an-outcome-only-once-it-acted-on-it`).
+
+#### Scenario: The notice of an earlier submission's failure
+
+- **WHEN** the unit test `an_earlier_submissions_end_says_a_later_one_was_made` gives the notice of submission 2's failure while submission 3 is open
+- **THEN** its words say that the earlier submission 2 failed and that submission 3 was made since, with the key `submission/2/failed`
+
+#### Scenario: Recorded once
+
+- **WHEN** the unit test `an_earlier_submissions_end_is_recorded_once` records a place's update that holds submission 1's withdrawal, then another that holds it still
+- **THEN** the place's ends hold it once
+
+#### Scenario: A wait on the submission waits on the last one
+
+- **WHEN** the unit test `a_wait_on_the_submission_passes_an_earlier_ones_end` asks what answers a wait on the submission of a place with submission 1 failed and submission 2 open
+- **THEN** nothing answers it yet

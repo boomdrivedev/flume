@@ -339,6 +339,11 @@ fn held() -> HeldState {
             name: "code".into(),
             state: StageState::Begun,
             starts: 2,
+            sent_back: Some("the checks failed".into()),
+            untaken: Some(Untaken {
+                question: Some("which design?".into()),
+                words: Some("the second".into()),
+            }),
             refused_part: Some("words".into()),
             refused_setting: Some("the program nothing-here, from host-kind".into()),
             end: Some(StageEnd {
@@ -547,6 +552,7 @@ fn held() -> HeldState {
                 files: vec!["src/lib.rs".into()],
                 words: "conflicts with main".into(),
             }),
+            onto: Some(Revision::new("m2")),
             waiting: Some("withdrawn".into()),
             waiting_since: Some(130),
             unread: Some("the merge queue is down".into()),
@@ -556,6 +562,8 @@ fn held() -> HeldState {
             }],
             landing_refused: false,
             cut_off: true,
+            earlier: vec![],
+            request_read: Some(125),
         },
         failures: vec!["the agent did not end".into()],
         priority: -3,
@@ -744,6 +752,7 @@ fn ends() -> Vec<EndHeld> {
                     place_removed: false,
                     branch_removed: false,
                 },
+                earlier: false,
             },
             read_at: 180,
             delivery_recorded: true,
@@ -3939,7 +3948,11 @@ fn every_ends_key_round_trips() {
         answered,
         end: Box::default(),
     };
-    let submission = |verdict| EndOf::Submission { submit: 2, verdict };
+    let submission = |verdict| EndOf::Submission {
+        submit: 2,
+        verdict,
+        earlier: false,
+    };
     let ends = [
         (
             stage(StageState::EndedShort, None, 0),
@@ -4113,6 +4126,46 @@ fn every_ends_key_round_trips() {
         state.place.recipients
     );
     assert!(!end.noticed(), "a notice carries the drop");
+}
+
+/// seam-contracts' "The end round-trips": the end of a place with nothing
+/// left to do reads back equal from held state and its key from its token
+/// alone, and is noticed and owed to every recipient, a role's address
+/// among them (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
+#[test]
+fn an_end_with_nothing_left_round_trips() {
+    let nothing = EndOf::Nothing {
+        words: "nothing was left to do".into(),
+    };
+    assert_eq!(
+        serde_json::to_value(&nothing).expect("written"),
+        serde_json::json!({"of": "nothing", "words": "nothing was left to do"})
+    );
+    assert_eq!(nothing.key(), "over nothing");
+    let key = nothing.end_key();
+    assert_eq!(key.to_string(), "over/nothing");
+    assert_eq!("over/nothing".parse::<EndKey>(), Ok(key.clone()));
+    round_trips(key);
+    let mut state = held();
+    state.place.recipients = vec!["east/planner".into(), "boomdrive".into()];
+    state.ends.push(EndHeld {
+        of: nothing,
+        read_at: 500,
+        delivery_recorded: false,
+        answer: None,
+        claim: None,
+    });
+    round_trips(state.clone());
+    let end = state.ends.last().expect("the end");
+    assert_eq!(
+        end.recipients(&state.place.recipients),
+        ["east/planner", "boomdrive"]
+    );
+    assert_eq!(
+        end.pending(&state.place, &Owing::default()),
+        ["east/planner", "boomdrive"]
+    );
+    assert!(end.noticed(), "no notice carries the end");
 }
 
 #[test]
@@ -4919,6 +4972,7 @@ fn whom_each_end_is_pending_for() {
                 place_removed: false,
                 branch_removed: false,
             },
+            earlier: false,
         }),
         end(EndOf::Over {
             over: Over::Dropped,
@@ -6123,6 +6177,39 @@ fn a_stages_recorded_wait_round_trips() {
     );
 }
 
+/// stage-runs' "Round trips, and an older document": the words a stage was
+/// sent back with, and what a retry gave it that no agent has read
+/// (a-retry-runs-the-stage-it-names-afresh-with-its-words).
+#[test]
+fn a_stages_kept_words_round_trip() {
+    let whole = held().stages[0].clone();
+    assert!(whole.sent_back.is_some() && whole.untaken.is_some());
+    round_trips(whole.clone());
+    let question = Untaken {
+        question: Some("which design?".into()),
+        words: None,
+    };
+    assert_eq!(
+        serde_json::to_value(&question).unwrap(),
+        serde_json::json!({ "question": "which design?" }),
+        "a question alone"
+    );
+    let mut json = serde_json::to_value(whole).unwrap();
+    for field in ["sent_back", "untaken"] {
+        json.as_object_mut().unwrap().remove(field);
+    }
+    let before: StageHeld = serde_json::from_value(json).unwrap();
+    assert_eq!(
+        (&before.sent_back, &before.untaken),
+        (&None, &None),
+        "a stage held before"
+    );
+    let none = serde_json::to_value(before).unwrap();
+    for field in ["sent_back", "untaken"] {
+        assert!(none.get(field).is_none(), "{field} written with none");
+    }
+}
+
 #[test]
 fn a_submission_and_its_outcomes() {
     for state in [
@@ -6154,6 +6241,8 @@ fn a_submission_and_its_outcomes() {
                     target: "main".into(),
                     state: state.clone(),
                     request,
+                    head: None,
+                    priority: None,
                 },
             });
         }
@@ -6271,6 +6360,8 @@ fn a_submission() -> Submission {
         target: "main".into(),
         state: SubmissionState::UnderTest,
         request: None,
+        head: None,
+        priority: None,
     }
 }
 
@@ -8609,4 +8700,93 @@ fn a_start_whose_open_went_unanswered_round_trips() {
         serde_json::json!("the terminal did not answer its open within 10 seconds")
     );
     assert_eq!(serde_json::from_value::<StartHeld>(written).unwrap(), start);
+}
+
+/// seam-contracts' "Round trips, and an older document".
+#[test]
+fn an_earlier_submission_round_trips() {
+    let mut state = held();
+    state.submission.earlier = vec![
+        EarlierSubmission {
+            submit: 1,
+            id: "5".into(),
+            replaced: true,
+            verdict: None,
+        },
+        EarlierSubmission {
+            submit: 2,
+            id: "6".into(),
+            replaced: false,
+            verdict: Some(Verdict::Withdrawn),
+        },
+    ];
+    let end = EndOf::Submission {
+        submit: 2,
+        verdict: Verdict::Withdrawn,
+        earlier: true,
+    };
+    round_trips(state.clone());
+    round_trips(end.clone());
+
+    let mut older = serde_json::to_value(&state).unwrap();
+    for field in ["earlier", "request_read"] {
+        older["submission"].as_object_mut().unwrap().remove(field);
+    }
+    let read: HeldState = serde_json::from_value(older).unwrap();
+    assert_eq!(read.submission.earlier, vec![]);
+    assert_eq!(read.submission.request_read, None);
+    let none = serde_json::to_value(&read).unwrap();
+    assert!(none["submission"].get("earlier").is_none(), "{none}");
+
+    let mut older = serde_json::to_value(&end).unwrap();
+    older.as_object_mut().unwrap().remove("earlier");
+    let read: EndOf = serde_json::from_value(older.clone()).unwrap();
+    assert!(matches!(read, EndOf::Submission { earlier: false, .. }));
+    assert_eq!(serde_json::to_value(&read).unwrap(), older);
+    assert_eq!(read.key(), end.key(), "the key is the same either way");
+}
+
+/// The base's revision that a conflicting submission was tested against,
+/// held with its verdict: read back as written, none in a submission
+/// written before, and given only while the newest submission stands in
+/// conflict
+/// (a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound).
+#[test]
+fn a_conflicts_revision_is_held() {
+    let conflicted = SubmissionHeld {
+        due: false,
+        ..held().submission
+    };
+    round_trips(conflicted.clone());
+    let revision = Revision::new("m2");
+    assert_eq!(conflicted.conflict_revision(), Some(&revision));
+
+    let mut before = serde_json::to_value(&conflicted).unwrap();
+    assert_eq!(before["onto"], serde_json::json!("m2"));
+    before.as_object_mut().unwrap().remove("onto");
+    let read: SubmissionHeld = serde_json::from_value(before.clone()).unwrap();
+    assert_eq!(read.conflict_revision(), None, "a submission from before");
+    assert_eq!(
+        serde_json::to_value(&read).unwrap(),
+        before,
+        "none is written while there is none"
+    );
+
+    let failed = SubmissionHeld {
+        verdict: Some(Verdict::Failed {
+            words: "a check failed".into(),
+        }),
+        ..conflicted.clone()
+    };
+    assert_eq!(failed.conflict_revision(), None, "a failed verdict");
+    let undecided = SubmissionHeld {
+        verdict: None,
+        ..conflicted.clone()
+    };
+    assert_eq!(undecided.conflict_revision(), None, "no verdict");
+    let due = SubmissionHeld {
+        due: true,
+        ..conflicted
+    };
+    assert_eq!(due.conflict_revision(), None, "a submission due");
 }

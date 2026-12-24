@@ -1256,11 +1256,22 @@ fn chart_waiting_on(held: &HeldState) -> Option<WaitingOn> {
             closed: None,
         });
     }
-    // A run over whose kind lands nothing waits on its caller's done.
-    (chart.over && !held.place.kind.lands).then(|| WaitingOn {
-        act: Act::Done,
+    if !chart.over {
+        return None;
+    }
+    // A run over whose kind lands nothing waits on its caller's done; one
+    // whose submission is due and on hold, on a retry of the submission, as
+    // a simple kind's place does.
+    let (act, why, words) = if held.place.kind.lands {
+        let hold = held.submission_hold().filter(|_| submission.due)?;
+        (Act::Retry, Waits::OnHold, hold.words.clone())
+    } else {
+        (Act::Done, Waits::Delivered, None)
+    };
+    Some(WaitingOn {
+        act,
         stage: None,
-        why: Waits::Delivered,
+        why,
         since: chart
             .state
             .entered_at
@@ -1268,7 +1279,7 @@ fn chart_waiting_on(held: &HeldState) -> Option<WaitingOn> {
             .filter(|(path, _)| !path.contains('.'))
             .map(|(_, at)| *at)
             .max(),
-        words: None,
+        words,
         open_until: None,
         closed: None,
     })
@@ -1401,7 +1412,8 @@ fn base_waiting_on(held: &HeldState, on_branch: usize) -> Option<WaitingOn> {
     if let Some(hold) = held.submission_hold() {
         return waits(Waits::OnHold, Some(hold.since), hold.words.clone());
     }
-    if submission_open(held) {
+    // One being submitted for the first time is the merge queue's too.
+    if submission_open(held) || submission.in_merge_queue() {
         return None;
     }
     waits(Waits::Unsubmitted, None, None)
@@ -1535,5 +1547,103 @@ mod tests {
             before + MERGE_QUEUE_WITHIN <= bound && bound <= after + MERGE_QUEUE_WITHIN,
             "10 seconds from the ask"
         );
+    }
+
+    /// the-list's "A statechart place's submission on hold": its run over,
+    /// its submission due and held
+    /// (a-stage-or-submission-on-hold-runs-only-on-a-retry-that-names-it).
+    #[test]
+    fn a_statechart_places_submission_on_hold_reads_held() {
+        let words = "Hold until the release is cut.";
+        let at_ten = 36_000;
+        let mut held = crate::telemetry::tests::held();
+        held.place.kind.lands = true;
+        held.stages[0].state = StageState::Delivered;
+        held.chart = Some(
+            serde_json::from_value(serde_json::json!({
+                "state": { "regions": { "main": "passed" }, "entered_at": { "main": at_ten } },
+                "template": "",
+                "over": true,
+            }))
+            .unwrap(),
+        );
+        held.submission.due = true;
+        held.holds = vec![flume_seams::Hold {
+            on: flume_seams::HoldOn::Submission,
+            words: Some(words.into()),
+            since: at_ten - 60,
+            bound: None,
+            lapsed: None,
+            by: None,
+        }];
+        crate::held::read_stall(&mut held, at_ten, Some(0), &|_| None);
+        let waiting = held.waiting.clone().expect("a wait");
+        assert_eq!(
+            (
+                waiting.on.act,
+                waiting.on.stage.as_deref(),
+                waiting.on.why,
+                waiting.on.since,
+                waiting.on.words.as_deref(),
+            ),
+            (Act::Retry, None, Waits::OnHold, Some(at_ten), Some(words))
+        );
+        let line = Engine::place_line(&held, None, false, None, None);
+        assert_eq!(line.state, "held", "its line");
+    }
+
+    /// caller-waits' "The move in status and in the stall": a simple
+    /// kind's place, a statechart kind's and a base place's.
+    #[test]
+    fn a_submission_the_merge_queue_does_not_hold_is_the_callers_move() {
+        let words = "the merge queue holds nothing of its submission";
+        let at_ten = 36_000;
+        let simple = {
+            let mut held = crate::telemetry::tests::held();
+            held.place.kind.lands = true;
+            held.stages[0].state = StageState::Delivered;
+            held
+        };
+        let mut charted = simple.clone();
+        charted.chart = Some(
+            serde_json::from_value(serde_json::json!({
+                "state": { "regions": {}, "entered_at": {} },
+                "template": "",
+                "over": true,
+            }))
+            .unwrap(),
+        );
+        let mut base = simple.clone();
+        base.place.kind.stages = vec![];
+        base.stages = vec![];
+        base.current = None;
+        for (kind, mut held) in [("simple", simple), ("statechart", charted), ("base", base)] {
+            held.submission.submits = 1;
+            held.submission.waiting = Some(words.into());
+            held.submission.waiting_since = Some(at_ten);
+            for (minutes, stalls) in [(0, false), (4, false), (5, true)] {
+                let now = at_ten + minutes * 60;
+                crate::held::read_stall(&mut held, now, Some(0), &|_| None);
+                let waiting = held.waiting.clone().expect("a wait");
+                assert_eq!(
+                    (
+                        waiting.on.act,
+                        waiting.on.stage.as_deref(),
+                        waiting.on.why,
+                        waiting.on.since,
+                        waiting.on.words.as_deref(),
+                    ),
+                    (
+                        Act::Retry,
+                        None,
+                        Waits::Submission,
+                        Some(at_ten),
+                        Some(words)
+                    ),
+                    "{kind}, {minutes} minutes on"
+                );
+                assert_eq!(waiting.stalled, stalls, "{kind}, {minutes} minutes on");
+            }
+        }
     }
 }

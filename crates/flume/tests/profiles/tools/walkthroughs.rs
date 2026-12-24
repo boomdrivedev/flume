@@ -135,16 +135,14 @@ fn a_failed_submission_goes_back_to_code_and_lands_on_the_second() {
         stage(status, "code")["starts"] == 2 && !status["agent"].is_null()
     });
     assert_eq!(status["submission"]["send_backs"], 1, "{status}");
-    // The failure flume acted on is confirmed, so the next settle is
-    // handed nothing and sends nothing back again
+    // flume acts on the failure from sluice's inbox, and confirms it then,
+    // or from sluice's record before the inbox gives it, and the failure
+    // stays owed until the next submit collects it. The next settle sends
+    // nothing back again either way
     // (flume-confirms-an-outcome-only-once-it-acted-on-it).
     let first = walk.submissions();
     assert_eq!(first.len(), 1, "{first:?}");
-    let delivery = walk.delivery(&first[0]["id"]);
-    assert_eq!(
-        delivery["state"], "done",
-        "the failure flume acted on, confirmed: {delivery}"
-    );
+    let key = format!("{}:failed", first[0]["id"]);
     walk.settle(&place);
     let status = walk.status(&place);
     assert_eq!(status["submission"]["send_backs"], 1, "{status}");
@@ -153,11 +151,31 @@ fn a_failed_submission_goes_back_to_code_and_lands_on_the_second() {
     // sluice's notice, as sluice words it, names the failure and where
     // to read why.
     assert!(prompt.contains("[sluice] #1 failed on main"), "{prompt}");
+    // flume collects what the inbox owes before it submits anew, so the
+    // failure is confirmed once sluice holds the second submission. That
+    // one's check is held until the delivery is read: a confirm of its own
+    // outcome moves the reader's position past the failure too.
+    walk.hold();
     walk.agent(
         &place,
         json!([{ "bash": "git rm --quiet broken && git commit --quiet -m 'the parser test passes'" }]),
     );
+    walk.until(&place, "submitted a second time", |_| {
+        walk.submissions().len() == 2
+    });
+    let delivery = walk.stored_delivery(&key);
+    assert_eq!(
+        delivery["state"], "done",
+        "the failure flume acted on, confirmed by the second submission: {delivery}"
+    );
+    walk.release();
     until_landed(&walk, &place);
+    let confirms = walk.confirms(&key);
+    assert_eq!(
+        confirms.len(),
+        1,
+        "flume confirmed the failure once: {confirms:?}"
+    );
     let states: Vec<Value> = walk
         .submissions()
         .iter()

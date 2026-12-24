@@ -303,12 +303,25 @@ pub fn what_ended(of: &EndOf) -> String {
                 other => format!("{stage} {other:?}"),
             }
         }
-        EndOf::Submission { verdict, .. } => match verdict {
-            Verdict::Landed { commit, .. } => format!("submission landed {commit}"),
-            Verdict::Failed { .. } | Verdict::Conflict { .. } => "submission failed".into(),
-            Verdict::Withdrawn => "submission withdrawn".into(),
-            Verdict::Refused { .. } => "submission refused".into(),
-        },
+        EndOf::Submission {
+            submit,
+            verdict,
+            earlier,
+        } => {
+            let ended = match verdict {
+                Verdict::Landed { commit, .. } => format!("landed {commit}"),
+                Verdict::Failed { .. } | Verdict::Conflict { .. } => "failed".into(),
+                Verdict::Withdrawn => "withdrawn".into(),
+                Verdict::Refused { .. } => "refused".into(),
+            };
+            match earlier {
+                true => format!(
+                    "earlier submission {submit} {ended}, submission {} made since",
+                    submit + 1
+                ),
+                false => format!("submission {ended}"),
+            }
+        }
         EndOf::Take { take, verdict } => take_words(*take, verdict),
         EndOf::Unread { stage, unread, .. } => format!(
             "{stage} agent unread past its limit: flume cannot read {}, so it neither reads it stuck nor ends it",
@@ -330,6 +343,7 @@ pub fn what_ended(of: &EndOf) -> String {
             words: Some(words),
         } => format!("{}: {words}", over.word()),
         EndOf::Over { over, .. } => over.word().into(),
+        EndOf::Nothing { words } => words.clone(),
     }
 }
 
@@ -527,5 +541,23 @@ mod tests {
             confirm_command("", &[KEY]),
             format!("flume confirm --recipient '' {KEY}")
         );
+    }
+
+    /// end-delivery's "The notice of an earlier submission's failure".
+    #[test]
+    fn an_earlier_submissions_end_says_a_later_one_was_made() {
+        let failed = |earlier| EndOf::Submission {
+            submit: 2,
+            verdict: Verdict::Failed {
+                words: "test x failed".into(),
+            },
+            earlier,
+        };
+        assert_eq!(
+            end_words(&failed(true)),
+            "earlier submission 2 failed, submission 3 made since"
+        );
+        assert_eq!(end_words(&failed(false)), "submission failed");
+        assert_eq!(failed(true).end_key().to_string(), "submission/2/failed");
     }
 }
