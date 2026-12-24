@@ -2266,37 +2266,37 @@ mod tests {
     }
 
     proptest! {
-            #[test]
-            fn each_reader_owes_or_first_confirmed_each_delivery(
-                said in proptest::collection::vec(
-                    (0u8..12, 0usize..24, any::<u8>(), 1u64..4, 0u64..200),
-                    0..120,
-                ),
-                now in 0u64..300,
-                own in proptest::collection::vec((0u8..7).prop_map(|n| format!("reader-{n}")), 0..3),
-            ) {
-                let events = numbered(&said);
-                let (deliveries, _, _) = store_owing("local", &events, now, &own).unwrap();
-                for delivery in &deliveries {
-                    let confirmed = confirmed_by_the_rule(&events, &deliveries, delivery, &own);
-                    prop_assert_eq!(&delivery.confirmed, &confirmed);
-                    let owed: Vec<OwedTo> = delivery
-                        .readers
-                        .iter()
-                        .filter(|reader| !own.contains(reader))
-                        .filter(|reader| !confirmed.iter().any(|by| by.recipient == **reader))
-                        .map(|reader| OwedTo {
-    noticed_at: None,
-                            recipient: reader.clone(),
-                            expired: now >= delivery.expires_at,
-                            known: events.iter().any(|numbered| matches!(
-                                &numbered.event,
-                                weir_delivery::Event::Known(name) if name.reader.as_str() == reader
-                            )),
-                        })
-                        .collect();
-                    prop_assert_eq!(&delivery.owed, &owed);
-                }
+        #[test]
+        fn each_reader_owes_or_first_confirmed_each_delivery(
+            said in proptest::collection::vec(
+                (0u8..12, 0usize..24, any::<u8>(), 1u64..4, 0u64..200),
+                0..120,
+            ),
+            now in 0u64..300,
+            own in proptest::collection::vec((0u8..7).prop_map(|n| format!("reader-{n}")), 0..3),
+        ) {
+            let events = numbered(&said);
+            let (deliveries, _, _) = store_owing("local", &events, now, &own).unwrap();
+            for delivery in &deliveries {
+                let confirmed = confirmed_by_the_rule(&events, &deliveries, delivery, &own);
+                prop_assert_eq!(&delivery.confirmed, &confirmed);
+                let owed: Vec<OwedTo> = delivery
+                    .readers
+                    .iter()
+                    .filter(|reader| !own.contains(reader))
+                    .filter(|reader| !confirmed.iter().any(|by| by.recipient == **reader))
+                    .map(|reader| OwedTo {
+                        noticed_at: None,
+                        recipient: reader.clone(),
+                        expired: now >= delivery.expires_at,
+                        known: events.iter().any(|numbered| matches!(
+                            &numbered.event,
+                            weir_delivery::Event::Known(name) if name.reader.as_str() == reader
+                        )),
+                    })
+                    .collect();
+                prop_assert_eq!(&delivery.owed, &owed);
             }
         }
+    }
 }
