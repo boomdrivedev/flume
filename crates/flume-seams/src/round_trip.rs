@@ -316,6 +316,8 @@ fn held() -> HeldState {
             stream: StreamHeld {
                 name: "work".into(),
                 from: StreamFrom::HostRepository,
+                selector: None,
+                control: None,
             },
             intent: IntentKey::Launch {
                 name: "the-surfaces".into(),
@@ -451,6 +453,7 @@ fn held() -> HeldState {
                     pool: "work".into(),
                     name: "work-2".into(),
                     from: AccountFrom::Strategy,
+                    pool_from: Some(PoolFrom::Stream),
                 }),
                 start_record: start_record(),
                 record: Some("record-1".into()),
@@ -486,11 +489,13 @@ fn held() -> HeldState {
                 label: Some(LabelHeld {
                     name: "operation".into(),
                     from: LabelFrom::Kind,
+                    selector: None,
                 }),
                 terminal: Some(ProfileHeld {
                     profile: "fake".into(),
                     from: NamedBy::Stream,
                 }),
+                stream: None,
                 own: Some(OwnHeld {
                     files: vec![OwnFile {
                         layer: Layer::Host,
@@ -560,6 +565,10 @@ fn held() -> HeldState {
         },
         failures: vec!["the agent did not end".into()],
         priority: -3,
+        priority_from: PriorityHeld {
+            from: PriorityFrom::Control,
+            control: Some("ctl-1".into()),
+        },
         shown: Some("code · working; 1 running".into()),
         ends: ends(),
         role: Some("madswan/planner".into()),
@@ -823,6 +832,7 @@ fn a_launch() {
         from_place: Some(PlaceId::new("/r/places/turn--east-ops")),
         drive: Some("drv-a".into()),
         take_up: Some(Revision::new("5598233e9f0c2b3a5598233e9f0c2b3a5598233e")),
+        priority_from: PriorityFrom::Launch,
     });
     // A launch that names no drive writes none, and reads back with none
     // (a-places-drive-is-the-one-its-launch-names); and one that names no
@@ -2141,6 +2151,7 @@ fn talk() -> HeldState {
         pool: "work".into(),
         name: "work-2".into(),
         from: AccountFrom::Conversation,
+        pool_from: None,
     });
     start.conversation = Some(Conversation {
         from: 1,
@@ -2185,6 +2196,7 @@ fn hibernated_talk() -> HeldState {
         pool: "work".into(),
         name: "work-2".into(),
         from: AccountFrom::Conversation,
+        pool_from: None,
     });
     start.conversation = Some(Conversation {
         from: 1,
@@ -2297,6 +2309,74 @@ fn a_hibernations_types_round_trip() {
         hibernate_after: Some("20m".into()),
         ..Settings::default()
     });
+}
+
+/// place-status's "A start recorded before": a start whose account names
+/// its pool with no source reads the pool with none, and writes it again
+/// leaving the source out
+/// (status-gives-each-fact-of-each-place-with-where-it-came-from,
+/// an-upgrade-of-flume-or-sluice-starts-with-no-state).
+#[test]
+fn a_start_whose_pool_has_no_source() {
+    let mut before = serde_json::to_value(held()).expect("held state as JSON");
+    let account = before["stages"][0]["start"]["account"]
+        .as_object_mut()
+        .expect("a start's account");
+    assert_eq!(
+        account.remove("pool_from"),
+        Some(serde_json::json!("stream"))
+    );
+    let read: HeldState = serde_json::from_value(before.clone()).expect("read from before");
+    let account = read.stages[0]
+        .start
+        .as_ref()
+        .and_then(|start| start.account.clone())
+        .expect("the start's account");
+    assert_eq!(
+        (account.pool.as_str(), account.pool_from),
+        ("work", None),
+        "the pool and its source"
+    );
+    let again = serde_json::to_value(&read).expect("written again");
+    assert!(
+        again["stages"][0]["start"]["account"]
+            .get("pool_from")
+            .is_none(),
+        "a source written"
+    );
+    assert_eq!(again, before, "the start written again as it was");
+}
+
+/// place-status's "A document written before": a held state that holds a
+/// priority and no source reads the priority from its launch, and writes
+/// it again with that source
+/// (status-gives-each-fact-of-each-place-with-where-it-came-from,
+/// an-upgrade-of-flume-or-sluice-starts-with-no-state).
+#[test]
+fn a_held_state_with_no_priority_source() {
+    let mut before = serde_json::to_value(held()).expect("held state as JSON");
+    before
+        .as_object_mut()
+        .unwrap()
+        .remove("priority_from")
+        .expect("a priority's source written");
+    let read: HeldState = serde_json::from_value(before.clone()).expect("read from before");
+    assert_eq!(read.priority, -3, "the priority");
+    assert_eq!(
+        read.priority_from,
+        PriorityHeld {
+            from: PriorityFrom::Launch,
+            control: None,
+        },
+        "the priority's source"
+    );
+    let again = serde_json::to_value(&read).expect("written again");
+    assert_eq!(
+        again["priority_from"],
+        serde_json::json!({ "from": "launch" }),
+        "the source written again"
+    );
+    round_trips(read);
 }
 
 /// A held state written before hibernation: its stages hibernate none,
@@ -3031,14 +3111,24 @@ fn a_label_and_its_share() {
     for (from, spelled) in [
         (LabelFrom::HostRepositoryKind, "host-repository-kind"),
         (LabelFrom::HostKind, "host-kind"),
+        (LabelFrom::HostRepository, "host-repository"),
         (LabelFrom::Kind, "kind"),
     ] {
         round_trips(LabelHeld {
             name: "inception".into(),
             from,
+            selector: None,
         });
         assert_eq!(serde_json::to_value(from).unwrap(), spelled);
     }
+    round_trips(LabelHeld {
+        name: "inception".into(),
+        from: LabelFrom::HostRepository,
+        selector: Some(SelectorMatch {
+            repository: Some("acme/acme".into()),
+            kind: None,
+        }),
+    });
     round_trips(Share::default());
     let read: Share = serde_json::from_str(r#"{"owed":2}"#).unwrap();
     assert_eq!(
@@ -3059,6 +3149,101 @@ fn a_label_and_its_share() {
     })
     .unwrap();
     assert_eq!(kind.label, None, "a kind read before has no label");
+}
+
+/// A held state moved by a live control: its place's stream `personal`
+/// from `move`, with the control's id, and its start opened in `work`, read
+/// back; in the JSON as `"from": "move"`, `control` and the start's
+/// `stream`; and a document an earlier release wrote, with neither field,
+/// read as none
+/// (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents,
+/// a-document-flume-cannot-read-is-never-taken-as-absent-or-written-over).
+#[test]
+fn a_held_state_moved_by_a_live_control() {
+    let mut moved = held();
+    moved.place.stream = StreamHeld {
+        name: "personal".into(),
+        from: StreamFrom::Move,
+        selector: None,
+        control: Some("ctl-0003".into()),
+    };
+    let (index, start) = moved
+        .stages
+        .iter_mut()
+        .enumerate()
+        .find_map(|(index, stage)| stage.start.as_mut().map(|start| (index, start)))
+        .expect("a stage with a start");
+    start.stream = Some("work".into());
+    round_trips(moved.clone());
+    let json = serde_json::to_value(&moved).expect("held state as JSON");
+    assert_eq!(
+        json["place"]["stream"],
+        serde_json::json!({"name": "personal", "from": "move", "control": "ctl-0003"})
+    );
+    assert_eq!(json["stages"][index]["start"]["stream"], "work");
+
+    let mut before = json;
+    before["place"]["stream"] = serde_json::json!({"name": "work", "from": "host-repository"});
+    before["stages"][index]["start"]
+        .as_object_mut()
+        .expect("the start")
+        .remove("stream");
+    let read: HeldState = serde_json::from_value(before).expect("a state written before");
+    assert_eq!(read.place.stream.control, None, "a stream held before");
+    let start = read.stages[index].start.as_ref().expect("the start");
+    assert_eq!(start.stream, None, "a start written before");
+    let written = serde_json::to_value(&read).expect("held state as JSON");
+    assert!(written["place"]["stream"].get("control").is_none());
+    assert!(written["stages"][index]["start"].get("stream").is_none());
+}
+
+/// A held stream's selector, its match in the JSON with its kind alone,
+/// read back; and one an earlier release wrote with no selector read as
+/// none (the-hosts-selectors-give-a-places-stream-and-label-in-one-order,
+/// a-document-flume-cannot-read-is-never-taken-as-absent-or-written-over).
+#[test]
+fn a_held_streams_selector_round_trips() {
+    let held = StreamHeld {
+        name: "work".into(),
+        from: StreamFrom::HostKind,
+        selector: Some(SelectorMatch {
+            repository: None,
+            kind: Some("fix".into()),
+        }),
+        control: None,
+    };
+    round_trips(held.clone());
+    assert_eq!(
+        serde_json::to_value(&held).unwrap(),
+        serde_json::json!({"name": "work", "from": "host-kind", "selector": {"kind": "fix"}})
+    );
+    let before: StreamHeld =
+        serde_json::from_str(r#"{"name":"work","from":"host-repository"}"#).unwrap();
+    assert_eq!(
+        before.selector, None,
+        "a stream held before has no selector"
+    );
+    assert_eq!(
+        serde_json::to_value(StreamHeld {
+            selector: None,
+            ..held
+        })
+        .unwrap(),
+        serde_json::json!({"name": "work", "from": "host-kind"}),
+        "no selector is left out"
+    );
+    let both = SelectorMatch {
+        repository: Some("/r".into()),
+        kind: Some("research".into()),
+    };
+    assert_eq!(
+        both.to_string(),
+        r#"{ repository = "/r", kind = "research" }"#
+    );
+    assert_eq!(
+        serde_json::to_value(&both).unwrap(),
+        serde_json::json!({"repository": "/r", "kind": "research"})
+    );
 }
 
 #[test]
@@ -4737,6 +4922,8 @@ fn streams_and_pools_as_the_configuration_names_them() {
         round_trips(StreamHeld {
             name: DEFAULT_STREAM.into(),
             from,
+            selector: None,
+            control: None,
         });
     }
     assert_eq!(
@@ -4827,13 +5014,14 @@ fn a_pool_and_a_reading() {
     assert!(unstated.get("threshold").is_none());
 }
 
-/// A move off an account past its threshold names the window that held it
-/// and when that window resets; a move written before reads with neither.
+/// A stage's move off an account past its threshold names the window
+/// that held it and when that window resets; a move written before reads
+/// with neither.
 #[test]
 fn a_move_past_a_threshold() {
     let moved = AccountMove {
-        on: MoveOn::Intent {
-            program: Some("agent".into()),
+        on: MoveOn::Stage {
+            stage: "code".into(),
         },
         from: "work-1".into(),
         to: "work-2".into(),
@@ -4850,8 +5038,8 @@ fn a_move_past_a_threshold() {
     assert_eq!(json["until"], serde_json::json!(61_200));
     assert_eq!(MoveWhy::Threshold.name(), "threshold");
     let before: AccountMove = serde_json::from_value(serde_json::json!({
-        "on": "intent",
-        "program": "agent",
+        "on": "stage",
+        "stage": "code",
         "from": "work-1",
         "to": "work-2",
         "why": "spent",
@@ -4862,6 +5050,95 @@ fn a_move_past_a_threshold() {
     assert_eq!(before.until, None);
     let written = serde_json::to_value(&before).unwrap();
     assert!(written.get("window").is_none() && written.get("until").is_none());
+}
+
+/// The seam-contracts spec's scenario "A stage's move": a held state
+/// whose moves hold code's move, spent, reads back unchanged.
+#[test]
+fn a_stages_move() {
+    let state = HeldState {
+        moves: vec![AccountMove {
+            on: MoveOn::Stage {
+                stage: "code".into(),
+            },
+            from: "agent-1".into(),
+            to: "agent-2".into(),
+            why: MoveWhy::Spent,
+            at: 47_400,
+            carried: None,
+            window: None,
+            until: None,
+        }],
+        ..held()
+    };
+    round_trips(state.clone());
+    assert_eq!(
+        serde_json::to_value(&state).expect("held state as JSON")["moves"],
+        serde_json::json!([{
+            "on": "stage",
+            "stage": "code",
+            "from": "agent-1",
+            "to": "agent-2",
+            "why": "spent",
+            "at": 47_400,
+        }])
+    );
+}
+
+/// The seam-contracts spec's scenario "A held state an earlier version
+/// wrote": its place's stream from its intent, a start's account from an
+/// affinity, and an intent's moves with a program and with none read as
+/// written, and its JSON written again is the JSON read
+/// (an-upgrade-of-flume-or-sluice-starts-with-no-state).
+#[test]
+fn a_held_state_an_earlier_version_wrote_reads_as_written() {
+    let mut json = serde_json::to_value(held()).expect("held state as JSON");
+    json["place"]["stream"]["from"] = "intent".into();
+    json["stages"][0]["start"]["account"]["from"] = "affinity".into();
+    json["moves"] = serde_json::json!([
+        {
+            "on": "intent",
+            "program": "agent",
+            "from": "agent-1",
+            "to": "agent-2",
+            "why": "spent",
+            "at": 47_400,
+        },
+        {
+            "on": "intent",
+            "from": "work-1",
+            "to": "work-2",
+            "why": "spent",
+            "at": 47_400,
+        },
+    ]);
+    let read: HeldState = serde_json::from_value(json.clone()).expect("read as written");
+    assert_eq!(read.place.stream.from, StreamFrom::Intent);
+    assert_eq!(
+        read.stages[0]
+            .start
+            .as_ref()
+            .and_then(|start| start.account.as_ref())
+            .map(|account| account.from),
+        Some(AccountFrom::Affinity)
+    );
+    assert_eq!(
+        read.moves
+            .iter()
+            .map(|moved| moved.on.clone())
+            .collect::<Vec<_>>(),
+        vec![
+            MoveOn::Intent {
+                program: Some("agent".into())
+            },
+            MoveOn::Intent { program: None }
+        ]
+    );
+    assert_eq!(
+        serde_json::to_value(&read).expect("written again"),
+        json,
+        "the JSON written again"
+    );
 }
 
 #[test]
@@ -5158,9 +5435,6 @@ fn the_hosts_own_documents_and_their_keys() {
             pool: "work".into(),
             account: "work-1".into(),
         },
-        HostKey::Intent {
-            digest: "d1".into(),
-        },
         HostKey::Kept {
             repository: "/r".into(),
             branch: "fix/one".into(),
@@ -5248,10 +5522,6 @@ fn the_hosts_own_documents_and_their_keys() {
     );
     assert_eq!(before.window, None);
     assert!(json.get("window").is_none());
-    round_trips(HostVersioned {
-        version: 4,
-        document: HostDocument::Intent(two_programs()),
-    });
     assert_eq!(
         HostKey::Account {
             pool: "work".into(),
@@ -5260,110 +5530,6 @@ fn the_hosts_own_documents_and_their_keys() {
         .to_string(),
         "account work/work-1"
     );
-}
-
-/// An affinity holding an account for `agent` and one for `other`, and
-/// an intent's move for `agent`.
-fn two_programs() -> Affinity {
-    Affinity {
-        stream: "work".into(),
-        accounts: BTreeMap::from([
-            (
-                "agent".into(),
-                AffinityAccount {
-                    pool: "work".into(),
-                    account: "agent-2".into(),
-                },
-            ),
-            (
-                "other".into(),
-                AffinityAccount {
-                    pool: "work".into(),
-                    account: "other-1".into(),
-                },
-            ),
-        ]),
-        moves: vec![AccountMove {
-            on: MoveOn::Intent {
-                program: Some("agent".into()),
-            },
-            from: "agent-1".into(),
-            to: "agent-2".into(),
-            why: MoveWhy::Spent,
-            at: 47_400,
-            carried: None,
-            window: None,
-            until: None,
-        }],
-        gone: Some(50_000),
-        pool: None,
-        account: None,
-        last: None,
-    }
-}
-
-/// The seam-contracts spec's scenario "An affinity with its last
-/// program".
-#[test]
-fn an_affinity_keeps_its_last_program() {
-    let affinity = Affinity {
-        last: Some("other".into()),
-        ..two_programs()
-    };
-    round_trips(affinity.clone());
-    let json = serde_json::to_value(&affinity).unwrap();
-    assert_eq!(json["last"], serde_json::json!("other"));
-    let mut before = serde_json::to_value(two_programs()).unwrap();
-    assert!(before.get("last").is_none(), "{before}");
-    before.as_object_mut().unwrap().remove("last");
-    let read: Affinity = serde_json::from_value(before.clone()).expect("written before");
-    assert_eq!(read.last, None);
-    assert_eq!(serde_json::to_value(&read).unwrap(), before);
-}
-
-#[test]
-fn an_affinity_of_two_programs() {
-    let affinity = two_programs();
-    round_trips(affinity.clone());
-    let json = serde_json::to_value(&affinity).unwrap();
-    assert_eq!(json["moves"][0]["program"], serde_json::json!("agent"));
-    assert!(json.get("pool").is_none() && json.get("account").is_none());
-    assert!(affinity.left("agent", "agent-1"));
-    assert!(!affinity.left("other", "agent-1"));
-    assert!(!affinity.left("agent", "agent-2"));
-}
-
-#[test]
-fn an_affinity_written_before() {
-    let json = serde_json::json!({
-        "stream": "work",
-        "pool": "work",
-        "account": "work-2",
-        "moves": [{
-            "on": "intent",
-            "from": "work-1",
-            "to": "work-2",
-            "why": "spent",
-            "at": 47_400,
-        }],
-        "gone": null,
-    });
-    let before: Affinity = serde_json::from_value(json).expect("read");
-    assert_eq!(before.pool.as_deref(), Some("work"));
-    assert_eq!(before.account.as_deref(), Some("work-2"));
-    assert!(before.accounts.is_empty());
-    assert_eq!(before.moves[0].on, MoveOn::Intent { program: None });
-    assert!(!before.left("agent", "work-1"));
-    round_trips(before.clone());
-    let taken = Affinity {
-        pool: None,
-        account: None,
-        ..before
-    };
-    let written = serde_json::to_value(&taken).unwrap();
-    assert!(written.get("pool").is_none() && written.get("account").is_none());
-    assert!(written["moves"][0].get("program").is_none());
-    assert_eq!(written["accounts"], serde_json::json!({}));
 }
 
 #[test]
@@ -8408,7 +8574,6 @@ fn a_drives_notes_and_a_places_notes_of_round_trip() {
                 name: "cache".into(),
                 stem: "cache".into(),
                 base: "main".into(),
-                stream: "east".into(),
                 priority: 3,
                 recipients: vec!["ops".into()],
                 intent: Some("spring".into()),
@@ -8438,10 +8603,33 @@ fn a_drives_notes_and_a_places_notes_of_round_trip() {
         version: 3,
         document: HostDocument::Notes(notes.clone()),
     });
-    let written = serde_json::to_value(HostDocument::Notes(notes)).unwrap();
+    let written = serde_json::to_value(HostDocument::Notes(notes.clone())).unwrap();
     assert_eq!(written["of"], "notes");
     assert_eq!(written["reads"]["boom"]["position"], 3720);
     assert!(written["launches"][0].get("refused").is_none());
+    let origin = &written["origins"]["elaboration:acme/study--cache"];
+    assert!(origin.get("stream").is_none(), "the origin keeps no stream");
+
+    // sent-notes' "An origin an earlier release kept with its stream": a
+    // drive's notes whose origin holds `stream`, as an earlier release
+    // wrote it, read with every other field as written, and written again
+    // with no stream.
+    let mut earlier = written.clone();
+    earlier["origins"]["elaboration:acme/study--cache"]["stream"] = "east".into();
+    let read: HostDocument = serde_json::from_value(earlier).expect("an earlier release's notes");
+    assert_eq!(
+        read,
+        HostDocument::Notes(notes),
+        "every other field as written"
+    );
+    let again = serde_json::to_value(&read).unwrap();
+    assert!(
+        again["origins"]["elaboration:acme/study--cache"]
+            .get("stream")
+            .is_none(),
+        "the notes written again hold no stream"
+    );
+    assert_eq!(again, written, "written again as this release writes them");
 
     // A read before its first ran and an origin whose launch named no
     // intent and carried no declaration write none of them.

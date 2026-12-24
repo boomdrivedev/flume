@@ -835,6 +835,7 @@ pub(crate) mod tests {
             submission: SubmissionHeld::default(),
             failures: vec![],
             priority: 0,
+            priority_from: flume_seams::PriorityHeld::default(),
             shown: None,
             ends: vec![],
             role: None,
@@ -903,6 +904,7 @@ pub(crate) mod tests {
                 pool: "work".into(),
                 name: "work-1".into(),
                 from: AccountFrom::Strategy,
+                pool_from: Some(flume_seams::PoolFrom::Stream),
             }),
             start_record: StartRecord::default(),
             record: None,
@@ -924,6 +926,7 @@ pub(crate) mod tests {
             session: None,
             label: None,
             terminal: None,
+            stream: None,
             own: None,
             answered: 0,
             hibernated: None,
@@ -1199,6 +1202,7 @@ pub(crate) mod tests {
         start.label = Some(flume_seams::LabelHeld {
             name: "operation".into(),
             from: flume_seams::LabelFrom::Kind,
+            selector: None,
         });
         let signals = write(Some(&never), &mut outlives, 460, &mut ids);
         let holds: Vec<_> = signals
@@ -1833,10 +1837,12 @@ pub(crate) mod tests {
                 pool: "work".into(),
                 name: "work-1".into(),
                 from: AccountFrom::Strategy,
+                pool_from: None,
             });
             start.label = Some(flume_seams::LabelHeld {
                 name: "operation".into(),
                 from: flume_seams::LabelFrom::Kind,
+                selector: None,
             });
             Step::Write(())
         });

@@ -759,9 +759,12 @@ fn sync_of(health: SyncHealth) -> StoreSync {
 
 /// A place's launch, and its end once the place ended. A launch of version
 /// 3 also gives the place's stream and its priority at the launch,
-/// `launch_priority`; `priority` is the place's priority now, its newest
+/// `launch_stream` and `launch_priority`; `stream` is the place's stream
+/// now, which a live control's move sets at its first answer where done,
+/// else its launch's; `priority` is the place's priority now, its newest
 /// change's, else its launch's. A launch of version 1 gives none of them
-/// (flumes-store-records-each-wait-for-room-and-each-priority).
+/// (flumes-store-records-each-wait-for-room-and-each-priority,
+/// a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents).
 fn places_table() -> Table {
     Table::new("places")
         .column(Column::text("id").primary_key())
@@ -776,6 +779,7 @@ fn places_table() -> Table {
         .column(Column::text("ended_outcome").nullable())
         .column(Column::text("ended_commit").nullable())
         .column(Column::text("ended_at").nullable())
+        .column(Column::text("launch_stream").nullable())
         .column(Column::text("stream").nullable())
         .column(Column::integer("launch_priority").nullable())
         .column(Column::integer("priority").nullable())
@@ -913,7 +917,9 @@ fn leases_table() -> Table {
 /// Each live control, by its id: its act as JSON, the stream and the place
 /// that the act names, the priority that a reprioritise asks, each null
 /// where the act names none, and its time. A control's first ask makes its
-/// row (a-live-control-is-the-clouds-on-every-host).
+/// row (a-live-control-is-the-clouds-on-every-host). A move, the one act
+/// that names both a stream and a place, gives its stream to its place's
+/// row at its first answer, where done.
 fn controls_table() -> Table {
     Table::new("controls")
         .column(Column::text("id").primary_key())
@@ -1107,14 +1113,14 @@ pub fn schema() -> SchemaBuilder {
             )])
         })
         // A launch of version 3 makes the place's row as version 1's does,
-        // with its stream, and its priority as its launch's and its own.
+        // with its stream and its priority, each as its launch's and its own.
         .materialize::<v3::PlaceLaunched, _>(|e, _| -> Made {
             let (launch, number_) = lease_of_v3(&e.lease);
             Ok(vec![statement(
                 r#"insert into "places" ("id", "lease_launch", "lease_number", "name", "kind",
-                     "repository", "branch", "base", "launched_at", "stream",
+                     "repository", "branch", "base", "launched_at", "launch_stream", "stream",
                      "launch_priority", "priority")
-                   values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                    on conflict ("id") do nothing"#,
                 vec![
                     text(&e.place),
@@ -1126,6 +1132,7 @@ pub fn schema() -> SchemaBuilder {
                     text(&e.branch),
                     text(&e.base),
                     text(&e.launched_at),
+                    text(&e.stream),
                     text(&e.stream),
                     number(e.priority),
                     number(e.priority),
@@ -1427,11 +1434,24 @@ pub fn schema() -> SchemaBuilder {
         })
         // A host's first answer of a control makes its row, the host as the
         // empty text where none; an answer again of the host changes
-        // nothing. An answer changes no place, a move's among them, since a
-        // launch fixes a place's stream (a-launch-fixes-what-its-place-runs).
+        // nothing. A move's first answer, where done, first sets its place's
+        // stream to the move's, as the fold does; every other answer changes
+        // no place
+        // (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents).
         .materialize::<v1::LiveControlAnswered, _>(|e, _| -> Made {
             let host = e.host.as_deref().unwrap_or_default();
-            Ok(vec![statement(
+            let mut made = vec![];
+            if e.done {
+                made.push(statement(
+                    r#"update "places"
+                          set "stream" = (select "stream" from "controls" where "id" = ?)
+                        where "id" = (select "place" from "controls"
+                                       where "id" = ? and "stream" is not null)
+                          and not exists (select 1 from "control_answers" where "control" = ?)"#,
+                    vec![text(&e.id), text(&e.id), text(&e.id)],
+                ));
+            }
+            made.push(statement(
                 r#"insert into "control_answers" ("control", "host", "done", "words", "at")
                    values (?, ?, ?, ?, ?)
                    on conflict do nothing"#,
@@ -1442,7 +1462,8 @@ pub fn schema() -> SchemaBuilder {
                     maybe(e.words.as_deref()),
                     text(&e.at),
                 ],
-            )])
+            ));
+            Ok(made)
         })
 }
 
@@ -1708,7 +1729,7 @@ fn places_held(store: &Store, ids: Option<&BTreeSet<String>>) -> Result<Vec<Plac
             branch: needed(row, "branch")?,
             base: needed(row, "base")?,
             launched_at: needed(row, "launched_at")?,
-            stream: field(row, "stream"),
+            stream: field(row, "launch_stream"),
             priority: whole(row, "launch_priority"),
         };
         let lease = match (field(row, "lease_launch"), whole(row, "lease_number")) {
@@ -1730,6 +1751,7 @@ fn places_held(store: &Store, ids: Option<&BTreeSet<String>>) -> Result<Vec<Plac
             stages: stages.remove(&id).unwrap_or_default(),
             questions: questions.remove(&id).unwrap_or_default(),
             moves: moves.remove(&id).unwrap_or_default(),
+            stream: field(row, "stream"),
             priority: whole(row, "priority"),
             waits: waits.remove(&id).unwrap_or_default(),
             id,

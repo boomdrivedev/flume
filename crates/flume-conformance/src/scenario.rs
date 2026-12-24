@@ -198,6 +198,8 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
             stream: StreamHeld {
                 name: DEFAULT_STREAM.into(),
                 from: StreamFrom::Default,
+                selector: None,
+                control: None,
             },
             intent: IntentKey::Launch {
                 name: "one".into(),
@@ -241,6 +243,7 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
         submission: SubmissionHeld::default(),
         failures: vec![],
         priority: 0,
+        priority_from: PriorityHeld::default(),
         shown: None,
         fixes: vec![],
         trace: None,

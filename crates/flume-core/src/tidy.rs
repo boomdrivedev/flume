@@ -301,7 +301,6 @@ impl Engine {
                 "the place {id} was not tidied in a terminal: {reason}"
             ));
         }
-        self.intent_left(&place.intent, id);
         self.hand_batches(Some(id));
         let read = self.store.read(id);
         // A place whose ends stand pending, or that records a member's move
