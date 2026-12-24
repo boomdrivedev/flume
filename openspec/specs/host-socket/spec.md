@@ -397,6 +397,19 @@ On a connection opened again where the cloud spoke version 4, the `v4.Capacity` 
 - **WHEN** a stage of the account comes to wait while the socket is closed, and the stand-in then takes the next socket and sends `v4.Spoken` naming 4 on it
 - **THEN** the new socket's `v4.Capacity` lists the stage, under a new id
 
+### Requirement: A stage waiting its turn or on its conversation lacks the host's room
+
+In `v4.Capacity`, a waiting stage that status gives waiting its turn,
+or waiting on a process of its conversation, SHALL lack `host`, as
+version 4 names no other room for either. A stage that status gives
+short of the host's room SHALL lack `host` whatever bound it names
+(`the-cloud-shows-flumes-own-start-order-of-the-waiting-stages`).
+
+#### Scenario: A turn and a conversation
+
+- **WHEN** the test `a_turn_and_a_conversation_lack_the_host` forms the account's `v4.Capacity` from a reading in which three stages of the account wait in `work`, whose wants status names `turn`, `conversation` and `host` at its bound of 2
+- **THEN** each of the three lacks `host`
+
 ### Requirement: The host's versions are the set's and each tool's, flume's its own
 
 `v5.Versions` SHALL give `set`, the managed layer's `[set] version`, or null where the configuration gives no `[set]`, and `tools`: each tool that `[set.tools]` names with its version, but `flume`, and `flume` at the version that the running flume reads beside its executable, where it reads one; each tool once, sorted by name. Each account's socket SHALL carry the same `v5.Versions` under the same id (`flume-reads-the-sets-versions-from-its-managed-layers-set-table`).

@@ -990,6 +990,7 @@ fn a_places_stream_priority_and_waits_fold() {
     ]);
     let place = the_place(&places);
     assert_eq!(place.launch.stream.as_deref(), Some("work"));
+    assert_eq!(place.stream.as_deref(), Some("work"));
     assert_eq!(place.launch.priority, Some(5));
     assert_eq!(place.priority, Some(7));
     assert_eq!(
@@ -1016,6 +1017,7 @@ fn a_places_stream_priority_and_waits_fold() {
         "2026-11-30T09:15:00Z",
     )]));
     assert_eq!(place.launch.stream, None);
+    assert_eq!(place.stream, None);
     assert_eq!(place.launch.priority, None);
     assert_eq!(place.priority, None);
     assert!(place.waits.is_empty());
@@ -1037,6 +1039,7 @@ fn a_places_stream_priority_and_waits_make_their_events() {
 
     let mut v1 = place.clone();
     v1.launch.stream = None;
+    v1.stream = None;
     v1.launch.priority = None;
     v1.priority = None;
     let launched_v1 = v1.launched_event();
@@ -1268,42 +1271,100 @@ fn the_controls_fold_each_ask_with_each_hosts_answer() {
     }
 }
 
-/// A live control changes no place: a launch with a move of it, a pause and
-/// a reprioritise, each answered, folds to the place its launch alone makes,
-/// its launch's stream and priority kept, since a launch fixes a place's
-/// stream and the fold takes a priority from `PlacePriorityChanged` alone
-/// (a-launch-fixes-what-its-place-runs,
+/// A move's done answer alone changes a place, of the live controls: a
+/// pause, a reprioritise and a move answered not done fold to the place its
+/// launch alone makes, since the fold takes a priority from
+/// `PlacePriorityChanged` alone; a second move's first answer, done, gives
+/// the place the move's stream, its launch keeping its own; and a later
+/// answer of that move, and a done move of a place the fold does not hold,
+/// change nothing
+/// (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents,
 /// flume-host-does-each-live-control-once-and-its-record-decides-the-answer).
 #[test]
-fn a_live_control_changes_no_place() {
+fn a_done_move_alone_gives_its_place_a_stream() {
     let launch = launched_v3("work", 0);
     let alone = Places::of([&launch]).places();
     let mut events = vec![launch];
-    for (id, act) in [
+    for (id, act, done) in [
         (
-            CONTROL,
-            json!({ "act": "move", "place": PLACE, "stream": "personal" }),
+            SECOND_CONTROL,
+            json!({ "act": "pause", "stream": "work" }),
+            true,
         ),
-        (SECOND_CONTROL, json!({ "act": "pause", "stream": "work" })),
         (
             "ctl-0003",
             json!({ "act": "reprioritise", "place": PLACE, "priority": 5 }),
+            true,
+        ),
+        (
+            CONTROL,
+            json!({ "act": "move", "place": PLACE, "stream": "personal" }),
+            false,
         ),
     ] {
         events.push(control_asked(id, act, "2026-12-11T09:00:00Z"));
         events.push(control_answered(
             id,
-            true,
+            done,
             Some("hst-a"),
             "2026-12-11T09:01:00Z",
         ));
-        events.push(control_answered(id, false, None, "2026-12-11T09:02:00Z"));
     }
+    // A move answered not done, and then done by another host, changes
+    // nothing: its first answer decides.
+    events.push(control_answered(
+        CONTROL,
+        true,
+        Some("hst-b"),
+        "2026-12-11T09:02:00Z",
+    ));
     assert_eq!(Places::of(&events).places(), alone);
     assert_eq!(
-        the_place(&Places::of(&events)).launch.stream.as_deref(),
+        the_place(&Places::of(&events)).stream.as_deref(),
         Some("work")
     );
+
+    // A second move, answered done, gives the place its stream.
+    events.push(control_asked(
+        "ctl-0004",
+        json!({ "act": "move", "place": PLACE, "stream": "personal" }),
+        "2026-12-11T09:10:00Z",
+    ));
+    events.push(control_answered(
+        "ctl-0004",
+        true,
+        Some("hst-a"),
+        "2026-12-11T09:11:00Z",
+    ));
+    let moved = Places::of(&events);
+    let place = the_place(&moved);
+    assert_eq!(place.stream.as_deref(), Some("personal"));
+    assert_eq!(place.launch.stream.as_deref(), Some("work"));
+    let mut unmoved = place.clone();
+    unmoved.stream = Some("work".into());
+    assert_eq!([unmoved], alone.as_slice());
+
+    // A later answer of that move changes nothing, nor does a done move of
+    // a place the fold does not hold.
+    let mut after = moved.clone();
+    after.apply(&control_answered(
+        "ctl-0004",
+        false,
+        None,
+        "2026-12-11T09:12:00Z",
+    ));
+    assert_eq!(after.places(), moved.places());
+    for event in [
+        control_asked(
+            "ctl-0005",
+            json!({ "act": "move", "place": "4bf92f3577b34da6a3ce929d0e0e4736", "stream": "work" }),
+            "2026-12-11T09:20:00Z",
+        ),
+        control_answered("ctl-0005", true, Some("hst-a"), "2026-12-11T09:21:00Z"),
+    ] {
+        after.apply(&event);
+    }
+    assert_eq!(after.places(), moved.places());
 }
 
 /// The guard drops an answer of a stream's control by a host that answered

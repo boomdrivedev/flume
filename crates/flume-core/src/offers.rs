@@ -457,6 +457,7 @@ impl Engine {
             brief: (!offered.brief.is_empty()).then(|| offered.brief.clone()),
             hold_submission: offered.hold_submission,
             priority: offered.priority,
+            priority_from: PriorityFrom::Offer,
             stream: offered.stream.clone(),
             intent: offered.intent.clone(),
             drive: Some(of.to_string()),
@@ -516,7 +517,7 @@ impl Engine {
             RoomWanted::Pool { pool, .. } => {
                 format!("no account of the pool {pool} is usable now")
             }
-            RoomWanted::Host => "the host runs its bound of agents".to_string(),
+            RoomWanted::Host { .. } => "the host runs its bound of agents".to_string(),
             RoomWanted::Paused {
                 stream,
                 drive,
@@ -524,6 +525,9 @@ impl Engine {
             } => format!(
                 "the stream {stream} is paused for the drive {drive}'s places on this host, by the live control {control}"
             ),
+            // The queue's room alone is read here, which names neither a
+            // stage's conversation nor its turn.
+            other @ (RoomWanted::Conversation { .. } | RoomWanted::Turn { .. }) => other.words(),
         };
         Some(Lack::Room.of(words))
     }

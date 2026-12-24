@@ -440,12 +440,18 @@ sluice forms the merge it would test, behind everything queued on
 A forecast in conflict with `main` itself, or a failed or conflicting
 submission, launches the fix on the branch at that settle, with no word
 of yours. The fix is a place of the kind named, cut from `train/spring`
-and landing on it. It's named for the base place and the fix's number,
-`spring-1`, and runs in the base place's stream, at its priority,
-delivering to its recipients. Its brief is one line saying what it's for
-over sluice's words. For a conflict, that line asks it to merge the
-revision of `main` sluice names into the branch first, resolving the
-files contested; for a failure, to make the branch pass the checks that
+and landing on it, in the base place's drive. It's named for the base
+place and the fix's number, `spring-1`, runs at the base place's
+priority and delivers to its recipients. It takes its stream as any
+launch that names none does: the host's selectors for its own
+repository and kind, else its drive's own stream, else `default`
+([a place's stream](/guides/agent-settings/#a-places-stream)), and
+never its base place's: the host's selector of
+`match = { kind = "fix" }` runs this fix in its stream whatever stream
+`train--spring` runs in. Its brief is one line saying what it's for over
+sluice's words. For a conflict, that line asks it to merge the revision
+of `main` sluice names into the branch first, resolving the files
+contested; for a failure, to make the branch pass the checks that
 failed.
 
 A conflict that names an entry still queued, one submitted ahead of
@@ -523,8 +529,16 @@ as the next, and acts on each once:
   fix, the base place waits on you with sluice's words. While a place on
   the branch is being made or is live, as a take can conflict while a
   change works, the fix waits, and the first settle that finds none
-  launches it.
+  launches it. No fix is launched for a conflict that's over, one whose
+  revision of `main` the branch holds by then. A failure names no
+  revision, so where the branch has moved while its fix waited, no fix is
+  launched, and the base place waits on you to ask the take again.
 - A take sluice refuses or withdraws leaves the base place as it was.
+- An open take is followed by its own entry, even once a newer take
+  stands: flume acts on that entry's outcome, then counts the newer take
+  at the next settle. Where sluice's records hold a later entry but no
+  longer this one, the take is refused, saying so: ask it again with
+  `flume take`.
 
 A take that doesn't land reaches the place's recipients as an end of
 its own, keyed `take/<n>`. While a take is open, yours or sluice's,

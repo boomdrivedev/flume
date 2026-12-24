@@ -183,7 +183,7 @@ fn on_work_1_as_operation(world: &World) {
         }),
     );
     world.host.set_host_pool(Some("work"));
-    world.host.name_label(None, "fix", Some("operation"));
+    world.host.name_label(None, Some("fix"), Some("operation"));
 }
 
 /// The records the fake telemetry holds of `event`, each with its span
