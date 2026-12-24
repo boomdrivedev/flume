@@ -52,7 +52,9 @@ tidies the place.
   pace, are decided and wait on their build.
 - **Tidied once it is done.** When the work lands or is dropped, flume
   removes the place. It removes only places it made, and keeps a branch
-  that holds commits its base lacks.
+  that holds commits its base lacks. The branch of a place that ended
+  with nothing left to do goes too, unless something was committed to it
+  since.
 - **Its state, live.** `flume status --json` gives each place's kind,
   its stage, its agent's state, whether the deliverable exists, and its
   submission, with a change's tasks ticked.

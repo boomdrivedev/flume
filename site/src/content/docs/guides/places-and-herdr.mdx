@@ -907,8 +907,11 @@ place or all. flume:
    flume makes places in and holds nothing of another repository's;
 3. removes the branch only when `git cherry` against the base finds no
    commit the base lacks, judged against the remote's copy of the base
-   where it lands on one. A branch with commits not landed stays, and
-   flume names it once:
+   where it lands on one. The branch of a place that ended with
+   [nothing left to do](/guides/kinds/#nothing-left-to-do) goes
+   whatever commits it holds, where nothing was committed to it since.
+   Any other branch with commits not landed stays, and flume names it
+   once:
 
    ```text
    removed ~/.local/share/flume/places/f5f5e14159a8/chore--tidy-the-readme

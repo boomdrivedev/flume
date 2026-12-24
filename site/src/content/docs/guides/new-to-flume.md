@@ -52,9 +52,12 @@ branch of its own,
 `chore` or `change` for the built-in kinds. Every stage of the work
 runs in that one place, one agent at a time, and the place lasts until
 the work lands or is dropped. flume never removes a place it did not
-make, a place holding uncommitted work, or a branch holding commits its
-base lacks. [Places and herdr](/guides/places-and-herdr/) says
-where the agents run and how a place is removed.
+make, or a place holding uncommitted work. A branch holding commits its
+base lacks stays, save that of a place that ended with
+[nothing left to do](/guides/kinds/#nothing-left-to-do), which goes
+where nothing was committed to it since.
+[Places and herdr](/guides/places-and-herdr/) says where the agents run
+and how a place is removed.
 
 ## A fresh agent for each stage
 
