@@ -48,7 +48,10 @@
 //! `v8.Drives` gives them whole too, each with the stores that the cloud
 //! keeps for it: flume host keeps them the same way, each drive with the
 //! message's stores, so a drive made or assigned after the attach, and a
-//! tool's new store, sync with no new attach. `v3.DriveRepositories` gives one drive's registered repositories whole:
+//! tool's new store, sync with no new attach. The cloud sends the two
+//! together, so flume host waits [`DRIVES_WITHIN`] at most after a
+//! `v2.Drives` for the frame after it, and where that is a `v8.Drives` keeps
+//! it alone: no drive stands in the file before its stores. `v3.DriveRepositories` gives one drive's registered repositories whole:
 //! flume host keeps them in the same file, beside its drives, in the
 //! top-level table [`REGISTERED_REPOSITORIES`] keyed by the drive's id, each
 //! drive's names once and sorted, where they differ from the file's and
@@ -183,6 +186,11 @@ pub const LONGEST_STEP: Duration = Duration::from_secs(30);
 /// first step, so a cloud that closes each socket at once is not tried
 /// with no pause.
 pub const STAYED_OPEN: Duration = Duration::from_secs(30);
+
+/// How long a `v2.Drives` waits for the frame after it before it is kept: a
+/// `v8.Drives` that comes in that time is kept in its place, so that the two
+/// make one write at most, and any other frame ends the wait.
+pub const DRIVES_WITHIN: Duration = Duration::from_secs(1);
 
 /// What follows each refusal's words: the socket stays closed until its
 /// `host.toml` is written again or flume host starts again.
@@ -851,16 +859,15 @@ impl Reported {
     }
 
     /// The account's `host.toml` names `drives`, as the connection read it
-    /// when it opened or after a `v8.Drives`, which is no `v2.Drives` read.
+    /// when it opened or after it kept the cloud's drives.
     pub fn named(&mut self, drives: Vec<String>) {
         self.drives = drives;
     }
 
-    /// The cloud sent a `v2.Drives`, after which the account's `host.toml`
-    /// names `drives`.
-    pub fn spoke(&mut self, drives: Vec<String>) {
+    /// The cloud sent a `v2.Drives` that flume host read, whether it or the
+    /// `v8.Drives` after it is kept.
+    pub fn spoke(&mut self) {
         self.spoke = true;
-        self.drives = drives;
     }
 
     /// The cloud sent a `v4.Spoken` naming `versions`, which it speaks for
@@ -1349,17 +1356,13 @@ impl Talk<'_> {
         );
     }
 
-    /// Reads one frame of the cloud's: a `v2.Drives`, a `v8.Drives` or a
+    /// Takes what one frame of the cloud's told: a `v2.Drives`, a `v8.Drives` or a
     /// `v3.DriveRepositories` kept in the account's `host.toml` through the
     /// core's calls, the time a write left known as flume host's own; a
     /// `v4.Spoken` kept by the connection alone, writing no file; a
     /// `v7.DriveFollows` handed to the keeper of the drives' follows,
     /// writing no file; any other frame left unread and said in one line.
-    async fn read(&self, reported: &mut Reported, frame: &Message) {
-        let told = match frame {
-            Message::Text(text) => told_of(text.as_str()),
-            _ => Err("it is not text".into()),
-        };
+    async fn take(&self, reported: &mut Reported, told: Result<Told, String>) {
         match told {
             Ok(Told::Drives(drives)) => {
                 self.drives(reported, drives, Stores::OfTheFile).await;
@@ -1418,8 +1421,7 @@ impl Talk<'_> {
 
     /// Keeps the account's drives of a `v2.Drives`, or of a `v8.Drives`
     /// with its stores, as `stores` says, after which `reported` names the
-    /// file's drives. Only a `v2.Drives` counts as one read, which the
-    /// messages of version 2 wait on.
+    /// file's drives.
     async fn drives(
         &self,
         reported: &mut Reported,
@@ -1439,10 +1441,7 @@ impl Talk<'_> {
                 if kept.person_wrote {
                     self.person_wrote(reported);
                 }
-                match stores {
-                    Stores::OfTheFile => reported.spoke(kept.drives),
-                    Stores::OfTheMessage => reported.named(kept.drives),
-                }
+                reported.named(kept.drives);
             }
             Err(why) => self.once(
                 reported,
@@ -1533,6 +1532,53 @@ impl Talk<'_> {
     }
 }
 
+/// What the message `frame` of the cloud's tells, as [`told_of`] gives it
+/// for text; else the words that it is not text.
+fn told_in(frame: &Message) -> Result<Told, String> {
+    match frame {
+        Message::Text(text) => told_of(text.as_str()),
+        _ => Err("it is not text".into()),
+    }
+}
+
+/// What one read of a socket gives: a message, an error, or none at its end.
+type Read = Option<Result<Message, WsError>>;
+
+/// The next read of `socket`: the one held in `ahead`, which it takes, else
+/// the socket's own. It takes and gives the held one with no wait between,
+/// so a call that is dropped while it waits loses none.
+async fn next(socket: &mut Socket, ahead: &mut Option<Read>) -> Read {
+    match ahead.take() {
+        Some(read) => read,
+        None => socket.next().await,
+    }
+}
+
+/// The read after a `v2.Drives`, waited for no longer than
+/// [`DRIVES_WITHIN`] and no longer than `stop`: none where neither a frame,
+/// an error nor the socket's end came in that time. A ping or a pong is no
+/// frame of the cloud's messages, so it ends no wait, and it counts as the
+/// answer to flume host's own ping, `awaiting`, as any frame does.
+async fn after_drives(
+    socket: &mut Socket,
+    stop: &tokio_util::sync::CancellationToken,
+    awaiting: &mut Option<Instant>,
+) -> Option<Read> {
+    let until = Instant::now() + DRIVES_WITHIN;
+    loop {
+        let read = tokio::select! {
+            biased;
+            () = stop.cancelled() => return None,
+            read = socket.next() => read,
+            () = sleep_until(until) => return None,
+        };
+        match read {
+            Some(Ok(Message::Ping(_) | Message::Pong(_))) => *awaiting = None,
+            read => return Some(read),
+        }
+    }
+}
+
 /// Sends each frame of `frames` on `socket`, in order.
 async fn send_all(socket: &mut Socket, frames: Vec<String>) -> Result<(), String> {
     for frame in frames {
@@ -1592,7 +1638,9 @@ fn versions_due(
 /// ([`versions_due`]) at that `v4.Spoken`, after the account's
 /// `v4.Capacity`, and at each move of `versions` to versions under an id
 /// it has not sent; each frame of the cloud's
-/// read, and once the cloud has sent a `v2.Drives`, the repositories due
+/// read, a `v2.Drives` with the read after it ([`after_drives`]), which is
+/// kept in its place where it is a `v8.Drives` that reads and is else
+/// handled next as any other; and once the cloud has sent a `v2.Drives`, the repositories due
 /// ([`Reported::due`]) after each `v2.Drives` or `v8.Drives` and at each change of
 /// `repositories`; a ping every [`PING_EVERY`], until it drops, the cloud
 /// closes it, or `stop` is cancelled, when it sends a close with `1001` and
@@ -1631,6 +1679,8 @@ async fn connection(
     let mut following = true;
     let mut versioning = true;
     let mut reporting = true;
+    // What was read after a `v2.Drives` and is not handled yet.
+    let mut ahead: Option<Read> = None;
     loop {
         tokio::select! {
             biased;
@@ -1646,7 +1696,7 @@ async fn connection(
                 .await;
                 return Closed::Stopped;
             }
-            read = socket.next() => match read {
+            read = next(socket, &mut ahead) => match read {
                 None => return Closed::Dropped("the cloud ended it with no close".into()),
                 Some(Err(error)) => return Closed::Dropped(error.to_string()),
                 Some(Ok(Message::Close(frame))) => {
@@ -1668,7 +1718,19 @@ async fn connection(
                 }
                 Some(Ok(frame @ (Message::Text(_) | Message::Binary(_)))) => {
                     awaiting = None;
-                    talk.read(&mut reported, &frame).await;
+                    let mut told = told_in(&frame);
+                    if let Ok(Told::Drives(_)) = told {
+                        reported.spoke();
+                        ahead = after_drives(socket, stop, &mut awaiting).await;
+                        if let Some(Some(Ok(after))) = &ahead {
+                            let after = told_in(after);
+                            if let Ok(Told::DrivesWithStores(_)) = after {
+                                told = after;
+                                ahead = None;
+                            }
+                        }
+                    }
+                    talk.take(&mut reported, told).await;
                     let mut due = reported.due(repositories.borrow_and_update().as_ref());
                     let reading = capacity.borrow().as_ref().map(|sent| sent.reading.clone());
                     if let Some(frame) =
