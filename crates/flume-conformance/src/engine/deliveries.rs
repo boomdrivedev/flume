@@ -17,7 +17,7 @@ use super::settling::deliver_fix;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{Answer, EndStatus};
-use flume_fakes::{FakeDriveStore, Plan};
+use flume_fakes::{every_version_but, FakeDriveStore, Plan};
 use flume_seams::*;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
@@ -63,9 +63,9 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_message_an_earlier_release_recorded_stays_in_local,
         },
         Scenario {
-            name: "drive stores: a fix for ops whose store speaks versions 1 and 2 delivers its code end with ops waiting; the store takes the run's StageEnded and no event of version 4, refuses no commit, no notice goes to ops, status, the inbox and a wait give the end owed to ops with no key, handing nothing over, and a confirm of a key no store holds is refused naming the key",
+            name: "drive stores: a fix for ops whose store speaks every version but 4 delivers its code end with ops waiting; the store takes the run's StageEnded and no event of version 4, refuses no commit, no notice goes to ops, status, the inbox and a wait give the end owed to ops with no key, handing nothing over, and a confirm of a key no store holds is refused naming the key",
             cites: &["43", "102"],
-            run: a_store_that_speaks_versions_one_and_two,
+            run: a_store_that_speaks_every_version_but_four,
         },
         Scenario {
             name: "drive stores: a fix's code end is committed with its v4.Delivery in one commit after the run's end, before the write that records the end, which marks its delivery recorded; its landing's delivery is committed before the write that records the landing, with no event of a run",
@@ -536,9 +536,9 @@ fn a_message_an_earlier_release_recorded_stays_in_local(_: &()) -> Outcome {
     Ok(())
 }
 
-fn a_store_that_speaks_versions_one_and_two(_: &()) -> Outcome {
+fn a_store_that_speaks_every_version_but_four(_: &()) -> Outcome {
     let world = World::new();
-    world.drive.speak(&[1, 2]);
+    world.drive.speak(&every_version_but(DELIVERIES));
     world.terminal.add_session("ops", AgentState::Waiting);
     let id = delivered(&world, "one", &["ops"], None)?;
     let events = world.drive.events();

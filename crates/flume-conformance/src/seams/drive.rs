@@ -31,15 +31,8 @@ pub trait DriveStoreHarness {
     /// Closes the store and opens it again over what it holds.
     fn open_again(&self);
 
-    /// Closes the store and opens it again over what it holds, speaking
-    /// every version of flume's store's schema that flume-events gives, as a
-    /// test may open it; the store speaks them until the scenario ends
-    /// (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
-    fn speak_every_version(&self);
-
-    /// A fresh store of the harness's own, empty and speaking every
-    /// version of flume's store's schema, as each case of weir's pack runs
-    /// over one.
+    /// A fresh store of the harness's own, empty, as each case of weir's
+    /// pack runs over one.
     fn fresh(&self) -> Arc<dyn DriveStore>;
 }
 
@@ -49,7 +42,8 @@ const OTHER: &str = "4bf92f3577b34da6a3ce929d0e0e4736";
 pub const RUN: &str = "019ad4a2-7c3e-7b10-8f2a-3c5d6e7f8a9b";
 const SECOND: &str = "019ad4b0-1a2b-7c3d-9e4f-5a6b7c8d9e0f";
 
-/// A place on the branch `branch`, as its launch gives it.
+/// A place on the branch `branch`, launched in `work` at priority 5, as
+/// its launch gives it.
 fn place(id: &str, branch: &str) -> PlaceFacts {
     PlaceFacts::launched(
         id,
@@ -61,10 +55,17 @@ fn place(id: &str, branch: &str) -> PlaceFacts {
             branch: branch.into(),
             base: "main".into(),
             launched_at: "2026-11-30T09:15:00Z".into(),
-            stream: None,
-            priority: None,
+            stream: Some("work".into()),
+            priority: Some(5),
         },
     )
+}
+
+/// The place's launch, which holds its stream and priority.
+pub fn launch_of(place: &PlaceFacts) -> Event {
+    place
+        .launched_event()
+        .expect("a place with a stream and a priority")
 }
 
 /// The place ended with `outcome`, at `at`.
@@ -100,12 +101,13 @@ pub fn run(mut place: PlaceFacts, run_id: &str, outcomes: &[&str]) -> PlaceFacts
     place
 }
 
-/// The events of the place's runs and their ends, in order.
+/// The events of the place's runs, each an agent's, and their ends, in
+/// order.
 pub fn runs_of(place: &PlaceFacts) -> Vec<Event> {
     let mut events = vec![];
     for stage in &place.stages {
         for run in &stage.runs {
-            events.push(place.started_event(&stage.name, run));
+            events.push(place.started_event(&stage.name, run, Runs::Agent));
             events.extend(run.ends.iter().map(|end| place.run_ended_event(run, end)));
         }
     }
@@ -335,7 +337,6 @@ fn offered(lease: i64, expires_at: &str, name: &str) -> Result<Event, String> {
 /// (a-launch-is-offered-only-to-hosts-that-can-take-it,
 /// one-host-at-a-time-holds-a-launchs-numbered-lease).
 fn offers_takes_and_declines_in_settled_order<H: DriveStoreHarness>(harness: &H) -> Outcome {
-    harness.speak_every_version();
     let store = harness.seam();
     let at = "2026-12-11T09:30:00Z";
     let batches = [
@@ -433,12 +434,12 @@ fn a_commit_read_back<H: DriveStoreHarness>(harness: &H) -> Outcome {
     );
     let launched = place(PLACE, "fix/store-drives");
     let started = run(launched.clone(), RUN, &["delivered"]);
-    let mut batch = vec![launched.launched_event()];
+    let mut batch = vec![launch_of(&launched)];
     batch.extend(runs_of(&started));
     let taken = store.commit(&batch)?;
     ensure_eq!(taken, 3, "the events the commit took");
     let other = ended(place(OTHER, "fix/other"), "dropped", "2026-11-30T09:20:00Z");
-    store.commit(&[other.launched_event(), end_of(&other)?])?;
+    store.commit(&[launch_of(&other), end_of(&other)?])?;
     ensure_eq!(
         places(&*store)?,
         vec![started.clone(), other.clone()],
@@ -473,14 +474,14 @@ fn a_commit_read_back<H: DriveStoreHarness>(harness: &H) -> Outcome {
 
 fn a_commit_refused_whole<H: DriveStoreHarness>(harness: &H) -> Outcome {
     let launched = place(PLACE, "fix/store-drives");
-    harness.seam().commit(&[launched.launched_event()])?;
+    harness.seam().commit(&[launch_of(&launched)])?;
     if !harness.refuse_commits(true) {
         return Ok(());
     }
     let started = run(launched.clone(), RUN, &[]);
     let other = place(OTHER, "fix/other");
     let mut batch = runs_of(&started);
-    batch.push(other.launched_event());
+    batch.push(launch_of(&other));
     let refused = harness.seam().commit(&batch);
     harness.refuse_commits(false);
     match refused {
@@ -513,7 +514,7 @@ fn an_event_its_schema_refuses<H: DriveStoreHarness>(harness: &H) -> Outcome {
         answer: None,
     });
     let refused = store
-        .commit(&[launched.launched_event(), asked])
+        .commit(&[launch_of(&launched), asked])
         .err()
         .ok_or("a commit with words past their schema's limit was taken")?;
     ensure!(
@@ -532,7 +533,7 @@ fn an_event_its_schema_refuses<H: DriveStoreHarness>(harness: &H) -> Outcome {
         Vec::<PlaceFacts>::new(),
         "the places once the commit is refused"
     );
-    store.commit(&[launched.launched_event()])?;
+    store.commit(&[launch_of(&launched)])?;
     ensure_eq!(
         places(&*store)?,
         vec![launched],
@@ -549,7 +550,7 @@ fn a_launch_and_an_end_committed_twice<H: DriveStoreHarness>(harness: &H) -> Out
         "2026-11-30T09:55:00Z",
     );
     ensure_eq!(
-        store.commit(&[first.launched_event(), end_of(&first)?])?,
+        store.commit(&[launch_of(&first), end_of(&first)?])?,
         2,
         "the events the first commit took"
     );
@@ -557,7 +558,7 @@ fn a_launch_and_an_end_committed_twice<H: DriveStoreHarness>(harness: &H) -> Out
     let mut again = ended(first.clone(), "dropped", "2026-11-30T10:05:00Z");
     again.launch.launched_at = "2026-11-30T09:16:00Z".into();
     ensure_eq!(
-        store.commit(&[again.launched_event()])?,
+        store.commit(&[launch_of(&again)])?,
         0,
         "the events a launch again took"
     );
@@ -573,7 +574,7 @@ fn a_launch_and_an_end_committed_twice<H: DriveStoreHarness>(harness: &H) -> Out
 fn a_run_and_an_end_committed_twice<H: DriveStoreHarness>(harness: &H) -> Outcome {
     let store = harness.seam();
     let first = run(place(PLACE, "fix/store-drives"), RUN, &["ended-short"]);
-    let mut batch = vec![first.launched_event()];
+    let mut batch = vec![launch_of(&first)];
     batch.extend(runs_of(&first));
     ensure_eq!(store.commit(&batch)?, 3, "the events the first commit took");
     // The run again under another id, and its end again with another
@@ -602,7 +603,7 @@ fn a_run_or_an_end_out_of_turn<H: DriveStoreHarness>(harness: &H) -> Outcome {
     let store = harness.seam();
     let launched = place(PLACE, "fix/store-drives");
     let one_run = run(launched.clone(), RUN, &[]);
-    let mut events = vec![launched.launched_event()];
+    let mut events = vec![launch_of(&launched)];
     events.extend(runs_of(&one_run));
     store.commit(&events)?;
     let other = place(OTHER, "fix/other");
@@ -610,7 +611,7 @@ fn a_run_or_an_end_out_of_turn<H: DriveStoreHarness>(harness: &H) -> Outcome {
     let mut skipped = run(launched.clone(), SECOND, &[]);
     skipped.stages[0].runs[0].run = 3;
     let refused = store
-        .commit(&[other.launched_event(), runs_of(&skipped)[0].clone()])
+        .commit(&[launch_of(&other), runs_of(&skipped)[0].clone()])
         .err()
         .ok_or("a run skipped was taken")?;
     ensure!(
@@ -620,7 +621,7 @@ fn a_run_or_an_end_out_of_turn<H: DriveStoreHarness>(harness: &H) -> Outcome {
     // An end of a run the store does not hold.
     let unstarted = run(launched, SECOND, &["delivered"]);
     let refused = store
-        .commit(&[other.launched_event(), runs_of(&unstarted)[1].clone()])
+        .commit(&[launch_of(&other), runs_of(&unstarted)[1].clone()])
         .err()
         .ok_or("an end of no run was taken")?;
     ensure!(
@@ -642,11 +643,11 @@ fn a_done_after_a_drop<H: DriveStoreHarness>(harness: &H) -> Outcome {
         "dropped",
         "2026-11-30T09:55:00Z",
     );
-    store.commit(&[dropped.launched_event(), end_of(&dropped)?])?;
+    store.commit(&[launch_of(&dropped), end_of(&dropped)?])?;
     let other = place(OTHER, "fix/other");
     let done = ended(dropped.clone(), "done", "2026-11-30T10:00:00Z");
     let refused = store
-        .commit(&[other.launched_event(), end_of(&done)?])
+        .commit(&[launch_of(&other), end_of(&done)?])
         .err()
         .ok_or("a done after a drop was taken")?;
     ensure!(
@@ -664,9 +665,9 @@ fn a_done_after_a_drop<H: DriveStoreHarness>(harness: &H) -> Outcome {
 fn opened_again<H: DriveStoreHarness>(harness: &H) -> Outcome {
     let first = run(place(PLACE, "fix/store-drives"), RUN, &["delivered"]);
     let second = ended(place(OTHER, "fix/other"), "landed", "2026-11-30T09:50:00Z");
-    let mut batch = vec![first.launched_event()];
+    let mut batch = vec![launch_of(&first)];
     batch.extend(runs_of(&first));
-    batch.extend([second.launched_event(), end_of(&second)?]);
+    batch.extend([launch_of(&second), end_of(&second)?]);
     harness.seam().commit(&batch)?;
     let before = places(&*harness.seam())?;
     harness.open_again();
@@ -693,7 +694,7 @@ fn a_store_with_no_backend<H: DriveStoreHarness>(harness: &H) -> Outcome {
         "the sync of a store with no backend"
     );
     let launched = place(PLACE, "fix/store-drives");
-    store.commit(&[launched.launched_event()])?;
+    store.commit(&[launch_of(&launched)])?;
     ensure_eq!(
         store.sync()?,
         StoreSync::NoBackend,
@@ -715,7 +716,7 @@ fn a_move_and_its_answer<H: DriveStoreHarness>(harness: &H) -> Outcome {
     held.moves = vec![made.clone()];
     ensure_eq!(
         store.commit(&[
-            held.launched_event(),
+            launch_of(&held),
             held.asked_event(&asked),
             held.made_event(&made)
         ])?,
@@ -754,7 +755,7 @@ fn a_move_answered_twice<H: DriveStoreHarness>(harness: &H) -> Outcome {
     let made = answer_move(MOVE);
     let done = move_answer(true, None);
     store.commit(&[
-        held.launched_event(),
+        launch_of(&held),
         held.made_event(&made),
         held.move_answered_event(MOVE, &done),
     ])?;
@@ -768,10 +769,7 @@ fn a_move_answered_twice<H: DriveStoreHarness>(harness: &H) -> Outcome {
     );
     let other = place(OTHER, "fix/other");
     let refused = store
-        .commit(&[
-            other.launched_event(),
-            held.move_answered_event(NO_MOVE, &done),
-        ])
+        .commit(&[launch_of(&other), held.move_answered_event(NO_MOVE, &done)])
         .err()
         .ok_or("an answer of no move was taken")?;
     ensure!(
@@ -797,10 +795,10 @@ fn another_places_ids<H: DriveStoreHarness>(harness: &H) -> Outcome {
     let made = answer_move(MOVE);
     let other = place(OTHER, "fix/other");
     store.commit(&[
-        first.launched_event(),
+        launch_of(&first),
         first.asked_event(&asked),
         first.made_event(&made),
-        other.launched_event(),
+        launch_of(&other),
     ])?;
     let refusals = [
         (
@@ -843,7 +841,7 @@ fn a_question_under_two_ids<H: DriveStoreHarness>(harness: &H) -> Outcome {
     let key = "stage/code/1/ended-short";
     let mut held = place(PLACE, "fix/store-drives");
     let asked = question(key, QUESTION, &["answer"]);
-    store.commit(&[held.launched_event(), held.asked_event(&asked)])?;
+    store.commit(&[launch_of(&held), held.asked_event(&asked)])?;
     let refusals = [
         (
             question(key, OTHER_QUESTION, &[]),
@@ -875,42 +873,31 @@ fn a_question_under_two_ids<H: DriveStoreHarness>(harness: &H) -> Outcome {
     Ok(())
 }
 
-/// A place on the branch `branch` launched in version 3, in the stream
-/// `work` at priority 5.
-fn place_v3(id: &str, branch: &str) -> PlaceFacts {
-    let mut place = place(id, branch);
-    place.launch.stream = Some("work".into());
-    place.stream = Some("work".into());
-    place.launch.priority = Some(5);
-    place.priority = Some(5);
-    place
-}
-
 /// seam-contracts' "A store as the cloud speaks it": the store as the
-/// harness opens it speaks versions 1, 2, 4 and 5, the versions flume
-/// writes, each one that the cloud speaks, and not version 3; it takes a
-/// lone `v4.Delivery`, gives it among its delivery events after 0 and holds
-/// no place for it, takes a host's `v5.LaunchDeclined`, and refuses a
-/// launch of version 3, naming it. Opened speaking every version of the
-/// schema, 1 to 5, it speaks each and takes that launch
+/// harness opens it speaks each version that flume-events gives and not the
+/// next; it takes a lone `v4.Delivery`, gives it among its delivery events
+/// after 0 and holds no place for it, takes a host's `v5.LaunchDeclined`,
+/// and takes a `v3.PlaceLaunched` and a `v8.StageStarted` of that place,
+/// which it gives with its stream, its priority and its run
 /// (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds,
-/// each-schema-the-cloud-reads-is-defined-in-the-cloud-and-published).
+/// a-tool-builds-each-schema-only-from-its-pinned-set).
 fn a_store_speaks_the_versions_it_was_opened_with<H: DriveStoreHarness>(harness: &H) -> Outcome {
-    let launched = place_v3(PLACE, "fix/store-drives");
-    let event = launched.launched_event();
-    ensure_eq!(event.version(), 3, "the version of the launch");
-    let store = harness.seam();
-    ensure_eq!(VERSIONS, &[1, 2, 3, 4, 5], "the schema's versions");
-    let spoken: Vec<u32> = VERSIONS
-        .iter()
-        .copied()
-        .filter(|version| store.speaks(*version))
-        .collect();
+    let started = run(place(PLACE, "fix/store-drives"), RUN, &[]);
+    let mut events = vec![launch_of(&started)];
+    events.extend(runs_of(&started));
+    let versions: Vec<u32> = events.iter().map(Event::version).collect();
     ensure_eq!(
-        spoken,
-        vec![1, 2, 4, 5],
-        "the versions the store as it opens speaks"
+        versions,
+        vec![3, 8],
+        "the versions of the launch and the run"
     );
+    let store = harness.seam();
+    for version in VERSIONS {
+        ensure!(
+            store.speaks(*version),
+            "the store as it opens speaks not version {version}"
+        );
+    }
     ensure!(
         !store.speaks(VERSIONS.len() as u32 + 1),
         "the store speaks a version past the schema's"
@@ -934,11 +921,6 @@ fn a_store_speaks_the_versions_it_was_opened_with<H: DriveStoreHarness>(harness:
         vec![key.to_string()],
         "the deliveries read after 0"
     );
-    ensure_eq!(
-        places(&*store)?,
-        Vec::<PlaceFacts>::new(),
-        "the places once the delivery is taken"
-    );
     let declined = launch_declined_event(
         LAUNCH,
         1,
@@ -955,38 +937,17 @@ fn a_store_speaks_the_versions_it_was_opened_with<H: DriveStoreHarness>(harness:
     ensure_eq!(
         places(&*store)?,
         Vec::<PlaceFacts>::new(),
-        "the places once the decline is taken"
+        "the places once the delivery and the decline are taken"
     );
-    let refused = store
-        .commit(std::slice::from_ref(&event))
-        .err()
-        .ok_or("a launch of version 3 was taken by the store as it opens")?;
-    ensure!(
-        refused.contains(event.name()),
-        "the refusal names not the event: {refused}"
+    ensure_eq!(
+        store.commit(&events)?,
+        2,
+        "the events the launch and the run took"
     );
     ensure_eq!(
         places(&*store)?,
-        Vec::<PlaceFacts>::new(),
-        "the places once the launch is refused"
-    );
-    harness.speak_every_version();
-    let store = harness.seam();
-    for version in VERSIONS {
-        ensure!(
-            store.speaks(*version),
-            "the store opened speaking every version speaks not version {version}"
-        );
-    }
-    ensure_eq!(
-        store.commit(&[event])?,
-        1,
-        "the events the launch of version 3 took"
-    );
-    ensure_eq!(
-        places(&*store)?,
-        vec![launched],
-        "the place launched in version 3"
+        vec![started],
+        "the place with its stream, its priority and its run"
     );
     Ok(())
 }
@@ -1030,9 +991,8 @@ fn controls(store: &dyn DriveStore) -> Result<Vec<ControlFacts>, String> {
 /// (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents,
 /// flume-host-does-each-live-control-and-each-host-answers-it).
 fn a_control_and_its_answers<H: DriveStoreHarness>(harness: &H) -> Outcome {
-    harness.speak_every_version();
     let store = harness.seam();
-    let held = place_v3(PLACE, "fix/store-drives");
+    let held = place(PLACE, "fix/store-drives");
     let mut refused = control(
         "ctl-move",
         ControlActFacts::Move {
@@ -1041,7 +1001,7 @@ fn a_control_and_its_answers<H: DriveStoreHarness>(harness: &H) -> Outcome {
         },
         "2026-12-11T09:00:00Z",
     );
-    store.commit(&[held.launched_event(), refused.asked_event()])?;
+    store.commit(&[launch_of(&held), refused.asked_event()])?;
     ensure_eq!(
         controls(&*store)?,
         vec![refused.clone()],
@@ -1125,7 +1085,7 @@ fn a_control_and_its_answers<H: DriveStoreHarness>(harness: &H) -> Outcome {
 fn answers_of_a_streams_control_and_a_places<H: DriveStoreHarness>(harness: &H) -> Outcome {
     let store = harness.seam();
     let held = place(PLACE, "fix/store-drives");
-    store.commit(&[held.launched_event()])?;
+    store.commit(&[launch_of(&held)])?;
     let mut pause = control(
         "ctl-pause",
         ControlActFacts::Pause {
@@ -1234,11 +1194,10 @@ fn wait(stage: &str, began_at: &str, ended_at: Option<&str>) -> RoomWaitFacts {
 /// the store takes the launch, the first begin, the first end and the
 /// first change to 7 alone (every-act-of-flume-is-safe-to-repeat).
 fn a_wait_and_a_priority_committed_twice<H: DriveStoreHarness>(harness: &H) -> Outcome {
-    harness.speak_every_version();
     let store = harness.seam();
-    let mut held = place_v3(PLACE, "fix/store-drives");
+    let mut held = place(PLACE, "fix/store-drives");
     let commits = [
-        (held.launched_event(), 1, "the launch"),
+        (launch_of(&held), 1, "the launch"),
         (
             held.wait_began_event("code", "2026-12-08T09:17:00Z"),
             1,
@@ -1301,9 +1260,8 @@ fn a_wait_and_a_priority_committed_twice<H: DriveStoreHarness>(harness: &H) -> O
 /// and so is a batch of a held place's end and a wait's begin after it,
 /// of which the store takes nothing.
 fn a_wait_of_no_place_and_of_an_ended_place<H: DriveStoreHarness>(harness: &H) -> Outcome {
-    harness.speak_every_version();
     let store = harness.seam();
-    let unheld = place_v3(OTHER, "fix/other");
+    let unheld = place(OTHER, "fix/other");
     let refused = store
         .commit(&[unheld.wait_began_event("code", "2026-12-08T09:17:00Z")])
         .err()
@@ -1312,8 +1270,8 @@ fn a_wait_of_no_place_and_of_an_ended_place<H: DriveStoreHarness>(harness: &H) -
         refused.contains(OTHER),
         "the refusal names not the place: {refused}"
     );
-    let launched = place_v3(PLACE, "fix/store-drives");
-    store.commit(&[launched.launched_event()])?;
+    let launched = place(PLACE, "fix/store-drives");
+    store.commit(&[launch_of(&launched)])?;
     let dropped = ended(launched.clone(), "dropped", "2026-12-08T09:30:00Z");
     let refused = store
         .commit(&[
@@ -1339,13 +1297,12 @@ fn a_wait_of_no_place_and_of_an_ended_place<H: DriveStoreHarness>(harness: &H) -
 /// before it at its own end's time
 /// (flumes-store-records-each-wait-for-room-and-each-priority).
 fn two_waits_and_an_end<H: DriveStoreHarness>(harness: &H) -> Outcome {
-    harness.speak_every_version();
     let store = harness.seam();
-    let launched = place_v3(PLACE, "fix/store-drives");
+    let launched = place(PLACE, "fix/store-drives");
     let dropped = ended(launched.clone(), "dropped", "2026-12-08T09:30:00Z");
     ensure_eq!(
         store.commit(&[
-            launched.launched_event(),
+            launch_of(&launched),
             launched.wait_began_event("code", "2026-12-08T09:17:00Z"),
             launched.wait_began_event("verify", "2026-12-08T09:18:00Z"),
             launched.wait_ended_event("code", "2026-12-08T09:20:00Z"),
@@ -1392,9 +1349,8 @@ fn a_delivery(key: &str, at: &str) -> Result<Event, String> {
 /// with its number in its settled order, the numbers rising, and no event
 /// of another version (a-reader-keeps-its-own-position).
 fn delivery_events_after_a_number<H: DriveStoreHarness>(harness: &H) -> Outcome {
-    harness.speak_every_version();
     let store = harness.seam();
-    store.commit(&[place(PLACE, "fix/store-drives").launched_event()])?;
+    store.commit(&[launch_of(&place(PLACE, "fix/store-drives"))])?;
     let first = "fix--store-drives/0a1b2c3d/stage/code/1/delivered";
     let second = "fix--store-drives/0a1b2c3d/submission/1/landed";
     store.commit(&[a_delivery(first, "2026-11-30T09:40:00Z")?])?;
@@ -1446,29 +1402,24 @@ fn delivery_events_after_a_number<H: DriveStoreHarness>(harness: &H) -> Outcome 
 /// order holds after a number, each with its number there, the numbers
 /// rising, and no run and no delivery (a-reader-keeps-its-own-position).
 fn launch_and_end_events_after_a_number<H: DriveStoreHarness>(harness: &H) -> Outcome {
-    harness.speak_every_version();
     let store = harness.seam();
     let first = place(PLACE, "fix/store-drives");
-    let second = place_v3(OTHER, "fix/other-drives");
+    let second = place(OTHER, "fix/other-drives");
     let started = run(first.clone(), RUN, &[]);
     let dropped = ended(started.clone(), "dropped", "2026-11-30T09:50:00Z");
-    store.commit(&[first.launched_event()])?;
+    store.commit(&[launch_of(&first)])?;
     store.commit(&runs_of(&started))?;
     store.commit(&[a_delivery(
         "fix--store-drives/0a1b2c3d/stage/code/1/delivered",
         "2026-11-30T09:40:00Z",
     )?])?;
     store.commit(&[end_of(&dropped)?])?;
-    store.commit(&[second.launched_event()])?;
+    store.commit(&[launch_of(&second)])?;
     let read = store.launches(0)?;
     let events: Vec<Event> = read.iter().map(|numbered| numbered.event.clone()).collect();
     ensure_eq!(
         events,
-        vec![
-            first.launched_event(),
-            end_of(&dropped)?,
-            second.launched_event()
-        ],
+        vec![launch_of(&first), end_of(&dropped)?, launch_of(&second)],
         "the launch and end events read after 0"
     );
     let numbers: Vec<u64> = read.iter().map(|numbered| numbered.number).collect();
@@ -1480,7 +1431,7 @@ fn launch_and_end_events_after_a_number<H: DriveStoreHarness>(harness: &H) -> Ou
         store.launches(numbers[1])?,
         vec![NumberedEvent {
             number: numbers[2],
-            event: second.launched_event(),
+            event: launch_of(&second),
         }],
         "the launch and end events read after the end's number"
     );
@@ -1495,9 +1446,8 @@ fn launch_and_end_events_after_a_number<H: DriveStoreHarness>(harness: &H) -> Ou
 fn every_delivery_event_after_a_number<H: DriveStoreHarness>(harness: &H) -> Outcome {
     const COUNT: usize = 250;
     const AFTER: usize = 120;
-    harness.speak_every_version();
     let store = harness.seam();
-    store.commit(&[place(PLACE, "fix/store-drives").launched_event()])?;
+    store.commit(&[launch_of(&place(PLACE, "fix/store-drives"))])?;
     let keys: Vec<String> = (1..=COUNT)
         .map(|at| format!("fix--store-drives/0a1b2c3d/stage/code/{at}/delivered"))
         .collect();

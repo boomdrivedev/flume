@@ -34,11 +34,11 @@
 
 ## 6. The scenarios
 
-- [ ] 6.1 `engine/selected.rs` selects `v8.StageStarted` and `v3.PlaceLaunched`, and its test passes over the five names that the clause-coverage spec gives, with the reason. Check: `sluice exec <base> -- moon run conformance:test-files -- --lib the_suites_selections_are_held_to_the_definition`
-- [ ] 6.2 The seam's scenario of the versions a store speaks asks the store as it opens, for each version of the set. The harness's `speak_every_version` is gone. Check: `sluice exec <base> -- moon run conformance:test-files -- --test seams the_fake_drive_store_passes_the_drive_store_scenarios`
-- [ ] 6.3 The drive store scenarios run on the fake as it opens: the one of a store of versions 1 and 2 is gone, and `a run's start says it runs an agent` is new. The delivery scenarios that need a store without version 4 give it every version but 4. Check: `sluice exec <base> -- moon run conformance:test-files -- --test engine the_drive_store_agrees_with_status`
-- [ ] 6.4 The launch offers scenarios hold the refused take's stream and priority, for an offer that names a stream and one that names none, and the store without version 5 speaks every version but 5. Check: `sluice exec <base> -- moon run conformance:test-files -- --test engine flume_host_takes_the_launches_the_cloud_offers`
-- [ ] 6.5 The command stages scenario `a command's start says it runs a command` is new, and every other engine scenario runs on the fake as it opens. Check: `sluice exec <base> -- moon run conformance:test-files -- --test engine the_engine_passes_its_scenarios`
+- [x] 6.1 `engine/selected.rs` selects `v8.StageStarted` and `v3.PlaceLaunched`, and its test passes over the five names that the clause-coverage spec gives, with the reason. Check: `sluice exec <base> -- moon run conformance:test-files -- --lib the_suites_selections_are_held_to_the_definition`
+- [x] 6.2 The seam's scenario of the versions a store speaks asks the store as it opens, for each version of the set. The harness's `speak_every_version` is gone. Check: `sluice exec <base> -- moon run conformance:test-files -- --test seams the_fake_drive_store_passes_the_drive_store_scenarios`
+- [x] 6.3 The drive store scenarios run on the fake as it opens: the one of a store of versions 1 and 2 is gone, and `a run's start says it runs an agent` is new. The delivery scenarios that need a store without version 4 give it every version but 4. Check: `sluice exec <base> -- moon run conformance:test-files -- --test engine the_drive_store_agrees_with_status`
+- [x] 6.4 The launch offers scenarios hold the refused take's stream and priority, for an offer that names a stream and one that names none, and the store without version 5 speaks every version but 5. Check: `sluice exec <base> -- moon run conformance:test-files -- --test engine flume_host_takes_the_launches_the_cloud_offers`
+- [x] 6.5 The command stages scenario `a command's start says it runs a command` is new, and every other engine scenario runs on the fake as it opens. Check: `sluice exec <base> -- moon run conformance:test-files -- --test engine the_engine_passes_its_scenarios`
 
 ## 7. flume host's store
 

@@ -543,8 +543,8 @@ fn a_place_this_host_does_not_hold(_: &()) -> Outcome {
             branch: "fix/elsewhere".into(),
             base: "main".into(),
             launched_at: "2026-11-30T09:15:00Z".into(),
-            stream: None,
-            priority: None,
+            stream: Some(DEFAULT_STREAM.into()),
+            priority: Some(0),
         },
     );
     let asked = QuestionFacts {
@@ -559,9 +559,10 @@ fn a_place_this_host_does_not_hold(_: &()) -> Outcome {
         answer: None,
     };
     elsewhere.questions = vec![asked.clone()];
+    let launch = elsewhere.launched_event().ok_or("no launch")?;
     world
         .drive
-        .commit(&[elsewhere.launched_event(), elsewhere.asked_event(&asked)])?;
+        .commit(&[launch, elsewhere.asked_event(&asked)])?;
     let made = make(&world, place, &asked.id, "drop", None, 1)?;
     let done = answer_moves(&world)?;
     ensure_eq!(done.left, vec![made.clone()], "the moves left");

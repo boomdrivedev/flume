@@ -82,7 +82,6 @@ fn reads_under_load_call_no_remote(_: &()) -> Outcome {
     );
     // An offer of a change on main into a stream with no room, decided
     // at each round and declined once.
-    world.offers_drive().speak(VERSIONS);
     world.keep_clone();
     shared(&world, "full", Some(0), &[]);
     let mut offer = Offer::new("launch-full", 1, world.host.now() + 3600);
@@ -164,7 +163,6 @@ fn a_launch_over_a_copy_with_no_default_branch(_: &()) -> Outcome {
     world.git.default_unrecorded(REPOSITORY);
     // An open offer naming no base into a stream with no room, which each
     // round decides and declines for room.
-    world.offers_drive().speak(VERSIONS);
     world.keep_clone();
     shared(&world, "full", Some(0), &[]);
     let mut offer = Offer::new("launch-full", 1, world.host.now() + 3600);

@@ -12,14 +12,12 @@
 
 use super::kind_sources::{holds, host_locks};
 use super::labels::{labelled_kinds, placed, running, shared, waiting};
-use super::selected::{
-    PLACE_LAUNCHES, V1_LAUNCH_OFFERED, V1_PLACE_ENDED, V1_PLACE_LAUNCHED, V1_STAGE_STARTED,
-};
+use super::selected::{V1_LAUNCH_OFFERED, V1_PLACE_ENDED, V3_PLACE_LAUNCHED, V8_STAGE_STARTED};
 use super::settling::deliver_fix;
 use super::world::*;
 use crate::seams::kinds::{entry, hash_of};
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_fakes::Plan;
+use flume_fakes::{every_version_but, Plan};
 use flume_seams::*;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
@@ -65,7 +63,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_declined_offer_is_taken_once_it_can_be,
         },
         Scenario {
-            name: "launch offers: a_store_of_no_version_five_is_given_no_decline: a store speaking versions 1, 2 and 4 is given no decline, and the host takes the offer it can run there",
+            name: "launch offers: a_store_of_no_version_five_is_given_no_decline: a store speaking every version but 5 is given no decline, and the host takes the offer it can run there",
             cites: &["102"],
             run: a_store_of_no_version_five_is_given_no_decline,
         },
@@ -115,7 +113,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: the_store_gives_every_writers_takes,
         },
         Scenario {
-            name: "launch offers: a_launch_refused_after_its_take_ends_refused: a take of an offer whose kind's source is gone before the take settles commits its place launched and ended refused under the lease, and no place stands on the host",
+            name: "launch offers: a_launch_refused_after_its_take_ends_refused: a take of an offer whose kind's source is gone before the take settles commits its place launched and ended refused under the lease, in the stream and at the priority the offer names, or in its drive's stream where it names none, and no place stands on the host",
             cites: &["2", "4", "102"],
             run: a_launch_refused_after_its_take_ends_refused,
         },
@@ -161,7 +159,6 @@ fn a_places_id(place: &str) -> bool {
 /// launch-offers' "An offer past its expiry".
 fn an_offer_past_its_expiry_is_left(_: &()) -> Outcome {
     let world = World::new();
-    world.offers_drive().speak(VERSIONS);
     let past = world.host.now() - 60;
     world.bring_offer(&Offer::new("launch-a", 1, past));
     world.decide_offers()?;
@@ -173,7 +170,6 @@ fn an_offer_past_its_expiry_is_left(_: &()) -> Outcome {
 /// launch-offers' "An offer a settled take holds".
 fn an_offer_another_host_took_is_left(_: &()) -> Outcome {
     let world = World::new();
-    world.offers_drive().speak(VERSIONS);
     world.keep_clone();
     world.bring_offer(&Offer::new("launch-a", 1, half_an_hour(&world)));
     let theirs = "4bf92f3577b34da6a3ce929d0e0e4736";
@@ -351,12 +347,10 @@ fn offer(world: &World, launch: &str, change: impl FnOnce(&mut Offer)) -> Offer 
     offer
 }
 
-/// The world of the room's scenarios: the offered drive's store speaking
-/// every version, the clone of `acme/atlas` kept, the repository's kinds
+/// The world of the room's scenarios: the offered drive attached, the clone of `acme/atlas` kept, the repository's kinds
 /// `build`, `deploy` and `research`, and the stream `work` bounded at one
 /// agent.
 fn with_work(world: &World) {
-    world.offers_drive().speak(VERSIONS);
     world.keep_clone();
     labelled_kinds(world);
     shared(world, "work", Some(1), &[]);
@@ -480,10 +474,10 @@ fn a_declined_offer_is_taken_once_it_can_be(_: &()) -> Outcome {
     Ok(())
 }
 
-/// drive-stores' "A store of versions 1, 2 and 4".
+/// drive-stores' "A store of every version but 5".
 fn a_store_of_no_version_five_is_given_no_decline(_: &()) -> Outcome {
     let world = World::new();
-    world.offers_drive().speak(&[1, 2, 4]);
+    world.offers_drive().speak(&every_version_but(DECLINES));
     world.keep_clone();
     world.bring_offer(&offer(&world, "launch-gone", |offer| {
         offer.repository = "acme/gone".into();
@@ -514,10 +508,9 @@ fn a_store_as_the_cloud_speaks_it_is_given_a_decline(_: &()) -> Outcome {
     let world = World::new();
     let store = world.offers_drive();
     for version in VERSIONS {
-        ensure_eq!(
+        ensure!(
             store.speaks(*version),
-            SPOKEN.contains(version),
-            format!("whether the store speaks version {version}")
+            "the store does not speak version {version}"
         );
     }
     world.bring_offer(&offer(&world, "launch-gone", |offer| {
@@ -546,14 +539,13 @@ fn a_store_as_the_cloud_speaks_it_is_given_a_decline(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The `v1.PlaceLaunched` and `v3.PlaceLaunched` that the offered drive's
-/// store holds.
+/// The places' launches that the offered drive's store holds.
 fn launches(world: &World) -> Vec<Event> {
     world
         .offers_drive()
         .events()
         .into_iter()
-        .filter(|event| PLACE_LAUNCHES.contains(&event.name()))
+        .filter(|event| event.name() == V3_PLACE_LAUNCHED)
         .collect()
 }
 
@@ -796,7 +788,7 @@ fn a_place_runs_the_offers_launch_under_its_lease(_: &()) -> Outcome {
     );
     let named = named_lease("launch-a", 1);
     let events = store.events();
-    for name in [V1_PLACE_LAUNCHED, V1_STAGE_STARTED] {
+    for name in [V3_PLACE_LAUNCHED, V8_STAGE_STARTED] {
         let event = events
             .iter()
             .find(|event| event.name() == name)
@@ -858,18 +850,34 @@ fn the_store_gives_every_writers_takes(_: &()) -> Outcome {
     Ok(())
 }
 
-/// launch-offers' "A kind gone between the take and the launch".
+/// launch-offers' "A kind gone between the take and the launch", and
+/// drive-stores' "A refused take of an offer that names a stream, and of
+/// one that names none".
 fn a_launch_refused_after_its_take_ends_refused(_: &()) -> Outcome {
+    a_refused_take_ends_refused(Some("work"), 4, "work")?;
+    a_refused_take_ends_refused(None, 2, "atlas")
+}
+
+/// An offer in `stream`, or in none, at `priority`, taken in a drive named
+/// `atlas` and refused once its kind's source is gone: its place launched in
+/// `held` at the priority, and ended refused.
+fn a_refused_take_ends_refused(stream: Option<&str>, priority: i64, held: &str) -> Outcome {
     let world = World::new();
+    shared(&world, "work", None, &[]);
     world.keep_clone();
     holds(&world, "acme", "/kinds/acme", &[("review", 1, '1')]);
     host_locks(&world, vec![entry("acme", "review", 1, &hash_of('1'))]);
     let store = world.offers_drive();
+    // The attachment stays named: the offer goes into the store itself.
+    world.host.name_drive(OFFERED_DRIVE, "atlas");
     store.hold_settling();
-    world.bring_offer(&Offer {
+    let offer = Offer {
         kind: "acme/review@1".into(),
+        stream: stream.map(str::to_string),
+        priority,
         ..Offer::new("launch-a", 1, half_an_hour(&world))
-    });
+    };
+    store.commit_as_another_host(&[offer.event()]);
     let taken = world.decide_offers()?;
     ensure_eq!(taken.taken.len(), 1, format!("the decision: {taken:?}"));
     let place = taken.taken[0].2.clone();
@@ -895,12 +903,20 @@ fn a_launch_refused_after_its_take_ends_refused(_: &()) -> Outcome {
     let names: Vec<&str> = events.iter().map(Event::name).collect();
     ensure_eq!(
         names,
-        vec!["v1.PlaceLaunched", "v1.PlaceEnded"],
+        vec!["v3.PlaceLaunched", "v1.PlaceEnded"],
         "the place's events"
     );
     for event in &events {
         ensure_eq!(lease_of(event), named, format!("{}'s lease", event.name()));
     }
+    ensure_eq!(
+        (
+            events[0].args()["stream"].clone(),
+            events[0].args()["priority"].clone()
+        ),
+        (serde_json::json!(held), serde_json::json!(priority)),
+        "the place's stream and priority"
+    );
     ensure_eq!(
         events[1].args()["outcome"],
         serde_json::json!("refused"),
