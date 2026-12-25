@@ -52,5 +52,5 @@
 
 ## 8. The pages
 
-- [ ] 8.1 `site/src/content/docs/reference/state.md` says that the store holds each place's stream, priority and waits for room, that a run's start says whether it runs an agent or a command, and which published schemas flume writes, with no version of the store that flume holds back. Check: `sluice exec <base> -- moon run site:build`
-- [ ] 8.2 `CLAUDE.md`'s row on `check-static` says that both crates' Rust comes from the pinned published schemas and that `root:fence` refuses a schema file of flume's own. `README.md`'s row on the crates says that neither crate holds a schema. Check: `sluice exec <base> -- moon run root:format`
+- [x] 8.1 `site/src/content/docs/reference/state.md` says that the store holds each place's stream, priority and waits for room, that a run's start says whether it runs an agent or a command, and which published schemas flume writes, with no version of the store that flume holds back. Check: `sluice exec <base> -- moon run site:build`
+- [x] 8.2 `CLAUDE.md`'s row on `check-static` says that both crates' Rust comes from the pinned published schemas and that `root:fence` refuses a schema file of flume's own. `README.md`'s row on the crates says that neither crate holds a schema. Check: `sluice exec <base> -- moon run root:format`
