@@ -31,7 +31,7 @@
 - [x] 3.4 No question offers the move `hold`. A member's `hold` is answered not done, with the words that work has no hold. `v1.QuestionHeld` and `v1.QuestionHoldEnded` are read, and Flume writes neither. Check: `sluice exec <base> -- moon run flume:test-files -- a_members_hold_is_answered_not_done`.
 - [x] 3.5 The engine's scenarios that put a hold use what the specs of this change say in its place, those of a hold alone are gone, and no scenario cites a clause that is gone. Check: `sluice exec <base> -- moon run conformance:coverage`, and `sluice exec <base> -- moon run conformance:test-files -- --test engine caller_waits`.
 - [x] 3.6 The site's pages, the help, the plugins' texts and the README name no hold of work, `guides/callers-and-holds.md` is `guides/callers-and-waits.md` with its links, and the Purpose of `openspec/specs/caller-waits/spec.md` names none. Check: `sluice exec <base> -- site-build`.
-- [ ] 3.7 A search of Flume's Rust code, the help's texts among it, finds no hold of work. It passes over a start's own processes, a lock and the readers of version 1's events, each by its file. The search is an ast-grep rule, `.config/ast-grep/rules/no-hold-of-work.yml`. Check: `sluice exec <base> -- moon run root:fence`.
+- [x] 3.7 A search of Flume's Rust code, the help's texts among it, finds no hold of work. It passes over a start's own processes, a lock and the readers of version 1's events, each by its file. The search is an ast-grep rule, `.config/ast-grep/rules/no-hold-of-work.yml`. Check: `sluice exec <base> -- moon run root:fence`.
 - [ ] 3.8 This group's whole checks pass. Check: `sluice exec <base>`, then `sluice exec <base> -- moon run :#check-tools`.
 
 ## 4. The home of each fact

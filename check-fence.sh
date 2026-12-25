@@ -5,6 +5,9 @@
 # .config/ast-grep/rules/git-remote-calls.yml lists run git's `fetch`,
 # `ls-remote`, `pull` or `remote update`, and any other file that runs one
 # fails the scan, naming the file and the line.
+# The same scan holds that flume's Rust code names no hold of work, by
+# .config/ast-grep/rules/no-hold-of-work.yml
+# (each-wait-names-whom-or-what-it-waits-on).
 #
 # Each rule is proven first by its cases (.config/ast-grep/tests/): each
 # rule has its cases, and each case names a rule, since ast-grep passes a
