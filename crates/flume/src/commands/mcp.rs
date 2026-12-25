@@ -100,7 +100,7 @@ fn tools() -> Value {
                     "stream": text("The stream the place runs in."),
                     "intent": text("The intent the place serves."),
                     "drive": text("The drive whose store holds the place, by its id; the host's own, `local`, where no attachment of the host names it."),
-                    "take_up": text("The head of the kept branch that the launch takes up: the full id of the head of the branch flume kept for the launch's repository, kind and name, which a refusal of a launch over a kept branch names.")
+                    "take_up": text("The head of the branch that the launch takes up: the full id of the head of the branch that the launch's kind and name give, whoever made it, which a refusal of a launch over a branch that stands names.")
                 },
                 "required": ["kind", "name"],
                 "additionalProperties": false

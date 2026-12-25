@@ -162,8 +162,8 @@ pub trait Place: Send + Sync {
         location: &str,
     ) -> MakeOutcome;
 
-    /// A worktree at `location` on the branch `branch`, which stands at
-    /// `head`, with no hook run and no branch cut, moved or removed. It is
+    /// A worktree at `location` on the branch `branch`, whoever made it,
+    /// which stands at `head`, with no hook run and no branch cut, moved or removed. It is
     /// refused naming the branch's head where the branch stands at another,
     /// or none where it stands not, and refused where something stands at
     /// the location; a take-up that fails leaves nothing of its own at the

@@ -110,7 +110,7 @@ flume launch --kind <kind> --name <name> [--brief <text> | --brief-file <file>] 
 | `--stream <stream>` | The stream the place runs in, one the host's configuration declares or an attached drive's own. Where none is named: the one the host's configuration names for the repository and kind, the repository or the kind, else the stream of the place's drive where an attachment of the host names it, else `default`. Taken at the launch, it holds until a live control's move of the place ([a place's stream](/guides/agent-settings/#a-places-stream)). |
 | `--intent <name>` | The intent the place serves, by name, which status gives. It chooses no stream and no account: each start takes its conversation's account, else the pool's strategy's pick. Where none is named, the repository and base name the intent. |
 | `--drive <id>` | The drive whose store holds the place, by its id. The place takes it where an attachment of the host names it, and the host's own drive, `local`, otherwise, as where none is named. Fixed at the launch: status gives it as the place's `drive`. |
-| `--take-up <head>` | The head of the branch that flume kept for the launch's name, which the launch takes up: a commit's full id, the branch's head now, as the refusal of a launch over the kept branch names it. The place is a worktree on that branch at that head, holding the work the branch holds, and no branch is cut; it runs its kind from the first stage ([`flume tidy`](#flume-tidy)). |
+| `--take-up <head>` | The head of the branch that the launch's kind and name give, which the launch takes up, whoever made it: a commit's full id, the branch's head now, as the refusal of a launch over a branch that stands names it. The place is a worktree on that branch at that head, holding the work the branch holds, and no branch is cut; it runs its kind from the first stage ([`flume tidy`](#flume-tidy)). |
 
 The answer is the place's status. A launch is refused whole, leaving
 nothing it made, when:
@@ -169,9 +169,9 @@ $ flume launch --kind chore --name 'bad..name' --brief x
 refused: the name bad..name gives no valid branch: chore/bad..name
 ```
 
-A launch over the branch that flume kept for the same repository, kind
-and name is refused until it names the branch's head, and then takes
-the branch up at that head:
+A launch whose branch, `<prefix>/<name>`, stands already is refused until
+it names the branch's head, and then takes the branch up at that head,
+whether flume kept the branch or someone made it with git:
 
 ```console
 $ flume launch --kind fix --name one --brief x

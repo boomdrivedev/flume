@@ -277,9 +277,14 @@ impl Place for FakePlace {
         if state.worktrees.contains_key(location) || state.occupied.contains(location) {
             return TakenUp::LocationExists;
         }
-        state
-            .worktrees
-            .insert(location.into(), (repository.into(), branch.into()));
+        // As git does, a branch that a worktree stands on is on no other.
+        let on = (repository.to_string(), branch.to_string());
+        if let Some((at, _)) = state.worktrees.iter().find(|(_, held)| **held == on) {
+            return TakenUp::Refused {
+                reason: format!("'{branch}' is already used by worktree at '{at}'"),
+            };
+        }
+        state.worktrees.insert(location.into(), on);
         TakenUp::Made
     }
 

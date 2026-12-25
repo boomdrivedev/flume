@@ -1160,8 +1160,7 @@ fn flume_host_reads_a_repositorys_binding_beside_the_places_and_no_line() {
 }
 
 /// command-line's "A kept branch refused and then taken up": a fix
-/// launched through the command line with its stage held, so no agent
-/// starts, a commit made on its branch, and the fix dropped and tidied, its
+/// launched through the command line, a commit made on its branch, and the fix dropped and tidied, its
 /// branch kept and printed; then a launch of the same fix naming no head,
 /// refused naming the branch and its head with nothing made, and one
 /// naming that head with `--take-up`, which answers the place on the

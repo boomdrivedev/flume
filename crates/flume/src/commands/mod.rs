@@ -658,9 +658,9 @@ struct LaunchArgs {
     /// drive, `local`, otherwise.
     #[arg(long)]
     drive: Option<String>,
-    /// Take up the branch flume kept for the launch's repository, kind and
-    /// name, at this head: a commit's full id, the branch's head now, which
-    /// a refusal of a launch over a kept branch names. The place is a
+    /// Take up the branch that the launch's kind and name give, whoever made
+    /// it, at this head: a commit's full id, the branch's head now, which a
+    /// refusal of a launch over a branch that stands names. The place is a
     /// worktree on that branch at that head, and no branch is cut.
     #[arg(long, value_name = "HEAD")]
     take_up: Option<String>,

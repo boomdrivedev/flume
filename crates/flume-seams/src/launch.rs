@@ -64,11 +64,11 @@ pub struct Launch {
     /// (a-launch-carries-parameters-that-flume-never-reads).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub params: Option<String>,
-    /// The head of the branch flume kept for the launch's repository, kind
-    /// and name, which the launch takes up: a commit's full id, which
-    /// matches only the branch's head now. It is none when the caller names
-    /// none, and a launch over a kept branch is then refused, naming the
-    /// branch and its head
+    /// The head of the branch that the launch's kind and name give, which
+    /// the launch takes up, whoever made the branch: a commit's full id,
+    /// which matches only the branch's head now. It is none when the caller
+    /// names none, and a launch over a branch that stands is then refused,
+    /// naming the branch and its head
     /// (one-live-place-for-each-repository-kind-and-name).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub take_up: Option<Revision>,

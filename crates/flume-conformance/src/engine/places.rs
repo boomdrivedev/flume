@@ -71,7 +71,14 @@ fn a_branch_of_its_own(_: &()) -> Outcome {
         reason.contains("fix/one"),
         "the refusal names not the branch: {reason}"
     );
-    ensure_eq!(world.place.log.count("make"), 3, "makes");
+    let mut sharing = launch("mend", "one", Some("x"));
+    sharing.take_up = world.git.branch_head(REPOSITORY, "fix/one");
+    let reason = refused(&world.engine.launch(&sharing))?;
+    ensure!(
+        reason.contains("fix/one"),
+        "the refusal of a live place's branch at its head names it not: {reason}"
+    );
+    ensure_eq!(world.place.log.count("make"), 2, "makes");
     ensure_eq!(world.store.places().len(), 2, "places held");
     Ok(())
 }

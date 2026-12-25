@@ -88,15 +88,25 @@ fn flume_host_gives_each_launch_and_end_past_a_number() {
     pass_all("launches", &engine::launches::scenarios(), || ());
 }
 
-/// A launch that takes up the branch flume kept for its repository, kind
-/// and name, and the tidy that records it, run alone as the drive store's
-/// scenarios are (one-live-place-for-each-repository-kind-and-name).
+/// A launch that takes up the branch of its kind and name, whoever made
+/// it, and the tidy that records a kept one, run alone as the drive
+/// store's scenarios are
+/// (one-live-place-for-each-repository-kind-and-name).
 mod kept_branches {
     use super::*;
 
     #[test]
     fn a_launch_takes_up_the_branch_flume_kept() {
         pass_all("kept branches", &engine::kept_branches::scenarios(), || ());
+    }
+
+    #[test]
+    fn a_branch_made_by_git_alone_taken_up_at_its_head() {
+        let by_git = named(
+            engine::kept_branches::scenarios(),
+            "A branch made by git alone",
+        );
+        pass_all("kept branches", &by_git, || ());
     }
 }
 
