@@ -156,11 +156,20 @@ impl Engine {
 
     /// Ends the launch of a place that was never made whole, for `why`, once.
     pub(crate) fn end_launch(&self, place: &PlaceId, why: &str) -> Result<(), String> {
-        self.store.refuse(place, why, self.writes(vec![]))
+        let head = self.head_kept(place);
+        self.store
+            .refuse(place, why, head.as_ref(), self.writes(vec![]))
+    }
+
+    /// The head of the branch that flume would keep of the place at `place`.
+    fn head_kept(&self, place: &PlaceId) -> Option<flume_seams::Revision> {
+        self.kept_head(&self.store.read(place)?.state.place)
     }
 
     /// Lets go of a place: `refused` is why its launch made none.
     pub(crate) fn let_go_of(&self, place: &PlaceId, refused: Option<&str>) -> Result<(), String> {
+        let head = refused.and_then(|_| self.head_kept(place));
+        let refused = refused.map(|why| (why, head.as_ref()));
         self.store.remove(place, refused, self.writes(vec![]))
     }
 
@@ -215,7 +224,7 @@ impl Engine {
         let Some((id, drive)) = self.store.registered_at(place)? else {
             return Ok(None);
         };
-        let asked = Asked::new(place, ask);
+        let asked = Asked::new(ask);
         turns.turn(&drive, &id, &self.new_id(32), asked.clone())?;
         let Some(answered) = asked.answered() else {
             return Ok(None);

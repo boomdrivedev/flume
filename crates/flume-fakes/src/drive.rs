@@ -7,6 +7,7 @@ use flume_seams::{
     HOST_STORE, LAUNCH_AND_END_EVENTS, LOCAL_DRIVE,
 };
 use std::collections::{BTreeMap, BTreeSet};
+use std::mem::discriminant;
 use std::sync::{Arc, Mutex};
 
 /// The id of the store the fake is unless a test names another.
@@ -146,13 +147,13 @@ impl DriveState {
             return false;
         };
         let begins = events.iter().find_map(|event| match event {
-            Event::ActStarted(of) if of.kind == *kind => Some(of.act.to_string()),
+            Event::ActStarted(of) if discriminant(&of.kind) == discriminant(kind) => Some(of.act.to_string()),
             _ => None,
         });
         let stops = match (*at, taken) {
             (StopAt::BeforeItsEvent, false) | (StopAt::BeforeItsRun, true) => begins.is_some(),
             (StopAt::BeforeItsEnd, false) => events.iter().any(|event| {
-                matches!(event, Event::ActEnded(of) if Some(&*of.act) == began.as_deref())
+                matches!(event, Event::ActEnded(of) if began.as_deref() == Some(of.act.as_str()))
             }),
             _ => false,
         };
@@ -213,11 +214,6 @@ impl FakeDriveStore {
     /// there ends its caller through [`Halted::end`].
     pub fn stop_beside(&self, kind: ActKind, at: StopAt) {
         lock(&self.state).stop = Some((kind, at, None));
-    }
-
-    /// Whether a stop that a test set has not come yet.
-    pub fn stop_is_due(&self) -> bool {
-        lock(&self.state).stop.is_some()
     }
 
     /// The next commit is refused in `words`, and takes nothing.
@@ -562,7 +558,7 @@ impl DriveStore for FakeDriveStore {
         let mut state = lock(&self.state);
         if state.stops(events, false) {
             drop(state);
-            Halted::end(STOPS.into());
+            Halted::end(STOPS);
         }
         let holding = state
             .refuse_holding
@@ -609,7 +605,7 @@ impl DriveStore for FakeDriveStore {
         }
         if state.stops(events, true) {
             drop(state);
-            Halted::end(STOPS.into());
+            Halted::end(STOPS);
         }
         Ok(count)
     }

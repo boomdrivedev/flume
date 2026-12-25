@@ -103,7 +103,7 @@ fn spent() -> AccountDocument {
 fn reading(used: u32) -> AccountReading {
     AccountReading {
         taken_at: NOW - 60,
-        agent: "claude".into(),
+        agent: "fake".into(),
         session: Some("0193f0a1".into()),
         windows: vec![UsageWindow {
             name: "five_hour".into(),
@@ -281,7 +281,7 @@ fn an_account_reads_back_from_its_events() {
     );
     assert_eq!(
         (read.1.windows[0].used, read.1.agent.as_str()),
-        (9900, "claude")
+        (9900, "fake")
     );
 }
 

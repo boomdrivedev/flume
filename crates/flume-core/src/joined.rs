@@ -862,9 +862,16 @@ impl Joined {
         }
     }
 
-    /// Ends the launch of the place as refused, for `why`, once. The place
-    /// stands until what was made of it is removed.
-    pub fn refuse(&self, place: &PlaceId, why: &str, writes: Writes) -> Result<(), String> {
+    /// Ends the launch of the place as refused, for `why`, once, with `head`,
+    /// that of the branch that flume keeps. The place stands until what was
+    /// made of it is removed.
+    pub fn refuse(
+        &self,
+        place: &PlaceId,
+        why: &str,
+        head: Option<&Revision>,
+        writes: Writes,
+    ) -> Result<(), String> {
         let Some(of) = self.find(place)? else {
             return Ok(());
         };
@@ -876,7 +883,7 @@ impl Joined {
         let materials = self.materials(&of.id);
         let given = given(&materials, &kept.held, &writes, None);
         let mut turn = Turn::new((*kept.state).clone(), given);
-        turn.refuse(why);
+        turn.refuse(why, head);
         let (_, written) = turn.done();
         self.commit(&of.id, &of.drive, written, vec![])
     }
@@ -896,11 +903,17 @@ impl Joined {
     }
 
     /// Lets go of the place, in this order: its launch ends as refused where
-    /// it made none, for `why`; its folders go; and this computer registers
+    /// it made none, for `refused`, why and the head of the branch that flume
+    /// keeps; its folders go; and this computer registers
     /// it no more. So a cut between two of them leaves a place that is let
     /// go of again, and no folder that the next place of its name would
     /// take over.
-    pub fn remove(&self, place: &PlaceId, why: Option<&str>, writes: Writes) -> Result<(), String> {
+    pub fn remove(
+        &self,
+        place: &PlaceId,
+        refused: Option<(&str, Option<&Revision>)>,
+        writes: Writes,
+    ) -> Result<(), String> {
         let Some(of) = self.find(place)? else {
             self.store.remove(place);
             return Ok(());
@@ -913,8 +926,9 @@ impl Joined {
             now: writes.now,
         };
         let events = self.drives.store(&of.drive).events_of(&of.id)?;
-        if let Some(why) = why.filter(|_| !events.is_empty() && !over(&events)) {
-            self.refuse(place, why, writes)?;
+        let refused = refused.filter(|_| !events.is_empty() && !over(&events));
+        if let Some((why, head)) = refused {
+            self.refuse(place, why, head, writes)?;
         }
         let turns = self.kept.turn_of(&of.id);
         let _turn = turns.lock().unwrap_or_else(PoisonError::into_inner);

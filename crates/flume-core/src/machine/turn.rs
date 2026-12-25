@@ -902,9 +902,10 @@ impl<'a> Turn<'a> {
         self.end_as(outcome, commit, words, head);
     }
 
-    /// The end of a launch that made no place, for `why`.
-    pub fn refuse(&mut self, why: &str) {
-        self.end_as(v10::Ended::Refused, None, Some(why), None);
+    /// The end of a launch that made no place, for `why`, with `head`, that
+    /// of the branch that flume keeps.
+    pub fn refuse(&mut self, why: &str, head: Option<&Revision>) {
+        self.end_as(v10::Ended::Refused, None, Some(why), head);
     }
 
     fn end_as(

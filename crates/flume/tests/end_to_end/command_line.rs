@@ -12,7 +12,7 @@ use flume::commands;
 use flume_conformance::engine::caller_acts::asks_ops;
 use flume_conformance::engine::role_waking::{configure_at, planner_run};
 use flume_conformance::engine::world::{launch, launched, Offer, World};
-use flume_core::{Answer, PlaceStatus};
+use flume_core::{Answer, LaunchOrEnd, PlaceStatus};
 use flume_seams::*;
 use serde_json::Value;
 
@@ -1254,6 +1254,101 @@ fn a_launch_takes_up_the_branch_flume_kept_by_its_head() {
         "the branch's head"
     );
     assert_eq!(world.place.log.count("make"), 1, "makes");
+}
+
+/// A launch of the fix `one` under an id of the caller's own, asked twice
+/// through the command line over a scratch repository: the second answers
+/// with the place of the first, in its JSON and in the words that a person
+/// reads, exits 0 and makes nothing. `flume launches` then gives the id with
+/// the launch and, once a commit is made and the fix is dropped, the id, the
+/// reason and the head of the branch that flume keeps with the end
+/// (every-act-of-flume-is-safe-to-repeat).
+#[test]
+fn a_launch_by_its_id_is_answered_once_made_and_read_to_its_end() {
+    let scratch = common::Repository::new("launch-id");
+    let folder = scratch.name();
+    let repository = commands::place::repository(Some(&scratch.dir)).expect("the repository");
+    let world = World::new();
+    world.git.init(&repository, "main");
+    world.kinds.set_binding(
+        &repository,
+        Binding {
+            place: Some("trees".into()),
+            change: Some("plans".into()),
+            merge_queue: Some("queue".into()),
+            claims: None,
+        },
+    );
+    world.stands_unready(&repository, "fix");
+    let ask = [
+        "--repository",
+        &folder,
+        "launch",
+        "--kind",
+        "fix",
+        "--name",
+        "one",
+        "--base",
+        "main",
+        "--brief",
+        "x",
+        "--id",
+        "try-1",
+    ];
+    let first = match answered(&world, &[&ask[..], &["--json"]].concat()) {
+        Answer::Launched { place } => place,
+        other => panic!("the first ask answered {other:?}"),
+    };
+    assert_eq!(first.launch_id.as_deref(), Some("try-1"));
+    let stands = match answered(&world, &[&ask[..], &["--json"]].concat()) {
+        Answer::AlreadyLaunched {
+            launch_id,
+            place,
+            end: None,
+            ..
+        } => {
+            assert_eq!(launch_id, "try-1");
+            place
+        }
+        other => panic!("the second ask answered {other:?}"),
+    };
+    assert_eq!(first.store_id.as_ref(), Some(&stands));
+    let (said, code) = run(&world, &ask);
+    assert_eq!(code, 0, "{said}");
+    assert!(
+        said.contains("the launch try-1 started already") && said.contains("nothing was started"),
+        "{said}"
+    );
+    assert_eq!(world.place.log.count("make"), 1, "makes");
+
+    let head = world.git.commit(&repository, "fix/one", &["fixed.rs"]);
+    let (dropped, code) = run(&world, &["drop", &first.place.0, "--force"]);
+    assert_eq!(code, 0, "the drop: {dropped}");
+    let read = match answered(&world, &["launches", "--after", "0", "--json"]) {
+        Answer::Launches { launches, .. } => launches,
+        other => panic!("launches answered {other:?}"),
+    };
+    let ids: Vec<Option<&str>> = read
+        .iter()
+        .map(|read| match &read.facts {
+            LaunchOrEnd::Launch(launch) => launch.launch_id.as_deref(),
+            LaunchOrEnd::End(end) => end.launch_id.as_deref(),
+        })
+        .collect();
+    assert_eq!(ids, vec![Some("try-1"); 2], "{read:?}");
+    let end = match &read[1].facts {
+        LaunchOrEnd::End(end) => end,
+        other => panic!("the second line is {other:?}"),
+    };
+    assert_eq!(end.reason.as_deref(), Some("its caller dropped it"));
+    assert_eq!(end.head.as_ref(), Some(&head.0));
+    let (said, _) = run(&world, &["launches", "--after", "0"]);
+    assert!(
+        said.contains("(launch try-1)")
+            && said.contains("its caller dropped it")
+            && said.contains(&format!("its branch kept at {head}")),
+        "{said}"
+    );
 }
 
 /// `words` as the command's words.

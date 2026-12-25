@@ -60,10 +60,12 @@ pub fn write(turn: &mut Turn, next: &HeldState) -> Result<(), String> {
     }
 }
 
-/// `next` with the trace and the spans of `told`. The events make them, and
-/// what is decided names none.
+/// `next` with the trace and the spans of `told`, which the events make and
+/// what is decided names none of, and without the asks that it took, which
+/// are said by an event each.
 fn traced(next: &HeldState, told: &HeldState) -> HeldState {
     let mut next = next.clone();
+    next.asks.clear();
     next.trace.clone_from(&told.trace);
     for (stage, told) in next.stages.iter_mut().zip(&told.stages) {
         if let (Some(start), Some(told)) = (&mut stage.start, &told.start) {
@@ -108,18 +110,17 @@ fn record(turn: &mut Turn, next: &HeldState) {
     if turn.place.stream != next.place.stream {
         turn.stream_changed(&next.place.stream);
     }
-    let from = next.place.base_from.unwrap_or(BaseFrom::NoOrigin);
-    if turn.place.base_revision != next.place.base_revision
-        || turn.place.base_from != next.place.base_from
-    {
+    let moved = turn.place.base_revision != next.place.base_revision
+        || turn.place.base_from != next.place.base_from;
+    if let Some(from) = next.place.base_from.filter(|_| moved) {
         turn.base_changed(&next.place.base_revision, from);
     }
     for (at, checkout) in next.place.checkouts.iter().enumerate() {
         let Some(was) = turn.place.checkouts.get(at).cloned() else {
             continue;
         };
-        if was.moved_at != checkout.moved_at || was.revision != checkout.revision {
-            let from = checkout.base_from.unwrap_or(BaseFrom::NoOrigin);
+        let moved = was.moved_at != checkout.moved_at || was.revision != checkout.revision;
+        if let Some(from) = checkout.base_from.filter(|_| moved) {
             turn.checkout_moved(at, &checkout.revision, from);
         }
         if let Some(unmoved) = checkout
@@ -372,24 +373,28 @@ fn stands(turn: &mut Turn, index: usize, stage: &StageHeld) {
         // A stage read stuck whose agent was not read out yet was told as no
         // stuck stage.
         StageState::Begun if was.state == StageState::Stuck && was.end.is_none() => {}
+        // The decision that begins a run gives it the time that it began, so
+        // one that has a time already is a recovery.
         StageState::Begun if held.begun_at.is_some() => turn.stage_recovered(index),
         StageState::Begun => turn.agent_started(index),
         StageState::Stuck if stage.end.is_none() => {}
         StageState::Stuck => {
-            let quiet = start.first_quiet.unwrap_or(turn.now());
-            turn.stage_stuck(index, quiet, words.as_deref());
+            if let Some(quiet) = start.first_quiet {
+                turn.stage_stuck(index, quiet, words.as_deref());
+            }
         }
         StageState::Stopped => turn.stage_stopped(index),
         StageState::Hibernating => {
-            let why = start
-                .hibernated
-                .as_ref()
-                .map_or(HibernatedBy::Caller, |of| of.why);
-            turn.hibernated(index, why);
+            // With no reason in the decision, no event says the change, and
+            // it is refused.
+            if let Some(of) = &start.hibernated {
+                turn.hibernated(index, of.why);
+            }
         }
         state if state.ends_a_run() || state == StageState::Repeating => {
-            let end = stage.end.clone().unwrap_or_default();
-            turn.stage_ended(index, state, &end);
+            if let Some(end) = &stage.end {
+                turn.stage_ended(index, state, end);
+            }
         }
         _ => {}
     }
@@ -672,8 +677,10 @@ fn stage(turn: &mut Turn, next: &HeldState, index: usize) {
         _ => false,
     };
     if resumed {
-        if let Some(start) = &stage.start {
-            let by = start.resumes.last().map_or(ResumedBy::Caller, |of| of.by);
+        // A resume that says not who asked for it is said by no event, and
+        // refused.
+        let by = stage.start.as_ref().and_then(|of| of.resumes.last());
+        if let (Some(start), Some(by)) = (&stage.start, by.map(|of| of.by)) {
             turn.resumed(index, by, &resume_file(start));
             start_goes_on(turn, index, start);
             stands(turn, index, stage);
@@ -829,7 +836,11 @@ fn session(turn: &mut Turn, index: usize, stage: &StageHeld) {
     if let Some(screen) = end.screen.as_ref().filter(|_| was.screen != end.screen) {
         turn.screen_read(index, screen);
     }
-    if end.left_in_pane && !was.left_in_pane {
+    let left = |of: &StageEnd| {
+        let closed = of.closed.is_some_and(|closed| closed.left_in_pane);
+        (of.left_in_pane, closed)
+    };
+    if left(end) != left(&was) && left(end) != (false, false) {
         turn.agent_left(index, &LiveProcess { pid: 0, started: 0 });
     }
 }
@@ -941,7 +952,9 @@ fn beside(turn: &mut Turn, next: &HeldState) {
             let account = stage.start.as_ref().filter(|_| on)?.account.as_ref()?;
             Some(account.pool.clone())
         });
-        turn.account_changed(pool.as_deref().unwrap_or("accounts"), of);
+        if let Some(pool) = pool {
+            turn.account_changed(&pool, of);
+        }
     }
     let known = turn.unsettled.len();
     for of in next.unsettled.iter().skip(known) {
@@ -1027,7 +1040,7 @@ fn over(turn: &mut Turn, next: &HeldState) {
     if of(&turn.phase).is_none() {
         let said = next.ends.iter().rev().find_map(|end| match &end.of {
             EndOf::Nothing { words, head } => Some((words.clone(), head.clone())),
-            EndOf::Over { words, .. } => words.clone().map(|words| (words, None)),
+            EndOf::Over { words, head, .. } => words.clone().map(|words| (words, head.clone())),
             _ => None,
         });
         let (words, head) = said.map_or((None, None), |(words, head)| (Some(words), head));
@@ -1118,7 +1131,7 @@ fn waits(turn: &mut Turn, next: &HeldState) {
                 Act::Done => "drop",
                 _ => "answer",
             }),
-            since: on.since.unwrap_or(turn.now()),
+            since: on.since.unwrap_or(turn.now()), // the wait begins in this turn
             words: on.words.clone(),
             ..Wait::default()
         });
@@ -1258,16 +1271,18 @@ fn looks(turn: &mut Turn, next: &HeldState) {
 
 /// Copies to `told`, a state folded from events, each fact of `held` that no
 /// event says, where what it belongs to stands in both. Flume host keeps
-/// these facts while it runs and reads them again after it starts:
-///
-/// - the time of a look, and the words of one that read nothing;
-/// - who holds the claim of a hand-over, and until when;
-/// - what a turn between two events of one act leaves.
+/// these facts while it runs, and after a start it reads each again from the
+/// place that its line here names. No decision needs one that a start loses
+/// (each-event-of-a-place-holds-its-own-facts).
 pub fn unsaid(held: &HeldState, told: &mut HeldState) {
+    // The spans of the waits: the trace alone reads them.
     told.waits.clone_from(&held.waits);
+    // The command that makes the place: the host's processes say whether it
+    // lives.
     if let (Phase::Making { by }, Phase::Making { by: told }) = (&held.phase, &mut told.phase) {
         told.clone_from(by);
     }
+    // Whom a tidied place waits for: the deliveries of its drive's store.
     if let (
         Phase::Tidied { pending_for, .. },
         Phase::Tidied {
@@ -1277,13 +1292,16 @@ pub fn unsaid(held: &HeldState, told: &mut HeldState) {
     {
         told.clone_from(pending_for);
     }
+    // The words that an act refused with after it took a move: the answer
+    // that the same run writes next holds them.
     for (done, told) in held.done_moves.iter().zip(&mut told.done_moves) {
         if done.id == told.id {
             told.words.clone_from(&done.words);
         }
     }
     let (ours, submission) = (&held.submission, &mut told.submission);
-    // Each settle reads the merge queue again.
+    // What each settle reads again from the merge queue: its entries, the
+    // request's outcome and the entries that it replaced.
     submission.unread.clone_from(&ours.unread);
     submission.passed_over.clone_from(&ours.passed_over);
     if (ours.submits, &ours.id) == (submission.submits, &submission.id) {
@@ -1294,12 +1312,15 @@ pub fn unsaid(held: &HeldState, told: &mut HeldState) {
             }
         }
     }
+    // The words of the wait on the caller, before they were cut to what an
+    // event holds: worked out from the stage at each read.
     if let (Some(held), Some(told)) = (&held.waiting, &mut told.waiting) {
         if held.on.same_move(&told.on) {
             told.on = held.on.clone();
         }
     }
-    // The next look reads again a forecast that could not be read.
+    // A forecast that could not be read, and the time of the last look: the
+    // next look asks the merge queue again.
     let unread = |of: &ForecastHeld| matches!(of.forecast, Forecast::CouldNotRead { .. });
     if held.forecast.as_ref().is_some_and(unread) {
         told.forecast.clone_from(&held.forecast);
@@ -1309,6 +1330,8 @@ pub fn unsaid(held: &HeldState, told: &mut HeldState) {
             told.at = held.at;
         }
     }
+    // Whether an end's delivery is recorded: the deliveries of the drive's
+    // store. Whether the claimed words were sent: the agent's own record.
     for (end, told) in held.ends.iter().zip(&mut told.ends) {
         if end.same(&told.of) {
             told.delivery_recorded = end.delivery_recorded;
@@ -1338,13 +1361,15 @@ fn stage_unsaid(stage: &StageHeld, told: &mut StageHeld) {
         told.state = stage.state;
         told.since = stage.since;
     }
+    // The agent in the pane that a start waits beside: the terminal.
     if let (Some(room), Some(told)) = (&stage.room, &mut told.room) {
         told.left.clone_from(&room.left);
     }
     if let (Some(end), Some(told)) = (&stage.end, &mut told.end) {
         if let (Some(closed), Some(told)) = (&end.closed, &mut told.closed) {
+            // When the agent of a session let go was seen to have exited:
+            // the terminal.
             told.ended_at = closed.ended_at;
-            told.left_in_pane = closed.left_in_pane;
         }
     }
     let (Some(start), Some(told)) = (&stage.start, &mut told.start) else {
@@ -1355,16 +1380,20 @@ fn stage_unsaid(stage: &StageHeld, told: &mut StageHeld) {
     }
     // Each look works it out from the times that the start holds.
     told.past_limit = start.past_limit;
+    // The commands that open the agent and hand it words: the open acts,
+    // which a start takes up.
     if told.opening.is_some() && start.opening.is_some() {
         told.opening.clone_from(&start.opening);
     }
     if told.handing.is_some() && start.handing.is_some() {
         told.handing = start.handing;
     }
+    // The prompt before it was sent: composed again for the start.
     if told.prompt.sendings.is_empty() {
         told.prompt.text.clone_from(&start.prompt.text);
         told.prompt.carried = start.prompt.carried;
     }
+    // What the agent shows now, and when flume last looked: the agent.
     if start.unanswered.is_some() == told.unanswered.is_some() {
         told.unanswered.clone_from(&start.unanswered);
     }

@@ -191,10 +191,6 @@ fn encode(value: &str) -> String {
     encoded
 }
 
-/// The hex digits of a trace's id and of a span's.
-pub(crate) const TRACE_DIGITS: usize = 32;
-pub(crate) const SPAN_DIGITS: usize = 16;
-
 /// A wait a held state reads: whom it waits on, for which move, and on
 /// which stage, none where it waits on the submission or the place.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -154,7 +154,6 @@ impl Standing {
 
 /// What asks a turn of a place, and what its asker is told.
 pub struct Asked {
-    pub(crate) place: flume_seams::PlaceId,
     ask: Ask,
     told: Mutex<Option<Answered>>,
 }
@@ -171,9 +170,8 @@ pub(crate) struct Answered {
 }
 
 impl Asked {
-    pub(crate) fn new(place: &flume_seams::PlaceId, ask: Ask) -> Arc<Asked> {
+    pub(crate) fn new(ask: Ask) -> Arc<Asked> {
         Arc::new(Asked {
-            place: place.clone(),
             ask,
             told: Mutex::default(),
         })

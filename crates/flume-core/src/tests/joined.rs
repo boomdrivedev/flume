@@ -28,6 +28,7 @@ fn states() -> Vec<HeldState> {
         of: EndOf::Over {
             over: Over::Dropped,
             words: None,
+            head: None,
         },
         read_at: 1_000_000,
         delivery_recorded: false,

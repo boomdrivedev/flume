@@ -122,10 +122,11 @@ impl LiveStoreDrive {
         self.open.clone()
     }
 
-    /// A wait on the store's offers, takes and declines. It wakes where a
-    /// commit changes the offers or the takes that the store's tables
-    /// hold, whether flume made the commit or the store's sync brought it;
-    /// where the cloud confirms an offer, a take or a decline, so a take
+    /// A wait on the store's offers, takes and declines, and on the ends of
+    /// its places, since a landing closes its launch. It wakes where a
+    /// commit changes the offers, the takes or the ends that the store's
+    /// tables hold, whether flume made the commit or the store's sync brought it;
+    /// where the cloud confirms an offer, a take, a decline or an end, so a take
     /// that settles wakes it; and at the minute where nothing does. Where
     /// the store is shut, the call gives words that say so
     /// (a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute,
@@ -154,6 +155,7 @@ impl LiveStoreDrive {
                         filter: Some(
                             OFFER_EVENTS
                                 .iter()
+                                .chain(&ENDS)
                                 .map(|name| (*name).to_string())
                                 .collect(),
                         ),
@@ -1360,14 +1362,24 @@ const DELIVERY_EVENTS: [&str; 4] = [
     name_of::<flume_events::v4::Known>(),
 ];
 
-/// The rows of each launch's offer, its lease and expiry, and of each take,
-/// its lease, place and host, that a wait on a store's offers follows.
+/// The rows of each launch's offer, its lease and expiry, of each take, its
+/// lease, place and host, and of each end of a place, that a wait on a store's offers follows.
 pub const OFFERS_AND_TAKES: &str = r#"select "launch" || ' ' || "lease" || ' ' || "expires_at" as "row"
        from "offers"
      union all
      select "launch" || ' ' || "lease" || ' ' || "place" || ' ' || coalesce("host", '') as "row"
        from "leases"
+     union all
+     select 'ended ' || "place" as "row"
+       from "place_events"
+      where "name" in ('v1.PlaceEnded', 'v10.PlaceEnded')
      order by "row""#;
+
+/// The names of the end of a place.
+const ENDS: [&str; 2] = [
+    name_of::<flume_events::v1::PlaceEnded>(),
+    name_of::<flume_events::v10::PlaceEnded>(),
+];
 
 /// The names of a launch's offer, a host's take and a host's decline,
 /// which the profile reads from the store's log
@@ -2109,6 +2121,7 @@ mod tests {
                 launched_at: "2026-11-30T09:15:00Z".into(),
                 stream: Some(flume_seams::DEFAULT_STREAM.into()),
                 priority: Some(0),
+                launch_id: None,
             },
         )
     }
@@ -2144,6 +2157,9 @@ mod tests {
                             outcome: "dropped".into(),
                             commit: None,
                             ended_at: "2026-11-30T09:55:00Z".into(),
+                            launch_id: None,
+                            reason: None,
+                            head: None,
                         });
                         events.push(launch_of(&place));
                         events.push(place.ended_event().expect("its end"));
@@ -2188,6 +2204,9 @@ mod tests {
                         outcome: "dropped".into(),
                         commit: None,
                         ended_at: "2026-11-30T10:00:00Z".into(),
+                        launch_id: None,
+                        reason: None,
+                        head: None,
                     });
                     drive
                         .commit(&[standing[0].ended_event().expect("its end")])

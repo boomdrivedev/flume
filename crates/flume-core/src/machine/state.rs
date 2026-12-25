@@ -1107,7 +1107,13 @@ impl PlaceState {
                             self.wait_over(at);
                         }
                     }
+                    let were: Vec<_> = self.held.stages.iter().map(|of| of.state).collect();
                     crate::acts::retry_due(&mut self.held, index, words);
+                    for (stage, was) in self.held.stages.iter_mut().zip(were) {
+                        if stage.state != was {
+                            stage.since = Some(at(&of.at));
+                        }
+                    }
                     self.held.submission.waiting_since = None;
                 }
                 at(&of.at)
@@ -2567,7 +2573,13 @@ impl PlaceState {
                 }
             }
             AgentLeft(of) => {
-                if let Some(end) = self.end_at(&of.run_id, of.end.0) {
+                let Some(end) = self.end_at(&of.run_id, of.end.0) else {
+                    return;
+                };
+                // Of a conversation let go before, the close says it.
+                if let Some(closed) = &mut end.closed {
+                    closed.left_in_pane = true;
+                } else {
                     end.left_in_pane = true;
                     self.owed_left_in_pane(&of.run_id);
                 }

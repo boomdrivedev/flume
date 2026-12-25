@@ -19,7 +19,7 @@ family!(Requests:
     MoveToStream,
     MoveClaimed,
     MoveTaken,
-    MoveRecordChanged,
+    MoveRefused,
     SessionStopped,
     HibernatedStopped,
     RetryTaken,
@@ -181,33 +181,22 @@ impl Decides for MoveTaken {
     }
 }
 
-/// Changes the record of the member's move `id`: its words set to `words`,
-/// or, with none, the record let go of.
+/// The member's move `id`, which its act took, was refused by the act after
+/// that with `words`. The answer that follows holds them.
 #[derive(Clone, Debug)]
-pub(crate) struct MoveRecordChanged {
+pub(crate) struct MoveRefused {
     pub id: String,
-    pub words: Option<Option<String>>,
+    pub words: String,
 }
 
-impl Decides for MoveRecordChanged {
-    /// Whether the place holds no record of a move any more, and its phase;
-    /// none where nothing changed.
-    type Told = Option<(bool, Phase)>;
+impl Decides for MoveRefused {
+    type Told = ();
 
-    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<Self::Told> {
-        let before = held.done_moves.clone();
-        match &self.words {
-            Some(words) => {
-                for done in held.done_moves.iter_mut().filter(|done| done.id == self.id) {
-                    done.words.clone_from(words);
-                }
-            }
-            None => held.done_moves.retain(|done| done.id != self.id),
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
+        for done in held.done_moves.iter_mut().filter(|done| done.id == self.id) {
+            done.words = Some(self.words.clone());
         }
-        if held.done_moves == before {
-            return Step::Keep(None);
-        }
-        Step::Write(Some((held.done_moves.is_empty(), held.phase.clone())))
+        Step::Write(())
     }
 }
 

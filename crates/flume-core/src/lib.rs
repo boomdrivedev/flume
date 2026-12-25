@@ -184,8 +184,6 @@ pub struct Engine {
     /// read of a place goes through (each-event-of-a-place-holds-its-own-facts,
     /// a-read-document-gives-no-fact-of-flumes-store-before-its-join).
     store: Arc<joined::Joined>,
-    /// The store seam's profile, which the join reads the documents of.
-    profile: Arc<dyn Store>,
     /// flume's stores of the drives the host serves, which the join reads
     /// each place of in the store of its drive, and which the core commits
     /// each place's events to, in the store of its drive
@@ -373,12 +371,11 @@ impl Engine {
         defaults: Defaults,
     ) -> Engine {
         let standing = standing_by(&resolver);
-        let joined = Joined::new(store.clone(), drives.clone(), standing, clock_of(&host));
+        let joined = Joined::new(store, drives.clone(), standing, clock_of(&host));
         Engine {
             resolver,
             terminal,
             store: Arc::new(joined),
-            profile: store,
             drives,
             history,
             host,

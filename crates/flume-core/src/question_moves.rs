@@ -10,7 +10,7 @@
 use crate::drive::{held_questions, Asked, HeldQuestion};
 use crate::joined::SharedState;
 use crate::launch::and_list;
-use crate::machine::asks::requests::{MoveClaimed, MoveRecordChanged};
+use crate::machine::asks::requests::{MoveClaimed, MoveRefused};
 use crate::machine::words::of_host;
 use crate::{Answer, Answering, Engine, Retry};
 use flume_seams::*;
@@ -111,10 +111,17 @@ pub(crate) fn claim(
     let Some(made) = made else {
         return Ok(());
     };
-    if held.done_moves.iter().any(|done| done.id == made.id) {
+    let claimed = held.done_moves.iter().find(|done| done.id == made.id);
+    if claimed.is_some_and(|done| done.taken) {
         return Ok(());
     }
+    let stands = claimed.is_some();
     taking(held, &made.question, &made.r#move)?;
+    if stands {
+        // A claim that its act never took, as a restart leaves it, serves
+        // the act that is done now.
+        return Ok(());
+    }
     held.done_moves.push(MoveDone {
         id: made.id.clone(),
         taken,
@@ -220,26 +227,6 @@ impl Engine {
         }
     }
 
-    /// Changes the record of the move `id` on `held`'s place: its words
-    /// set to `words`, or, with none, the claim let go of. A place whose
-    /// work is over, its records gone, is settled, so its tidy, or the
-    /// document a tidy kept, goes on.
-    fn change_record(&self, held: &HeldState, id: &str, words: Option<Option<String>>) {
-        let place = &held.place.id;
-        let changed = self.ask(
-            place,
-            MoveRecordChanged {
-                id: id.to_string(),
-                words,
-            },
-        );
-        if let Some(Some((true, phase))) = changed {
-            if phase != Phase::Live {
-                self.settle_place(place);
-            }
-        }
-    }
-
     /// Does each move that flume's store of the drive `of` holds with no
     /// answer, one at a time, in order of its id. A move that its place
     /// records is answered done, with the words of its record, and its act
@@ -299,9 +286,7 @@ impl Engine {
             };
             match drive.commit(&[stored.move_answered_event(&made.id, &answer)]) {
                 Ok(_) => {
-                    if done_it {
-                        self.settle_answered(of, &made.place);
-                    }
+                    self.settle_answered(of, &made.place);
                     done.answered.push((made.id, answer));
                 }
                 Err(why) => done.refused.push(format!(
@@ -316,8 +301,8 @@ impl Engine {
 
     /// What flume host makes of the move `made` on the place `stored` of the
     /// drive `of`: a move that the place's own state records taken is done,
-    /// with the record's words, and a claim its act never took, which
-    /// changed nothing, is let go of and the move read again.
+    /// with the record's words, and one whose claim its act never took,
+    /// which changed nothing, is read again.
     /// Otherwise its place, its question, its words and the moves its
     /// question takes now are read in turn, and the act its own command
     /// runs is done only where each allows it. The record that act writes
@@ -334,27 +319,17 @@ impl Engine {
                 .find(|done| done.id == made.id)
                 .cloned()
         };
-        let mut held = match self.held_here(of, place) {
+        let held = match self.held_here(of, place) {
             Ok(held) => held,
             Err(why) => return Outcome::Unread(why),
         };
-        if let Some((before, record)) = held
-            .as_ref()
-            .and_then(|held| recorded(held).map(|record| (held, record)))
-        {
+        if let Some(record) = held.as_deref().and_then(recorded) {
             if record.taken {
                 return Outcome::Answered {
                     done: true,
                     words: record.words,
                 };
             }
-            // A claim its act never took, as a restart before the act's
-            // first change leaves it: let go of, and the move read again.
-            self.change_record(before, &made.id, None);
-            held = match self.held_here(of, place) {
-                Ok(held) => held,
-                Err(why) => return Outcome::Unread(why),
-            };
         }
         if stored.ended.is_some() {
             return not_done(format!("the work of the place {place} is over"));
@@ -397,21 +372,19 @@ impl Engine {
         match (&after, after.as_deref().and_then(recorded)) {
             (Some(after), Some(record)) if record.taken => {
                 // The words the act refused with after it took the move,
-                // kept with the record, so a restart answers alike.
-                if refusal.is_some() {
-                    self.change_record(after, &made.id, Some(refusal.clone()));
+                // kept with the record for as long as flume host runs, so a
+                // run after an answer that the store refused answers alike.
+                if let Some(words) = refusal.clone() {
+                    let id = made.id.clone();
+                    self.ask(&after.place.id, MoveRefused { id, words });
                 }
                 Outcome::Answered {
                     done: true,
                     words: refusal,
                 }
             }
-            // The act claimed the move and refused before it changed the
-            // place: the claim goes, and the move is not done.
-            (Some(after), Some(_)) => {
-                self.change_record(after, &made.id, None);
-                not_done(untaken())
-            }
+            // An act that claimed the move and refused before it changed
+            // the place did nothing. The answer ends the claim.
             _ => not_done(untaken()),
         }
     }

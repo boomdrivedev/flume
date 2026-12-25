@@ -584,7 +584,7 @@ fn a_places_folder_stands_before_its_first_stage(_: &()) -> Outcome {
         ensure_eq!(
             world.store.read_file(id, &made),
             Some(String::new()),
-            format!("{made}")
+            "the file of runs made"
         );
     }
     Ok(())

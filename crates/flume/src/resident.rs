@@ -3653,6 +3653,7 @@ mod tests {
                 launched_at: "2026-12-03T09:15:00Z".into(),
                 stream: Some(flume_seams::DEFAULT_STREAM.into()),
                 priority: Some(0),
+                launch_id: None,
             },
         )
     }
@@ -4708,6 +4709,68 @@ mod tests {
             );
             stop.cancel();
             leading.await.expect("the lead ends at its stop");
+        });
+    }
+
+    /// Another host's landing, which an attached drive's store's sync brings,
+    /// wakes the wait that the lead follows the drive's offers by, before the
+    /// minute, since the landing closes its launch
+    /// (one-host-at-a-time-holds-a-launchs-numbered-lease).
+    #[test]
+    fn a_landing_in_an_attached_drives_store_wakes_the_lead() {
+        use flume_conformance::engine::world::World;
+        use weir_resident::kit::{self, Setup};
+        kit::run(Setup::default(), |kit| async move {
+            let world = Arc::new(World::new());
+            world.host.set_attached_drives(&["drv-a"]);
+            let accounts = accounts_in(kit.state());
+            attach_drives(&accounts, &["drv-a"]);
+            let opened = Arc::new(Opened::default());
+            opened.fill_host(world.drives.host());
+            let keeps = DriveLead::new(
+                world_cores(&world),
+                folders_of(&kit),
+                kit.tasks().clone(),
+                opened.clone(),
+            )
+            .with_accounts(accounts);
+            assert_eq!(keeps.open().await, Vec::<String>::new(), "the stores open");
+            let mut followed = keeps
+                .follow_offers("drv-a")
+                .await
+                .expect("a wait on drv-a's offers");
+            let id = "4bf92f3577b34da6a3ce929d0e0e4736";
+            let mut place = launched(id);
+            place.ended = Some(flume_seams::EndedFacts {
+                outcome: "landed".into(),
+                commit: Some("0a1b2c3d4e5f60718293a4b5c6d7e8f901234567".into()),
+                ended_at: "2026-12-03T09:55:00Z".into(),
+                launch_id: None,
+                reason: None,
+                head: None,
+            });
+            let events = [
+                place.launched_event().expect("its launch"),
+                place.ended_event().expect("its end"),
+            ];
+            let synced = keeps.drives.lock().await["drv-a"].store.clone();
+            let stop = kit.tasks().token().child_token();
+            let before = tokio::time::Instant::now();
+            kit.tasks()
+                .core(move |_| synced.brought(&events))
+                .await
+                .expect("drv-a's store takes what its sync brings");
+            followed
+                .until(&stop, |rows| {
+                    rows.contains(&format!("ended {id}")).then_some(())
+                })
+                .await
+                .expect("the wait gives the end");
+            assert!(
+                tokio::time::Instant::now() - before < Duration::from_secs(60),
+                "the wait woke at its minute"
+            );
+            keeps.close().await;
         });
     }
 

@@ -214,7 +214,7 @@ fn cut_off(act: &Act, at: StopAt, due: &Came) -> Outcome {
     let id = (act.before)(&world)?;
     let already = (act.done)(&world, &id);
     let done = || (act.done)(&world, &id) - already;
-    world.drive.stop_beside(act.kind, at);
+    world.drive.stop_beside(act.kind.clone(), at);
     ensure_eq!(halted(|| (act.act)(&world, &id))?, STOPS, "why it ended");
     let ran = usize::from(at == StopAt::BeforeItsEnd);
     ensure_eq!(done(), ran, "how often it was done before the stop");
