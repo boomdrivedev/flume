@@ -976,8 +976,14 @@ the place of a drive reaches the store of the host:
   `{"place": {…}}`, or `{"place": null}` where the store does not hold
   it;
 - `{"ask":"places","drive":<id>}`: every place's facts, read from the
-  store of that drive with no run of the lead, as `{"places": […]}`,
-  which each command's read of a store's places asks;
+  store of that drive with no run of the lead, as `{"places": […]}`;
+- `{"ask":"places-of","drive":<id>,"places":[<id>, …]}`: the facts of
+  those places alone, in order of id, as `{"places": […]}`, with none for
+  an id that the store does not hold. A command that reads the places of
+  its documents asks this, so its answer does not grow with the places
+  that ended;
+- `{"ask":"unanswered","drive":<id>}`: each move of the store of that
+  drive with no answer, in order of its id, as `{"moves": […]}`;
 - `{"ask":"commit","drive":<id>,"events":[…]}`, each event written whole
   as `{"name": "v<N>.<Name>", "args": {…}}`, of any version of flume's
   store's schema, version 2's `StageEnded` of a failed command among
@@ -988,8 +994,8 @@ the place of a drive reaches the store of the host:
 - `{"ask":"drives"}`: one `{"drives": [<id>, …]}` line, each drive whose
   store is open, in order of its id.
 
-A `place`, a `places` and a `commit` ask each require their drive: a
-line that names none is not read, and its answer is
+A `place`, a `places`, a `places-of`, an `unanswered` and a `commit` ask
+each require their drive: a line that names none is not read, and its answer is
 `{"error": <words>}`. Where the drive's store is not open, flume host
 reads the host's attachments and its places again, and opens the store
 where one names the drive, so an attach made while flume host runs takes

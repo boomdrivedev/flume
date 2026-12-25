@@ -337,12 +337,13 @@ impl Engine {
         }
     }
 
-    /// Whether the base place `place`'s branch holds `revision`, a
-    /// revision of its base, asked before a fix that would take it is
-    /// launched: read first from the host's copy, and where that lacks it,
-    /// at the head where the merge queue says the branch lives, read
-    /// through the host's fetcher for the launch, since the copy may lag a
-    /// landing; none where the head could not be read. A branch that holds
+    /// Whether the base place `place`'s branch holds every one of
+    /// `revisions`, each a revision of its base, asked before a fix that
+    /// would take them is launched: read first from the host's copy, and
+    /// where that lacks one, at the head where the merge queue says the
+    /// branch lives, read once for all of them through the host's fetcher
+    /// for the launch, since the copy may lag a landing; none where the
+    /// head could not be read. A branch that holds
     /// a revision has its commit in the copy, so one the copy does not
     /// know is one the branch lacks
     /// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time,
@@ -351,10 +352,14 @@ impl Engine {
         &self,
         place: &PlaceRecord,
         queue: &dyn MergeQueue,
-        revision: &Revision,
+        revisions: &[Revision],
     ) -> Option<bool> {
         let shared = |a: &Revision, b: &Revision| self.history.merge_base(&place.repository, a, b);
-        let holds = |head: &Revision| shared(revision, head).as_ref() == Some(revision);
+        let holds = |head: &Revision| {
+            revisions
+                .iter()
+                .all(|revision| shared(revision, head).as_ref() == Some(revision))
+        };
         if self
             .base_place_held(place, queue)
             .is_ok_and(|head| holds(&head))
