@@ -30,6 +30,7 @@
 - [x] 5.1 `launched_of` in `crates/flume-core/src/drive.rs` takes no `speaks_waits` and always gives the place's stream and priority. `WAITS` and each test of it in `held.rs`, `room.rs` and `lib.rs` are gone, so a change of priority and a wait for room are committed to every store. The crate's tests follow. Check: `sluice exec <base> -- moon run core:test-files -- --lib a_leased_places_events_name_its_lease`
 - [x] 5.2 `started_of` gives `command` for a stage whose session holds a command and `agent` otherwise, and `commit_run` in `start.rs` commits it. A new unit test in `src/tests/drive.rs` covers both. Check: `sluice exec <base> -- moon run core:test-files -- --lib a_runs_start_says_what_it_runs`
 - [x] 5.3 `refused_take` in `offers.rs` gives the offer's priority and the stream that `stream_of` would choose, through one function that both call. A new unit test covers an offer with a stream, one that takes its drive's stream, and one that takes `default`. Check: `sluice exec <base> -- moon run core:test-files -- --lib a_refused_take_names_the_stream_it_would_have_asked`
+- [x] 5.4 Where the store refuses a start's run and its wait for room, `claim` in `start.rs` answers the store's words and leaves the stage not reached and current, and a settle starts it, in `settle.rs` and `chart.rs`. A new scenario of the drive store covers a retry, a fix round and a statechart's session. Check: `sluice exec <base> -- moon run conformance:test-files -- --test engine the_drive_store_agrees_with_status`
 
 ## 6. The scenarios
 

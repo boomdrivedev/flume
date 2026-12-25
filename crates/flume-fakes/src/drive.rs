@@ -81,9 +81,9 @@ struct DriveState {
     /// The words every commit is refused in, until a test lets them be
     /// taken again.
     refuse_every: Option<String>,
-    /// The name of an event and the words every commit holding one is
-    /// refused in, until a test lets them be taken again.
-    refuse_holding: Option<(String, String)>,
+    /// The name of each event that every commit holding one is refused for,
+    /// with the words, until a test lets them be taken again.
+    refuse_holding: BTreeMap<String, String>,
     /// The end of a delivery's key and the words every commit holding that
     /// delivery is refused in, until a test lets them be taken again.
     refuse_delivery: Option<(String, String)>,
@@ -135,9 +135,14 @@ impl FakeDriveStore {
 
     /// Every commit from now holding an event named `name`, as
     /// `v8.StageStarted`, is refused in `words`, or taken again where none;
-    /// the store takes every other commit.
+    /// the store takes every other commit, but those of another name a test
+    /// has refused.
     pub fn refuse_holding(&self, name: &str, words: Option<&str>) {
-        lock(&self.state).refuse_holding = words.map(|words| (name.to_string(), words.to_string()));
+        let mut state = lock(&self.state);
+        match words {
+            Some(words) => state.refuse_holding.insert(name.into(), words.into()),
+            None => state.refuse_holding.remove(name),
+        };
     }
 
     /// Every commit from now holding a delivery whose key ends in `key`, as
@@ -393,9 +398,9 @@ impl DriveStore for FakeDriveStore {
         let mut state = lock(&self.state);
         let holding = state
             .refuse_holding
-            .clone()
-            .filter(|(name, _)| names.contains(&name.as_str()))
-            .map(|(_, words)| words);
+            .iter()
+            .find(|(name, _)| events.iter().any(|event| event.name() == *name))
+            .map(|(_, words)| words.clone());
         let delivery = state
             .refuse_delivery
             .clone()

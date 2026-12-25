@@ -96,6 +96,10 @@ A reader that selects by name is held to the definition by `unclassed` (`a-reade
 
 *Alternative*: a test that a named folder is absent. It misses a folder of another name.
 
+### 9. A start whose wait is refused too starts at the next settle
+
+A start that the store refuses leaves its stage waiting to start, and that wait is a `v3.RoomWaitBegan`, which every store now takes or refuses. Where the store refuses the wait as well, nothing of it is written (`a-wait-for-room-begins-and-ends-in-the-store-with-the-write-that-makes-or-ends-it`). `Engine::claim` answers the store's words and leaves the stage not reached and current. A settle starts a live place's current stage that stands not reached, as it starts the first stage of a launch (`a-settle-starts-a-live-places-first-stage-that-its-launch-did-not-start`), and a statechart's session in the same way.
+
 ### Files that two finished bolts also change
 
 Two bolts reach main before this is built. They share these files with it:

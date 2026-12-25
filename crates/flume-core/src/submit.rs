@@ -2002,9 +2002,9 @@ fn fix_round(held: &mut HeldState, limit: u32, cause: &str, words: &str) -> Opti
         stage.state = StageState::NotReached;
         stage.made_from = None;
     }
+    held.current = Some(target);
     if held.hold_on(&held.stages[target].name).is_some() {
         held.stages[target].state = StageState::OnHold;
-        held.current = Some(target);
         return None;
     }
     Some(target)

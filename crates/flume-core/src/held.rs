@@ -142,31 +142,41 @@ impl Engine {
     pub fn update<T>(
         &self,
         place: &PlaceId,
-        mut decide: impl FnMut(&mut HeldState) -> Step<T>,
+        decide: impl FnMut(&mut HeldState) -> Step<T>,
     ) -> Option<T> {
+        self.update_or_why(place, decide).ok().flatten()
+    }
+
+    /// [`Engine::update`], which answers the store's words where flume's
+    /// store refused the write's events, and nothing is written.
+    pub(crate) fn update_or_why<T>(
+        &self,
+        place: &PlaceId,
+        mut decide: impl FnMut(&mut HeldState) -> Step<T>,
+    ) -> Result<Option<T>, String> {
         for _ in 0..TRIES {
-            let read = self.store.read(place)?;
+            let Some(read) = self.store.read(place) else {
+                return Ok(None);
+            };
             let mut next = read.state.clone();
             match decide(&mut next) {
-                Step::Keep(answer) => return Some(answer),
+                Step::Keep(answer) => return Ok(Some(answer)),
                 Step::Write(answer) => {
                     if next == read.state && !self.owes_deliveries(&next) {
-                        return Some(answer);
+                        return Ok(Some(answer));
                     }
-                    let Ok(signals) = self.stamp(&read.state, &mut next) else {
-                        return None;
-                    };
+                    let signals = self.stamp(&read.state, &mut next)?;
                     match self.store.write(place, Some(read.version), Some(&next)) {
                         Written::Written { .. } => {
                             self.hand_on(signals);
-                            return Some(answer);
+                            return Ok(Some(answer));
                         }
                         Written::Moved => continue,
                     }
                 }
             }
         }
-        None
+        Ok(None)
     }
 
     /// Prepares `next` for its write, and answers the signals that the

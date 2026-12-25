@@ -659,7 +659,7 @@ impl Engine {
             return self.chart_step(id, &held, ticked);
         }
         let Some(index) = held.current else {
-            return self.first_start(id, &held);
+            return self.start_again(id, &held, 0);
         };
         // A hibernation claimed on the current start, its agent not yet
         // recorded ended, is carried on before anything else reads the
@@ -680,6 +680,7 @@ impl Engine {
             // the person's round has its round read once
             // (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
             StageState::Hibernating => self.read_round(id, index),
+            StageState::NotReached => self.start_again(id, &held, index),
             _ => self.close_step(id, &held, index),
         }
     }
@@ -798,47 +799,46 @@ impl Engine {
             .count()
     }
 
-    /// Starts a live place's first stage that never started, as its launch
-    /// would have: its launch's start wrote nothing, because flume's store
-    /// refused the start's run or its wait for room, so no stage is current
-    /// and the first stands not reached. A hold that names it, or its
-    /// waiting on its caller, holds it instead. So the settle after the
-    /// store takes commits again reads the start, or the wait, again
+    /// Starts the stage at `index` of a live place that an act was to start
+    /// and that stands not reached, because flume's store refused the
+    /// start's run and its wait for room. It is the first stage, with no
+    /// stage current, where the act was its launch, and the current stage
+    /// otherwise. A hold that names it holds it instead, and so does a first
+    /// stage's waiting on its caller. So the settle after the store takes
+    /// commits again reads the start, or the wait, again
     /// (a-settle-starts-a-live-places-first-stage-that-its-launch-did-not-start,
     /// flume-confirms-an-outcome-only-once-it-acted-on-it,
     /// an-act-is-done-only-after-its-event-is-committed,
     /// a-wait-for-room-begins-and-ends-in-the-store-with-the-write-that-makes-or-ends-it).
     /// It answers whether it changed the place.
-    fn first_start(&self, id: &PlaceId, held: &HeldState) -> bool {
-        if held
-            .stages
-            .first()
-            .is_none_or(|first| first.state != StageState::NotReached)
-        {
-            return false;
-        }
-        let first = self.update(id, |held| {
-            let unstarted = held.phase == Phase::Live
-                && held.current.is_none()
+    fn start_again(&self, id: &PlaceId, held: &HeldState, index: usize) -> bool {
+        let current = held.current;
+        let due = |held: &HeldState| {
+            held.phase == Phase::Live
+                && held.current == current
                 && held
                     .stages
-                    .first()
-                    .is_some_and(|first| first.state == StageState::NotReached);
-            if !unstarted {
+                    .get(index)
+                    .is_some_and(|stage| stage.state == StageState::NotReached)
+        };
+        if !due(held) {
+            return false;
+        }
+        let words = crate::acts::untaken_words(&held.stages[index]);
+        let starts = self.update(id, |held| {
+            if !due(held) {
                 return Step::Keep(None);
             }
-            let declared = held.declared(0);
-            if held.hold_on(&declared.name).is_some() || declared.waits {
-                held.stages[0].state = StageState::OnHold;
+            let declared = held.declared(index);
+            let waits = current.is_none() && declared.waits;
+            if held.hold_on(&declared.name).is_some() || waits {
+                held.stages[index].state = StageState::OnHold;
                 return Step::Write(Some(false));
             }
             Step::Keep(Some(true))
         });
-        match first.flatten() {
-            Some(true) => !matches!(
-                self.start_stage(id, 0, None),
-                crate::start::Start::NoPlace | crate::start::Start::Lapsed(_)
-            ),
+        match starts.flatten() {
+            Some(true) => self.start_due(id, index, words),
             Some(false) => true,
             None => false,
         }
