@@ -255,7 +255,7 @@ impl Engine {
                 host: host.map(str::to_string),
                 at: rfc3339_of(self.host.now()),
             };
-            match drive.commit(&[control.answered_event(&answer)]) {
+            match crate::machine::writer::write(drive, &[control.answered_event(&answer)]) {
                 Ok(_) => {
                     if done_it {
                         let answered = BTreeSet::from([control.id.as_str()]);

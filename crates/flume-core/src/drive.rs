@@ -860,7 +860,7 @@ impl crate::Engine {
                     .filter_map(|read| Some((&read.state.phase, facts_of_held(&read.state)?))),
             );
             for events in events_between(store, &held, &at) {
-                match drive.commit(&events) {
+                match crate::machine::writer::write(&*drive, &events) {
                     Ok(_) => kept.committed.push(events),
                     Err(why) => {
                         let place = events.first().and_then(Event::place).unwrap_or_default();

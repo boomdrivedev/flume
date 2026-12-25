@@ -402,6 +402,10 @@ impl Engine {
     /// answered at once with the delivery's key, the address and what the
     /// act found of it.
     pub fn message_address(&self, address: &str, words: &str, answering: &Answering) -> Answer {
+        let what = format!("the message to {address}");
+        if let Some(refused) = self.refused_secret(&what, [words]) {
+            return refused;
+        }
         if let Some(key) = &answering.key {
             return Answer::refused(format!(
                 "{address} is a role's address, and an answer naming {key} goes to the place that \

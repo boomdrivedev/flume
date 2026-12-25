@@ -128,7 +128,7 @@ impl weir_delivery::Store for DriveDeliveries {
             .iter()
             .map(event_of_delivery)
             .collect::<Result<Vec<_>, String>>()?;
-        self.store.commit(&events).map(|_| ())
+        crate::machine::writer::write(&*self.store, &events).map(|_| ())
     }
 }
 
@@ -839,7 +839,7 @@ impl Engine {
             .map(event_of_delivery)
             .collect::<Result<Vec<_>, String>>()
             .map_err(|why| format!("flume's store {} took no delivery: {why}", store.id()))?;
-        store.commit(&events).map_err(|why| {
+        crate::machine::writer::write(&*store, &events).map_err(|why| {
             format!(
                 "{} refused a delivery's events: {why}",
                 store_named(drive, store.id())

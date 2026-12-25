@@ -485,6 +485,10 @@ impl Engine {
         force: bool,
         answering: &Answering,
     ) -> Answer {
+        let what = format!("the retry of {place}");
+        if let Some(refused) = self.refused_secret(&what, words.as_deref()) {
+            return refused;
+        }
         self.settle_acting(place);
         let Some(read) = self.store.read(place) else {
             return Answer::refused(format!("no place {place} stands on this host"));
@@ -1178,6 +1182,10 @@ impl Engine {
         by: &str,
         made: Option<&MemberMove>,
     ) -> Answer {
+        let what = format!("the answer to {place}");
+        if let Some(refused) = self.refused_secret(&what, [answer]) {
+            return refused;
+        }
         self.settle_attended();
         let now = self.host.now();
         // The answer runs the entry the decision offers, so each agent that
@@ -1294,6 +1302,10 @@ impl Engine {
     /// typed, naming the answer that stop-short took, who gave it and
     /// when, or the move the place waits on now.
     pub fn message_answering(&self, place: &PlaceId, words: &str, answering: &Answering) -> Answer {
+        let what = format!("the message to {place}");
+        if let Some(refused) = self.refused_secret(&what, [words]) {
+            return refused;
+        }
         let over = |place: &PlaceId| {
             format!("the work of the place {place} is over; nothing was recorded")
         };

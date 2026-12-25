@@ -8,6 +8,9 @@
 # The same scan holds that flume's Rust code names no hold of work, by
 # .config/ast-grep/rules/no-hold-of-work.yml
 # (each-wait-names-whom-or-what-it-waits-on).
+# And it holds that no event reaches a store past the writer, by
+# .config/ast-grep/rules/one-event-writer.yml
+# (each-event-of-a-place-holds-its-own-facts).
 #
 # Each rule is proven first by its cases (.config/ast-grep/tests/): each
 # rule has its cases, and each case names a rule, since ast-grep passes a

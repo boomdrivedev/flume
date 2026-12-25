@@ -1,9 +1,11 @@
-//! The writer's checks of an event of a drive's store. The store syncs with
-//! the cloud, so no event holds a host path or a secret, and a refusal
-//! repeats neither.
+//! The one way of an event to a drive's store. The store syncs with the
+//! cloud, so from version 10 on no event holds a host path or a secret, and
+//! a refusal repeats neither. An event of an earlier version keeps its words
+//! as they were written: what guards it is that a request with a secret is
+//! refused before anything is written ([`crate::requests`]).
 
 use super::words::{holds_path, holds_secret, Known};
-use flume_seams::Event;
+use flume_seams::{DriveStore, Event};
 use serde_json::Value;
 
 /// The fields that hold an id, a revision or a fingerprint, which their own
@@ -19,6 +21,10 @@ const IDS: [&str; 8] = [
     "key",
     "base_revision",
 ];
+
+/// The first version whose words are cleaned, and whose events are held to
+/// it.
+const CLEANED_FROM: u32 = 10;
 
 /// Why the writer refused an event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,14 +53,41 @@ impl std::fmt::Display for Refused {
     }
 }
 
-/// Holds `event`, one of a drive's store, to what may leave the computer:
-/// none of its strings is or holds a host path, one of `known`'s secrets or
-/// a value shaped as a credential.
+/// Commits `events` to `store`, all or none, and answers how many it took.
+/// Every commit of flume goes through here, which `root:fence` holds.
+pub fn write(store: &dyn DriveStore, events: &[Event]) -> Result<u64, String> {
+    for event in events {
+        checked(event, &Known::default()).map_err(|refused| refused.to_string())?;
+    }
+    store.commit(events)
+}
+
+/// Holds `event`, one of a drive's store, to what may leave the computer.
+/// One of an earlier version than 10 passes with its words as they are.
 pub fn checked(event: &Event, known: &Known) -> Result<(), Refused> {
-    match first_refused("", "", &event.args(), known) {
+    if version(event.name()) < CLEANED_FROM {
+        return Ok(());
+    }
+    fields_checked(event.name(), &event.args(), known)
+}
+
+/// The version that an event's name, `v<N>.<Name>`, opens with. A name with
+/// none reads as the newest, so it is held to every check.
+fn version(name: &str) -> u32 {
+    name.strip_prefix('v')
+        .and_then(|rest| rest.split_once('.'))
+        .and_then(|(version, _)| version.parse().ok())
+        .unwrap_or(u32::MAX)
+}
+
+/// Holds the fields `args` of the event `name` to the writer's rule: none of
+/// its strings is or holds a host path, one of `known`'s secrets or a value
+/// shaped as a credential.
+fn fields_checked(name: &str, args: &Value, known: &Known) -> Result<(), Refused> {
+    match first_refused("", "", args, known) {
         None => Ok(()),
         Some((field, why)) => Err(Refused {
-            event: event.name().to_string(),
+            event: name.to_string(),
             field,
             why,
         }),

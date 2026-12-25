@@ -796,7 +796,7 @@ pub(crate) mod tests {
     }
 
     /// The stage `code`, delivering commits.
-    fn code_stage() -> flume_seams::Stage {
+    pub(crate) fn code_stage() -> flume_seams::Stage {
         flume_seams::Stage {
             name: "code".into(),
             prompt: "{{brief}}{{needs}}".into(),

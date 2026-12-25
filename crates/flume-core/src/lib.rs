@@ -58,6 +58,7 @@ mod readings;
 mod refresh;
 mod relay;
 mod repository;
+mod requests;
 mod room;
 mod round;
 mod settings;

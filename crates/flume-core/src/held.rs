@@ -104,13 +104,15 @@ impl Engine {
     fn commit(&self, held: &HeldState, event: flume_seams::Event) -> Result<(), String> {
         let drive = self.drive_of(&held.place);
         let events = self.leased(held, vec![event]);
-        drive.commit(&events).map(|_| ()).map_err(|why| {
-            format!(
-                "flume's store {} refused the place {}: {why}",
-                drive.id(),
-                held.place.id
-            )
-        })
+        crate::machine::writer::write(&*drive, &events)
+            .map(|_| ())
+            .map_err(|why| {
+                format!(
+                    "flume's store {} refused the place {}: {why}",
+                    drive.id(),
+                    held.place.id
+                )
+            })
     }
 
     /// Commits the end of the work of the place `held`. The event is
@@ -267,13 +269,15 @@ impl Engine {
         events.extend(waits);
         let mut events = self.leased(next, events);
         events.extend(deliveries);
-        drive.commit(&events).map(|_| ()).map_err(|why| {
-            format!(
-                "flume's store {} refused {what} of the place {}: {why}",
-                drive.id(),
-                next.place.id
-            )
-        })
+        crate::machine::writer::write(&*drive, &events)
+            .map(|_| ())
+            .map_err(|why| {
+                format!(
+                    "flume's store {} refused {what} of the place {}: {why}",
+                    drive.id(),
+                    next.place.id
+                )
+            })
     }
 
     /// The waits for room that the write of `next` begins and ends, read

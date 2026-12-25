@@ -1,0 +1,57 @@
+# Every event of flume reaches a store through `writer::write`, in
+# crates/flume-core/src/machine/writer.rs, which holds it to what may leave
+# the computer (each-event-of-a-place-holds-its-own-facts). This finds a call
+# of one argument to a method named `commit`, which is a store's; git's
+# readers and scratch repositories have one too, and are told apart by the
+# name they are called by or by their file.
+#
+# A file that must commit past the writer is added to `ignores`, with why.
+id: one-event-writer
+language: Rust
+severity: error
+message: an event is committed to a store past the writer
+note: |-
+  Commit through `flume_core::machine::writer::write`
+  (each-event-of-a-place-holds-its-own-facts). A file that must commit past it
+  is added to this rule's `ignores` in
+  .config/ast-grep/rules/one-event-writer.yml, saying why.
+ignores:
+  # The writer.
+  - crates/flume-core/src/machine/writer.rs
+  # The store seam's profile: below the writer, the commit to the database.
+  - crates/flume/src/profiles/drive/livestore.rs
+  # The tests, the fakes and the suite commit what a test needs in a store.
+  - crates/*/tests/**
+  - crates/flume-core/src/tests/**
+  - crates/flume-fakes/**
+  - crates/flume-conformance/**
+  # git's own reader, which reads a commit by its name.
+  - crates/flume/src/git.rs
+  - crates/flume/src/host/history.rs
+rule:
+  kind: call_expression
+  all:
+    - any:
+        - pattern: $STORE.commit($EVENTS)
+        - pattern: DriveStore::commit($STORE, $EVENTS)
+    - not:
+        any:
+          - pattern: reader.commit($REVISION)
+          - pattern: Reader::at($REPOSITORY).commit($REVISION)
+    # A store that wraps another forwards its commit.
+    - not:
+        all:
+          - pattern: self.drive.commit(events)
+          - inside:
+              kind: function_item
+              stopBy: end
+              has:
+                field: name
+                regex: '^commit$'
+    - not:
+        inside:
+          kind: mod_item
+          stopBy: end
+          has:
+            field: name
+            regex: '^tests$'

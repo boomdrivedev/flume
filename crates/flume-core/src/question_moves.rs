@@ -257,13 +257,15 @@ impl Engine {
         if events.is_empty() {
             return Ok(());
         }
-        drive.commit(&events).map(|_| ()).map_err(|why| {
-            format!(
-                "flume's store {} refused the events of the place {}: {why}",
-                drive.id(),
-                facts.id
-            )
-        })
+        crate::machine::writer::write(drive, &events)
+            .map(|_| ())
+            .map_err(|why| {
+                format!(
+                    "flume's store {} refused the events of the place {}: {why}",
+                    drive.id(),
+                    facts.id
+                )
+            })
     }
 
     /// Does each move that flume's store of the drive `of` holds with no
@@ -354,7 +356,10 @@ impl Engine {
                 host: host.map(str::to_string),
                 at: rfc3339_of(self.host.now()),
             };
-            match drive.commit(&[stored.move_answered_event(&made.id, &answer)]) {
+            match crate::machine::writer::write(
+                drive,
+                &[stored.move_answered_event(&made.id, &answer)],
+            ) {
                 Ok(_) => {
                     if let Some(held) = held.filter(|_| done_it) {
                         self.change_record(&held, &made.id, None);

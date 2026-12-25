@@ -1231,7 +1231,10 @@ impl Drives for CoreReads {
 
     async fn commit(&self, drive: &str, events: Vec<Event>) -> Result<u64, String> {
         let drive = self.store_of(drive).await?;
-        crate::resident::core(&self.tasks, move || drive.commit(&events)).await?
+        crate::resident::core(&self.tasks, move || {
+            flume_core::machine::writer::write(&*drive, &events)
+        })
+        .await?
     }
 
     async fn drives(&self) -> Result<Vec<String>, String> {

@@ -14,17 +14,35 @@ fn known() -> Known {
     }
 }
 
-/// `v1.QuestionAnswered` with `words`.
-fn answered(words: &str) -> Event {
-    let args = json!({
+/// The fields of a question's answer with `words`.
+fn fields(words: &str) -> Value {
+    json!({
         "question": "0190b5a2-7c11-7e1c-9d7a-3f6f2b1c4d5e",
         "place": "0af7651916cd43dd8448eb211c80319c",
         "lease": {"launch": "lnch_01HXAbCdEfGhIjKlMnOpQrStUvWxYz0123456789", "number": 1},
         "words": words,
         "by": "east/operator",
         "at": "2026-12-25T00:00:00Z",
-    });
-    Event::read("v1.QuestionAnswered", args).expect("an event of version 1")
+    })
+}
+
+/// What the writer says of the answer with `words` in version 10.
+fn held(words: &str) -> Result<(), Refused> {
+    fields_checked("v10.QuestionAnswered", &fields(words), &known())
+}
+
+#[test]
+fn an_event_of_an_earlier_version_keeps_its_words() {
+    // Its words pass as they are, with a path and with a secret: an end is
+    // recorded whatever its agent said. A name of version 10, or of none, is
+    // held to the rule.
+    let words = format!("in /etc/hosts with {TOKEN} and {SECRET_OF_A_START}");
+    let event = Event::read("v1.QuestionAnswered", fields(&words)).expect("version 1's event");
+    assert_eq!(checked(&event, &known()), Ok(()));
+    assert_eq!(event.args()["words"], words.as_str());
+    assert_eq!(version("v4.Delivery"), 4);
+    assert_eq!(version("v10.ActStarted"), CLEANED_FROM);
+    assert_eq!(version("ActStarted"), u32::MAX);
 }
 
 #[test]
@@ -35,8 +53,8 @@ fn the_writer_refuses_a_secret() {
         format!("I ran it with {SECRET_OF_A_START}"),
         format!("the token is {TOKEN}"),
     ] {
-        let refused = checked(&answered(&words), &known()).expect_err("a secret is refused");
-        assert_eq!(refused.event, "v1.QuestionAnswered");
+        let refused = held(&words).expect_err("a secret is refused");
+        assert_eq!(refused.event, "v10.QuestionAnswered");
         assert_eq!(
             (refused.field.as_str(), refused.why),
             ("words", Why::Secret)
@@ -55,7 +73,7 @@ fn the_writer_refuses_a_secret() {
         "4b6f".repeat(10),
         "9a1d".repeat(16)
     );
-    assert_eq!(checked(&answered(&words), &known()), Ok(()));
+    assert_eq!(held(&words), Ok(()));
 }
 
 mod path {
@@ -71,12 +89,12 @@ mod path {
             "in ~/notes.md",
             "open file:///etc/hosts",
         ] {
-            let refused = checked(&answered(words), &known()).expect_err("a path is refused");
+            let refused = held(words).expect_err("a path is refused");
             assert_eq!((refused.field.as_str(), refused.why), ("words", Why::Path));
             assert!(!refused.to_string().contains("hosts"), "{refused}");
         }
         for words in ["src/lib.rs", "https://flume.boomdrive.dev/", "and/or"] {
-            assert_eq!(checked(&answered(words), &known()), Ok(()), "{words}");
+            assert_eq!(held(words), Ok(()), "{words}");
         }
     }
 }

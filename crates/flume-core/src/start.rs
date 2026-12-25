@@ -1679,13 +1679,15 @@ impl Engine {
             .ok_or_else(|| format!("the place {} names no trace", held.place.id))?;
         let drive = self.drive_of(&held.place);
         let events = self.leased(held, vec![started]);
-        drive.commit(&events).map(|_| ()).map_err(|why| {
-            format!(
-                "flume's store {} refused run {run} of the place {}'s stage {stage}: {why}",
-                drive.id(),
-                held.place.id
-            )
-        })
+        crate::machine::writer::write(&*drive, &events)
+            .map(|_| ())
+            .map_err(|why| {
+                format!(
+                    "flume's store {} refused run {run} of the place {}'s stage {stage}: {why}",
+                    drive.id(),
+                    held.place.id
+                )
+            })
     }
 
     /// Opens the agent of a claimed start, out of the room lock. A standing

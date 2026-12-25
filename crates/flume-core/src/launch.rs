@@ -72,6 +72,10 @@ impl Engine {
     /// Launches one place, or refuses naming why
     /// (a-launch-makes-one-place-whole-or-leaves-nothing).
     pub fn launch(&self, launch: &Launch) -> Answer {
+        let what = format!("the brief of {}", launch.name);
+        if let Some(refused) = self.refused_secret(&what, launch.brief.as_deref()) {
+            return refused;
+        }
         self.settle_attended();
         match self.make_place(launch, None, None, None, None) {
             Ok(held) => Answer::Launched {

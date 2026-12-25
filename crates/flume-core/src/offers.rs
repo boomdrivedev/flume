@@ -132,7 +132,7 @@ impl Engine {
                         Some(host),
                         &rfc3339_of(now),
                     );
-                    match drive.commit(&[take]) {
+                    match crate::machine::writer::write(&*drive, &[take]) {
                         Ok(0) => {}
                         Ok(_) => {
                             self.log(&format!(
@@ -167,7 +167,7 @@ impl Engine {
                         &lacking.words,
                         &rfc3339_of(now),
                     );
-                    match drive.commit(&[decline]) {
+                    match crate::machine::writer::write(&*drive, &[decline]) {
                         Ok(0) => {}
                         Ok(_) => {
                             self.log(&format!(
@@ -308,7 +308,10 @@ impl Engine {
                 let ended = if launched {
                     String::new()
                 } else {
-                    match drive.commit(&self.refused_take(offer, place, &lease)) {
+                    match crate::machine::writer::write(
+                        &*drive,
+                        &self.refused_take(offer, place, &lease),
+                    ) {
                         Ok(_) => String::new(),
                         Err(why) => {
                             format!("; flume's store {} refused its end: {why}", drive.id())

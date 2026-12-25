@@ -1789,13 +1789,15 @@ impl Engine {
             return Ok(());
         };
         let events = self.leased(held, vec![changed]);
-        drive.commit(&events).map(|_| ()).map_err(|why| {
-            format!(
-                "flume's store {} refused the priority of the place {}: {why}",
-                drive.id(),
-                held.place.id
-            )
-        })
+        crate::machine::writer::write(&*drive, &events)
+            .map(|_| ())
+            .map_err(|why| {
+                format!(
+                    "flume's store {} refused the priority of the place {}: {why}",
+                    drive.id(),
+                    held.place.id
+                )
+            })
     }
 }
 
