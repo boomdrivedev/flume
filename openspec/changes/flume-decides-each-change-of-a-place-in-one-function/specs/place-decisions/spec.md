@@ -134,6 +134,18 @@ For each act that the function begins, Flume SHALL write the event that begins i
 - **WHEN** the unit test `each_act_that_waits_records_how_it_ended` makes each kind of act slow, failed and late in turn
 - **THEN** the store holds one start and one end for each, and the end says which it was
 
+### Requirement: Each try of an act has an id of its own
+
+Where the function tries an act again after the act's end was recorded, it SHALL begin an act with a new id, and SHALL NOT use the id of an earlier try. The earlier end SHALL stay as it was. An act that a restart finds with no recorded end is the same act, and SHALL keep its id.
+
+#### Scenario: A second try
+- **WHEN** the unit test `a_second_try_of_an_act_has_an_id_of_its_own` lets each act that the function tries again fail once, such as `remove_place`, and lets the next try pass
+- **THEN** the store holds two ids, each with its own `ActStarted` and `ActEnded`, and the first end still says that the act failed
+
+#### Scenario: An act taken up after a restart
+- **WHEN** the unit test `an_act_taken_up_after_a_restart_keeps_its_id` stops `flume host` between an act's start and its end, and starts it again
+- **THEN** the store holds one id, with one `ActStarted` and one `ActEnded`
+
 ### Requirement: A restart loses no request, act or news
 
 When `flume host` stops at any point, it SHALL lose no request that the function took and it answered, no act that the function began and no news of a place. For an act that began and has no end it SHALL first look at what the act changes, and SHALL do the act again only where it did not happen (`an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated`).

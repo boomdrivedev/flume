@@ -222,6 +222,8 @@ This change runs and checks every kind but the last row's two, which `flume-save
 
 `remove_place` that failed is tried again at the next settle, and its words say why the place still stands.
 
+**Each try of an act has an id of its own.** Where `decide` tries an act again after its end was recorded, it begins an act with a new id, and never the id of the try before. The first try's `ActEnded` stays as it was. Weir refuses to begin an id whose begin or end still waits for the store's order, so an id used twice could be refused wrongly. The new id comes with the message whose turn begins the try, so `decide` still gives one answer for one state and message. An act that a restart finds with a begin and no end is no new try. It keeps its id: Flume looks at what the act changes, and runs it where it did not happen.
+
 ### 8. Which computer a place belongs to
 
 A drive's store holds the places of every computer of a team, and each host has a copy of all of them. The computer that a place belongs to is the one whose own store of the host registers it: `PlaceRegistered` is there, and `PlaceUnregistered` is not. The store of the host never leaves the computer, so no two hosts register one place.
@@ -443,7 +445,7 @@ An act that runs is not a state of its own. A request that needs the same agent 
 | `take_base` | T: its end is recorded, then `withdraw` | as the table | R for the submission: the take is open | take S |
 | `remove_place` | S | R: no live agent | R | R |
 
-What `decide` does with an act's end:
+What `decide` does with an act's end. "Tried again" and "sent once more" begin an act with a new id. "Does it again", in the last column, runs the same act under its own id (decision 7):
 
 | act | done | failed or its limit reached | left with no end after a restart |
 |---|---|---|---|
@@ -469,18 +471,19 @@ The changes that move the facts, by the number that the tables use:
 | 2 | `a-places-launch-waits-and-runs-are-events` | 148 | |
 | 3 | `flume-starts-a-launch-once-for-its-id` | 1 | |
 | 4 | `each-merge-and-fix-of-a-place-is-an-event` | 39 | |
-| 5 | `what-only-this-computer-needs-is-in-the-computers-own-store` | 43 | |
-| 6 | `each-wait-in-flume-says-whom-or-what-it-is-on` | 46 | 7 |
+| 5 | `what-only-this-computer-needs-is-in-the-computers-own-store` | 37 | |
+| 6 | `each-wait-in-flume-says-whom-or-what-it-is-on` | 52 | 7 |
 | 7 | `the-new-flume-keeps-no-file-of-a-places-state` | 2 | |
 | | moved already | 15 | |
 | | **all** | **317** | **8** |
 
-Of today's facts, by home: 210 in events of the drive's store, 15 in that store already, 31 worked out at the read, 40 in events of the computer's own store, 21 in a material. The 8 new ones are in events of the drive's store from the first day and never in the document.
+Of today's facts, by home: 210 in events of the drive's store, 15 in that store already, 40 worked out at the read, 31 in events of the computer's own store, 21 in a material. The 8 new ones are in events of the drive's store from the first day and never in the document.
 
 The numbers are the inventory's, which counts 321. Its facts 9, 41 to 43, 222, 224 to 229 and 258 are a hold's. They go with it (decision 15) and have no row. Its fact 110, a start's messages, has none either: a message is an entry of Flume's log (`each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice`). The rows 330 to 338 are the 9 facts that a place's state holds and the inventory does not. Of its 309 with no hold it counts 222 for the drive, 16 in the store already, 21 worked out and 50 for the computer, and counts no files apart. The differences are these, and no fact is lost in them:
 
 - **21 facts are materials.** 18 of them the inventory counts for the drive: the resolved kind, the four settings, the parameters, a start's settings and its record, the words of a dialog, the statechart's template, three of a session's declaration, a contested file list, and four of a stage's end: its report, the agent's last words, what it made and a command's output. They hold a repository's content, an agent's transcript, a screen, a log or environment values, and the drive's store syncs. The other 3 it counts for the computer: the secret, twice, and the last screen.
 - **8 facts of the computer are worked out**: whether an agent is being opened, whether words are being handed over, who takes an answer, who makes the place, and four marks of a call to the merge queue in flight or cut off. Each is an `ActStarted` with no `ActEnded`. The act's start must be written with the decision, in one commit, so it is in the drive's store, and a second record of it could differ.
+- **9 facts of the computer are the telemetry's, made again from the events**: the spans of a place, of a run and of a wait, and what a wait's span says. Flume decides nothing from them, so no event holds them ("The spans of a trace" below).
 - **1 fact that the inventory has in the store already is not all there**: when a start began. A resume of the run is a new time, which `StageResumed` gives from change 2.
 - **1 fact moves from the drive to the computer**: when the agent was first seen quiet. It is a last look at an agent, and those stay on the host. What it causes, `StageStuck`, names the time in the drive's store.
 
@@ -600,7 +603,7 @@ Tests with the prefix `reads_back_` commit the event to a scratch store, build t
 | 111 | `StartHeld.counts` | event of the drive's store | StageStarted.counted | 2 | `reads_back_stage_started` |
 | 112 | `StartHeld.boom` | event of the drive's store | StageStarted.boom_entry | 2 | `reads_back_stage_started` |
 | 113 | `StartHeld.asked` | event of the drive's store | AnswerReceived.counted | 2 | `reads_back_answer_received` |
-| 114 | `StartHeld.span` | event of the computer's store | SpanStarted.span | 5 | `reads_back_span_started` |
+| 114 | `StartHeld.span` | worked out at the read | the span id made from the StageStarted of its run | 5 | `works_out_start_held_span` |
 | 115 | `StartHeld.asking_since` | event of the computer's store | AgentRead.asking_since_at | 5 | `reads_back_agent_read` |
 | 116 | `StartHeld.waiting_read` | event of the computer's store | AgentRead.waiting_since_at | 5 | `reads_back_agent_read` |
 | 117 | `StartHeld.unread_since` | event of the computer's store | AgentRead.unread_since_at | 5 | `reads_back_agent_read` |
@@ -701,14 +704,14 @@ Tests with the prefix `reads_back_` commit the event to a scratch store, build t
 | 212 | `DecisionHeld.since` | worked out at the read | the statechart's state and its template | 2 | `works_out_decision_held_since` |
 | 213 | `TraceHeld.trace` | in the store already | v1.PlaceLaunched.place | moved already | `a_read_joins_the_document_with_the_store` |
 | 214 | `TraceHeld.from` | in the store already | v1.PlaceLaunched.launched_at | moved already | `a_read_joins_the_document_with_the_store` |
-| 215 | `TraceHeld.span` | event of the computer's store | SpanStarted.span | 5 | `reads_back_span_started` |
-| 216 | `TraceHeld.ended` | event of the computer's store | SpanEnded.at | 5 | `reads_back_span_ended` |
-| 217 | `WaitHeld.span` | event of the computer's store | SpanStarted.span | 5 | `reads_back_span_started` |
-| 218 | `WaitHeld.stage` | event of the computer's store | SpanStarted.stage | 5 | `reads_back_span_started` |
-| 219 | `WaitHeld.on` | event of the computer's store | SpanStarted.of | 5 | `reads_back_span_started` |
-| 220 | `WaitHeld.for_move` | event of the computer's store | SpanStarted.move | 5 | `reads_back_span_started` |
-| 221 | `WaitHeld.since` | event of the computer's store | SpanStarted.since_at | 5 | `reads_back_span_started` |
-| 223 | `WaitHeld.stalled` | event of the computer's store | SpanStarted.stalled | 5 | `reads_back_span_started` |
+| 215 | `TraceHeld.span` | worked out at the read | the span id made from its PlaceLaunched | 5 | `works_out_trace_held_span` |
+| 216 | `TraceHeld.ended` | worked out at the read | the time of the place's PlaceEnded | 5 | `works_out_trace_held_ended` |
+| 217 | `WaitHeld.span` | worked out at the read | the span id made from its WaitBegan or RoomWaitBegan | 6 | `works_out_wait_held_span` |
+| 218 | `WaitHeld.stage` | worked out at the read | WaitBegan.stage, RoomWaitBegan.stage | 6 | `works_out_wait_held_stage` |
+| 219 | `WaitHeld.on` | worked out at the read | WaitBegan.on; the host for a RoomWaitBegan | 6 | `works_out_wait_held_on` |
+| 220 | `WaitHeld.for_move` | worked out at the read | WaitBegan.move | 6 | `works_out_wait_held_for_move` |
+| 221 | `WaitHeld.since` | worked out at the read | the time of its WaitBegan or RoomWaitBegan | 6 | `works_out_wait_held_since` |
+| 223 | `WaitHeld.stalled` | worked out at the read | a WaitStalled of its wait | 6 | `works_out_wait_held_stalled` |
 | 230 | `Waiting.on` | event of the drive's store | WaitBegan.move | 6 | `reads_back_wait_began` |
 | 231 | `Waiting.stalled` | event of the drive's store | WaitStalled.at | 6 | `reads_back_wait_stalled` |
 | 232 | `WaitingOn.act` | worked out at the read | the place's stages, submission and questions, once each is an event | 6 | `works_out_waiting_on_act` |
@@ -854,7 +857,8 @@ Parts of the design that are no row of the table, each with its holder:
 | one launch for each id, also when it is asked again after a restart | 3 |
 | the place where sluice's result goes in | 1b; its content: Sluice's design |
 | what the state folder keeps beside the places: accounts, kept branches, the watch, notes, controls, repositories, the terminals' records | 5 |
-| traces made from events and no longer from two states | 5 |
+| the spans of a place and of its runs, made from the events and no longer from two states | 5 |
+| the spans of its waits, the same way | 6 |
 | each wait on an agent, a round or an entry of the merge queue has a record, and is reported once past its limit | 6 |
 | an answer names work: the options, the events, the look at each settle and timber's answer | 6 |
 | each question says whether a person or an agent answers, and is made by its act | 6 |
@@ -1014,8 +1018,6 @@ The last column is only for the group's branch. Main gets the group whole, so a 
 | `AgentLeft` | `place: place_id`, `run_id: run_id`, `process: process` | 5 | no | It leaves an agent alone in its pane, which nobody ends. |
 | `SubmissionUnread` | `place: place_id`, `of: landing_of`, `words: words` | 5 | yes | It does not say that the queue did not answer. The next settle asks again. |
 | `EntryPassedOver` | `place: place_id`, `entry: entry_id`, `words: words` | 5 | yes | It reads an entry again that is not the place's. |
-| `SpanStarted` | `place: place_id`, `span: span_id`, `of: span_of`, `run_id: run_id?`, `stage: stage?`, `move: move?`, `stalled: bool`, `since_at: time` | 5 | yes | A trace has a gap. No work depends on it. |
-| `SpanEnded` | `place: place_id`, `span: span_id` | 5 | yes | A trace has a gap. No work depends on it. |
 | `AccountRead` | `pool: name`, `account: name`, `program: name`, `session: name?`, `windows: [usage_window]` | 5 | no | It picks an account by an old reading. |
 | `AccountSpent` | `pool: name`, `account: name`, `until_at: time`, `words: words?`, `window: name?`, `reset_read: bool`, `again: bool` | 5 | no | It starts an agent on an account that has no room. |
 | `BranchKept` | `repository_path: host_path`, `branch: branch`, `kind: kind`, `name: name`, `head: revision` | 5 | no | A new launch of the name makes a second branch beside the kept one. |
@@ -1032,6 +1034,23 @@ The last column is only for the group's branch. Main gets the group whole, so a 
 | `RepositoriesChanged` | `drive: name`, `repositories: [repository]` | 5 | no | It offers a drive's work no repository. |
 | `TerminalRecordChanged` | `terminal: name`, `key: name`, `record_file: file` | 5 | no | A tidy leaves tabs and panes that Flume made. |
 | `TerminalRecordRemoved` | `terminal: name`, `key: name` | 5 | no | It closes a tab that is gone. |
+
+### The spans of a trace
+
+An event is for what Flume decides from, and only the telemetry reads a span. So neither store holds one, and the telemetry makes each again from the event that began what it traces:
+
+| the span of | begun by | the id that it is made from |
+|---|---|---|
+| a place | `PlaceLaunched` | `place` |
+| a run | `StageStarted` | `run_id` |
+| a wait | `WaitBegan` | `wait` |
+| a wait for room | `RoomWaitBegan` | `place`, `stage` and `cause` |
+
+The span's id is the first 16 hexadecimal digits of the SHA-256 of that event's name and those values, so one event always gives the same id. Where the digits are all zeros, which no span's id may be, the last is 1. The span starts at the event's `at`, and a resume of a run starts no new one. What a wait's span says, its stage, its move and whether it stalled, comes from the wait's own events.
+
+After a restart the telemetry goes on with the same ids, so no trace has a gap. The test `a_run_over_a_restart_is_one_span`, in the telemetry's module, restarts Flume in the middle of a run and reads one span for the run, from its first start. Change 5 adds it.
+
+An id that a place's document holds is not carried over: a span that is open at the switch ends there.
 
 ### What version 10 still needs
 
@@ -1122,8 +1141,6 @@ Rows 335 to 337 read a field that the list above does not have: `WaitBegan.branc
 | `setting_source` | object: `setting: name`, `source: name` | drive |
 | `settings_difference` | object: `missing: [name]`, `different: [name]`, `program: bool`, `session: bool`, `process: bool`, `mode: name?` | drive |
 | `soak_time` | string, 2 to 20, `^[1-9][0-9]*[smhdw]$` | drive |
-| `span_id` | string, `^[0-9a-f]{16}$` | computer |
-| `span_of` | one of `place`, `run`, `wait` | computer |
 | `stage` | string, 1 to 300, `^[^/\r\n][^\r\n]*$`; in the store of the host `^[^\r\n]+$` | both |
 | `stream_source` | one of `launch`, `intent`, `host_repository_kind`, `host_repository`, `host_kind`, `drive`, `default`, `move` | drive |
 | `text` | object: `words: words`, `file: file?` | drive |
