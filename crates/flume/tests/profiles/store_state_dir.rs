@@ -360,7 +360,7 @@ const CHILD_ROOT: &str = "FLUME_TEST_STORE_ROOT";
 const CHILD_AT: &str = "FLUME_TEST_STORE_AT";
 const CHILD_MARK: &str = "FLUME_TEST_STORE_MARK";
 const CHILD_GO: &str = "FLUME_TEST_STORE_GO";
-const CHILD: &str = "store_state_dir::a_child_process_writes_at_a_version";
+const CHILD: &str = "profiles::store_state_dir::a_child_process_writes_at_a_version";
 
 /// The child's half of the two-process write: once the go file stands,
 /// one write at the version it is handed, its answer printed. Run by the

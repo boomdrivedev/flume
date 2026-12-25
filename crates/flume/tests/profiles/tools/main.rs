@@ -10,7 +10,8 @@
 //! through the binary under the pinned herdr, and the agent kept open for
 //! its answer through the binary under the pinned herdr, the stand-in in
 //! its panes, and the claims profile against the pinned boom over a
-//! scratch store. Built only with the `tools` feature.
+//! scratch store. It is a program of its own, as it is built only with the
+//! `tools` feature and only `flume:tools` runs it.
 
 #[path = "../../common/mod.rs"]
 mod common;

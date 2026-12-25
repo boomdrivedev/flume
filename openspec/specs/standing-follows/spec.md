@@ -11,7 +11,7 @@ At each `v7.DriveFollows` on an account's socket, `flume host` SHALL hand the dr
 
 #### Scenario: A drive the host runs the sources of
 
-- **WHEN** the test `a_drives_follows_go_to_the_inbox_of_the_host_that_runs_its_sources` in `crates/flume/tests/socket.rs` has a stand-in cloud send `v7.DriveFollows` naming `atlas` with one follow reading `madswan/web`, to an account whose `host.toml` names `atlas`, on a host whose `[host] sources` names `atlas`, over the fake inbox
+- **WHEN** the test `a_drives_follows_go_to_the_inbox_of_the_host_that_runs_its_sources` in `crates/flume/tests/end_to_end/socket.rs` has a stand-in cloud send `v7.DriveFollows` naming `atlas` with one follow reading `madswan/web`, to an account whose `host.toml` names `atlas`, on a host whose `[host] sources` names `atlas`, over the fake inbox
 - **THEN** the fake inbox logs one ask naming `atlas` with that follow, its id, its channel, `madswan/web` and its package, and no file under the scratch host's folders is written
 
 #### Scenario: A drive whose sources another host runs

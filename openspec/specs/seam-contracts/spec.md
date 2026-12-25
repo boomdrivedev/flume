@@ -1989,7 +1989,7 @@ There SHALL be one interface for the host's inbox, beside the seams that "One in
 
 #### Scenario: No inbox's tool named outside a profile
 
-- **WHEN** the test `no_tool_is_named_outside_a_profile` in `crates/flume-conformance/tests/no_tool.rs` searches the seams', core's, fakes', suite's and commands' sources for `millpond` and `headwater` as words, beside the words it searches for already
+- **WHEN** the test `no_tool_is_named_outside_a_profile` in `crates/flume-conformance/tests/conformance/no_tool.rs` searches the seams', core's, fakes', suite's and commands' sources for `millpond` and `headwater` as words, beside the words it searches for already
 - **THEN** none is found outside a `profiles` directory
 
 ### Requirement: The inbox seam keeps a drive's follows as its sources
