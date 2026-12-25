@@ -42,13 +42,13 @@
 
 ## 7. flume host's store
 
-- [ ] 7.1 `crates/flume/src/profiles/drive/livestore.rs` opens a store with `VERSIONS`, the generated check and `MAKERS`. `EVERY_VERSION` and `profiles::drive_store_speaking` are gone. The schema registers each event that `NAMES` gives, `v8.StageStarted` filling `stage_starts` as `v1.StageStarted` does and the seven of design.md's decision 7 filling none. Check: `sluice exec <base> -- moon run flume:test-files -- --lib the_store_registers_each_event_of_the_definition`
-- [ ] 7.2 The profile's selections pass over `v7.LaunchOffered` and version 9's four delivery events, with the reason beside each. Check: `sluice exec <base> -- moon run flume:test-files -- --lib the_profiles_selections_are_held_to_the_definition`
-- [ ] 7.3 `tests/profiles/drive_livestore.rs` reads its examples from the pinned folder, opens each store through `drive_store`, and commits the examples of versions 6 to 9. `crates/flume/moon.yml` gives `test` the input `/devenv.yaml` and the tag `devenv`. Check: `sluice exec <base> -- moon run flume:test-files -- --test profiles the_tables_give_what_the_events_mean`
-- [ ] 7.4 The profile passes the seam's scenarios as it opens. Check: `sluice exec <base> -- moon run flume:test-files -- --test profiles the_drive_store_profile_passes_the_drive_store_scenarios`
-- [ ] 7.5 The profile's tests search the log for `v3.PlaceLaunched`. Check: `sluice exec <base> -- moon run flume:test-files -- --test profiles the_logs_searches_are_held_to_the_definition`
-- [ ] 7.6 The unit tests in `resident.rs` and `served.rs` make their launches and starts in the one form. Check: `sluice exec <base> -- moon run flume:test-files -- --lib a_commit_ask_takes_a_failed_end_of_version_two`
-- [ ] 7.7 A place launched by the real binary holds its stream in its drive's store, and keeps it as its launch's stream after a move. Check: `sluice exec <base> -- moon run flume:test-files -- --test commands a_live_control_moves_a_place_through_flume_host`
+- [x] 7.1 `crates/flume/src/profiles/drive/livestore.rs` opens a store with `VERSIONS`, the generated check and `MAKERS`. `EVERY_VERSION` and `profiles::drive_store_speaking` are gone. The schema registers each event that `NAMES` gives, `v8.StageStarted` filling `stage_starts` as `v1.StageStarted` does and the seven of design.md's decision 7 filling none. Check: `sluice exec <base> -- moon run flume:test-files -- --lib the_store_registers_each_event_of_the_definition`
+- [x] 7.2 The profile's selections pass over `v7.LaunchOffered` and version 9's four delivery events, with the reason beside each. Check: `sluice exec <base> -- moon run flume:test-files -- --lib the_profiles_selections_are_held_to_the_definition`
+- [x] 7.3 `tests/profiles/drive_livestore.rs` reads its examples from the pinned folder, opens each store through `drive_store`, and commits the examples of versions 6 to 9. `crates/flume/moon.yml` gives `test` the input `/devenv.yaml` and the tag `devenv`. Check: `sluice exec <base> -- moon run flume:test-files -- --test profiles the_tables_give_what_the_events_mean`
+- [x] 7.4 The profile passes the seam's scenarios as it opens. Check: `sluice exec <base> -- moon run flume:test-files -- --test profiles the_drive_store_profile_passes_the_drive_store_scenarios`
+- [x] 7.5 The profile's tests search the log for `v3.PlaceLaunched`. Check: `sluice exec <base> -- moon run flume:test-files -- --test profiles the_logs_searches_are_held_to_the_definition`
+- [x] 7.6 The unit tests in `resident.rs` and `served.rs` make their launches and starts in the one form. Check: `sluice exec <base> -- moon run flume:test-files -- --lib a_commit_ask_takes_a_failed_end_of_version_two`
+- [x] 7.7 A place launched by the real binary holds its stream in its drive's store, and keeps it as its launch's stream after a move. Check: `sluice exec <base> -- moon run flume:test-files -- --test commands a_live_control_moves_a_place_through_flume_host`
 
 ## 8. The pages
 

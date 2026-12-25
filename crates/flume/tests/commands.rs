@@ -3579,8 +3579,7 @@ fn a_live_control_moves_a_place_through_flume_host() {
     // End to end, a live control's move that flume's store holds gives the
     // place it names the stream asked through flume host alone, with no
     // command of flume's asked; the store gives the place's stream now, and
-    // its launch holds none, as flume host's store, which speaks no version
-    // 3, takes it
+    // its launch keeps the stream it was launched in
     // (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents,
     // flume-host-does-each-live-control-and-each-host-answers-it).
     let host = Host::new("live-moves");
@@ -3622,7 +3621,7 @@ fn a_live_control_moves_a_place_through_flume_host() {
     let moved = &answered["places"][0];
     assert_eq!(
         (&moved["stream"], &moved["launch"]["stream"]),
-        (&json!("personal"), &Value::Null),
+        (&json!("personal"), &json!("work")),
         "{answered}"
     );
     let status = host.flume(dir, &["status", &place, "--json"], &[]);
