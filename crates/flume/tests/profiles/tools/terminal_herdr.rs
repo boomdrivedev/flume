@@ -3750,16 +3750,16 @@ fn the_row_follows_the_line() {
         "{{brief}} {{needs}}",
     );
     code.repeats = true;
+    code.waits = true;
     let repository = bound(&server, &world, vec![code]);
-    // Launched with code held, its change written on its branch, then
-    // code started at the head that holds it, at its first group.
+    // Code waits for its caller, its change is written on its branch, then
+    // code is started at the head that holds it, at its first group.
     let answer = engine(&server, &world).launch(&Launch {
         repository: repository.clone(),
         kind: "two".into(),
         name: "one".into(),
         base: "main".into(),
         brief: Some("build it".into()),
-        hold: vec!["code".into()],
         ..Launch::default()
     });
     assert!(answer.refusal().is_none(), "the launch: {answer:?}");

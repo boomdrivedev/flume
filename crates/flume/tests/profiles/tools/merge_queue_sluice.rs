@@ -36,7 +36,7 @@
 //! and where that host process ended with the chore's check waiting, a
 //! settle's read starts another, which lands it.
 
-use super::walk::{stage, unlink_user_scratch, user_scratch, Walk, USER_SCRATCH};
+use super::walk::{finish, stage, unlink_user_scratch, user_scratch, Walk, USER_SCRATCH};
 use crate::common::*;
 use flume::profiles::fetcher::sluice::SluiceFetcher;
 use flume::profiles::merge_queue::sluice::{for_place, Sluice, EQUIP};
