@@ -146,13 +146,11 @@ delivered. Where the inbox holds anything, the hook gives it to the
 agent as the session's added context: each end it collected,
 and each place waiting on your session with its question, the
 question's key, whether its agent is kept open and until when, and the
-three ways on:
+two ways on:
 
 - answer it naming the key, by `flume retry <place> --stage <stage>
   --answers <key> --words "<answer>"`, or, while its agent is kept
   open, `flume message <place> --answers <key> "<answer>"`;
-- hold the move with your words, `flume hold <place> "<words>"
-  --waiting --for <time>`;
 - or leave it, and once the place stalls the answerer behind its stream
   has it.
 
@@ -170,7 +168,6 @@ Its agent is kept open for the answer until 1793291441.
 Ways on:
 - answer it, naming its key: flume retry change--plan --stage construct --answers stage/construct/1/ended-short --words "<answer>"
   or, while its agent is kept open: flume message change--plan --answers stage/construct/1/ended-short "<answer>"
-- hold the move with your words, saying who has it: flume hold change--plan "<words>" --waiting --for <time>
 - leave it: once it stalls, the answerer behind its stream has it.
 ```
 
@@ -238,10 +235,10 @@ The state is the first that holds of these:
 |---|---|
 | `being made` | a launch is making the place |
 | `landed`, `dropped`, `done` | the place's work is over |
-| `stalled` | the place waited on its caller under no hold's words past its stall bound |
+| `stalled` | the place waited on its caller past its stall bound |
 | `answer being taken` | an answer to the stage's stop-short is being handed to its agent or carried by a fresh one, and its take holds |
 | `hibernating` | the stage's kind hibernates it, and its agent was ended with its session kept, idle or at its caller's word; a message, `flume resume` or its answer resumes it |
-| `held` | a hold stops the place's next stage or its submission |
+| `waiting for a retry` | the place's kind has its next stage wait for its caller |
 | `waiting on an answer` | the stage stopped short and needs an answer, or found work |
 | `asking` | the agent shows a dialog of Claude Code's before its prompt, or, once started, asks a person a question |
 | `lost`, `never begun`, `not ready`, `refused`, `stopped` | the stage's agent stopped with nothing delivered, its prompt never began, the place's readiness failed, the stage was refused, or its caller stopped the agent |
@@ -263,7 +260,7 @@ still open, shows the place's current stage with
 
 **How it is drawn.** The plugin's hooks module runs `flume hook status-line`
 at the session's start, after each tool call and at each turn's end.
-It runs it again every ten seconds, so a hold, a stall or a stop-short
+It runs it again every ten seconds, so a stall or a stop-short
 shows while the agent sits idle. It pins the line the hook prints as the plugin's own
 status line, and removes it where the hook prints nothing. The clock
 runs in Claude Code's own process and ends with the session.
@@ -379,7 +376,7 @@ starts, ends or moves a stage but one it answers or resumes.
 ### How a notice gets in
 
 A message to an agent, and an end owed to it, wait in flume's log at the
-agent's address, and [a notice](/guides/callers-and-holds/#ends) of one
+agent's address, and [a notice](/guides/callers-and-waits/#ends) of one
 line says so:
 
 ```text
@@ -507,7 +504,7 @@ the marketplace, add it at the new tag, then
 - **`/launch <brief>`** chooses a kind and a name with you, runs
   `flume launch --kind <kind> --name <name> --brief "<brief>" --json`
   in the repository, and reports the place, its branch, and whether its
-  first stage started, waits for room or is held. It passes `--base`
+  first stage started, waits for room or waits for you. It passes `--base`
   only when you name a base other than the default branch.
 - **The `flume` MCP server** runs `flume mcp` and serves four tools:
   `status`, which answers as `flume status --json` does and settles
@@ -517,7 +514,7 @@ the marketplace, add it at the new tag, then
   MCP: its brief is text. Run from a role's run, a launch naming no
   recipient reports to the run's address, so a role's session launches
   its projects as places from its tools
-  ([a message to a role](/guides/callers-and-holds/#a-message-to-a-role)).
+  ([a message to a role](/guides/callers-and-waits/#a-message-to-a-role)).
 
 The launching session is the place's recipient unless the launch names
 another, so under herdr a notice in that session's pane says when an end

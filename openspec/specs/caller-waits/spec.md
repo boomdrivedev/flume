@@ -2,9 +2,8 @@
 
 ## Purpose
 What a place waits on its caller for, recorded in flume and never in a
-caller's memory: a hold put after the launch with its words, the move a
-waiting place waits on and since when, and a stalled place said once to
-each recipient (8, 47, 56, 130; record 0008; core.24).
+caller's memory: the move a waiting place waits on and since when, and a
+stalled place said once to each recipient (8, 47, 56, 130; record 0008; core.24).
 
 ## Requirements
 

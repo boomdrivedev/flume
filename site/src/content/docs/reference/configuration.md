@@ -322,14 +322,14 @@ never begun, or a fresh start replaced it; a short end says whether it
 needs an answer or found work.
 
 Each wait of the place is a span too, naming whom the place waited on
-and for what. Its caller is waited on for an answer, a hold or another
+and for what. Its caller is waited on for an answer or another
 move, and the host for room. The merge queue is waited on from the
 submission to its landing or its refusal. A person is waited on while
 the agent asks or its program shows a dialog. A wait's span says whether
-a hold stood over it and whether it stalled.
+it stalled.
 
 A record goes at each change: a start, an end, a wait begun or ended, a
-hold, a stall and a stuck stage. Under a start's span go `agent unknown`,
+stall and a stuck stage. Under a start's span go `agent unknown`,
 once a watch on its agent's exit is out of reach, `agent exited`, and
 `agent holds room`, once a settle reads the agent of a start closed
 never begun not quiet. A backend so shows a place as it stands before
@@ -358,7 +358,7 @@ own environment gives there. While traces go, it also gets a
 and what a command the agent runs reports, so names the place and nests
 under the start.
 
-No word of a brief, a prompt, a stop-short, an answer, a hold or a
+No word of a brief, a prompt, a stop-short, an answer or a
 failure leaves the host, and no path does. flume's own warnings go as
 records in its own words, each path replaced by `<path>` and each value
 shaped as a credential by `<set>`.
@@ -1135,7 +1135,7 @@ known fields fail, naming every field that does.
 | `agents` | a list of one table | its agent's settings: `program`, `model`, `effort`, `instructions`, `beside`, `mode`, `programs`, `model` and `effort` each a string or a table of programs; an `env`, a `keep_open`, a `hibernate_after` or a `drive_variables` refuses the launch | refused by flume, which runs one agent per stage |
 | `hibernate` | `true`, `false` | flume hibernates the stage: a conversation once it idles its `hibernate_after`, any such stage's agent kept open for an answer once its time passes, and either at `flume hibernate` | `false` |
 | `makes` | a list of names | what it makes besides its deliverable, each recorded as a line of `made.jsonl` | none |
-| `wait` | `true`, `false` | the stage is held before it starts until a retry names it | `false` |
+| `wait` | `true`, `false` | the stage waits for its caller before it starts, until a retry names it | `false` |
 | `quiet` | a whole number then `s`, `m` or `h`, as `"45m"` | how long its agent may be quiet with nothing delivered before it is stuck and flume ends the stage short | 30 minutes |
 | `on_fail` | a stage's name | read from the last stage: where a failed or conflicting submission sends the place back, and found work from the last stage where it names a stage before the last; found work from a last stage that names itself or none waits on an answer | the last stage |
 | `max_send_backs` | a whole number from 0 | read from the last stage: how many times the place may go back before it waits for you | 3 |

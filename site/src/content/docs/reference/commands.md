@@ -7,13 +7,12 @@ sidebar:
 
 | Command | |
 |---|---|
-| `flume launch` | Make one place and start, hold or queue its first stage. |
+| `flume launch` | Make one place and start its first stage, or queue it. |
 | `flume status [<place>]` | Every fact of a place, or of every place, and of the host; with `--line`, each place's one line; with `--binding`, the repository's binding, its merge queue and which kinds land there. |
 | `flume list` | A line for each place on the host, under its repository, and each stream, reading only what flume keeps; `--all` adds the places that landed or were dropped. |
 | `flume clone <owner/name>` | The folder of the host's clone of a repository by its address, and when that clone was last fetched, fetching nothing. |
 | `flume prompt <place> <stage>` | The exact prompt a stage would be sent at its next start, starting nothing. |
 | `flume message <target> <words>` | Leave words at the address of a place's agent, or at a role's, `<stream>/<role>`: a notice tells the agent, and it reads them by `flume inbox`; to an agent kept open for its answer, the answer, `--answers <key>` naming the stop-short it answers. `flume tell` runs it too. |
-| `flume hold <place> <words>` | Hold the place's next stage, `--stage`, or its submission, `--submission`, with words saying what for; or, `--waiting`, the move the place waits on, with words saying who makes it and an optional bound. |
 | `flume retry <place>` | Start a stage again with a fresh agent, hand an answer to the agent kept open for it, or submit the place again; `--answers <key>` names the stop-short the words answer. |
 | `flume answer <place> <region> <answer>` | Answer the decision standing at a region of a statechart place; the next settle applies it. |
 | `flume stop <place>` | End the place's agent and nothing else. |
@@ -77,7 +76,7 @@ starts nothing. `flume host` itself, `flume status`, `flume store` and
 a command's help reach nothing more than they ask.
 
 **Settling first.** Every command that acts, `launch`, `message`,
-`hold`, `retry`, `stop`, `finish`, `drop`, `done`, `hibernate`,
+`retry`, `stop`, `finish`, `drop`, `done`, `hibernate`,
 `resume`, `take`, `priority`, `tidy`, `wait`, `inbox` and `wake`, settles the
 places on the host where something is pending first, unless a caller
 keeps watch over the host with `flume settle --every`. A place that
@@ -103,9 +102,7 @@ flume launch --kind <kind> --name <name> [--brief <text> | --brief-file <file>] 
 | `--brief-file <file>` | The brief, read from a file once at the launch. |
 | `--params-file <file>` | The launch's parameters, read whole from a file once at the launch. flume keeps the file in the place's own folder as `params`, and reads, rewrites and runs no word of it; a command stage's `{{params}}` is its path ([command stages](/guides/kinds/#command-stages)). A file that cannot be read, or is not UTF-8 text, refuses the launch before anything is made. |
 | `--kinds <file>` | A declaration of kinds the launch carries, read from disk with its prompts beside it. |
-| `--hold <stage>=<words>` | Hold that stage before it starts, with words saying what it waits for. Repeatable. |
-| `--hold-submission` | Hold the submission once the last stage delivers. |
-| `--recipient <name>` | A recipient of the place's ends: a terminal's session by its name, or a role's address, `<stream>/<role>`, of any stream, whose run is woken for them. A name no pane holds is sent no notice: its ends wait for it, the place's record kept once it is tidied, until it collects them by `flume inbox` or `flume wait` as that name and confirms them ([the end of a place's work](/guides/callers-and-holds/#the-end-of-a-places-work)). Repeatable. With none, `$FLUME_RECIPIENT`, else the address a standing agent holds where the launch runs in its pane ([the agent's own commands](/guides/roles-and-wake/#the-agents-own-commands)), else the terminal session the launch runs in, else the answerer behind the place's stream ([who answers a place](/guides/callers-and-holds/#who-answers-a-place)). Every stall reaches that answerer too. |
+| `--recipient <name>` | A recipient of the place's ends: a terminal's session by its name, or a role's address, `<stream>/<role>`, of any stream, whose run is woken for them. A name no pane holds is sent no notice: its ends wait for it, the place's record kept once it is tidied, until it collects them by `flume inbox` or `flume wait` as that name and confirms them ([the end of a place's work](/guides/callers-and-waits/#the-end-of-a-places-work)). Repeatable. With none, `$FLUME_RECIPIENT`, else the address a standing agent holds where the launch runs in its pane ([the agent's own commands](/guides/roles-and-wake/#the-agents-own-commands)), else the terminal session the launch runs in, else the answerer behind the place's stream ([who answers a place](/guides/callers-and-waits/#who-answers-a-place)). Every stall reaches that answerer too. |
 | `--mark <mark>` | A mark the caller finds its places by, given back in status. |
 | `--priority <n>` | The place's priority in the host's queue, a whole number, negative allowed; `0` where none is given. |
 | `--stall-after <time>` | How long the place may wait on its caller under no hold's words before it is said stalled; five minutes where none is given. |
@@ -222,7 +219,7 @@ the socket it asked. Each place gives:
 - its stream, its label and its intent, its current agent's account,
   the multiplexer and the session it opened in, each move between
   accounts, and each start that began without its settings;
-- its holds, priority, recipients and ends, and what flume could not
+- its priority, recipients and ends, and what flume could not
   read.
 
 What the merge queue holds is read at each ask, within 10 seconds for
@@ -405,7 +402,7 @@ $ flume list
   change--tabs-are-read-as-spaces · design · working
   fix--a-long-line-wraps · code · waiting for room · waits on the host
 /home/you/src/site
-  change--the-search-is-rebuilt · construct · held · waits on its caller
+  change--the-search-is-rebuilt · construct · waiting on an answer · waits on its caller
 streams
   work · session work · runs
   personal · session personal · not running
@@ -423,7 +420,7 @@ $ flume list --all
   fix--a-long-line-wraps · code · waiting for room · waits on the host
   fix--the-old-parser-is-removed · dropped · tidied
 /home/you/src/site
-  change--the-search-is-rebuilt · construct · held · waits on its caller
+  change--the-search-is-rebuilt · construct · waiting on an answer · waits on its caller
 streams
   work · session work · runs · session work-design · not running
   personal · session personal · not running
@@ -434,7 +431,7 @@ The list reads each place's held state, and a live agent's asking mark
 from its own record, and asks each stream's multiplexer once whether
 each of its sessions runs, all of them in one reading. It reads no worktree, head, deliverable, change or
 submission, asks no merge queue, and starts no session. None of a
-place's long words, a stop-short's, a hold's, a failure's or a
+place's long words, a stop-short's, a failure's or a
 teardown's, is in its lines or its JSON. It says what the last settle
 left: where no caller keeps watch over the host, places move on only
 at flume's commands and their agents' quiet. It settles, starts, sends and writes nothing.
@@ -535,7 +532,7 @@ tells the agent, which reads the words by [`flume inbox`](#flume-inbox)
 and confirms them. The answer gives the message's key and the place's
 status, whose `messages` say whether each waits, was noticed or is
 confirmed ([a message to an
-agent](/guides/callers-and-holds/#a-message-to-an-agent)). No bound
+agent](/guides/callers-and-waits/#a-message-to-an-agent)). No bound
 passes on a message. It starts and ends no agent, and moves no stage but
 one it answers or resumes. A target of the agent's address itself is
 taken too. A place that does not stand, whose work is over, or that runs
@@ -553,7 +550,7 @@ the address's run woken, live or waiting, its standing agent, carried
 to another host, or its notice posted. It wakes the address's run
 where none stands. The message waits at the address, with no bound,
 until the address's session, told by a notice, reads it and confirms it
-([a message to a role](/guides/callers-and-holds/#a-message-to-a-role)).
+([a message to a role](/guides/callers-and-waits/#a-message-to-a-role)).
 An address no source declares, two declare, or whose stream the host
 does not declare is refused, recording nothing, and so is `--answers`
 with an address.
@@ -564,7 +561,7 @@ To a stage that ended short needing an answer, while its agent is kept
 open for it, the message is the answer. flume types the question and the
 words into that agent's session and records the answer on the
 stop-short. The stage carries on there under the same start
-([the answer in its session](/guides/callers-and-holds/#the-answer-in-its-session)).
+([the answer in its session](/guides/callers-and-waits/#the-answer-in-its-session)).
 Where its agent hibernated at the end of that time, the message is the
 answer too: flume records it on the stop-short and resumes the agent's
 session with the question and the words. Once the agent is let go
@@ -578,38 +575,7 @@ inbox and status give it, as `stage/construct/1/ended-short`. flume
 takes the answer only while the place waits on that stop-short and no
 answer was taken for it, and otherwise refuses with nothing typed,
 naming the answer taken, who gave it and when, or the move the place
-waits on now ([the answer's key](/guides/callers-and-holds/#the-answers-key)).
-
-## `flume hold`
-
-```sh
-flume hold <place> --stage <stage> <words>
-flume hold <place> --submission <words>
-flume hold <place> --waiting <words> [--for <time>]
-```
-
-Holds a stage not started since the current stage began, taking one
-waiting for room out of the queue, or the submission not yet made. It
-refuses a stage started, a submission made and undecided, a second hold
-and a place whose work is over. Only a retry naming the stage or the
-submission ends the hold.
-
-On a place of a statechart kind, `--stage` names a stage by its path,
-as `stages.test`, which holds each of its sessions not yet started,
-those of its next entry among them; or one session by its name, as
-`stages.test#1/2`. A session that has started is not held.
-
-`--waiting` holds the move the place waits on its caller for, with
-words saying who makes it and how, so the place is not stalled while
-the hold holds. A later hold on the move replaces the words, the bound
-and since when. The hold ends once the place waits on another move or
-none. `--for <time>` gives how long it holds, as `--stall-after`
-takes a time, with no days, `24h` for a day: once that passes, the
-settle that reads it lapses the hold, records when, and stalls the
-place at once with the hold's words. With no `--for` it holds until the
-move is made. It refuses a place that waits on no move of its
-caller's, and a `--for` beside `--stage` or `--submission`
-([a hold on the waiting move](/guides/callers-and-holds/#a-hold-on-the-waiting-move)).
+waits on now ([the answer's key](/guides/callers-and-waits/#the-answers-key)).
 
 ## `flume retry`
 
@@ -622,7 +588,7 @@ flume retry <place> --submission
 |---|---|
 | `--stage <stage>` | The stage to start again; the current one where none is named. The stages after it run again in order. |
 | `--words <words>` | Words for the stage's agent, after the words its stage was sent back with and the question it stopped on; the answer, to an agent kept open for it. Kept until an agent has read them, and refused where none would. |
-| `--answers <key>` | The key of the stop-short the words answer, as the inbox and status give it. Taken only while the place waits on that stop-short, once, with words and naming its stage; refused otherwise, before any agent is ended, naming the answer taken, who gave it and when, or the move the place waits on now ([the answer's key](/guides/callers-and-holds/#the-answers-key)). |
+| `--answers <key>` | The key of the stop-short the words answer, as the inbox and status give it. Taken only while the place waits on that stop-short, once, with words and naming its stage; refused otherwise, before any agent is ended, naming the answer taken, who gave it and when, or the move the place waits on now ([the answer's key](/guides/callers-and-waits/#the-answers-key)). |
 | `--force` | End an agent of the place that is not quiet. |
 | `--submission` | Submit the place's head again, starting no agent. |
 
@@ -645,7 +611,7 @@ that agent's session once it waits, within ten minutes, and
 records the answer on the stop-short. The stage carries on there under
 the same start. An answer the agent does not take is refused with nothing
 recorded, and the stage still waits
-([the answer in its session](/guides/callers-and-holds/#the-answer-in-its-session)).
+([the answer in its session](/guides/callers-and-waits/#the-answer-in-its-session)).
 A retry with no words runs as above, the question alone in the fresh
 agent's prompt.
 
@@ -662,19 +628,16 @@ that is over, as `stages.test#1/2` once `stages.test#2/1` runs, is
 never retried: the retry is refused, forced or not, naming the entry
 that works and its retry, `flume retry <place> --stage stages.test#2/1`,
 or, where no entry works, the decision standing and its answer.
-`--stage` naming a stage by its path, as `stages.test`, ends each agent
-of the place but its entry's sessions, ends the hold on that stage and
-starts each session it held. The statechart decides where the run goes
+`--stage` naming an agent stage by its path, as `stages.test`, is
+refused, naming its sessions, each retried by its own name; naming a
+command stage by its path runs its newest run again. The statechart decides where the run goes
 next, never a retry.
 
 A retry with `--words` is refused, ending and changing nothing, where
-it names the submission, a stage whose prompt has no `{{words}}`, or a
-statechart stage's path that no run waits on hold at. Where readiness
+it names the submission or a stage whose prompt has no `{{words}}`. Where readiness
 fails again, it is refused with the step that failed and its words are
 kept for the next retry with none
-([retrying](/guides/callers-and-holds/#retrying)). A retry of a path
-that could not start one of its runs is refused naming that run and why,
-and the others run.
+([retrying](/guides/callers-and-waits/#retrying)).
 
 A retry with `--submission` answers by what became of the submit:
 
@@ -869,7 +832,7 @@ No multiplexer and no plugin of one runs it.
 Naming no place and no `--every`, it settles every place on the host,
 one that waits on nothing among them. Run it so to have flume read a
 move made outside it, such as a branch landed by hand while its place
-held its submission; a watch reads no such move.
+waits on its caller; a watch reads no such move.
 
 `--every <time>` settles the places where something is pending as a
 watch over the host. `<time>` is the bound its runs come within, as
@@ -882,7 +845,7 @@ the settle ended. Something is pending on a place while a change that
 calls flume nothing may have moved it: it is being made, or its work is
 over and it is not yet tidied away; a stage of it starts or runs; its
 submission is in flight; it is a base place; a time it waits on has
-come, a stall's or a hold's bound; or an end of it, or a wake for it,
+come, as a stall's bound; or an end of it, or a wake for it,
 waits to be handed on. flume reads that from what it holds, and you name
 none of it. A place that waits only on an answer, its caller's word or a
 drop is not read: neither its merge queue, its multiplexer nor its agent.
@@ -1552,10 +1515,9 @@ Beneath them, `waiting` gives every place, or the place named, that
 waits on its caller and on the recipient: one it is a recipient of, one whose stop-short named
 it, or one whose stall of the move it waits on now reached it as the
 answerer. Each comes with its kind, name, stream and brief's first
-line, the move and since when, the stop-short's words, key and the
-role it asked, and a hold on the move that still holds. The inbox marks
-nothing for these
-([flume inbox](/guides/callers-and-holds/#flume-inbox)).
+line, the move and since when, and the stop-short's words, key and the
+role it asked. The inbox marks nothing for these
+([flume inbox](/guides/callers-and-waits/#flume-inbox)).
 
 ## `flume launches`
 
@@ -1925,14 +1887,14 @@ Serves MCP on standard input and output with six tools. `status` takes
 an optional place, answers as `flume status --json` does and settles
 nothing. `message`, with `target`, `words` and `answers`;
 `launch`, with `kind`, `name`, `brief` and the command's other
-switches by their long names, `base`, `recipient`, `hold`,
-`hold_submission`, `mark`, `priority`, `stall_after`, `agent`, `stream`,
+switches by their long names, `base`, `recipient`, `mark`, `priority`, `stall_after`, `agent`, `stream`,
 `intent`, `drive` and `take_up`, a list where the switch is given again
 and again;
 `wake`, with `address`; `hibernate`, with `place` and `force`; and
 `resume`, with `place`: each call is run as the command line runs the
 same words, every default, check and refusal the command's, its result
-the command's JSON and a refusal marked an error. A launch takes no
+the command's JSON and a refusal marked an error. An argument the tool
+does not have is refused, naming it. A launch takes no
 file over MCP: its brief is text. The server runs in its caller's
 environment, so a launch over MCP from a role's run that names no
 recipient reports to the run's address. flume's Claude Code plugin runs
@@ -1973,7 +1935,7 @@ collects for the session
 
 | Command | |
 |---|---|
-| `flume needs [--found] [--to <role or address>] <words>` | The stage ends short with the words: it needs an answer. `--found` says it found work a stage before its own must do again instead. `--to` names the role the words are for, one the stage's prompt lists: a role alone, `<role>`, is the place's own stream's, and an address, `<stream>/<role>`, any stream's. The end goes to that role alone, in place of the place's recipients; a name the prompt did not list is refused, naming those it did, and the stage goes on ([asking a role](/guides/callers-and-holds/#asking-a-role)). Where its multiplexer can type into a running agent, the agent is kept open for the answer, but for found work that starts the kind's fix round ([the agent kept open](/guides/callers-and-holds/#the-agent-kept-open)). |
+| `flume needs [--found] [--to <role or address>] <words>` | The stage ends short with the words: it needs an answer. `--found` says it found work a stage before its own must do again instead. `--to` names the role the words are for, one the stage's prompt lists: a role alone, `<role>`, is the place's own stream's, and an address, `<stream>/<role>`, any stream's. The end goes to that role alone, in place of the place's recipients; a name the prompt did not list is refused, naming those it did, and the stage goes on ([asking a role](/guides/callers-and-waits/#asking-a-role)). Where its multiplexer can type into a running agent, the agent is kept open for the answer, but for found work that starts the kind's fix round ([the agent kept open](/guides/callers-and-waits/#the-agent-kept-open)). |
 | `flume ack started --session <id> --transcript <path> --plugin-version <v> [--source <how>]` | The agent started under its identity and secret, in a session with a transcript. `--source` says how the session began, `startup` where none is given. flume takes it only where the agent runs the program its start recorded and every variable of the record matches. Otherwise it refuses, naming each variable that differed and whether the program did, and starts a settle of the place. It reads the start's record from the file `FLUME_RECORD` names and needs no answer from flume host; where the variable is unset, it asks flume host for the record. |
 | `flume ack received --digest <hex> [--mode <mode>]` | The agent received a prompt, by the SHA-256 digest of its text with paste tags taken off and whitespace collapsed. At the start's first prompt, where its start passed a mode, flume takes it only where `--mode` names that mode as the program names it. Otherwise it refuses, naming the mode asked and the one given, records the start begun without its settings and starts a settle of the place. A later prompt compares no mode. It reads the start's record where `flume ack started` does. |
 | `flume ack launched -- <program> [<argument>…]` | flume's launcher, of a command stage's run and of an agent whose program has no profile of its own, which a terminal runs in the program's place under the start's `FLUME_AGENT` and `FLUME_SECRET`. It finds the program as a command does, a path as given or the first file of that name on `PATH` that is not flume itself, and compares the start with its environment, each variable of the start's record and the program, found the same way. It writes its word once, in `ran/<identity>/launched.json` of the place's own folder: when, whether the start matched, each variable that differed, by its name alone, whether the program differed, and `pid`, its own process. Where the start matched, it becomes the program in that same process, its arguments whole: a command with `FLUME_AGENT` and `FLUME_SECRET` unset, so it runs as its own process and cannot speak as its start; an agent with both kept, so it can stop short through flume, its start taken once the terminal reads its program running in that process and waiting. Otherwise it runs nothing, an agent's place is settled through flume host, and it exits `125`, saying how the start began otherwise. A second launcher under one start, as one a person runs by hand in the pane, writes nothing, runs nothing and exits `125`, naming the process the first became; with no live start under its identity and secret, it writes nothing and runs nothing. |

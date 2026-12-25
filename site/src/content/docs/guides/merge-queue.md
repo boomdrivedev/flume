@@ -97,10 +97,6 @@ the submission, and the command gives up only where no line comes for 60
 seconds. flume host makes the submission to its end even where the
 command has gone.
 
-`--hold-submission` at the launch, or `flume hold <place> --submission
-"<words>"` before the last stage delivers, holds the submission until
-`flume retry <place> --submission`.
-
 ## Reading the outcome
 
 Each settle after the submission:
@@ -159,7 +155,7 @@ submission, since sluice's records may still decide it. So every
 submitted place has its outcome read within the bound
 ([keeping watch over the host](/guides/places-and-herdr/#keeping-watch-over-the-host)).
 A place that waits only on its caller is not read by the watch: a
-branch landed by hand while its place held its submission is read at
+branch landed by hand while its place waits on you is read at
 `flume settle` naming no place and stating no bound, or at your next
 command on that place. While no caller keeps watch, flume runs
 attended: every command of flume's that acts settles the places where
@@ -409,8 +405,7 @@ launches as any base does.
 A base place has no last stage, so nothing submits it on its own. While
 a place on its branch is live, the base place waits on them, never
 stalled, and status says so. Once every one has landed or been dropped,
-it waits on you, and stalls as any wait on its caller does unless a
-hold's words keep it: `flume hold train--spring --submission "<words>"`.
+it waits on you, and stalls as any wait on its caller does.
 You submit it when the branch holds what it should:
 
 ```sh

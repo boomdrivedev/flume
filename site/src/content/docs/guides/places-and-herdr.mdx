@@ -145,7 +145,7 @@ on at each command of flume's that acts, or at a caller's watch
 Under herdr 0.9.5 or later, flume opens each agent in a pane itself,
 sends its prompts, reads its state, and types a notice into the pane of
 a recipient that takes one no other way
-([ends](/guides/callers-and-holds/#ends)). Under Rex 1.0.1 or later it
+([ends](/guides/callers-and-waits/#ends)). Under Rex 1.0.1 or later it
 does the same in blocks of Rex servers of its own ([places under
 Rex](#places-under-rex)).
 
@@ -269,7 +269,7 @@ No other agent of that stage starts meanwhile, so one stage never runs
 two. A retry or a stop looks first, and is refused while herdr does not
 answer, with `--force` too. An agent that is still there past the stage's
 working limit gives the place's recipients one end,
-[`outlives/<stage>/<start>`](/guides/callers-and-holds/#the-answers-key).
+[`outlives/<stage>/<start>`](/guides/callers-and-waits/#the-answers-key).
 
 ### Programs herdr starts
 
@@ -479,7 +479,7 @@ with no call to herdr.
 
 An agent that stops short needing an answer stays in its pane, kept
 open for the answer for its `keep_open`, an hour by default ([the agent
-kept open](/guides/callers-and-holds/#the-agent-kept-open)). A
+kept open](/guides/callers-and-waits/#the-agent-kept-open)). A
 retry with words, or a message, to its place is typed into that pane as
 a prompt is: once the agent waits, its input cleared first, read back as
 received or typed once more. The agent reads the question and the

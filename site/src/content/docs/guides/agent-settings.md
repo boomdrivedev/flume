@@ -321,7 +321,7 @@ the field. A launch's declaration is not read for it.
 
 `keep_open` is how long an agent that stops short needing an answer is
 kept open for it ([the agent kept
-open](/guides/callers-and-holds/#the-agent-kept-open)). An answer
+open](/guides/callers-and-waits/#the-agent-kept-open)). An answer
 within that time goes into the session of the agent that asked, which
 keeps what it had read and its prompt cache, and its stage carries on
 there. Past it, flume ends the agent, freeing its room and its account,
@@ -2028,8 +2028,8 @@ come the stream's stages that wait to start: each waiting for room as
 `waiting for room:`, in the order they would start, then each stage of
 its live places that waits on its caller's word as `waiting on its
 caller:`, the earliest first. Each gives `waits:` and the one reason
-that holds it, the first of these: a hold, on its caller's word, with
-the hold's words; its place's readiness, which failed and waits on its
+that holds it, the first of these: its caller's retry, as its kind says;
+its place's readiness, which failed and waits on its
 caller's retry, with the step; its conversation, which a process still
 runs; a pause of the stream for its drive; room, under the stream's
 bound, past its other labels' reserved share or under the host's
@@ -2054,7 +2054,7 @@ key it may not set or its fault:
     no label: 1 agents running
       research--caching talk on work/work-1: lives, working
     waiting for room: /home/you/.local/share/flume/places/f5f5e14159a8/deploy--rollout's code in work as operation, priority 0, waits: room, the stream work at its bound of 5
-    waiting on its caller: /home/you/.local/share/flume/places/f5f5e14159a8/fix--date-format's code in work, priority 0, waits: a hold, on its caller's word: wait for the schema change
+    waiting on its caller: /home/you/.local/share/flume/places/f5f5e14159a8/fix--date-format's code in work, priority 0, waits: its caller's retry, as its kind says
   the host's local layer is taken, setting:
     streams.work.kinds.release.stages.review.session = "work-review"
     streams.work.priority = 30
