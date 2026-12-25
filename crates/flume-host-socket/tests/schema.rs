@@ -1,5 +1,5 @@
-//! The versions of the schema of flume host's socket, the version folders
-//! of the pinned copy's `sockets/flume-host/`, read through weir's own
+//! The versions of the schema of flume host's socket, read from
+//! the pinned copy's `sockets/flume-host/` through weir's own
 //! reader in the store form: each message with its one permission and the
 //! fields it requires
 //! (a-stores-schema-holds-one-file-for-each-event-with-its-permission,
@@ -10,30 +10,17 @@
 #[path = "../examples/schema-generated/check.rs"]
 mod check;
 
-use serde_json::Value;
 use std::path::PathBuf;
-use std::sync::OnceLock;
 use weir_schema::{check_schema, read_schema, Event, Version};
 
 /// The pinned copy's `sockets/flume-host/`, as the devenv shell names it.
-fn socket() -> PathBuf {
+fn schema() -> PathBuf {
     check::pinned().unwrap_or_else(|why| panic!("{why}"))
-}
-
-/// The version folders of the pinned copy, copied once for this test
-/// binary into a scratch folder under the target folder, as the example's
-/// check copies them: weir-schema at flume's revision refuses `marks.json`.
-fn schema() -> &'static PathBuf {
-    static SCHEMA: OnceLock<PathBuf> = OnceLock::new();
-    SCHEMA.get_or_init(|| {
-        let into = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("host-socket-schema-versions");
-        check::versions(&socket(), &into).unwrap_or_else(|why| panic!("{why}"))
-    })
 }
 
 /// The schema's versions, read and checked by weir, from the lowest.
 fn versions() -> Vec<Version> {
-    let tree = read_schema(schema()).unwrap_or_else(|error| panic!("the schema: {error}"));
+    let tree = read_schema(&schema()).unwrap_or_else(|error| panic!("the schema: {error}"));
     let schema = check_schema(&tree, weir_schema::Form::Store).unwrap_or_else(|refusals| {
         let lines: Vec<String> = refusals.iter().map(ToString::to_string).collect();
         panic!("weir refuses the schema:\n{}", lines.join("\n"))
@@ -231,25 +218,6 @@ fn the_sockets_versions_and_names_are_weirs() {
     );
 }
 
-/// host-socket-schema's "Each version the crate gives is marked stable":
-/// the pinned copy's `marks.json` marks each version that flume-host-socket
-/// gives `stable` (each-tool-offers-only-schema-versions-the-cloud-speaks).
-#[test]
-fn each_version_the_crate_gives_is_marked_stable() {
-    let path = socket().join("marks.json");
-    let bytes = std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-    let marks: Value = serde_json::from_slice(&bytes)
-        .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-    let marks = marks.as_array().expect("marks.json is a list");
-    for number in flume_host_socket::VERSIONS {
-        let mark = marks
-            .iter()
-            .find(|mark| mark["version"] == u64::from(*number))
-            .unwrap_or_else(|| panic!("marks.json marks no version {number}"));
-        assert_eq!(mark["mark"], "stable", "version {number}'s mark");
-    }
-}
-
 /// host-socket-schema's "The two versions and their permissions": version
 /// 5 holds the host's versions and version 6 a drive's follows, each as the
 /// pinned copy gives it, and flume host sends neither.
@@ -325,7 +293,7 @@ fn version_seven_holds_the_drives_follows() {
     ] {
         assert_eq!(
             object["additionalProperties"],
-            Value::Bool(false),
+            serde_json::Value::Bool(false),
             "{what} is closed"
         );
     }

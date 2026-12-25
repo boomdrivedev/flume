@@ -14,7 +14,7 @@
 
 ## 2. The socket's crate reads the pinned folder as it stands
 
-- [ ] 2.1 `crates/flume-host-socket/examples/schema-generated/check.rs` gives weir the pinned `sockets/flume-host/` with no copy, its tests read it the same way, and the test of its marks is gone. The comments of `devenv.yaml` and `devenv.nix` name both folders that flume builds from and no mark. Check: `sluice exec <base> -- moon run host-socket:test`
+- [x] 2.1 `crates/flume-host-socket/examples/schema-generated/check.rs` gives weir the pinned `sockets/flume-host/` with no copy, its tests read it the same way, and the test of its marks is gone. The comments of `devenv.yaml` and `devenv.nix` name both folders that flume builds from and no mark. Check: `sluice exec <base> -- moon run host-socket:test`
 
 ## 3. The gate refuses a schema file of flume's own
 
