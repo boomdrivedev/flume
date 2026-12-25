@@ -1,6 +1,6 @@
 //! The terminal profile that prints the command: the terminal seam's
-//! scenarios against it, its refusals among them, a message refused with
-//! nothing typed, its saying it hands a running agent no words, the
+//! scenarios against it, its refusals among them, a message left
+//! waiting with nothing typed, its saying it hands a running agent no words, the
 //! command status gives, the same command printed whatever session its
 //! stream names, its watch reading the start's lease, attach refused for
 //! either view with nothing run, runs holding no part, in attach's words,
@@ -787,7 +787,10 @@ fn the_printed_command_hands_a_running_agent_no_words() {
 }
 
 #[test]
-fn a_message_under_the_printed_command_is_refused_with_nothing_typed() {
+fn a_message_under_the_printed_command_waits_with_nothing_typed() {
+    // The message is recorded at the address of the place's agent. The
+    // printed command types no notice of it, so it waits there, handed to
+    // no one.
     let scratch = Scratch::new("printed-message");
     let world = World::new();
     let id = World::id("fix", "one");
@@ -795,10 +798,17 @@ fn a_message_under_the_printed_command_is_refused_with_nothing_typed() {
     world.agent.set_started(&code, Reading::Yes);
     launched(&printed(&world, &scratch).launch(&launch("fix", "one", Some("x"))))
         .expect("the launch");
-    let told = printed(&world, &scratch).message(&id, "go on", Some(30));
+    let told = printed(&world, &scratch).message(&id, "go on");
+    assert!(told.refusal().is_none(), "the message: {told:?}");
+    let owing = world.owing();
+    let messages: Vec<_> = owing
+        .in_order()
+        .filter(|delivery| delivery.key.starts_with("message/place/fix--one/"))
+        .collect();
+    assert_eq!(messages.len(), 1, "the message recorded: {messages:?}");
     assert!(
-        told.refusal().is_some(),
-        "a message under the printed command was taken: {told:?}"
+        messages[0].handovers.is_empty(),
+        "the message was handed over: {messages:?}"
     );
     assert!(world.terminal.sent_to(&code).is_empty(), "words were typed");
 }

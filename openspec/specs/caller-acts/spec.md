@@ -13,11 +13,12 @@ Part A says and none ending an agent that is not quiet unless forced
 
 A retry SHALL end each agent that runs in the place, then start the
 stage it names, the current one where it names none, with a fresh
-agent, its prompt's words carrying the question of the stop-short the
-stage ended with before the retry's words, the stages after it then
-running again in order, the host's room allowing, but where it answers
-an agent kept open. A retry naming the submission SHALL submit the
-place's head again and start no agent (42, 49, 50, 70, 198).
+agent, its words the ones the stage was sent back with, then the
+question of the stop-short the stage ended with, then the retry's, the
+stages after it then running again in order, the host's room allowing,
+but where it answers an agent kept open. A retry naming the submission
+SHALL submit the place's head again and start no agent (42, 49, 50, 70,
+198).
 
 #### Scenario: A retry with words
 
@@ -138,13 +139,7 @@ to end, naming each process, where one runs it (49, 50, 77, 207).
 
 ### Requirement: An answer reaches the agent kept open
 
-A retry with words naming a stage ended short needing an answer, or a
-message to its place, while its agent is kept open, SHALL be its
-answer: the core SHALL hand that agent the question and the answer as a
-message is handed, record the answer on the stop-short it answers with
-its act and when it was sent and received, end each hold on the stage,
-and carry the stage on as begun under the same start, starting and
-ending no agent and counting no start (42, 47 to 50, 53 to 55, 198).
+A retry with words naming a stage ended short needing an answer, or a message to its place, while its agent is kept open, SHALL be its answer: the core SHALL type the question and the answer at that agent's prompt by its terminal, as a prompt is sent, record the answer on that stop-short with its act and when it was sent and received, end each hold on the stage, and carry it on as begun under the same start, starting and ending no agent and counting no start (42, 47 to 50, 53 to 55, 198).
 
 #### Scenario: A retry's answer
 
@@ -173,7 +168,7 @@ ending no agent and counting no start (42, 47 to 50, 53 to 55, 198).
 
 #### Scenario: An answer the agent does not take
 
-- **WHEN** an answer is given while the asking agent is asking a person in its pane, until the message's bound passes
+- **WHEN** an answer is given while the asking agent is asking a person in its pane, until ten minutes pass
 - **THEN** it is refused with nothing typed, nothing is recorded, and the stage still waits on its answer (53, 54)
 
 #### Scenario: An answer after the time passed
@@ -288,19 +283,12 @@ not. An answer SHALL never be typed twice (42, 53, 75).
 
 ### Requirement: How a take's words are read reaching the agent kept open
 
-A take's words SHALL read reached where its program took the sending
-off the agent's start, where the agent's own record reads them
-received, or, for a profile that builds no such record, where the
-agent reads working or asking after a sending; and not reached where
-nothing was sent, the agent ended, or it waits for input 60 seconds
-after the last sending. An untaken sending SHALL be taken back as the
-take goes. An agent read neither way SHALL keep its take until it
-lapses (42, 53, 75).
+A take's words SHALL read reached where the agent's own record reads them received, or, for a profile that builds no such record, where the agent reads working or asking after a sending; and not reached where nothing was sent, the agent ended, or it waits for input 60 seconds after the last sending. An agent read neither way SHALL keep its take until it lapses. No answer SHALL wait on a start for its agent to take it (42, 53, 75).
 
 #### Scenario: A take whose words the agent's program took
 
-- **WHEN** a take's words were put on the agent's start, its program took them, and the command ended
-- **THEN** the next settle records the answer, sent when the program took them, and the words leave the start
+- **WHEN** a take's words were sent to the agent kept open, its own record reads them received, and the command ended
+- **THEN** the next settle records the answer, sent when the take's sending was marked
 
 ### Requirement: A take on another host holds until it lapses
 
@@ -315,46 +303,22 @@ it lapses, and the settle that reads it lapsed SHALL let it go (42,
 
 ### Requirement: A message to a place's agent
 
-A message naming a place SHALL hand its words to the current stage's
-agent as a prompt once it waits, received or sent again as a prompt is,
-and SHALL be refused with nothing typed when the place has no live
-agent and no hibernating stage, its agent asks, its stage waits on an
-answer its agent is neither kept open nor hibernated for, or the bound
-passes, ten minutes where none is given. It SHALL move no stage, but as
-an answer to an agent kept open or as a resume (53 to 55, 198, 213).
+A message naming a place, but one that is its stage's answer, SHALL wait at the address of the place's agent, or at the role's address where the place is a role's. It SHALL start, end, hold and move no stage, but as the answer to an agent kept open or as the resume of a hibernating stage, and nothing of it SHALL be typed into an agent that works or asks (53 to 55, 198, 213; `a-message-reaches-its-agent-or-waits-and-never-answers-its-question`).
 
 #### Scenario: A message into a question, then into work
 
 - **WHEN** a caller messages an agent that is asking, then messages it again while it works
-- **THEN** the first is refused with nothing sent, the second reaches the agent once it waits, and the stage is unchanged (S6)
+- **THEN** each is recorded at once and nothing is typed, the question still stands, and the stage is unchanged (S6)
 
 #### Scenario: A message once the agent is let go
 
 - **WHEN** a caller messages a place whose code ended short needing an answer and whose agent was let go
-- **THEN** the message is refused with nothing typed, naming the retry that answers the stage (42, 53, S104)
+- **THEN** the message is recorded and waits, the stage still waits on its answer, and the status answered names the retry that answers it, whose fresh agent's prompt carries the message (42, 53, S104)
 
-### Requirement: A message reaches a place's agent by its deliver part
+#### Scenario: A message naming a role's place
 
-A message to a place whose agent's profile offers deliver SHALL wait on
-the agent's start for its take, within its bound, and SHALL send
-nothing through the terminal; one not taken within the bound SHALL be
-taken back with nothing typed, and one taken and not received SHALL be
-put back for one more take (38, 54, 215).
-
-#### Scenario: A message taken by the deliver part
-
-- **WHEN** the fake agent's profile offers deliver, and a caller messages its place while it works
-- **THEN** nothing is sent through the fake terminal, the message waits on the start untaken, and once the agent waits and takes it, it is read received and the message answers acted (54, 215)
-
-#### Scenario: A message the deliver part never takes
-
-- **WHEN** the fake agent's profile offers deliver, a caller messages its place with a bound of a minute, and the agent works past it
-- **THEN** the message is refused with nothing typed, the start holds no message waiting, and a take after the bound gets nothing (54)
-
-#### Scenario: A message taken and not received
-
-- **WHEN** the fake agent's profile offers deliver, takes a message and reads it not received within 60 seconds, then takes it again and reads it not received again
-- **THEN** the message is refused naming that the agent did not receive the words, and it was taken twice (38, 54)
+- **WHEN** a caller messages the place of `east/planner`'s run, which works
+- **THEN** the message is a delivery at `east/planner`, and the place has no address of its own
 
 ### Requirement: A message to a role's address
 
@@ -373,11 +337,7 @@ waiting on no bound (53, 132, 193, 214, C.7).
 
 ### Requirement: A message no address can take is refused
 
-A message naming an address no source declares, two declare, or whose
-stream the host does not declare SHALL be refused naming why, recording
-nothing; and one naming an address with `--within` or `--answers` SHALL
-be refused naming that a bound and an answer are a place's (42, 53,
-132, 193).
+A message naming a role's address no source declares, two declare, or whose stream the host does not declare SHALL be refused naming why, recording nothing; and one naming an address with `--answers` SHALL be refused naming that an answer is a place's (42, 53, 132, 193).
 
 #### Scenario: A message to an address no source declares
 
@@ -387,18 +347,26 @@ be refused naming that a bound and an answer are a place's (42, 53,
 #### Scenario: A bound with an address
 
 - **WHEN** a caller messages `east/planner` with `--within 1m`
-- **THEN** it is refused naming that a bound is how long a message waits for a place's agent, and nothing is recorded
+- **THEN** it is refused as an option `flume message` does not know, and nothing is recorded
+
+#### Scenario: An answer with an address
+
+- **WHEN** a caller messages `east/planner` with `--answers stage/code/1/ended-short`
+- **THEN** it is refused naming that an answer goes to the place that asked it, and nothing is recorded
 
 ### Requirement: A message's target
 
-A message's target SHALL be a role's address where it is
-`<stream>/<role>`, each part a word and neither `.` nor `..`, and
-otherwise SHALL name a place as every command names one (53, 132).
+A message's target SHALL be a role's address where it is `<stream>/<role>`, each part a word and neither `.` nor `..`; the agent of the place that holds it where it is `place/<kind>--<name>/<token>`, refused where no place that stands holds that address; and otherwise SHALL name a place as every command names one (53, 132).
 
 #### Scenario: An address and a place
 
 - **WHEN** `flume message east/planner "words"` and `flume message fix--one "words"` run against the fakes, and `./east/planner` names a place's location
 - **THEN** the first is a delivery at `east/planner`, the second a message to `fix--one`'s agent, and `flume message ./east/planner "words"` messages that place
+
+#### Scenario: A reply to a place's agent
+
+- **WHEN** the agent of `fix--two` messages `fix--one`, and `fix--one`'s agent runs `flume message` with the sender its inbox names, then with that address and another token
+- **THEN** the first is a message to `fix--two`'s agent, and the second is refused naming that no place holds the address
 
 ### Requirement: A retry of a hibernating stage
 
@@ -432,19 +400,16 @@ stopped, so nothing resumes it after (42, 51, 212).
 
 ### Requirement: A message to a hibernating stage resumes it
 
-A message naming a place whose stage hibernates SHALL be taken at once
-and SHALL resume the stage, its words the resumed agent's prompt, or,
-where the stage waits on its answer, the question then its words as
-that answer (53, 198, 213).
+A message naming a place whose stage hibernates SHALL resume the stage at once: recorded at its agent's address, what waits there the resumed agent's prompt, each with its confirm; or, where the stage waits on its answer, recorded as that answer on its stop-short alone, the prompt the question, its words and then what waits (53, 198, 213).
 
 #### Scenario: A message to a hibernating stage
 
 - **WHEN** a caller messages a place whose talk hibernates "go on"
-- **THEN** the message is taken at once, and talk resumes with "go on" as its prompt (53, 213)
+- **THEN** the message is recorded, and talk resumes by `message` with a prompt holding who sent it, "go on" and the command that confirms it (53, 213)
 
 ### Requirement: A retry replaces the place's run
 
-A retry of a stage that waits for room SHALL end that wait in a write of its own, before its fresh run starts or waits again, and that fresh run SHALL carry the retry's words alone. In a place of a simple kind it SHALL end the place's one wait, whatever stage waits. A retry SHALL never open its fresh agent beside a live agent of the place (30, 49, 50, 70).
+A retry of a stage that waits for room SHALL end that wait in a write of its own, before its fresh run starts or waits again. Of the words that retries gave the stage, that fresh run SHALL carry the last alone. In a place of a simple kind it SHALL end the place's one wait, whatever stage waits. A retry SHALL never open its fresh agent beside a live agent of the place (30, 49, 50, 70).
 
 #### Scenario: A retry of a stage that waits for room
 
@@ -469,3 +434,65 @@ While the terminal has not answered whether anything of a place's unanswered sta
 
 - **WHEN** the engine scenario `late opens: a retry ends a late agent only once quiet or forced` retries a fix whose late agent works, then retries it forced
 - **THEN** the first is refused naming the agent and ends nothing, and the second closes it before the stage's second start opens
+
+### Requirement: A retry of the submission answers as the submit went
+
+A retry naming the submission SHALL answer done only where the merge queue took the place's head, gave its entry back, or holds it landed. Where the merge queue refused it, or flume could not make it, the retry SHALL be refused with the words. Where no answer came, it SHALL be refused saying that it is not known yet whether the submit was made (`flume-confirms-an-outcome-only-once-it-acted-on-it`).
+
+#### Scenario: The merge queue refuses
+
+- **WHEN** the engine scenario "caller: a retry of a submission the merge queue refuses is refused with its words" has the fake merge queue refuse a retried submit with `the queue is closed`
+- **THEN** the retry's answer is refused with those words, and the place waits on its caller with them
+
+#### Scenario: A refused retry's exit
+
+- **WHEN** the test `a_refused_retry_of_a_submission_exits_as_a_refusal` runs `flume retry <place> --submission` over a merge queue that refuses the submit
+- **THEN** the command exits with a refusal's code and prints the merge queue's words
+
+#### Scenario: No answer from flume host
+
+- **WHEN** the engine scenario "caller: a retry with no answer says it is not known yet" has the fake submitter give no answer to a retry
+- **THEN** the retry is refused with words that say it is not known yet whether the submit was made and name `flume status`, and none that say it was not made
+
+#### Scenario: Taken
+
+- **WHEN** the engine scenario "caller: a retry the merge queue takes answers done" retries a refused submission that the fake merge queue now takes, then one it decides at once
+- **THEN** each retry answers done
+
+### Requirement: A retry's words are kept until an agent has read them
+
+Where a retry's start never began, or waited for room, on a hold or on readiness, the stage SHALL keep the retry's words and the question before them. A later retry with words SHALL replace the words and keep the question. One with none SHALL give both (`a-retry-runs-the-stage-it-names-afresh-with-its-words`).
+
+#### Scenario: Two retries with words
+
+- **WHEN** the engine scenario "retry: words that no agent read are kept until other words replace them" has a retry with words whose start never begins, then a second with other words
+- **THEN** the second's agent gets the second's words and none of the first's
+
+#### Scenario: A second retry with none
+
+- **WHEN** the same scenario makes the second retry with no words
+- **THEN** its agent gets the first's words
+
+#### Scenario: Words beside a send-back
+
+- **WHEN** the engine scenario "fix round: the words of a send-back stand before the retry's" retries with words a fix round whose start never began, and in another run one that waits for room
+- **THEN** each fresh agent's prompt holds the merge queue's words, then the retry's
+
+### Requirement: A retry whose words can reach no agent is refused
+
+A retry with words SHALL be refused, saying why, before it ends or changes anything, where it names the submission, or a stage whose prompt asks for no words and whose start would be a fresh one. Where the stage waits on readiness and readiness fails again, the retry SHALL be refused with the failed step's words, and its own words SHALL be kept for the next retry (`a-retry-runs-the-stage-it-names-afresh-with-its-words`).
+
+#### Scenario: The submission
+
+- **WHEN** the engine scenario "retry: words for the submission are refused" retries a fix's submission on hold with words, then a base place's
+- **THEN** each is refused saying that a submission runs no agent, the hold stands, and the fake merge queue logs no submit
+
+#### Scenario: A prompt that asks for no words
+
+- **WHEN** the engine scenario "retry: words for a stage whose prompt asks for none are refused" retries a lost stage of such a kind with words, then with none
+- **THEN** the first is refused naming the stage and that its prompt takes no words, no agent opened, and the second starts it
+
+#### Scenario: Readiness fails again
+
+- **WHEN** the engine scenario "retry: words beside a readiness that fails again are refused and kept" retries a change's construct with words while readiness fails, then with none once it passes
+- **THEN** the first is refused with the failed step and says that the words are kept, and the second's agent gets them

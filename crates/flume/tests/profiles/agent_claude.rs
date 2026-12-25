@@ -41,10 +41,14 @@ use flume_seams::*;
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader, ErrorKind};
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 /// The fixtures, as Claude Code 2.1.322 writes them.
 pub fn fixture(name: &str) -> String {
@@ -83,6 +87,91 @@ struct Harness {
     scratch: Scratch,
     seam: Claude,
     processes: Processes,
+    inboxes: Inboxes,
+    open: RefCell<BTreeMap<String, Inbox>>,
+}
+
+/// A folder of a test's own whose path is short enough for a socket's,
+/// taken away when it is dropped: in the temporary folder, which a
+/// sandboxed run may write and which sluice keeps short, or in `/tmp`
+/// where the temporary folder is long.
+struct Inboxes(PathBuf);
+
+impl Inboxes {
+    fn new() -> Inboxes {
+        static FOLDERS: AtomicUsize = AtomicUsize::new(0);
+        let temporary = std::env::temp_dir();
+        let short = if temporary.as_os_str().len() <= 70 {
+            temporary
+        } else {
+            PathBuf::from("/tmp")
+        };
+        let folder = short.join(format!(
+            "flume-ib-{}-{}",
+            std::process::id(),
+            FOLDERS.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir(&folder).expect("a folder of the test's own");
+        Inboxes(folder)
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.0.join(name)
+    }
+}
+
+impl Drop for Inboxes {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A session's inbox as 2.1.322 opens one: a Unix socket, each connection
+/// read to its end by lines.
+struct Inbox {
+    path: PathBuf,
+    read: mpsc::Receiver<String>,
+    lines: RefCell<Vec<String>>,
+}
+
+impl Inbox {
+    fn open(path: &Path) -> Inbox {
+        let listener = UnixListener::bind(path).expect("the inbox");
+        let (tells, read) = mpsc::channel();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().map_while(Result::ok) {
+                for line in BufReader::new(stream).lines().map_while(Result::ok) {
+                    if tells.send(line).is_err() {
+                        return;
+                    }
+                }
+            }
+        });
+        Inbox {
+            path: path.to_path_buf(),
+            read,
+            lines: RefCell::default(),
+        }
+    }
+
+    /// Every line read so far: a line written whole before the ask comes
+    /// within a moment, and once none has for that long, no more is due.
+    fn lines(&self) -> Vec<String> {
+        while let Ok(line) = self.read.recv_timeout(Duration::from_millis(500)) {
+            self.lines.borrow_mut().push(line);
+        }
+        self.lines.borrow().clone()
+    }
+}
+
+/// The inbox at `path` kept in `record` as the session's last report.
+fn report(record: &Record, path: &Path) {
+    record
+        .set_inbox(&record::Inbox {
+            address: path.to_string_lossy().into(),
+            at: 60,
+        })
+        .expect("the inbox kept");
 }
 
 /// The processes a harness started, ended when it is dropped.
@@ -137,6 +226,8 @@ impl Harness {
             scratch,
             seam,
             processes: Processes::default(),
+            inboxes: Inboxes::new(),
+            open: RefCell::default(),
         }
     }
 
@@ -556,6 +647,35 @@ impl AgentHarness for Harness {
         }
     }
 
+    /// The session opens an inbox and its hooks keep the address, as the
+    /// plugin's hooks do.
+    fn report_channel(&self, identity: &Identity, channel: &str) {
+        let inbox = Inbox::open(&self.inboxes.path(channel));
+        report(&self.record(identity), &inbox.path);
+        self.open.borrow_mut().insert(channel.into(), inbox);
+    }
+
+    /// The session's inbox goes with its socket, as at the session's end.
+    fn close_channel(&self, _identity: &Identity, channel: &str) {
+        let inbox = self.open.borrow();
+        std::fs::remove_file(&inbox[channel].path).expect("the inbox closed");
+    }
+
+    /// The content of each line the inbox read.
+    fn read_at(&self, _identity: &Identity, channel: &str) -> Vec<String> {
+        self.open.borrow()[channel]
+            .lines()
+            .iter()
+            .map(|line| {
+                let line: Value = serde_json::from_str(line).expect("a line of JSON");
+                line["message"]["content"]
+                    .as_str()
+                    .expect("its content")
+                    .to_string()
+            })
+            .collect()
+    }
+
     /// The plugin's module passes the windows in the engine's form, and
     /// `flume hook usage` keeps them on the start's record as it keeps
     /// them, taken at `taken_at`.
@@ -676,7 +796,6 @@ fn claude_code_builds_every_part() {
     assert_eq!(parts.degraded(), vec![]);
     assert_eq!(seam.send_back(), Offered::Offered);
     assert_eq!(seam.on_quiet(), Offered::Offered);
-    assert_eq!(seam.deliver(), Offered::Offered);
     assert_eq!(seam.reports_windows(), Offered::Offered);
     assert_eq!(seam.mode_read_back(), Offered::Offered);
 }
@@ -698,9 +817,8 @@ fn the_command_for_a_code_stage() {
     // own beside its record, as given, newlines and all, since herdr types
     // no argument that holds a newline
     // (claude-codes-standing-prompt-goes-by-a-file-of-the-starts-own). Its
-    // environment is the four FLUME_* words over its account's environment,
-    // and `FLUME_DELIVER`, since the pinned release offers deliver. It
-    // passes no `--permission-mode` where the settings give no mode, and
+    // environment is the four FLUME_* words over its account's environment.
+    // It passes no `--permission-mode` where the settings give no mode, and
     // nothing of the caller's session
     // (an-agent-gets-only-its-prompts-settings-identity-and-place-in-its-login-environment).
     let harness = Harness::new();
@@ -737,6 +855,10 @@ fn the_command_for_a_code_stage() {
         vec![
             "--plugin-dir".to_string(),
             plugin,
+            "--settings".into(),
+            settings::file(&harness.folder(), &who)
+                .to_string_lossy()
+                .into_owned(),
             "--model".into(),
             "opus".into(),
             STANDING_PROMPT_FLAG.into(),
@@ -768,7 +890,6 @@ fn the_command_for_a_code_stage() {
             ("FLUME_SECRET".into(), "s3cret".into()),
             ("FLUME_PLACE".into(), harness.place().location),
             ("FLUME_STAGE".into(), "code".into()),
-            ("FLUME_DELIVER".into(), "1".into()),
             ("FLUME_BRANCH".into(), "fix/one".into()),
         ]),
         "the environment holds the account's and flume's words alone"
@@ -824,7 +945,7 @@ fn the_command_passes_the_mode_it_is_given() {
         )
     };
     assert_eq!(
-        command(Some("acceptEdits")).args[2..],
+        command(Some("acceptEdits")).args[4..],
         ["--model", "opus", "--permission-mode", "acceptEdits"]
     );
     assert!(
@@ -862,7 +983,7 @@ fn the_command_for_a_stage_with_no_effort() {
         command.args
     );
     assert_eq!(
-        command.args[2..],
+        command.args[4..],
         ["--model", "opus", "--permission-mode", "acceptEdits"]
     );
 }
@@ -891,7 +1012,7 @@ fn the_command_for_a_stage_at_xhigh() {
     );
     assert_eq!(command.program, NAME);
     assert_eq!(
-        command.args[2..],
+        command.args[4..],
         [
             "--model",
             "opus",
@@ -964,7 +1085,7 @@ fn the_command_for_a_stage_in_edits() {
         "x",
     );
     assert_eq!(command.program, NAME);
-    assert_eq!(command.args[2..], ["--permission-mode", "acceptEdits"]);
+    assert_eq!(command.args[4..], ["--permission-mode", "acceptEdits"]);
 }
 
 /// The command for a code stage given `own`, its program's resolved own
@@ -1029,7 +1150,7 @@ fn the_command_for_a_stage_with_own_settings() {
     assert_eq!(command.files.keys().collect::<Vec<_>>(), [&file]);
     assert_eq!(
         serde_json::from_str::<Value>(&command.files[&file]).expect("JSON"),
-        json!({ "statusLine": line, "tui": "fullscreen" })
+        json!({ "crossSessionInbound": "accept", "statusLine": line, "tui": "fullscreen" })
     );
     assert!(
         !command
@@ -1044,15 +1165,119 @@ fn the_command_for_a_stage_with_own_settings() {
 
 #[test]
 fn the_command_for_a_stage_with_none() {
-    // No key for `claude`: no `--settings`, and no file.
+    // No key for `claude`: `--settings` names the start's own file, which
+    // holds the one key that lets flume's notices in.
     let harness = Harness::new();
     let command = with_own(&harness, &BTreeMap::new());
-    assert!(
-        !command.args.iter().any(|arg| arg == "--settings"),
-        "{:?}",
-        command.args
+    let file = settings::file(&harness.folder(), &identity("code"))
+        .to_string_lossy()
+        .into_owned();
+    assert_eq!(command.args[2..4], ["--settings".to_string(), file.clone()]);
+    assert_eq!(command.files.keys().collect::<Vec<_>>(), [&file]);
+    assert_eq!(
+        passed(&command),
+        BTreeMap::from([("crossSessionInbound".to_string(), json!("accept"))])
     );
-    assert!(command.files.is_empty(), "{:?}", command.files);
+}
+
+/// The agent-profile spec's scenario "The key reserved".
+#[test]
+fn claude_code_reserves_the_setting_that_lets_notices_in() {
+    let harness = Harness::new();
+    let owner = harness
+        .seam
+        .reserved()
+        .into_iter()
+        .find(|reserved| reserved.key == "crossSessionInbound")
+        .map(|reserved| reserved.owner);
+    assert_eq!(owner.as_deref(), Some("flume's notices"));
+    assert_eq!(
+        passed(&with_own(&harness, &BTreeMap::new()))["crossSessionInbound"],
+        "accept"
+    );
+}
+
+/// The agent-profile spec's scenario "Posted".
+#[test]
+fn claude_code_posts_a_notice_to_its_sessions_inbox() {
+    let harness = Harness::new();
+    let who = identity("code");
+    let inbox = Inbox::open(&harness.inboxes.path("ib"));
+    report(&harness.record(&who), &inbox.path);
+    let notice =
+        "flume: 1 waits for east/ops. ops: \"look\". Read it: flume inbox --recipient east/ops";
+    assert_eq!(
+        harness.seam.post(&harness.folder(), &who, notice),
+        Posted::Posted
+    );
+    let lines = inbox.lines();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    let line: Value = serde_json::from_str(&lines[0]).expect("JSON");
+    assert_eq!(line["type"], "user");
+    assert_eq!(
+        line["message"],
+        json!({ "role": "user", "content": notice })
+    );
+    assert_eq!(line["from"], "flume");
+}
+
+/// Waits until a connection to the socket at `path`, whose listener the
+/// test has dropped, is refused. A test beside this one may be starting a
+/// program at the drop, and between its fork and its exec that child holds
+/// a copy of each open socket, so the socket listens until the exec. A copy
+/// comes only from a live one, so after one refusal none comes back. Each
+/// connection taken stays in the socket's queue, and macOS refuses one past
+/// 128, so the wait makes fewer than that.
+fn until_none_listens(path: &Path) {
+    let end = Instant::now() + Duration::from_secs(10);
+    loop {
+        match UnixStream::connect(path) {
+            Err(error) if error.kind() == ErrorKind::ConnectionRefused => return,
+            Err(error) => panic!("the dropped listener's socket: {error}"),
+            Ok(_) => assert!(
+                Instant::now() < end,
+                "the socket still listens 10 seconds after its listener's drop"
+            ),
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// The agent-profile spec's scenario "Not reached": no address, a socket
+/// that is gone, one nothing listens at, and a listener that reads
+/// nothing of a line longer than what its socket holds.
+#[test]
+fn claude_code_says_why_its_inbox_is_not_reached() {
+    let harness = Harness::new();
+    let who = identity("code");
+    let record = harness.record(&who);
+    let post = |notice: &str| {
+        let from = Instant::now();
+        let posted = harness.seam.post(&harness.folder(), &who, notice);
+        assert!(from.elapsed() < Duration::from_secs(4), "past its bound");
+        match posted {
+            Posted::NotReached { why } => {
+                assert!(!why.contains('/'), "a path in: {why}");
+                why
+            }
+            Posted::Posted => panic!("posted"),
+        }
+    };
+    assert_eq!(post("look"), "its session has reported no inbox");
+    let path = harness.inboxes.path("ib");
+    report(&record, &path);
+    assert_eq!(post("look"), "the inbox its session reported is gone");
+    let listener = UnixListener::bind(&path).expect("the inbox");
+    assert_eq!(
+        post(&"x".repeat(8 << 20)),
+        "its session's inbox did not take the line within 2 seconds"
+    );
+    drop(listener);
+    until_none_listens(&path);
+    assert_eq!(
+        post("look"),
+        "nothing listens at the inbox its session reported"
+    );
 }
 
 #[test]
@@ -1086,6 +1311,7 @@ fn each_reserved_key() {
             ("disableAllHooks", "flume's plugin"),
             ("skipDangerousModePermissionPrompt", person),
             ("skipAutoPermissionPrompt", person),
+            ("crossSessionInbound", "flume's notices"),
         ]
         .map(|(key, owner)| (key.to_string(), owner.to_string()))
     );
@@ -1200,6 +1426,7 @@ fn a_peoples_settings_file() {
     assert_eq!(
         serde_json::from_str::<Value>(&text).expect("JSON"),
         json!({
+            "crossSessionInbound": "accept",
             "hooks": hooks,
             "permissions": { "allow": ["Bash(git log:*)"] },
             "statusLine": line,
@@ -1288,7 +1515,11 @@ fn effort_level_in_a_named_file() {
     let text = std::fs::read_to_string(file).expect("the start's own file");
     assert_eq!(
         serde_json::from_str::<Value>(&text).expect("JSON"),
-        json!({ "maxEffortLevel": "high", "tui": "fullscreen" })
+        json!({
+            "crossSessionInbound": "accept",
+            "maxEffortLevel": "high",
+            "tui": "fullscreen"
+        })
     );
     let read = repository
         .scratch
@@ -1370,7 +1601,9 @@ fn keys_taken_as_written() {
         ("enableAllProjectMcpServers".to_string(), json!(true)),
     ]);
     assert_eq!(harness.seam.own(&given), Ok(()));
-    assert_eq!(passed(&with_own(&harness, &given)), given);
+    let mut due = given.clone();
+    due.insert("crossSessionInbound".into(), json!("accept"));
+    assert_eq!(passed(&with_own(&harness, &given)), due);
 }
 
 #[test]
@@ -1388,7 +1621,7 @@ fn a_repositorys_tagline_written_as_given() {
     let text = command.files.values().next().expect("the file");
     assert_eq!(
         text,
-        "{\"attribution\":{\"commit\":\"\",\"pr\":\"\",\"sessionUrl\":false},\"tui\":\"fullscreen\"}\n"
+        "{\"attribution\":{\"commit\":\"\",\"pr\":\"\",\"sessionUrl\":false},\"crossSessionInbound\":\"accept\",\"tui\":\"fullscreen\"}\n"
     );
     assert_eq!(passed(&command)["attribution"], attribution);
 }
@@ -2201,11 +2434,20 @@ fn the_command_of_a_carried_start() {
         )
     };
     let plugin = harness.seam.plugin_dir().to_string_lossy().into_owned();
+    let who = Identity {
+        start: 2,
+        ..identity("code")
+    };
+    let file = settings::file(&harness.folder(), &who)
+        .to_string_lossy()
+        .into_owned();
     assert_eq!(
         command(Some("s-1")).args,
         [
             "--plugin-dir",
             &plugin,
+            "--settings",
+            &file,
             "--resume",
             "s-1",
             "--model",
@@ -2214,7 +2456,14 @@ fn the_command_of_a_carried_start() {
     );
     assert_eq!(
         command(None).args,
-        ["--plugin-dir", &plugin, "--model", "opus"]
+        [
+            "--plugin-dir",
+            &plugin,
+            "--settings",
+            &file,
+            "--model",
+            "opus"
+        ]
     );
 }
 
@@ -2273,7 +2522,7 @@ fn a_conversation_carried_to_a_home_whose_projects_links_the_firsts() {
         &Secret("s".into()),
         "carry on from where you stopped",
     );
-    assert_eq!(command.args[2..], ["--resume", SESSION]);
+    assert_eq!(command.args[4..], ["--resume", SESSION]);
     assert_eq!(
         (tree(&harness.home("work-1")), tree(&second)),
         before,

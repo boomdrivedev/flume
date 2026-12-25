@@ -29,6 +29,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_send_back_with_every_task_ticked,
         },
         Scenario {
+            name: "repeating stages: each repetition of a stage sent back gets the words",
+            cites: &["117", "140"],
+            run: each_repetition_gets_the_send_backs_words,
+        },
+        Scenario {
             name: "repeating stages: three groups take three agents in turn, never two live at once, and only after the third does the stage deliver and verify start",
             cites: &["S50", "30", "40", "140"],
             run: three_groups_three_agents,
@@ -277,6 +282,47 @@ fn a_send_back_with_every_task_ticked(_: &()) -> Outcome {
     Ok(())
 }
 
+/// Verify unticks a task of each of two groups and finds work: code's
+/// repetition of each group is given the findings.
+fn each_repetition_gets_the_send_backs_words(_: &()) -> Outcome {
+    let world = World::new();
+    let id = code_begun(&world, "plan", &[])?;
+    world.tick_groups(&branch("plan"), "plan", GROUPS, 5);
+    world.settle(&id);
+    world.settle(&id);
+    let verify = world
+        .held(&id)
+        .and_then(|held| held.stages[2].start.clone())
+        .ok_or("verify has no start")?;
+    let findings = "The checks of groups 2 and 3 fail.";
+    world.tick_groups(&branch("plan"), "plan", GROUPS, 3);
+    let answer = world.engine.needs(
+        &verify.identity.to_string(),
+        &verify.secret.0,
+        findings,
+        StopKind::FoundWork,
+    );
+    ensure!(answer.refusal().is_none(), "the stop-short: {answer:?}");
+    world.settle(&id);
+    for (start, group, ticked) in [(2, "2", 4), (3, "3", 5)] {
+        world.settle(&id);
+        let code = code_start(&world, &id)?;
+        ensure_eq!(
+            (code.n, code.group.and_then(|group| group.number)),
+            (start, Some(group.to_string())),
+            "code's repetition and its group"
+        );
+        ensure_eq!(
+            code.prompt.text.matches(findings).count(),
+            1,
+            format!("the findings in {}", code.prompt.text)
+        );
+        world.tick_groups(&branch("plan"), "plan", GROUPS, ticked);
+        world.settle(&id);
+    }
+    Ok(())
+}
+
 fn three_groups_three_agents(_: &()) -> Outcome {
     let world = World::new();
     let id = code_begun(&world, "plan", &[])?;
@@ -363,6 +409,7 @@ fn one_notice_for_the_stage(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session("ops", AgentState::Waiting);
     let id = code_begun(&world, "plan", &["ops"])?;
+    world.reads("ops");
     world.tick_groups(&branch("plan"), "plan", GROUPS, 2);
     world.settle(&id);
     world.tick_groups(&branch("plan"), "plan", GROUPS, 4);
@@ -377,7 +424,7 @@ fn one_notice_for_the_stage(_: &()) -> Outcome {
             .into_iter()
             .filter(code)
             .collect::<Vec<_>>(),
-        vec![world.confirming(
+        vec![world.told_of(
             "flume: change--plan (plan it) code delivered [stage/code/3/delivered]; read: flume status change--plan", "ops"
         )],
         "code's notices to ops"
@@ -681,6 +728,7 @@ fn a_retry_after_a_stop_short(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session("ops", AgentState::Waiting);
     let id = code_begun(&world, "plan", &["ops"])?;
+    world.reads("ops");
     world.tick_groups(&branch("plan"), "plan", GROUPS, 2);
     world.settle(&id);
     let second = code_start(&world, &id)?;
@@ -710,7 +758,7 @@ fn a_retry_after_a_stop_short(_: &()) -> Outcome {
         "the group the end names"
     );
     ensure!(
-        world.terminal.notices("ops").contains(&world.confirming(&format!(
+        world.terminal.notices("ops").contains(&world.told_of(&format!(
             "flume: change--plan (plan it) code on group 2. Two needs an answer, its agent kept open for the answer until {} [stage/code/2/ended-short]; read: flume inbox",
             asked + flume_core::KEEP_OPEN
         ), "ops")),

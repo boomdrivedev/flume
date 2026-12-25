@@ -74,6 +74,9 @@ struct DriveState {
     /// The name of an event and the words every commit holding one is
     /// refused in, until a test lets them be taken again.
     refuse_holding: Option<(String, String)>,
+    /// The end of a delivery's key and the words every commit holding that
+    /// delivery is refused in, until a test lets them be taken again.
+    refuse_delivery: Option<(String, String)>,
     /// Why the store cannot be read, where a test made it so.
     unreadable: Option<String>,
     /// The store's sync, where a test set one; a store with no backend
@@ -124,6 +127,13 @@ impl FakeDriveStore {
     /// the store takes every other commit.
     pub fn refuse_holding(&self, name: &str, words: Option<&str>) {
         lock(&self.state).refuse_holding = words.map(|words| (name.to_string(), words.to_string()));
+    }
+
+    /// Every commit from now holding a delivery whose key ends in `key`, as
+    /// `submission/1/failed`, is refused in `words`, or taken again where
+    /// none; the store takes every other commit.
+    pub fn refuse_delivery(&self, key: &str, words: Option<&str>) {
+        lock(&self.state).refuse_delivery = words.map(|words| (key.to_string(), words.to_string()));
     }
 
     /// `act` runs once, just before the next commit is decided, so a test
@@ -375,11 +385,21 @@ impl DriveStore for FakeDriveStore {
             .clone()
             .filter(|(name, _)| names.contains(&name.as_str()))
             .map(|(_, words)| words);
+        let delivery = state
+            .refuse_delivery
+            .clone()
+            .filter(|(key, _)| {
+                events
+                    .iter()
+                    .any(|event| matches!(event, Event::Delivery(one) if one.key.ends_with(key)))
+            })
+            .map(|(_, words)| words);
         let scripted = state
             .refuse_next
             .take()
             .or_else(|| state.refuse_every.clone())
-            .or(holding);
+            .or(holding)
+            .or(delivery);
         let refused = scripted
             .or_else(|| state.unspoken(&self.id, events))
             .or_else(|| events.iter().find_map(|event| event.fits().err()));
@@ -469,6 +489,8 @@ pub struct FakeDriveStores {
     /// The versions each store speaks that a test gave them all, those
     /// opened later among them; flume-events' spoken versions otherwise.
     spoken: Mutex<Option<Vec<u32>>>,
+    /// Why the list of the drives cannot be read, while a test has it so.
+    unlisted: Mutex<Option<String>>,
 }
 
 impl Default for FakeDriveStores {
@@ -485,7 +507,14 @@ impl FakeDriveStores {
             stores: Mutex::new(BTreeMap::from([(LOCAL_DRIVE.to_string(), local)])),
             host: Arc::new(FakeDriveStore::new(&format!("flume_{HOST_STORE}"))),
             spoken: Mutex::default(),
+            unlisted: Mutex::default(),
         }
+    }
+
+    /// The list of the drives cannot be read, for `reason`, or can again
+    /// where none; each store is read as before.
+    pub fn unlisted(&self, reason: Option<&str>) {
+        *lock(&self.unlisted) = reason.map(str::to_string);
     }
 
     /// Every store open, the store of the host among them, speaks the
@@ -567,6 +596,9 @@ impl DriveStores for FakeDriveStores {
     }
 
     fn drives(&self) -> Result<Vec<String>, String> {
+        if let Some(reason) = &*lock(&self.unlisted) {
+            return Err(reason.clone());
+        }
         Ok(lock(&self.stores).keys().cloned().collect())
     }
 }

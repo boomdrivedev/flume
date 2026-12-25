@@ -7,10 +7,10 @@
 //! that word from its hooks, as the release does, and sends it nowhere
 //! (accounts-exist-only-in-the-hosts-pools-and-no-kind-names-one). For the
 //! check-live layer, there is no stand-in, and the host's terminal and
-//! account are as its configuration names them. When a walkthrough asks, the
-//! stand-in for sluice is first on `PATH` too, the pinned sluice answering
-//! its first submit decided, or each submit a pull request that waits for the
-//! walkthrough to take it in. With the stand-in, and on a tools walk whose
+//! account are as its configuration names them. A test of the merge queue may
+//! put a stand-in for sluice host between flume and the pinned sluice's: one
+//! that answers the first submit decided, or each submit a pull request that
+//! waits for the test to take it in. With the stand-in, and on a tools walk whose
 //! test writes its own agent program, the host user's login shell is the
 //! walk's own, which gives the walk's `PATH`. So a place's steps, sluice's
 //! equip and release, run the sluice the tree pins and never the host's
@@ -41,7 +41,7 @@
 
 use crate::common::resident;
 use crate::common::*;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -791,66 +791,47 @@ impl Walk {
             .unwrap_or_default()
     }
 
-    /// Where sluice holds submission `id`'s delivery: its `delivery` as
-    /// `sluice status <id> --json` gives it.
-    pub fn delivery(&self, id: &Value) -> Value {
-        let id = id.to_string();
+    /// The delivery of the outcome under `key` in sluice's store, as `sluice
+    /// outcomes --json` gives it, which `sluice status` gives no more once
+    /// the branch is submitted anew.
+    pub fn stored_delivery(&self, key: &str) -> Value {
         let output = self
             .command("sluice", &self.repository.dir)
-            .args(["status", id.as_str(), "--json"])
+            .args(["outcomes", "--json"])
             .output()
             .expect("sluice runs");
-        let status: Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|_| {
+        let stored: Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|_| {
             panic!(
-                "sluice status {id}: {}{}",
+                "sluice outcomes: {}{}",
                 String::from_utf8_lossy(&output.stdout),
                 String::from_utf8_lossy(&output.stderr)
             )
         });
-        status["delivery"].clone()
+        stored["outcomes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|outcome| outcome["delivery"].clone())
+            .find(|delivery| delivery["key"] == key)
+            .unwrap_or_else(|| panic!("sluice's store holds no {key}: {stored}"))
     }
-}
 
-/// The stand-in for sluice written into `bin` as `sluice`: the pinned sluice,
-/// as the test's own `PATH` finds it, with its first submit's `--no-wait`
-/// dropped, so it answers as the pinned sluice answers a no-wait submit on a
-/// base that takes pull requests where it finds the submission decided as it
-/// takes it in: with the entry's record and its `delivery`, owed to the
-/// worktree, exiting as the outcome does. flume confirms it by its key once
-/// it has acted on it, so no later inbox gives it
-/// (flume-confirms-an-outcome-only-once-it-acted-on-it). While that submit
-/// waits on the rounds that decide it, its inbox gives no outcome, as the
-/// pinned sluice's place inbox gives none of a submission it decided as it
-/// took it in, whose record names the pull request: a settle beside the
-/// submit, the Stop hook's or a caller's, collects nothing until the answer
-/// comes. Every other command, and every later submit, is the pinned sluice's
-/// own, each given `scratch` as [`pinned_sluice`] gives it.
-pub fn stand_in_sluice(bin: &Path, scratch: &Path) {
-    sluice_script(
-        bin,
-        scratch,
-        &format!(
-            r#"if [ "$1" = inbox ] && [ -d '{submitting}' ]; then
-  printf '%s\n' '{{"outcomes": []}}'
-  exit 0
-fi
-if [ "$1" = submit ] && mkdir '{submitted}' 2>/dev/null; then
-  for word do
-    shift
-    [ "$word" = --no-wait ] || set -- "$@" "$word"
-  done
-  mkdir '{submitting}'
-  status=0
-  "$pinned" "$@" || status=$?
-  rmdir '{submitting}'
-  exit "$status"
-fi
-exec "$pinned" "$@"
-"#,
-            submitted = bin.join(".sluice-submitted").display(),
-            submitting = bin.join(".sluice-submitting").display(),
-        ),
-    );
+    /// Each ask of sluice host to confirm the outcome under `key`, as its
+    /// log holds it. sluice takes a second confirm of an outcome as the
+    /// first, so only the asks tell the two apart.
+    pub fn confirms(&self, key: &str) -> Vec<String> {
+        let log = self.home.join("state/sluice/host/log");
+        std::fs::read_to_string(&log)
+            .unwrap_or_else(|e| panic!("sluice host's log at {}: {e}", log.display()))
+            .lines()
+            .filter(|line| {
+                line.split_once(": change ")
+                    .and_then(|(_, ask)| serde_json::from_str::<Value>(ask).ok())
+                    .is_some_and(|ask| ask["ask"] == "confirm" && ask["keys"][0] == key)
+            })
+            .map(str::to_string)
+            .collect()
+    }
 }
 
 /// The pinned sluice written into `bin` as `sluice`, run with `scratch`
@@ -961,127 +942,87 @@ fn login_shell_exporting(shell: &Path, path: &str, exports: &[(&str, String)]) {
 pub const PULL_REQUEST: &str = "7";
 
 /// The stand-in for sluice written into `bin` as `sluice`, for a base that
-/// takes pull requests where the walkthrough has no forge: its submit answers
-/// as the pinned sluice answers a no-wait submit whose pull request intake
-/// has not taken in, `{pull_request, branch, state}` with no entry, and makes
-/// none; `sluice take-in` has the pinned sluice take the request in from the
-/// place that submitted it, as an intake on the host that takes the base's
-/// requests in does; status gives each entry of that place's branch as sluice
-/// records one intake took in from a pull request, `pull/<n>` its
-/// `from.worktree` and the branch its `from.head`; and inbox gives nothing,
-/// sluice having delivered each outcome to the request. Every other command
-/// is the pinned sluice's own, each given `scratch` as [`pinned_sluice`]
-/// gives it.
+/// takes pull requests where the walkthrough has no forge: `sluice take-in`
+/// has the pinned sluice take the request in from the place whose submit
+/// [`pull_request_host`] answered, as an intake on the host that takes the
+/// base's requests in does. Every other command is the pinned sluice's own,
+/// each given `scratch` as [`pinned_sluice`] gives it.
 pub fn stand_in_pull_requests(bin: &Path, scratch: &Path) {
-    let jq = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
-        .map(|dir| dir.join("jq"))
-        .find(|path| path.is_file())
-        .expect("the pinned jq on PATH");
     let body = format!(
         r#"state='{state}'
-mkdir -p "$state"
-case "$1" in
-submit)
-  pwd > "$state/place"
-  git rev-parse --abbrev-ref HEAD > "$state/branch"
-  printf '%s\n' "$2" > "$state/base"
-  rm -f "$state/taken"
-  printf '{{"branch":"%s","pull_request":{number},"state":"waiting"}}\n' "$2"
-  ;;
-take-in)
-  if [ ! -e "$state/place" ] || [ -e "$state/taken" ]; then
-    echo 'sluice take-in: no pull request waits to be taken in' >&2
-    exit 1
-  fi
-  : > "$state/taken"
-  cd "$(cat "$state/place")"
-  exec "$pinned" submit "$(cat "$state/base")" --no-wait --json
-  ;;
-inbox)
-  printf '{{"outcomes":[]}}\n'
-  ;;
-status)
-  code=0
-  out=$("$pinned" "$@") || code=$?
-  if [ -e "$state/branch" ] && printf '%s\n' "$out" |
-    '{jq}' --arg branch "$(cat "$state/branch")" '
-      if type == "object" and has("submissions") then
-        .submissions |= map(
-          if .from.worktree == $branch then
-            (.from.worktree = "pull/{number}") | (.from.head = $branch) | del(.from.path)
-          else . end)
-      else . end' 2>/dev/null; then
-    exit "$code"
-  fi
-  printf '%s\n' "$out"
-  exit "$code"
-  ;;
-*)
-  exec "$pinned" "$@"
-  ;;
-esac
+if [ "$1" != take-in ]; then exec "$pinned" "$@"; fi
+if [ ! -e "$state/place" ] || [ -e "$state/taken" ]; then
+  echo 'sluice take-in: no pull request waits to be taken in' >&2
+  exit 1
+fi
+: > "$state/taken"
+cd "$(cat "$state/place")"
+exec "$pinned" submit "$(cat "$state/base")" --no-wait --json
 "#,
         state = bin.join(".sluice-request").display(),
-        jq = jq.display(),
-        number = PULL_REQUEST,
     );
     sluice_script(bin, scratch, &body);
 }
 
-/// The stand-in for sluice host on a base that takes pull requests,
-/// listening on `socket` for flume's asks: each line passes to the
-/// pinned sluice's host process on `pinned` and back, but the output of a
-/// `status`, whose entries of the branch the stand-in for sluice records
-/// in `state` it gives as sluice records one intake took in from a pull
-/// request, `pull/<n>` its `from.worktree` and the branch its
-/// `from.head`, as the stand-in's own `status` does, and the output of an
-/// `inbox`, which it gives with no outcomes, as the stand-in's own `inbox`
-/// does, sluice delivering them to the request. Its threads end with the
-/// test's process.
-pub fn pull_request_host(socket: &Path, pinned: &Path, state: &Path) {
+/// What a stand-in for sluice host does with an ask of flume's.
+enum Asked {
+    /// The pinned sluice's host process is asked this, and answers it.
+    Passed(Value),
+    /// The stand-in answers this itself, and the pinned one is not asked.
+    Answered(Value),
+}
+
+/// A stand-in for sluice host listening on `socket`, between flume and the
+/// pinned sluice's host process on `pinned`: each line of flume's, its hello
+/// among them, goes through `ask`, and each line the pinned one answers goes
+/// back through `answer`, given the name of the connection's ask. Its
+/// threads end with the test's process.
+fn host_between(
+    socket: &Path,
+    pinned: &Path,
+    ask: impl Fn(Value) -> Asked + Send + Sync + 'static,
+    answer: impl Fn(&str, String) -> String + Send + Sync + 'static,
+) {
     use std::io::{BufRead, BufReader, Write};
     use std::os::unix::net::{UnixListener, UnixStream};
+    use std::sync::{Arc, Mutex};
     let listener = UnixListener::bind(socket)
         .unwrap_or_else(|error| panic!("no room for {}: {error}", socket.display()));
-    let (pinned, state) = (pinned.to_path_buf(), state.to_path_buf());
+    let pinned = pinned.to_path_buf();
+    let (ask, answer) = (Arc::new(ask), Arc::new(answer));
     std::thread::spawn(move || {
         for client in listener.incoming().flatten() {
             let Ok(upstream) = UnixStream::connect(&pinned) else {
                 continue;
             };
-            let asked_status = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-            let asked_inbox = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-            let (mut to_upstream, from_client) = (
+            let asked = Arc::new(Mutex::new(String::new()));
+            let (mut to_upstream, from_client, mut own) = (
                 upstream.try_clone().expect("upstream"),
                 client.try_clone().expect("client"),
+                client.try_clone().expect("client"),
             );
-            let (asked, inbox) = (asked_status.clone(), asked_inbox.clone());
+            let (ask, named) = (ask.clone(), asked.clone());
             std::thread::spawn(move || {
                 for line in BufReader::new(from_client).lines().map_while(Result::ok) {
-                    let ask = serde_json::from_str::<Value>(&line).unwrap_or_default();
-                    if ask["ask"] == "status" {
-                        asked.store(true, std::sync::atomic::Ordering::SeqCst);
+                    let line = serde_json::from_str::<Value>(&line).expect("a line of flume's");
+                    if let Some(name) = line["ask"].as_str() {
+                        *named.lock().expect("the ask's name") = name.to_string();
                     }
-                    if ask["ask"] == "inbox" {
-                        inbox.store(true, std::sync::atomic::Ordering::SeqCst);
-                    }
-                    if writeln!(to_upstream, "{line}").is_err() {
+                    let sent = match ask(line) {
+                        Asked::Passed(line) => writeln!(to_upstream, "{line}"),
+                        Asked::Answered(line) => writeln!(own, "{line}"),
+                    };
+                    if sent.is_err() {
                         return;
                     }
                 }
                 let _ = to_upstream.shutdown(std::net::Shutdown::Write);
             });
-            let state = state.clone();
+            let answer = answer.clone();
             std::thread::spawn(move || {
                 let mut to_client = client;
                 for line in BufReader::new(upstream).lines().map_while(Result::ok) {
-                    let mut line = line;
-                    if asked_status.load(std::sync::atomic::Ordering::SeqCst) {
-                        line = as_taken_in(&line, &state);
-                    }
-                    if asked_inbox.load(std::sync::atomic::Ordering::SeqCst) {
-                        line = delivered_to_the_request(&line);
-                    }
+                    let line = answer(&asked.lock().expect("the ask's name"), line);
                     if writeln!(to_client, "{line}").is_err() {
                         return;
                     }
@@ -1089,6 +1030,143 @@ pub fn pull_request_host(socket: &Path, pinned: &Path, state: &Path) {
             });
         }
     });
+}
+
+/// The stand-in for sluice host on a base that takes pull requests,
+/// listening on `socket` for flume's asks. It answers a `submit` as the
+/// pinned sluice answers a no-wait submit whose pull request intake has not
+/// taken in, `{pull_request, branch, state}` with no entry, and makes none;
+/// what it was asked it writes in `state`, where the stand-in for sluice
+/// takes the request in from. Every other ask goes to the pinned sluice's
+/// host process on `pinned` and back, but the output of a `status`, whose
+/// entries of that branch it gives as sluice records one intake took in from
+/// a pull request, `pull/<n>` its `from.worktree` and the branch its
+/// `from.head`, and the output of an `inbox`, which it gives with no
+/// outcomes, sluice delivering them to the request.
+pub fn pull_request_host(socket: &Path, pinned: &Path, state: &Path) {
+    let (asked, state) = (state.to_path_buf(), state.to_path_buf());
+    host_between(
+        socket,
+        pinned,
+        move |ask| match ask["ask"] == "submit" {
+            true => Asked::Answered(requested(&ask, &asked)),
+            false => Asked::Passed(ask),
+        },
+        move |asked, line| match asked {
+            "status" => as_taken_in(&line, &state),
+            "inbox" => delivered_to_the_request(&line),
+            _ => line,
+        },
+    );
+}
+
+/// The answer to the submit `ask` of a place whose pull request waits for
+/// intake: the place, its branch and its base written in `state`.
+fn requested(ask: &Value, state: &Path) -> Value {
+    let named = |key: &str| {
+        ask[key]
+            .as_str()
+            .unwrap_or_else(|| panic!("a submit with no {key}: {ask}"))
+    };
+    let (place, base) = (named("folder"), named("branch"));
+    let branch = git(Path::new(place), &["rev-parse", "--abbrev-ref", "HEAD"]);
+    std::fs::create_dir_all(state).expect("the request's folder");
+    for (name, text) in [("place", place), ("branch", &branch), ("base", base)] {
+        std::fs::write(state.join(name), text).expect("the request written");
+    }
+    let number: u64 = PULL_REQUEST.parse().expect("the request's number");
+    let entry = json!({ "branch": base, "pull_request": number, "state": "waiting" });
+    json!({ "submitted": { "output": { "code": 0, "stdout": entry.to_string(), "stderr": [] } } })
+}
+
+/// The stand-in for sluice host whose first `submit` is answered decided,
+/// listening on `socket`. It has `sluice`, a command of the pinned sluice in
+/// the place's worktree, make that submit and wait for its outcome, and
+/// answers what the command printed and its code. That is how the pinned
+/// sluice answers a no-wait submit that it finds decided as it takes it in,
+/// on a base that takes pull requests: the entry's record and its
+/// `delivery`, owed to the worktree. Every other ask, and every later
+/// submit, goes to the pinned sluice's host process on `pinned` and back.
+pub fn deciding_host(socket: &Path, pinned: &Path, sluice: Command) {
+    let first = std::sync::Mutex::new(Some(sluice));
+    host_between(
+        socket,
+        pinned,
+        move |ask| {
+            let first = match ask["ask"] == "submit" {
+                true => first.lock().expect("the first submit").take(),
+                false => None,
+            };
+            match first {
+                Some(sluice) => Asked::Answered(decided(&ask, &sluice)),
+                None => Asked::Passed(ask),
+            }
+        },
+        |_, line| line,
+    );
+}
+
+/// The answer to the submit `ask` once `sluice` made it and waited for its
+/// outcome, and that outcome's delivery stands: sluice commits the delivery
+/// after it writes the decided state, so a wait that ends between the two
+/// prints a record with none, and the submission is waited on again.
+fn decided(ask: &Value, sluice: &Command) -> Value {
+    let named = |key: &str| {
+        ask[key]
+            .as_str()
+            .unwrap_or_else(|| panic!("a submit with no {key}: {ask}"))
+    };
+    assert_eq!(ask["no_wait"], true, "flume's submit waits: {ask}");
+    assert_eq!(
+        sluice.get_current_dir(),
+        Some(Path::new(named("folder"))),
+        "the worktree submitted from: {ask}"
+    );
+    let base = named("branch");
+    let mut submit = same(sluice);
+    submit
+        .args(["submit", base, "--drive", named("drive")])
+        .args(["--priority", &ask["priority"].to_string(), "--json"]);
+    let mut ran = submit.output().expect("sluice runs");
+    let deadline = Instant::now() + Duration::from_secs(50);
+    loop {
+        let entry = serde_json::from_slice::<Value>(&ran.stdout).unwrap_or_default();
+        if entry["delivery"]["key"].is_string() {
+            break;
+        }
+        assert!(
+            entry["id"].is_u64() && Instant::now() < deadline,
+            "no delivery of the submission's outcome: {ran:?}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+        ran = same(sluice)
+            .args(["wait", &entry["id"].to_string(), "--branch", base, "--json"])
+            .output()
+            .expect("sluice runs");
+    }
+    let said = String::from_utf8_lossy(&ran.stderr);
+    json!({ "submitted": { "output": {
+        "code": ran.status.code(),
+        "stdout": String::from_utf8_lossy(&ran.stdout),
+        "stderr": said.lines().collect::<Vec<_>>(),
+    } } })
+}
+
+/// `command`'s program in its folder and environment, with none of its
+/// words, reading nothing.
+fn same(command: &Command) -> Command {
+    let mut same = Command::new(command.get_program());
+    if let Some(dir) = command.get_current_dir() {
+        same.current_dir(dir);
+    }
+    for (name, value) in command.get_envs() {
+        match value {
+            Some(value) => same.env(name, value),
+            None => same.env_remove(name),
+        };
+    }
+    same.stdin(Stdio::null());
+    same
 }
 
 /// sluice host's `output` line `line` for an `inbox`, given with no
@@ -1156,6 +1234,50 @@ pub fn now() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .expect("a clock past the epoch")
         .as_secs()
+}
+
+/// The prompt of the talk of `desk@1`: the inbox read once, then a wait
+/// for what comes later, each read whole and confirmed.
+pub const DESK_PROMPT: &str = "You are w's ops desk. Read what is pending for you with `flume inbox`, say in one line what it holds, and then wait: when a line from flume says that something waits for you, read it with the command the line gives, answer each in one line, and confirm each with the command the inbox gives.\n";
+
+/// The source acme of the walk's host, its kind `desk@1`, whose one stage
+/// `talk` is a conversation that hibernates and lands nothing, and its
+/// roles file declaring `w/ops` the standing role of the walk's
+/// repository in the stream `w`, which the host's configuration declares
+/// and `desk@1` is locked for by the caller.
+pub fn desk_source(walk: &Walk) {
+    let config = walk.config_dir();
+    let kinds = config.join("kinds/acme");
+    let dir = kinds.join("desk@1");
+    std::fs::create_dir_all(dir.join("prompts")).expect("the package's folder");
+    std::fs::write(
+        dir.join("kind.toml"),
+        "[kinds.desk]\nversion = 1\nbranch = \"desk\"\nstarts_unready = true\nlands = false\n\n\
+         [[kinds.desk.stages]]\nname = \"talk\"\nprompt = \"prompts/talk.md\"\n\
+         conversation = true\nhibernate = true\nagents = [{}]\n",
+    )
+    .expect("the package's declaration");
+    std::fs::write(dir.join("prompts/talk.md"), DESK_PROMPT).expect("the package's prompt");
+    let roles = config.join("acme-roles.toml");
+    let repository = walk.repository.dir.display().to_string();
+    std::fs::write(
+        &roles,
+        format!(
+            "[roles.\"w/ops\"]\nkind = \"desk\"\nrepositories = [{repository:?}]\n\
+             answers = \"w's live systems\"\n"
+        ),
+    )
+    .expect("acme's roles file");
+    std::fs::create_dir_all(config.join("sources")).expect("the sources folder");
+    std::fs::write(
+        config.join("sources/acme.toml"),
+        format!(
+            "kinds_dir = {:?}\nroles = {:?}\n",
+            kinds.display().to_string(),
+            roles.display().to_string()
+        ),
+    )
+    .expect("acme's source file");
 }
 
 /// The place's stage named `name`, as status gives it.

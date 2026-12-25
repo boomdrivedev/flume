@@ -4139,6 +4139,11 @@ fn an_agent_that_began_after_its_start_read_never_begun_is_begun_and_a_retry_lea
     // once its agent says it started, and a retry is refused, forced or
     // not, naming the agent and the stop that ends it first
     // (flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it).
+    // Something at the dialog holds the agent at work from its open on:
+    // flume ends the agent of a start closed never begun once it is quiet,
+    // so only one that is not quiet is there for a person to answer
+    // (a-start-holds-room-only-while-its-agent-lives,
+    // flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
     let server = TestServer::start("herdr-began");
     let world = World::new();
     let mut talk = stage("talk", None, "{{brief}} {{needs}}");
@@ -4161,12 +4166,18 @@ fn an_agent_that_began_after_its_start_read_never_begun_is_begun_and_a_retry_lea
         resume: 0,
     };
     let pane = server.profile().pane(&who).expect("the pane recorded");
+    server.report(&pane, "working");
     std::thread::sleep(Duration::from_millis(1500));
     engine(&server, &world).settle(Some(&id));
     assert_eq!(
         stage_state(&server, &world, &id, "talk"),
         StageState::NeverBegun,
-        "a start at a dialog herdr reads ready, past its limit"
+        "a start at a dialog herdr reads working, past its limit"
+    );
+    engine(&server, &world).settle(Some(&id));
+    assert!(
+        server.try_herdr(&["pane", "get", &pane.id]).is_ok(),
+        "a settle ended the agent herdr reads working"
     );
 
     // A person answers the dialog, and the agent says it started.

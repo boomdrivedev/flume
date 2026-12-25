@@ -476,14 +476,14 @@ run as `flume message` and answer as it does; `flume --help` SHALL list
 #### Scenario: A caller not yet moved
 
 - **WHEN** `flume tell change--x "go on" --json` runs against the fakes, the place's agent waiting
-- **THEN** the agent receives "go on", the answer is the one `flume message change--x "go on" --json` gives, its `act` `message`, and `flume --help` names `message` alone
+- **THEN** the message waits at the place's agent's address, the answer is the one `flume message change--x "go on" --json` gives, its `act` `message`, and `flume --help` names `message` alone
 
 ### Requirement: message to an address answers with its key
 
 `flume message <stream>/<role> "<words>"` SHALL answer, in the JSON form
 and the person's, the delivery's key, the address and what the act
 found of the address: its run woken, live or waiting for room, its
-standing agent, carried, or its batch handed (53, 61, 214).
+standing agent, carried, or its notice posted (53, 61, 214).
 
 #### Scenario: Through the binary
 
@@ -1080,7 +1080,7 @@ of its run, `resident/run` in flume's state folder, and write no
 #### Scenario: Ended by its service manager
 
 - **WHEN** the end-to-end test `flume_host_writes_why_it_ends` serves flume host through the kit and the kit ends it with a SIGTERM to its group
-- **THEN** its log's last line is its time in UTC, then `flume host: ends: signal SIGTERM`, no line says `stopped`, and flume's state folder holds no `resident/run` (`crates/flume/tests/commands.rs`)
+- **THEN** its log's last line is its time in UTC, then `flume host: ends: signal SIGTERM`, no line says `stopped`, and flume's state folder holds no `resident/run` (`crates/flume/tests/end_to_end/commands.rs`)
 
 #### Scenario: Ended by an error
 
@@ -1098,4 +1098,13 @@ process id and its start time (`a-resident-writes-why-it-ends`).
 #### Scenario: A run killed with no line
 
 - **WHEN** the end-to-end test `flume_host_writes_why_it_ends` serves flume host, kills its group with SIGKILL, and serves flume host again
-- **THEN** the second run's log names `the last run, of no version, pid <pid>`, the first run's process id, and `ended with no line`, before the line that says it serves status (`crates/flume/tests/commands.rs`)
+- **THEN** the second run's log names `the last run, of no version, pid <pid>`, the first run's process id, and `ended with no line`, before the line that says it serves status (`crates/flume/tests/end_to_end/commands.rs`)
+
+### Requirement: A message takes no bound
+
+`flume message` SHALL take no `--within`, refused as an option it does not know, and `flume hook` SHALL know no `deliver`. Its help SHALL say that a message to a place waits at its agent's address, that a notice tells the agent, and that status gives it (`a-message-reaches-its-agent-or-waits-and-never-answers-its-question`).
+
+#### Scenario: The option refused
+
+- **WHEN** the test `message_takes_no_bound` in `crates/flume/tests/end_to_end/command_line.rs` runs `flume message fix--one "words" --within 1m`, then `flume message --help`
+- **THEN** the first exits with a usage error that names `--within` and records nothing, and the help names `flume inbox` and no bound

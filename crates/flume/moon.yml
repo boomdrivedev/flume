@@ -53,6 +53,6 @@ tasks:
     options: {runFromWorkspaceRoot: true, cache: false, runInCI: false}
   # In no layer: it runs only where a cloud is running, at FLUME_CLOUD_ORIGIN.
   cloud:
-    command: 'cargo test -p flume --test cloud -- --ignored --nocapture'
+    command: 'cargo test -p flume --test end_to_end cloud:: -- --ignored --nocapture'
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/cloud'}
     options: {runFromWorkspaceRoot: true, cache: false, runInCI: false}
