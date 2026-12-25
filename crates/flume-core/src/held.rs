@@ -6,16 +6,20 @@
 
 use crate::answer_takes::answer_take;
 use crate::base::base_place;
+use crate::joined::{At, Writes};
+use crate::machine::decide::{decide, Ask, Decides, Told};
+use crate::machine::materials::Material;
+use crate::machine::queue::{Asked, Standing, Turns};
+use crate::machine::state::OpenAct;
 use crate::status::waiting_on;
 use crate::telemetry::{signals_between, Tracing};
 use crate::Engine;
-use crate::joined::Writes;
-use crate::machine::decide::{decide, Ask, Decides};
-use crate::machine::queue::Standing;
 use flume_seams::{
-    Act, EndHeld, EndOf, HeldState, Over, Phase, PlaceId, PlaceRecord, Seconds, Signal, StageEnd, StageState,
-    StartHeld,    StopShortWaited, TraceHeld, Verdict, Versioned, Waiting, WaitingOn, Waits, Written,
+    Act, DriveStores, EndHeld, EndOf, HeldState, Over, Phase, PlaceId, PlaceRecord, Seconds,
+    Signal, StageEnd, StageState, StartHeld, StopShortWaited, TraceHeld, Verdict, Versioned,
+    Waiting, WaitingOn, Waits, Written,
 };
+use std::sync::Arc;
 
 pub use crate::machine::decide::Step;
 
@@ -110,7 +114,9 @@ impl Engine {
     /// ([`crate::joined::Joined::let_go_left`]), at flume host's start.
     pub(crate) fn let_go_left(&self) {
         if let Err(why) = self.store.let_go_left(None, &self.writes(vec![])) {
-            self.log(&format!("what a cut left of places was not let go of: {why}"));
+            self.log(&format!(
+                "what a cut left of places was not let go of: {why}"
+            ));
         }
     }
 
@@ -148,7 +154,10 @@ impl Engine {
         ask: A,
     ) -> Result<Option<A::Told>, String> {
         let ask: Ask = ask.into();
-        let told = self.turn(place, |held, now| decide(held, &ask, now))?;
+        let told = match &self.turns {
+            Some(turns) => self.queued(&**turns, place, ask)?,
+            None => self.turn(place, |held, now| decide(held, &ask, now))?,
+        };
         Ok(told.map(|told| *told.downcast().expect("an ask tells what it says it tells")))
     }
 
@@ -174,6 +183,60 @@ impl Engine {
         self.turn(place, |held, _| change(held))
     }
 
+    /// [`Engine::turn`] by the queue of the place, which flume host keeps.
+    fn queued(&self, turns: &dyn Turns, place: &PlaceId, ask: Ask) -> Result<Option<Told>, String> {
+        let Some((id, drive)) = self.store.registered_at(place)? else {
+            return Ok(None);
+        };
+        let asked = Asked::new(place, ask);
+        turns.turn(&drive, &id, &self.new_id(32), asked.clone())?;
+        let Some(answered) = asked.answered() else {
+            return Ok(None);
+        };
+        for refused in &answered.refused {
+            self.log(refused);
+        }
+        if let Some(keys) = &answered.wrote {
+            self.log_recorded(&drive, &format!("of {place}"), keys);
+            if let Some(written) = self.store.read(place) {
+                self.trace(Some(&answered.was), &written.state);
+            }
+        }
+        Ok(Some(answered.told))
+    }
+
+    /// What the queue of the place `id` decides a message on now, or none
+    /// where the stores hold no such place. Or why a store cannot be read.
+    pub fn standing_of(&self, id: &str) -> Result<Option<Standing>, String> {
+        match self.store.at_id(id)? {
+            Some(at) => self.around(at).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// The stores that the engine reads.
+    pub fn drives_given(&self) -> Arc<dyn DriveStores> {
+        self.drives.clone()
+    }
+
+    /// The id in the stores of each place of this computer whose events the
+    /// store of `drive` holds.
+    pub fn places_of_drive(&self, drive: &str) -> Result<Vec<String>, String> {
+        self.store.places_of_drive(drive)
+    }
+
+    /// Writes the texts that events of the place `id` name, before those
+    /// events (an-act-is-done-only-after-its-event-is-committed).
+    pub fn write_materials(&self, id: &str, materials: &[Material]) -> Result<(), String> {
+        self.store.write_materials(id, materials)
+    }
+
+    /// The acts of the place `id` that have no recorded end.
+    pub fn open_acts(&self, id: &str) -> Result<Vec<OpenAct>, String> {
+        let at = self.store.at_id(id)?;
+        Ok(at.map(|at| at.state().acts.clone()).unwrap_or_default())
+    }
+
     /// One turn of the place: `decide` decides on it as it stands, and the
     /// events of what it decided are written. Where the place moved on
     /// since, it is read and decided again.
@@ -194,7 +257,10 @@ impl Engine {
             for refused in &change.refused {
                 self.log(refused);
             }
-            match self.store.write(&standing.at, change.changed, change.with)? {
+            match self
+                .store
+                .write(&standing.at, change.changed, change.with)?
+            {
                 Written::Written { .. } => {
                     self.log_recorded(&standing.at.drive, &format!("of {place}"), &change.keys);
                     if let Some(written) = self.store.read(place) {
@@ -211,20 +277,25 @@ impl Engine {
     /// What a turn of the place is decided on now, or none where no such
     /// place stands. Or why a store cannot be read.
     fn stands_now(&self, place: &PlaceId) -> Result<Option<Standing>, String> {
-        let Some(at) = self.store.at(place)? else {
-            return Ok(None);
-        };
+        match self.store.at(place)? {
+            Some(at) => self.around(at).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// The place `at` with what a turn of it is decided on beside it.
+    fn around(&self, at: At) -> Result<Standing, String> {
         let deliveries = match self.drives.store(&at.drive).speaks(flume_seams::DELIVERIES) {
             true => Some((self.read_store(&at.drive)?, self.host.ends_expire())),
             false => None,
         };
-        Ok(Some(Standing {
+        Ok(Standing {
             on_branch: self.on_branch_count(at.held()),
             now: self.host.now(),
             random: self.host.secret().0,
             deliveries,
             at,
-        }))
+        })
     }
 
     /// Hands on the signals that the write from `was` to `next` made, and

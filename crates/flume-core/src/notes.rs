@@ -418,7 +418,9 @@ impl Engine {
     /// launched already, an earlier settle's, is taken out of the notes in
     /// one write, so each owed launch makes one place
     /// (every-act-of-flume-is-safe-to-repeat,
-    /// a-launch-makes-one-place-whole-or-leaves-nothing). One refused
+    /// a-launch-makes-one-place-whole-or-leaves-nothing). While a store
+    /// cannot be read for whether it was made, the launch stays owed, and
+    /// flume's log says so. One refused
     /// otherwise is held refused with its words and never launched again,
     /// and flume's log names the new place and the entry and none of the
     /// words, which may hold a path
@@ -453,10 +455,20 @@ impl Engine {
         };
         let id = self.notes_place(&kept, &owed.name);
         let on = self.drive_named(&launch);
-        let made = || self.launch_made(&on, id.as_ref(), &kept, &owed.name);
-        if made() {
-            self.owed_taken(drive, entry, origin, None);
-            return;
+        let made = || {
+            let made = self.launch_made(&on, id.as_ref(), &kept, &owed.name).ok();
+            if made.is_none() {
+                self.log(&format!(
+                    "the launch of {}--{} for the notes sent in entry {entry} stays owed: whether it was made cannot be read from flume's store of the drive {on}",
+                    kept.kind, owed.name
+                ));
+            }
+            made
+        };
+        match made() {
+            None => return,
+            Some(true) => return self.owed_taken(drive, entry, origin, None),
+            Some(false) => {}
         }
         let Some(brief) = self.notes_brief(drive, origin, &kept, &owed) else {
             return;
@@ -472,10 +484,13 @@ impl Engine {
             brief: Some(brief),
             ..launch
         };
-        match self.make_place(&launch, None, None, Some(&notes_of), None) {
-            Ok(_) => self.owed_taken(drive, entry, origin, None),
-            Err(_) if made() => self.owed_taken(drive, entry, origin, None),
-            Err(reason) => {
+        let Err(reason) = self.make_place(&launch, None, None, Some(&notes_of), None) else {
+            return self.owed_taken(drive, entry, origin, None);
+        };
+        match made() {
+            None => {}
+            Some(true) => self.owed_taken(drive, entry, origin, None),
+            Some(false) => {
                 self.owed_taken(drive, entry, origin, Some(reason));
                 self.log(&format!(
                     "the launch of {}--{} for the notes sent in entry {entry} was refused",
@@ -502,30 +517,34 @@ impl Engine {
     }
 
     /// Whether the launch of the place for notes named `name` of the
-    /// earlier place `kept` was made: its document stands at `id`, or
+    /// earlier place `kept` was made: a place stands at `id`, or
     /// flume's store of `drive` holds a place launched by that name on
     /// `kept`'s base in its repository with no refused end. flume's store
     /// holds a place by its trace, so it is found by its launch
-    /// (flumes-store-keeps-each-place-after-its-document-goes).
+    /// (flumes-store-keeps-each-place-after-its-document-goes). Or why a
+    /// store cannot be read, which says nothing of whether it was made.
     fn launch_made(
         &self,
         drive: &str,
         id: Option<&PlaceId>,
         kept: &OriginKept,
         name: &str,
-    ) -> bool {
-        id.is_some_and(|id| self.store.read(id).is_some())
-            || self.drives.store(drive).places().is_ok_and(|places| {
-                places.iter().any(|facts| {
-                    facts.launch.name == name
-                        && facts.launch.base == kept.base
-                        && facts.launch.repository == kept.address
-                        && facts
-                            .ended
-                            .as_ref()
-                            .is_none_or(|ended| ended.outcome != "refused")
-                })
-            })
+    ) -> Result<bool, String> {
+        if let Some(id) = id {
+            if self.store.read_or_why(id)?.is_some() {
+                return Ok(true);
+            }
+        }
+        let places = self.drives.store(drive).places()?;
+        Ok(places.iter().any(|facts| {
+            facts.launch.name == name
+                && facts.launch.base == kept.base
+                && facts.launch.repository == kept.address
+                && facts
+                    .ended
+                    .as_ref()
+                    .is_none_or(|ended| ended.outcome != "refused")
+        }))
     }
 
     /// Takes the launch owed on `drive` for `entry` and `origin` out of
@@ -616,3 +635,7 @@ impl Engine {
         Some(brief_of(&earlier, origin, owed, &proposed))
     }
 }
+
+#[cfg(test)]
+#[path = "tests/notes.rs"]
+mod tests;

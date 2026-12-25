@@ -414,8 +414,7 @@ impl Decides for SessionReadAgain {
     type Told = ();
 
     fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
-        if held.phase != Phase::Live
-            || held.stages[self.index].state != StageState::WaitingForRoom
+        if held.phase != Phase::Live || held.stages[self.index].state != StageState::WaitingForRoom
         {
             return Step::Keep(());
         }
@@ -754,11 +753,7 @@ impl Decides for RoleRunOver {
                 matches!(stage.state, StageState::Delivered | StageState::Finished)
                     && !stage.start.as_ref().is_some_and(|start| !start.exited())
             });
-        if held.role.is_none()
-            || held.place.kind.lands
-            || held.phase != Phase::Live
-            || !delivered
-        {
+        if held.role.is_none() || held.place.kind.lands || held.phase != Phase::Live || !delivered {
             return Step::Keep(false);
         }
         held.phase = Phase::Over {

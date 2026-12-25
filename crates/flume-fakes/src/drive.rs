@@ -1,10 +1,10 @@
 use crate::{lock, Log};
-use flume_seams::{
-    delivery_of, unanswered_of, ControlFacts, Controls, DriveStore, DriveStores, Event, HostRecords, MoveFacts,
-    NumberedEvent, OfferFacts, Offers, PlaceFacts, Places, StoreSync, HOST_STORE,
-    LAUNCH_AND_END_EVENTS, LOCAL_DRIVE,
-};
 use flume_seams::host_store as host;
+use flume_seams::{
+    delivery_of, unanswered_of, ControlFacts, Controls, DriveStore, DriveStores, Event,
+    HostRecords, MoveFacts, NumberedEvent, OfferFacts, Offers, PlaceFacts, Places, StoreSync,
+    HOST_STORE, LAUNCH_AND_END_EVENTS, LOCAL_DRIVE,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
@@ -403,7 +403,8 @@ impl DriveStore for FakeDriveStore {
             .filter(|event| match event {
                 Event::LiveControlAsked(asked) => {
                     if let flume_seams::v1::ControlAct::Move { place: of, .. }
-                    | flume_seams::v1::ControlAct::Reprioritise { place: of, .. } = &asked.control
+                    | flume_seams::v1::ControlAct::Reprioritise { place: of, .. } =
+                        &asked.control
                     {
                         if **of == *place {
                             controls.insert(asked.id.to_string());
@@ -831,6 +832,10 @@ impl FakeDriveStores {
 }
 
 impl DriveStores for FakeDriveStores {
+    fn proves(&self) -> bool {
+        true
+    }
+
     fn host_records(&self) -> Arc<dyn HostRecords> {
         self.host()
     }

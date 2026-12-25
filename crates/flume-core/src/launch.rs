@@ -2484,12 +2484,12 @@ fn claims_origin(
         .filter(|stage| stage.proposes())
         .collect();
     let Some(first) = proposing.first() else {
-        return Ok(claims.and_then(|claims| {
-            match claims.origin(repository, drive, place) {
+        return Ok(
+            claims.and_then(|claims| match claims.origin(repository, drive, place) {
                 OriginNamed::Named(origin) => Some(origin),
                 OriginNamed::Refused { .. } => None,
-            }
-        }));
+            }),
+        );
     };
     if let Some(stage) = proposing.iter().find(|stage| stage.repeats) {
         return Err(format!(
@@ -2588,10 +2588,7 @@ mod tests {
             !world.place.exists(&place_location("/r", "fix--one")),
             "nothing is made"
         );
-        assert!(
-            world.engine.every_held().is_empty(),
-            "no place is held"
-        );
+        assert!(world.engine.every_held().is_empty(), "no place is held");
         assert!(world.fetcher.log.calls().is_empty());
         world.git.default_unrecorded("/r");
         let refused = world

@@ -998,6 +998,9 @@ pub struct Opened {
     /// built once, and what no event says of it stands while flume host runs
     /// (each-place-is-a-state-machine-built-from-its-events).
     held_states: Arc<flume_core::HeldStates>,
+    /// The queues of the places of each store that the lead opened. A core
+    /// over a store that a test gives takes each turn itself.
+    queues: Arc<crate::profiles::PlaceQueues>,
 }
 
 /// Each open store by its drive, and why each drive whose store did not
@@ -1033,6 +1036,7 @@ impl Opened {
             changed,
             claims: Arc::default(),
             worktree_claims: Arc::default(),
+            queues: Arc::default(),
             lease_lapses: Arc::default(),
             watches: Arc::default(),
             deliveries_read: Arc::default(),
@@ -1155,6 +1159,20 @@ impl Opened {
     /// is the submitter (a-worktree-names-its-one-submitter).
     pub fn cores(self: &Arc<Opened>, build: Build) -> Build {
         let opened = self.clone();
+        let build = self.reads(build);
+        Arc::new(move || {
+            let core = build()?;
+            Ok(match opened.queues.any() {
+                true => core.with_turns(opened.queues.clone()),
+                false => core,
+            })
+        })
+    }
+
+    /// The cores that a turn of a place reads the stores with, which ask no
+    /// queue.
+    fn reads(self: &Arc<Opened>, build: Build) -> Build {
+        let opened = self.clone();
         Arc::new(move || {
             build().map(|core| {
                 core.with_drives(opened.clone() as Arc<dyn DriveStores>)
@@ -1176,12 +1194,11 @@ impl DriveStores for Opened {
         let slots = self.held();
         match &slots.records {
             Some(records) => records.clone(),
-            None => Arc::new(NoHostRecords(
-                slots
-                    .shut
-                    .clone()
-                    .unwrap_or_else(|| "flume host has not opened its own store".into()),
-            )),
+            None => {
+                Arc::new(NoHostRecords(slots.shut.clone().unwrap_or_else(|| {
+                    "flume host has not opened its own store".into()
+                })))
+            }
         }
     }
 
@@ -1740,6 +1757,7 @@ impl DriveLead {
         self.drives.lock().await.remove(drive);
         self.moves.lock().await.remove(drive);
         self.offers.lock().await.remove(drive);
+        self.opened.queues.shut(drive).await;
         self.opened.fill(
             drive,
             Err("flume host opens it again with the host's attachments as they stand".into()),
@@ -1747,6 +1765,21 @@ impl DriveLead {
         led.store.shut().await.inspect_err(|why| {
             self.opened.fill(drive, Err(why.clone()));
         })
+    }
+
+    /// Opens the queues of the places of `drive` over its open store
+    /// ([`crate::profiles::PlaceQueues`]). Each act that the last run of
+    /// flume host began there and did not see end ends as they open.
+    async fn queue(&self, drive: &str, store: &OpenDrive) -> Result<(), String> {
+        let host = self.host.lock().await.clone();
+        let host = host.ok_or("flume host has not opened its own store")?;
+        let states = self.opened.held_states.clone();
+        let build = self.opened.reads(self.build.clone());
+        let changed = self.opened.changed.clone();
+        self.opened
+            .queues
+            .open(drive, (store, &host), states, build, changed, &self.tasks)
+            .await
     }
 
     /// Opens the store of `drive` into its slot, with what `attaching`
@@ -1781,8 +1814,10 @@ impl DriveLead {
                 );
                 self.moves.lock().await.remove(drive);
                 self.offers.lock().await.remove(drive);
-                self.opened.fill(drive, Ok(store));
-                Ok(())
+                self.opened.fill(drive, Ok(store.clone()));
+                self.queue(drive, &store).await.inspect_err(|why| {
+                    self.opened.fill(drive, Err(why.clone()));
+                })
             }
             Err(why) => {
                 self.opened.fill(drive, Err(why.clone()));
@@ -2196,21 +2231,14 @@ pub async fn serves<Q: Subscribes>(
             flume_core::drive::store_id_of(HOST_STORE)
         )
     })?;
+    // Each act that the last run of flume host began and did not see end
+    // ends as its store's queues open, so no ask of this run's is taken for
+    // one of the last's
+    // (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
     // Each drive's store that does not open, `local`'s among them, stays
     // closed in its slot with its words. The first run of the lead says
     // them as it opens the store again.
     keeps.open().await;
-    // What the last run was asking of the merge queue as it ended is marked
-    // before any client's ask is served, so no ask of this run's is taken
-    // for one of the last's
-    // (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
-    let cores = opened.cores(build.clone());
-    let marked = core(tasks, move || cores().map(|core| core.mark_cut_off())).await;
-    if let Err(words) | Ok(Err(words)) = marked {
-        say(&format!(
-            "what its last run was asking of the merge queue was not marked: {words}"
-        ));
-    }
     // The repositories that a client gave each drive, as flume host kept
     // them before it stopped. The server of the socket gets them and takes
     // the asks that change them. Each socket to the cloud gets them too.
@@ -2376,8 +2404,7 @@ pub async fn children(
             )
         })?;
     let halt = Halt::default();
-    let calls =
-        crate::git::ChildCall::of(Arc::new(children.clone())).with_halt(halt.clone());
+    let calls = crate::git::ChildCall::of(Arc::new(children.clone())).with_halt(halt.clone());
     let halts = halt.clone();
     tasks.spawn(move |stop| async move {
         stop.cancelled().await;

@@ -310,12 +310,7 @@ impl Engine {
             .iter()
             .find(|read| read.stage == start.identity.stage && read.start == start.n)
             .map(|read| Box::new(read.unsettled.clone()));
-        self.end_start(
-            id,
-            &start.identity,
-            StartEnds::NeverBegun,
-            Some(end),
-        );
+        self.end_start(id, &start.identity, StartEnds::NeverBegun, Some(end));
     }
 
     /// Reads whether the agent's program shows a person a dialog before
@@ -514,7 +509,9 @@ impl Engine {
                 start: start.n,
                 since,
             };
-            if self.host.now().saturating_sub(since) < limit || held.ends.iter().any(|end| end.same(&of)) {
+            if self.host.now().saturating_sub(since) < limit
+                || held.ends.iter().any(|end| end.same(&of))
+            {
                 return false;
             }
             return self
@@ -560,12 +557,7 @@ impl Engine {
         };
         let mut end = self.read_out(&held, &start, false);
         end.screen = Some(screen);
-        self.end_start(
-            id,
-            identity,
-            StartEnds::NeverBegun,
-            Some(end),
-        );
+        self.end_start(id, identity, StartEnds::NeverBegun, Some(end));
     }
 
     /// Whether the start's prompt was received, with the record its agent

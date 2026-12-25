@@ -3582,8 +3582,7 @@ fn a_notice_claimed_and_not_recorded(_: &()) -> Outcome {
             .drive
             .commits()
             .iter()
-            .any(|(events, taken)| !taken
-                && events.iter().any(|event| event.name() == HANDOVER)),
+            .any(|(events, taken)| !taken && events.iter().any(|event| event.name() == HANDOVER)),
         "the hand-over's commit was not refused"
     );
     ensure!(

@@ -4024,7 +4024,8 @@ fn the_fake_kinds_reads_a_held_statechart() {
         statechart: Some(statechart.clone()),
     };
     kinds.set_kinds("/r", vec![review.clone()]);
-    let KindsRead::Read { kinds: read, .. } = kinds.read_kinds("/r", &flume_fakes::commit(1)) else {
+    let KindsRead::Read { kinds: read, .. } = kinds.read_kinds("/r", &flume_fakes::commit(1))
+    else {
         panic!("the scripted kinds did not read");
     };
     assert_eq!(read, vec![review]);

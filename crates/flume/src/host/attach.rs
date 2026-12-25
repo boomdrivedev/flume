@@ -675,13 +675,11 @@ fn call_words(error: &CallError) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use futures::executor::block_on;
     use std::cell::{Cell, RefCell};
     use std::collections::BTreeMap;
     use std::sync::Mutex;
-    use futures::executor::block_on;
-    use weir_attach::{
-        credential_store_for, Call, Drive, Runs, StoreEnd, StoreRun, ATTACH_LINE,
-    };
+    use weir_attach::{credential_store_for, Call, Drive, Runs, StoreEnd, StoreRun, ATTACH_LINE};
 
     const CLOUD: &str = "https://cloud.example/console/";
     const ORIGIN: &str = "https://cloud.example";

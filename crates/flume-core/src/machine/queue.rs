@@ -142,6 +142,7 @@ impl Standing {
 
 /// What asks a turn of a place, and what its asker is told.
 pub struct Asked {
+    pub(crate) place: flume_seams::PlaceId,
     ask: Ask,
     told: Mutex<Option<Answered>>,
 }
@@ -158,8 +159,9 @@ pub(crate) struct Answered {
 }
 
 impl Asked {
-    pub(crate) fn new(ask: Ask) -> Arc<Asked> {
+    pub(crate) fn new(place: &flume_seams::PlaceId, ask: Ask) -> Arc<Asked> {
         Arc::new(Asked {
+            place: place.clone(),
             ask,
             told: Mutex::default(),
         })
@@ -167,8 +169,20 @@ impl Asked {
 
     /// What the last turn that decided the ask answered.
     pub(crate) fn answered(&self) -> Option<Answered> {
-        self.told.lock().unwrap_or_else(PoisonError::into_inner).take()
+        self.told
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
     }
+}
+
+/// Where flume host gives each place its turns: the queues of its places. An
+/// engine with none takes each turn itself.
+pub trait Turns: Send + Sync {
+    /// Has the queue of the place `id`, whose events the store of `drive`
+    /// holds, decide `asked` for `cause`, and returns once what it wrote
+    /// stands. Or why there is no answer, and nothing is known to be written.
+    fn turn(&self, drive: &str, id: &str, cause: &str, asked: Arc<Asked>) -> Result<(), String>;
 }
 
 /// An event of a place as its queue writes it: one for the store of the
@@ -181,6 +195,16 @@ pub struct PlaceEvent {
     /// The texts that the events of its turn name, which are written before
     /// any of them.
     pub materials: Arc<[Material]>,
+}
+
+impl PlaceEvent {
+    /// The place that it is of, by its id in the stores.
+    pub fn place(&self) -> Option<&str> {
+        match &self.event {
+            Stored::Drive(event) => event.place(),
+            Stored::Host(event) => event.place(),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -252,14 +276,19 @@ impl Decide for Places {
             }
             Message::Unfinished(act) => Ok(Decision::new().retry(act.clone())),
             Message::Ended { act, end } => {
-                let open = standing.at.state().acts.iter().any(|open| open.id == act.id());
+                let open = standing
+                    .at
+                    .state()
+                    .acts
+                    .iter()
+                    .any(|open| open.id == act.id());
                 if !open {
                     return Ok(Decision::new());
                 }
                 let (result, words) = match end {
                     End::Done(ActCame::Recorded) => return Ok(Decision::new()),
                     End::Done(ActCame::NotKnown(words)) | End::Unknown(words) => {
-                        (ActResult::Unknown, words.clone())
+                        (ActResult::Failed, words.clone())
                     }
                     End::Panicked(words) => (ActResult::Failed, words.clone()),
                     End::TimedOut { after, .. } => (
@@ -275,7 +304,9 @@ impl Decide for Places {
     }
 
     fn unfinished(&self, standing: &Option<Standing>) -> Vec<Act<OpenAct>> {
-        let acts = standing.iter().flat_map(|standing| &standing.at.state().acts);
+        let acts = standing
+            .iter()
+            .flat_map(|standing| &standing.at.state().acts);
         acts.map(act_of).collect()
     }
 }

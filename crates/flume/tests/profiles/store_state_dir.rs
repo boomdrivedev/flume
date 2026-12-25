@@ -96,7 +96,9 @@ fn a_removed_place_leaves_nothing_in_the_state_directory() {
     assert_eq!(harness.seam.read_file(&other, &kept), Some("x".into()));
     // A place removed already, and one never made, remove nothing.
     harness.seam.remove(&id);
-    harness.seam.remove(&PlaceId::new("/repository/places/fix--never"));
+    harness
+        .seam
+        .remove(&PlaceId::new("/repository/places/fix--never"));
     harness.seam.remove(&other);
     assert_eq!(standing(&harness.seam), Vec::<String>::new());
 }
@@ -128,7 +130,10 @@ fn a_removal_reaches_nothing_but_the_places_own_folder() {
         "../../beside",
     ] {
         harness.seam.remove(&PlaceId::new(outside));
-        assert!(Path::new(&file).is_file(), "`{outside}` took a place's file");
+        assert!(
+            Path::new(&file).is_file(),
+            "`{outside}` took a place's file"
+        );
         assert!(
             harness.seam.read_host(&work_1()).is_some(),
             "`{outside}` took a document of the host's"
@@ -175,7 +180,8 @@ fn a_write_of_a_host_document_is_read_back_at_once_and_a_removal_reads_as_none()
     assert_eq!(read(), None);
     assert_eq!(another.host_version(&work_1()), None);
     // A document made again takes a version that none before it held.
-    let Written::Written { version } = store.write_host(&work_1(), None, Some(&spent_until(56_000)))
+    let Written::Written { version } =
+        store.write_host(&work_1(), None, Some(&spent_until(56_000)))
     else {
         panic!("a document made again was refused");
     };

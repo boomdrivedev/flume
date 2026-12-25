@@ -17,10 +17,10 @@ use super::settling::{
     archive, change_at_verify, construct_begun, deliver_fix, fix_begun, write_change, FORGE,
 };
 use super::world::*;
+use crate::kept::Kept;
 use crate::seams::kinds::entry;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{Act, Retry, Waits};
-use crate::kept::Kept;
 use flume_fakes::Plan;
 use flume_seams::*;
 use std::collections::BTreeMap;

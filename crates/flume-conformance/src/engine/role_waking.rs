@@ -25,13 +25,13 @@
 
 use super::settling::deliver_fix;
 use super::world::*;
+use crate::kept::Kept;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{
     AddressStatus, Answer, Answering, Engine, PendingEnd, PlaceStatus, Retry, StandingFound,
     StandingStatus, Woke,
 };
-use crate::kept::Kept;
-use flume_fakes::{FakeAgent, FakeHistory, };
+use flume_fakes::{FakeAgent, FakeHistory};
 use flume_seams::*;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};

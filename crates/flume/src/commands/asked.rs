@@ -179,7 +179,10 @@ impl<'a> Caller<'a> {
                 .get(path.to_string_lossy().as_ref())
                 .map(|text| text.clone().into_bytes())
                 .ok_or_else(|| {
-                    Error::new(ErrorKind::NotFound, "only the command's process can open it")
+                    Error::new(
+                        ErrorKind::NotFound,
+                        "only the command's process can open it",
+                    )
                 });
         }
         std::fs::read(super::place::absolute(path, &self.folder).map_err(Error::other)?)
@@ -187,9 +190,8 @@ impl<'a> Caller<'a> {
 
     /// The text of the file at `path`, read as [`Caller::read`] reads it.
     pub(super) fn text(&self, path: &Path) -> std::io::Result<String> {
-        String::from_utf8(self.read(path)?).map_err(|_| {
-            Error::new(ErrorKind::InvalidData, "stream did not contain valid UTF-8")
-        })
+        String::from_utf8(self.read(path)?)
+            .map_err(|_| Error::new(ErrorKind::InvalidData, "stream did not contain valid UTF-8"))
     }
 
     /// `path` as an absolute one of the caller's, for a file that is read

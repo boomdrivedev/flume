@@ -9,8 +9,8 @@ use crate::machine::state::span_id;
 use flume_seams::telemetry::{self as keys, Value};
 use flume_seams::{
     Attributes, HeldState, HostReading, IntentKey, Observation, Over, Phase, PlacesStanding,
-    Seconds, Signal, StageState, StartHeld, StopKind, StreamAgents, Verdict, WaitHeld,
-    WaitParty, Waits,
+    Seconds, Signal, StageState, StartHeld, StopKind, StreamAgents, Verdict, WaitHeld, WaitParty,
+    Waits,
 };
 
 /// The resource attributes an agent of flume's is given: its place's
@@ -712,8 +712,8 @@ pub(crate) mod tests {
     use crate::Step;
     use flume_seams::{
         AccountFrom, AccountHeld, Act, Binding, Dialog, Host, Identity, Policy, Prompt, Readiness,
-        Secret, Settings, StageEnd, StageHeld, StartRecord, SubmissionHeld, Waiting,
-        WaitingOn, STALL_AFTER,
+        Secret, Settings, StageEnd, StageHeld, StartRecord, SubmissionHeld, Waiting, WaitingOn,
+        STALL_AFTER,
     };
     use std::collections::BTreeMap;
 
@@ -940,7 +940,11 @@ pub(crate) mod tests {
             from: now,
             ended: None,
         });
-        for start in next.stages.iter_mut().filter_map(|stage| stage.start.as_mut()) {
+        for start in next
+            .stages
+            .iter_mut()
+            .filter_map(|stage| stage.start.as_mut())
+        {
             start.span.get_or_insert_with(|| id(16));
         }
         let conversation = |start: &StartHeld| Some(format!("s-{}", start.n));
@@ -1730,7 +1734,7 @@ pub(crate) mod tests {
         engine.update(&id, |held| {
             decided += 1;
             held.stages[0].state = StageState::Stuck;
-                held.stages[0].end = Some(StageEnd::default());
+            held.stages[0].end = Some(StageEnd::default());
             Step::Write(())
         });
         assert_eq!(decided, 2, "read again after the refused write");

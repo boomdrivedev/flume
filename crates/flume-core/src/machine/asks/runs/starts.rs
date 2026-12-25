@@ -1037,7 +1037,7 @@ impl Decides for PromptReceived {
 /// The start's prompt read received at `now`, in the agent's `record`
 /// where its profile names one, and the start begun then, any dialog it
 /// showed gone.
-fn received(start: &mut StartHeld, record: Option<&str>, now: Seconds) {
+pub(crate) fn received(start: &mut StartHeld, record: Option<&str>, now: Seconds) {
     start.prompt.received_at = Some(now);
     if let Some(record) = record {
         start.record = Some(record.to_string());

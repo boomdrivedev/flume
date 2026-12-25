@@ -109,7 +109,9 @@ impl Engine {
             vec![]
         };
         for offer in &offers {
-            self.drop_replaced(of, offer, &places, &mut decided);
+            if !self.drop_replaced(of, offer, &places, &mut decided) {
+                continue;
+            }
             let number = offer.lease;
             let live = offer.expires_at(number).is_some_and(|at| after(at, now));
             let first = offer.newest().and_then(NumberFacts::first_take);
@@ -198,15 +200,17 @@ impl Engine {
     /// `dropped` committed under its own lease, then its agent ended and
     /// the place tidied
     /// (a-host-has-no-runner, a-launch-granted-again-starts-from-its-base).
-    /// A place no document of this host's holds is another host's, and is
-    /// left.
+    /// A place that this computer does not register is another host's, and
+    /// is left. False where a place cannot be read here, which is said: the
+    /// offer waits for a decision that reads it, so no new place is launched
+    /// beside one that stands.
     fn drop_replaced(
         &self,
         of: &str,
         offer: &OfferFacts,
         places: &[PlaceFacts],
         decided: &mut OffersDecided,
-    ) {
+    ) -> bool {
         let replaced = places.iter().filter(|place| {
             place.ended.is_none()
                 && place
@@ -214,17 +218,26 @@ impl Engine {
                     .as_ref()
                     .is_some_and(|lease| lease.launch == offer.launch && lease.number < offer.lease)
         });
+        let mut read = true;
         for place in replaced {
-            let held = self.store.read_every().into_iter().find(|read| {
-                crate::drive::drive_of(&read.state.place) == of
-                    && crate::drive::store_id(read.state.trace.as_ref()).as_deref()
-                        == Some(place.id.as_str())
-                    && matches!(read.state.phase, Phase::Making { .. } | Phase::Live)
-            });
-            let Some(held) = held else {
+            let held = match self.held_here(of, &place.id) {
+                Ok(held) => held,
+                Err(why) => {
+                    decided.left.push((
+                        offer.launch.clone(),
+                        offer.lease,
+                        format!("a place whose lease was replaced was not dropped: {why}"),
+                    ));
+                    read = false;
+                    continue;
+                }
+            };
+            let standing =
+                held.filter(|held| matches!(held.phase, Phase::Making { .. } | Phase::Live));
+            let Some(held) = standing else {
                 continue;
             };
-            let id = held.state.place.id.clone();
+            let id = held.place.id.clone();
             let answer = self.drop_place(&id, true);
             match answer.refusal() {
                 None => {
@@ -241,6 +254,7 @@ impl Engine {
                 )),
             }
         }
+        read
     }
 
     /// Launches the place `place` of the host's first settled take of
@@ -252,8 +266,11 @@ impl Engine {
     /// does; one it refuses before then commits the place's
     /// `PlaceLaunched` and its `PlaceEnded` `refused` in one commit, so no
     /// lease stays held by no place, and flume host says the refusal's
-    /// words in one line. Each is answered with its words. It is why where
-    /// the store cannot be read for the place.
+    /// words in one line. Each is answered with its words. Where the store
+    /// cannot be read after a launch that failed, whether the place was
+    /// launched is not known: nothing is refused, and the next decision
+    /// reads it again. It is why where the store, or this computer's own,
+    /// cannot be read for the place.
     fn launch_taken(
         &self,
         of: &str,
@@ -262,15 +279,21 @@ impl Engine {
         decided: &mut OffersDecided,
     ) -> Result<(), String> {
         let drive = self.drives.store(of);
-        let stands = drive.place(place).map_err(|why| {
-            format!(
-                "flume's store {} cannot be read for the place {place}: {why}",
-                drive.id()
-            )
-        })?;
-        if stands.is_some() {
+        let launched = || {
+            let read = drive.place(place).map(|place| place.is_some());
+            read.map_err(|why| {
+                format!(
+                    "flume's store {} cannot be read for the place {place}: {why}",
+                    drive.id()
+                )
+            })
+        };
+        if launched()? {
             return Ok(());
         }
+        // No launch is refused for good because this computer's own store
+        // cannot be read now.
+        self.held_here(of, place)?;
         let lease = LeaseFacts {
             launch: offer.launch.clone(),
             number: offer.lease,
@@ -304,7 +327,14 @@ impl Engine {
                 decided.launched.push(place.to_string());
             }
             Err(words) => {
-                let launched = drive.place(place).ok().flatten().is_some();
+                let launched = match launched() {
+                    Ok(launched) => launched,
+                    Err(why) => {
+                        let words = format!("{words}; {why}").replace('\n', " ");
+                        decided.left.push((lease.launch, lease.number, words));
+                        return Ok(());
+                    }
+                };
                 let ended = if launched {
                     String::new()
                 } else {
@@ -337,7 +367,10 @@ impl Engine {
     /// that the launch would have asked in the drive `of`
     /// ([`Engine::stream_asked`]), then its `PlaceEnded` `refused`, both at
     /// the host's time, to commit as one
-    /// (a-places-end-reaches-the-cloud-as-an-event-in-flumes-store).
+    /// (a-places-end-reaches-the-cloud-as-an-event-in-flumes-store). The
+    /// launch is of version 3: one of version 10 states the revision, the
+    /// kind's file and the settings that a launch settled, and this one
+    /// settled none.
     pub(crate) fn refused_take(
         &self,
         of: &str,
@@ -400,9 +433,10 @@ impl Engine {
     }
 
     /// Why the place `held` starts no stage run and submits nothing now:
-    /// the store's `PlaceLaunched` of it names a lease, and the newest
-    /// expiry that the store's offers give at the lease's number is at or
-    /// before the host's clock. None where it names none, where its lease
+    /// the place's own launch names a lease, and the newest expiry that the
+    /// store's offers give at the lease's number is at or before the host's
+    /// clock; or the place's state cannot be read for its lease, which is no
+    /// leave to go on. None where it names none, where its lease
     /// is live, and where the store's offers cannot be read, as a
     /// command's engine's cannot, flume host alone reading them; a
     /// renewal at its number lets it go on. Its running agent goes on.
@@ -415,10 +449,15 @@ impl Engine {
         if crate::drive::drive_of(&held.place) == LOCAL_DRIVE {
             return None;
         }
-        let id = crate::drive::store_id(held.trace.as_ref())?;
-        let drive = self.drive_of(&held.place);
-        let lease = drive.place(&id).ok().flatten()?.lease?;
-        let offers = drive.offers().ok()?;
+        let place = &held.place.id;
+        if let Err(why) = self.store.read_or_why(place) {
+            return Some(format!(
+                "the place {place} cannot be read for its lease, so it starts and submits nothing until it can: {why}"
+            ));
+        }
+        let state = self.store.place_state(place)?;
+        let lease = state.lease.as_ref()?;
+        let offers = self.drive_of(&held.place).offers().ok()?;
         let expiry = offers
             .iter()
             .find(|offer| offer.launch == lease.launch)?
@@ -431,7 +470,7 @@ impl Engine {
             "the place {} waits on its lease {} of the launch {}, which expired at {expiry} by this host's clock: it starts and submits nothing until planning renews it",
             held.place.id, lease.number, lease.launch
         );
-        if self.lapses.first(&id, &expiry) {
+        if self.lapses.first(&state.id, &expiry) {
             self.log(&words);
         }
         Some(words)
@@ -567,3 +606,7 @@ impl Engine {
         Some(Lack::Room.of(words))
     }
 }
+
+#[cfg(test)]
+#[path = "tests/offers.rs"]
+mod tests;

@@ -216,8 +216,7 @@ impl Decides for ChartTicked {
                 let name = session.name();
                 // A place whose readiness failed starts no session, as a
                 // simple kind's first stage waits on it.
-                let unready =
-                    held.readiness.failed().is_some() && !held.place.kind.starts_unready;
+                let unready = held.readiness.failed().is_some() && !held.place.kind.starts_unready;
                 if !unready {
                     started.push(held.stages.len());
                 }

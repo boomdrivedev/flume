@@ -63,12 +63,7 @@ impl Engine {
         if again {
             let mut end = self.read_out(&held, start, true);
             end.unsettled = Some(Box::new(unsettled));
-            self.end_start(
-                id,
-                identity,
-                StartEnds::Unsettled,
-                Some(end),
-            );
+            self.end_start(id, identity, StartEnds::Unsettled, Some(end));
             return true;
         }
         let (words, carry) = if carries(start) {

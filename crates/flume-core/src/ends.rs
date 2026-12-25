@@ -508,7 +508,10 @@ impl Engine {
         );
         match kept {
             Ok(Some(())) => Ok(Some(id)),
-            Ok(None) => Err(format!("the place {} could not be kept for its ends", held.place.id)),
+            Ok(None) => Err(format!(
+                "the place {} could not be kept for its ends",
+                held.place.id
+            )),
             Err(why) => Err(why),
         }
     }

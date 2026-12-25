@@ -873,4 +873,3 @@ fn proposed_since(round: RoundRead, asked: &Ask, taken: Option<u64>) -> bool {
         RoundRead::CouldNotRead { .. } => false,
     }
 }
-

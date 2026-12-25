@@ -24,15 +24,14 @@
 //! The record decides the answer, after a restart too, and goes once the
 //! store holds this host's answer of its control.
 
-use crate::machine::asks::requests::{ControlLetGo, MoveToStream};
-use crate::question_moves::Document;
+use crate::machine::asks::requests::MoveToStream;
 use crate::{Engine, Step};
 use flume_seams::*;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// One run of the live controls of a store: each control answered, by its
 /// id, with its answer; the words of each answer the store refused, of
-/// each place it could not bring into line or read, and of each document of
+/// each place it could not read, and of each document of
 /// controls it could not write; each control of a place the store does not
 /// hold, the store's error, by its id with its words, which flume host
 /// says once while it stands; and the id of each control left for the host
@@ -167,24 +166,11 @@ impl Engine {
         None
     }
 
-    /// Lets go of the record of the live control `id` on `held`'s place. A
-    /// place whose work is over, its records gone, is settled, so its tidy,
-    /// or the document a tidy kept, goes on.
-    fn let_go_control(&self, held: &HeldState, id: &str) {
-        let place = &held.place.id;
-        let changed = self.ask(place, ControlLetGo { id: id.to_string() });
-        if let Some(Some((true, phase))) = changed {
-            if phase != Phase::Live {
-                self.settle_place(place);
-            }
-        }
-    }
-
     /// Does each live control that flume's store of the drive `of` holds
     /// and this host, by its id `host` for the drive, has not answered, one
-    /// at a time in the store's settled order, this host's documents of
-    /// that drive's places read once for the run. It first lets go of each
-    /// record whose control the store holds this host's answer of. A
+    /// at a time in the store's settled order. It first lets go of each
+    /// record of a stream's control whose answer by this host the store
+    /// holds; a place's record goes with the answer, by the place's fold. A
     /// control that a record holds is answered done with the record's
     /// words, and done no more. A control of a stream is done by one write
     /// of the drive's controls, and answered not done, naming the stream,
@@ -193,30 +179,28 @@ impl Engine {
     /// the place its stream, answered not done where the host does not run
     /// the stream or it drains for the place's drive
     /// (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents).
-    /// A control of a place
-    /// is left for the host that holds the place where the store holds it
-    /// live and this host holds no document of it, answered not done where
-    /// the place's
-    /// work is over, and said as the store's error where the store holds no
-    /// such place. Before a place's control is answered, its place alone is
-    /// brought into line. Each answer is `LiveControlAnswered` under
+    /// A control that changes nothing or is refused is answered in the run
+    /// that finds it so. A control of a place is left for the host that
+    /// holds the place where the store holds it live and this computer does
+    /// not register it, answered not done where the place's work is over,
+    /// and said as the store's error where the store holds no such place. A
+    /// place that cannot be read answers no control of it, and the next run
+    /// reads the control again. Each answer is `LiveControlAnswered` under
     /// `host`. It answers each control answered, the words of each answer
-    /// the store refused and of each place it could not read or bring into
-    /// line, each stray and each control left; or why the store's controls
-    /// cannot be read
+    /// the store refused and of each place it could not read, each stray
+    /// and each control left; or why the store's controls cannot be read
     /// (flume-host-does-each-live-control-and-each-host-answers-it,
     /// flume-host-does-each-live-control-once-and-its-record-decides-the-answer).
     pub fn answer_controls(&self, of: &str, host: Option<&str>) -> Result<ControlsDone, String> {
         let drive = &*self.drives.store(of);
         let unread = |why: String| format!("flume's store {} cannot be read: {why}", drive.id());
         let controls = drive.controls().map_err(unread)?;
-        let documents = self.documents_by_store_id(of);
         let answered_here: BTreeSet<&str> = controls
             .iter()
             .filter(|control| control.answer_of(host).is_some())
             .map(|control| control.id.as_str())
             .collect();
-        self.let_go_answered(of, &documents, &answered_here);
+        self.let_go_answered(of, &answered_here);
         let mut done = ControlsDone::default();
         for control in controls
             .iter()
@@ -224,7 +208,7 @@ impl Engine {
         {
             let outcome = match control.act.place() {
                 None => self.stream_control(of, control),
-                Some(place) => self.place_control(drive, place, control, &documents),
+                Some(place) => self.place_control(of, drive, place, control),
             };
             let (done_it, words) = match outcome {
                 Outcome::Left => {
@@ -251,7 +235,10 @@ impl Engine {
                 Ok(_) => {
                     if done_it {
                         let answered = BTreeSet::from([control.id.as_str()]);
-                        self.let_go_answered(of, &documents, &answered);
+                        self.let_go_answered(of, &answered);
+                        if let Some(place) = control.act.place() {
+                            self.settle_answered(of, place);
+                        }
                     }
                     done.answered.push((control.id.clone(), answer));
                 }
@@ -265,16 +252,10 @@ impl Engine {
         Ok(done)
     }
 
-    /// Lets go of each record of a live control in `answered`, whose answer
-    /// by this host the store holds: of a stream's control in the drive
-    /// `of`'s controls, and of a place's control in the documents of the
-    /// drive's places.
-    fn let_go_answered(
-        &self,
-        of: &str,
-        documents: &BTreeMap<String, Document>,
-        answered: &BTreeSet<&str>,
-    ) {
+    /// Lets go of each record of a stream's live control in `answered`,
+    /// whose answer by this host the store holds, in the controls of the
+    /// drive `of`.
+    fn let_go_answered(&self, of: &str, answered: &BTreeSet<&str>) {
         let held_any = self
             .drive_controls(of)
             .done
@@ -287,16 +268,6 @@ impl Engine {
                     .retain(|done| !answered.contains(done.id.as_str()));
                 Step::Write(())
             });
-        }
-        for document in documents.values() {
-            let Some(held) = self.store.read(&document.place).map(|read| read.state) else {
-                continue;
-            };
-            for record in &held.done_controls {
-                if answered.contains(record.id.as_str()) {
-                    self.let_go_control(&held, &record.id);
-                }
-            }
         }
     }
 
@@ -383,24 +354,30 @@ impl Engine {
     }
 
     /// What flume host makes of `control`, a control of the place `place`
-    /// in `drive`'s store, of which this host holds `documents`: answered
-    /// done with its record's words where the place's document records it;
-    /// said as the store's error where the store holds no such place; not
-    /// done where the place's work is over; left for the host that holds
-    /// the place where this host holds no document of it; and otherwise
-    /// done by the act its document's write records it in: a reprioritise
-    /// by [`Engine::set_priority`], a move by [`Engine::set_stream`]. Where
-    /// that act refuses, it is not done with the act's words, and nothing
-    /// is written. A done control's place alone is brought into line before
-    /// its answer
+    /// in `drive`, the store of the drive `of`: answered done with its
+    /// record's words where the place's own state records it; said as the
+    /// store's error where the store holds no such place; not done where the
+    /// place's work is over; left for the host that holds the place where
+    /// this computer does not register it; and otherwise done by the act
+    /// whose write records it: a reprioritise by [`Engine::set_priority`], a
+    /// move by [`Engine::set_stream`]. Where that act refuses, it is not
+    /// done with the act's words, and nothing is written. While the place
+    /// cannot be read, before the act or after its refusal, the control is
+    /// not answered
     /// (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents).
     fn place_control(
         &self,
+        of: &str,
         drive: &dyn DriveStore,
         place: &str,
         control: &ControlFacts,
-        documents: &BTreeMap<String, Document>,
     ) -> Outcome {
+        let unread = |why: String| {
+            Outcome::Unread(format!(
+                "the live control {} waits for the next run: {why}",
+                control.id
+            ))
+        };
         let stored = match drive.place(place) {
             Ok(Some(stored)) => stored,
             Ok(None) => {
@@ -417,9 +394,10 @@ impl Engine {
                 ))
             }
         };
-        let held = documents
-            .get(place)
-            .and_then(|document| self.document_of(place, &document.place));
+        let held = match self.held_here(of, place) {
+            Ok(held) => held,
+            Err(why) => return unread(why),
+        };
         if let Some(record) = held.as_ref().and_then(|held| recorded(held, &control.id)) {
             return done(record.words.clone());
         }
@@ -438,10 +416,13 @@ impl Engine {
             _ => Err(format!("the live control {} names no place", control.id)),
         };
         match acted {
-            Ok(words) => {
-                done(words)
-            }
-            Err(why) => not_done(why),
+            Ok(words) => done(words),
+            // An act that could not read its place says that no work stands
+            // there, which a place that stands unread is no answer to.
+            Err(why) => match self.held_here(of, place) {
+                Ok(_) => not_done(why),
+                Err(why) => unread(why),
+            },
         }
     }
 
@@ -457,9 +438,9 @@ impl Engine {
     /// `move` and naming the control, and records the control, its words
     /// naming the new stream and saying that its running agent stays where
     /// it opened: every later read of the place's stream, its next start's
-    /// and its queue's, takes the new one. It commits no event: the
-    /// control and its done answer hold the move in flume's store. A place
-    /// whose work is over refuses it
+    /// and its queue's, takes the new one. Its one event is the place's
+    /// `PlaceStreamChanged`, which names the control. A place whose work is
+    /// over refuses it, and one that cannot be read refuses it with why
     /// (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents,
     /// flume-host-does-each-live-control-once-and-its-record-decides-the-answer).
     pub(crate) fn set_stream(
@@ -469,7 +450,7 @@ impl Engine {
         control: &str,
     ) -> Result<String, String> {
         let over = || format!("the work of the place {place} is over");
-        let Some(read) = self.store.read(place) else {
+        let Some(read) = self.store.read_or_why(place)? else {
             return Err(over());
         };
         let asked = StreamHeld {
@@ -489,5 +470,8 @@ impl Engine {
         )
         .unwrap_or_else(|| Err(over()))
     }
-
 }
+
+#[cfg(test)]
+#[path = "tests/live_controls.rs"]
+mod tests;

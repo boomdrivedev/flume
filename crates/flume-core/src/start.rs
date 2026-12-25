@@ -1199,8 +1199,7 @@ impl Engine {
                 let held: &HeldState = &now_held.state;
                 match &ask.prompt {
                     Some(prompt) if told == Claimed::ReadOpening => {
-                        ask.opening =
-                            Some(read_opening(held, prompt, resolution, named, opens_in));
+                        ask.opening = Some(read_opening(held, prompt, resolution, named, opens_in));
                     }
                     _ => {
                         ask.prompt = Some(read_prompt(held, resolution));

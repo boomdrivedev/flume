@@ -775,9 +775,9 @@ pub(crate) fn owed_deliveries(next: &HeldState, store: &StoreEvents, span: Secon
                 key,
                 delivery: None,
             }),
-            Err(refusal) => owed
-                .refused
-                .push(format!("an end's delivery was not recorded: {key}: {refusal}")),
+            Err(refusal) => owed.refused.push(format!(
+                "an end's delivery was not recorded: {key}: {refusal}"
+            )),
         }
     }
     owed
@@ -1369,7 +1369,6 @@ mod tests {
         };
     }
 
-
     /// Commits to `store` the delivery under `key` for `readers`, as a
     /// write that recorded it would have.
     fn delivered(store: &FakeDriveStore, key: &str, readers: &[&str]) {
@@ -1952,7 +1951,11 @@ mod tests {
         });
         assert_eq!(written, Some(()));
         let taken = fakes.local.taken().split_off(commits);
-        let names: Vec<_> = taken.iter().flatten().map(flume_events::Event::name).collect();
+        let names: Vec<_> = taken
+            .iter()
+            .flatten()
+            .map(flume_events::Event::name)
+            .collect();
         assert_eq!(taken.len(), 1, "one commit: {names:?}");
         assert_eq!(names, ["v10.PlaceEnded", "v4.Delivery"]);
         let ends = fakes.store.held(&id).unwrap().ends;

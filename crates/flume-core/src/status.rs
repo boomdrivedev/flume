@@ -416,9 +416,8 @@ impl Engine {
                 None
             }
         };
-        let with_start = current.filter(|index| {
-            held.stages[*index].start.is_some() && !held.declared(*index).talk()
-        });
+        let with_start = current
+            .filter(|index| held.stages[*index].start.is_some() && !held.declared(*index).talk());
         let base = base_place(&place.kind);
         let facts = bound
             .as_ref()
@@ -1541,7 +1540,9 @@ mod tests {
         let settled = |engine: &Engine| {
             engine.settle(Some(&id));
             let held = world.store.held(&id).expect("the place");
-            let waiting = held.waiting.unwrap_or_else(|| panic!("the place waits on nobody: {:?}", held.stages));
+            let waiting = held
+                .waiting
+                .unwrap_or_else(|| panic!("the place waits on nobody: {:?}", held.stages));
             let on = waiting.on;
             (
                 held.stages[1].state,

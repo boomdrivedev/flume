@@ -1,8 +1,8 @@
 //! Each event reads back from its name and its arguments, and a name that
 //! is no event's is refused, named.
 
-use crate::pinned;
 use super::examples::as_written;
+use crate::pinned;
 use flume_events::{name_of, unclassed, v1, v3, v5, Event, Failure, Refused, NAMES};
 use serde_json::Value;
 

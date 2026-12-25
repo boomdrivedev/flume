@@ -134,8 +134,7 @@ impl Decides for RequestReadAgain {
     type Told = bool;
 
     fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<bool> {
-        if !waits_on_its_submission(held)
-            || held.submission.request.as_ref() != Some(&self.request)
+        if !waits_on_its_submission(held) || held.submission.request.as_ref() != Some(&self.request)
         {
             return Step::Keep(false);
         }
@@ -350,10 +349,7 @@ impl Decides for TakenIn {
 
     fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<bool> {
         let ours = &mut held.submission;
-        if ours.id.is_some()
-            || ours.request.is_none()
-            || self.submission.request != ours.request
-        {
+        if ours.id.is_some() || ours.request.is_none() || self.submission.request != ours.request {
             return Step::Keep(false);
         }
         ours.id = Some(self.submission.id.clone());
@@ -738,7 +734,10 @@ pub(crate) enum OverWith {
     /// The person's round that the stage at `index` waits on, its newest
     /// act in `entry`, only where it is not taken yet
     /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
-    RoundTaken { index: usize, entry: u64 },
+    RoundTaken {
+        index: usize,
+        entry: u64,
+    },
     /// The member's move that the act runs, where it runs one.
     MoveTaken(Option<MemberMove>),
 }

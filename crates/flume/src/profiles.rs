@@ -24,7 +24,12 @@ use weir_bounded::Halt;
 
 /// The variables that name the terminal session a command runs in.
 pub fn session_variables() -> Vec<&'static str> {
-    vec!["HERDR_PANE_ID", "HERDR_SOCKET_PATH", "REX_BLOCK", "REX_SERVER"]
+    vec![
+        "HERDR_PANE_ID",
+        "HERDR_SOCKET_PATH",
+        "REX_BLOCK",
+        "REX_SERVER",
+    ]
 }
 
 // ---- the place seam's profiles: a profile unit appends its module line below ----
@@ -87,6 +92,7 @@ pub mod store {
 // ---- the drive store seam's profiles: a profile unit appends its module line below ----
 pub mod drive {
     pub mod livestore;
+    pub mod queues;
 }
 
 // ---- the window seam's profiles: a profile unit appends its module line below ----
@@ -1057,6 +1063,9 @@ async fn opened(
 /// type gives the wait on the store's moves with no answer
 /// (code-outside-a-profile-names-no-tool).
 pub type OpenDrive = drive::livestore::LiveStoreDrive;
+
+/// The queues that give each place its turns.
+pub use drive::queues::PlaceQueues;
 
 /// weir-resident's wait on the moves with no answer in flume's store, as
 /// the drive store's profile gives it from `LiveStoreDrive::follow_moves`.

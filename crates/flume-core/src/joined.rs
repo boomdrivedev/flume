@@ -20,7 +20,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// What reads the decisions that stand in a statechart, and whether its run
 /// is over ([`Reads::standing`]).
-pub type Standing = Arc<dyn Fn(&Kind, &ChartHeld) -> Option<(Vec<DecisionHeld>, bool)> + Send + Sync>;
+pub type Standing =
+    Arc<dyn Fn(&Kind, &ChartHeld) -> Option<(Vec<DecisionHeld>, bool)> + Send + Sync>;
 
 /// The places of this computer, read from the stores of `drives`, with the
 /// folders that `store` keeps for them.
@@ -77,7 +78,6 @@ pub struct Read {
     pub version: u64,
     pub state: SharedState,
 }
-
 
 /// One reading of every place: each held state, as [`Joined::read_every`]
 /// gives them, and each drive that holds a place, one whose store could not
@@ -136,7 +136,10 @@ impl HeldStates {
     /// The state that a turn expected of the place at `version`.
     fn came(&self, id: &str, version: u64) -> Option<Arc<PlaceState>> {
         let mut expected = self.expected.lock().unwrap_or_else(PoisonError::into_inner);
-        let state = expected.get(id).filter(|state| state.written == version)?.clone();
+        let state = expected
+            .get(id)
+            .filter(|state| state.written == version)?
+            .clone();
         expected.remove(id);
         Some(state)
     }
@@ -200,7 +203,10 @@ impl Reads for Materials {
         let read = materials::read(&*self.store, &self.folder, fingerprint);
         let why = match read {
             Ok(Some(text)) => return Some(text),
-            Ok(None) => format!("the material {fingerprint} of the place {} is missing", self.folder),
+            Ok(None) => format!(
+                "the material {fingerprint} of the place {} is missing",
+                self.folder
+            ),
             Err(why) => why,
         };
         let mut unread = self.unread.lock().unwrap_or_else(PoisonError::into_inner);
@@ -437,7 +443,9 @@ impl Joined {
     /// none of a drive whose store cannot be read.
     pub fn read_every(&self) -> Vec<Read> {
         let registered = self.registered().unwrap_or_default();
-        self.kept.lock().retain(|id, _| registered.iter().any(|of| of.id == *id));
+        self.kept
+            .lock()
+            .retain(|id, _| registered.iter().any(|of| of.id == *id));
         registered
             .iter()
             .filter_map(|of| {
@@ -455,7 +463,11 @@ impl Joined {
     pub(crate) fn every_place(&self) -> EveryPlace {
         EveryPlace {
             drives: self.drives(),
-            held: self.read_every().into_iter().map(|read| read.state).collect(),
+            held: self
+                .read_every()
+                .into_iter()
+                .map(|read| read.state)
+                .collect(),
         }
     }
 
@@ -489,10 +501,16 @@ impl Joined {
         let given = given(&materials, next, &writes, self.of_place(next));
         let turn = changes::launch(next, lease, params.as_deref(), given)?;
         let (mut state, written) = turn.done();
-        self.commit(&id, crate::drive::drive_of(&next.place), written, writes.with)?;
+        self.commit(
+            &id,
+            crate::drive::drive_of(&next.place),
+            written,
+            writes.with,
+        )?;
         changes::unsaid(next, &mut state.held);
         let version = state.written;
         self.kept.keep(&id, version, state);
+        self.prove(&id);
         Ok(version)
     }
 
@@ -563,6 +581,30 @@ impl Joined {
         }
     }
 
+    /// [`Joined::at`] of the place `id`, by its id in the stores.
+    pub(crate) fn at_id(&self, id: &str) -> Result<Option<At>, String> {
+        match self.registered()?.iter().find(|of| of.id == id) {
+            Some(of) => self.at_of(of),
+            None => Ok(None),
+        }
+    }
+
+    pub(crate) fn places_of_drive(&self, drive: &str) -> Result<Vec<String>, String> {
+        let places = self.registered()?.into_iter();
+        Ok(places
+            .filter(|of| of.drive == drive)
+            .map(|of| of.id)
+            .collect())
+    }
+
+    /// The id in the stores and the drive of the place at `place`.
+    pub(crate) fn registered_at(
+        &self,
+        place: &PlaceId,
+    ) -> Result<Option<(String, String)>, String> {
+        Ok(self.find(place)?.map(|of| (of.id, of.drive)))
+    }
+
     fn at_of(&self, of: &Registered) -> Result<Option<At>, String> {
         let Some(kept) = self.state_of(of)? else {
             return Ok(None);
@@ -574,6 +616,60 @@ impl Joined {
             materials: self.materials(&of.id),
             kept,
         }))
+    }
+
+    /// Writes the change of the place from its state at the version `at` to
+    /// `next`, or nothing where it moved on since.
+    pub fn write_state(
+        &self,
+        place: &PlaceId,
+        at: u64,
+        next: &HeldState,
+        writes: Writes,
+    ) -> Result<Written, String> {
+        match self.at(place)?.filter(|now| now.version() == at) {
+            Some(at) => self.write(&at, at.changed(next, &writes)?, writes.with),
+            None => Ok(Written::Moved),
+        }
+    }
+
+    /// Holds the place `id`, as the last write left it, against the state
+    /// that its events alone give, where the stores ask for it.
+    fn prove(&self, id: &str) {
+        if !self.drives.proves() {
+            return;
+        }
+        let kept = self.kept.lock().get(id).cloned();
+        let of = self.registered().unwrap_or_default().into_iter().find(|of| of.id == id);
+        let (Some(kept), Some(of)) = (kept, of) else {
+            return;
+        };
+        let Ok(events) = self.drives.store(&of.drive).events_of(id) else {
+            return;
+        };
+        if (events.len() + of.records.len()) as u64 != kept.version {
+            return;
+        }
+        let materials = self.materials(id);
+        let mut told = PlaceState::build(&of.drive, &events, &of.records, &materials)
+            .expect("a place that was written has a launch");
+        changes::unsaid(&kept.held, &mut told.held);
+        let mut lost = changes::differences(&told.held, &kept.held);
+        let beside = |of: &PlaceState| {
+            format!(
+                "{:?} {:?} {:?} {:?} {:?}",
+                of.runs, of.acts, of.waits, of.run_ends, of.limits_told
+            )
+        };
+        if beside(&told) != beside(&kept.state) {
+            lost.push(format!("beside: {} is not {}", beside(&told), beside(&kept.state)));
+        }
+        assert!(
+            lost.is_empty(),
+            "the events of {} alone do not give its state: {}",
+            of.place,
+            lost.join("; ")
+        );
     }
 
     /// Writes `changed`, which was decided on the place `at`: its events, and
@@ -599,7 +695,17 @@ impl Joined {
         self.commit(&at.id, &at.drive, changed.written, with)?;
         let version = changed.state.written;
         self.kept.keep(&at.id, version, changed.state);
+        self.prove(&at.id);
         Ok(Written::Written { version })
+    }
+
+    /// Writes the texts that events of the place `id` name.
+    pub(crate) fn write_materials(&self, id: &str, texts: &[Material]) -> Result<(), String> {
+        let folder = PlaceId::new(id);
+        for Material { text, .. } in texts {
+            materials::write(&*self.store, &folder, text)?;
+        }
+        Ok(())
     }
 
     /// Commits what a turn wrote: its materials, then the events of this
@@ -613,10 +719,7 @@ impl Joined {
         written: crate::machine::turn::Written,
         with: Vec<Event>,
     ) -> Result<(), String> {
-        let folder = PlaceId::new(id);
-        for Material { text, .. } in &written.materials {
-            materials::write(&*self.store, &folder, text)?;
-        }
+        self.write_materials(id, &written.materials)?;
         if !written.local.is_empty() {
             self.drives.host_records().record(&written.local)?;
         }
@@ -641,7 +744,11 @@ impl Joined {
         record.token.get_or_insert_with(|| trace[..8].to_string());
         record.base_from.get_or_insert(BaseFrom::NoOrigin);
         record.recipients_from.get_or_insert(RecipientsFrom::Launch);
-        if first.stages.iter().all(|stage| stage.starts == 0 && stage.start.is_none()) {
+        if first
+            .stages
+            .iter()
+            .all(|stage| stage.starts == 0 && stage.start.is_none())
+        {
             first.current = None;
         }
         writes.now = match &first.phase {

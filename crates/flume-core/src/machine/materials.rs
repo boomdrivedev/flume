@@ -82,9 +82,7 @@ pub fn read(
 ) -> Result<Option<String>, String> {
     let path = path_of(store, place, fingerprint);
     match store.read_file(place, &path) {
-        Some(text) if self::fingerprint(&text) == fingerprint => {
-            Ok(Some(shown(text)))
-        }
+        Some(text) if self::fingerprint(&text) == fingerprint => Ok(Some(shown(text))),
         Some(_) => Err(damaged(&path)),
         None if store.file_stands(place, &path) => Err(damaged(&path)),
         None => Ok(None),

@@ -2013,7 +2013,13 @@ mod tests {
             let Command::Launch(args) = &cli.command else {
                 panic!("not a launch: {words:?}");
             };
-            launch_at(args, &Caller::of_process(&|_| None), "/r".into(), "main".into()).expect("a launch")
+            launch_at(
+                args,
+                &Caller::of_process(&|_| None),
+                "/r".into(),
+                "main".into(),
+            )
+            .expect("a launch")
         };
         let named = launched(&[
             "flume", "launch", "--kind", "fix", "--name", "one", "--drive", "drv-a",
@@ -2035,7 +2041,13 @@ mod tests {
             let Command::Launch(args) = &cli.command else {
                 panic!("not a launch: {words:?}");
             };
-            launch_at(args, &Caller::of_process(&|_| None), "/r".into(), "main".into()).expect("a launch")
+            launch_at(
+                args,
+                &Caller::of_process(&|_| None),
+                "/r".into(),
+                "main".into(),
+            )
+            .expect("a launch")
         };
         let head = "5598233e9f0c2b3a5598233e9f0c2b3a5598233e";
         let named = launched(&[

@@ -259,11 +259,7 @@ fn an_origin_the_claims_profile_refuses(_: &()) -> Outcome {
     let reason = refused_whole(&world, "paper", "cache")?;
     names_each(
         &reason,
-        &[
-            "paper",
-            "draft",
-            "boom finds no repository for this folder",
-        ],
+        &["paper", "draft", "boom finds no repository for this folder"],
     )
 }
 
@@ -1197,7 +1193,9 @@ fn stuck_having_proposed_nothing(world: &World, id: &PlaceId, resumes: usize) ->
 fn nothing_proposed(_: &()) -> Outcome {
     let world = World::new();
     let id = drafting(&world, false)?;
-    world.claim_store.answer(PAPER, FakeClaimStore::waiting(&[]));
+    world
+        .claim_store
+        .answer(PAPER, FakeClaimStore::waiting(&[]));
     world.commit("paper/cache", &["draft.md"]);
     stuck_having_proposed_nothing(&world, &id, 0)
 }

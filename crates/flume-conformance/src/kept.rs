@@ -123,10 +123,12 @@ impl Kept {
             return Written::Moved;
         }
         let written = match (at, next) {
-            (_, None) => joined.remove(place, None, writes).map(|()| Written::Written {
-                version: at.unwrap_or_default() + 1,
-            }),
-            (Some(at), Some(next)) => joined.write(place, at, next, writes),
+            (_, None) => joined
+                .remove(place, None, writes)
+                .map(|()| Written::Written {
+                    version: at.unwrap_or_default() + 1,
+                }),
+            (Some(at), Some(next)) => joined.write_state(place, at, next, writes),
             (None, Some(next)) => joined
                 .launch(next, None, writes)
                 .map(|version| Written::Written { version }),
@@ -170,7 +172,8 @@ impl Kept {
 
     /// The next write of `place` is refused, once, with nothing written.
     pub fn refuse_next_write_of(&self, place: &PlaceId) {
-        self.drives.refuse_place_once(&self.id_of(place), "refused by the test");
+        self.drives
+            .refuse_place_once(&self.id_of(place), "refused by the test");
     }
 
     /// Every write of `place` is refused while `refuses`.

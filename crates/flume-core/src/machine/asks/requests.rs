@@ -17,7 +17,6 @@ use std::collections::BTreeMap;
 family!(Requests:
     SetPriority,
     MoveToStream,
-    ControlLetGo,
     MoveClaimed,
     MoveTaken,
     MoveRecordChanged,
@@ -143,30 +142,6 @@ impl Decides for MoveToStream {
             words: words.clone(),
         });
         Step::Write(Ok(words))
-    }
-}
-
-/// Flume's store holds the answer of the live control `id`, so the place's
-/// record of it goes.
-#[derive(Clone, Debug)]
-pub(crate) struct ControlLetGo {
-    pub id: String,
-}
-
-impl Decides for ControlLetGo {
-    /// Whether the place holds no record of a control or a move any more,
-    /// and its phase; none where it held no record of this one.
-    type Told = Option<(bool, Phase)>;
-
-    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<Self::Told> {
-        if recorded(held, &self.id).is_none() {
-            return Step::Keep(None);
-        }
-        held.done_controls.retain(|done| done.id != self.id);
-        Step::Write(Some((
-            held.done_controls.is_empty() && held.done_moves.is_empty(),
-            held.phase.clone(),
-        )))
     }
 }
 
@@ -548,7 +523,7 @@ impl Decides for StoppedShort {
         }
         if let (Some(record), Some(start)) = (&self.receipt, stage.start.as_mut()) {
             if start.prompt.received_at.is_none() {
-                crate::deliver::received_now(start, Some(record), now);
+                super::runs::received(start, Some(record), now);
             }
         }
         // The agent stops short on words that it read.
@@ -589,9 +564,7 @@ impl Decides for AnswerClaimed {
             return Step::Keep(Err(reason));
         }
         let Some(end) = held.ends.iter_mut().find(|end| end.of.end_key() == *key) else {
-            return Step::Keep(Err(format!(
-                "the place {place} holds no stop-short {key}"
-            )));
+            return Step::Keep(Err(format!("the place {place} holds no stop-short {key}")));
         };
         if let Some(other) = end.claim.as_ref().filter(|other| now < other.until) {
             return Step::Keep(Err(format!(

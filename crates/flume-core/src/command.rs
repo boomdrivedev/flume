@@ -355,12 +355,7 @@ impl Engine {
         // terminal that leaves a run's end to a person, as the printed
         // command does, keeps it with nothing to end.
         let _ = self.agent_on(&start).close();
-        self.end_start(
-            id,
-            &start.identity,
-            StartEnds::Ran(state),
-            Some(end),
-        );
+        self.end_start(id, &start.identity, StartEnds::Ran(state), Some(end));
         true
     }
 }

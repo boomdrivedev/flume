@@ -38,8 +38,8 @@
 use crate::base::base_place;
 use crate::fixes::FixPlaces;
 use crate::machine::asks::merges::{
-    CutOffTakeRefused, GoneTakeRefused, TakeAnswered, TakeBefore, TakeClaim, TakeClaimed,
-    TakeRead, WaitedFix,
+    CutOffTakeRefused, GoneTakeRefused, TakeAnswered, TakeBefore, TakeClaim, TakeClaimed, TakeRead,
+    WaitedFix,
 };
 use crate::{Answer, Engine};
 use flume_seams::*;
@@ -365,13 +365,7 @@ impl Engine {
     /// says nothing of, the base place then waiting on its caller. Where
     /// the branch could not be read, the fix goes on waiting
     /// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time).
-    fn waited_fix(
-        &self,
-        was: &HeldState,
-        queue: &dyn MergeQueue,
-        limit: u32,
-        places: &FixPlaces,
-    ) {
+    fn waited_fix(&self, was: &HeldState, queue: &dyn MergeQueue, limit: u32, places: &FixPlaces) {
         let (id, place, waits) = (&was.place.id, &was.place, &was.take);
         let over = match (&waits.verdict, &waits.revision, &waits.failed_at) {
             (Some(Verdict::Conflict { .. }), Some(onto), _) => {
@@ -585,4 +579,3 @@ pub(crate) fn entries_line(with: &[Contester]) -> String {
         ),
     }
 }
-

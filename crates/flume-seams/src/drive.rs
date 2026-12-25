@@ -12,8 +12,8 @@ use crate::Seconds;
 
 pub use flume_events::host as host_store;
 pub use flume_events::{
-    launch_declined_event, lease_taken_event, name_of, unanswered_of, unclassed, v1, v2, v3, v4,
-    v10, v5, v7, v8, v9, AnswerFacts, ControlActFacts, ControlAnswerFacts, ControlFacts, Controls,
+    launch_declined_event, lease_taken_event, name_of, unanswered_of, unclassed, v1, v10, v2, v3,
+    v4, v5, v7, v8, v9, AnswerFacts, ControlActFacts, ControlAnswerFacts, ControlFacts, Controls,
     DeclineFacts, EndedFacts, Event, HoldFacts, LaunchFacts, LeaseFacts, MoveAnswerFacts,
     MoveFacts, NumberFacts, OfferFacts, OfferedFacts, Offers, PlaceFacts, Places, QuestionFacts,
     RoomWaitFacts, RunEndFacts, RunFacts, Runs, StageFacts, TakeFacts, DECLINES, DELIVERIES, NAMES,
@@ -176,13 +176,17 @@ impl HostRecords for NoHostRecords {
 }
 
 /// The names of the events that [`DriveStore::launches`] gives: a place's
-/// launch and its end. flume makes a launch of version 3 alone, and a
-/// store's log can still hold launches of version 1
+/// launch and its end. A place that flume makes is launched and ended in
+/// version 10. An offer refused before its place is made has a launch of
+/// version 3 and an end of version 1, and a store's log can also hold
+/// launches of version 1
 /// (a-places-launch-and-end-are-facts-of-flumes-store-alone).
-pub const LAUNCH_AND_END_EVENTS: [&str; 3] = [
+pub const LAUNCH_AND_END_EVENTS: [&str; 5] = [
     name_of::<v1::PlaceLaunched>(),
     name_of::<v3::PlaceLaunched>(),
+    name_of::<v10::PlaceLaunched>(),
     name_of::<v1::PlaceEnded>(),
+    name_of::<v10::PlaceEnded>(),
 ];
 
 /// One event of flume's store with its number in the store's settled
@@ -223,6 +227,12 @@ pub fn event_of_delivery(event: &weir_delivery::Event) -> Result<Event, String> 
 /// commits a place through the store of the place's drive
 /// (a-places-drive-is-the-one-its-launch-names). It names no tool.
 pub trait DriveStores: Send + Sync {
+    /// Whether each write of a place is held against the state that the
+    /// place's events alone give, as the fakes ask.
+    fn proves(&self) -> bool {
+        false
+    }
+
     /// The store of the drive `drive`, `flume_<drive>`. When no store is
     /// open for the drive, it gives a store that refuses each read and
     /// commit. Each refusal names the drive and why. `store(HOST_STORE)`
@@ -338,16 +348,29 @@ mod tests {
     }
 
     /// seam-contracts' "The launch and end events held to the definition":
-    /// a place's launch of each version and its end, and the check of them
-    /// as read answers nothing
+    /// a place's launch and its end of each version that flume writes or a
+    /// log can hold, and the check of them as read answers nothing, version
+    /// 9's launch and end passed over, which flume does not write
     /// (a-reader-names-each-event-by-its-stores-generated-definition).
     #[test]
     fn the_launch_and_end_events_are_held_to_the_definition() {
         assert_eq!(
             LAUNCH_AND_END_EVENTS,
-            ["v1.PlaceLaunched", "v3.PlaceLaunched", "v1.PlaceEnded"]
+            [
+                "v1.PlaceLaunched",
+                "v3.PlaceLaunched",
+                "v10.PlaceLaunched",
+                "v1.PlaceEnded",
+                "v10.PlaceEnded",
+            ]
         );
-        assert_eq!(unclassed(&LAUNCH_AND_END_EVENTS, &[]), Vec::<&str>::new());
+        assert_eq!(
+            unclassed(
+                &LAUNCH_AND_END_EVENTS,
+                &["v9.PlaceLaunched", "v9.PlaceEnded"]
+            ),
+            Vec::<&str>::new()
+        );
     }
 
     /// A store that gives no offers of its own refuses them, naming the

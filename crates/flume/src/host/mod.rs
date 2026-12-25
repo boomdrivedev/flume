@@ -265,8 +265,7 @@ pub fn login_environment_of(
 /// The recipient the command's environment names in `$FLUME_RECIPIENT`,
 /// none where it is unset or empty.
 pub fn recipient() -> Option<String> {
-    crate::commands::asked::var(RECIPIENT)
-        .filter(|recipient| !recipient.is_empty())
+    crate::commands::asked::var(RECIPIENT).filter(|recipient| !recipient.is_empty())
 }
 
 /// The machine's own name, from `gethostname` through nix, which telemetry

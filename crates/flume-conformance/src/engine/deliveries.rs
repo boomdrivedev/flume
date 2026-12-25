@@ -544,8 +544,7 @@ fn a_store_that_speaks_every_version_but_four(_: &()) -> Outcome {
     let events = world.drive.events();
     let names: Vec<&str> = events.iter().map(Event::name).collect();
     ensure!(
-        names.contains(&STAGE_ENDED)
-            && events.iter().all(|event| event.version() != DELIVERIES),
+        names.contains(&STAGE_ENDED) && events.iter().all(|event| event.version() != DELIVERIES),
         "the store's events: {names:?}"
     );
     ensure!(

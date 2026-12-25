@@ -224,9 +224,13 @@ fn revision_of(id: &Option<String>) -> Option<Revision> {
 /// `word`, a word of an event, as the state's type `T` spells it: the events
 /// join a word's parts by `_`, and some types of the state by `-`.
 fn word<T: DeserializeOwned>(word: &str) -> Option<T> {
-    [word.to_string(), word.replace('_', "-"), word.replace('-', "_")]
-        .into_iter()
-        .find_map(|word| serde_json::from_value(serde_json::Value::String(word)).ok())
+    [
+        word.to_string(),
+        word.replace('_', "-"),
+        word.replace('-', "_"),
+    ]
+    .into_iter()
+    .find_map(|word| serde_json::from_value(serde_json::Value::String(word)).ok())
 }
 
 /// The state's word for `of`, a word that an event's type holds.
@@ -482,9 +486,11 @@ impl PlaceState {
                 repository_settings: settings.repository_settings,
                 repository_agents: settings.repository_agents,
                 recipients: of.recipients.iter().map(|to| to.to_string()).collect(),
-                recipients_from: Some(settings.recipients_from.unwrap_or_else(|| {
-                    recipients_from(&of.recipients_source)
-                })),
+                recipients_from: Some(
+                    settings
+                        .recipients_from
+                        .unwrap_or_else(|| recipients_from(&of.recipients_source)),
+                ),
                 stream: StreamHeld {
                     name: of.stream.to_string(),
                     from: same(&of.stream_source).unwrap_or(StreamFrom::Default),
@@ -500,12 +506,18 @@ impl PlaceState {
                 }),
                 fixes_as: settings.fixes_as,
                 fix_of: of.fix_of.as_ref().map(|of| FixOf {
-                    place: settings.of_place.clone().unwrap_or(PlaceId(of.place.to_string())),
+                    place: settings
+                        .of_place
+                        .clone()
+                        .unwrap_or(PlaceId(of.place.to_string())),
                     number: count(*of.fix),
                     cause: cause_of(&of.cause),
                 }),
                 notes_of: of.notes_of.as_ref().map(|of| NotesOf {
-                    place: settings.of_place.clone().unwrap_or(PlaceId(of.place.to_string())),
+                    place: settings
+                        .of_place
+                        .clone()
+                        .unwrap_or(PlaceId(of.place.to_string())),
                     origin: of.origin.to_string(),
                     entry: u64::try_from(*of.entry).unwrap_or_default(),
                     notes: u64::try_from(*of.notes).unwrap_or_default(),
@@ -718,7 +730,12 @@ impl PlaceState {
                 // The tidy ended each agent, and what the place made went
                 // with its worktree.
                 self.held.start_holds.clear();
-                for end in self.held.stages.iter_mut().filter_map(|stage| stage.end.as_mut()) {
+                for end in self
+                    .held
+                    .stages
+                    .iter_mut()
+                    .filter_map(|stage| stage.end.as_mut())
+                {
                     end.made.clear();
                 }
                 at(&of.at)
@@ -745,7 +762,9 @@ impl PlaceState {
                     selector: selector(&of.selector),
                     control: of.control.0.clone(),
                 };
-                self.control_done(of.control.0.as_ref(), |name| stream_set(name, &of.stream, &from));
+                self.control_done(of.control.0.as_ref(), |name| {
+                    stream_set(name, &of.stream, &from)
+                });
                 at(&of.at)
             }
             BaseRevisionChanged(of) => {
@@ -969,7 +988,9 @@ impl PlaceState {
                     }
                 }
                 // A start read never begun goes on as it was before that.
-                let begun = self.start_of(&of.run_id).is_some_and(|of| of.begun_at.is_some());
+                let begun = self
+                    .start_of(&of.run_id)
+                    .is_some_and(|of| of.begun_at.is_some());
                 let state = match begun {
                     true => StageState::Begun,
                     false => StageState::Starting,
@@ -1221,7 +1242,10 @@ impl PlaceState {
     fn place_fixes(&mut self) {
         let place = &self.held.place;
         let base = &place.id.0;
-        let kind = place.fixes_as.as_ref().map_or(&place.kind.name, |of| &of.identity.name);
+        let kind = place
+            .fixes_as
+            .as_ref()
+            .map_or(&place.kind.name, |of| &of.identity.name);
         let folder = base.rfind('/').map_or("", |at| &base[..=at]);
         for fix in &mut self.held.fixes {
             fix.place = PlaceId::new(format!("{folder}{kind}--{}", fix.name));
@@ -1328,7 +1352,11 @@ impl PlaceState {
     fn stand_unready(&mut self, at: Seconds) {
         let held = &mut self.held;
         let failed = held.readiness.failed().is_some() && !held.place.kind.starts_unready;
-        let first = if held.chart.is_some() { held.stages.len() } else { 1 };
+        let first = if held.chart.is_some() {
+            held.stages.len()
+        } else {
+            1
+        };
         for stage in held.stages.iter_mut().take(first) {
             match stage.state {
                 StageState::NotReached if failed => put(stage, StageState::WaitingOnReadiness, at),
@@ -1432,7 +1460,11 @@ impl PlaceState {
                     *kept = None;
                 }
             }
-            ("create_place", _) => self.held.phase = Phase::Making { by: of.act.to_string() },
+            ("create_place", _) => {
+                self.held.phase = Phase::Making {
+                    by: of.act.to_string(),
+                }
+            }
             ("hand_words", Some(run_id)) => {
                 let began = at(&of.at);
                 if let Some(start) = self.start_of(run_id) {
@@ -1647,8 +1679,7 @@ impl PlaceState {
             "round" => {
                 if let Some(index) = of.stage.0.as_deref().and_then(|name| self.stage_at(name)) {
                     self.held.stages[index].round = Some(RoundHeld {
-                        began: u64::try_from(of.round_from.unwrap_or_default())
-                            .unwrap_or_default(),
+                        began: u64::try_from(of.round_from.unwrap_or_default()).unwrap_or_default(),
                         since,
                         waiting: vec![],
                         unread: None,
@@ -1775,7 +1806,11 @@ impl PlaceState {
                 if let Some(round) = index.and_then(|at| self.held.stages[at].round.as_mut()) {
                     round.unread = words;
                     if of.waiting.is_some() {
-                        round.waiting = of.entries.iter().map(|entry| entry.id.to_string()).collect();
+                        round.waiting = of
+                            .entries
+                            .iter()
+                            .map(|entry| entry.id.to_string())
+                            .collect();
                     }
                 }
             }
@@ -2028,7 +2063,11 @@ impl PlaceState {
         });
         let ran = (of.exit_code.is_some() || of.output_file.is_some()).then(|| Ran {
             exit: of.exit_code.0.and_then(|code| i32::try_from(code).ok()),
-            output: of.output_file.as_deref().and_then(|file| files.file(file)).unwrap_or_default(),
+            output: of
+                .output_file
+                .as_deref()
+                .and_then(|file| files.file(file))
+                .unwrap_or_default(),
         });
         stage.end = Some(StageEnd {
             head: revision_of(&of.head.0),
@@ -2036,7 +2075,10 @@ impl PlaceState {
             words: text_of(files, &of.words),
             needs: of.needs.as_deref().and_then(word),
             addressee: of.addressee.0.clone(),
-            last_words: of.last_words_file.as_deref().and_then(|file| files.file(file)),
+            last_words: of
+                .last_words_file
+                .as_deref()
+                .and_then(|file| files.file(file)),
             commits: of.commits.iter().map(|commit| revision(commit)).collect(),
             screen: None,
             made: read(files, &of.made_file.0).unwrap_or_default(),
@@ -2199,7 +2241,9 @@ impl PlaceState {
 
     fn queued(&mut self, of: &v10::SubmissionQueued) -> Seconds {
         let submission = &mut self.held.submission;
-        submission.earlier.retain(|one| Some(&one.id) != of.entry.0.as_ref());
+        submission
+            .earlier
+            .retain(|one| Some(&one.id) != of.entry.0.as_ref());
         for one in &mut submission.earlier {
             one.replaced = true;
         }
@@ -2295,7 +2339,10 @@ impl PlaceState {
             PlaceUnregistered(_) => self.registered = false,
             CheckoutRegistered(of) => {
                 let within = format!("{}/", self.held.place.location);
-                let folder = of.folder_path.strip_prefix(&within).unwrap_or(&of.folder_path);
+                let folder = of
+                    .folder_path
+                    .strip_prefix(&within)
+                    .unwrap_or(&of.folder_path);
                 let folder = folder.to_string();
                 if let Some(checkout) = self.checkout(*of.checkout) {
                     checkout.repository = of.repository_path.to_string();
@@ -2311,7 +2358,12 @@ impl PlaceState {
                     .filter_map(|stage| stage.start.as_ref()?.terminal.as_ref())
                     .find(|held| held.profile == *of.terminal)
                     .map_or(NamedBy::Neither, |held| held.from);
-                if !self.held.terminals.iter().any(|held| held.profile == *of.terminal) {
+                if !self
+                    .held
+                    .terminals
+                    .iter()
+                    .any(|held| held.profile == *of.terminal)
+                {
                     self.held.terminals.push(ProfileHeld {
                         profile: of.terminal.to_string(),
                         from,
@@ -2325,7 +2377,10 @@ impl PlaceState {
                     start.secret = secret.unwrap_or_default();
                     start.printed = printed;
                     if *of.terminal != *NO_TERMINAL {
-                        let from = start.terminal.as_ref().map_or(NamedBy::Neither, |of| of.from);
+                        let from = start
+                            .terminal
+                            .as_ref()
+                            .map_or(NamedBy::Neither, |of| of.from);
                         start.terminal = Some(ProfileHeld {
                             profile: of.terminal.to_string(),
                             from,
@@ -2430,21 +2485,23 @@ impl PlaceState {
             ended_quiet: at_of(&of.ended_quiet_at.0),
             exited: of.exited.is_some(),
         };
-        self.looks.insert((of.run_id.to_string(), count(*of.resume)), look);
+        self.looks
+            .insert((of.run_id.to_string(), count(*of.resume)), look);
         let Some(start) = self.local_start(&of.run_id, *of.resume) else {
             return;
         };
         start.first_quiet = at_of(&of.quiet_since_at.0);
         start.asking_since = at_of(&of.asking_since_at.0);
-        start.waiting_read = at_of(&of.waiting_since_at.0).map(|since| WaitingRead {
-            since,
-            at: read_at,
-        });
+        start.waiting_read =
+            at_of(&of.waiting_since_at.0).map(|since| WaitingRead { since, at: read_at });
         start.unread_since = at_of(&of.unread_since_at.0);
         start.own_work_since = at_of(&of.own_work_since_at.0);
         start.outlives_since = at_of(&of.outlives_since_at.0);
         start.ended_quiet_at = at_of(&of.ended_quiet_at.0);
-        start.unanswered = of.unanswered_since_at.as_ref().map(|_| UNANSWERED.to_string());
+        start.unanswered = of
+            .unanswered_since_at
+            .as_ref()
+            .map(|_| UNANSWERED.to_string());
         start.observed = of.exited.as_ref().map(|exit| {
             let exit_at = at(&exit.at);
             let code = exit.code.0.and_then(|code| i32::try_from(code).ok());

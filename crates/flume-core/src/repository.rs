@@ -471,9 +471,11 @@ mod tests {
         world
             .kinds
             .set_binding_held("/r", held(true, bound(Some("queue"), Some("change"))));
-        world
-            .kinds
-            .set_kinds_at("/r", &flume_fakes::commit(1), vec![kind("spike", false, true)]);
+        world.kinds.set_kinds_at(
+            "/r",
+            &flume_fakes::commit(1),
+            vec![kind("spike", false, true)],
+        );
         let status = world.engine.repository("/r");
         assert_eq!(
             status.merge_queue,
@@ -521,9 +523,11 @@ mod tests {
                 reason: "no policy at main".into(),
             },
         );
-        world
-            .kinds
-            .set_kinds_at("/r", &flume_fakes::commit(1), vec![kind("spec", false, true)]);
+        world.kinds.set_kinds_at(
+            "/r",
+            &flume_fakes::commit(1),
+            vec![kind("spec", false, true)],
+        );
         let status = world.engine.repository("/r");
         assert_eq!(
             status.merge_queue,

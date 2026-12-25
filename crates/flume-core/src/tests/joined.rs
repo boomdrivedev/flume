@@ -10,7 +10,10 @@ use flume_fakes::{FakeDriveStores, FakeHost, FakeStore};
 fn stores() -> (Stores, Arc<FakeDriveStores>) {
     let drives = Arc::new(FakeDriveStores::default());
     let host = Arc::new(FakeHost::default());
-    (Stores::new(FakeStore::default(), drives.clone(), host), drives)
+    (
+        Stores::new(FakeStore::default(), drives.clone(), host),
+        drives,
+    )
 }
 
 /// The place before its stage's first start, with that start begun, and with

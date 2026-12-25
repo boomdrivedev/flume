@@ -136,12 +136,7 @@ impl Engine {
                     self.failed_end(id, &start.identity, &reason);
                 }
             }
-            self.end_start(
-                id,
-                &start.identity,
-                StartEnds::Stopped,
-                None,
-            );
+            self.end_start(id, &start.identity, StartEnds::Stopped, None);
             return true;
         }
         let reading = self.read_agent(id, &start);
@@ -156,12 +151,7 @@ impl Engine {
                 return false;
             }
         }
-        self.end_start(
-            id,
-            &start.identity,
-            StartEnds::Stopped,
-            None,
-        );
+        self.end_start(id, &start.identity, StartEnds::Stopped, None);
         true
     }
 

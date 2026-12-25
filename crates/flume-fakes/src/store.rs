@@ -105,7 +105,6 @@ impl FakeStore {
     pub fn holds_made(&self, place: &PlaceId) -> bool {
         lock(&self.state).made.contains_key(place)
     }
-
 }
 
 impl FakeStore {

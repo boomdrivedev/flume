@@ -241,6 +241,9 @@ pub struct Engine {
     /// builds, or the engine's own
     /// (an-agent-lives-until-its-machine-sends-its-exit).
     watches: Arc<Watches>,
+    /// The queues of flume host's places, which take each turn of a place;
+    /// none in an engine that takes them itself.
+    turns: Option<Arc<dyn machine::queue::Turns>>,
     /// The memo of each start's life that the status this engine answers
     /// now reads through, so it reads each start's watch once; none
     /// outside a status (one-observation-says-whether-a-starts-agent-lives).
@@ -338,8 +341,7 @@ fn standing_by(resolver: &Arc<dyn Resolver>) -> joined::Standing {
         let of = kind.statechart.as_ref()?;
         let charts = resolver.kinds().read_statechart(of, &held.template).ok()?;
         let state = held.state.state();
-        let decisions =
-            weir_engine::decisions(&charts.chart, &charts.templates, &state).ok()?;
+        let decisions = weir_engine::decisions(&charts.chart, &charts.templates, &state).ok()?;
         let over = chart::is_over(&charts.chart, &state);
         Some((flume_seams::DecisionHeld::of(&decisions), over))
     })
@@ -363,11 +365,7 @@ impl Engine {
         Engine {
             resolver,
             terminal,
-            store: Arc::new(joined::Joined::new(
-                store.clone(),
-                drives.clone(),
-                standing,
-            )),
+            store: Arc::new(joined::Joined::new(store.clone(), drives.clone(), standing)),
             profile: store,
             drives,
             history,
@@ -384,6 +382,7 @@ impl Engine {
             worktree_claims: Arc::default(),
             lapses: Arc::default(),
             watches: Arc::default(),
+            turns: None,
             seen: Mutex::default(),
         }
     }
@@ -483,6 +482,14 @@ impl Engine {
     pub fn with_held_states(self, states: Arc<HeldStates>) -> Engine {
         Engine {
             store: Arc::new(self.store.with_states(states)),
+            ..self
+        }
+    }
+
+    /// The engine whose turns of places the queues `turns` take.
+    pub fn with_turns(self, turns: Arc<dyn machine::queue::Turns>) -> Engine {
+        Engine {
+            turns: Some(turns),
             ..self
         }
     }

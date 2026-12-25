@@ -118,7 +118,10 @@ fn record(turn: &mut Turn, next: &HeldState) {
             let from = checkout.base_from.unwrap_or(BaseFrom::NoOrigin);
             turn.checkout_moved(at, &checkout.revision, from);
         }
-        if let Some(unmoved) = checkout.unmoved.as_ref().filter(|_| was.unmoved != checkout.unmoved)
+        if let Some(unmoved) = checkout
+            .unmoved
+            .as_ref()
+            .filter(|_| was.unmoved != checkout.unmoved)
         {
             turn.checkout_unmoved(at, unmoved.tip.as_ref(), &unmoved.reason);
         }
@@ -165,7 +168,10 @@ fn asked(turn: &mut Turn, next: &HeldState) {
         if was.untaken == stage.untaken || stage.untaken.is_none() {
             continue;
         }
-        let words = stage.untaken.as_ref().and_then(|untaken| untaken.words.clone());
+        let words = stage
+            .untaken
+            .as_ref()
+            .and_then(|untaken| untaken.words.clone());
         let forced = false;
         turn.caller_asked(&CallerAsk::Retry {
             stage: Some(index),
@@ -200,8 +206,16 @@ fn chart(turn: &mut Turn, next: &HeldState) {
     }
     let submission = next.submission.send_backs != turn.submission.send_backs;
     if submission {
-        let (count, words) = (next.submission.send_backs, turn.chart.as_ref().and_then(|chart| chart.words.clone()));
-        turn.sent_back(v10::SentBackSource::Submission, None, count, words.as_deref());
+        let (count, words) = (
+            next.submission.send_backs,
+            turn.chart.as_ref().and_then(|chart| chart.words.clone()),
+        );
+        turn.sent_back(
+            v10::SentBackSource::Submission,
+            None,
+            count,
+            words.as_deref(),
+        );
     }
     for (path, stage) in &chart.stages {
         let held = was.stages.get(path).cloned().unwrap_or_default();
@@ -234,7 +248,10 @@ fn chart(turn: &mut Turn, next: &HeldState) {
 /// The words that the new sessions of the place took of the work that sent
 /// it back.
 fn taken_words(next: &HeldState) -> Option<String> {
-    next.stages.iter().rev().find_map(|stage| stage.sent_back.clone())
+    next.stages
+        .iter()
+        .rev()
+        .find_map(|stage| stage.sent_back.clone())
 }
 
 /// Whether `next`'s run of the stage is the one that the turn's state has.
@@ -308,7 +325,10 @@ fn stands(turn: &mut Turn, index: usize, stage: &StageHeld) {
         }
         StageState::Stopped => turn.stage_stopped(index),
         StageState::Hibernating => {
-            let why = start.hibernated.as_ref().map_or(HibernatedBy::Caller, |of| of.why);
+            let why = start
+                .hibernated
+                .as_ref()
+                .map_or(HibernatedBy::Caller, |of| of.why);
             turn.hibernated(index, why);
         }
         state if state.ends_a_run() || state == StageState::Repeating => {
@@ -321,7 +341,9 @@ fn stands(turn: &mut Turn, index: usize, stage: &StageHeld) {
 
 /// The facts of a run's end that its `StageEnded` says, so a later look at
 /// its screen or its session is no new end.
-fn end_core(stage: &StageHeld) -> Option<(Option<&String>, Option<&String>, Option<StopKind>, bool)> {
+fn end_core(
+    stage: &StageHeld,
+) -> Option<(Option<&String>, Option<&String>, Option<StopKind>, bool)> {
     let end = stage.end.as_ref()?;
     Some((
         end.words.as_ref(),
@@ -352,7 +374,12 @@ fn run_goes_on(turn: &mut Turn, index: usize, was: &StartHeld, start: &StartHeld
             != start.terminal.as_ref().map(|of| &of.profile);
     if registers {
         let terminal = start.terminal.as_ref().map(|of| of.profile.clone());
-        turn.agent_registered(index, &start.secret, terminal.as_deref(), start.printed.as_deref());
+        turn.agent_registered(
+            index,
+            &start.secret,
+            terminal.as_deref(),
+            start.printed.as_deref(),
+        );
     }
     if let Some(record) = start.record.as_ref().filter(|_| was.record != start.record) {
         turn.record_found(index, record);
@@ -416,7 +443,11 @@ fn outcomes(turn: &mut Turn, next: &HeldState) {
             || (held.verdict.is_some() && ours.verdict.is_none() && ours.submits == held.submits);
         if moved {
             for earlier in &ours.earlier {
-                let known = turn.submission.earlier.iter().any(|one| one.id == earlier.id);
+                let known = turn
+                    .submission
+                    .earlier
+                    .iter()
+                    .any(|one| one.id == earlier.id);
                 let verdict = earlier.verdict.as_ref();
                 if let Some(verdict) = verdict.filter(|_| !known) {
                     turn.submission_ended(earlier.submit, verdict, None, &[]);
@@ -433,8 +464,15 @@ fn outcomes(turn: &mut Turn, next: &HeldState) {
             turn.act_ended(&act, v10::ActResult::Done, None);
         }
     }
-    let contested = next.contested.as_ref().map(|of| of.with.clone()).unwrap_or_default();
-    if let Some(verdict) = ours.verdict.as_ref().filter(|_| turn.submission.verdict != ours.verdict)
+    let contested = next
+        .contested
+        .as_ref()
+        .map(|of| of.with.clone())
+        .unwrap_or_default();
+    if let Some(verdict) = ours
+        .verdict
+        .as_ref()
+        .filter(|_| turn.submission.verdict != ours.verdict)
     {
         turn.submission_ended(ours.submits, verdict, ours.onto.as_ref(), &contested);
     }
@@ -482,8 +520,18 @@ fn outcomes(turn: &mut Turn, next: &HeldState) {
             turn.act_ended(&act, v10::ActResult::Failed, None);
         }
     }
-    if let Some(verdict) = take.verdict.as_ref().filter(|_| turn.take.verdict != take.verdict) {
-        turn.take_ended(take.takes, verdict, take.revision.as_ref(), &contested, take.failed_at.as_ref());
+    if let Some(verdict) = take
+        .verdict
+        .as_ref()
+        .filter(|_| turn.take.verdict != take.verdict)
+    {
+        turn.take_ended(
+            take.takes,
+            verdict,
+            take.revision.as_ref(),
+            &contested,
+            take.failed_at.as_ref(),
+        );
     }
     if let Some(words) = take.held.as_ref().filter(|_| turn.take.held != take.held) {
         turn.landing_refused(v10::LandingOf::Take, words);
@@ -498,7 +546,10 @@ fn sent_back(turn: &mut Turn, next: &HeldState) {
     let count = next.submission.send_backs;
     let back = next.stages.iter().enumerate().find(|(index, stage)| {
         stage.sent_back.is_some()
-            && turn.stages.get(*index).is_some_and(|was| was.sent_back != stage.sent_back)
+            && turn
+                .stages
+                .get(*index)
+                .is_some_and(|was| was.sent_back != stage.sent_back)
     });
     if back.is_none() && count == turn.submission.send_backs {
         return;
@@ -521,7 +572,11 @@ fn acts(turn: &mut Turn, next: &HeldState) {
     }
     if ours.submitting && !turn.submission.submitting {
         for earlier in &ours.earlier {
-            let known = turn.submission.earlier.iter().any(|one| one.id == earlier.id);
+            let known = turn
+                .submission
+                .earlier
+                .iter()
+                .any(|one| one.id == earlier.id);
             if let Some(verdict) = earlier.verdict.as_ref().filter(|_| !known) {
                 turn.submission_ended(earlier.submit, verdict, None, &[]);
             }
@@ -570,7 +625,10 @@ fn stage(turn: &mut Turn, next: &HeldState, index: usize) {
         && (was.state, &was.refused_part, &was.refused_setting)
             != (stage.state, &stage.refused_part, &stage.refused_setting)
     {
-        let words = stage.refused_part.as_ref().or(stage.refused_setting.as_ref());
+        let words = stage
+            .refused_part
+            .as_ref()
+            .or(stage.refused_setting.as_ref());
         let words = words.cloned().unwrap_or_default();
         turn.stage_refused(
             index,
@@ -600,7 +658,11 @@ fn room(turn: &mut Turn, index: usize, stage: &StageHeld) {
     }
     let looked = held.is_some_and(|held| {
         (held.live, held.live_unread, held.left)
-            != (room.live.clone(), room.live_unread.clone(), room.left.clone())
+            != (
+                room.live.clone(),
+                room.live_unread.clone(),
+                room.left.clone(),
+            )
     });
     if looked {
         turn.waits_beside(index, &room);
@@ -622,7 +684,10 @@ fn begin(turn: &mut Turn, next: &HeldState, index: usize, start: &StartHeld) {
         may_name: start.may_name.clone(),
         conversation: start.conversation.clone(),
         session: start.session.clone(),
-        stream: start.stream.clone().unwrap_or(next.place.stream.name.clone()),
+        stream: start
+            .stream
+            .clone()
+            .unwrap_or(next.place.stream.name.clone()),
         file: start_file(start),
     });
 }
@@ -687,7 +752,10 @@ fn session(turn: &mut Turn, index: usize, stage: &StageHeld) {
     }
     if was.closed.is_none() {
         if let Some(closed) = &end.closed {
-            let why = stage.start.as_ref().and_then(|start| start.hibernated.as_ref());
+            let why = stage
+                .start
+                .as_ref()
+                .and_then(|start| start.hibernated.as_ref());
             turn.session_closed(index, closed.by, why.map(|of| of.why));
         }
     }
@@ -771,7 +839,10 @@ fn reported(turn: &mut Turn, next: &HeldState) {
 
 /// What the agent said its own work is, on one line.
 fn said(task: &OwnTask) -> String {
-    task.description.as_deref().unwrap_or_default().replace(['\r', '\n'], " ")
+    task.description
+        .as_deref()
+        .unwrap_or_default()
+        .replace(['\r', '\n'], " ")
 }
 
 /// The facts beside the stages: the fixes and the forecast of a base place,
@@ -784,7 +855,11 @@ fn beside(turn: &mut Turn, next: &HeldState) {
         }
     }
     for fix in &next.fixes {
-        let was = turn.fixes.iter().find(|held| held.number == fix.number).cloned();
+        let was = turn
+            .fixes
+            .iter()
+            .find(|held| held.number == fix.number)
+            .cloned();
         if was.is_none() {
             turn.fix_launched(fix);
         }
@@ -828,7 +903,12 @@ fn beside(turn: &mut Turn, next: &HeldState) {
         }
     }
     for done in &next.done_moves {
-        match turn.done_moves.iter().find(|held| held.id == done.id).cloned() {
+        match turn
+            .done_moves
+            .iter()
+            .find(|held| held.id == done.id)
+            .cloned()
+        {
             None => turn.move_claimed(&done.id, done.taken),
             Some(held) if done.taken && !held.taken => turn.move_taken(&done.id),
             Some(_) => {}
@@ -847,7 +927,11 @@ fn beside(turn: &mut Turn, next: &HeldState) {
         turn.terminal_used(&terminal.profile);
     }
     for hold in &next.start_holds {
-        let was = turn.start_holds.iter().find(|held| held.identity == hold.identity).cloned();
+        let was = turn
+            .start_holds
+            .iter()
+            .find(|held| held.identity == hold.identity)
+            .cloned();
         if was.is_none() {
             turn.tracking_started(hold);
         }
@@ -910,7 +994,10 @@ fn waits(turn: &mut Turn, next: &HeldState) {
     let live = next.phase == Phase::Live;
     rounds(turn, next);
     let open = |turn: &Turn, of: fn(&OpenWait) -> bool| {
-        turn.waits.iter().find(|wait| of(wait)).map(|wait| wait.id.clone())
+        turn.waits
+            .iter()
+            .find(|wait| of(wait))
+            .map(|wait| wait.id.clone())
     };
     if turn.contested != next.contested {
         if let Some(id) = open(turn, |wait| wait.contests) {
@@ -1101,8 +1188,12 @@ pub fn unsaid(held: &HeldState, told: &mut HeldState) {
     if let (Phase::Making { by }, Phase::Making { by: told }) = (&held.phase, &mut told.phase) {
         told.clone_from(by);
     }
-    if let (Phase::Tidied { pending_for, .. }, Phase::Tidied { pending_for: told, .. }) =
-        (&held.phase, &mut told.phase)
+    if let (
+        Phase::Tidied { pending_for, .. },
+        Phase::Tidied {
+            pending_for: told, ..
+        },
+    ) = (&held.phase, &mut told.phase)
     {
         told.clone_from(pending_for);
     }
@@ -1230,12 +1321,7 @@ pub fn differences(told: &HeldState, next: &HeldState) -> Vec<String> {
 
 /// Adds to `found` each path under `path` at which `told` and `next`
 /// differ.
-fn differ(
-    path: &str,
-    told: &serde_json::Value,
-    next: &serde_json::Value,
-    found: &mut Vec<String>,
-) {
+fn differ(path: &str, told: &serde_json::Value, next: &serde_json::Value, found: &mut Vec<String>) {
     use serde_json::Value::{Array, Null, Object};
     let under = |key: &str| match path {
         "" => key.to_string(),
@@ -1244,10 +1330,16 @@ fn differ(
     match (told, next) {
         (told, next) if told == next => {}
         (Object(told), Object(next)) => {
-            let keys: std::collections::BTreeSet<&String> = told.keys().chain(next.keys()).collect();
+            let keys: std::collections::BTreeSet<&String> =
+                told.keys().chain(next.keys()).collect();
             for key in keys {
                 let (told, next) = (told.get(key), next.get(key));
-                differ(&under(key), told.unwrap_or(&Null), next.unwrap_or(&Null), found);
+                differ(
+                    &under(key),
+                    told.unwrap_or(&Null),
+                    next.unwrap_or(&Null),
+                    found,
+                );
             }
         }
         (Array(told), Array(next)) if told.len() == next.len() => {

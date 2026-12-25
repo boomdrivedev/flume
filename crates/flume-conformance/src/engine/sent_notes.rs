@@ -155,9 +155,7 @@ pub const ORIGIN: &str = "elaboration:acme/study--cache";
 /// declaring the stream `east`.
 fn studying(world: &World) {
     world.bind_claims();
-    world
-        .kinds
-        .set_kinds(REPOSITORY, vec![study()]);
+    world.kinds.set_kinds(REPOSITORY, vec![study()]);
     stream_on(world, "east", None, 0);
 }
 
@@ -756,9 +754,7 @@ fn a_kind_its_launch_carried(_: &()) -> Outcome {
     let world = World::new();
     studying(&world);
     world.kinds.set_kinds(REPOSITORY, vec![]);
-    world
-        .kinds
-        .set_declaration("study.toml", vec![study()]);
+    world.kinds.set_declaration("study.toml", vec![study()]);
     launched(&world.engine.launch(&Launch {
         declaration: Some("study.toml".into()),
         ..study_launch("cache", "main")

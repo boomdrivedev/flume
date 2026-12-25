@@ -85,7 +85,7 @@ use weir_resident::wait::Watch;
 /// handle. The struct also holds the lock that one commit at a time holds,
 /// and the versions of flume's store that the store was opened speaking.
 pub struct LiveStoreDrive {
-    open: OpenStore,
+    open: Arc<OpenStore>,
     runtime: Handle,
     committing: Mutex<()>,
     spoken: &'static [u32],
@@ -103,13 +103,19 @@ impl LiveStoreDrive {
     /// versions `spoken`.
     pub fn new(open: OpenStore, runtime: Handle, spoken: &'static [u32]) -> LiveStoreDrive {
         LiveStoreDrive {
-            open,
+            open: Arc::new(open),
             runtime,
             committing: Mutex::new(()),
             spoken,
             #[cfg(test)]
             brought: std::sync::atomic::AtomicBool::new(false),
         }
+    }
+
+    /// weir's store, which the queues of its places write to
+    /// ([`super::queues`]).
+    pub(crate) fn opened(&self) -> Arc<OpenStore> {
+        self.open.clone()
     }
 
     /// A wait on the store's offers, takes and declines. It wakes where a
@@ -507,10 +513,14 @@ impl ControlsWait {
 
 impl HostRecords for LiveStoreDrive {
     fn registered(&self) -> Result<Vec<String>, String> {
-        rows(&self.store()?, REGISTERED, &[text(PLACED), text(PLACED), text(UNPLACED)])?
-            .iter()
-            .map(|row| needed(row, "place"))
-            .collect()
+        rows(
+            &self.store()?,
+            REGISTERED,
+            &[text(PLACED), text(PLACED), text(UNPLACED)],
+        )?
+        .iter()
+        .map(|row| needed(row, "place"))
+        .collect()
     }
 
     fn records_of(&self, place: &str) -> Result<Vec<flume_events::host::Event>, String> {
@@ -968,12 +978,7 @@ fn kept_making<E: livestore_schema::Event + serde::Serialize>(
 ) -> Made {
     Ok(vec![statement(
         r#"insert into "place_events" ("place", "name", "args", "makes") values (?, ?, ?, ?)"#,
-        vec![
-            text(place),
-            text(E::NAME),
-            text(&args_of(event)?),
-            text(id),
-        ],
+        vec![text(place), text(E::NAME), text(&args_of(event)?), text(id)],
     )])
 }
 
@@ -1351,7 +1356,9 @@ pub fn schema() -> SchemaBuilder {
             let (stream, place, priority) = match &e.control {
                 v1::ControlAct::Pause { stream }
                 | v1::ControlAct::Resume { stream }
-                | v1::ControlAct::Drain { stream } => (text(stream), SqlValue::Null, SqlValue::Null),
+                | v1::ControlAct::Drain { stream } => {
+                    (text(stream), SqlValue::Null, SqlValue::Null)
+                }
                 v1::ControlAct::Reprioritise { place, priority } => {
                     (SqlValue::Null, text(place), number(*priority))
                 }
@@ -1360,15 +1367,23 @@ pub fn schema() -> SchemaBuilder {
                 }
             };
             let mut made = match &e.control {
-                v1::ControlAct::Reprioritise { place, .. }
-                | v1::ControlAct::Move { place, .. } => kept(place, &e)?,
+                v1::ControlAct::Reprioritise { place, .. } | v1::ControlAct::Move { place, .. } => {
+                    kept(place, &e)?
+                }
                 _ => vec![],
             };
             made.push(statement(
                 r#"insert into "controls" ("id", "act", "stream", "place", "priority", "asked_at")
                    values (?, ?, ?, ?, ?, ?)
                    on conflict ("id") do nothing"#,
-                vec![text(&e.id), text(&act), stream, place, priority, text(&e.at)],
+                vec![
+                    text(&e.id),
+                    text(&act),
+                    stream,
+                    place,
+                    priority,
+                    text(&e.at),
+                ],
             ));
             Ok(made)
         })

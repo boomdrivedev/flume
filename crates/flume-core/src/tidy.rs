@@ -51,9 +51,7 @@
 use crate::base::base_place;
 use crate::machine::asks::requests::{TidyKept, WorktreeGone};
 use crate::start::Starts;
-use crate::{
-    Answer, BranchKept, Engine, KeptPlace, TerminalTidied, Tidied, WorktreeClaimKept,
-};
+use crate::{Answer, BranchKept, Engine, KeptPlace, TerminalTidied, Tidied, WorktreeClaimKept};
 use flume_seams::*;
 
 /// The commit that the place's work ended at with nothing left to do; none

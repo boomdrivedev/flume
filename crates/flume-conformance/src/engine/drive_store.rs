@@ -695,11 +695,10 @@ fn status_places(world: &World) -> Result<Vec<(String, PlaceFacts)>, String> {
         .iter()
         .map(|(_, (drive, facts))| (facts.id.clone(), drive.clone()))
         .collect();
-    Ok(
-        read.into_iter()
-            .map(|(_, (_, facts))| (drives[&facts.id].clone(), facts))
-            .collect(),
-    )
+    Ok(read
+        .into_iter()
+        .map(|(_, (_, facts))| (drives[&facts.id].clone(), facts))
+        .collect())
 }
 
 /// Each store gives each place status gives with the same facts, in the
@@ -1585,12 +1584,7 @@ fn watch_writes(world: &World, id: &PlaceId, name: &'static str) -> Seen {
 
 /// Arms the next write of a place to record what stood before it, and to arm
 /// the write after it.
-fn arm(
-    fakes: (Arc<Kept>, Arc<FakeDriveStore>),
-    id: PlaceId,
-    name: &'static str,
-    seen: Seen,
-) {
+fn arm(fakes: (Arc<Kept>, Arc<FakeDriveStore>), id: PlaceId, name: &'static str, seen: Seen) {
     let (store, drive) = fakes.clone();
     fakes.0.before_next_write(move || {
         let taken = taken_of(&drive, name);
@@ -3281,10 +3275,12 @@ fn a_begin_the_store_refuses(_: &()) -> Outcome {
         "the store's waits of two once it refused the begin"
     );
     ensure!(
-        world.drive.commits().iter().any(|(events, taken)| !taken
-            && events
-                .iter()
-                .any(|event| event.name() == ROOM_WAIT_BEGAN)),
+        world
+            .drive
+            .commits()
+            .iter()
+            .any(|(events, taken)| !taken
+                && events.iter().any(|event| event.name() == ROOM_WAIT_BEGAN)),
         "no begin of a wait was asked of the store"
     );
     world.drive.refuse_holding(ROOM_WAIT_BEGAN, None);
@@ -3316,7 +3312,11 @@ fn a_runs_start_says_it_runs_an_agent(_: &()) -> Outcome {
         .filter(|event| event.name().ends_with(".StageStarted"))
         .map(|event| {
             let start = event.args();
-            (event.name(), start["stage"].clone(), start["command"].clone())
+            (
+                event.name(),
+                start["stage"].clone(),
+                start["command"].clone(),
+            )
         })
         .collect();
     ensure_eq!(

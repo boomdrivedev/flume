@@ -3,13 +3,11 @@
 //!
 //! - A place's id in the store, and the drive that a place goes to.
 //! - What the store holds of a place.
-//! - The events of a place's questions that bring the store into line with
-//!   the held state.
-//! - The events that the acts commit.
+//! - The questions that a place's state asks, with the moves that each
+//!   takes.
 //!
 //! The act that makes a launch, an end of a place, a run of a stage or an
-//! end of a run commits it. The task that brings the store into line with
-//! the held state never commits them
+//! end of a run commits it, and no other task does
 //! (each-event-of-a-place-holds-its-own-facts,
 //! a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone).
 
@@ -437,17 +435,6 @@ pub fn by_key<T>(items: Vec<T>, key: impl Fn(&T) -> &String) -> Vec<T> {
         kept.entry(key(&item).clone()).or_insert(item);
     }
     kept.into_values().collect()
-}
-
-/// How far on a phase is: a place made, live, over, gone, then tidied.
-pub(crate) fn phase_rank(phase: &Phase) -> u8 {
-    match phase {
-        Phase::Making { .. } => 0,
-        Phase::Live => 1,
-        Phase::Over { .. } => 2,
-        Phase::Gone { .. } => 3,
-        Phase::Tidied { .. } => 4,
-    }
 }
 
 impl crate::Engine {

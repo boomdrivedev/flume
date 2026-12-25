@@ -12,7 +12,7 @@
 //! fold of the asks and their answers, and the guard of a commit's answers
 //! (a-live-control-is-the-clouds-on-every-host).
 
-use crate::{v1, v2, v10, v3, v8, Event};
+use crate::{v1, v10, v2, v3, v8, Event};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -27,7 +27,7 @@ pub struct LeaseFacts {
 /// A place's launch, as `PlaceLaunched` gives it. It holds the place's name
 /// and the kind's identity, as the kind's source spells it. It also holds
 /// the repository, the branch, the base and `launched_at`, the launch's
-/// time. A launch of version 3 also holds the place's stream and its
+/// time. A launch of version 3 or 10 also holds the place's stream and its
 /// priority at the launch, and one of version 1 holds neither
 /// (flumes-store-records-each-wait-for-room-and-each-priority).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -76,7 +76,7 @@ pub struct StageFacts {
 /// flume reads it back.
 pub use crate::v8::StageStartedRuns as Runs;
 
-/// A run of a stage, as `StageStarted` of either version gives it. It holds the run's id, its
+/// A run of a stage, as `StageStarted` of any version gives it. It holds the run's id, its
 /// number within the stage from 1, and the time when flume took its start.
 /// It holds each end of the run in order of number.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,7 +99,7 @@ pub struct RoomWaitFacts {
     pub ended_at: Option<String>,
 }
 
-/// An end of a run, as `StageEnded` of either version gives it. It holds
+/// An end of a run, as `StageEnded` of any version gives it. It holds
 /// the end's number within the run from 1, its outcome, and the time when
 /// flume read it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -582,15 +582,21 @@ impl Places {
             began_at: at.to_string(),
             ended_at: None,
         };
-        let at = place.waits.partition_point(|held| {
-            (&held.stage, &held.began_at) <= (&wait.stage, &wait.began_at)
-        });
+        let at = place
+            .waits
+            .partition_point(|held| (&held.stage, &held.began_at) <= (&wait.stage, &wait.began_at));
         place.waits.insert(at, wait);
     }
 
     fn wait_ended(&mut self, place: &str, stage: &str, at: &str) {
-        let waits = self.places.get_mut(place).map(|place| place.waits.iter_mut());
-        let mut open = waits.into_iter().flatten().filter(|wait| wait.ended_at.is_none());
+        let waits = self
+            .places
+            .get_mut(place)
+            .map(|place| place.waits.iter_mut());
+        let mut open = waits
+            .into_iter()
+            .flatten()
+            .filter(|wait| wait.ended_at.is_none());
         if let Some(wait) = open.find(|wait| wait.stage == stage) {
             wait.ended_at = Some(at.to_string());
         }
@@ -681,7 +687,8 @@ impl Places {
     ///   held.
     ///
     /// The error names the place, the stage and run, the run, the question
-    /// or the move. Every other event passes, a delivery's event of
+    /// or the move. Every other event passes: an event of version 10, which
+    /// the turn of its place decides on the place's own state, a delivery's event of
     /// version 4 or 9, a host's decline of version 5, an account's reading of
     /// version 6, an offer of version 7, a member's signed claim of a move
     /// and the live controls among them, since [`Controls::admit`] guards a control's answers. A move's
@@ -988,6 +995,10 @@ impl Places {
     ///   answer of the move changes nothing, as [`Controls::admit`] takes
     ///   none
     ///   (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents).
+    /// - Each event of version 10 of a launch, an end, a priority, a wait for
+    ///   room, a run, its end, a question or its answer does as the older
+    ///   event of the same fact does. `PlaceStreamChanged` sets the place's
+    ///   stream (each-place-is-a-state-machine-built-from-its-events).
     ///
     /// Any other run or end, and any event of a place that does not exist,
     /// changes nothing. An offer, a lease and every other live control and
@@ -1723,7 +1734,7 @@ fn hold_of(held: &v1::QuestionHeld) -> HoldFacts {
 
 impl Event {
     /// The launch that the event holds, as a place's facts hold it: a
-    /// `PlaceLaunched` of version 1 or 3; none for any other event. It joins
+    /// `PlaceLaunched` of version 1, 3 or 10; none for any other event. It joins
     /// nothing to the event's own facts
     /// (each-event-of-a-place-holds-its-own-facts).
     pub fn launch(&self) -> Option<LaunchFacts> {
@@ -1736,7 +1747,7 @@ impl Event {
     }
 
     /// The end that the event holds, as a place's facts hold it: a
-    /// `PlaceEnded`; none for any other event.
+    /// `PlaceEnded` of version 1 or 10; none for any other event.
     pub fn end(&self) -> Option<EndedFacts> {
         match self {
             Event::PlaceEnded(ended) => Some(ended_of(ended)),

@@ -154,7 +154,9 @@ fn waiting(why: Waits, words: Option<&str>) -> HeldState {
 /// The questions of the place `document`, as its held state gives them.
 fn questions(document: &HeldState) -> Vec<QuestionFacts> {
     let questions = held_questions(document).into_iter();
-    by_key(questions.map(|question| question.facts).collect(), |of| &of.key)
+    by_key(questions.map(|question| question.facts).collect(), |of| {
+        &of.key
+    })
 }
 
 #[test]
@@ -279,7 +281,6 @@ fn a_questions_id_is_a_uuid_version_7_of_its_time() {
     let stop_short = &questions(&document)[0];
     assert_eq!(millis_of(&stop_short.id), (SINCE + 60) * 1000);
     assert_eq!(stop_short.asked_at, rfc3339_of(SINCE + 60));
-
 }
 
 /// The place of telemetry's units under the trace `ONE`, its code stage

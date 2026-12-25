@@ -289,13 +289,7 @@ impl Engine {
             (Self::address_of(&held).as_deref() == Some(address))
                 .then(|| (held.place.id.clone(), index))
         })?;
-        match self.resume_stage(
-            &id,
-            index,
-            ResumedBy::Delivery,
-            None,
-            Resuming::Hibernating,
-        ) {
+        match self.resume_stage(&id, index, ResumedBy::Delivery, None, Resuming::Hibernating) {
             Ok(()) => Some(id),
             Err(why) => {
                 self.log(&format!(

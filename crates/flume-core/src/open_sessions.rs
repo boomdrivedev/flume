@@ -35,9 +35,7 @@
 //! its answer still.
 
 use crate::acts::{asked, Answering, Taking};
-use crate::machine::asks::requests::{
-    LeftInPane, SessionAnswered, SessionEnded, SessionLetGo,
-};
+use crate::machine::asks::requests::{LeftInPane, SessionAnswered, SessionEnded, SessionLetGo};
 use crate::reading::AgentReading;
 use crate::start::Starts;
 use crate::{Answer, Engine, ANSWER_BOUND};

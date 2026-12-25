@@ -169,15 +169,24 @@ pub fn fix_cause(of: &FixCause) -> v10::FixCause {
             Some(onto.0.clone()),
             None,
         ),
-        FixCause::Failed { submission } => {
-            (v10::FixCauseKind::SubmissionFailed, None, None, Some(submission))
-        }
-        FixCause::Conflicted { submission } => {
-            (v10::FixCauseKind::SubmissionConflicted, None, None, Some(submission))
-        }
-        FixCause::TakeConflicted { submission } => {
-            (v10::FixCauseKind::TakeConflicted, None, None, Some(submission))
-        }
+        FixCause::Failed { submission } => (
+            v10::FixCauseKind::SubmissionFailed,
+            None,
+            None,
+            Some(submission),
+        ),
+        FixCause::Conflicted { submission } => (
+            v10::FixCauseKind::SubmissionConflicted,
+            None,
+            None,
+            Some(submission),
+        ),
+        FixCause::TakeConflicted { submission } => (
+            v10::FixCauseKind::TakeConflicted,
+            None,
+            None,
+            Some(submission),
+        ),
         FixCause::TakeFailed { submission } => {
             (v10::FixCauseKind::TakeFailed, None, None, Some(submission))
         }
@@ -256,7 +265,11 @@ fn difference(of: &Unsettled) -> v10::SettingsDifference {
         mode: of
             .mode
             .as_ref()
-            .map(|mode| mode.began.clone().unwrap_or(super::state::NO_MODE.to_string()))
+            .map(|mode| {
+                mode.began
+                    .clone()
+                    .unwrap_or(super::state::NO_MODE.to_string())
+            })
             .into(),
         process: of.process.into(),
         program: of.program.into(),
@@ -310,7 +323,10 @@ fn binding(of: &Binding) -> v10::Binding {
 
 /// `of` where it is a fingerprint, or its own fingerprint.
 fn digest(of: &str) -> String {
-    let plain = of.len() == 64 && of.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
+    let plain = of.len() == 64
+        && of
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
     match plain {
         true => of.to_string(),
         false => fingerprint(of),
@@ -388,14 +404,22 @@ fn launch_event(
         cause: given.cause.clone().into(),
         claims_origin: place.claims_origin.clone().into(),
         declared_by: enumed(&place.declared),
-        fix_kind: place.fixes_as.as_ref().map(|of| name(&of.identity.spelled)).into(),
+        fix_kind: place
+            .fixes_as
+            .as_ref()
+            .map(|of| name(&of.identity.spelled))
+            .into(),
         fix_of: place
             .fix_of
             .as_ref()
             .map(|of| v10::FixRefOrNoneInner {
                 cause: fix_cause(&of.cause),
                 fix: i64::from(of.number).into(),
-                place: given.of_place.clone().unwrap_or_else(|| given_id(&of.place)).into(),
+                place: given
+                    .of_place
+                    .clone()
+                    .unwrap_or_else(|| given_id(&of.place))
+                    .into(),
             })
             .into(),
         follows_takes: next.take.follows.into(),
@@ -437,7 +461,11 @@ fn launch_event(
                 entry: big(of.entry).into(),
                 notes: big(of.notes).into(),
                 origin: name(&of.origin).into(),
-                place: given.of_place.clone().unwrap_or_else(|| given_id(&of.place)).into(),
+                place: given
+                    .of_place
+                    .clone()
+                    .unwrap_or_else(|| given_id(&of.place))
+                    .into(),
                 stem: name(&of.stem).into(),
             })
             .into(),
@@ -448,12 +476,20 @@ fn launch_event(
         priority_control: next.priority_from.control.clone().into(),
         priority_source: enumed(&next.priority_from.from),
         promotion_policy: v10::PromotionPolicy::Auto,
-        recipients: place.recipients.iter().map(|to| to.clone().into()).collect(),
+        recipients: place
+            .recipients
+            .iter()
+            .map(|to| to.clone().into())
+            .collect(),
         recipients_source: recipients_source(place.recipients_from.as_ref()),
         repository: place.address.clone().into(),
         role: next.role.clone().into(),
         settings_file: texts.json(&settings).into(),
-        stages: next.stages.iter().map(|stage| stage.name.clone().into()).collect(),
+        stages: next
+            .stages
+            .iter()
+            .map(|stage| stage.name.clone().into())
+            .collect(),
         stall_after_seconds: big(next.stall_after).into(),
         stream: place.stream.name.clone().into(),
         stream_control: place.stream.control.clone().into(),
@@ -644,8 +680,7 @@ impl<'a> Turn<'a> {
     /// The fingerprint of `text`, which the turn's materials take.
     pub fn material(&mut self, text: &str) -> String {
         let fingerprint = fingerprint(text);
-        self.materials
-            .insert(fingerprint.clone(), text.to_string());
+        self.materials.insert(fingerprint.clone(), text.to_string());
         fingerprint
     }
 
@@ -672,12 +707,12 @@ impl<'a> Turn<'a> {
     /// two differ.
     fn cleaned(&mut self, words: &str) -> Text {
         let cleaned = clean(words, &self.given.known);
-        let file = cleaned.differs.then(|| {
-            match holds_secret(words, &self.given.known) {
+        let file = cleaned
+            .differs
+            .then(|| match holds_secret(words, &self.given.known) {
                 true => self.hidden(words),
                 false => self.material(words),
-            }
-        });
+            });
         Text {
             words: cleaned.words,
             file,
@@ -747,14 +782,17 @@ impl<'a> Turn<'a> {
         let named = stage.map(|index| self.stage_name(index));
         let run_id = stage.and_then(|index| self.state.current_run(index).map(str::to_string));
         let given = given.map(|of| self.hidden(&serde_json::to_string(of).unwrap_or_default()));
-        drive!(self, ActStarted {
-            act: act.clone(),
-            kind: kind,
-            stage: named,
-            run_id: run_id,
-            given_file: given,
-            limit_seconds: big(limit),
-        });
+        drive!(
+            self,
+            ActStarted {
+                act: act.clone(),
+                kind: kind,
+                stage: named,
+                run_id: run_id,
+                given_file: given,
+                limit_seconds: big(limit),
+            }
+        );
         act
     }
 
@@ -784,11 +822,14 @@ impl<'a> Turn<'a> {
 
     pub fn act_ended(&mut self, act: &str, result: v10::ActResult, words: Option<&str>) {
         let words = self.text_or(words);
-        drive!(self, ActEnded {
-            act: act.to_string(),
-            result: result,
-            words: words,
-        });
+        drive!(
+            self,
+            ActEnded {
+                act: act.to_string(),
+                result: result,
+                words: words,
+            }
+        );
     }
 
     /// The end of the act `act` that a tidy ran, which something keeps from
@@ -799,30 +840,39 @@ impl<'a> Turn<'a> {
             file: Some(file).into(),
             words: clean(words, &self.given.known).words.into(),
         }));
-        drive!(self, ActEnded {
-            act: act.to_string(),
-            result: v10::ActResult::Failed,
-            words: words,
-        });
+        drive!(
+            self,
+            ActEnded {
+                act: act.to_string(),
+                result: v10::ActResult::Failed,
+                words: words,
+            }
+        );
     }
 
     pub fn readiness_step(&mut self, act: &str, step: &ReadyStep) {
         let output = (!step.words.is_empty()).then(|| self.hidden(&step.words));
-        drive!(self, ReadinessStepFinished {
-            act: act.to_string(),
-            step: name(&step.step),
-            passed: step.passed,
-            output_file: output,
-        });
+        drive!(
+            self,
+            ReadinessStepFinished {
+                act: act.to_string(),
+                step: name(&step.step),
+                passed: step.passed,
+                output_file: output,
+            }
+        );
     }
 
     // The place's life.
 
     pub fn created(&mut self, act: &str, revision: &Revision) {
-        drive!(self, PlaceCreated {
-            act: act.to_string(),
-            revision: revision.0.clone(),
-        });
+        drive!(
+            self,
+            PlaceCreated {
+                act: act.to_string(),
+                revision: revision.0.clone(),
+            }
+        );
     }
 
     pub fn ended(&mut self, over: &Over, words: Option<&str>, head: Option<&Revision>) {
@@ -848,17 +898,25 @@ impl<'a> Turn<'a> {
     ) {
         let words = self.text_or(words);
         let launch = self.state.lease.as_ref().map(|lease| lease.launch.clone());
-        drive!(self, PlaceEnded {
-            commit: commit,
-            head: revision_or(head),
-            launch: launch,
-            outcome: outcome,
-            words: words,
-        });
+        drive!(
+            self,
+            PlaceEnded {
+                commit: commit,
+                head: revision_or(head),
+                launch: launch,
+                outcome: outcome,
+                words: words,
+            }
+        );
     }
 
     pub fn removed(&mut self, act: &str) {
-        drive!(self, PlaceRemoved { act: act.to_string() });
+        drive!(
+            self,
+            PlaceRemoved {
+                act: act.to_string()
+            }
+        );
     }
 
     pub fn tidied(&mut self) {
@@ -866,11 +924,14 @@ impl<'a> Turn<'a> {
     }
 
     pub fn priority_changed(&mut self, priority: i64, from: &PriorityHeld) {
-        drive!(self, PlacePriorityChanged {
-            priority: priority,
-            source: enumed::<v10::PrioritySource>(&from.from),
-            control: from.control.clone(),
-        });
+        drive!(
+            self,
+            PlacePriorityChanged {
+                priority: priority,
+                source: enumed::<v10::PrioritySource>(&from.from),
+                control: from.control.clone(),
+            }
+        );
     }
 
     pub fn stream_changed(&mut self, stream: &StreamHeld) {
@@ -878,47 +939,64 @@ impl<'a> Turn<'a> {
             kind: of.kind.clone().into(),
             repository: of.repository.clone().into(),
         });
-        drive!(self, PlaceStreamChanged {
-            stream: stream.name.clone(),
-            source: enumed::<v10::StreamSource>(&stream.from),
-            selector: selector,
-            control: stream.control.clone(),
-        });
+        drive!(
+            self,
+            PlaceStreamChanged {
+                stream: stream.name.clone(),
+                source: enumed::<v10::StreamSource>(&stream.from),
+                selector: selector,
+                control: stream.control.clone(),
+            }
+        );
     }
 
     pub fn base_changed(&mut self, revision: &Revision, from: BaseFrom) {
-        drive!(self, BaseRevisionChanged {
-            revision: revision.0.clone(),
-            source: enumed::<v10::BaseSource>(&from),
-        });
+        drive!(
+            self,
+            BaseRevisionChanged {
+                revision: revision.0.clone(),
+                source: enumed::<v10::BaseSource>(&from),
+            }
+        );
     }
 
     pub fn checkout_added(&mut self, at: usize, checkout: &CheckoutHeld) {
-        drive!(self, CheckoutAdded {
-            address: checkout.address.clone(),
-            base: checkout.base.clone(),
-            binding: binding(&checkout.binding),
-            checkout: whole(at),
-            revision: checkout.revision.0.clone(),
-            source: enumed::<v10::BaseSource>(&checkout.base_from.unwrap_or(BaseFrom::NoOrigin)),
-        });
+        drive!(
+            self,
+            CheckoutAdded {
+                address: checkout.address.clone(),
+                base: checkout.base.clone(),
+                binding: binding(&checkout.binding),
+                checkout: whole(at),
+                revision: checkout.revision.0.clone(),
+                source: enumed::<v10::BaseSource>(
+                    &checkout.base_from.unwrap_or(BaseFrom::NoOrigin)
+                ),
+            }
+        );
     }
 
     pub fn checkout_moved(&mut self, checkout: usize, revision: &Revision, from: BaseFrom) {
-        drive!(self, CheckoutMoved {
-            checkout: whole(checkout),
-            revision: revision.0.clone(),
-            source: enumed::<v10::BaseSource>(&from),
-        });
+        drive!(
+            self,
+            CheckoutMoved {
+                checkout: whole(checkout),
+                revision: revision.0.clone(),
+                source: enumed::<v10::BaseSource>(&from),
+            }
+        );
     }
 
     pub fn checkout_unmoved(&mut self, checkout: usize, tip: Option<&Revision>, why: &str) {
         let words = self.text(why);
-        drive!(self, CheckoutMoveFailed {
-            checkout: whole(checkout),
-            tip: revision_or(tip),
-            words: words,
-        });
+        drive!(
+            self,
+            CheckoutMoveFailed {
+                checkout: whole(checkout),
+                tip: revision_or(tip),
+                words: words,
+            }
+        );
     }
 
     // A statechart.
@@ -952,20 +1030,26 @@ impl<'a> Turn<'a> {
                 })
             })
             .collect();
-        drive!(self, TransitionApplied {
-            transition: id.to_string(),
-            regions: regions,
-            counters: counters,
-            set_aside: set_aside,
-        });
+        drive!(
+            self,
+            TransitionApplied {
+                transition: id.to_string(),
+                regions: regions,
+                counters: counters,
+                set_aside: set_aside,
+            }
+        );
     }
 
     pub fn stage_entered(&mut self, stage: &str, entry: u32, made: usize) {
-        drive!(self, StageEntered {
-            stage: stage.to_string(),
-            entry: i64::from(entry),
-            made_count: whole(made),
-        });
+        drive!(
+            self,
+            StageEntered {
+                stage: stage.to_string(),
+                entry: i64::from(entry),
+                made_count: whole(made),
+            }
+        );
     }
 
     pub fn session_added(&mut self, session: &ChartSession, sent_back: Option<String>) {
@@ -976,22 +1060,28 @@ impl<'a> Turn<'a> {
             command: session.command.clone(),
             sent_back,
         });
-        drive!(self, SessionAdded {
-            stage: session.stage.clone(),
-            entry: i64::from(session.entry),
-            session: i64::from(session.n),
-            declaration_file: file,
-        });
+        drive!(
+            self,
+            SessionAdded {
+                stage: session.stage.clone(),
+                entry: i64::from(session.entry),
+                session: i64::from(session.n),
+                declaration_file: file,
+            }
+        );
     }
 
     pub fn decision_answered(&mut self, given: &AnswerGiven, waits: &[Work]) {
-        drive!(self, DecisionAnswered {
-            answer: given.answer.clone(),
-            answer_id: given.id.clone(),
-            by: given.by.clone(),
-            region: given.region.clone(),
-            waits: waits.iter().map(work).collect::<Vec<_>>(),
-        });
+        drive!(
+            self,
+            DecisionAnswered {
+                answer: given.answer.clone(),
+                answer_id: given.id.clone(),
+                by: given.by.clone(),
+                region: given.region.clone(),
+                waits: waits.iter().map(work).collect::<Vec<_>>(),
+            }
+        );
     }
 
     pub fn sent_back(
@@ -1002,12 +1092,15 @@ impl<'a> Turn<'a> {
         words: Option<&str>,
     ) {
         let words = self.text_or(words);
-        drive!(self, WorkSentBack {
-            stage: stage.map(str::to_string),
-            source: source,
-            count: i64::from(count),
-            words: words,
-        });
+        drive!(
+            self,
+            WorkSentBack {
+                stage: stage.map(str::to_string),
+                source: source,
+                count: i64::from(count),
+                words: words,
+            }
+        );
     }
 
     // Waits.
@@ -1037,23 +1130,34 @@ impl<'a> Turn<'a> {
             made_count: whole(of.made_from).into(),
             run: i64::from(of.start.max(1)).into(),
         });
-        drive!(self, RoomWaitBegan {
-            stage: stage.clone(),
-            counted: counted,
-            words: words,
-            carry: carry,
-        });
-        local!(self, StageOrdered {
-            stage: stage,
-            order: big(room.order),
-        });
+        drive!(
+            self,
+            RoomWaitBegan {
+                stage: stage.clone(),
+                counted: counted,
+                words: words,
+                carry: carry,
+            }
+        );
+        local!(
+            self,
+            StageOrdered {
+                stage: stage,
+                order: big(room.order),
+            }
+        );
         self.waits_beside(index, room);
     }
 
     /// What a look read of what the stage at `index` waits beside.
     pub fn waits_beside(&mut self, index: usize, room: &RoomWait) {
         let left = room.left.as_ref().map(|_| LEFT);
-        self.conversation_processes(index, &room.live, room.live_unread.as_deref(), left.as_ref());
+        self.conversation_processes(
+            index,
+            &room.live,
+            room.live_unread.as_deref(),
+            left.as_ref(),
+        );
     }
 
     pub fn room_wait_ended(&mut self, index: usize) {
@@ -1099,23 +1203,26 @@ impl<'a> Turn<'a> {
             repository: of.repository.clone().into(),
             soak_time: of.soak_time.clone().into(),
         });
-        drive!(self, WaitBegan {
-            wait: id.clone(),
-            on: on,
-            work: named,
-            question: wait.question,
-            stage: wait.stage,
-            run_id: wait.run_id,
-            move_: wait.on_move.map(str::to_string),
-            since_at: time(wait.since),
-            words: words,
-            tasks: tasks,
-            entries: entries(&wait.entries),
-            contest: contest,
-            blocked_branch: blocked,
-            round_from: wait.round_from.map(big),
-            origin: wait.origin,
-        });
+        drive!(
+            self,
+            WaitBegan {
+                wait: id.clone(),
+                on: on,
+                work: named,
+                question: wait.question,
+                stage: wait.stage,
+                run_id: wait.run_id,
+                move_: wait.on_move.map(str::to_string),
+                since_at: time(wait.since),
+                words: words,
+                tasks: tasks,
+                entries: entries(&wait.entries),
+                contest: contest,
+                blocked_branch: blocked,
+                round_from: wait.round_from.map(big),
+                origin: wait.origin,
+            }
+        );
         id
     }
 
@@ -1127,12 +1234,15 @@ impl<'a> Turn<'a> {
         on: &[Contester],
     ) {
         let words = self.text_or(words);
-        drive!(self, WaitChanged {
-            wait: wait.to_string(),
-            words: words,
-            waiting: waiting.map(whole),
-            entries: entries(on),
-        });
+        drive!(
+            self,
+            WaitChanged {
+                wait: wait.to_string(),
+                words: words,
+                waiting: waiting.map(whole),
+                entries: entries(on),
+            }
+        );
     }
 
     pub fn wait_ended(&mut self, wait: &str, taken: Option<u64>) {
@@ -1145,15 +1255,23 @@ impl<'a> Turn<'a> {
     }
 
     fn wait_over(&mut self, wait: &str, taken: Option<u64>, end: Option<v10::WorkEndOrNoneInner>) {
-        drive!(self, WaitEnded {
-            wait: wait.to_string(),
-            work_end: end,
-            taken: taken.map(big),
-        });
+        drive!(
+            self,
+            WaitEnded {
+                wait: wait.to_string(),
+                work_end: end,
+                taken: taken.map(big),
+            }
+        );
     }
 
     pub fn wait_limit_passed(&mut self, wait: &str) {
-        drive!(self, WaitLimitPassed { wait: wait.to_string() });
+        drive!(
+            self,
+            WaitLimitPassed {
+                wait: wait.to_string()
+            }
+        );
     }
 
     pub fn wait_stalled(
@@ -1164,12 +1282,15 @@ impl<'a> Turn<'a> {
         unread: Option<&str>,
     ) {
         let words = self.text_or(unread);
-        drive!(self, WaitStalled {
-            wait: wait.to_string(),
-            question: question,
-            answerer: answerer,
-            answerer_words: words,
-        });
+        drive!(
+            self,
+            WaitStalled {
+                wait: wait.to_string(),
+                question: question,
+                answerer: answerer,
+                answerer_words: words,
+            }
+        );
     }
 
     // A stage's runs.
@@ -1183,12 +1304,15 @@ impl<'a> Turn<'a> {
     ) {
         let stage = self.stage_name(index);
         let words = self.text(words);
-        drive!(self, StageRefused {
-            stage: stage,
-            part: part.map(name),
-            setting: setting.map(name),
-            words: words,
-        });
+        drive!(
+            self,
+            StageRefused {
+                stage: stage,
+                part: part.map(name),
+                setting: setting.map(name),
+                words: words,
+            }
+        );
     }
 
     /// Writes the start of a run, and answers its id.
@@ -1240,75 +1364,112 @@ impl<'a> Turn<'a> {
         let account = start.account.as_ref();
         let session = start.session.as_ref();
         let label = start.file.label.as_ref();
-        drive!(self, StageStarted {
-            run_id: run_id.clone(),
-            stage: stage,
-            run: i64::from(start.run),
-            command: start.command,
-            program: name(&start.program),
-            settings_from: settings_from,
-            start_file: file,
-            pool: account.map(|of| of.pool.clone()),
-            account: account.map(|of| of.name.clone()),
-            account_source: account.map(|of| spelled(&of.from)),
-            start_head: start.head.0.clone(),
-            made_count: whole(start.made_from),
-            counted: counted,
-            boom_entry: read_entry(start.file.boom.as_ref()),
-            words: words,
-            group: group,
-            may_name: start.may_name.iter().map(|of| of.clone().into()).collect::<Vec<_>>(),
-            conversation: carried,
-            session_name: session.and_then(|of| of.name.clone()),
-            session_source: session.map_or(v10::SessionSource::Own, |of| enumed(&of.from)),
-            label: label.map(|of| of.name.clone()),
-            label_source: label.map(|of| spelled(&of.from).replace('-', "_")),
-            stream: start.stream,
-            own_settings: own,
-        });
+        drive!(
+            self,
+            StageStarted {
+                run_id: run_id.clone(),
+                stage: stage,
+                run: i64::from(start.run),
+                command: start.command,
+                program: name(&start.program),
+                settings_from: settings_from,
+                start_file: file,
+                pool: account.map(|of| of.pool.clone()),
+                account: account.map(|of| of.name.clone()),
+                account_source: account.map(|of| spelled(&of.from)),
+                start_head: start.head.0.clone(),
+                made_count: whole(start.made_from),
+                counted: counted,
+                boom_entry: read_entry(start.file.boom.as_ref()),
+                words: words,
+                group: group,
+                may_name: start
+                    .may_name
+                    .iter()
+                    .map(|of| of.clone().into())
+                    .collect::<Vec<_>>(),
+                conversation: carried,
+                session_name: session.and_then(|of| of.name.clone()),
+                session_source: session.map_or(v10::SessionSource::Own, |of| enumed(&of.from)),
+                label: label.map(|of| of.name.clone()),
+                label_source: label.map(|of| spelled(&of.from).replace('-', "_")),
+                stream: start.stream,
+                own_settings: own,
+            }
+        );
         run_id
     }
 
     pub fn agent_opened(&mut self, act: &str, index: usize) {
         let (run_id, resume) = (self.run(index), self.resume(index));
-        drive!(self, AgentOpened {
-            act: act.to_string(),
-            run_id: run_id,
-            resume: resume,
-        });
+        drive!(
+            self,
+            AgentOpened {
+                act: act.to_string(),
+                run_id: run_id,
+                resume: resume,
+            }
+        );
     }
 
     pub fn prompt_sent(&mut self, index: usize, text: &str, attempt: usize, carried: bool) {
         let (run_id, resume) = (self.run(index), self.resume(index));
         let file = self.hidden(text);
-        drive!(self, PromptSent {
-            run_id: run_id,
-            resume: resume,
-            attempt: whole(attempt),
-            prompt_file: file,
-            carried: carried,
-        });
+        drive!(
+            self,
+            PromptSent {
+                run_id: run_id,
+                resume: resume,
+                attempt: whole(attempt),
+                prompt_file: file,
+                carried: carried,
+            }
+        );
     }
 
     pub fn prompt_received(&mut self, index: usize) {
         let (run_id, resume) = (self.run(index), self.resume(index));
-        drive!(self, PromptReceived { run_id: run_id, resume: resume });
+        drive!(
+            self,
+            PromptReceived {
+                run_id: run_id,
+                resume: resume
+            }
+        );
     }
 
     pub fn agent_started(&mut self, index: usize) {
         let (run_id, resume) = (self.run(index), self.resume(index));
-        drive!(self, AgentStarted { run_id: run_id, resume: resume });
+        drive!(
+            self,
+            AgentStarted {
+                run_id: run_id,
+                resume: resume
+            }
+        );
     }
 
     pub fn head_moved(&mut self, index: usize, head: &Revision) {
         let run_id = self.run(index);
-        drive!(self, AgentHeadMoved { run_id: run_id, head: head.0.clone() });
+        drive!(
+            self,
+            AgentHeadMoved {
+                run_id: run_id,
+                head: head.0.clone()
+            }
+        );
     }
 
     pub fn dialog_opened(&mut self, index: usize, words: &str) {
         let run_id = self.run(index);
         let file = self.hidden(words);
-        drive!(self, AgentDialogOpened { run_id: run_id, dialog_file: file });
+        drive!(
+            self,
+            AgentDialogOpened {
+                run_id: run_id,
+                dialog_file: file
+            }
+        );
     }
 
     pub fn dialog_closed(&mut self, index: usize) {
@@ -1318,22 +1479,33 @@ impl<'a> Turn<'a> {
 
     /// Whether the run at the stage was told as past its limit.
     pub fn limit_told(&self, index: usize) -> bool {
-        self.state.current_run(index).is_some_and(|run| self.state.limits_told.contains(run))
+        self.state
+            .current_run(index)
+            .is_some_and(|run| self.state.limits_told.contains(run))
     }
 
     pub fn limit_passed(&mut self, index: usize, limit: Seconds) {
         let run_id = self.run(index);
-        drive!(self, StageLimitPassed { run_id: run_id, limit_seconds: big(limit) });
+        drive!(
+            self,
+            StageLimitPassed {
+                run_id: run_id,
+                limit_seconds: big(limit)
+            }
+        );
     }
 
     pub fn stage_stuck(&mut self, index: usize, quiet_since: Seconds, words: Option<&str>) {
         let run_id = self.run(index);
         let words = self.text_or(words);
-        drive!(self, StageStuck {
-            run_id: run_id,
-            quiet_since_at: time(quiet_since),
-            words: words,
-        });
+        drive!(
+            self,
+            StageStuck {
+                run_id: run_id,
+                quiet_since_at: time(quiet_since),
+                words: words,
+            }
+        );
     }
 
     pub fn stage_recovered(&mut self, index: usize) {
@@ -1395,32 +1567,45 @@ impl<'a> Turn<'a> {
             number: of.number.clone().into(),
             tasks: whole(of.tasks.len()).into(),
         });
-        drive!(self, StageEnded {
-            repeats: state == StageState::Repeating,
-            run_id: run_id,
-            stage: stage,
-            end: whole(before + 1),
-            outcome: outcome,
-            head: revision_or(end.head.as_ref()),
-            report_file: report,
-            words: words,
-            needs: end.needs.map(|needs| spelled(&needs)),
-            addressee: end.addressee.clone(),
-            last_words_file: last_words,
-            commits: end.commits.iter().map(|of| of.0.clone().into()).collect::<Vec<_>>(),
-            made_file: made,
-            group: group,
-            exit_code: end.ran.as_ref().and_then(|ran| ran.exit).map(i64::from),
-            output_file: output,
-            settings_missing: missing,
-            answers: i64::from(answered),
-            no_round_on: end.no_round_on.clone(),
-        });
+        drive!(
+            self,
+            StageEnded {
+                repeats: state == StageState::Repeating,
+                run_id: run_id,
+                stage: stage,
+                end: whole(before + 1),
+                outcome: outcome,
+                head: revision_or(end.head.as_ref()),
+                report_file: report,
+                words: words,
+                needs: end.needs.map(|needs| spelled(&needs)),
+                addressee: end.addressee.clone(),
+                last_words_file: last_words,
+                commits: end
+                    .commits
+                    .iter()
+                    .map(|of| of.0.clone().into())
+                    .collect::<Vec<_>>(),
+                made_file: made,
+                group: group,
+                exit_code: end.ran.as_ref().and_then(|ran| ran.exit).map(i64::from),
+                output_file: output,
+                settings_missing: missing,
+                answers: i64::from(answered),
+                no_round_on: end.no_round_on.clone(),
+            }
+        );
     }
 
     pub fn settings_differed(&mut self, index: usize, of: &Unsettled) {
         let run_id = self.run(index);
-        drive!(self, StartSettingsDiffered { run_id: run_id, difference: difference(of) });
+        drive!(
+            self,
+            StartSettingsDiffered {
+                run_id: run_id,
+                difference: difference(of)
+            }
+        );
     }
 
     pub fn carry_failed(&mut self, index: usize, start: u32, words: &str) {
@@ -1428,7 +1613,13 @@ impl<'a> Turn<'a> {
             return;
         };
         let words = self.text(words);
-        drive!(self, ConversationCarryFailed { run_id: run_id, words: words });
+        drive!(
+            self,
+            ConversationCarryFailed {
+                run_id: run_id,
+                words: words
+            }
+        );
     }
 
     pub fn account_changed(&mut self, pool: &str, of: &AccountMove) {
@@ -1436,54 +1627,81 @@ impl<'a> Turn<'a> {
             MoveOn::Stage { stage } => (v10::AccountOn::Stage, Some(stage.clone())),
             MoveOn::Intent { .. } => (v10::AccountOn::Launch, None),
         };
-        drive!(self, AccountChanged {
-            on: on,
-            stage: stage,
-            pool: pool.to_string(),
-            from: of.from.clone(),
-            to: of.to.clone(),
-            why: enumed::<v10::AccountWhy>(&of.why),
-            carried: of.carried.unwrap_or_default(),
-            window: of.window.clone(),
-            until_at: time_or(of.until),
-        });
+        drive!(
+            self,
+            AccountChanged {
+                on: on,
+                stage: stage,
+                pool: pool.to_string(),
+                from: of.from.clone(),
+                to: of.to.clone(),
+                why: enumed::<v10::AccountWhy>(&of.why),
+                carried: of.carried.unwrap_or_default(),
+                window: of.window.clone(),
+                until_at: time_or(of.until),
+            }
+        );
     }
 
     // A session after its run's end.
 
     pub fn kept_open(&mut self, index: usize, until: Seconds) {
         let run_id = self.run(index);
-        drive!(self, SessionKeptOpen { run_id: run_id, until_at: time(until) });
+        drive!(
+            self,
+            SessionKeptOpen {
+                run_id: run_id,
+                until_at: time(until)
+            }
+        );
     }
 
     pub fn session_idled(&mut self, index: usize, since: Seconds) {
         let run_id = self.run(index);
-        drive!(self, SessionIdled { run_id: run_id, quiet_since_at: time(since) });
+        drive!(
+            self,
+            SessionIdled {
+                run_id: run_id,
+                quiet_since_at: time(since)
+            }
+        );
     }
 
     pub fn session_closed(&mut self, index: usize, by: ClosedBy, why: Option<HibernatedBy>) {
         let run_id = self.run(index);
-        drive!(self, SessionClosed {
-            run_id: run_id,
-            by: enumed::<v10::ClosedBy>(&by),
-            hibernated_by: why.map(|why| spelled(&why)),
-        });
+        drive!(
+            self,
+            SessionClosed {
+                run_id: run_id,
+                by: enumed::<v10::ClosedBy>(&by),
+                hibernated_by: why.map(|why| spelled(&why)),
+            }
+        );
     }
 
     pub fn hibernated(&mut self, index: usize, why: HibernatedBy) {
         let run_id = self.run(index);
-        drive!(self, StageHibernated { run_id: run_id, why: enumed::<v10::HibernatedBy>(&why) });
+        drive!(
+            self,
+            StageHibernated {
+                run_id: run_id,
+                why: enumed::<v10::HibernatedBy>(&why)
+            }
+        );
     }
 
     pub fn resumed(&mut self, index: usize, by: ResumedBy, made: &ResumeFile) {
         let (run_id, resume) = (self.run(index), self.resume(index) + 1);
         let file = self.hidden(&serde_json::to_string(made).unwrap_or_default());
-        drive!(self, StageResumed {
-            run_id: run_id,
-            resume: resume,
-            by: enumed::<v10::ResumedBy>(&by),
-            start_file: file,
-        });
+        drive!(
+            self,
+            StageResumed {
+                run_id: run_id,
+                resume: resume,
+                by: enumed::<v10::ResumedBy>(&by),
+                start_file: file,
+            }
+        );
     }
 
     // Questions and answers.
@@ -1500,25 +1718,31 @@ impl<'a> Turn<'a> {
         moves: Vec<v10::Move>,
     ) {
         let words = self.text_or(words);
-        drive!(self, QuestionAsked {
-            id: id.to_string(),
-            question: key.to_string(),
-            stage: stage,
-            words: words,
-            answered_by: by,
-            addressee: addressee,
-            moves: moves,
-        });
+        drive!(
+            self,
+            QuestionAsked {
+                id: id.to_string(),
+                question: key.to_string(),
+                stage: stage,
+                words: words,
+                answered_by: by,
+                addressee: addressee,
+                moves: moves,
+            }
+        );
     }
 
     pub fn answered(&mut self, question: &str, words: &str, waits: &[Work], by: Option<String>) {
         let words = self.text(words);
-        drive!(self, QuestionAnswered {
-            question: question.to_string(),
-            words: words,
-            waits: waits.iter().map(work).collect::<Vec<_>>(),
-            by: by,
-        });
+        drive!(
+            self,
+            QuestionAnswered {
+                question: question.to_string(),
+                words: words,
+                waits: waits.iter().map(work).collect::<Vec<_>>(),
+                by: by,
+            }
+        );
     }
 
     /// The answer that the run of the stage at `index` took for its end
@@ -1556,17 +1780,20 @@ impl<'a> Turn<'a> {
             made_count: whole(ask.made_from).into(),
             run: i64::from(n).into(),
         };
-        drive!(self, AnswerReceived {
-            question: question,
-            run_id: run_id,
-            act: act,
-            key: key,
-            words: words,
-            waits: Vec::<v10::Work>::new(),
-            by: answer.by.clone(),
-            sent_at: time_or(answer.session.as_ref().map(|session| session.sent_at)),
-            counted: counted,
-        });
+        drive!(
+            self,
+            AnswerReceived {
+                question: question,
+                run_id: run_id,
+                act: act,
+                key: key,
+                words: words,
+                waits: Vec::<v10::Work>::new(),
+                by: answer.by.clone(),
+                sent_at: time_or(answer.session.as_ref().map(|session| session.sent_at)),
+                counted: counted,
+            }
+        );
     }
 
     /// The id of the question `key`, as it was asked, or as it would be.
@@ -1578,11 +1805,22 @@ impl<'a> Turn<'a> {
     }
 
     pub fn move_claimed(&mut self, made: &str, taken: bool) {
-        drive!(self, MoveClaimed { made: made.to_string(), taken: taken });
+        drive!(
+            self,
+            MoveClaimed {
+                made: made.to_string(),
+                taken: taken
+            }
+        );
     }
 
     pub fn move_taken(&mut self, made: &str) {
-        drive!(self, MoveTaken { made: made.to_string() });
+        drive!(
+            self,
+            MoveTaken {
+                made: made.to_string()
+            }
+        );
     }
 
     // What a caller asked.
@@ -1620,24 +1858,41 @@ impl<'a> Turn<'a> {
         forced: bool,
     ) {
         let words = self.text_or(words);
-        drive!(self, RetryRequested {
-            target: target,
-            stage: stage.map(str::to_string),
-            words: words,
-            waits: waits.iter().map(work).collect::<Vec<_>>(),
-            forced: forced,
-        });
+        drive!(
+            self,
+            RetryRequested {
+                target: target,
+                stage: stage.map(str::to_string),
+                words: words,
+                waits: waits.iter().map(work).collect::<Vec<_>>(),
+                forced: forced,
+            }
+        );
     }
 
     pub fn stop_asked(&mut self, index: Option<usize>, by: Option<String>, forced: bool) {
         let run_id = index.and_then(|index| self.state.current_run(index).map(str::to_string));
-        drive!(self, StopRequested { run_id: run_id, by: by, forced: forced });
+        drive!(
+            self,
+            StopRequested {
+                run_id: run_id,
+                by: by,
+                forced: forced
+            }
+        );
     }
 
     pub fn finish_asked(&mut self, index: usize, words: Option<&str>, forced: bool) {
         let run_id = self.run(index);
         let words = self.text_or(words);
-        drive!(self, FinishRequested { run_id: run_id, words: words, forced: forced });
+        drive!(
+            self,
+            FinishRequested {
+                run_id: run_id,
+                words: words,
+                forced: forced
+            }
+        );
     }
 
     // Merges and fixes.
@@ -1654,13 +1909,16 @@ impl<'a> Turn<'a> {
         request: Option<String>,
         before: Option<String>,
     ) {
-        drive!(self, SubmissionQueued {
-            act: act.to_string(),
-            submission: i64::from(submission),
-            entry: entry,
-            request: request,
-            previous_entry: before,
-        });
+        drive!(
+            self,
+            SubmissionQueued {
+                act: act.to_string(),
+                submission: i64::from(submission),
+                entry: entry,
+                request: request,
+                previous_entry: before,
+            }
+        );
     }
 
     pub fn submission_blocked(&mut self, words: &str) {
@@ -1670,7 +1928,13 @@ impl<'a> Turn<'a> {
 
     pub fn landing_refused(&mut self, of: v10::LandingOf, words: &str) {
         let words = self.text(words);
-        drive!(self, LandingRefused { of: of, words: words });
+        drive!(
+            self,
+            LandingRefused {
+                of: of,
+                words: words
+            }
+        );
     }
 
     pub fn submission_ended(
@@ -1683,21 +1947,29 @@ impl<'a> Turn<'a> {
         let of = ending(verdict);
         let words = self.text_or(of.words.as_deref());
         let files = self.lines(&of.files);
-        drive!(self, SubmissionEnded {
-            submission: i64::from(submission),
-            outcome: of.outcome,
-            onto: revision_or(onto),
-            commit: of.commit,
-            words: words,
-            files_file: files,
-            entries: entries(with),
-            place_removed: of.place_removed,
-            branch_removed: of.branch_removed,
-        });
+        drive!(
+            self,
+            SubmissionEnded {
+                submission: i64::from(submission),
+                outcome: of.outcome,
+                onto: revision_or(onto),
+                commit: of.commit,
+                words: words,
+                files_file: files,
+                entries: entries(with),
+                place_removed: of.place_removed,
+                branch_removed: of.branch_removed,
+            }
+        );
     }
 
     pub fn take_asked(&mut self, take: u32) {
-        drive!(self, TakeRequested { take: i64::from(take) });
+        drive!(
+            self,
+            TakeRequested {
+                take: i64::from(take)
+            }
+        );
     }
 
     pub fn take_queued(
@@ -1709,14 +1981,17 @@ impl<'a> Turn<'a> {
         before: Option<String>,
         revision: Option<&Revision>,
     ) {
-        drive!(self, TakeQueued {
-            act: act.to_string(),
-            take: i64::from(take),
-            entry: entry,
-            request: request,
-            previous_entry: before,
-            revision: revision_or(revision),
-        });
+        drive!(
+            self,
+            TakeQueued {
+                act: act.to_string(),
+                take: i64::from(take),
+                entry: entry,
+                request: request,
+                previous_entry: before,
+                revision: revision_or(revision),
+            }
+        );
     }
 
     pub fn take_ended(
@@ -1730,16 +2005,19 @@ impl<'a> Turn<'a> {
         let of = ending(verdict);
         let words = self.text_or(of.words.as_deref());
         let files = self.lines(&of.files);
-        drive!(self, TakeEnded {
-            branch_head: revision_or(branch),
-            take: i64::from(take),
-            outcome: of.outcome,
-            onto: revision_or(onto),
-            commit: of.commit,
-            words: words,
-            files_file: files,
-            entries: entries(with),
-        });
+        drive!(
+            self,
+            TakeEnded {
+                branch_head: revision_or(branch),
+                take: i64::from(take),
+                outcome: of.outcome,
+                onto: revision_or(onto),
+                commit: of.commit,
+                words: words,
+                files_file: files,
+                entries: entries(with),
+            }
+        );
     }
 
     /// The forecast that a look read. One that could not be read is no
@@ -1768,25 +2046,31 @@ impl<'a> Turn<'a> {
         };
         let files = self.lines(&files);
         let words = self.text_or(words.as_deref());
-        drive!(self, ForecastChanged {
-            head: head.0.clone(),
-            onto: onto.0.clone(),
-            result: result,
-            files_file: files,
-            entries: entries(&with),
-            words: words,
-        });
+        drive!(
+            self,
+            ForecastChanged {
+                head: head.0.clone(),
+                onto: onto.0.clone(),
+                result: result,
+                files_file: files,
+                entries: entries(&with),
+                words: words,
+            }
+        );
     }
 
     pub fn fix_launched(&mut self, fix: &BaseFix) {
         let id = fix_place(&self.state.id, fix.number);
-        drive!(self, FixLaunched {
-            fix: i64::from(fix.number),
-            name: fix.name.clone(),
-            fix_place: id,
-            fix_cause: fix_cause(&fix.cause),
-            onto: revision_or(fix.onto.as_ref()),
-        });
+        drive!(
+            self,
+            FixLaunched {
+                fix: i64::from(fix.number),
+                name: fix.name.clone(),
+                fix_place: id,
+                fix_cause: fix_cause(&fix.cause),
+                onto: revision_or(fix.onto.as_ref()),
+            }
+        );
     }
 
     pub fn fix_ended(&mut self, fix: u32, ended: &FixEnded) {
@@ -1797,41 +2081,61 @@ impl<'a> Turn<'a> {
             FixEnded::Refused { reason } => (v10::FixOutcome::Refused, None, Some(reason)),
         };
         let words = self.text_or(words.map(String::as_str));
-        drive!(self, FixEnded {
-            fix: i64::from(fix),
-            outcome: outcome,
-            commit: revision_or(commit),
-            words: words,
-        });
+        drive!(
+            self,
+            FixEnded {
+                fix: i64::from(fix),
+                outcome: outcome,
+                commit: revision_or(commit),
+                words: words,
+            }
+        );
     }
 
     pub fn role_wake_failed(&mut self, role: &str, why: &str) {
         let words = self.text(why);
-        drive!(self, RoleWakeFailed { role: role.to_string(), words: words });
+        drive!(
+            self,
+            RoleWakeFailed {
+                role: role.to_string(),
+                words: words
+            }
+        );
     }
 
     pub fn role_woken(&mut self, role: &str) {
-        drive!(self, RoleWoken { role: role.to_string() });
+        drive!(
+            self,
+            RoleWoken {
+                role: role.to_string()
+            }
+        );
     }
 
     // What is so on this computer alone.
 
     pub fn registered(&mut self, place: &PlaceId, repository: &str, location: &str) {
         let drive = self.state.held.place.drive.clone();
-        local!(self, PlaceRegistered {
-            drive: drive,
-            location_path: location.to_string(),
-            path: place.0.clone(),
-            repository_path: repository.to_string(),
-        });
+        local!(
+            self,
+            PlaceRegistered {
+                drive: drive,
+                location_path: location.to_string(),
+                path: place.0.clone(),
+                repository_path: repository.to_string(),
+            }
+        );
     }
 
     pub fn checkout_registered(&mut self, checkout: usize, repository: &str, folder: &str) {
-        local!(self, CheckoutRegistered {
-            checkout: whole(checkout),
-            folder_path: format!("{}/{folder}", self.state.held.place.location),
-            repository_path: repository.to_string(),
-        });
+        local!(
+            self,
+            CheckoutRegistered {
+                checkout: whole(checkout),
+                folder_path: format!("{}/{folder}", self.state.held.place.location),
+                repository_path: repository.to_string(),
+            }
+        );
     }
 
     pub fn clues_shown(&mut self, clues: &str) {
@@ -1840,7 +2144,12 @@ impl<'a> Turn<'a> {
     }
 
     pub fn terminal_used(&mut self, terminal: &str) {
-        local!(self, TerminalUsed { terminal: terminal.to_string() });
+        local!(
+            self,
+            TerminalUsed {
+                terminal: terminal.to_string()
+            }
+        );
     }
 
     pub fn agent_registered(
@@ -1854,27 +2163,39 @@ impl<'a> Turn<'a> {
         let (run_id, resume) = (self.run(index), self.resume(index));
         let secret_file = self.hidden(&secret.0);
         let printed = printed.map(|printed| self.hidden(printed));
-        local!(self, AgentRegistered {
-            printed_file: printed,
-            resume: resume,
-            run_id: run_id,
-            secret_file: secret_file,
-            terminal: terminal.to_string(),
-        });
+        local!(
+            self,
+            AgentRegistered {
+                printed_file: printed,
+                resume: resume,
+                run_id: run_id,
+                secret_file: secret_file,
+                terminal: terminal.to_string(),
+            }
+        );
     }
 
     pub fn record_found(&mut self, index: usize, record: &str) {
         let (run_id, resume) = (self.run(index), self.resume(index));
-        local!(self, AgentRecordFound {
-            record_path: record.to_string(),
-            resume: resume,
-            run_id: run_id,
-        });
+        local!(
+            self,
+            AgentRecordFound {
+                record_path: record.to_string(),
+                resume: resume,
+                run_id: run_id,
+            }
+        );
     }
 
     pub fn session_named(&mut self, index: usize) {
         let (run_id, resume) = (self.run(index), self.resume(index));
-        local!(self, SessionNamed { resume: resume, run_id: run_id });
+        local!(
+            self,
+            SessionNamed {
+                resume: resume,
+                run_id: run_id
+            }
+        );
     }
 
     pub fn tracking_started(&mut self, hold: &HoldHeld) {
@@ -1884,13 +2205,16 @@ impl<'a> Turn<'a> {
         };
         let resume = i64::from(of.resume);
         let secret_file = self.hidden(&hold.secret.0);
-        local!(self, ProcessTrackingStarted {
-            resume: resume,
-            run_id: run_id,
-            scope: hold.scope.clone(),
-            secret_file: secret_file,
-            unscoped_words: hold.unscoped.clone(),
-        });
+        local!(
+            self,
+            ProcessTrackingStarted {
+                resume: resume,
+                run_id: run_id,
+                scope: hold.scope.clone(),
+                secret_file: secret_file,
+                unscoped_words: hold.unscoped.clone(),
+            }
+        );
     }
 
     /// The id of the run that `identity` names.
@@ -1905,10 +2229,13 @@ impl<'a> Turn<'a> {
         let Some(run_id) = self.run_of(identity) else {
             return;
         };
-        local!(self, ProcessTrackingEnded {
-            resume: i64::from(identity.resume),
-            run_id: run_id,
-        });
+        local!(
+            self,
+            ProcessTrackingEnded {
+                resume: i64::from(identity.resume),
+                run_id: run_id,
+            }
+        );
     }
 
     /// What a look read of the agent of the stage at `index`, written only
@@ -1938,19 +2265,22 @@ impl<'a> Turn<'a> {
             .unanswered
             .as_ref()
             .map(|_| time(looked.unanswered.unwrap_or(self.given.now)));
-        local!(self, AgentRead {
-            asking_since_at: time_or(read.asking_since),
-            ended_quiet_at: time_or(read.ended_quiet_at),
-            exited: exited,
-            outlives_since_at: time_or(read.outlives_since),
-            own_work_since_at: time_or(read.own_work_since),
-            quiet_since_at: time_or(read.first_quiet),
-            resume: resume,
-            run_id: run_id,
-            unanswered_since_at: unanswered,
-            unread_since_at: time_or(read.unread_since),
-            waiting_since_at: time_or(read.waiting_read.as_ref().map(|read| read.since)),
-        });
+        local!(
+            self,
+            AgentRead {
+                asking_since_at: time_or(read.asking_since),
+                ended_quiet_at: time_or(read.ended_quiet_at),
+                exited: exited,
+                outlives_since_at: time_or(read.outlives_since),
+                own_work_since_at: time_or(read.own_work_since),
+                quiet_since_at: time_or(read.first_quiet),
+                resume: resume,
+                run_id: run_id,
+                unanswered_since_at: unanswered,
+                unread_since_at: time_or(read.unread_since),
+                waiting_since_at: time_or(read.waiting_read.as_ref().map(|read| read.since)),
+            }
+        );
     }
 
     /// Reads again what the place waits on its caller for, as its stages
@@ -1971,34 +2301,47 @@ impl<'a> Turn<'a> {
             started_at: time(of.started).into(),
         };
         let stage = self.stage_name(index);
-        local!(self, ConversationProcessesRead {
-            left: left.map(|of| host::v1::ProcessOrNoneInner {
-                pid: i64::from(of.pid).into(),
-                started_at: time(of.started).into(),
-            }),
-            processes: live.iter().map(process).collect::<Vec<_>>(),
-            stage: stage,
-            unread_words: unread.map(str::to_string),
-        });
+        local!(
+            self,
+            ConversationProcessesRead {
+                left: left.map(|of| host::v1::ProcessOrNoneInner {
+                    pid: i64::from(of.pid).into(),
+                    started_at: time(of.started).into(),
+                }),
+                processes: live.iter().map(process).collect::<Vec<_>>(),
+                stage: stage,
+                unread_words: unread.map(str::to_string),
+            }
+        );
     }
 
     pub fn screen_read(&mut self, index: usize, screen: &str) {
         let run_id = self.run(index);
         let file = self.hidden(screen);
         let end = self.state.newest_end(index);
-        local!(self, ScreenRead { run_id: run_id, end: end, screen_file: file });
+        local!(
+            self,
+            ScreenRead {
+                run_id: run_id,
+                end: end,
+                screen_file: file
+            }
+        );
     }
 
     pub fn agent_left(&mut self, index: usize, process: &LiveProcess) {
         let (run_id, end) = (self.run(index), self.state.newest_end(index));
-        local!(self, AgentLeft {
-            end: end,
-            process: host::v1::Process {
-                pid: i64::from(process.pid).into(),
-                started_at: time(process.started).into(),
-            },
-            run_id: run_id,
-        });
+        local!(
+            self,
+            AgentLeft {
+                end: end,
+                process: host::v1::Process {
+                    pid: i64::from(process.pid).into(),
+                    started_at: time(process.started).into(),
+                },
+                run_id: run_id,
+            }
+        );
     }
 }
 

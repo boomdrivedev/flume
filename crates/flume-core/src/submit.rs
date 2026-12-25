@@ -359,8 +359,7 @@ impl Engine {
             return self.request_again(held, queue, request);
         }
         let words = nothing_held(newest, &place.base);
-        self.ask(&place.id, NothingHeld { words })
-            .unwrap_or(false)
+        self.ask(&place.id, NothingHeld { words }).unwrap_or(false)
     }
 
     /// The place's own entry as the records hold it, past the branch's

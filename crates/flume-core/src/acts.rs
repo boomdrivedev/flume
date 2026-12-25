@@ -13,12 +13,11 @@ use crate::ends::tidied_in;
 use crate::hibernate::{hibernated_waiting, hibernating};
 use crate::joined::SharedState;
 use crate::launch::and_list;
+use crate::machine::asks::merges::OverWith;
 use crate::machine::asks::requests::{
     AnswerClaimed, ClaimLetGo, DecisionAnswered, HandingEnded, HandingMarked, HibernatedStopped,
-    MoveTaken, ReadinessRead, RetryTaken, SessionStopped, StageRetried,
-    WordsSent,
+    MoveTaken, ReadinessRead, RetryTaken, SessionStopped, StageRetried, WordsSent,
 };
-use crate::machine::asks::merges::OverWith;
 use crate::machine::asks::runs::{Resuming, StartEnds};
 use crate::open_sessions::{answer_index, waits_on_answer};
 use crate::question_moves::{take_move, MemberMove};
@@ -212,12 +211,7 @@ impl Engine {
                     return Err(format!("the run {identity} did not end: {reason}"));
                 }
             }
-            self.end_start(
-                id,
-                &identity,
-                StartEnds::Stopped,
-                None,
-            );
+            self.end_start(id, &identity, StartEnds::Stopped, None);
             return Ok(());
         }
         let reading = self.read_agent(id, start);
@@ -244,12 +238,7 @@ impl Engine {
                 identity: identity.clone(),
             },
         );
-        self.end_start(
-            id,
-            &identity,
-            StartEnds::StoppedByCaller,
-            starting,
-        );
+        self.end_start(id, &identity, StartEnds::StoppedByCaller, starting);
         Ok(())
     }
 
@@ -1249,8 +1238,7 @@ impl Engine {
         // address the resumed agent's prompt
         // (a-resume-goes-on-with-the-hibernating-stages-own-session).
         if let Some(index) = hibernating(held) {
-            let resumed =
-                self.resume_stage(place, index, ResumedBy::Message, None, Resuming::Any);
+            let resumed = self.resume_stage(place, index, ResumedBy::Message, None, Resuming::Any);
             if let Err(why) = resumed {
                 self.log(&format!(
                     "the place {place} was not resumed by the message {key}: {why}"

@@ -118,12 +118,7 @@ impl Engine {
                 left_in_pane: left,
                 ..self.read_out(&held, &start, false)
             };
-            self.end_start(
-                id,
-                &identity,
-                StartEnds::Lost,
-                Some(end),
-            );
+            self.end_start(id, &identity, StartEnds::Lost, Some(end));
             if stands && !left {
                 self.end_foreign(id, &start, &reading);
             }

@@ -244,12 +244,7 @@ pub type Acts<'a> = dyn Fn(Vec<String>) -> super::Outcome + 'a;
 
 /// An act's tool's answer to `arguments`: the command line's answer to
 /// the same words, as its JSON, a refusal marked an error.
-fn act(
-    name: &str,
-    arguments: &Value,
-    acts: &Acts<'_>,
-    repository: Option<&Path>,
-) -> Option<Value> {
+fn act(name: &str, arguments: &Value, acts: &Acts<'_>, repository: Option<&Path>) -> Option<Value> {
     if let Some(reason) = unknown(name, arguments) {
         return Some(json!({
             "content": [{ "type": "text", "text": Answer::refused(reason).to_json() }],

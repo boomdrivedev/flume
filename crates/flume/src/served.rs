@@ -1493,7 +1493,9 @@ impl Settles for CoreReads {
             return Err("this flume host runs no command for another process".into());
         };
         if uuid::Uuid::parse_str(&ask.id).is_err() {
-            return Err("a command's ask names its request by a UUID, and this one does not".into());
+            return Err(
+                "a command's ask names its request by a UUID, and this one does not".into(),
+            );
         }
         let (id, waits) = (ask.id.clone(), crate::commands::waits(&ask.args));
         let stop = self.tasks.token().clone();
@@ -4540,7 +4542,10 @@ mod tests {
             }
             // One sent where flume host reads a hello.
             let mut stream = UnixStream::connect(&socket).await.expect("connected");
-            stream.write_all(format!("{runs}\n").as_bytes()).await.unwrap();
+            stream
+                .write_all(format!("{runs}\n").as_bytes())
+                .await
+                .unwrap();
             let mut lines = BufReader::new(stream).lines();
             let answer = line(&mut lines).await.expect("an error line");
             assert!(answer["error"].is_string(), "{answer}");
