@@ -517,9 +517,9 @@ pub const HOMES: &[Fact] = &[
     row(332, "SubmissionHeld", "earlier", Home::Drive, Moved::No, "SubmissionQueued.submission, .entry; SubmissionEnded.submission", "4", "reads_back_submission_queued"),
     row(333, "SubmissionHeld", "request_read", Home::WorkedOut, Moved::No, "SubmissionQueued.at, and the time of the last look, which flume host keeps while it runs", "4", "works_out_submission_held_request_read"),
     row(334, "EndOf.Submission", "earlier", Home::WorkedOut, Moved::No, "a SubmissionQueued after the one that ended", "4", "works_out_end_of_submission_earlier"),
-    row(335, "EndOf.BranchHeld", "branch", Home::Drive, Moved::No, "WaitBegan.branch_hold (its branch)", "6", "reads_back_wait_began"),
-    row(336, "EndOf.BranchHeld", "check", Home::Drive, Moved::No, "WaitBegan.branch_hold (its check)", "6", "reads_back_wait_began"),
-    row(337, "EndOf.BranchHeld", "file", Home::Drive, Moved::No, "WaitBegan.branch_hold (its file)", "6", "reads_back_wait_began"),
+    row(335, "EndOf.BranchHeld", "branch", Home::Drive, Moved::No, "WaitBegan.blocked_branch (its branch)", "6", "reads_back_wait_began"),
+    row(336, "EndOf.BranchHeld", "check", Home::Drive, Moved::No, "WaitBegan.blocked_branch (its check)", "6", "reads_back_wait_began"),
+    row(337, "EndOf.BranchHeld", "file", Home::Drive, Moved::No, "WaitBegan.blocked_branch (its path)", "6", "reads_back_wait_began"),
     row(338, "EndOf.BranchHeld", "since", Home::Drive, Moved::No, "WaitBegan.since_at", "6", "reads_back_wait_began"),
 ];
 
