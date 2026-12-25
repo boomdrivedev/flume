@@ -9,9 +9,10 @@ use crate::base::base_place;
 use crate::status::waiting_on;
 use crate::telemetry::{signals_between, Tracing};
 use crate::Engine;
+use crate::joined::Writes;
 use flume_seams::{
-    Act, EndHeld, EndOf, HeldState, Over, Phase, PlaceId, Seconds, Signal, StageState, StartHeld,
-    StopShortWaited, Verdict, Versioned, Waiting, WaitingOn, Waits, Written,
+    Act, EndHeld, EndOf, HeldState, Over, Phase, PlaceId, PlaceRecord, Seconds, Signal, StageState, StartHeld,
+    StopShortWaited, TraceHeld, Verdict, Versioned, Waiting, WaitingOn, Waits, Written,
 };
 
 /// What an act decided to do with a place's held state.
@@ -35,25 +36,17 @@ impl Engine {
         })
     }
 
-    /// Writes a new place's first held state and answers its version. The
-    /// state names the place's trace, the place's span and the launch's
-    /// time (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
-    /// It commits `PlaceLaunched` to flume's store first, with the place's
-    /// stream and priority
-    /// (an-act-is-done-only-after-its-event-is-committed,
-    /// flumes-store-records-each-wait-for-room-and-each-priority). Then it writes
-    /// the document, only if the place has none. When the store refuses
-    /// the launch, it writes nothing and answers the store's words. When a
-    /// held state already exists, it commits the launch's end, `refused`,
-    /// and answers that the place exists
-    /// (a-launch-makes-one-place-whole-or-leaves-nothing).
+    /// Makes the place `state` with its launch, and answers its version: the
+    /// launch and all that it names in one write, so a store that refuses it
+    /// leaves nothing (an-act-is-done-only-after-its-event-is-committed,
+    /// a-launch-makes-one-place-whole-or-leaves-nothing). Refused where a
+    /// place stands at its path.
     pub fn create(&self, state: &HeldState) -> Result<u64, String> {
         self.create_under(state, None)
     }
 
-    /// Writes a new place's first held state, as [`Engine::create`] does,
-    /// its `PlaceLaunched` naming `lease` where it is given: the lease of
-    /// the take that a place from an offer runs under
+    /// [`Engine::create`] under `lease` where it is given: the lease of the
+    /// take that a place from an offer runs under
     /// (each-leased-event-names-its-lease-and-each-act-runs-once).
     pub(crate) fn create_under(
         &self,
@@ -61,73 +54,64 @@ impl Engine {
         lease: Option<&flume_seams::LeaseFacts>,
     ) -> Result<u64, String> {
         let mut first = state.clone();
-        let signals = self.trace(None, &mut first);
-        let launched = crate::drive::launched_of(&first)
-            .ok_or_else(|| format!("the launch of {} named no trace", state.place.id))?;
-        let launched = crate::drive::under_lease(vec![launched], lease)
-            .pop()
-            .expect("one launch");
-        self.commit(&first, launched)?;
-        match self.store.write(&state.place.id, None, Some(&first)) {
-            Written::Written { version } => {
-                self.hand_on(signals);
-                Ok(version)
-            }
-            Written::Moved => {
-                self.commit_end(&first, "refused", None)?;
-                Err(format!("the place {} already stands", state.place.id))
-            }
+        if first.trace.is_none() {
+            let trace = self.id_of_new(&first.place);
+            first.trace = Some(TraceHeld {
+                span: crate::machine::state::span_id(&trace),
+                trace,
+                from: self.host.now(),
+                ended: None,
+            });
+        }
+        let version = self.store.launch(&first, lease, self.writes(vec![]))?;
+        if let Some(read) = self.store.read(&first.place.id) {
+            self.trace(None, &read.state);
+        }
+        Ok(version)
+    }
+
+    /// The id in the stores of a place that is launched now. A base place's
+    /// fix has the one that its base's record of it names.
+    fn id_of_new(&self, place: &PlaceRecord) -> String {
+        let base = place.fix_of.as_ref().and_then(|of| {
+            let base = self.store.id_of(&of.place)?;
+            Some(crate::machine::turn::fix_place(&base, of.number))
+        });
+        base.unwrap_or_else(|| self.new_id(32))
+    }
+
+    /// What a write is given beside its state, `with` the events of others
+    /// that go with it.
+    fn writes(&self, with: Vec<flume_seams::Event>) -> Writes {
+        Writes {
+            now: self.host.now(),
+            cause: self.new_id(32),
+            random: self.host.secret().0,
+            home: None,
+            with,
         }
     }
 
-    /// Refuses a launch that made no place, and answers its words. It first
-    /// commits the launch's end, `refused`, and removes the first document.
-    /// So no launch leaves a place that the store reads as live
-    /// (a-launch-makes-one-place-whole-or-leaves-nothing). When the store
-    /// refuses the end, the answer adds the store's words to `reason`.
+    /// Refuses a launch that made no place, and answers its words: the
+    /// launch ends as refused, for them, and the place goes
+    /// (a-launch-makes-one-place-whole-or-leaves-nothing). Where the store
+    /// refuses the end, the place stands as it was, and the answer adds the
+    /// store's words to `reason`.
     pub(crate) fn refuse_launch(&self, place: &PlaceId, reason: String) -> String {
-        let ended = match self.store.read(place) {
-            Some(read) => self.commit_end(&read.state, "refused", None),
-            None => Ok(()),
-        };
-        self.remove_held(place);
-        match ended {
+        match self.let_go_of(place, Some(&reason)) {
             Ok(()) => reason,
             Err(why) => format!("{reason}; {why}"),
         }
     }
 
-    /// Commits `event` of the place `held` to flume's store, under the
-    /// lease that the store's launch of the place names. When the store
-    /// refuses, it answers the store's words and names the place.
-    fn commit(&self, held: &HeldState, event: flume_seams::Event) -> Result<(), String> {
-        let drive = self.drive_of(&held.place);
-        let events = self.leased(held, vec![event]);
-        crate::machine::writer::write(&*drive, &events)
-            .map(|_| ())
-            .map_err(|why| {
-                format!(
-                    "flume's store {} refused the place {}: {why}",
-                    drive.id(),
-                    held.place.id
-                )
-            })
+    /// Ends the launch of a place that was never made whole, for `why`, once.
+    pub(crate) fn end_launch(&self, place: &PlaceId, why: &str) -> Result<(), String> {
+        self.store.refuse(place, why, self.writes(vec![]))
     }
 
-    /// Commits the end of the work of the place `held`. The event is
-    /// `PlaceEnded` with the word `word`, the commit that landed, and the
-    /// time now. When the store refuses, it answers the store's words and
-    /// names the place. The store takes nothing of an end that it already
-    /// holds (every-act-of-flume-is-safe-to-repeat).
-    pub(crate) fn commit_end(
-        &self,
-        held: &HeldState,
-        word: &str,
-        commit: Option<&flume_seams::Revision>,
-    ) -> Result<(), String> {
-        let ended = crate::drive::ended_of(held, word, commit, self.host.now())
-            .ok_or_else(|| format!("the place {} names no trace", held.place.id))?;
-        self.commit(held, ended)
+    /// Lets go of a place: `refused` is why its launch made none.
+    pub(crate) fn let_go_of(&self, place: &PlaceId, refused: Option<&str>) -> Result<(), String> {
+        self.store.remove(place, refused, self.writes(vec![]))
     }
 
     /// Reads the place's held state, lets `decide` change it, and writes it
@@ -167,10 +151,18 @@ impl Engine {
                     if next == read.state && !self.owes_deliveries(&next) {
                         return Ok(Some(answer));
                     }
-                    let signals = self.stamp(&read.state, &mut next)?;
-                    match self.store.write(place, Some(read.version), Some(&next)) {
+                    let recorded = self.stamp(&read.state, &mut next)?;
+                    let writes = self.writes(recorded.events);
+                    match self.store.write(place, read.version, &next, writes)? {
                         Written::Written { .. } => {
-                            self.hand_on(signals);
+                            self.log_recorded(
+                                crate::drive::drive_of(&next.place),
+                                &format!("of {}", next.place.id),
+                                &recorded.keys,
+                            );
+                            if let Some(written) = self.store.read(&next.place.id) {
+                                self.trace(Some(&read.state), &written.state);
+                            }
                             return Ok(Some(answer));
                         }
                         Written::Moved => continue,
@@ -181,37 +173,21 @@ impl Engine {
         Ok(None)
     }
 
-    /// Prepares `next` for its write, and answers the signals that the
-    /// write makes. It does these things:
+    /// Prepares `next` for its write, and answers the deliveries of its new
+    /// ends, which go to the store in the same write:
     ///
-    /// - It stamps since when each stage is in its state, and since when
-    ///   the place waits on its caller, where an act changed them. So
-    ///   status says since when a place waits
+    /// - Each stage is stamped with since when it is in its state, and the
+    ///   place with since when it waits on its caller, where an act changed
+    ///   them, so status says it
     ///   (a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes).
-    /// - It reads a base place's wait from the live places on its branch.
-    /// - It records each end that the state shows. It commits each new end
-    ///   of a run to flume's store first
-    ///   (a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone).
-    /// - It reads each stage's wait for room from `next` alone, and commits
-    ///   the begin of each wait that the store does not hold and the end of
-    ///   each that it holds and that `next` no longer shows, with the ends
-    ///   of runs, ends of runs first, in one batch
-    ///   (a-wait-for-room-begins-and-ends-in-the-store-with-the-write-that-makes-or-ends-it).
-    /// - It commits, after the run ends and the waits in that batch, the
-    ///   `v4.Delivery` of each end with recipients whose delivery `next`
-    ///   does not mark recorded, where the store of its place's drive
-    ///   speaks the version of deliveries, and marks each end recorded,
-    ///   one whose key the store holds with no commit. flume's log names
-    ///   each delivery once its store numbers it
+    /// - A base place's wait is read from the live places on its branch.
+    /// - Each end that the state shows is recorded, with its recipients'
+    ///   delivery
     ///   (an-ends-delivery-is-committed-with-the-write-that-records-the-end,
     ///   a-delivery-is-recorded-once-per-key-and-never-changes).
-    /// - It names the spans of the trace that the write opens. The signals
-    ///   go only once the write lands
-    ///   (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
     ///
-    /// When the store refuses the batch, holds no run that an end ends, or
-    /// cannot be read for an end's delivery, it answers the store's words.
-    fn stamp(&self, was: &HeldState, next: &mut HeldState) -> Result<Vec<Signal>, String> {
+    /// Where the store cannot be read for an end's delivery, it answers why.
+    fn stamp(&self, was: &HeldState, next: &mut HeldState) -> Result<Stamped, String> {
         let now = self.host.now();
         for (index, stage) in next.stages.iter_mut().enumerate() {
             if was.stages.get(index).map(|was| was.state) != Some(stage.state) {
@@ -226,206 +202,40 @@ impl Engine {
         }
         let on_branch = self.on_branch_count(next);
         refresh_waiting(next, now, on_branch);
-        let recorded = record_ends(next, now);
-        let ends = self.run_ends(next, recorded, now)?;
-        let waits = self.room_waits(next, now);
-        let to_record = self.end_deliveries(next)?;
-        let mut deliveries = vec![];
-        let mut keys = vec![];
-        for record in &to_record {
-            if let Some(delivery) = &record.delivery {
-                deliveries.push(flume_seams::event_of_delivery(&delivery.clone().into())?);
-                keys.push(record.key.clone());
-            }
-        }
-        self.commit_write(next, ends, waits, deliveries)?;
-        for record in &to_record {
+        record_ends(next, now);
+        room_waits(next, now);
+        let mut stamped = Stamped::default();
+        for record in self.end_deliveries(next)? {
             next.ends[record.at].delivery_recorded = true;
-        }
-        self.log_recorded(
-            crate::drive::drive_of(&next.place),
-            &format!("of {}", next.place.id),
-            &keys,
-        );
-        Ok(self.trace(Some(was), next))
-    }
-
-    /// Commits the events of a write of the place `next` to flume's store
-    /// in one batch, its ends of runs first, then its waits for room's
-    /// begins and ends, each under the lease that the store's launch of
-    /// the place names, then its ends' deliveries; it commits nothing where
-    /// the write makes none. When the store refuses the batch, it answers
-    /// the store's words and names the place.
-    fn commit_write(
-        &self,
-        next: &HeldState,
-        ends: Vec<flume_seams::Event>,
-        waits: Vec<flume_seams::Event>,
-        deliveries: Vec<flume_seams::Event>,
-    ) -> Result<(), String> {
-        if ends.is_empty() && waits.is_empty() && deliveries.is_empty() {
-            return Ok(());
-        }
-        let what = if !ends.is_empty() {
-            "an end of a run"
-        } else if !waits.is_empty() {
-            "a wait for room"
-        } else {
-            "an end's delivery"
-        };
-        let drive = self.drive_of(&next.place);
-        let mut events = ends;
-        events.extend(waits);
-        let mut events = self.leased(next, events);
-        events.extend(deliveries);
-        crate::machine::writer::write(&*drive, &events)
-            .map(|_| ())
-            .map_err(|why| {
-                format!(
-                    "flume's store {} refused {what} of the place {}: {why}",
-                    drive.id(),
-                    next.place.id
-                )
-            })
-    }
-
-    /// The waits for room that the write of `next` begins and ends, read
-    /// from `next` alone, for a place that names a trace
-    /// (each-event-of-a-place-holds-its-own-facts,
-    /// flume-confirms-an-outcome-only-once-it-acted-on-it,
-    /// flumes-store-records-each-wait-for-room-and-each-priority).
-    /// A stage waits for room where its state is `waiting-for-room` and its
-    /// place is making or live:
-    ///
-    /// - Each stage that waits, with no `wait_recorded`, begins a wait at
-    ///   its `since`, `now` where it has none, which `wait_recorded` takes.
-    /// - Each stage with `wait_recorded` that does not wait ends its wait at
-    ///   `now`, and `wait_recorded` goes: it started, was held, its place's
-    ///   work is over, or it left the wait otherwise.
-    ///
-    /// So a stage that waits again begins a new wait at its new `since`.
-    fn room_waits(&self, next: &mut HeldState, now: Seconds) -> Vec<flume_seams::Event> {
-        if next.trace.is_none() {
-            return vec![];
-        }
-        let open = matches!(next.phase, Phase::Making { .. } | Phase::Live);
-        let mut began = vec![];
-        let mut ended = vec![];
-        for (index, stage) in next.stages.iter().enumerate() {
-            let waits = open && stage.state == StageState::WaitingForRoom;
-            match (waits, stage.wait_recorded) {
-                (true, None) => began.push((index, stage.since.unwrap_or(now))),
-                (false, Some(_)) => ended.push(index),
-                _ => {}
+            if let Some(delivery) = record.delivery {
+                let event = flume_seams::event_of_delivery(&delivery.into())?;
+                stamped.events.push(event);
+                stamped.keys.push(record.key);
             }
         }
-        let mut events = vec![];
-        for index in ended {
-            events.extend(crate::drive::wait_ended_of(
-                next,
-                &next.stages[index].name,
-                now,
-            ));
-            next.stages[index].wait_recorded = None;
-        }
-        for (index, at) in began {
-            events.extend(crate::drive::wait_began_of(
-                next,
-                &next.stages[index].name,
-                at,
-            ));
-            next.stages[index].wait_recorded = Some(at);
-        }
-        events
+        Ok(stamped)
     }
 
-    /// `StageEnded` for each end of a run in `next.ends` at `recorded`,
-    /// read at `now`
-    /// (a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone). It
-    /// reads the store's place once and finds each run by its stage and
-    /// start. Each end's number is one past the ends of that stage and start
-    /// that `next` records before it. When the store cannot be read, or
-    /// holds no run that an end ends, it answers why and names the place.
-    fn run_ends(
-        &self,
-        next: &HeldState,
-        recorded: std::ops::Range<usize>,
-        now: Seconds,
-    ) -> Result<Vec<flume_seams::Event>, String> {
-        let of_run = |end: &EndHeld| match &end.of {
-            EndOf::Stage {
-                stage,
-                start,
-                state,
-                ..
-            } if state.ends_a_run() => Some((stage.clone(), *start, *state)),
-            _ => None,
-        };
-        let ends: Vec<(usize, (String, u32, StageState))> = recorded
-            .filter_map(|at| Some((at, of_run(&next.ends[at])?)))
-            .collect();
-        if ends.is_empty() {
-            return Ok(vec![]);
-        }
-        let drive = self.drive_of(&next.place);
-        let refused = |why: String| {
-            format!(
-                "flume's store {} refused an end of a run of the place {}: {why}",
-                drive.id(),
-                next.place.id
-            )
-        };
-        let id = crate::drive::store_id(next.trace.as_ref())
-            .ok_or_else(|| refused("the place names no trace".into()))?;
-        let place = drive
-            .place(&id)
-            .map_err(refused)?
-            .ok_or_else(|| refused("the store holds no launch of it".into()))?;
-        let mut events = vec![];
-        for (at, (stage, start, state)) in ends {
-            let run = place.run(&stage, i64::from(start)).ok_or_else(|| {
-                refused(format!(
-                    "the store holds no run {start} of its stage {stage}"
-                ))
-            })?;
-            let before = next.ends[..at]
-                .iter()
-                .filter_map(of_run)
-                .filter(|(held, n, _)| (held, *n) == (&stage, start))
-                .count();
-            let end = u32::try_from(before + 1).unwrap_or(u32::MAX);
-            events.extend(crate::drive::stage_ended_of(
-                next,
-                &run.run_id,
-                end,
-                state,
-                now,
-            ));
-        }
-        Ok(events)
-    }
-
-    /// The signals that the write from `was` to `next` makes. `was` is none
-    /// for a launch's write. It names the spans in `next`. Each id comes
-    /// from the host's source of secrets. The agent seam reads a start's
-    /// conversation in the place's own folder
+    /// Hands on the signals that the write from `was` to `next` made, and
+    /// keeps the waits that it left open. `was` is none for a launch's write. The agent seam reads a start's conversation in
+    /// the place's own folder
     /// (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
-    fn trace(&self, was: Option<&HeldState>, next: &mut HeldState) -> Vec<Signal> {
+    fn trace(&self, was: Option<&HeldState>, next: &HeldState) {
         let folder = self.store.folder(&next.place.id);
         let conversation = |start: &StartHeld| {
             self.agent(&start.program)
                 .and_then(|agent| agent.conversation(&folder, &start.identity))
         };
-        let mut id = |digits: usize| self.new_id(digits);
-        signals_between(
+        let (signals, waits) = signals_between(
             was,
             next,
             Tracing {
                 now: self.host.now(),
-                id: &mut id,
                 conversation: &conversation,
             },
-        )
+        );
+        self.store.keep_waits(&next.place.id, waits);
+        self.hand_on(signals);
     }
 
     /// A new id of `digits` hex digits, made from a secret of the host. So
@@ -437,13 +247,6 @@ impl Engine {
         hex[..digits.min(hex.len())].to_string()
     }
 
-    /// A new run's id: a UUID version 7 of the host's clock and ten bytes
-    /// of a digest of a secret of the host. So the fakes give fixed ids
-    /// (a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone).
-    pub(crate) fn new_run_id(&self) -> String {
-        crate::drive::run_id_of(&self.host.secret().0, self.host.now())
-    }
-
     /// Hands `signals` to the engine's telemetry, after their write landed
     /// (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
     pub(crate) fn hand_on(&self, signals: Vec<Signal>) {
@@ -452,18 +255,39 @@ impl Engine {
         }
     }
 
-    /// Removes the place's held state and its folder, at the version read
+    /// Lets go of the place, whose work is over: this host registers it no
+    /// more, and its folders go
     /// (flume-keeps-only-the-live-state-of-its-places).
     pub fn remove_held(&self, place: &PlaceId) -> bool {
-        for _ in 0..TRIES {
-            let Some(read) = self.store.read(place) else {
-                return true;
-            };
-            if let Written::Written { .. } = self.store.write(place, Some(read.version), None) {
-                return true;
+        match self.let_go_of(place, None) {
+            Ok(()) => true,
+            Err(why) => {
+                self.log(&format!("the place {place} was not let go of: {why}"));
+                false
             }
         }
-        false
+    }
+}
+
+/// The deliveries that a write records, and their keys.
+#[derive(Default)]
+struct Stamped {
+    events: Vec<flume_seams::Event>,
+    keys: Vec<String>,
+}
+
+/// Marks since when each stage of a place that is making or live waits for
+/// room, and marks none that does not wait
+/// (a-wait-for-room-begins-and-ends-in-the-store-with-the-write-that-makes-or-ends-it).
+fn room_waits(next: &mut HeldState, now: Seconds) {
+    let open = matches!(next.phase, Phase::Making { .. } | Phase::Live);
+    for stage in &mut next.stages {
+        let waits = open && stage.state == StageState::WaitingForRoom;
+        stage.wait_recorded = match stage.wait_recorded {
+            Some(at) if waits => Some(at),
+            None if waits => Some(stage.since.unwrap_or(now)),
+            _ => None,
+        };
     }
 }
 

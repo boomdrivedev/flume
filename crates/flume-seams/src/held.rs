@@ -154,6 +154,33 @@ pub struct HeldState {
     /// none (every-process-of-a-stages-agent-ends-with-the-agent).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub start_holds: Vec<HoldHeld>,
+    /// What callers asked of the place in the change that is being decided.
+    /// Its events say each once, and no state that is read holds any.
+    #[serde(skip)]
+    pub asks: Vec<CallerAsk>,
+}
+
+/// What a caller asked of a place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CallerAsk {
+    /// A retry of the stage at its index, or of the submission.
+    Retry {
+        stage: Option<usize>,
+        words: Option<String>,
+        forced: bool,
+    },
+    /// A stop of the agent of the stage at its index.
+    Stop {
+        stage: Option<usize>,
+        by: Option<String>,
+        forced: bool,
+    },
+    /// A finish of the conversation of the stage at its index.
+    Finish {
+        stage: usize,
+        words: Option<String>,
+        forced: bool,
+    },
 }
 
 /// A start's hold as the place records it: the start's identity, its

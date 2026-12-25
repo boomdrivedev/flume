@@ -912,12 +912,8 @@ impl Engine {
             {
                 return Step::Keep(false);
             }
-            // The run's end is committed before the write that makes it
-            // over; where the store refuses it, the run stays live, and the
-            // next settle reads it again.
-            if self.commit_end(held, "done", None).is_err() {
-                return Step::Keep(false);
-            }
+            // Where the store refuses the write, the run stays live, and
+            // the next settle reads it again.
             held.phase = Phase::Over {
                 over: Over::Done,
                 kept: None,
@@ -942,7 +938,7 @@ impl Engine {
         let Ok(bound) = self.bound(place) else {
             return false;
         };
-        if let Err(why) = self.commit_end(held, "refused", None) {
+        if let Err(why) = self.end_launch(&place.id, "the command that launched it died") {
             self.log(&format!(
                 "the launch of {}, whose command died, was not undone: {why}",
                 place.id

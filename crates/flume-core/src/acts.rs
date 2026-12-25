@@ -1030,20 +1030,17 @@ impl Engine {
             if let Err(why) = self.claim_move(place, made) {
                 return Answer::refused(why);
             }
-            if let Err(why) = self.commit_end(&read.state, over.word(), None) {
+            // The place's end and the caller's move are one write.
+            let ended = self.over_or_why(place, over, None, |held| {
+                take_move(held, made);
+                true
+            });
+            if let Err(why) = ended {
                 return Answer::refused(why);
-            }
-            // The place's end is committed: the move is taken.
-            if made.is_some() {
-                self.update(place, |held| {
-                    take_move(held, made);
-                    Step::Write(())
-                });
             }
             if let Err(reason) = self.end_agent(place, force) {
                 return Answer::refused(reason);
             }
-            self.over(place, over);
         }
         tidy.add(self.settle_place(place));
         Answer::Acted {

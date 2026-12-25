@@ -1475,12 +1475,6 @@ impl Engine {
                     // place stays live and nothing is confirmed, so the
                     // merge queue gives the outcome again
                     // (flume-confirms-an-outcome-only-once-it-acted-on-it).
-                    if held.phase == Phase::Live
-                        && self.commit_end(held, "landed", Some(commit)).is_err()
-                    {
-                        unended = true;
-                        return Step::Keep(None);
-                    }
                     if held.phase == Phase::Live {
                         held.phase = Phase::Over {
                             over: Over::Landed {
@@ -1647,19 +1641,23 @@ impl Engine {
         words: Option<String>,
         with: impl Fn(&mut HeldState) -> bool,
     ) -> bool {
+        self.over_or_why(id, over, words, with).unwrap_or(false)
+    }
+
+    /// [`Engine::over_when`], or why the store refused the write.
+    pub(crate) fn over_or_why(
+        &self,
+        id: &PlaceId,
+        over: Over,
+        words: Option<String>,
+        with: impl Fn(&mut HeldState) -> bool,
+    ) -> Result<bool, String> {
         let now = self.host.now();
-        self.update(id, |held| {
+        let ended = self.update_or_why(id, |held| {
             if !matches!(held.phase, Phase::Live) {
                 return Step::Keep(words.is_none());
             }
             if !with(held) {
-                return Step::Keep(false);
-            }
-            let commit = match &over {
-                Over::Landed { commit } => Some(commit),
-                Over::Dropped | Over::Done => None,
-            };
-            if self.commit_end(held, over.word(), commit).is_err() {
                 return Step::Keep(false);
             }
             held.phase = Phase::Over {
@@ -1681,8 +1679,8 @@ impl Engine {
                 });
             }
             Step::Write(true)
-        })
-        .unwrap_or(false)
+        });
+        Ok(ended?.unwrap_or(false))
     }
 }
 

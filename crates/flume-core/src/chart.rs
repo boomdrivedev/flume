@@ -320,13 +320,7 @@ impl Engine {
         };
         // The run is over once every top region holds a final state, as the
         // tick leaves it.
-        let over = charts.chart.regions.iter().all(|(name, region)| {
-            tick.next
-                .regions
-                .get(name)
-                .and_then(|held| region.states.get(held))
-                .is_some_and(|state| state.is_final)
-        });
+        let over = is_over(&charts.chart, &tick.next);
         // A submission failed or conflicting that the tick takes nowhere
         // leaves the run over and the place waiting on its caller with the
         // merge queue's words. The tick that turns the run over holds the
@@ -427,9 +421,6 @@ impl Engine {
                 && held.chart.as_ref().is_some_and(|chart| !chart.over)
                 && !held.place.kind.lands
                 && held.role.is_some();
-            if done && self.commit_end(held, "done", None).is_err() {
-                return Step::Keep(None);
-            }
             // The merge queue's words of the conflict the newest submission
             // stands in, read before this tick makes another due.
             let conflict = held
@@ -888,6 +879,15 @@ pub(crate) fn stage_of(region: &str) -> Option<String> {
 /// The entry of the stage at `path` its template's region now runs: one
 /// more than the instances the engine set aside under `<path>#`, so a
 /// settle repeated reads the same entry.
+/// Whether every top region of the chart holds a final state.
+pub(crate) fn is_over(chart: &weir_engine::Statechart, state: &weir_engine::ObjectState) -> bool {
+    chart.regions.iter().all(|(name, region)| {
+        let held = state.regions.get(name);
+        held.and_then(|held| region.states.get(held))
+            .is_some_and(|state| state.is_final)
+    })
+}
+
 pub(crate) fn entry_of(state: &weir_engine::ObjectState, path: &str) -> u32 {
     let prefix = format!("{path}#");
     let aside = state

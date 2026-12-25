@@ -1282,6 +1282,7 @@ impl Engine {
                 ..TakeHeld::default()
             },
             start_holds: vec![],
+            asks: vec![],
         };
         // Each stage's agent resolved, and the stream's terminal asked
         // whether it starts the agent's program's kind, under no account's
@@ -1457,7 +1458,7 @@ impl Engine {
         };
         if let Err(reason) = self.create_under(&held, lease) {
             if wrote {
-                self.store.write(&id, None, None);
+                self.store.forget(&id);
             }
             return Err(reason);
         }

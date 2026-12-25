@@ -817,58 +817,6 @@ impl crate::Engine {
     pub fn held_drives(&self) -> std::collections::BTreeSet<String> {
         self.store.drives()
     }
-
-    /// Brings flume's store of each drive in `drives` into line with the
-    /// held state, in one run
-    /// (flume-host-brings-flumes-store-into-line-with-the-held-state). It
-    /// reads each store's places once. It reads every place's document once
-    /// and joins it with them. For each drive in order of id, it commits the
-    /// events of the questions that differ. It makes one commit for each
-    /// place, in order of the place's id.
-    ///
-    /// A store that cannot be read holds back no other store. A place whose
-    /// commit a store refuses holds back no other place. The run goes on
-    /// past each, and the next run commits what this run did not. It
-    /// answers each commit made and the words of each refusal.
-    pub fn keep_drives(&self, drives: &[String]) -> Kept {
-        let mut kept = Kept::default();
-        let mut stores: BTreeMap<String, Vec<PlaceFacts>> = BTreeMap::new();
-        for of in drives {
-            let drive = self.drives.store(of);
-            match drive.places() {
-                Ok(places) => {
-                    stores.insert(of.clone(), places);
-                }
-                Err(why) => kept.refused.push(format!(
-                    "flume's store {} cannot be read: {why}",
-                    drive.id()
-                )),
-            }
-        }
-        let read = self.store.read_every_in(&stores);
-        let at = rfc3339_of(self.host.now());
-        for (of, store) in &stores {
-            let drive = self.drives.store(of);
-            let held = held_places(
-                read.iter()
-                    .filter(|read| drive_of(&read.state.place) == of)
-                    .filter_map(|read| Some((&read.state.phase, facts_of_held(&read.state)?))),
-            );
-            for events in events_between(store, &held, &at) {
-                match crate::machine::writer::write(&*drive, &events) {
-                    Ok(_) => kept.committed.push(events),
-                    Err(why) => {
-                        let place = events.first().and_then(Event::place).unwrap_or_default();
-                        kept.refused.push(format!(
-                            "flume's store {} refused the events of the place {place}: {why}",
-                            drive.id()
-                        ));
-                    }
-                }
-            }
-        }
-        kept
-    }
 }
 
 #[cfg(test)]

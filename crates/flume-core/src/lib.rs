@@ -330,6 +330,21 @@ pub(crate) struct Bound {
     pub claims: Option<Arc<dyn ClaimStore>>,
 }
 
+/// What reads the decisions that stand in a statechart's state, and whether
+/// its run is over, by the kind's own files.
+fn standing_by(resolver: &Arc<dyn Resolver>) -> joined::Standing {
+    let resolver = resolver.clone();
+    Arc::new(move |kind, held| {
+        let of = kind.statechart.as_ref()?;
+        let charts = resolver.kinds().read_statechart(of, &held.template).ok()?;
+        let state = held.state.state();
+        let decisions =
+            weir_engine::decisions(&charts.chart, &charts.templates, &state).ok()?;
+        let over = chart::is_over(&charts.chart, &state);
+        Some((flume_seams::DecisionHeld::of(&decisions), over))
+    })
+}
+
 impl Engine {
     /// The engine over its seams: `store`, the store seam's profile,
     /// read joined with `drives`, flume's stores of the host's drives,
@@ -344,10 +359,15 @@ impl Engine {
         host: Arc<dyn Host>,
         defaults: Defaults,
     ) -> Engine {
+        let standing = standing_by(&resolver);
         Engine {
             resolver,
             terminal,
-            store: Arc::new(joined::Joined::new(store.clone(), drives.clone())),
+            store: Arc::new(joined::Joined::new(
+                store.clone(),
+                drives.clone(),
+                standing,
+            )),
             profile: store,
             drives,
             history,
@@ -461,9 +481,8 @@ impl Engine {
     /// `states`, flume host's one memory, shared by every engine it builds,
     /// so a place whose document and facts stand is joined once.
     pub fn with_held_states(self, states: Arc<HeldStates>) -> Engine {
-        let store = joined::Joined::new(self.profile.clone(), self.drives.clone());
         Engine {
-            store: Arc::new(store.with_states(states)),
+            store: Arc::new(self.store.with_states(states)),
             ..self
         }
     }

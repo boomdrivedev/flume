@@ -5,10 +5,11 @@
 //! by its facts, and none of its words or paths
 //! (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
 
+use crate::machine::state::span_id;
 use flume_seams::telemetry::{self as keys, Value};
 use flume_seams::{
     Attributes, HeldState, HostReading, IntentKey, Observation, Over, Phase, PlacesStanding,
-    Seconds, Signal, StageState, StartHeld, StopKind, StreamAgents, TraceHeld, Verdict, WaitHeld,
+    Seconds, Signal, StageState, StartHeld, StopKind, StreamAgents, Verdict, WaitHeld,
     WaitParty, Waits,
 };
 
@@ -282,20 +283,17 @@ fn word_of(why: Waits) -> String {
 }
 
 /// What a write's signals are made with besides its two states: the
-/// write's time, a new id of so many hex digits from the host's source
-/// of secrets, and the conversation a start's agent runs as the agent
+/// write's time, and the conversation a start's agent runs as the agent
 /// seam reads it.
 pub(crate) struct Tracing<'a> {
     pub now: Seconds,
-    pub id: &'a mut dyn FnMut(usize) -> String,
     pub conversation: &'a dyn Fn(&StartHeld) -> Option<String>,
 }
 
 /// The signals one write makes, from `was`, the state it read, none for
-/// a launch's first write, to `next`, the state it writes, which it
-/// changes as it names them: the place's trace where it has none, from
-/// the write's time; a span for each start that runs and has none, with
-/// a `start` record; each start whose stage left running, or that a fresh
+/// a launch's write, to `next`, the state that it wrote, with the waits that
+/// are open after it: a `start` record for each start that runs from this
+/// write on; each start whose stage left running, or that a fresh
 /// start took over, its span ended with an `end` record; a `stuck` record
 /// for a stage that became stuck; a `hold` record for each hold put and
 /// `hold.ended` for each gone; each wait read gone ended, with its span
@@ -306,30 +304,16 @@ pub(crate) struct Tracing<'a> {
 /// (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
 pub(crate) fn signals_between(
     was: Option<&HeldState>,
-    next: &mut HeldState,
+    next: &HeldState,
     tracing: Tracing<'_>,
-) -> Vec<Signal> {
-    let Tracing {
-        now,
-        id,
-        conversation,
-    } = tracing;
-    if next
-        .trace
-        .as_ref()
-        .is_some_and(|trace| trace.ended.is_some())
-    {
-        return vec![];
-    }
-    let trace = next
-        .trace
-        .get_or_insert_with(|| TraceHeld {
-            trace: id(TRACE_DIGITS),
-            span: id(SPAN_DIGITS),
-            from: now,
-            ended: None,
-        })
-        .clone();
+) -> (Vec<Signal>, Vec<WaitHeld>) {
+    let Tracing { now, conversation } = tracing;
+    let ended = was
+        .and_then(|was| was.trace.as_ref())
+        .is_some_and(|trace| trace.ended.is_some());
+    let Some(trace) = next.trace.clone().filter(|_| !ended) else {
+        return (vec![], next.waits.clone());
+    };
     let place = place_attributes(next);
     let mut signals = vec![];
     let record = |span: &str, event: &str, mut attributes: Attributes| {
@@ -357,14 +341,15 @@ pub(crate) fn signals_between(
         let was_stage = was.and_then(|was| was.stages.get(index));
         let was_start = was_stage.and_then(|stage| stage.start.as_ref());
         let was_running = was_stage.is_some_and(|stage| stage.state.running());
-        let stage = &mut next.stages[index];
+        let was_ran = was_stage.is_some_and(|stage| stage.state.running() || stage.end.is_some());
+        let stage = &next.stages[index];
         let same = match (was_start, stage.start.as_ref()) {
             (Some(was), Some(now)) => was.n == now.n && was.identity == now.identity,
             _ => false,
         };
         if was_running && !same {
             if let Some(was_start) = was_start {
-                let span_id = was_start.span.clone().unwrap_or_else(|| id(SPAN_DIGITS));
+                let span_id = was_start.span.clone().unwrap_or_default();
                 let attributes = start_attributes(&place, &stage.name, was_start, conversation)
                     .with(keys::START_END, "replaced");
                 signals.push(span(
@@ -384,22 +369,20 @@ pub(crate) fn signals_between(
         let state = stage.state;
         let name = stage.name.clone();
         let end = stage.end.as_ref().and_then(|end| end.needs);
-        let Some(start) = stage.start.as_mut() else {
+        let Some(start) = stage.start.as_ref() else {
             continue;
         };
         let live_now = state.running() && !over;
-        if start.span.is_none() && (state.running() || (was_running && same)) {
-            let named = id(SPAN_DIGITS);
-            start.span = Some(named.clone());
+        let Some(start_span) = start.span.clone() else {
+            continue;
+        };
+        if state.running() && !(same && was_ran) {
             signals.push(record(
-                &named,
+                &start_span,
                 "start",
                 stage_attributes(&place, &name, start.n),
             ));
         }
-        let Some(start_span) = start.span.clone() else {
-            continue;
-        };
         if ((was_running && same) || (!same && state.running())) && !live_now {
             let (end_word, needs) = end_of(state, end);
             let mut attributes = start_attributes(&place, &name, start, conversation)
@@ -475,7 +458,7 @@ pub(crate) fn signals_between(
     let read = waits_of(next);
     let outcome = outcome_of(next);
     let mut open = vec![];
-    for wait in std::mem::take(&mut next.waits) {
+    for wait in was.map_or(vec![], |was| was.waits.clone()) {
         if read.iter().any(|read| read.is(&wait)) {
             open.push(wait);
             continue;
@@ -495,7 +478,13 @@ pub(crate) fn signals_between(
             continue;
         }
         let opened = WaitHeld {
-            span: id(SPAN_DIGITS),
+            span: span_id(&format!(
+                "{} {} {} {} {now}",
+                trace.trace,
+                wait.on.word(),
+                wait.for_move,
+                wait.stage.as_deref().unwrap_or_default()
+            )),
             on: wait.on,
             for_move: wait.for_move.clone(),
             stage: wait.stage.clone(),
@@ -527,13 +516,8 @@ pub(crate) fn signals_between(
         }
         signals.push(record(&under, "stall", attributes));
     }
-    next.waits = open;
-
     if over {
         let to = now;
-        if let Some(held) = next.trace.as_mut() {
-            held.ended = Some(to);
-        }
         signals.push(Signal::Span {
             trace: trace.trace.clone(),
             span: trace.span.clone(),
@@ -544,7 +528,7 @@ pub(crate) fn signals_between(
             attributes: place.clone(),
         });
     }
-    signals
+    (signals, open)
 }
 
 /// Whether the place's work is over as its span reads it: dropped or
@@ -791,6 +775,7 @@ pub(crate) mod tests {
             done_controls: vec![],
             take: flume_seams::TakeHeld::default(),
             start_holds: vec![],
+            asks: vec![],
             contested: None,
         }
     }

@@ -642,6 +642,7 @@ pub(crate) fn held() -> HeldState {
         done_controls: vec![],
         take: TakeHeld::default(),
         start_holds: vec![],
+        asks: vec![],
     }
 }
 

@@ -1727,7 +1727,7 @@ impl Engine {
         if read.state.phase != Phase::Live {
             return Err(over());
         }
-        let set = self.update(place, |held| {
+        let set = self.update_or_why(place, |held| {
             if held.phase != Phase::Live {
                 return Step::Keep(Err(over()));
             }
@@ -1743,9 +1743,6 @@ impl Engine {
                     "the place {name}'s priority stood at {priority} already, so nothing changed"
                 )
             } else {
-                if let Err(why) = self.commit_priority(held, priority) {
-                    return Step::Keep(Err(why));
-                }
                 held.priority = priority;
                 // Its source, in the write that sets it
                 // (status-gives-each-fact-of-each-place-with-where-it-came-from).
@@ -1769,30 +1766,7 @@ impl Engine {
             }
             Step::Write(Ok(words))
         });
-        set.unwrap_or_else(|| Err(over()))
-    }
-
-    /// Commits `PlacePriorityChanged` of the place `held` to `priority`, at
-    /// the host's time; commits nothing for a place that names no trace
-    /// (flumes-store-records-each-wait-for-room-and-each-priority).
-    /// When the store refuses, it answers the store's words and names the
-    /// place.
-    fn commit_priority(&self, held: &HeldState, priority: i64) -> Result<(), String> {
-        let drive = self.drive_of(&held.place);
-        let Some(changed) = crate::drive::priority_changed_of(held, priority, self.host.now())
-        else {
-            return Ok(());
-        };
-        let events = self.leased(held, vec![changed]);
-        crate::machine::writer::write(&*drive, &events)
-            .map(|_| ())
-            .map_err(|why| {
-                format!(
-                    "flume's store {} refused the priority of the place {}: {why}",
-                    drive.id(),
-                    held.place.id
-                )
-            })
+        set?.unwrap_or_else(|| Err(over()))
     }
 }
 

@@ -7,6 +7,13 @@ use super::words::{clean, holds_secret, Known};
 use flume_seams::{PlaceId, Secret, Store};
 use sha2::{Digest, Sha256};
 
+/// A text that an event names by its fingerprint.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Material {
+    pub fingerprint: String,
+    pub text: String,
+}
+
 /// The fingerprint of `text`: its SHA-256, in lower-case hexadecimal.
 pub fn fingerprint(text: &str) -> String {
     Sha256::digest(text.as_bytes())

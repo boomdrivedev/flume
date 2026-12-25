@@ -35,6 +35,12 @@ pub struct SettingsFile {
     /// The folder of the place that this one is a fix of, or that its notes
     /// are of.
     pub of_place: Option<PlaceId>,
+    /// The path of the file that holds the launch's parameters.
+    pub params: Option<String>,
+    /// The kind's source with its files.
+    pub kind_from: Option<KindFrom>,
+    /// Where the base's commit was read, none where the launch did not say.
+    pub base_from: Option<BaseFrom>,
     /// The newest entry of the branch that the merge queue held at the
     /// launch.
     pub before: Option<String>,
@@ -54,6 +60,9 @@ pub struct StartFile {
     pub own: Option<OwnHeld>,
     /// Boom's entry at the start, with why where it was not read.
     pub boom: Option<BoomEntry>,
+    /// The prompt as it was made for the start, before its first sending.
+    pub prompt: String,
+    pub carried: bool,
 }
 
 /// `SessionAdded.declaration_file`: one session of a statechart's stage.

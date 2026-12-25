@@ -496,44 +496,38 @@ impl Engine {
             _ => self.host.now(),
         };
         let id = PlaceId::new(format!("{}@{at}", held.place.location));
-        let mut kept = held.clone();
-        kept.place.id = id.clone();
-        // The tidy ended every hold of the place before it kept this.
-        kept.start_holds.clear();
-        kept.phase = Phase::Tidied {
-            over: over.clone(),
-            at,
-            pending_for: pending.clone(),
-        };
-        // The made lines go with the place's folder, so the document kept
-        // for its ends holds none of them
-        // (a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it).
-        // Its tidy ended every agent of it, so no start of the document
-        // kept is live (one-observation-says-whether-a-starts-agent-lives).
         let now = self.host.now();
-        for stage in &mut kept.stages {
-            if let Some(start) = stage.start.as_mut().filter(|start| !start.exited()) {
-                start.observed = Some(Observed {
-                    observation: Observation::Exited { exit: Exit::Ended },
-                    at: now,
-                });
+        let kept = self.update_or_why(&held.place.id, |kept| {
+            kept.place.id = id.clone();
+            // The tidy ended every hold of the place before it kept this.
+            kept.start_holds.clear();
+            kept.phase = Phase::Tidied {
+                over: over.clone(),
+                at,
+                pending_for: pending.clone(),
+            };
+            // The made lines go with the place's folder, so none of them is
+            // kept for its ends
+            // (a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it).
+            // Its tidy ended every agent of it, so no start kept is live
+            // (one-observation-says-whether-a-starts-agent-lives).
+            for stage in &mut kept.stages {
+                if let Some(start) = stage.start.as_mut().filter(|start| !start.exited()) {
+                    start.observed = Some(Observed {
+                        observation: Observation::Exited { exit: Exit::Ended },
+                        at: now,
+                    });
+                }
+                if let Some(end) = stage.end.as_mut() {
+                    end.made.clear();
+                }
             }
-            if let Some(end) = stage.end.as_mut() {
-                end.made.clear();
-            }
-        }
-        match self.store.write(&id, None, Some(&kept)) {
-            Written::Written { .. } => Ok(Some(id)),
-            Written::Moved => match self.store.read(&id) {
-                Some(_) => Ok(Some(id)),
-                None if pending.is_empty() => Err(format!(
-                    "the document {id} kept for the members' moves and live controls it records could not be written"
-                )),
-                None => Err(format!(
-                    "the document {id} kept for its ends pending for {} could not be written",
-                    and_list(&pending)
-                )),
-            },
+            Step::Write(())
+        });
+        match kept {
+            Ok(Some(())) => Ok(Some(id)),
+            Ok(None) => Err(format!("the place {} could not be kept for its ends", held.place.id)),
+            Err(why) => Err(why),
         }
     }
 
