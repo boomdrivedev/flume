@@ -253,6 +253,39 @@ fn the_agents_answers_are_settable_unknowns_among_them() {
     );
 }
 
+/// The seam-fakes spec's scenario "A channel scripted".
+#[test]
+fn the_fake_agent_scripts_its_channel() {
+    let host = Arc::new(FakeHost::default());
+    let agent = FakeAgent::new(Arc::new(FakeTerminal::new(host)));
+    let who = identity("code", 1);
+    let line = "flume: 1 waits for east/ops.";
+    let post = || agent.post("/state/fix--one", &who, line);
+    assert_eq!(
+        post(),
+        Posted::NotReached {
+            why: NO_CHANNEL.into()
+        }
+    );
+    assert_eq!(agent.posted(&who), Vec::<String>::new());
+    agent.give_channel();
+    assert_eq!(post(), Posted::Posted);
+    assert_eq!(agent.posted(&who), vec![line.to_string()]);
+    agent.channel_not_reached(&who, Some("its session is gone"));
+    assert_eq!(
+        post(),
+        Posted::NotReached {
+            why: "its session is gone".into()
+        }
+    );
+    assert_eq!(agent.posted(&who), vec![line.to_string()]);
+    assert_eq!(
+        agent.log.of("post"),
+        vec![format!("post {who} {line}"); 3],
+        "each post logged"
+    );
+}
+
 /// The seam-fakes spec's scenario "The fake as a new fake makes it".
 #[test]
 fn a_new_fake_agent_builds_its_default_parts() {
@@ -276,12 +309,11 @@ fn a_new_fake_agent_builds_its_default_parts() {
     }
     assert_eq!(
         parts.degraded(),
-        vec![Part::Deliver, Part::Mode, Part::Carry, Part::OwnSettings]
+        vec![Part::Notice, Part::Mode, Part::Carry, Part::OwnSettings]
     );
     assert_eq!(agent.send_back(), Offered::Offered);
     assert_eq!(agent.on_quiet(), Offered::Offered);
     assert_eq!(agent.reports_windows(), Offered::Offered);
-    assert_eq!(agent.deliver(), Offered::NotOffered);
     assert_eq!(agent.mode_read_back(), Offered::NotOffered);
     agent.pass_no_instructions();
     assert!(!agent.parts().builds(Part::Instructions));
@@ -1168,7 +1200,7 @@ fn submit_holds_no_wait_and_a_step_decides() {
     let at = place_ref();
     git.set_branch("/r", "fix/one", &base);
     let head = worktree(git.commit("/r", "fix/one", &["a"]));
-    let submission = submitted(queue.submit(&at, &head));
+    let submission = submitted(queue.submit(&at, &head, 0));
     assert!(submission.state.open());
     assert_eq!(outcomes(queue.inbox(&at)), vec![]);
     assert_eq!(queue.step("/r", "main"), Stepped::Stepped);
@@ -1286,7 +1318,7 @@ fn the_fake_submitter_records_each_act() {
         submitter.act(&SubmitterAct::Take {
             place: train.clone()
         }),
-        Err("flume host is not running".into())
+        Err(NotMade::Refused("flume host is not running".into()))
     );
     assert_eq!(
         submitter.acts(),
@@ -1342,7 +1374,7 @@ fn the_fake_merge_queue_names_a_conflicts_entries_and_reads_one_by_its_id() {
         format!("conflict on main: README.md with #{}", ahead.id),
         vec![entry.clone()],
     )]);
-    submitted(queue.submit(&at, &head));
+    submitted(queue.submit(&at, &head, 0));
     queue.run_round("/r", "main");
     let SubmissionRead::Found { submission } = queue.read_submission("/r", "bolt/b").read else {
         panic!("bolt/b's record");
@@ -1409,7 +1441,7 @@ fn the_merge_queues_outcomes_are_planned() {
         Plan::Hold,
     ]);
     for _ in 0..3 {
-        submitted(queue.submit(&at, &head));
+        submitted(queue.submit(&at, &head, 0));
         queue.step("/r", "main");
     }
     assert_eq!(
@@ -1437,7 +1469,7 @@ fn the_merge_queues_outcomes_are_planned() {
         }
     ));
     assert_eq!(
-        queue.submit(&at, &head),
+        queue.submit(&at, &head, 0),
         Submitted::Refused {
             reason: "no such base".into()
         }
@@ -1445,7 +1477,7 @@ fn the_merge_queues_outcomes_are_planned() {
     for given in handed(queue.inbox(&at)) {
         queue.confirm(&at, &given.key.expect("a key"));
     }
-    submitted(queue.submit(&at, &head));
+    submitted(queue.submit(&at, &head, 0));
     queue.step("/r", "main");
     assert_eq!(outcomes(queue.inbox(&at)), vec![], "a held submission");
     queue.decide("/r", "fix/one", Plan::Land);
@@ -1706,7 +1738,7 @@ fn a_conflict_at_submit_is_answered_and_owed_until_confirmed() {
         submission,
         outcome,
         key,
-    } = queue.submit(&at, &head)
+    } = queue.submit(&at, &head, 0)
     else {
         panic!("a conflict at submit was not answered decided");
     };
@@ -1846,12 +1878,12 @@ fn the_fake_merge_queue_scripts_a_take() {
         Plan::Hold,
     ]);
     assert_eq!(
-        queue.take(&bolt, &moved),
+        queue.take(&bolt, &moved, 0),
         Submitted::Refused {
             reason: "main is not a branch train/x takes".into()
         }
     );
-    let take = submitted(queue.take(&bolt, &moved));
+    let take = submitted(queue.take(&bolt, &moved, 0));
     assert_eq!(take.branch, "main");
     assert_eq!(take.target, "train/x");
     assert_eq!(take.state, SubmissionState::UnderTest);
@@ -1886,13 +1918,13 @@ fn the_fake_merge_queue_scripts_a_take() {
     );
     assert_eq!(
         queue.log.of("take"),
-        vec!["take main into train/x", "take main into train/x"]
+        vec!["take main into train/x at 0", "take main into train/x at 0"]
     );
 
     // Unscripted, a take lands at once; scripted, it fails, conflicts at
     // the revision it took, or is withdrawn, each read from the record.
     let again = git.commit("/r", "main", &["src/lib.rs"]);
-    let clean = submitted(queue.take(&bolt, &again));
+    let clean = submitted(queue.take(&bolt, &again, 0));
     assert!(matches!(clean.state, SubmissionState::Landed { .. }));
     assert!(git.lacking("/r", "main", "train/x").is_empty());
     queue.plan_takes(vec![
@@ -1900,14 +1932,14 @@ fn the_fake_merge_queue_scripts_a_take() {
         Plan::Conflict(vec!["README.md".into()], "README.md conflicts".into()),
         Plan::Withdraw,
     ]);
-    let failed = submitted(queue.take(&bolt, &again));
+    let failed = submitted(queue.take(&bolt, &again, 0));
     assert_eq!(
         failed.state,
         SubmissionState::Failed {
             words: "the check test failed".into()
         }
     );
-    let conflict = submitted(queue.take(&bolt, &again));
+    let conflict = submitted(queue.take(&bolt, &again, 0));
     assert_eq!(
         conflict.state,
         SubmissionState::Conflict {
@@ -1917,7 +1949,7 @@ fn the_fake_merge_queue_scripts_a_take() {
             with: vec![],
         }
     );
-    submitted(queue.take(&bolt, &again));
+    submitted(queue.take(&bolt, &again, 0));
     assert_eq!(
         found_taken(&queue, "train/x", "main").state,
         SubmissionState::Withdrawn
@@ -1925,7 +1957,7 @@ fn the_fake_merge_queue_scripts_a_take() {
 
     // A take held under test keeps the branch at its close.
     queue.plan_takes(vec![Plan::Hold]);
-    let open = submitted(queue.take(&bolt, &again));
+    let open = submitted(queue.take(&bolt, &again, 0));
     assert!(matches!(
         queue.close("/r", "train/x", "main"),
         BranchClosed::Kept { reason } if reason.contains(&format!("#{}", open.id))
@@ -1969,6 +2001,7 @@ fn a_submission_by_name_is_decided_in_the_record() {
             branch: "train/z".into(),
             revision: work.clone(),
         },
+        0,
     ));
     assert_eq!(submission.branch, "train/z");
     assert!(submission.state.open(), "submit waited on the verdict");
@@ -1984,7 +2017,7 @@ fn a_submission_by_name_is_decided_in_the_record() {
     );
     assert_eq!(outcomes(queue.inbox(&base_place)), vec![]);
     assert_eq!(outcomes(queue.inbox(&place_ref())), vec![]);
-    assert_eq!(queue.log.of("submit"), vec!["submit train/z named"]);
+    assert_eq!(queue.log.of("submit"), vec!["submit train/z named at 0"]);
     assert_eq!(queue.close("/r", "train/z", "main"), BranchClosed::Removed);
     assert_eq!(queue.close("/r", "train/z", "main"), BranchClosed::Gone);
 }
@@ -2006,7 +2039,7 @@ fn a_request_is_an_entry_only_once_taken_in_and_its_outcome_goes_to_the_request(
         request(Plan::Land, false),
     ]);
     assert_eq!(
-        queue.submit(&at, &head),
+        queue.submit(&at, &head, 0),
         Submitted::Requested {
             request: "1".into()
         }
@@ -2040,7 +2073,7 @@ fn a_request_is_an_entry_only_once_taken_in_and_its_outcome_goes_to_the_request(
     );
     queue.confirm(&at, left[0].key.as_deref().expect("a key"));
     assert_eq!(
-        queue.submit(&at, &head),
+        queue.submit(&at, &head, 0),
         Submitted::Requested {
             request: "1".into()
         },
@@ -4015,11 +4048,11 @@ fn the_fake_kinds_reads_a_held_statechart() {
 /// A place's launch, valid by its schema.
 fn launched(place: &str) -> flume_seams::Event {
     flume_seams::Event::read(
-        "v1.PlaceLaunched",
+        "v3.PlaceLaunched",
         serde_json::json!({
             "place": place, "lease": null, "name": "store-drives", "kind": "flume/fix@2",
             "repository": "madswan/atlas", "branch": "fix/store-drives", "base": "main",
-            "launched_at": "2026-11-30T09:15:00Z"
+            "launched_at": "2026-11-30T09:15:00Z", "stream": "work", "priority": 5
         }),
     )
     .expect("a launch")
@@ -4035,20 +4068,20 @@ fn the_fake_drive_store_refuses_an_event_its_schema_refuses() {
     // refuses it. So the event is made by its type alone.
     let args = serde_json::json!({
         "run_id": "019ad4a2-7c3e-7b10-8f2a-3c5d6e7f8a9b", "place": "abc", "lease": null,
-        "stage": "code", "run": 1, "started_at": "2026-11-30T09:20:00Z"
+        "stage": "code", "run": 1, "started_at": "2026-11-30T09:20:00Z", "runs": "agent"
     });
     assert!(
-        flume_seams::Event::read("v1.StageStarted", args.clone()).is_err(),
+        flume_seams::Event::read("v8.StageStarted", args.clone()).is_err(),
         "the read holds the run's place to its schema"
     );
-    let started = flume_seams::Event::StageStarted(
+    let started = flume_seams::Event::V8StageStarted(
         serde_json::from_value(args).expect("a run's start, which its Rust type takes"),
     );
     let refused = store
         .commit(&[launched(place), started])
         .expect_err("the schema refuses the run's place");
     assert!(
-        refused.contains("v1.StageStarted") && refused.contains("/place"),
+        refused.contains("v8.StageStarted") && refused.contains("/place"),
         "{refused}"
     );
     assert_eq!(store.places(), Ok(vec![]), "neither event is taken");
@@ -4589,8 +4622,8 @@ fn two_fake_programs_give_two_ways_to_stop_short() {
 }
 
 /// seam-fakes' "An event of a version the fake does not speak": the fake
-/// drive store speaks flume-events' spoken versions, 1, 2, 4 and 5, until a
-/// test gives it others, and refuses a commit whole at an event of a
+/// drive store speaks every version flume-events gives until a test gives
+/// it others, and refuses a commit whole at an event of a
 /// version it does not speak, naming the event, as weir-resident's commit
 /// refuses it
 /// (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
@@ -4609,9 +4642,11 @@ fn the_fake_drive_store_speaks_the_versions_a_test_gives_it() {
     )
     .expect("a launch of version 3");
 
-    assert_eq!(flume_seams::SPOKEN, [1, 2, 4, 5]);
-    assert!(store.speaks(1) && store.speaks(2) && store.speaks(4) && store.speaks(5));
-    assert!(!store.speaks(3));
+    let but_three = flume_fakes::every_version_but(3);
+    store.speak(&but_three);
+    for version in flume_seams::VERSIONS {
+        assert_eq!(store.speaks(*version), *version != 3, "version {version}");
+    }
     let refused = store
         .commit(std::slice::from_ref(&launched))
         .expect_err("the store does not speak version 3");
@@ -4622,8 +4657,10 @@ fn the_fake_drive_store_speaks_the_versions_a_test_gives_it() {
     assert_eq!(store.places(), Ok(vec![]), "the fake gives no place");
     assert_eq!(store.commits(), vec![(vec![launched.clone()], false)]);
 
-    store.speak(&[1, 2, 3]);
-    assert!(store.speaks(1) && store.speaks(2) && store.speaks(3));
+    let store = flume_fakes::FakeDriveStore::default();
+    for version in flume_seams::VERSIONS {
+        assert!(store.speaks(*version), "version {version}");
+    }
     assert_eq!(store.commit(std::slice::from_ref(&launched)), Ok(1));
     let places = store.places().expect("the places");
     assert_eq!(places.len(), 1);
@@ -5122,7 +5159,7 @@ fn a_gate_halts_the_calls_held_at_it() {
         let gate = queue.hold_submits();
         let (asked, head) = (queue.clone(), head.clone());
         let held = halted(move || {
-            asked.submit(&place_ref(), &head);
+            asked.submit(&place_ref(), &head, 0);
         });
         while gate.waiting() == 0 {
             std::thread::yield_now();
@@ -5141,7 +5178,7 @@ fn a_gate_halts_the_calls_held_at_it() {
     gate.halt("the take: the process stops");
     let asked = queue.clone();
     let take = halted(move || {
-        asked.take(&place_ref(), &base);
+        asked.take(&place_ref(), &base, 0);
     });
     assert_eq!(
         take.join().unwrap(),
@@ -5174,7 +5211,7 @@ fn the_fake_merge_queue_gives_an_open_entry_back() {
     git.set_branch("/r", "fix/one", &base);
     let queue = FakeMergeQueue::new(git.clone());
     queue.give_open_entries_back();
-    let submit = |head: &SubmitHead| match queue.submit(&place_ref(), head) {
+    let submit = |head: &SubmitHead| match queue.submit(&place_ref(), head, 0) {
         Submitted::Submitted { submission } => submission.id,
         other => panic!("the submit answered {other:?}"),
     };
@@ -5184,4 +5221,249 @@ fn the_fake_merge_queue_gives_an_open_entry_back() {
     let second = worktree(git.commit("/r", "fix/one", &["b"]));
     assert_ne!(submit(&second), entry, "a new head's entry");
     assert_eq!(queue.submissions("/r", "fix/one").len(), 2);
+}
+
+/// seam-fakes' "Another priority at the same head".
+#[test]
+fn the_fake_merge_queue_keeps_each_priority() {
+    let git = FakeGit::new();
+    let base = git.init("/r", "main");
+    git.set_branch("/r", "fix/one", &base);
+    let queue = FakeMergeQueue::new(git.clone());
+    queue.give_open_entries_back();
+    let head = git.commit("/r", "fix/one", &["a"]);
+    let submit = |priority| match queue.submit(&place_ref(), &worktree(head.clone()), priority) {
+        Submitted::Submitted { submission } => submission,
+        other => panic!("the submit answered {other:?}"),
+    };
+    let first = submit(5);
+    assert_eq!(
+        (&first.head, first.priority),
+        (&Some(head.clone()), Some(5))
+    );
+    assert_eq!(
+        submit(5),
+        first,
+        "the entry at the same priority given back"
+    );
+    let last = submit(9);
+    assert_ne!(last.id, first.id, "another priority's entry");
+    assert_eq!((&last.head, last.priority), (&Some(head.clone()), Some(9)));
+    let states: Vec<SubmissionState> = queue
+        .submissions("/r", "fix/one")
+        .into_iter()
+        .map(|submission| submission.state)
+        .collect();
+    assert_eq!(
+        states,
+        vec![SubmissionState::Withdrawn, SubmissionState::Waiting]
+    );
+    assert_eq!(
+        queue.log.of("submit"),
+        [5, 5, 9].map(|at| format!("submit fix/one {head} main at {at}"))
+    );
+}
+
+/// seam-fakes' "Held and let go" and seam-contracts' "Given until
+/// confirmed".
+#[test]
+fn the_fake_merge_queue_holds_a_branch() {
+    let git = FakeGit::new();
+    let base = git.init("/r", "main");
+    git.set_branch("/r", "fix/one", &base);
+    git.set_branch("/r", "train/x", &base);
+    let queue = FakeMergeQueue::new(git.clone());
+    let at = place_ref();
+    let named = PlaceRef {
+        location: "/r/places/train--x".into(),
+        branch: "train/x".into(),
+        ..place_ref()
+    };
+    let one = submitted(queue.submit(&at, &worktree(git.commit("/r", "fix/one", &["a"])), 0));
+    let by_name = submitted(queue.submit(
+        &named,
+        &SubmitHead::Branch {
+            branch: "train/x".into(),
+            revision: git.commit("/r", "train/x", &["b"]),
+        },
+        0,
+    ));
+    let read = |id: &str| match queue.read_entry("/r", "main", id) {
+        SubmissionRead::Found { submission } => submission,
+        other => panic!("entry #{id} read {other:?}"),
+    };
+    let hold = BranchHold {
+        check: "root:format".into(),
+        file: "src/lib.rs".into(),
+        since: 100,
+    };
+    queue.hold_branch("/r", "main", &hold, &[&one.id, &by_name.id]);
+    let key = format!("{}:held-100", one.id);
+    let notice = vec![Owed {
+        submission: one.id.clone(),
+        outcome: SubmissionOutcome::BranchHeld {
+            branch: "main".into(),
+            hold: hold.clone(),
+        },
+        key: Some(key.clone()),
+    }];
+    for _ in 0..2 {
+        assert_eq!(handed(queue.inbox(&at)), notice, "given until confirmed");
+    }
+    assert_eq!(handed(queue.inbox(&named)), vec![], "an entry by name");
+    queue.run_round("/r", "main");
+    let waits = |id: &str| {
+        let entry = read(id);
+        assert_eq!(
+            (entry.state, entry.branch_hold),
+            (SubmissionState::Waiting, Some(hold.clone())),
+            "#{id}"
+        );
+    };
+    waits(&one.id);
+    waits(&by_name.id);
+    queue.confirm(&at, &key);
+    queue.hold_branch("/r", "main", &hold, &[&one.id]);
+    assert_eq!(handed(queue.inbox(&at)), vec![], "once confirmed");
+    waits(&one.id);
+
+    queue.release_branch("/r", "main");
+    assert_eq!(read(&one.id).branch_hold, None);
+    let later = BranchHold { since: 200, ..hold };
+    queue.hold_branch("/r", "main", &later, &[&one.id]);
+    assert_eq!(handed(queue.inbox(&at)).len(), 1, "a later hold's notice");
+    queue.release_branch("/r", "main");
+    assert_eq!(handed(queue.inbox(&at)), vec![], "the hold ended");
+    queue.run_round("/r", "main");
+    for id in [&one.id, &by_name.id] {
+        let entry = read(id);
+        assert!(
+            matches!(entry.state, SubmissionState::Landed { .. }) && entry.branch_hold.is_none(),
+            "#{id} after the hold: {entry:?}"
+        );
+    }
+}
+
+/// seam-fakes' "Each state".
+#[test]
+fn the_fake_merge_queue_scripts_a_requests_state() {
+    let queue = FakeMergeQueue::new(FakeGit::new());
+    let read = |is: RequestIs| {
+        queue.set_request("/r", "56", is);
+        queue.read_request(&place_ref(), "56")
+    };
+    assert_eq!(read(RequestIs::Open), RequestRead::Held);
+    for (is, why) in [
+        (RequestIs::Closed, "closed"),
+        (RequestIs::Gone, "gone"),
+        (RequestIs::Draft, "draft"),
+    ] {
+        match read(is) {
+            RequestRead::NotHeld { words } => {
+                assert!(words.contains("#56") && words.contains(why), "{words}")
+            }
+            other => panic!("a request that is {why} read {other:?}"),
+        }
+    }
+    assert_eq!(
+        read(RequestIs::Unreadable("the forge is down".into())),
+        RequestRead::CouldNotRead {
+            reason: "the forge is down".into()
+        }
+    );
+    assert_eq!(
+        queue.log.of("read_request"),
+        vec!["read_request #56 of fix/one"; 5]
+    );
+}
+
+/// seam-fakes' "Each scripted".
+#[test]
+fn the_fake_merge_queue_scripts_how_an_entry_ends() {
+    let git = FakeGit::new();
+    let base = git.init("/r", "main");
+    git.set_branch("/r", "fix/one", &base);
+    let queue = FakeMergeQueue::new(git.clone());
+    let head = worktree(git.commit("/r", "fix/one", &["a"]));
+    let submit = || match queue.submit(&place_ref(), &head, 0) {
+        Submitted::Submitted { submission } => submission.id,
+        other => panic!("the submit answered {other:?}"),
+    };
+    let state = |id: &str| match queue.read_entry("/r", "main", id) {
+        SubmissionRead::Found { submission } => Some(submission.state),
+        SubmissionRead::None => None,
+        other => panic!("entry #{id} read {other:?}"),
+    };
+    let failed = |words: &str| {
+        Some(SubmissionState::Failed {
+            words: words.into(),
+        })
+    };
+
+    let first = submit();
+    queue.decide_entry("/r", &first, Plan::Fail("test x failed".into()));
+    assert_eq!(state(&first), failed("test x failed"), "decided by its id");
+    queue.forget_entry("/r", &first);
+    assert_eq!(state(&first), None, "taken off the records");
+
+    let second = submit();
+    queue.decide_at_next_submit(Plan::Fail("test y failed".into()));
+    let third = submit();
+    assert_eq!(
+        state(&second),
+        failed("test y failed"),
+        "decided as the next was asked"
+    );
+    assert_eq!(state(&third), Some(SubmissionState::Waiting));
+
+    queue.refuse_entry_reads(Some("the store is locked"));
+    assert_eq!(
+        queue.read_entry("/r", "main", &third),
+        SubmissionRead::CouldNotRead {
+            reason: "the store is locked".into()
+        }
+    );
+    assert!(
+        matches!(
+            queue.read_submission("/r", "fix/one").read,
+            SubmissionRead::Found { .. }
+        ),
+        "the read by an id fails alone"
+    );
+    queue.refuse_entry_reads(None);
+
+    queue.plan_submits(vec![Plan::AnswerLost(Box::new(Plan::Land))]);
+    assert!(matches!(
+        queue.submit(&place_ref(), &head, 0),
+        Submitted::Refused { .. }
+    ));
+    let made = queue.submissions("/r", "fix/one").pop().expect("an entry");
+    assert!(
+        made.id != third && made.state.open(),
+        "the lost answer's entry"
+    );
+    assert_eq!(state(&third), Some(SubmissionState::Withdrawn));
+}
+
+/// seam-contracts' "Scripted by the fake".
+#[test]
+fn the_fake_submitter_scripts_a_refusal_and_no_answer() {
+    let submitter = FakeSubmitter::default();
+    let submit = || {
+        submitter.act(&SubmitterAct::Submit {
+            place: PlaceId::new("/r/places/fix--one"),
+            retried: true,
+        })
+    };
+    submitter.refuse(Some("nothing to submit"));
+    assert_eq!(submit(), Err(NotMade::Refused("nothing to submit".into())));
+    submitter.leave_unanswered(Some("flume host closed the connection"));
+    let unanswered = submit().expect_err("no answer");
+    assert_eq!(
+        unanswered,
+        NotMade::Unanswered("flume host closed the connection".into())
+    );
+    assert!(unanswered.to_string().contains("not known yet"));
+    submitter.leave_unanswered(None);
+    assert_eq!(submit(), Ok(()));
 }

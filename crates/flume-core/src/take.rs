@@ -30,9 +30,12 @@
 //! branch already holds the base's revision the conflict was found at; a
 //! refusal or a withdrawal is held, and launches nothing; a landing the forge refused keeps the take
 //! open with its words. A take that does not land is an end of the place,
-//! delivered once to its recipients.
+//! delivered once to its recipients. So is a hold of the merge queue's on
+//! the base place's branch that keeps its open take waiting, told once for
+//! the hold; the take stays open, and no fix is launched for it
+//! (a-key-the-tree-does-not-bear-out-holds-the-branch).
 
-use crate::base::{base_place, submission_open};
+use crate::base::{base_place, queue_has};
 use crate::fixes::{decide, Found};
 use crate::{Answer, Engine, Step};
 use flume_seams::*;
@@ -48,8 +51,9 @@ const GONE: &str =
 
 /// What the claim of a take found.
 enum Claim {
-    /// The take is claimed, its merge queue to be called.
-    Claimed,
+    /// The take is claimed, its merge queue to be called with the place's
+    /// priority as the claim read it.
+    Claimed(i64),
     /// A take is open, which the ask answers.
     Open,
     /// The ask is refused, with why.
@@ -67,7 +71,7 @@ impl Engine {
             place: place.clone(),
         }) {
             Some(Ok(())) => self.acted(Act::Take, place),
-            Some(Err(words)) => Answer::refused(words),
+            Some(Err(not_made)) => Answer::refused(not_made.to_string()),
             None => self.take_here(place),
         }
     }
@@ -119,10 +123,10 @@ impl Engine {
             take.held = None;
             take.fix_waits = false;
             take.failed_at = None;
-            Step::Write(Claim::Claimed)
+            Step::Write(Claim::Claimed(held.priority))
         });
-        match claimed {
-            Some(Claim::Claimed) => {}
+        let priority = match claimed {
+            Some(Claim::Claimed(priority)) => priority,
             Some(Claim::Open) => return self.acted(Act::Take, place),
             Some(Claim::Refused(why)) => return Answer::refused(why),
             None => {
@@ -130,7 +134,7 @@ impl Engine {
                     "the base place {place}'s take could not be written"
                 ))
             }
-        }
+        };
         let record = &held.place;
         let (repository, branch, base) = (&record.repository, &record.branch, &record.base);
         // The newest take of the base into the branch now is never this
@@ -153,7 +157,7 @@ impl Engine {
         let revision = self.revision_of(repository, base, queue.as_ref(), HeadFor::Take);
         let asked = self.host.now();
         let answer = match &revision {
-            Ok(revision) => queue.take(&record.place_ref(), revision),
+            Ok(revision) => queue.take(&record.place_ref(), revision, priority),
             Err(reason) => Submitted::Refused {
                 reason: format!("the revision of {base} could not be read: {reason}"),
             },
@@ -168,7 +172,7 @@ impl Engine {
             } => (
                 Some(submission.id),
                 submission.request,
-                Some(outcome.into()),
+                Taken::given(outcome),
             ),
             Submitted::Refused { reason } => (None, None, Some(Taken::Refused(reason))),
         };
@@ -350,6 +354,17 @@ impl Engine {
         });
         if let Some(Some((number, found))) = fix {
             self.launch_fix(id, number, Some(&found));
+        }
+        // The hold on the branch that keeps the place's open take waiting,
+        // told once and moving nothing of the take.
+        if let Some(hold) = &submission.branch_hold {
+            let open = self.store.read(id).is_some_and(|read| {
+                let take = &read.state.take;
+                take.open() && take.id.as_ref() == Some(&submission.id)
+            });
+            if open {
+                self.branch_held(id, &place.branch, hold);
+            }
         }
         self.contested(id);
     }
@@ -574,7 +589,7 @@ fn taken_at(state: &SubmissionState) -> Option<Revision> {
 }
 
 /// Why `held` takes nothing in now, none where it may: its work is over,
-/// its submission is open, or a fix of its is live.
+/// the merge queue has its submission, or a fix of its is live.
 fn refused(held: &HeldState) -> Option<String> {
     let place = &held.place.id;
     if held.phase != Phase::Live {
@@ -582,7 +597,7 @@ fn refused(held: &HeldState) -> Option<String> {
             "the work of the base place {place} is over, so it takes nothing in (63, 212)"
         ));
     }
-    if submission_open(held) || held.submission.submitting || held.submission.cut_off {
+    if queue_has(held) {
         let id = held
             .submission
             .id
@@ -671,10 +686,11 @@ impl Taken {
     }
 }
 
-impl From<SubmissionOutcome> for Taken {
-    /// The outcome the merge queue's answer to a take gave.
-    fn from(outcome: SubmissionOutcome) -> Taken {
-        match outcome {
+impl Taken {
+    /// The outcome the merge queue's answer to a take gave; none for the
+    /// notice of a hold, which decides nothing.
+    fn given(outcome: SubmissionOutcome) -> Option<Taken> {
+        Some(match outcome {
             SubmissionOutcome::Landed { commit } => Taken::Decided(
                 Verdict::Landed {
                     commit,
@@ -697,7 +713,8 @@ impl From<SubmissionOutcome> for Taken {
                 }
             }
             SubmissionOutcome::Held { words } => Taken::Held(words),
-        }
+            SubmissionOutcome::BranchHeld { .. } => return None,
+        })
     }
 }
 

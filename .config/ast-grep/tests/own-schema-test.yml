@@ -1,0 +1,9 @@
+id: own-schema
+invalid:
+  - '{ "x-permission": "boomdrive.host.report", "type": "object" }'
+  - '{ "$defs": { "event": { "x-permission": null } } }'
+  - '[{ "x-permission": ["boomdrive.account.write"] }]'
+valid:
+  - '{ "type": "object", "description": "x-permission" }'
+  - '{ "keys": ["x-permission", "examples"] }'
+  - '{ "permission": "boomdrive.host.report" }'

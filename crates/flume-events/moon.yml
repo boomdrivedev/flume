@@ -18,15 +18,15 @@ tasks:
   # Fails where src/generated/ is not, byte for byte, what weir writes now.
   schema-generated:
     command: 'cargo run --quiet --locked -p flume-events --example schema-generated'
-    inputs: ['/crates/flume-events/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast, check-static]
+    inputs: ['/crates/flume-events/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.yaml', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    tags: [check-fast, check-static, devenv]
     options: {runFromWorkspaceRoot: true}
   # A script, to which moon passes no argument after `--`, so it always runs the
   # whole suite.
   test:
     script: 'cargo test -p flume-events'
-    inputs: ['/crates/flume-events/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast]
+    inputs: ['/crates/flume-events/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.yaml', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    tags: [check-fast, devenv]
     options: {runFromWorkspaceRoot: true}
   # In no layer: it runs the tests named after `--`, for a place at work.
   test-files:

@@ -70,13 +70,7 @@ core.21, core.22).
 
 ### Requirement: The live walkthroughs pass under the pinned Claude Code
 
-The `check-live` layer's walkthroughs SHALL carry a fix and a change
-from their launch to their landing with the pinned Claude Code under
-herdr, signed in by a test account's token, SHALL leave a stage whose
-pane goes quiet with no deliverable not ended (39, S3), and SHALL have
-a role's session take a batch through flume's plugin's deliver part,
-its input left as typed (215); the operator runs them by hand, outside
-`sluice exec`.
+The `check-live` layer's walkthroughs SHALL carry a fix and a change from their launch to their landing with the pinned Claude Code under herdr, signed in by a test account's token, SHALL leave a stage whose pane goes quiet with no deliverable not ended (39, S3), and SHALL post one notice to a session flume started on a host with no setting of its own and read it back, no approval asked and its input left as typed (214); the operator runs them by hand, outside `sluice exec`.
 
 #### Scenario: The operator's run
 
@@ -85,8 +79,8 @@ its input left as typed (215); the operator runs them by hand, outside
 
 #### Scenario: A role's session takes a batch with words half typed
 
-- **WHEN** the live walkthrough wakes the standing role `w/ops`, whose talk reads its inbox and waits, types words into the talk's pane without submitting them, and gives `w/ops` two messages each asking for one word
-- **THEN** the talk's transcript holds each message in a user turn and the word each asks for in its answers, holds the words typed in no user turn, the pane's input holds them once the talk waits again, and status gives each message handed to `w/ops` by `message` alone (54, 214, 215, C.4)
+- **WHEN** the live walkthrough `a_notice_reaches_the_pinned_claude_code_and_asks_no_approval` wakes the standing role `w/ops` under a scratch configuration home whose settings name nothing of an inbox, types words into its talk's pane without submitting them, and gives `w/ops` two messages each asking for one word
+- **THEN** the talk's transcript holds one notice from another session, its pane asks for no approval, the talk reads both messages with `flume inbox` and answers each word, the pane's input still holds the words typed, and status gives both messages confirmed (54, 214, C.4)
 
 ### Requirement: The flake is a project of its own
 
@@ -359,3 +353,17 @@ proto alone.
 
 - **WHEN** `moon run :#devenv` runs in the devenv shell
 - **THEN** each task it runs carries `check-fast` too
+
+### Requirement: The gate refuses a schema file of flume's own
+
+`root:fence` SHALL fail, naming the file and the line, where a tracked JSON file holds the key `x-permission`, which weir requires of each event's and each message's file, whatever the file's name or folder. So no schema of a store or of a socket stands in flume's repository (`a-tool-builds-each-schema-only-from-its-pinned-set`).
+
+#### Scenario: An event's file added
+
+- **WHEN** a JSON file that holds the key `x-permission` stands anywhere in the tree and `root:fence` runs
+- **THEN** it fails, naming that file and line and the pinned set that flume builds from
+
+#### Scenario: The rule's cases
+
+- **WHEN** `root:fence` runs the cases of the rule `own-schema`
+- **THEN** an object with the key `x-permission` is refused whatever its value, and JSON that holds the words as a value or in a list alone is not

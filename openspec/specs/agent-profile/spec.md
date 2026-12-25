@@ -393,23 +393,17 @@ where the date names none (151, C.4).
 
 ### Requirement: Claude Code's own settings passed by --settings
 
-Where the agent's resolved keys for `claude` are not empty, the agent
-profile SHALL write them as one JSON object to `own-settings.json` in
-the start's folder and start `claude` with `--settings` naming that
-file; where they are empty it SHALL pass no `--settings` and write no
-file. It SHALL never pass a file a layer named. The release lays them
-over the user's, the project's and the local settings (88, 195, 196,
-C.4).
+The agent profile SHALL write the agent's resolved keys for `claude`, with flume's own `crossSessionInbound` set to `accept`, as one JSON object to `own-settings.json` in the start's folder, and start `claude` with `--settings` naming that file, where no layer gives a key too. It SHALL never pass a file a layer named. The release lays them over the user's, the project's and the local settings (88, 195, 196, C.4; `each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice`).
 
 #### Scenario: The command for a stage with own settings
 
 - **WHEN** the profile gives the command for a stage whose resolved keys for `claude` give `tui = "fullscreen"` from a named file and `statusLine` from a table's `settings`
-- **THEN** it runs `claude` with `--settings <folder>/claude/<identity>/own-settings.json` after `--plugin-dir`, its files hold that path with both keys as JSON, and its line names no path of the named file (S100, 196)
+- **THEN** it runs `claude` with `--settings <folder>/claude/<identity>/own-settings.json` after `--plugin-dir`, its files hold that path with both keys and `crossSessionInbound` `accept` as JSON, and its line names no path of the named file (S100, 196)
 
 #### Scenario: The command for a stage with none
 
 - **WHEN** the profile gives the command for a stage whose settings give `claude` no key
-- **THEN** it runs `claude` with no `--settings`, and its files are empty (195)
+- **THEN** it runs `claude` with `--settings` naming its `own-settings.json`, which holds `crossSessionInbound` `accept` alone (195)
 
 ### Requirement: Claude Code's reserved keys named
 
@@ -605,59 +599,6 @@ schema (core.22, C.4).
 - **WHEN** the test reads the program devenv.nix pins, the file its `claude` wrapper runs
 - **THEN** each fragment the efforts rest on is found in it, and the test names any that is not (197, C.4)
 
-### Requirement: Claude Code's deliver part at the pinned release
-
-Claude Code's profile SHALL answer deliver offered at the pinned
-2.1.322, which runs a plugin's hooks module in an interactive session,
-and not offered where it is built for a release that runs none; its
-command SHALL set `FLUME_DELIVER=1` in the agent's environment only
-where it answers offered (54, 171, 215, C.4; core.39; record 0069).
-
-#### Scenario: The pinned release
-
-- **WHEN** `deliver` is asked of Claude Code's profile as the binary builds it
-- **THEN** it answers offered
-
-#### Scenario: A profile that offers it
-
-- **WHEN** a command is built for a start of the profile as the binary builds it, offering deliver
-- **THEN** the command's environment gives `FLUME_DELIVER=1` beside `FLUME_AGENT`, `FLUME_SECRET`, `FLUME_PLACE` and `FLUME_STAGE`
-
-#### Scenario: A profile that does not offer it
-
-- **WHEN** the profile is built answering deliver not offered, as for a release that runs no hooks module, and a command is built for a start
-- **THEN** the command's environment names no `FLUME_DELIVER`
-
-### Requirement: flume hook deliver prints what the take answers
-
-`flume hook deliver` SHALL ask the core's take for the agent
-`FLUME_AGENT` names with the secret `FLUME_SECRET` gives, in the place
-`FLUME_PLACE` names, print the words it answers, nothing where it
-answers none or refuses, and exit 0 whatever it answers (54, 215,
-C.4).
-
-#### Scenario: A message waiting for the take
-
-- **WHEN** a start's agent, whose profile offers deliver, waits with a message waiting for it, and `flume hook deliver` runs with its variables
-- **THEN** it prints the message's words alone and exits 0, and the message is marked taken
-
-### Requirement: The take answers its own agent alone
-
-The take SHALL be refused unless its agent is the live agent of its
-place's current stage, its secret that start's and its profile offers
-deliver, and SHALL answer nothing while the agent asks, its prompt is
-not received or its stage waits on an answer (41, 42, 214, 215).
-
-#### Scenario: Another start's secret
-
-- **WHEN** `flume hook deliver` runs with a secret that is not the start's
-- **THEN** it prints nothing, exits 0, and nothing is taken or recorded handed
-
-#### Scenario: An agent asking
-
-- **WHEN** the agent's asking mark stands while a message waits for it, and `flume hook deliver` runs with its variables
-- **THEN** it prints nothing, and the message still waits untaken (core.11)
-
 ### Requirement: Claude Code's windows read from what its plugin kept
 
 Claude Code's profile SHALL build the agent seam's windows: the report
@@ -812,7 +753,7 @@ Claude Code's profile SHALL build every part of the agent seam that a profile ma
 #### Scenario: Claude Code's parts
 
 - **WHEN** the profile test `claude_code_builds_every_part` asks Claude Code's profile for its parts
-- **THEN** each of the fifteen is built and none is degraded, and it offers send-back, on-quiet and deliver, reports windows and reads its mode back
+- **THEN** each of the fifteen is built and none is degraded, and it offers send-back and on-quiet and gives a channel for notices, reports windows and reads its mode back
 
 #### Scenario: The seam's parts scenarios
 
@@ -926,3 +867,58 @@ The PreToolUse hook SHALL refuse a call to a remote only in a session whose star
 
 - **WHEN** the unit test `a_start_with_no_branch_is_not_guarded` runs the PreToolUse hook for a start of flume's whose environment names no branch, with `git fetch origin` and with `git pull`
 - **THEN** it allows each, and records no refusal
+
+### Requirement: No layer holds flume's notices back
+
+Claude Code's profile SHALL reserve the key `crossSessionInbound` for flume's notices: a table's `settings` or a launch that gives it SHALL be refused naming that owner, and a named file's SHALL be left out, so a notice gets in with nothing for a host to set (`each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice`, `a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key`).
+
+#### Scenario: The key reserved
+
+- **WHEN** the profile test `claude_code_reserves_the_setting_that_lets_notices_in` asks Claude Code's profile for its reserved keys, and for the command of a start whose layers give none
+- **THEN** `crossSessionInbound` is among them, owned by flume's notices, and the command's file holds it as `accept`
+
+### Requirement: A stricter setting leaves a notice unread
+
+A `crossSessionInbound` of the program's managed policy, or a stricter one of a repository's own Claude Code settings, stands over flume's `accept`. A notice such a setting holds or refuses SHALL be treated as any that no one read: posted again at its times, status giving the message noticed and read by nothing (`each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice`).
+
+#### Scenario: A notice taken and never read
+
+- **WHEN** the engine scenario `messages: an unread notice is posted again after twice as long each time` has the channel take each notice of a message that no inbox, wait or start reads
+- **THEN** each repeat is posted at its time, and the message stays owed to the agent's address
+
+### Requirement: Claude Code's record keeps the inbox its session last reported
+
+The profile's `SessionStart` and `UserPromptSubmit` hooks SHALL keep, in the start's record, the address that `CLAUDE_CODE_MESSAGING_SOCKET` gives them, with when, the last report standing, only where `FLUME_SECRET` is the start's secret. They SHALL keep nothing of `CLAUDE_CODE_MESSAGING_TOKEN`, in no file and no log (`each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice`).
+
+#### Scenario: Two reports
+
+- **WHEN** the hooks test `the_hooks_keep_the_inbox_the_session_last_reported` runs the session's start hook with one address and a token, then the prompt's hook with another address
+- **THEN** the record gives the second address with its time, and no file under the scratch state directory holds the token
+
+#### Scenario: Another start's secret
+
+- **WHEN** the same test runs the session's start hook with a secret that is not the start's
+- **THEN** the record keeps the address it had
+
+### Requirement: Claude Code's channel is its session inbox
+
+The profile SHALL post a notice as one line of JSON, a user's message from `flume`, to the inbox its start last reported, within two seconds, and answer posted once the line is written whole. Where no address was reported, or the inbox is gone, refuses or takes longer, it SHALL answer not reached, saying why and naming no path (`each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice`).
+
+#### Scenario: Posted
+
+- **WHEN** the profile test `claude_code_posts_a_notice_to_its_sessions_inbox` listens on a Unix socket of its own, reports it as a start's inbox and posts a notice
+- **THEN** the listener reads one line, the JSON of a user's message whose content is the notice and whose `from` is `flume`, and the profile answers posted
+
+#### Scenario: Not reached
+
+- **WHEN** the profile test `claude_code_says_why_its_inbox_is_not_reached` posts with no address reported, to an address whose socket is gone, and to a listener that reads nothing
+- **THEN** each is answered not reached within its bound, with words that name no path
+
+### Requirement: The inbox is pinned to the release the tree holds
+
+A `check-tools` test SHALL find in the pinned Claude Code, byte for byte, the variable that names a session's inbox, the fields of the line it reads and the `crossSessionInbound` setting as its schema names it with its three values, naming any it does not find (core.22, C.4).
+
+#### Scenario: The pinned release's inbox read
+
+- **WHEN** the test reads the program devenv.nix pins
+- **THEN** each fragment the profile's channel rests on stands in it

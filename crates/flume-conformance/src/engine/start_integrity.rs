@@ -1240,7 +1240,7 @@ fn a_resumes_record_file(_: &()) -> Outcome {
     let (id, _) = hibernated_talk(&world, "one")?;
     let first = talk_of("one", 1);
     let (_, before) = record_file(&world, &id, &first, &opened(&world, &first)?)?;
-    let answer = world.engine().message(&id, "go on", None);
+    let answer = world.engine().message(&id, "go on");
     ensure!(
         answer.refusal().is_none(),
         "the message was refused: {answer:?}"

@@ -33,7 +33,7 @@ pub use agent::FakeAgent;
 pub use change::FakeChange;
 pub use claim_store::{FakeClaimStore, CLAIMS_REPOSITORY, KEPT_KINDS};
 pub use claims::FakeClaims;
-pub use drive::{FakeDriveStore, FakeDriveStores};
+pub use drive::{every_version_but, FakeDriveStore, FakeDriveStores};
 pub use fetcher::FakeFetcher;
 pub use gate::Gate;
 pub use git::{FakeGit, FakeHistory};
@@ -41,7 +41,9 @@ pub use host::{source_file, FakeHost, FAKE_MACHINE, HOST_LOCK, LAUNCHER, SOURCES
 pub use inbox::FakeInbox;
 pub use kinds::{kind_identity, package_dir, packaged, FakeKinds};
 pub use log::Log;
-pub use merge_queue::{FakeMergeQueue, Plan, ANSWER_LOST, HELD_WITHOUT_WORDS, QUEUE_REMOTE};
+pub use merge_queue::{
+    FakeMergeQueue, Plan, RequestIs, ANSWER_LOST, HELD_WITHOUT_WORDS, QUEUE_REMOTE,
+};
 pub use place::{place_location, FakePlace};
 pub use resolver::FakeResolver;
 pub use store::FakeStore;

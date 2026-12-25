@@ -1,7 +1,12 @@
 //! The fold of the store's events into its places: what each event means
 //! (each-place-is-a-state-machine-built-from-its-events).
 
-use flume_events::{Event, PlaceFacts, Places};
+// The example's check, whole: this test reads the pinned copy through it.
+#[allow(dead_code)]
+#[path = "../examples/schema-generated/check.rs"]
+mod pinned;
+
+use flume_events::{Event, PlaceFacts, Places, Runs};
 use serde_json::{json, Value};
 
 const PLACE: &str = "0af7651916cd43dd8448eb211c80319c";
@@ -19,6 +24,22 @@ fn event(name: &str, mut fields: Value) -> Event {
         fields["lease"] = Value::Null;
     }
     Event::read(name, fields).unwrap_or_else(|why| panic!("{why}"))
+}
+
+/// Each example of the event `name` of version `version`, from the pinned
+/// copy that the devenv shell names
+/// (a-tool-builds-each-schema-only-from-its-pinned-set).
+fn examples(version: u32, name: &str) -> Vec<Event> {
+    let file = pinned::pinned()
+        .unwrap_or_else(|why| panic!("{why}"))
+        .join(format!("v{version}/{name}.schema.json"));
+    let schema: Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+    schema["examples"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|example| Event::read(&format!("v{version}.{name}"), example.clone()).unwrap())
+        .collect()
 }
 
 const QUESTION: &str = "019ad3a4-5b00-7a3c-9e21-4f0d6b7c8a91";
@@ -238,19 +259,15 @@ fn the_fold_gives_each_events_meaning() {
     // An offer, a lease and a live control change no place, and a change
     // or an end of a place that does not stand makes none.
     let before = places.clone();
-    for example in [
-        "v1.LaunchOffered",
-        "v1.LeaseTaken",
-        "v1.LiveControlAsked",
-        "v1.LiveControlAnswered",
+    for (version, name) in [
+        (1, "LaunchOffered"),
+        (1, "LeaseTaken"),
+        (1, "LiveControlAsked"),
+        (1, "LiveControlAnswered"),
+        (6, "ReadingTaken"),
+        (7, "LaunchOffered"),
     ] {
-        let file = format!(
-            "{}/schema/v1/{}.schema.json",
-            env!("CARGO_MANIFEST_DIR"),
-            example.trim_start_matches("v1.")
-        );
-        let schema: Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
-        places.apply(&Event::read(example, schema["examples"][0].clone()).unwrap());
+        places.apply(&examples(version, name)[0]);
     }
     places.apply(&event(
         "v1.StageStarted",
@@ -265,13 +282,15 @@ fn the_fold_gives_each_events_meaning() {
     ));
     assert_eq!(places, before);
 
-    // The events a place's facts make fold back into those facts.
+    // The events a place's facts make fold back into those facts, beside
+    // its launch of version 1, which flume reads and makes no more.
     let facts = the_place(&places);
-    let mut events = vec![facts.launched_event()];
+    assert_eq!(facts.launched_event(), None);
+    let mut events = vec![launched("fix/store-drives", "2026-11-30T09:15:00Z")];
     events.extend(facts.ended_event());
     for stage in &facts.stages {
         for run in &stage.runs {
-            events.push(facts.started_event(&stage.name, run));
+            events.push(facts.started_event(&stage.name, run, Runs::Agent));
             events.extend(run.ends.iter().map(|end| facts.run_ended_event(run, end)));
         }
     }
@@ -380,7 +399,7 @@ fn a_move_and_its_answer_fold_in_turn() {
 
     // The events a place's moves make fold back into them.
     let facts = the_place(&places);
-    let mut events = vec![facts.launched_event()];
+    let mut events = vec![launched("fix/store-drives", "2026-11-30T09:15:00Z")];
     for question in &facts.questions {
         events.push(facts.asked_event(question));
         events.push(facts.moves_changed_event(question, "2026-11-30T09:30:01Z"));
@@ -481,29 +500,23 @@ fn a_run_and_its_ends_fold_in_turn() {
 
 #[test]
 fn each_example_of_a_places_events_folds() {
-    // Each example of a launch makes its place, and each example of an
-    // end ends the place it names once that place is launched.
-    let examples = |name: &str| -> Vec<Event> {
-        let file = format!(
-            "{}/schema/v1/{name}.schema.json",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        let schema: Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
-        schema["examples"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|example| Event::read(&format!("v1.{name}"), example.clone()).unwrap())
-            .collect()
-    };
-    let launches = examples("PlaceLaunched");
-    let ends = examples("PlaceEnded");
-    let places = Places::of(launches.iter().chain(&ends));
-    for launch in &launches {
-        let id = launch.place().expect("a launch names its place");
-        let place = places.get(id).expect("the launch makes its place");
-        assert_eq!(&place.launched_event(), launch);
+    // Each example of a launch, of version 1 and of version 3, makes its
+    // place, and each example of an end ends the place it names once that
+    // place is launched. The place gives a launch of version 3 back, and
+    // none for one of version 1, which holds no stream and no priority.
+    for version in [1, 3] {
+        let launches = examples(version, "PlaceLaunched");
+        let places = Places::of(&launches);
+        for launch in &launches {
+            let id = launch.place().expect("a launch names its place");
+            let place = places.get(id).expect("the launch makes its place");
+            let given = place.launched_event();
+            assert_eq!(given.as_ref(), (version == 3).then_some(launch));
+        }
     }
+    let launches = examples(1, "PlaceLaunched");
+    let ends = examples(1, "PlaceEnded");
+    let places = Places::of(launches.iter().chain(&ends));
     for end in &ends {
         let id = end.place().expect("an end names its place");
         let place = places.get(id).expect("the end's place stands");
@@ -1025,12 +1038,12 @@ fn a_places_stream_priority_and_waits_fold() {
 
 /// Each event of version 3 that a place's facts make holds its name and
 /// version, and folds back to the same fact; a launch with no stream and no
-/// priority makes version 1's (each-event-of-a-place-holds-its-own-facts).
+/// priority makes none (each-event-of-a-place-holds-its-own-facts).
 #[test]
 fn a_places_stream_priority_and_waits_make_their_events() {
     let place = the_place(&Places::of([&launched_v3("work", 5)]));
 
-    let launched = place.launched_event();
+    let launched = place.launched_event().expect("a launch");
     assert_eq!(
         (launched.name(), launched.version()),
         ("v3.PlaceLaunched", 3)
@@ -1042,12 +1055,7 @@ fn a_places_stream_priority_and_waits_make_their_events() {
     v1.stream = None;
     v1.launch.priority = None;
     v1.priority = None;
-    let launched_v1 = v1.launched_event();
-    assert_eq!(
-        (launched_v1.name(), launched_v1.version()),
-        ("v1.PlaceLaunched", 1)
-    );
-    assert_eq!(the_place(&Places::of([&launched_v1])), v1);
+    assert_eq!(v1.launched_event(), None);
 
     let changed = place.priority_changed_event(7, "2026-12-08T09:16:00Z");
     assert_eq!(
@@ -1171,6 +1179,133 @@ fn a_wait_or_priority_out_of_turn_is_refused() {
         let words = refused(std::slice::from_ref(&other), &held);
         assert!(words.contains(PLACE), "{words}");
     }
+}
+
+/// `v8.StageStarted` of the place's stage `stage`, its run `run` under the
+/// id `run_id`, which runs `runs`.
+fn started_v8(stage: &str, run: u32, run_id: &str, runs: &str) -> Event {
+    event(
+        "v8.StageStarted",
+        json!({ "run_id": run_id, "stage": stage, "run": run,
+                "started_at": "2026-12-24T09:20:00Z", "runs": runs }),
+    )
+}
+
+/// drive-store-schema's "A launch and two starts made" and "A launch read
+/// from version 1": a place's launch is `v3.PlaceLaunched` with its stream
+/// and priority, a run's start is `v8.StageStarted`, which says what the
+/// run runs, each passes its check, and a launch read from version 1 makes
+/// none
+/// (version-three-of-flumes-store-holds-each-places-stream-priority-and-waits).
+#[test]
+fn a_launch_and_a_runs_start_are_made_in_their_newest_versions() {
+    let mut places = Places::of([
+        &launched_v3("work", 5),
+        &started_v8("move", 1, RUN, "command"),
+        &started_v8("code", 1, SECOND, "agent"),
+    ]);
+    let place = the_place(&places);
+    let launch = place.launched_event().expect("a launch");
+    assert_eq!(launch, launched_v3("work", 5));
+    assert_eq!(launch.args()["stream"], json!("work"));
+    assert_eq!(launch.args()["priority"], json!(5));
+
+    for (stage, runs, word) in [
+        ("code", Runs::Agent, "agent"),
+        ("move", Runs::Command, "command"),
+    ] {
+        let run = place.run(stage, 1).expect("the run");
+        let start = place.started_event(stage, run, runs);
+        assert_eq!(start.name(), "v8.StageStarted");
+        assert_eq!(start.args()["runs"], json!(word));
+        assert_eq!(start.check(), Ok(()));
+        assert_eq!(start.place(), Some(PLACE));
+        // It folds back to the run it was made of.
+        places.apply(&start);
+        assert_eq!(the_place(&places), place);
+    }
+    assert_eq!(launch.check(), Ok(()));
+
+    let old = the_place(&Places::of([&launched(
+        "fix/store-drives",
+        "2026-11-30T09:15:00Z",
+    )]));
+    assert_eq!(old.launched_event(), None);
+}
+
+/// drive-store-schema's "A stage's runs across the two versions": a run of
+/// `v1.StageStarted` and the next of `v8.StageStarted` are one stage's
+/// runs, a start again in either version is a repeat, and a run out of
+/// turn is refused naming the place, the stage and the run.
+#[test]
+fn a_stages_runs_fold_across_versions_one_and_eight() {
+    let places = Places::of([
+        &launched("fix/store-drives", "2026-11-30T09:15:00Z"),
+        &started("code", 1, RUN),
+        &run_ended(RUN, 1, "delivered"),
+        &started_v8("code", 2, SECOND, "agent"),
+    ]);
+    assert_eq!(
+        runs(&the_place(&places)),
+        [(
+            "code".to_string(),
+            vec![(1, vec!["delivered".to_string()]), (2, vec![])]
+        )]
+    );
+    let held = places.places();
+    let other = "019ad4b0-ffff-7c3d-9e4f-5a6b7c8d9e0f";
+    for again in [
+        started_v8("code", 2, other, "agent"),
+        started_v8("code", 1, other, "agent"),
+        started("code", 2, other),
+    ] {
+        assert_eq!(Places::admit(&[again], &held), Ok(vec![]));
+    }
+    let refused = Places::admit(&[started_v8("code", 4, other, "agent")], &held)
+        .expect_err("a run out of turn");
+    assert!(
+        refused.contains(PLACE) && refused.contains("code") && refused.contains("run 4"),
+        "{refused}"
+    );
+}
+
+/// drive-store-schema's "A signed move beside its move": a member's signed
+/// claim of a move names its place, the guard passes it, and it changes no
+/// place, since flume does the move from its `v1.MoveMade`.
+#[test]
+fn a_signed_move_changes_no_place() {
+    let signed = examples(9, "MoveSigned").remove(0);
+    let args = signed.args();
+    let id = args["place"].as_str().expect("its place");
+    let named = |name: &str, mut fields: Value| {
+        fields["place"] = json!(id);
+        event(name, fields)
+    };
+    let mut launch = launched_v3("work", 5).args();
+    launch["place"] = json!(id);
+    let mut places = Places::of([
+        &Event::read("v3.PlaceLaunched", launch).unwrap(),
+        &named(
+            "v1.QuestionAsked",
+            json!({ "id": args["question"], "question": "stage/code/1/ended-short",
+                    "stage": "code", "words": "Which base?", "addressee": null,
+                    "asked_at": "2026-11-30T09:20:00Z", "moves": ["answer"] }),
+        ),
+        &named(
+            "v1.MoveMade",
+            json!({ "id": args["move"], "question": args["question"], "move": "answer",
+                    "words": "main", "by": args["by"], "made_at": "2026-11-30T09:30:00Z" }),
+        ),
+    ]);
+    let before = places.clone();
+    assert_eq!(before.places()[0].moves.len(), 1);
+    assert_eq!(signed.place(), Some(id));
+    assert_eq!(
+        Places::admit(std::slice::from_ref(&signed), &before.places()),
+        Ok(vec![signed.clone()])
+    );
+    places.apply(&signed);
+    assert_eq!(places, before);
 }
 
 const CONTROL: &str = "ctl-0001";

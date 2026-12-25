@@ -18,8 +18,8 @@ inputs:
     inputs:
       nixpkgs:
         follows: nixpkgs
-  # The published schemas, at the commit whose marks.json marks versions 1 to 8
-  # of flume host's socket stable.
+  # The published schemas, at the commit that flume builds from: its store's,
+  # stores/flume/, and its host's socket's, sockets/flume-host/.
   schemas:
     url: github:boomdrivedev/schemas/f3135766a4453a7ad47ccefc1886a829d7e2704b
     flake: false

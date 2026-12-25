@@ -16,7 +16,6 @@
 //! holds is planned no more, so a settle repeated performs nothing twice
 //! (flume-runs-a-statechart-kind-on-the-familys-engine-and-decides-no-transition).
 
-use crate::start::Start;
 use crate::{atoms, Act, Answer, Engine, Step};
 use flume_seams::*;
 use std::collections::BTreeMap;
@@ -69,8 +68,9 @@ impl Engine {
     /// stepped, by its index: its prompt delivered, its beginning read, its
     /// end read, and its stop-short's agent let go once quiet, through the
     /// one dispatch by state, [`Engine::close_step`]; a session of a stage
-    /// that no longer works ended once quiet instead. A command stage's
-    /// session whose start flume's store refused starts again, and so does
+    /// that no longer works ended once quiet instead. A session, an agent's
+    /// or a command's, whose start flume's store refused with nothing
+    /// written of it starts again, and so does
     /// a session waiting on readiness a retry has since passed. True when
     /// it changed something.
     fn step_session(&self, id: &PlaceId, held: &HeldState, index: usize) -> bool {
@@ -81,15 +81,12 @@ impl Engine {
             .as_ref()
             .is_some_and(|session| !session.command.is_empty());
         let starts = match (stage.state, command) {
-            (StageState::NotReached, true) => stage.start.is_none(),
+            (StageState::NotReached, _) => stage.start.as_ref().is_none_or(StartHeld::exited),
             (StageState::WaitingOnReadiness, false) => held.readiness.failed().is_none(),
             _ => false,
         };
         if goes_on && starts {
-            return !matches!(
-                self.start_stage(id, index, None),
-                Start::NoPlace | Start::Lapsed(_) | Start::Holds(_)
-            );
+            return self.start_due(id, index, crate::start::due_words(stage));
         }
         if goes_on
             && !command
@@ -496,7 +493,7 @@ impl Engine {
                 if recorded.entry == *entry {
                     continue;
                 }
-                recorded.entry = *entry;
+                let last = std::mem::replace(&mut recorded.entry, *entry);
                 if sessions.is_empty() {
                     // A rule that matched no file ends its stage stopped at
                     // the next tick, and status says so.
@@ -515,9 +512,34 @@ impl Engine {
                     }
                 }
                 // The words go to the first entry whose sessions run agents,
-                // never to a command's run, which takes no prompt.
+                // never to a command's run, which takes no prompt. A stage
+                // entered again with no newer words, its last entry not
+                // passed, keeps that entry's: the work it was sent back for
+                // is not done. Each session holds them, one on hold or
+                // unready too, and each fresh agent of it gets them
+                // (a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound).
                 let agents = sessions.iter().any(|session| session.command.is_empty());
-                let words = agents.then(|| chart.words.take()).flatten();
+                let passed = next
+                    .set_aside
+                    .get(&format!("{path}#{last}"))
+                    .and_then(|regions| regions.get(atoms::TEMPLATE_REGION))
+                    .is_some_and(|state| state == atoms::PASSED);
+                let sent_back = agents
+                    .then(|| {
+                        chart.words.take().or_else(|| {
+                            held.stages
+                                .iter()
+                                .filter(|_| !passed)
+                                .find(|stage| {
+                                    stage.session.as_ref().is_some_and(|session| {
+                                        session.stage == *path && session.entry == last
+                                    })
+                                })?
+                                .sent_back
+                                .clone()
+                        })
+                    })
+                    .flatten();
                 for session in sessions {
                     // A hold naming the stage's path, or the session, holds
                     // it until a retry names either.
@@ -530,7 +552,7 @@ impl Engine {
                     let unready =
                         held.readiness.failed().is_some() && !held.place.kind.starts_unready;
                     if !on_hold && !unready {
-                        started.push((held.stages.len(), words.clone()));
+                        started.push(held.stages.len());
                     }
                     held.stages.push(StageHeld {
                         name,
@@ -553,6 +575,8 @@ impl Engine {
                         counts: None,
                         session: Some(session.clone()),
                         round: None,
+                        sent_back: sent_back.clone(),
+                        untaken: None,
                     });
                 }
             }
@@ -564,8 +588,8 @@ impl Engine {
         let Some(started) = started.flatten() else {
             return Ticked::Changed;
         };
-        for (index, words) in started {
-            self.start_stage(id, index, words);
+        for index in started {
+            self.start_stage(id, index, None);
         }
         if tick.fired.is_empty() {
             Ticked::Changed
@@ -699,20 +723,42 @@ impl Engine {
     /// by their own names, started; refused, naming its sessions, where no
     /// hold names it
     /// (a-stage-or-submission-on-hold-runs-only-on-a-retry-that-names-it).
+    /// The retry's `words` go to each session it starts, after that
+    /// session's own question; words are refused, the hold standing, where
+    /// the hold alone keeps no session to read them. Where a start is
+    /// refused, the answer names its session and why, and the others run.
     /// The member's move `made` the retry runs, claimed before, is taken in
     /// the write that ends the hold.
     pub(crate) fn retry_chart_stage(
         &self,
         place: &PlaceId,
         path: &str,
+        words: Option<String>,
         force: bool,
         made: Option<&crate::MemberMove>,
     ) -> Answer {
         let on = HoldOn::Stage {
             stage: path.to_string(),
         };
-        let entry = self.store.read(place).and_then(|read| {
-            let held = read.state;
+        let read = self.store.read(place).map(|read| read.state);
+        if let Some(held) = read
+            .as_ref()
+            .filter(|held| words.is_some() && held.holds.iter().any(|hold| hold.on == on))
+        {
+            let kept = kept_by(held, path);
+            let why = if kept.is_empty() {
+                Some(format!(
+                    "no run of the stage {path} of the place {place} is there to read the words: retry it with none, or name the run"
+                ))
+            } else {
+                kept.into_iter()
+                    .find_map(|index| crate::acts::takes_no_words(held, index))
+            };
+            if let Some(why) = why {
+                return Answer::refused(why);
+            }
+        }
+        let entry = read.and_then(|held| {
             held.holds
                 .iter()
                 .any(|hold| hold.on == on)
@@ -745,15 +791,12 @@ impl Engine {
             }
             crate::question_moves::take_move(held, made);
             held.holds.retain(|hold| hold.on != on);
-            let sessions: Vec<usize> = (0..held.stages.len())
-                .filter(|index| {
-                    let stage = &held.stages[*index];
-                    stage.state == StageState::OnHold
-                        && held.hold_on(&stage.name).is_none()
-                        && stage
-                            .session
-                            .as_ref()
-                            .is_some_and(|session| session.stage == path)
+            let sessions: Vec<(usize, String, Option<String>)> = kept_by(held, path)
+                .into_iter()
+                .map(|index| {
+                    let stage = &mut held.stages[index];
+                    stage.untaken = crate::acts::untaken_after(stage, words.clone());
+                    (index, stage.name.clone(), crate::acts::untaken_words(stage))
                 })
                 .collect();
             Step::Write(Some(sessions))
@@ -785,11 +828,19 @@ impl Engine {
                 }
             ));
         };
-        for index in sessions {
-            self.start_stage(place, index, None);
+        let mut refused = vec![];
+        for (index, name, words) in sessions {
+            let start = self.start_stage(place, index, words);
+            if let Err(why) = crate::acts::came_to(start, place, &name) {
+                refused.push(format!("{name} did not start: {why}"));
+            }
         }
         self.settle_place(place);
-        self.acted(Act::Retry, place)
+        if refused.is_empty() {
+            self.acted(Act::Retry, place)
+        } else {
+            Answer::refused(refused.join("; "))
+        }
     }
 
     /// A tick that could not be made, recorded once among the place's
@@ -803,6 +854,22 @@ impl Engine {
             Step::Write(())
         });
     }
+}
+
+/// The sessions on hold of the stage at `path` that no hold of their own
+/// name keeps, by their index: those a hold on the path alone keeps.
+fn kept_by(held: &HeldState, path: &str) -> Vec<usize> {
+    (0..held.stages.len())
+        .filter(|&index| {
+            let stage = &held.stages[index];
+            stage.state == StageState::OnHold
+                && held.hold_on(&stage.name).is_none()
+                && stage
+                    .session
+                    .as_ref()
+                    .is_some_and(|session| session.stage == path)
+        })
+        .collect()
 }
 
 /// The session `n` of the stage at `path` for its entry `entry`: its

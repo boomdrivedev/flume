@@ -4,9 +4,10 @@
 //! (code-outside-a-profile-names-no-tool).
 //!
 //! The Rust that weir's generator writes from the pinned copy of the
-//! published schemas, `flume-host-socket/src/generated/`, is read by no
-//! search: its words are the published schema's, which the cloud defines
-//! and flume neither writes nor edits
+//! published schemas, `flume-events/src/generated/` and
+//! `flume-host-socket/src/generated/`, is read by no search: its words are
+//! the published schemas', which the cloud defines and flume neither writes
+//! nor edits
 //! (a-tool-builds-each-schema-only-from-its-pinned-set).
 //!
 //! A comment that names a claim in Boom by its name does not break the
@@ -50,14 +51,17 @@ pub fn in_profiles(path: &Path) -> bool {
         || path.file_stem().is_some_and(|stem| stem == "profiles")
 }
 
-/// The folder, under `crates/`, of the Rust that weir's generator writes
+/// The folders, under `crates/`, of the Rust that weir's generator writes
 /// from the pinned copy of the published schemas.
-pub const PUBLISHED: &str = "flume-host-socket/src/generated";
+pub const PUBLISHED: [&str; 2] = [
+    "flume-events/src/generated",
+    "flume-host-socket/src/generated",
+];
 
 /// Whether `path`, under `crates/`, lies in the Rust that weir writes from
 /// the pinned copy of the published schemas, whose words are the cloud's.
 pub fn published(path: &Path) -> bool {
-    path.starts_with(PUBLISHED)
+    PUBLISHED.iter().any(|folder| path.starts_with(folder))
 }
 
 /// Whether `name` has the shape of a claim's name: kebab case, as Boom
@@ -275,7 +279,8 @@ mod tests {
             "flume-host-socket/src/generated/v7.rs"
         )));
         assert!(!published(Path::new("flume-host-socket/src/lib.rs")));
-        assert!(!published(Path::new("flume-events/src/generated/v1.rs")));
+        assert!(published(Path::new("flume-events/src/generated/v6.rs")));
+        assert!(!published(Path::new("flume-events/src/lib.rs")));
         assert!(!published(Path::new("flume/src/host/socket.rs")));
     }
 

@@ -215,7 +215,7 @@ fn a_resumed_agent_whose_record_cannot_be_read(_: &()) -> Outcome {
 
 /// The research place `one`'s talk, its host restarted and its agent
 /// brought back bare and quiet by the fake terminal, settled once.
-fn brought_back_bare(world: &World) -> Result<PlaceId, String> {
+pub fn brought_back_bare(world: &World) -> Result<PlaceId, String> {
     let id = talking(world)?;
     world.restart();
     world.terminal.forget_all();
@@ -342,12 +342,7 @@ fn a_confirmed_end_across_a_restart_with_the_drive_unread(_: &()) -> Outcome {
         .delivery_key("fix--one", code)
         .ok_or("code's delivery was not recorded")?;
     for recipient in recipients {
-        let handed = world
-            .terminal
-            .notices(recipient)
-            .iter()
-            .filter(|notice| notice.contains(&format!("[{code}]")))
-            .count();
+        let handed = world.noticed(recipient, &format!("[{code}]"));
         ensure_eq!(handed, 1, "code's notices to {recipient}");
         world.confirm(recipient, "fix--one", &[code])?;
     }
@@ -441,7 +436,7 @@ fn a_confirmed_end_across_a_restart_with_the_drive_unread(_: &()) -> Outcome {
 /// The start under `code` as flume host left it when it stopped while the
 /// start was starting: its agent named, its prompt not yet sent, and no
 /// word from its agent that it started.
-fn starting_when_stopped(world: &World, id: &PlaceId, code: &Identity) {
+pub fn starting_when_stopped(world: &World, id: &PlaceId, code: &Identity) {
     world.engine().update(id, |held| {
         let Some(stage) = held
             .stages

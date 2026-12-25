@@ -528,7 +528,7 @@ The fake drive store SHALL hold each event of a commit to its version's JSON Sch
 #### Scenario: An event its schema refuses
 
 - **WHEN** a test commits to the fake drive store a `PlaceLaunched` and then a `StageStarted` whose place is `abc`
-- **THEN** the fake refuses the commit, naming `v1.StageStarted` and `/place`, and takes neither event
+- **THEN** the fake refuses the commit, naming `v8.StageStarted` and `/place`, and takes neither event
 
 ### Requirement: The fake stores keep each drive's events apart
 
@@ -579,7 +579,7 @@ The fake store SHALL give, by `read_file`, the text of each file that `write_fil
 
 ### Requirement: The fake agent's parts follow its scripts
 
-The fake agent SHALL build each part its scripts give it and degrade each other. Started, instructions, received, asking, own work, last words, send-back, guard, on-quiet and windows SHALL be built unless a script degrades them, spent always, and deliver, the mode, carry and own settings once scripted. Each part it degrades SHALL then be answered the lesser way. It SHALL pass the agent seam's parts scenarios under each of its harnesses (`a-fake-is-proved-by-its-seams-suite-alone`).
+The fake agent SHALL build each part its scripts give it and degrade each other. Started, instructions, received, asking, own work, last words, send-back, guard, on-quiet and windows SHALL be built unless a script degrades them, spent always, and the notice, the mode, carry and own settings once scripted. Each part it degrades SHALL then be answered the lesser way. It SHALL pass the agent seam's parts scenarios under each of its harnesses (`a-fake-is-proved-by-its-seams-suite-alone`).
 
 #### Scenario: The fake scripted as each harness scripts it
 
@@ -589,7 +589,7 @@ The fake agent SHALL build each part its scripts give it and degrade each other.
 #### Scenario: The fake as a new fake makes it
 
 - **WHEN** the test `a_new_fake_agent_builds_its_default_parts` asks a fake agent that no test has scripted for its parts
-- **THEN** started, instructions, received, asking, own work, last words, send-back, guard, on-quiet, windows and spent are built, and deliver, the mode, carry and own settings are degraded
+- **THEN** started, instructions, received, asking, own work, last words, send-back, guard, on-quiet, windows and spent are built, and the notice, the mode, carry and own settings are degraded
 
 ### Requirement: The fake agent scripts the models it takes
 
@@ -638,11 +638,11 @@ The fake terminal SHALL deliver a watched send as its send delivers text, and re
 
 ### Requirement: The fake drive store speaks the versions a test gives it
 
-The fake drive store SHALL speak the versions of flume's store that a test gives it, and flume-events' spoken versions where a test gives none. It SHALL refuse the whole commit where an event is of a version it does not speak, naming the event, and take none of its events, as weir-resident's commit refuses it.
+The fake drive store SHALL speak the versions of flume's store that a test gives it, and every version flume-events gives where a test gives none. It SHALL refuse the whole commit where an event is of a version it does not speak, naming the event, and take none of its events, as weir-resident's commit refuses it.
 
 #### Scenario: An event of a version the fake does not speak
 
-- **WHEN** the test `the_fake_drive_store_speaks_the_versions_a_test_gives_it` commits a place's `v3.PlaceLaunched` to a fake drive store as it opens, then gives the fake versions 1, 2 and 3 and commits it again
+- **WHEN** the test `the_fake_drive_store_speaks_the_versions_a_test_gives_it` commits a place's `v3.PlaceLaunched` to a fake drive store given every version but 3, then to one as it opens
 - **THEN** the first commit is refused naming `v3.PlaceLaunched`, the fake gives no place, and the second commit is taken
 
 ### Requirement: The fake drive store numbers each event it takes
@@ -651,7 +651,7 @@ The fake drive store SHALL number each event it takes by its place among every e
 
 #### Scenario: Numbers among every event
 
-- **WHEN** the test `the_fake_drive_store_numbers_each_event_it_takes` commits a place's launch, a `v4.Delivery`, a `v4.Delivery` as another host's copy and a `v4.Confirmation`, the fake speaking versions 1, 2 and 4, and reads the delivery events after 0
+- **WHEN** the test `the_fake_drive_store_numbers_each_event_it_takes` commits a place's launch, a `v4.Delivery`, a `v4.Delivery` as another host's copy and a `v4.Confirmation`, the fake as it opens, and reads the delivery events after 0
 - **THEN** it gives the first delivery numbered 2 and the confirmation numbered 4, and not the other host's delivery
 
 ### Requirement: The fake claims hold each claim in memory
@@ -899,3 +899,48 @@ A test SHALL be able to have the fake terminal's next open or run answer unanswe
 
 - **WHEN** the test `the_fake_terminal_scripts_an_open_with_no_answer` opens three agents unanswered, brings up for the first its place with no program, for the second its agent working, and for the third answers that nothing runs
 - **THEN** each open answers unanswered, each state reads unknown and each watch out of reach before its script; after it the first reads stopped with its watch hearing no exit, the second working, and the third's watch hears it gone
+
+### Requirement: The fake merge queue keeps each submission's priority and head
+
+The fake merge queue SHALL log each submit and each take with the priority it was given, and its records SHALL give each entry's priority and head. A submit of a live entry's head at another priority SHALL make a new entry and withdraw that one, as sluice does (`a-submission-carries-its-places-priority`).
+
+#### Scenario: Another priority at the same head
+
+- **WHEN** the test `the_fake_merge_queue_keeps_each_priority` submits a branch at 5, again at 5, and again at 9
+- **THEN** the second gives the entry back, the third makes a new one and withdraws the first, and the log holds each priority
+
+### Requirement: The fake merge queue scripts how an entry ends
+
+The fake merge queue SHALL let a test decide an entry by its id, take an entry off its records, decide the open entry between the read before a submit and the submit's answer, lose a submit's answer after it made the entry, and make its read by an id fail (`flume-confirms-an-outcome-only-once-it-acted-on-it`).
+
+#### Scenario: Each scripted
+
+- **WHEN** the test `the_fake_merge_queue_scripts_how_an_entry_ends` scripts each in turn and reads the records
+- **THEN** each read gives what was scripted, and the lost answer is a refusal whose entry the records hold
+
+### Requirement: The fake merge queue scripts a request's state
+
+The fake merge queue SHALL answer the read of a request as a test sets it, open, closed, gone, a draft or unreadable, and log each read (`a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes`).
+
+#### Scenario: Each state
+
+- **WHEN** the test `the_fake_merge_queue_scripts_a_requests_state` sets each state and reads the request
+- **THEN** the open one is held, the closed, the gone and the draft are not held with words naming which, the last could not be read, and the log holds five reads
+
+### Requirement: The fake merge queue holds a branch
+
+The fake merge queue SHALL let a test hold a branch on a check and a file since a time, naming the entries that it keeps, and end that hold. While it stands, those entries SHALL wait through every round, their records SHALL give the hold, and the inbox of each place that submitted one from its worktree SHALL give one notice until it is confirmed. An entry by name or of a request SHALL have no notice (`a-key-the-tree-does-not-bear-out-holds-the-branch`).
+
+#### Scenario: Held and let go
+
+- **WHEN** the test `the_fake_merge_queue_holds_a_branch` holds `main` with a worktree's entry and one by name, runs a round, ends the hold and runs another
+- **THEN** both wait through the first round with the hold on their records, only the worktree's inbox gives a notice, and after the hold ends no inbox gives it, no record has a hold and the second round moves them
+
+### Requirement: The fake agent scripts its channel
+
+The fake agent SHALL script whether its program gives a channel and, for each agent, that the channel is not reached and why. It SHALL keep each line posted to an agent, log each `post <identity> <line>`, and pass the agent seam's notice scenario (`a-fake-is-proved-by-its-seams-suite-alone`).
+
+#### Scenario: A channel scripted
+
+- **WHEN** the test `the_fake_agent_scripts_its_channel` posts to a new fake agent, scripts a channel and posts, then scripts it not reached and posts
+- **THEN** the first answers not reached with no channel given, the second is posted and kept, and the third answers not reached with the scripted words, each logged

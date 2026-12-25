@@ -1473,11 +1473,11 @@ fn a_mode_not_read_back(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The fake scripted to build every part: offering deliver, reading its
-/// mode back, carrying a conversation and taking own settings beside the
-/// parts a new fake builds.
+/// The fake scripted to build every part: giving a channel, reading its mode
+/// back, carrying a conversation and taking own settings beside the parts a new
+/// fake builds.
 pub(crate) fn building_every_part(world: &World) {
-    world.agent.offer_deliver();
+    world.agent.give_channel();
     world.agent.read_mode_back();
     world.agent.carry_to(
         flume_fakes::FakeAgent::LOGIN,
@@ -1816,7 +1816,7 @@ fn two_answers_in_one_session(_: &()) -> Outcome {
     world.settle(&id);
     world.host.advance(60);
     let second = world.host.now();
-    taken(&world.engine.message(&id, "the first line", None))?;
+    taken(&world.engine.message(&id, "the first line"))?;
     let handed = |at| {
         Some(Handed {
             sent_at: at,
@@ -2343,6 +2343,7 @@ fn a_stalled_place_with_a_pending_end(_: &()) -> Outcome {
     super::role_waking::answerer_behind(&world, DEFAULT_STREAM);
     let (id, asked) =
         super::caller_waits::construct_asks(&world, "plan", &["ops", "madswan/planner"], None)?;
+    world.reads("ops");
     world.host.advance(STALL_AFTER);
     let stalled_at = world.host.now();
     world.settle(&id);
@@ -4695,7 +4696,7 @@ fn a_hibernating_conversations_status(_: &()) -> Outcome {
 fn a_resumed_stages_status(_: &()) -> Outcome {
     let world = World::new();
     let (id, _) = super::hibernation::hibernated_talk(&world, "one")?;
-    taken(&world.engine().message(&id, "where were we?", None))?;
+    taken(&world.engine().message(&id, "where were we?"))?;
     let status = world.status(&id)?;
     let talk = stage_status(&status, "talk")?;
     ensure_eq!(talk.resumes.len(), 1, "talk's resumes");
@@ -4731,7 +4732,7 @@ fn a_resume_not_carried_in_status(_: &()) -> Outcome {
         flume_fakes::FakeAgent::LOGIN,
         Carry::No { why: gone.into() },
     );
-    taken(&world.engine().message(&id, "carry on", None))?;
+    taken(&world.engine().message(&id, "carry on"))?;
     let status = world.status(&id)?;
     let talk = stage_status(&status, "talk")?;
     let agent = status.agent.clone().ok_or("status gives no agent")?;
@@ -5163,7 +5164,6 @@ fn priority_of(world: &World, id: &PlaceId) -> Result<(i64, PriorityHeld), Strin
 
 fn a_priority_from_each_source(_: &()) -> Outcome {
     let world = World::new();
-    world.drive.speak(VERSIONS);
     let at = |name: &str, priority| -> Result<PlaceId, String> {
         launched(&world.engine.launch(&Launch {
             priority,

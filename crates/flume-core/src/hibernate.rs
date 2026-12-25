@@ -23,9 +23,9 @@
 //!
 //! A resume (a-resume-goes-on-with-the-hibernating-stages-own-session):
 //! its caller's `flume resume`, a message, the answer the hibernated
-//! agent waits on, or a batch pending at the address of a role whose
-//! run's stage hibernates, reached by the address's wake or by a settle
-//! handing the batch, puts the stage waiting for room to carry the
+//! agent waits on, or anything unread at the address of the place's agent,
+//! a role's or its own, reached by the address's wake or by a settle that
+//! would tell it, puts the stage waiting for room to carry the
 //! hibernated start's conversation, as a lost conversation's retry does,
 //! with the resume's words, and starts it: one fresh agent under an
 //! identity of its own, carrying the session where its profile can, on
@@ -33,10 +33,12 @@
 //! afresh otherwise.
 
 use crate::acts::{asked, waited_key, Answering, Taking};
+use crate::deliveries::{read_by, unconfirmed};
+use crate::message::is_message_key;
 use crate::open_sessions::waits_on_answer;
 use crate::question_moves::take_move;
 use crate::start::{Start, StartReason};
-use crate::{Answer, Engine, Step, MESSAGE_BOUND};
+use crate::{Answer, Engine, Step, ANSWER_BOUND};
 use flume_seams::*;
 
 /// What a hibernate of a place's current stage finds: the stage's index
@@ -164,7 +166,7 @@ impl Engine {
             handed: false,
             asks: true,
         };
-        let claimed = match self.claim_answer(place, &key, answering, MESSAGE_BOUND, &taking) {
+        let claimed = match self.claim_answer(place, &key, answering, ANSWER_BOUND, &taking) {
             Ok(claimed) => claimed,
             Err(reason) => return Answer::refused(reason),
         };
@@ -201,6 +203,11 @@ impl Engine {
                 stage: name.clone(),
             };
             held.holds.retain(|hold| hold.on != on);
+            // Kept until an agent has read it, as any retry's words are.
+            held.stages[index].untaken = Some(Untaken {
+                question: Some(question.clone()),
+                words: Some(words.to_string()),
+            });
             true
         };
         match self.resume_stage(
@@ -215,25 +222,11 @@ impl Engine {
         }
     }
 
-    /// A message's words to the place's hibernating stage, its resume's
-    /// words: taken at once and answered with the place's status.
-    pub(crate) fn message_hibernating(&self, place: &PlaceId, index: usize, words: &str) -> Answer {
-        match self.resume_stage(
-            place,
-            index,
-            ResumedBy::Message,
-            Some(words.to_string()),
-            &|_| true,
-        ) {
-            Ok(()) => self.acted(Act::Message, place),
-            Err(reason) => Answer::refused(reason),
-        }
-    }
-
     /// Puts the hibernated stage at `index` waiting for room to carry its
     /// start's conversation, resumed by `by`, with `words` as the
-    /// resume's prompt's words, none for a resume by a delivery, whose
-    /// prompt is its address's batch as its start claims it, and starts
+    /// resume's prompt's words, none for a resume by a message or a
+    /// delivery, whose prompt is what is unread at its agent's address as
+    /// its start claims it, and starts
     /// it; why not where the terminal did not open it or its prompt or
     /// settings refused it. What `record` writes, an answer on the
     /// stop-short it answers, is written in the same write, which is not
@@ -313,34 +306,31 @@ impl Engine {
         }
     }
 
-    /// The resume by a delivery of the run of the role's address
-    /// `address`, where its run stands with its current stage hibernating
-    /// and a batch is pending at the address: the stage put waiting for
-    /// room with no words of its own, carrying its conversation as any
-    /// resume does, and started, its start claiming the address's batch
-    /// as its prompt; the place resumed, none where nothing was. A stage
-    /// ended short whose agent hibernated while it was kept open waits on
-    /// its answer and takes no delivery, its batch pending until the
-    /// answer resumes it and its agent next waits.
+    /// The resume by a delivery of the place whose agent has `address`, a
+    /// role's or its own, where its current stage hibernates and anything
+    /// is unread at the address: the stage put waiting for room with no
+    /// words of its own, carrying its conversation as any resume does, and
+    /// started, its start claiming what is unread as its prompt; the place
+    /// resumed, none where nothing was. A stage ended short whose agent
+    /// hibernated while it was kept open waits on its answer alone, whose
+    /// resume carries what is unread after it.
     pub(crate) fn resume_by_delivery(&self, address: &str) -> Option<PlaceId> {
-        let (id, index) = self.store.read_every().into_iter().find_map(|read| {
-            let held = read.state;
-            let index = held.current?;
-            (held.role.as_deref() == Some(address)
-                && held.phase == Phase::Live
-                && held.stages[index].state == StageState::Hibernating)
-                .then(|| (held.place.id.clone(), index))
-        })?;
         if !self.batch_pending(address) {
             return None;
         }
+        let (id, index) = self.store.read_every().into_iter().find_map(|read| {
+            let held = read.state;
+            let index = hibernating(&held)?;
+            (Self::address_of(&held).as_deref() == Some(address))
+                .then(|| (held.place.id.clone(), index))
+        })?;
         match self.resume_stage(&id, index, ResumedBy::Delivery, None, &|held| {
             held.stages[index].state == StageState::Hibernating
         }) {
             Ok(()) => Some(id),
             Err(why) => {
                 self.log(&format!(
-                    "the run of {address} was not resumed by its delivery: {why}"
+                    "the place of {address} was not resumed by its delivery: {why}"
                 ));
                 None
             }
@@ -372,8 +362,13 @@ impl Engine {
     /// Settles the place as its agent's own quiet starts a settle: a
     /// running conversation whose kind hibernates it has its quiet
     /// started again first, since a turn ended then that no settle need
-    /// have read.
+    /// have read; and where a notice stands at its agent's address, the
+    /// turn's end is kept, so a repeat may reach the agent in its next turn
+    /// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
     pub fn settle_on_quiet(&self, place: &PlaceId) -> Answer {
+        if let Some((address, _)) = self.address_here(Some(place)) {
+            self.turn_ended(&address);
+        }
         self.update(place, |held| {
             let Some(index) = held.current else {
                 return Step::Keep(());
@@ -393,6 +388,19 @@ impl Engine {
         self.settle(Some(place))
     }
 
+    /// The key of what holds off a hibernation of the place `held` at its
+    /// agent's address: anything it has not read, and any message it has
+    /// not confirmed; none where neither waits
+    /// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+    pub(crate) fn waits_at(&self, held: &HeldState) -> Option<String> {
+        let address = Self::address_of(held)?;
+        let owing = self.owing();
+        unconfirmed(&owing, &address)
+            .into_iter()
+            .find(|delivery| is_message_key(&delivery.key) || read_by(delivery, &address).is_none())
+            .map(|delivery| delivery.key.clone())
+    }
+
     /// The step itself for the start `due` holds: claimed, closed, then
     /// its agent's exit recorded.
     fn hibernate_start(
@@ -406,7 +414,22 @@ impl Engine {
         let now = self.host.now();
         if let Some(until) = due.start.handing.filter(|until| now < *until && !force) {
             return Err(format!(
-                "a message is being handed to the agent {identity}, until {until} at the latest; ask again once it ends, or forced to hibernate it"
+                "an answer is being handed to the agent {identity}, until {until} at the latest; ask again once it ends, or forced to hibernate it"
+            ));
+        }
+        // An agent has yet to act on what waits at its address. One kept
+        // open for its answer is excepted: it is told of nothing and takes
+        // its answer alone, so it cannot confirm a message before it ends,
+        // and the stage's next session is given what waits
+        // (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+        if let Some(key) = self
+            .store
+            .read(id)
+            .filter(|read| !force && waits_on_answer(&read.state).is_none())
+            .and_then(|read| self.waits_at(&read.state))
+        {
+            return Err(format!(
+                "the agent {identity} has not confirmed {key}, which waits at its address; ask again once it has, or forced to hibernate it"
             ));
         }
         let reading = self.read_agent(id, &due.start);

@@ -10,6 +10,16 @@ use std::sync::{Arc, Mutex};
 /// The id of the store the fake is unless a test names another.
 const LOCAL: &str = "flume_local";
 
+/// Each version of flume's store but `version`, for a test that needs a
+/// store that does not speak it.
+pub fn every_version_but(version: u32) -> Vec<u32> {
+    flume_seams::VERSIONS
+        .iter()
+        .copied()
+        .filter(|held| *held != version)
+        .collect()
+}
+
 /// The drive store seam: its events kept in order in memory, each
 /// numbered by its place among every event it took, from 1, its places the
 /// fold of them, each commit logged with the names of its events, each
@@ -64,16 +74,19 @@ struct DriveState {
     /// Whether a test holds the store's settling.
     holding: bool,
     /// The versions of flume's store the store speaks, where a test gave
-    /// them; flume-events' spoken versions otherwise.
+    /// them; every version flume-events gives otherwise.
     spoken: Option<Vec<u32>>,
     /// The words the next commit is refused in, where a test scripted it.
     refuse_next: Option<String>,
     /// The words every commit is refused in, until a test lets them be
     /// taken again.
     refuse_every: Option<String>,
-    /// The name of an event and the words every commit holding one is
-    /// refused in, until a test lets them be taken again.
-    refuse_holding: Option<(String, String)>,
+    /// The name of each event that every commit holding one is refused for,
+    /// with the words, until a test lets them be taken again.
+    refuse_holding: BTreeMap<String, String>,
+    /// The end of a delivery's key and the words every commit holding that
+    /// delivery is refused in, until a test lets them be taken again.
+    refuse_delivery: Option<(String, String)>,
     /// Why the store cannot be read, where a test made it so.
     unreadable: Option<String>,
     /// The store's sync, where a test set one; a store with no backend
@@ -102,8 +115,9 @@ impl FakeDriveStore {
     }
 
     /// The store speaks the versions `versions` of flume's store from now,
-    /// and refuses a commit holding an event of any other; it speaks
-    /// flume-events' spoken versions until a test calls it.
+    /// and refuses a commit holding an event of any other; it speaks every
+    /// version flume-events gives until a test calls it. A test that needs
+    /// a store without a version gives it [`every_version_but`] that one.
     pub fn speak(&self, versions: &[u32]) {
         lock(&self.state).spoken = Some(versions.to_vec());
     }
@@ -120,10 +134,22 @@ impl FakeDriveStore {
     }
 
     /// Every commit from now holding an event named `name`, as
-    /// `v1.StageStarted`, is refused in `words`, or taken again where none;
-    /// the store takes every other commit.
+    /// `v8.StageStarted`, is refused in `words`, or taken again where none;
+    /// the store takes every other commit, but those of another name a test
+    /// has refused.
     pub fn refuse_holding(&self, name: &str, words: Option<&str>) {
-        lock(&self.state).refuse_holding = words.map(|words| (name.to_string(), words.to_string()));
+        let mut state = lock(&self.state);
+        match words {
+            Some(words) => state.refuse_holding.insert(name.into(), words.into()),
+            None => state.refuse_holding.remove(name),
+        };
+    }
+
+    /// Every commit from now holding a delivery whose key ends in `key`, as
+    /// `submission/1/failed`, is refused in `words`, or taken again where
+    /// none; the store takes every other commit.
+    pub fn refuse_delivery(&self, key: &str, words: Option<&str>) {
+        lock(&self.state).refuse_delivery = words.map(|words| (key.to_string(), words.to_string()));
     }
 
     /// `act` runs once, just before the next commit is decided, so a test
@@ -180,6 +206,15 @@ impl FakeDriveStore {
             .admit(events)
             .unwrap_or_else(|why| panic!("the fake drive store refuses the seed: {why}"));
         state.events.extend(taken);
+    }
+
+    /// Puts each settled event the store holds in the form that `earlier`
+    /// gives it, as an earlier flume wrote it, its number kept.
+    pub fn write_as_earlier(&self, earlier: impl Fn(&Event) -> Event) {
+        let mut state = lock(&self.state);
+        for event in &mut state.events {
+            *event = earlier(event);
+        }
     }
 
     /// Commits `events` as another writer's copy of the store committed
@@ -372,14 +407,24 @@ impl DriveStore for FakeDriveStore {
         let mut state = lock(&self.state);
         let holding = state
             .refuse_holding
+            .iter()
+            .find(|(name, _)| events.iter().any(|event| event.name() == *name))
+            .map(|(_, words)| words.clone());
+        let delivery = state
+            .refuse_delivery
             .clone()
-            .filter(|(name, _)| names.contains(&name.as_str()))
+            .filter(|(key, _)| {
+                events
+                    .iter()
+                    .any(|event| matches!(event, Event::Delivery(one) if one.key.ends_with(key)))
+            })
             .map(|(_, words)| words);
         let scripted = state
             .refuse_next
             .take()
             .or_else(|| state.refuse_every.clone())
-            .or(holding);
+            .or(holding)
+            .or(delivery);
         let refused = scripted
             .or_else(|| state.unspoken(&self.id, events))
             .or_else(|| events.iter().find_map(|event| event.fits().err()));
@@ -431,7 +476,7 @@ impl DriveState {
     fn speaks(&self, version: u32) -> bool {
         match &self.spoken {
             Some(spoken) => spoken.contains(&version),
-            None => flume_seams::SPOKEN.contains(&version),
+            None => flume_seams::VERSIONS.contains(&version),
         }
     }
 
@@ -467,8 +512,11 @@ pub struct FakeDriveStores {
     /// The fake store of the host, which no list of the drives holds.
     host: Arc<FakeDriveStore>,
     /// The versions each store speaks that a test gave them all, those
-    /// opened later among them; flume-events' spoken versions otherwise.
+    /// opened later among them; every version flume-events gives
+    /// otherwise.
     spoken: Mutex<Option<Vec<u32>>>,
+    /// Why the list of the drives cannot be read, while a test has it so.
+    unlisted: Mutex<Option<String>>,
 }
 
 impl Default for FakeDriveStores {
@@ -485,7 +533,14 @@ impl FakeDriveStores {
             stores: Mutex::new(BTreeMap::from([(LOCAL_DRIVE.to_string(), local)])),
             host: Arc::new(FakeDriveStore::new(&format!("flume_{HOST_STORE}"))),
             spoken: Mutex::default(),
+            unlisted: Mutex::default(),
         }
+    }
+
+    /// The list of the drives cannot be read, for `reason`, or can again
+    /// where none; each store is read as before.
+    pub fn unlisted(&self, reason: Option<&str>) {
+        *lock(&self.unlisted) = reason.map(str::to_string);
     }
 
     /// Every store open, the store of the host among them, speaks the
@@ -567,6 +622,9 @@ impl DriveStores for FakeDriveStores {
     }
 
     fn drives(&self) -> Result<Vec<String>, String> {
+        if let Some(reason) = &*lock(&self.unlisted) {
+            return Err(reason.clone());
+        }
         Ok(lock(&self.stores).keys().cloned().collect())
     }
 }
@@ -647,7 +705,7 @@ mod tests {
 
     fn launched() -> Event {
         event(
-            "v1.PlaceLaunched",
+            "v3.PlaceLaunched",
             json!({
                 "place": "0af7651916cd43dd8448eb211c80319c",
                 "lease": null,
@@ -656,7 +714,9 @@ mod tests {
                 "repository": "madswan/atlas",
                 "branch": "fix/store-drives",
                 "base": "main",
-                "launched_at": "2026-11-30T09:15:00Z"
+                "launched_at": "2026-11-30T09:15:00Z",
+                "stream": "work",
+                "priority": 5
             }),
         )
     }
@@ -760,7 +820,6 @@ mod tests {
     #[test]
     fn the_fake_drive_store_numbers_each_event_it_takes() {
         let store = FakeDriveStore::default();
-        store.speak(&[1, 2, 4]);
         store.commit(&[launched()]).expect("the launch taken");
         store
             .commit(&[delivery(
@@ -803,7 +862,7 @@ mod tests {
 
         // A store that speaks no version 4 refuses a delivery's event.
         let unspoken = FakeDriveStore::default();
-        unspoken.speak(&[1, 2]);
+        unspoken.speak(&every_version_but(4));
         let refused = unspoken
             .commit(&[delivery("fix--a/0a1b2c3d/over/dropped")])
             .expect_err("refused");

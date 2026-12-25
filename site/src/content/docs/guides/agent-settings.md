@@ -839,16 +839,20 @@ settings = { hooks = {} }
 
 ### Nothing given, nothing passed
 
-Where no layer gives the agent's program a key, flume passes it nothing
-and writes no file, and the account's own configuration decides, as it
+Where no layer gives the agent's program a key, flume passes it none of
+its own settings, and the account's own configuration decides, as it
 decides everything else flume does not give. A host and a repository
-that say nothing change nothing.
+that say nothing change nothing. To Claude Code flume passes one key at
+every start, whatever the layers give: `crossSessionInbound` as
+`accept`, so [a notice](/guides/claude-code/#how-a-notice-gets-in) needs
+no approval.
 
 Where the layers give keys, the program lays them over its account's
 own configuration and the repository's as it lays its own sources.
 Claude Code takes them by `--settings <file>`: flume writes the agent's
-resolved keys as one JSON object to `own-settings.json`, in the start's
-own folder, readable by your user alone, and names it ([the Claude Code
+resolved keys and that one as one JSON object to `own-settings.json`,
+in the start's own folder, readable by your user alone, and names it
+([the Claude Code
 plugin](/guides/claude-code/#the-plugin-flume-hands-its-agents)).
 Claude Code reads that file after the user's, the project's and the
 local settings and merges it over them. A key flume passes replaces a
@@ -870,6 +874,7 @@ another of flume's settings, the account or a person owns:
 | `apiKeyHelper`, `awsAuthRefresh`, `awsCredentialExport`, `gcpAuthRefresh`, `otelHeadersHelper`, `forceLoginMethod`, `forceLoginOrgUUID` | the account's sign-in |
 | `disableAllHooks` | flume's plugin, whose hooks say an agent started and received its prompt |
 | `skipDangerousModePermissionPrompt`, `skipAutoPermissionPrompt` | a person, who alone accepts the warning each records |
+| `crossSessionInbound` | flume's notices, which every start lets in by it ([how a notice gets in](/guides/claude-code/#how-a-notice-gets-in)) |
 
 flume treats a reserved key one of two ways:
 

@@ -1628,6 +1628,7 @@ impl Engine {
             configuration,
             sources: self.host_sources(&roles),
             expired: expired(&every.held, owing),
+            undelivered: Self::undelivered(&every.held, owing),
             notes: self.notes_status(&every.drives),
         }
     }
@@ -1692,8 +1693,7 @@ impl Engine {
 
     /// Sets the place's priority, which orders only what has not started;
     /// refused once its work is over. flume assigns none itself. A change
-    /// is a caller's request, so where the place's store speaks version 3
-    /// it commits `PlacePriorityChanged` first, and sets the priority only
+    /// is a caller's request, so it commits `PlacePriorityChanged` first, and sets the priority only
     /// once the store takes it; where the store refuses, it keeps the
     /// state and answers the store's words, naming the place. The place's
     /// own priority writes and commits nothing
@@ -1773,16 +1773,12 @@ impl Engine {
     }
 
     /// Commits `PlacePriorityChanged` of the place `held` to `priority`, at
-    /// the host's time, where the place's store speaks version 3; commits
-    /// nothing to a store that does not, or for a place that names no trace
-    /// (flume-commits-version-three-of-its-store-only-where-the-store-speaks-it).
+    /// the host's time; commits nothing for a place that names no trace
+    /// (flumes-store-records-each-wait-for-room-and-each-priority).
     /// When the store refuses, it answers the store's words and names the
     /// place.
     fn commit_priority(&self, held: &HeldState, priority: i64) -> Result<(), String> {
         let drive = self.drive_of(&held.place);
-        if !drive.speaks(crate::drive::WAITS) {
-            return Ok(());
-        }
         let Some(changed) = crate::drive::priority_changed_of(held, priority, self.host.now())
         else {
             return Ok(());

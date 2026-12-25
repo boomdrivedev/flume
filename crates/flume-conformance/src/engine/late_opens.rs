@@ -619,11 +619,19 @@ fn outlives(world: &World, id: &PlaceId) -> Result<Vec<String>, String> {
 
 /// The notices `ops` was given of an agent that outlives its start.
 fn outlives_notices(world: &World) -> Vec<String> {
-    world
-        .terminal
-        .notices("ops")
-        .into_iter()
-        .filter(|notice| notice.contains("outlives/"))
+    let owing = world.owing();
+    owing
+        .in_order()
+        .filter(|delivery| delivery.message.contains("[outlives/"))
+        .flat_map(|delivery| {
+            delivery
+                .handovers
+                .iter()
+                .filter(|handover| {
+                    handover.recipient == "ops" && handover.by == DeliveredBy::Notice
+                })
+                .map(|_| delivery.message.clone())
+        })
         .collect()
 }
 
@@ -632,6 +640,7 @@ fn outlives_notices(world: &World) -> Vec<String> {
 fn said_once(world: &World, one: &PlaceId) -> Result<String, String> {
     world.settle(one);
     for five in 1..=12 {
+        world.reads("ops");
         world.host.advance(5 * 60);
         world.settle(one);
         let said = outlives_notices(world).len();

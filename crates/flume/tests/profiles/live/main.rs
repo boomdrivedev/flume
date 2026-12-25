@@ -17,12 +17,10 @@
 //! fix on a host that names its people's settings file for every agent and
 //! a fork's attribution for the repository, whose code agent's session
 //! runs the file's hook beside flume's plugin's and commits with no
-//! trailer, and lands; and a standing role's session, woken in its stream,
-//! words typed into its input and not submitted, takes two messages for
-//! its address through flume's plugin's deliver part, its hooks module
-//! submitting them by `$.prompt.submit` while the session waits, nothing
-//! typed into its pane by flume, and its input holds the words as typed
-//! once it answered.
+//! trailer, and lands; and a standing role's session, on a host with no
+//! setting of an inbox and words half typed in its pane, takes one notice
+//! of two messages by its own inbox, asks no approval, reads and confirms
+//! both, and keeps the words typed.
 //!
 //! Run by hand, outside the gate, required by no branch, in the devenv
 //! shell, so the pinned Claude Code and herdr lead `PATH`:
@@ -578,48 +576,4 @@ pub fn session_limit_after(at: u64) -> (u64, String) {
         reset,
         format!("You've hit your session limit · resets {clock} (UTC)"),
     )
-}
-
-/// The prompt of the talk of `desk@1`: the inbox read once, then a wait
-/// for what comes later.
-pub const DESK_PROMPT: &str = "You are w's ops desk. Read what is pending for you with `flume inbox`, say in one line what it holds, and then wait: what comes for you later reaches you here, and you answer each in one line.\n";
-
-/// The source acme of the walk's host, its kind `desk@1`, whose one stage
-/// `talk` is a conversation that hibernates and lands nothing, and its
-/// roles file declaring `w/ops` the standing role of the walk's
-/// repository in the stream `w`, which the host's configuration declares
-/// and `desk@1` is locked for by the caller.
-pub fn desk_source(walk: &Walk) {
-    let config = walk.config_dir();
-    let kinds = config.join("kinds/acme");
-    let dir = kinds.join("desk@1");
-    std::fs::create_dir_all(dir.join("prompts")).expect("the package's folder");
-    std::fs::write(
-        dir.join("kind.toml"),
-        "[kinds.desk]\nversion = 1\nbranch = \"desk\"\nstarts_unready = true\nlands = false\n\n\
-         [[kinds.desk.stages]]\nname = \"talk\"\nprompt = \"prompts/talk.md\"\n\
-         conversation = true\nhibernate = true\nagents = [{}]\n",
-    )
-    .expect("the package's declaration");
-    std::fs::write(dir.join("prompts/talk.md"), DESK_PROMPT).expect("the package's prompt");
-    let roles = config.join("acme-roles.toml");
-    let repository = walk.repository.dir.display().to_string();
-    std::fs::write(
-        &roles,
-        format!(
-            "[roles.\"w/ops\"]\nkind = \"desk\"\nrepositories = [{repository:?}]\n\
-             answers = \"w's live systems\"\n"
-        ),
-    )
-    .expect("acme's roles file");
-    std::fs::create_dir_all(config.join("sources")).expect("the sources folder");
-    std::fs::write(
-        config.join("sources/acme.toml"),
-        format!(
-            "kinds_dir = {:?}\nroles = {:?}\n",
-            kinds.display().to_string(),
-            roles.display().to_string()
-        ),
-    )
-    .expect("acme's source file");
 }

@@ -864,12 +864,12 @@ pub fn fake_own() -> OwnWay {
     }
 }
 
-/// `agent` scripted with [`fake_modes`], reading the mode back, offering
-/// to deliver, taking own settings as `own` says, and taking the efforts
+/// `agent` scripted with [`fake_modes`], reading the mode back,
+/// giving a channel, taking own settings as `own` says, and taking the efforts
 /// `efforts` gives, so that with carry, which a scenario scripts, it
 /// builds every part.
 fn scripted(agent: FakeAgent, own: &OwnWay, efforts: &Efforts) -> FakeAgent {
-    agent.offer_deliver();
+    agent.give_channel();
     let modes = fake_modes();
     for (mode, value) in &modes.four {
         agent.map_mode(*mode, value);
@@ -910,7 +910,7 @@ pub fn fake_modes() -> Modes {
 
 impl Default for FakeAgentHarness {
     /// The fake agent scripted with [`fake_modes`], reading the mode
-    /// back, offering to deliver, with [`fake_own`] and with
+    /// back, giving a channel, with [`fake_own`] and with
     /// [`fake_efforts`].
     fn default() -> Self {
         let host = Arc::new(FakeHost::default());
@@ -989,6 +989,19 @@ impl AgentHarness for FakeAgentHarness {
         self.agent
             .set_session(identity, &FakeAgentHarness::session_of(identity));
         self.agent.report_windows(identity, taken_at, windows);
+    }
+
+    fn report_channel(&self, identity: &Identity, channel: &str) {
+        self.agent.report_channel(identity, channel);
+    }
+
+    fn close_channel(&self, identity: &Identity, _channel: &str) {
+        self.agent
+            .channel_not_reached(identity, Some("its session is gone"));
+    }
+
+    fn read_at(&self, identity: &Identity, channel: &str) -> Vec<String> {
+        self.agent.posted_at(identity, channel)
     }
 
     fn windows_from(&self, identity: &Identity) -> Option<WindowsFrom> {
@@ -1620,27 +1633,14 @@ impl DriveStoreHarness for FakeDriveStoreHarness {
     fn open_again(&self) {
         let mut store = self.store.lock().expect("the fake drive store");
         let again = Arc::new(FakeDriveStore::new(store.id()));
-        let spoken: Vec<u32> = flume_seams::VERSIONS
-            .iter()
-            .copied()
-            .filter(|version| store.speaks(*version))
-            .collect();
-        again.speak(&spoken);
         again
             .commit(&store.events())
             .expect("the events the store took are taken again");
         *store = again;
     }
 
-    fn speak_every_version(&self) {
-        let store = self.store.lock().expect("the fake drive store").clone();
-        store.speak(flume_seams::VERSIONS);
-    }
-
     fn fresh(&self) -> Arc<dyn DriveStore> {
-        let fresh = FakeDriveStore::default();
-        fresh.speak(flume_seams::VERSIONS);
-        Arc::new(fresh)
+        Arc::new(FakeDriveStore::default())
     }
 }
 

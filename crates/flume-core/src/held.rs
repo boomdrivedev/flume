@@ -39,9 +39,9 @@ impl Engine {
     /// state names the place's trace, the place's span and the launch's
     /// time (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
     /// It commits `PlaceLaunched` to flume's store first, with the place's
-    /// stream and priority where the store speaks version 3
+    /// stream and priority
     /// (an-act-is-done-only-after-its-event-is-committed,
-    /// flume-commits-version-three-of-its-store-only-where-the-store-speaks-it). Then it writes
+    /// flumes-store-records-each-wait-for-room-and-each-priority). Then it writes
     /// the document, only if the place has none. When the store refuses
     /// the launch, it writes nothing and answers the store's words. When a
     /// held state already exists, it commits the launch's end, `refused`,
@@ -62,8 +62,7 @@ impl Engine {
     ) -> Result<u64, String> {
         let mut first = state.clone();
         let signals = self.trace(None, &mut first);
-        let speaks = self.drive_of(&first.place).speaks(crate::drive::WAITS);
-        let launched = crate::drive::launched_of(&first, speaks)
+        let launched = crate::drive::launched_of(&first)
             .ok_or_else(|| format!("the launch of {} named no trace", state.place.id))?;
         let launched = crate::drive::under_lease(vec![launched], lease)
             .pop()
@@ -143,31 +142,41 @@ impl Engine {
     pub fn update<T>(
         &self,
         place: &PlaceId,
-        mut decide: impl FnMut(&mut HeldState) -> Step<T>,
+        decide: impl FnMut(&mut HeldState) -> Step<T>,
     ) -> Option<T> {
+        self.update_or_why(place, decide).ok().flatten()
+    }
+
+    /// [`Engine::update`], which answers the store's words where flume's
+    /// store refused the write's events, and nothing is written.
+    pub(crate) fn update_or_why<T>(
+        &self,
+        place: &PlaceId,
+        mut decide: impl FnMut(&mut HeldState) -> Step<T>,
+    ) -> Result<Option<T>, String> {
         for _ in 0..TRIES {
-            let read = self.store.read(place)?;
+            let Some(read) = self.store.read(place) else {
+                return Ok(None);
+            };
             let mut next = read.state.clone();
             match decide(&mut next) {
-                Step::Keep(answer) => return Some(answer),
+                Step::Keep(answer) => return Ok(Some(answer)),
                 Step::Write(answer) => {
                     if next == read.state && !self.owes_deliveries(&next) {
-                        return Some(answer);
+                        return Ok(Some(answer));
                     }
-                    let Ok(signals) = self.stamp(&read.state, &mut next) else {
-                        return None;
-                    };
+                    let signals = self.stamp(&read.state, &mut next)?;
                     match self.store.write(place, Some(read.version), Some(&next)) {
                         Written::Written { .. } => {
                             self.hand_on(signals);
-                            return Some(answer);
+                            return Ok(Some(answer));
                         }
                         Written::Moved => continue,
                     }
                 }
             }
         }
-        None
+        Ok(None)
     }
 
     /// Prepares `next` for its write, and answers the signals that the
@@ -277,11 +286,10 @@ impl Engine {
     }
 
     /// The waits for room that the write of `next` begins and ends, read
-    /// from `next` alone, for a place that names a trace and whose store
-    /// speaks version 3
+    /// from `next` alone, for a place that names a trace
     /// (each-event-of-a-place-holds-its-own-facts,
     /// flume-confirms-an-outcome-only-once-it-acted-on-it,
-    /// flume-commits-version-three-of-its-store-only-where-the-store-speaks-it).
+    /// flumes-store-records-each-wait-for-room-and-each-priority).
     /// A stage waits for room where its state is `waiting-for-room` and its
     /// place is making or live:
     ///
@@ -293,7 +301,7 @@ impl Engine {
     ///
     /// So a stage that waits again begins a new wait at its new `since`.
     fn room_waits(&self, next: &mut HeldState, now: Seconds) -> Vec<flume_seams::Event> {
-        if next.trace.is_none() || !self.drive_of(&next.place).speaks(crate::drive::WAITS) {
+        if next.trace.is_none() {
             return vec![];
         }
         let open = matches!(next.phase, Phase::Making { .. } | Phase::Live);
@@ -464,6 +472,9 @@ impl Engine {
 ///   The end holds what flume read.
 /// - Each outcome of a submission that the merge queue gave, and a landing
 ///   read from the place's record.
+/// - The end of each earlier submission, once read. The write that records
+///   it lets go of that submission, so no later write tells it again
+///   (flume-confirms-an-outcome-only-once-it-acted-on-it).
 /// - A base place's take that failed, conflicted, was refused or was
 ///   withdrawn.
 /// - A drop or a done, as the end of the place's work
@@ -515,12 +526,24 @@ fn record_ends(next: &mut HeldState, now: Seconds) -> std::ops::Range<usize> {
             end: Box::new(stage.end.clone().unwrap_or_default()),
         });
     }
+    next.submission.earlier.retain(|earlier| {
+        let Some(verdict) = &earlier.verdict else {
+            return true;
+        };
+        read.push(EndOf::Submission {
+            submit: earlier.submit,
+            verdict: verdict.clone(),
+            earlier: true,
+        });
+        false
+    });
     let submit = next.submission.submits;
     match &next.submission.verdict {
         Some(Verdict::Refused { .. }) | None => {}
         Some(verdict) => read.push(EndOf::Submission {
             submit,
             verdict: verdict.clone(),
+            earlier: false,
         }),
     }
     if let Phase::Over {
@@ -540,6 +563,7 @@ fn record_ends(next: &mut HeldState, now: Seconds) -> std::ops::Range<usize> {
                     place_removed: false,
                     branch_removed: false,
                 },
+                earlier: false,
             });
         }
     }
@@ -822,4 +846,47 @@ pub(crate) fn stop_short_waited(held: &HeldState, waiting: &WaitingOn) -> Option
         }),
         _ => None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use flume_seams::EarlierSubmission;
+
+    /// end-delivery's "Recorded once".
+    #[test]
+    fn an_earlier_submissions_end_is_recorded_once() {
+        let mut held = crate::telemetry::tests::held();
+        held.submission.submits = 2;
+        let withdrawn = EarlierSubmission {
+            submit: 1,
+            id: "5".into(),
+            replaced: false,
+            verdict: Some(Verdict::Withdrawn),
+        };
+        let open = EarlierSubmission {
+            submit: 2,
+            id: "6".into(),
+            verdict: None,
+            ..withdrawn.clone()
+        };
+        held.submission.earlier = vec![withdrawn.clone(), open.clone()];
+        assert_eq!(record_ends(&mut held, 100).len(), 1);
+        assert_eq!(
+            held.submission.earlier,
+            vec![open.clone()],
+            "the one told goes, and the one with no end stays"
+        );
+        held.submission.earlier = vec![withdrawn, open];
+        assert_eq!(record_ends(&mut held, 200).len(), 0, "told again");
+        let ends: Vec<EndOf> = held.ends.iter().map(|end| end.of.clone()).collect();
+        assert_eq!(
+            ends,
+            vec![EndOf::Submission {
+                submit: 1,
+                verdict: Verdict::Withdrawn,
+                earlier: true,
+            }]
+        );
+    }
 }

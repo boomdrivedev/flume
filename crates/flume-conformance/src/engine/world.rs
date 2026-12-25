@@ -298,8 +298,8 @@ impl World {
                 facts.launch
             })
         };
-        // A launch of version 3 holds the place's stream and priority, which
-        // the document's launch facts leave out.
+        // The store's launch holds the place's stream and priority, which the
+        // document's launch facts leave out.
         let unstreamed = |launch: &LaunchFacts| LaunchFacts {
             launched_at: String::new(),
             stream: None,
@@ -328,10 +328,7 @@ impl World {
         }
         let mut events = vec![];
         if stored.is_none() {
-            events.extend(flume_core::drive::launched_of(
-                &held,
-                drive.speaks(flume_core::drive::WAITS),
-            ));
+            events.extend(flume_core::drive::launched_of(&held));
         }
         if let (
             Phase::Over { over, .. } | Phase::Gone { over, .. } | Phase::Tidied { over, .. },
@@ -376,15 +373,111 @@ impl World {
         PlaceId::new(place_location(REPOSITORY, &format!("{kind}--{name}")))
     }
 
-    /// Every item handed to the session named `name`, in order: each text
-    /// sent to it split at its blank lines, since a batch joins its items
-    /// by one (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
-    pub fn notice_items(&self, name: &str) -> Vec<String> {
-        self.terminal
-            .notices(name)
+    /// The one line that tells `recipient` of the deliveries under `keys`,
+    /// in the order recorded, as the stores hold them now.
+    pub fn notice(&self, recipient: &str, keys: &[&str]) -> Result<String, String> {
+        let owing = self.owing();
+        let deliveries = keys
             .iter()
-            .flat_map(|text| text.split("\n\n").map(str::to_string).collect::<Vec<_>>())
+            .map(|key| {
+                owing
+                    .deliveries
+                    .get(*key)
+                    .ok_or_else(|| format!("no delivery under {key}"))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(flume_core::notice_of(recipient, &deliveries))
+    }
+
+    /// The one line that tells `recipient` of the end whose delivery's
+    /// message is `message`, where it alone waits; that no delivery holds
+    /// the message where none does.
+    pub fn told_of(&self, message: &str, recipient: &str) -> String {
+        let owing = self.owing();
+        let key = owing
+            .in_order()
+            .filter(|delivery| delivery.message == message)
+            .last()
+            .map(|delivery| delivery.key.clone());
+        match key {
+            Some(key) => self.notice(recipient, &[&key]).unwrap_or_else(|why| why),
+            None => format!("no delivery's message is {message}"),
+        }
+    }
+
+    /// The recipient's inbox reads all that it is owed, as its agent reads
+    /// what a notice names, so its next notice waits on nothing before it.
+    pub fn reads(&self, recipient: &str) {
+        self.engine().inbox(recipient, None, true);
+    }
+
+    /// How many times a notice to `recipient` carried a delivery whose
+    /// message holds `what`.
+    pub fn noticed(&self, recipient: &str, what: &str) -> usize {
+        self.owing()
+            .deliveries
+            .values()
+            .filter(|delivery| delivery.message.contains(what))
+            .flat_map(|delivery| &delivery.handovers)
+            .filter(|handover| {
+                handover.recipient == recipient && handover.by == DeliveredBy::Notice
+            })
+            .count()
+    }
+
+    /// Every notice typed into the agent's own session, in order: each text
+    /// sent to it that is one line naming an inbox.
+    pub fn typed(&self, agent: &Identity) -> Vec<String> {
+        self.terminal
+            .sent_to(agent)
+            .into_iter()
+            .filter(|text| text.starts_with("flume: ") && text.contains("flume inbox --recipient"))
             .collect()
+    }
+
+    /// The delivery under `key` as a prompt filled now carries it for
+    /// `recipient`.
+    pub fn carried(&self, key: &str, recipient: &str) -> Result<String, String> {
+        self.owing()
+            .deliveries
+            .get(key)
+            .map(|delivery| flume_core::carried_item(delivery, recipient, self.host.now()))
+            .ok_or_else(|| format!("no delivery under {key}"))
+    }
+
+    /// Each hand-over of the delivery under `key`, to whom and by what, in
+    /// the order added.
+    pub fn handovers(&self, key: &str) -> Vec<(String, DeliveredBy)> {
+        self.owing()
+            .deliveries
+            .get(key)
+            .map(|delivery| {
+                delivery
+                    .handovers
+                    .iter()
+                    .map(|handover| (handover.recipient.clone(), handover.by))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// The address of the place's agent, as status gives it.
+    pub fn address(&self, place: &PlaceId) -> Result<String, String> {
+        self.status(place)?
+            .agent_address
+            .ok_or_else(|| format!("{place}'s agent has no address"))
+    }
+
+    /// A message `words` to the place from `by`, taken: its key.
+    pub fn message(&self, place: &PlaceId, by: &str, words: &str) -> Result<String, String> {
+        let answering = flume_core::Answering {
+            by: Some(by.into()),
+            ..flume_core::Answering::default()
+        };
+        match self.engine().message_answering(place, words, &answering) {
+            flume_core::Answer::Acted { key: Some(key), .. } => Ok(key),
+            other => Err(format!("the message answered {other:?}")),
+        }
     }
 
     pub fn held(&self, place: &PlaceId) -> Option<HeldState> {
@@ -471,8 +564,8 @@ impl World {
                         Arc::new(flume_core::deliveries::StoreEvents { events, last }),
                     );
                 }
-                Err(_) => {
-                    read.unread.insert(drive);
+                Err(why) => {
+                    read.unread.insert(drive, why);
                 }
             }
         }
@@ -564,25 +657,6 @@ impl World {
         }
         for recipient in recipients {
             self.confirm_every(&recipient);
-        }
-    }
-
-    /// A notice as it was sent to `recipient`, `flume: <kind>--<name> …
-    /// [<end key>]; read: …`, with the way that recipient confirms its
-    /// end's delivery after it, by its name and the key recorded for it.
-    pub fn confirming(&self, notice: &str, recipient: &str) -> String {
-        let short = notice
-            .strip_prefix("flume: ")
-            .and_then(|rest| rest.split(' ').next())
-            .unwrap_or_default();
-        let end_key = notice
-            .rsplit_once('[')
-            .and_then(|(_, rest)| rest.split_once(']'))
-            .map(|(key, _)| key)
-            .unwrap_or_default();
-        match self.delivery_key(short, end_key) {
-            Some(key) => format!("{notice}; confirm: flume confirm --recipient {recipient} {key}"),
-            None => format!("{notice}; confirm: no delivery recorded of {short} [{end_key}]"),
         }
     }
 }
@@ -942,7 +1016,11 @@ impl World {
             vec![kind(
                 kind_name,
                 false,
-                vec![stage("work", deliverable, "{{brief}}")],
+                vec![stage(
+                    "work",
+                    deliverable,
+                    "{{brief}}{{#words}}\n\n{{words}}{{/words}}",
+                )],
             )],
         );
         launched(

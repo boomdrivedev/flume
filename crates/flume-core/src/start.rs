@@ -11,6 +11,7 @@
 //! file outside that folder is not opened.
 
 use crate::accounts::{Choice, Programs};
+use crate::batch::Carries;
 use crate::live::LiveRead;
 use crate::open_sessions::told;
 use crate::prompt::{
@@ -137,7 +138,8 @@ pub(crate) enum Start {
     Unanswered(String),
     /// flume's store refused the start's run, with its words: no start is
     /// written and nothing opened, and the stage waits to start again at
-    /// the next settle, its words kept
+    /// the next settle, its words kept. Where the store refused the wait
+    /// too, no wait is written, and the next settle starts the stage
     /// (an-act-is-done-only-after-its-event-is-committed).
     Unrecorded(String),
     /// The place's lease is past its expiry by the host's clock, with the
@@ -282,11 +284,25 @@ pub(crate) fn holding(held: &HeldState, index: usize) -> Option<(usize, String)>
 /// Takes the stage out of its wait for room, its words and its carry
 /// gone with it, so the write that does so ends the wait in flume's store
 /// (a-wait-for-room-begins-and-ends-in-the-store-with-the-write-that-makes-or-ends-it).
-/// A stage that does not wait is left as it stands.
+/// So is what a stage not reached kept of a wait that the store refused
+/// ([`Engine::wait_or_due`]). Any other stage is left as it stands.
 pub(crate) fn end_wait(stage: &mut StageHeld) {
-    if stage.state == StageState::WaitingForRoom {
+    if matches!(
+        stage.state,
+        StageState::WaitingForRoom | StageState::NotReached
+    ) {
         stage.state = StageState::NotReached;
         stage.room = None;
+    }
+}
+
+/// The words that a settle starts a stage not reached with: those of the
+/// wait that the store refused, where the stage kept it
+/// ([`Engine::wait_or_due`]), else what a retry gave that no agent read.
+pub(crate) fn due_words(stage: &StageHeld) -> Option<String> {
+    match &stage.room {
+        Some(room) => room.words.clone(),
+        None => crate::acts::untaken_words(stage),
     }
 }
 
@@ -295,6 +311,17 @@ fn then_words(first: String, words: Option<&str>) -> String {
     match words {
         Some(words) => format!("{first}\n\n{words}"),
         None => first,
+    }
+}
+
+/// The words of a fresh start of `stage`: what the stage was sent back
+/// with, then `words`, the start's own. Each fresh start is given the first
+/// from the held stage alone, so no start and no wait for room keeps it
+/// (a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound).
+pub(crate) fn fresh_words(stage: &StageHeld, words: Option<&str>) -> Option<String> {
+    match &stage.sent_back {
+        Some(sent_back) => Some(then_words(sent_back.clone(), words)),
+        None => words.map(str::to_string),
     }
 }
 
@@ -502,9 +529,9 @@ impl Engine {
     /// name, come last, after every part the stage's repetitions share,
     /// and after them the kinds `kinds` that a role's entry names
     /// (a-repetitions-prompt-differs-from-the-others-only-in-its-last-parts).
-    /// A role's run's start's `batch`, every delivery pending at its
-    /// address, comes after the kind's template and before the way to
-    /// stop short.
+    /// The start's `batch`, what waits at the address of the place's agent,
+    /// comes just before the way to stop short, wherever its template puts
+    /// that way.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn fill(
         &self,
@@ -540,10 +567,11 @@ impl Engine {
             .map(|origin| crate::prompt::proposing_text(origin, &stage.proposes));
         let stop_short = agent.map(|agent| {
             let way = way_to_stop_short(agent, identity);
-            match &proposing {
-                Some(proposing) => format!("{proposing}\n\n{way}"),
-                None => way,
-            }
+            [batch, proposing.as_deref(), Some(&way)]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join("\n\n")
         });
         let fill = |part: PromptPart| -> Option<String> {
             match part {
@@ -575,10 +603,6 @@ impl Engine {
             }
         };
         let mut text = render(&stage.prompt, fill)?;
-        if let Some(batch) = batch {
-            text.push_str("\n\n");
-            text.push_str(batch);
-        }
         if !asks(&stage.prompt, PromptPart::Needs) {
             text.push_str("\n\n");
             text.push_str(&stop_short.clone().ok_or(PromptPart::Needs)?);
@@ -980,28 +1004,30 @@ impl Engine {
         // its claim, so a claim written again reads no file again.
         let listed = self.may_name(&read.state);
         let kinds = self.kinds_named(&read.state);
-        // A role's run's start whose prompt is filled carries its
-        // address's batch, claimed under the start's identity before the
-        // start is written, and let go of when the start is not made
-        // with it.
-        // A resume by a delivery claims the batch under the resume's own
-        // identity, its prompt the batch's words.
-        let batched = match (&read.state.role, &resume, &resolution, &resumes) {
-            (Some(address), None, Ok(_), _) => {
-                self.claim_for_start(address, &self.next_identity(&read.state, index))
-            }
-            (Some(address), Some(_), Ok(_), Some(from)) if resumed_by == ResumedBy::Delivery => {
-                self.claim_for_start(
-                    address,
-                    &Identity {
+        // Every start's prompt carries what waits at the address of the
+        // place's agent, claimed under the start's own identity before the
+        // start is written, and let go of when the start is not made with
+        // it: a fresh session everything unconfirmed, and one that goes on
+        // with a conversation what that has not read
+        // (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+        let batched = match (Self::address_of(&read.state), &resolution) {
+            (Some(address), Ok(_)) => {
+                let identity = match &resumes {
+                    Some(from) => Identity {
                         resume: from.identity.resume + 1,
                         ..from.identity.clone()
                     },
-                )
+                    None => self.next_identity(&read.state, index),
+                };
+                let carries = match resume {
+                    Some(_) => Carries::Unread,
+                    None => Carries::Unconfirmed,
+                };
+                self.claim_for_start(&address, &identity, carries)
             }
             _ => None,
         };
-        let claimed = self.update(id, |held| {
+        let claimed = self.update_or_why(id, |held| {
             if let Admit::Waiting(_) = admit {
                 if held.phase != Phase::Live
                     || held.stages[index].state != StageState::WaitingForRoom
@@ -1111,7 +1137,9 @@ impl Engine {
             // a lost conversation's retry's words after them, and the way
             // to stop short, nothing of the stage's prompt filled; a lost
             // conversation's fresh start is given flume's words before the
-            // retry's as its words. A lost carried start keeps the retry's
+            // retry's as its words. A fresh start's prompt has the words
+            // its stage was sent back with before all of them, and its
+            // record has them not. A lost carried start keeps the retry's
             // words, so a fresh start after it that did not begin is given
             // them again.
             let stream = &held.place.stream.name;
@@ -1122,42 +1150,46 @@ impl Engine {
                     None => way,
                 }
             };
+            let batch = batched
+                .as_ref()
+                .filter(|batched| batched.identity == identity)
+                .map(|batched| batched.words.as_str());
+            let then_batch = |first: String| match batch {
+                Some(batch) => format!("{first}\n\n{batch}"),
+                None => first,
+            };
             let (text, started_with) = match &resume {
                 Some(_) if lost => {
                     let resumed = then_words(StartReason::Resumed.words(), words.as_deref());
-                    (way(resumed), words.clone())
+                    (way(then_batch(resumed)), words.clone())
                 }
                 // A resume of a hibernated start is sent the resume's words,
-                // a resume by a delivery its batch's, else flume's for a
-                // bare resume, and the way to stop short, and keeps the
-                // words its start was given.
+                // then what is unread at its agent's address, or flume's
+                // for a bare resume where neither is, and the way to stop
+                // short, and keeps the words its start was given.
                 Some(_) if hibernated => {
-                    let resumed = batched
-                        .as_ref()
-                        .filter(|batched| batched.identity == identity)
-                        .map(|batched| batched.words.clone())
-                        .or_else(|| words.clone())
-                        .unwrap_or_else(|| StartReason::Woken.words());
+                    let resumed = match (&words, batch) {
+                        (Some(words), _) => then_batch(words.clone()),
+                        (None, Some(batch)) => batch.to_string(),
+                        (None, None) => StartReason::Woken.words(),
+                    };
                     let given = resumes.as_ref().and_then(|from| from.words.clone());
                     (way(resumed), given)
                 }
                 Some(_) => {
                     let words = StartReason::Carried.words();
-                    (way(words.clone()), Some(words))
+                    (way(then_batch(words.clone())), Some(words))
                 }
                 None => match self.fill(
                     held,
                     index,
                     &identity,
-                    fresh.as_deref(),
+                    fresh_words(&held.stages[index], fresh.as_deref()).as_deref(),
                     Some(agent),
                     group.as_ref().map(Option::as_ref),
                     &listed,
                     &kinds,
-                    batched
-                        .as_ref()
-                        .filter(|batched| batched.identity == identity)
-                        .map(|batched| batched.words.as_str()),
+                    batch,
                 ) {
                     Err(part) => {
                         let stage = &mut held.stages[index];
@@ -1392,7 +1424,6 @@ impl Engine {
                 hibernated: None,
                 resumes: resumed,
                 handing: None,
-                messages: vec![],
                 counts,
                 boom: match &resumes {
                     Some(from) => from.boom.clone(),
@@ -1438,7 +1469,17 @@ impl Engine {
                 own: resolution.own_keys(),
             }))))
         });
-        let claimed = claimed.unwrap_or(Err(Start::NoPlace));
+        let claimed = match claimed {
+            Ok(claimed) => claimed.unwrap_or(Err(Start::NoPlace)),
+            // The store refused the events of the claim's write, a wait for
+            // room's among them, so nothing of it is written.
+            Err(why) => {
+                self.leave_due(id, index);
+                Err(Start::Unrecorded(format!(
+                    "{why}; the stage starts again at the next settle"
+                )))
+            }
+        };
         if let Err(Start::Unrecorded(why)) = &claimed {
             self.log(&format!(
                 "the start of {id}'s stage {stage_name} was not made: {why}"
@@ -1450,6 +1491,72 @@ impl Engine {
             }
         }
         claimed
+    }
+
+    /// Makes the write `decide`, which leaves the stage at `index` waiting
+    /// for room with what its start is to carry. Where flume's store
+    /// refuses the begin of that wait, the stage is written not reached
+    /// instead, with the same `room`: no wait of it begins in the store,
+    /// and its start, this act's or a later settle's, still carries what
+    /// the wait held and still waits beside an agent left in its pane
+    /// (a-wait-for-room-begins-and-ends-in-the-store-with-the-write-that-makes-or-ends-it,
+    /// flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    pub(crate) fn wait_or_due(
+        &self,
+        id: &PlaceId,
+        index: usize,
+        mut decide: impl FnMut(&mut HeldState) -> Step<()>,
+    ) {
+        if self.update_or_why(id, &mut decide).is_ok() {
+            return;
+        }
+        self.update(id, |held| {
+            let step = decide(held);
+            let stage = &mut held.stages[index];
+            if stage.state == StageState::WaitingForRoom {
+                stage.state = StageState::NotReached;
+            }
+            step
+        });
+    }
+
+    /// Leaves the stage at `index`, whose start and whose wait for room
+    /// flume's store both refused, not reached and current, with no wait
+    /// written, so the next settle starts it, whichever act started it
+    /// (an-act-is-done-only-after-its-event-is-committed,
+    /// a-wait-for-room-begins-and-ends-in-the-store-with-the-write-that-makes-or-ends-it).
+    /// What the stage's `room` holds, it keeps ([`Engine::wait_or_due`]).
+    /// A stage that waits already is left waiting, and a launch's first
+    /// stage as the launch left it, which a settle starts too
+    /// (a-settle-starts-a-live-places-first-stage-that-its-launch-did-not-start).
+    fn leave_due(&self, id: &PlaceId, index: usize) {
+        self.update(id, |held| {
+            let state = held.stages[index].state;
+            let first = held.current.is_none() && state == StageState::NotReached;
+            if held.phase != Phase::Live
+                || state == StageState::WaitingForRoom
+                || first
+                || holding(held, index).is_some()
+            {
+                return Step::Keep(());
+            }
+            held.stages[index].state = StageState::NotReached;
+            held.current = Some(index);
+            Step::Write(())
+        });
+    }
+
+    /// Starts the stage at `index` and answers whether its state changed: a
+    /// start that flume's store refused whole, or one whose place is past
+    /// its lease's expiry, leaves the stage as it stood for the next settle.
+    pub(crate) fn start_due(&self, id: &PlaceId, index: usize, words: Option<String>) -> bool {
+        let state = || {
+            let read = self.store.read(id)?;
+            read.state.stages.get(index).map(|stage| stage.state)
+        };
+        let before = state();
+        self.start_stage(id, index, words);
+        state() != before
     }
 
     /// Claims a command stage's run
@@ -1602,7 +1709,6 @@ impl Engine {
                 hibernated: None,
                 resumes: vec![],
                 handing: None,
-                messages: vec![],
                 counts,
                 boom: None,
                 asked: None,
@@ -2061,7 +2167,8 @@ impl Engine {
         self.record_of(id, Some(identity));
     }
 
-    /// Changes the start under `identity`, if it is still the stage's.
+    /// Changes the start under `identity`, if it is still the stage's. A
+    /// start read begun has read what its stage's retry gave it.
     pub(crate) fn with_start(
         &self,
         id: &PlaceId,
@@ -2073,6 +2180,9 @@ impl Engine {
                 let stage = &mut held.stages[index];
                 if let Some(start) = stage.start.as_mut() {
                     change(start, &mut stage.state);
+                }
+                if stage.state == StageState::Begun {
+                    stage.begun();
                 }
             }
             Step::Write(())
