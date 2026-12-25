@@ -5,11 +5,7 @@
 //! (a-stores-schema-holds-one-file-for-each-event-with-its-permission,
 //! a-tool-builds-each-schema-only-from-its-pinned-set).
 
-// The example's check, whole: this test reads the pinned copy through it.
-#[allow(dead_code)]
-#[path = "../examples/schema-generated/check.rs"]
-mod check;
-
+use crate::pinned as check;
 use std::path::PathBuf;
 use weir_schema::{check_schema, read_schema, Event, Version};
 

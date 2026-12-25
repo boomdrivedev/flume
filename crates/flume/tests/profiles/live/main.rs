@@ -37,6 +37,9 @@
 //! With no token the
 //! walkthroughs fail at once, naming it. `FLUME_LIVE_MODEL` names a model
 //! for the agents where the account's default is not wanted.
+//!
+//! It is a program of its own, as it is built only with the `live` feature
+//! and only `flume:live` runs it.
 
 #[path = "../../common/mod.rs"]
 mod common;

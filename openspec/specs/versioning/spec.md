@@ -75,12 +75,12 @@ from its environment, its arguments or the tree it was built from
 #### Scenario: A package that names a version
 
 - **WHEN** a copy of flume in a folder whose `flume.version` holds `9.8.7` runs `flume mcp` and is sent `initialize`
-- **THEN** the answer's `serverInfo.version` is `9.8.7` (`a_flume_reads_its_version_beside_its_executable` in `crates/flume/tests/commands.rs`)
+- **THEN** the answer's `serverInfo.version` is `9.8.7` (`a_flume_reads_its_version_beside_its_executable` in `crates/flume/tests/end_to_end/commands.rs`)
 
 #### Scenario: A package that names a prerelease
 
 - **WHEN** a copy of flume in a folder whose `flume.version` holds `0.45.3-pre.2` runs `flume mcp` and is sent `initialize`
-- **THEN** the answer's `serverInfo.version` is `0.45.3-pre.2` (`a_flume_reads_its_version_beside_its_executable` in `crates/flume/tests/commands.rs`)
+- **THEN** the answer's `serverInfo.version` is `0.45.3-pre.2` (`a_flume_reads_its_version_beside_its_executable` in `crates/flume/tests/end_to_end/commands.rs`)
 
 #### Scenario: Run through a link
 
@@ -284,7 +284,7 @@ naming the record's version and file, bind no socket, and exit non-zero
 #### Scenario: An older version, a prerelease and no version
 
 - **WHEN** the end-to-end test `an_older_flume_starts_no_flume_host` has served flume host from a copy of flume beside a `flume.version` of `2.0.0` and ended it, then runs `flume host` from copies beside a `flume.version` of `1.0.0` and of `2.0.0-pre.1`, and from one beside none
-- **THEN** each exits non-zero, its log line names `starts no resident`, `2.0.0` and `resident/newest` in flume's state folder, and nothing answers on flume host's socket (`crates/flume/tests/commands.rs`)
+- **THEN** each exits non-zero, its log line names `starts no resident`, `2.0.0` and `resident/newest` in flume's state folder, and nothing answers on flume host's socket (`crates/flume/tests/end_to_end/commands.rs`)
 
 #### Scenario: A record that does not read
 
@@ -303,4 +303,4 @@ lower it. A flume host of no version SHALL write no record
 #### Scenario: A newer version, then a prerelease of it
 
 - **WHEN** the end-to-end test `an_older_flume_starts_no_flume_host` serves flume host in a state folder with no record from a copy of flume of no version, then from copies beside a `flume.version` of `2.0.0-pre.1` and then of `2.0.0`, each ended before the next
-- **THEN** no record is there after the first, the record names `2.0.0-pre.1` after the second and `2.0.0` after the third (`crates/flume/tests/commands.rs`)
+- **THEN** no record is there after the first, the record names `2.0.0-pre.1` after the second and `2.0.0` after the third (`crates/flume/tests/end_to_end/commands.rs`)

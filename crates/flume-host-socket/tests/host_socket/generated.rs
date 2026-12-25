@@ -1,17 +1,17 @@
-//! The generated Rust is what weir's generator writes from the store's
+//! The generated Rust is what weir's generator writes from the socket's
 //! folder of the pinned copy of the published schemas, decided by the one
-//! check `events:schema-generated` runs in the gate, which this test takes
-//! from the example's own file
-//! (each-stores-events-have-one-schema-and-one-generator,
+//! check `host-socket:schema-generated` runs in the gate, which this test
+//! takes from the example's own file, so the gate needs no `weir` binary
+//! and no Node (each-stores-events-have-one-schema-and-one-generator,
 //! a-tool-builds-each-schema-only-from-its-pinned-set).
 
-// The example's check, whole: this test calls some of it.
-#[allow(dead_code)]
-#[path = "../examples/schema-generated/check.rs"]
-mod check;
-
+use crate::pinned as check;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
+
+fn crate_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
 
 /// A scratch folder of this test's own under the target folder, emptied.
 fn scratch(name: &str) -> PathBuf {
@@ -28,25 +28,37 @@ fn differences(rust: &Path) -> Vec<String> {
     check::differences(value.as_deref(), rust).unwrap_or_else(|why| panic!("{why}"))
 }
 
+/// host-socket-schema's "weir reads the schema", "Alike", "A file changed
+/// by hand" and "Alike with version 7", version 8's among them.
 #[test]
 fn the_generated_rust_is_what_weir_writes() {
     let generated = check::generated();
     assert_eq!(differences(&generated), Vec::<String>::new());
 
-    // weir reads versions 1 to 9, and writes each in a file of its own.
-    assert_eq!(flume_events::VERSIONS, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
-    let files = [
-        "mod.rs", "v1.rs", "v2.rs", "v3.rs", "v4.rs", "v5.rs", "v6.rs", "v7.rs", "v8.rs", "v9.rs",
-    ];
-    for name in files {
-        assert!(generated.join(name).is_file(), "{name}");
-    }
+    let mut files: Vec<String> = std::fs::read_dir(&generated)
+        .expect("the generated folder")
+        .map(|entry| {
+            entry
+                .expect("an entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    files.sort();
+    assert_eq!(
+        files,
+        ["mod.rs", "v1.rs", "v2.rs", "v3.rs", "v4.rs", "v5.rs", "v6.rs", "v7.rs", "v8.rs"],
+        "the generated files"
+    );
 
-    // A copy with one byte of one version's file changed is named, by that
+    // A copy with one byte of a version's file changed is named, by that
     // file alone.
-    for changed in &files[1..] {
-        let copy = scratch(&format!("generated-changed-{changed}"));
-        for name in files {
+    for changed in [
+        "v1.rs", "v2.rs", "v3.rs", "v4.rs", "v5.rs", "v6.rs", "v7.rs", "v8.rs",
+    ] {
+        let copy = scratch(&format!("host-socket-generated-changed-{changed}"));
+        for name in &files {
             std::fs::copy(generated.join(name), copy.join(name)).expect("a copy");
         }
         let mut bytes = std::fs::read(copy.join(changed)).expect(changed);
@@ -54,18 +66,18 @@ fn the_generated_rust_is_what_weir_writes() {
         bytes[last] = if bytes[last] == b'\n' { b' ' } else { b'\n' };
         std::fs::write(copy.join(changed), bytes).expect("a file changed");
         let named = differences(&copy);
-        assert_eq!(named.len(), 1, "{named:?}");
+        assert_eq!(named.len(), 1, "{changed}: {named:?}");
         assert!(
             named[0].contains(changed) && named[0].contains("differs"),
-            "{named:?}"
+            "{changed}: {named:?}"
         );
     }
 }
 
-/// drive-store-schema's "No pinned copy named": the check, with
-/// `FLUME_PUBLISHED_SCHEMAS` given as unset and then as empty, fails naming
-/// the variable and the devenv shell, and checks nothing; and so does the
-/// write, which writes nothing.
+/// host-socket-schema's "No pinned copy named": the check, with
+/// `FLUME_PUBLISHED_SCHEMAS` given as unset and then as empty, fails
+/// naming the variable and the devenv shell, and checks nothing; and so
+/// does the write, which writes nothing.
 #[test]
 fn the_check_names_the_variable_where_it_is_unset() {
     let generated = check::generated();
@@ -76,19 +88,19 @@ fn the_check_names_the_variable_where_it_is_unset() {
             why.contains("FLUME_PUBLISHED_SCHEMAS") && why.contains("devenv shell"),
             "{case}: {why}"
         );
-        let into = scratch(&format!("generated-variable-{case}")).join("rust");
+        let into = scratch(&format!("host-socket-generated-variable-{case}")).join("rust");
         let why = check::write(value, &into).expect_err("a write with no pinned copy named fails");
         assert!(why.contains("FLUME_PUBLISHED_SCHEMAS"), "{case}: {why}");
         assert!(!into.exists(), "{case}: the write wrote");
     }
 }
 
-/// drive-store-schema's "No schema folder of flume's own": the crate holds
+/// host-socket-schema's "No schema folder of flume's own": the crate holds
 /// no `schema/` folder and no JSON Schema file
 /// (a-tool-builds-each-schema-only-from-its-pinned-set).
 #[test]
 fn the_crate_holds_no_schema_of_its_own() {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let root = crate_dir();
     assert!(!root.join("schema").exists(), "the crate holds schema/");
     let mut folders = vec![root];
     while let Some(folder) = folders.pop() {

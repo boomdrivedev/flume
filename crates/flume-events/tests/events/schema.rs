@@ -2,11 +2,7 @@
 //! each version with its one permission and the fields it requires
 //! (a-stores-schema-holds-one-file-for-each-event-with-its-permission).
 
-// The example's check, whole: this test reads the pinned copy through it.
-#[allow(dead_code)]
-#[path = "../examples/schema-generated/check.rs"]
-mod pinned;
-
+use crate::pinned;
 use weir_schema::{check_schema, read_schema, Event, Form};
 
 /// The events of version `number` of the schema, as weir reads it whole.

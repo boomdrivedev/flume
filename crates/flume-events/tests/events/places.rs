@@ -1,11 +1,7 @@
 //! The fold of the store's events into its places: what each event means
 //! (each-place-is-a-state-machine-built-from-its-events).
 
-// The example's check, whole: this test reads the pinned copy through it.
-#[allow(dead_code)]
-#[path = "../examples/schema-generated/check.rs"]
-mod pinned;
-
+use crate::pinned;
 use flume_events::{Event, PlaceFacts, Places, Runs};
 use serde_json::{json, Value};
 

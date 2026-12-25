@@ -5,11 +5,7 @@
 //! (a-tools-store-carries-only-the-fields-its-schema-names,
 //! a-tools-store-holds-no-repository-content).
 
-// The example's check, whole: this test reads the pinned copy through it.
-#[allow(dead_code)]
-#[path = "../examples/schema-generated/check.rs"]
-mod pinned;
-
+use crate::pinned;
 use flume_events::{v1, v2, v3, v4, v5, v6, v7, v8, v9, Failure, Refused};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
