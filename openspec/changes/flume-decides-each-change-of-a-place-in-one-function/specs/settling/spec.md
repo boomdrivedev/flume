@@ -13,3 +13,154 @@ At a status ask, `flume host` SHALL list the messages that stand in the folders 
 #### Scenario: Asks at one time
 - **WHEN** the same test makes three asks of one status after one message
 - **THEN** the three answers hold the message, and status was read once
+
+### Requirement: A settle of the pending places moves each place as soon as a full one would
+
+A settle of the pending places SHALL move every place no later than a
+settle of every place would: a place SHALL be pending once a time it
+waits on has come, a stall's bound among them, while an end
+of it or a wake for it waits to be handed on, and while its document
+kept once tidied may go; and the settle SHALL start the stages waiting
+for room the host now has, whether or not a place is pending (43, 62,
+70, 130, 132, 146, 225).
+
+#### Scenario: A stall's time comes
+
+- **WHEN** a fix waits on an answer whose agent has ended, and a caller settles with a bound of one minute four minutes after the fix began to wait and again six minutes after
+- **THEN** the first settle reads nothing of the fix, and the second records its stall and delivers it to the fix's recipients (130, 225)
+
+#### Scenario: An end handed on once its recipient waits
+
+- **WHEN** a fix's code stage stops short needing an answer while its recipient's pane asks a question, so no notice is sent, and the recipient's pane then waits
+- **THEN** the watch's next settle hands the end to the recipient by notice, and the settle after it reads nothing of the fix (43, 225)
+
+#### Scenario: Room the host now has
+
+- **WHEN** a fix's code stage waits for room since its pool's one account is spent until a time, no place on the host being pending, and a caller settles with a bound once that time has passed
+- **THEN** that settle starts the code stage on that account (70, 146, 225)
+
+#### Scenario: A kept document let go
+
+- **WHEN** a fix landed and was tidied, its document kept for its recipient's pending end, and the recipient then confirms that end
+- **THEN** the watch's next settle removes the kept document (62, 225)
+
+#### Scenario: A base place at each watch
+
+- **WHEN** a base place whose kind names a fix waits on its caller with no place on its branch, and a caller keeping watch settles twice
+- **THEN** each settle forecasts the base place's branch against its base through the fake merge queue (203, 225)
+
+### Requirement: A settle that names no place reads every place
+
+`flume settle` naming no place and stating no bound SHALL settle every
+place on the host, a place with nothing pending among them, at a
+caller's or a person's asking; a move a hand makes outside flume of a
+place that waits only on its caller SHALL be read at such a settle or
+at its caller's next act on the place, and never by a watch (63, 225;
+S30).
+
+#### Scenario: A waiting place landed by a hand
+
+- **WHEN** a chore that stopped short waits on its caller, a hand lands the chore's branch through the fake merge queue, and a caller keeps watch
+- **THEN** the watch's settles read nothing of the chore, and a settle naming no place and stating no bound reads its work over and tidies it, submitting nothing (S30, 63, 225)
+
+### Requirement: A landing place with no change ends and submits nothing
+
+Where a landing place would be submitted, due or by a retry, and the files at its head are those of the base's revision that it last took in, flume SHALL make its work over as `done` and submit nothing. A change SHALL be read by content, never by commits. A base place, a place whose own entry is open in the queue, and one whose files cannot be compared SHALL be submitted as before (`a-bump-holds-one-version-and-its-script-makes-it-again-on-a-conflict`).
+
+#### Scenario: A script with nothing to do
+
+- **WHEN** update@1 reads its move's exit 4 to `passed`, and the move exits 4 with nothing committed
+- **THEN** the place's work is over as `done`, no agent opens, the merge queue is asked for no submission, the store holds `PlaceEnded` `done`, and the worktree and the branch are removed
+
+#### Scenario: Commits that add up to nothing
+
+- **WHEN** a fix's agent commits a change and then a commit that takes it back, and its stage delivers
+- **THEN** the place's work is over as `done` with nothing submitted, its worktree and its branch are removed, and the settle names no branch kept
+
+#### Scenario: The base moved on
+
+- **WHEN** a place changed nothing, and its base gained a commit that the place never took in
+- **THEN** the place's work is over as `done` with nothing submitted
+
+#### Scenario: The base's own change taken in
+
+- **WHEN** a place holds a change of one file, and merged a newer revision of its base that changed another
+- **THEN** the place is submitted
+
+#### Scenario: Files that cannot be compared
+
+- **WHEN** git's history cannot give the files at the place's head
+- **THEN** the place is submitted
+
+#### Scenario: A store that refuses the end
+
+- **WHEN** the fake drive store refuses the end of a place that changed nothing, and then takes events again
+- **THEN** the place stays live with nothing submitted, and the next settle makes its work over as `done`, once
+
+## MODIFIED Requirements
+
+### Requirement: A landing kind's place is submitted at its head
+
+Once a landing kind's last stage has delivered and its agent has ended,
+a settle SHALL submit the place's own branch at its head to its base
+through the merge queue seam, holding no wait on the verdict, unless the place holds no change against its base
+or the place's work is over. A landed place
+SHALL be tidied by flume, the merge queue removing nothing of it. A kind
+that does not land SHALL never reach the merge queue (66, 111, 113).
+
+#### Scenario: A fix lands and the merge queue removes it
+
+- **WHEN** a fix's code stage delivers, its agent goes quiet, the place is submitted, and the fake merge queue lands it
+- **THEN** the merge queue removes nothing; the next settle collects the landing, and flume removes the place through the place seam and its branch when it holds nothing its base lacks, and keeps no held state of it (S1, 66, 67, 113)
+
+#### Scenario: A landing before flume submits
+
+- **WHEN** a hand submits and lands a place's own branch before its last stage has ended
+- **THEN** the core reads the work over, submits nothing, and tidies the place (S30, 63)
+
+#### Scenario: Another place's landing
+
+- **WHEN** a place's work reaches its base inside another place's landing
+- **THEN** the place stays and its next stage waits on its caller (S8, 63)
+
+### Requirement: A submission whose landing the forge refused leaves the place waiting on its caller
+
+A settle that reads the place's submission held, from its inbox or the
+merge queue's record, SHALL have the place wait on its caller to retry
+the stage its kind names for a failed submission, with the forge's
+words, while it waits on that submission alone, the wait's words and
+since standing as first written. It SHALL start no stage, launch no
+fix, count no going-back, take no verdict and drive no round for it
+(112, 130, 131, 133, 203; core.58).
+
+#### Scenario: Held, nothing started
+
+- **WHEN** the fake merge queue holds a fix's submitted landing with the forge's words, and three settles run
+- **THEN** the first after the round has the place wait on its caller to retry code, its words the forge's, since that settle; the place opens no agent, takes no verdict, counts no send-back and its base is stepped no round after that settle; its submission reads held and open; and the wait's since is unchanged at the third (112, 130, 133; core.58)
+
+#### Scenario: A base place's held submission
+
+- **WHEN** a base place whose kind names a fix is submitted at its caller's retry, and the fake merge queue holds its landing with a record that carries no words
+- **THEN** the base place waits on its caller with words saying the merge queue's record gives none, and launches no fix (203; core.53, core.58)
+
+#### Scenario: A held landing stalls
+
+- **WHEN** a fix's landing is held and five minutes pass
+- **THEN** the place is stalled, and its recipient is delivered once that it stalls, the move a retry of code (130)
+
+## REMOVED Requirements
+
+### Requirement: A settle of the pending places moves each place in time
+
+**Reason**: It names a hold, and work has none.
+**Migration**: Its text with no hold is the requirement "A settle of the pending places moves each place as soon as a full one would".
+
+### Requirement: A full settle reads every place
+
+**Reason**: It names a hold, and work has none.
+**Migration**: Its text with no hold is the requirement "A settle that names no place reads every place".
+
+### Requirement: A landing place with no change ends in place of its submission
+
+**Reason**: It names a hold, and work has none.
+**Migration**: Its text with no hold is the requirement "A landing place with no change ends and submits nothing".

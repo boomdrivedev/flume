@@ -18,7 +18,10 @@ This is the first of the changes that together end that file. It builds the one 
 - **The store of the host comes first.** A place's drive is committed there before the drive's store takes the launch.
 - **A hook's word is never lost.** Each hook leaves its message in the place's folder also where no `flume host` answers. `flume host` commits it at its next start, and a status ask takes in each message that stands.
 - **Two published forms.** Version 10 of the schema of Flume's store, and version 1 of `flume-host-store`, the schema of the store of the host, hold every event of the whole design, so that each is published once. Flume writes the newest form of an event alone, and reads each older form that a store holds.
-- **The file stays for now**, and holds only the facts that have not moved. One table in the code says where each of the 321 facts lives.
+- **Work has no hold.** The command `flume hold`, a launch's `--hold` and `--hold-submission`, the move `hold` and the state of a stage on hold are gone. **BREAKING** for a caller that uses them. Work that does not run says what it waits for (`each-wait-names-whom-or-what-it-waits-on@0428f3710b9c`).
+- **A place can wait on named work.** The function has the states and rows for an answer that names the work that comes first: what ends such a wait, when the place asks again, and the refusal of a circle. A base place waits on its live units by name and never stalls. The commands and the events of an answer's waits follow in later changes.
+- **A launch goes on from the right branch.** A launch of the drive takes up the branch of its own unit with no head named. A caller that names a head takes up the branch that the kind and the name give, whoever made it. A kept branch of a unit that ended moves aside with every commit and blocks no launch of the drive.
+- **The file stays for now**, and holds only the facts that have not moved. One table in the code says where each fact of a place lives.
 
 ## Capabilities
 
@@ -30,12 +33,18 @@ This is the first of the changes that together end that file. It builds the one 
 ### Modified Capabilities
 
 - `held-state`: a place's file is written by the place's queue, after the stores, and holds no fact that has moved.
-- `drive-stores`: only a place's queue commits its events, a turn counts once the drive's store holds it, a host acts only for the places that it registered, a place's drive is in the store of the host before its launch, and a launch goes on without its command.
+- `drive-stores`: no question is held; only a place's queue commits its events, a turn counts once the drive's store holds it, a host acts only for the places that it registered, a place's drive is in the store of the host before its launch, and a launch goes on without its command.
 - `drive-store-schema`: version 10, its events and the older forms.
-- `caller-acts`: a launch, a drop, a done and a tidy are asked of `flume host`, by an id.
-- `command-line`: a hook leaves its message in the place's folder whether or not `flume host` answers.
-- `settling`: a status ask takes in each message that stands when it arrives.
-- `question-moves`: a member's move is claimed in the place's own turn.
+- `caller-acts`: nothing is kept back by a hold; a launch, a drop, a done and a tidy are asked of `flume host`, by an id.
+- `command-line`: no command takes a hold; a hook leaves its message in the place's folder whether or not `flume host` answers.
+- `settling`: no hold keeps a submission or a stage back; a status ask takes in each message that stands when it arrives.
+- `question-moves`: a member's move is claimed in the place's own turn, and no question takes a hold.
+- `caller-waits`: work has no hold; a stage that its kind has wait is a question to the caller.
+- `launching`: which branch a launch takes up, and which moves aside.
+- `base-places`: a base place waits on its units by name and never stalls while one is live.
+- `seam-contracts`: the place seam moves a branch aside; a launch holds no hold.
+- `launch-offers`: an offer that asks for a hold is refused.
+- `claude-code-plugin`, `end-delivery`, `place-line`, `place-status`, `running-through`, `streams`, `telemetry`, `the-list`: none of them gives or takes a hold.
 
 ## Impact
 
@@ -43,4 +52,5 @@ This is the first of the changes that together end that file. It builds the one 
 - `crates/flume-events`: the generated Rust of version 10 and of `flume-host-store`.
 - `crates/flume`: the drive store's profile, the socket, the resident and the commands.
 - `crates/flume-seams`, `crates/flume-fakes`, `crates/flume-conformance`: the store seam, its fake and the scenarios.
+- `site`, `plugins`: the pages, the help and the skills that name a hold.
 - Depends on `flume-builds-its-schemas-from-the-pinned-stable-set`, on Boomdrive Cloud's published set that holds the two schemas, and on weir's version that holds the queue.

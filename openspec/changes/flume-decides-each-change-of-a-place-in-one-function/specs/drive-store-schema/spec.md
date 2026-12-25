@@ -4,11 +4,11 @@
 
 ### Requirement: Version 10 holds every event of a place
 
-Version 10 of flume's store's schema SHALL hold each event that the design lists for a drive's store. Each SHALL be a closed object that holds `place`, `lease`, `cause` and `at` beside its own fields.
+Version 10 of flume's store's schema SHALL hold each event that the design lists for a drive's store. Each but `MoveMade`, which a member signs, SHALL be a closed object that holds `place`, `lease`, `cause` and `at` beside its own fields. None SHALL be of a hold.
 
 #### Scenario: The events of version 10
 - **WHEN** the test `version_10_holds_the_designs_events` reads the generated names of version 10
-- **THEN** they are the 73 names of the design's list, and each event holds the four shared fields
+- **THEN** they are the 73 names of the design's list, and each but `MoveMade` holds the four shared fields
 
 ### Requirement: Version 10's events say what a reader may pass over
 
@@ -28,7 +28,7 @@ An event of version 10 SHALL be marked skippable only where a reader that passes
 
 ### Requirement: The tables read each older form of an event
 
-Flume's tables SHALL read each older form of an event that a store holds, beside the newest: `v1.PlaceLaunched`, `v3.PlaceLaunched` and `v1.PlaceEnded` among them. A field that the older form lacks SHALL read as unknown. Flume SHALL write a place's end in version 10's form alone, and SHALL never write two forms of one event (`until-an-outside-account-holds-data-each-tool-reads-only-the-newest-format`).
+Flume's tables SHALL read each older form of an event that a store holds, beside the newest: `v1.PlaceLaunched`, `v3.PlaceLaunched`, `v9.PlaceLaunched`, `v1.PlaceEnded` and `v9.PlaceEnded` among them. A field that the older form lacks SHALL read as unknown. Flume SHALL write a place's end in version 10's form alone, and SHALL never write two forms of one event (`until-an-outside-account-holds-data-each-tool-reads-only-the-newest-format`).
 
 #### Scenario: A store with older forms
 - **WHEN** the test `the_tables_read_each_older_form` fills a scratch store with a place launched by `v1.PlaceLaunched` and ended by `v1.PlaceEnded`, one launched by `v3.PlaceLaunched`, and one that this Flume launches and drops

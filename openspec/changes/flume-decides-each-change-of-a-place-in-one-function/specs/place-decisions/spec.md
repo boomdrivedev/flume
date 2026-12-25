@@ -99,16 +99,16 @@ Flume SHALL write each text that an event names by its fingerprint as a material
 - **THEN** the second is decided on the state that the first left, and the place ends dropped with no agent
 
 #### Scenario: A slow act of another place
-- **WHEN** the unit test `a_slow_act_holds_no_queue` lets one place's setup wait, and asks for a hold of that place and of another
-- **THEN** both holds are answered while the setup still runs
+- **WHEN** the unit test `a_slow_act_holds_no_queue` lets one place's setup wait, and asks for a change of priority of that place and of another
+- **THEN** both are answered while the setup still runs
 
 ### Requirement: Each write of a place is a message of its queue
 
 Flume SHALL make each commit of a place's events and each write of its document as a message of the place's queue, also where other code than the one function decided it. A write that such code decided SHALL name the version of the document that it read. The queue SHALL refuse it where the version has moved, and the code SHALL read and decide again. A file outside the listed ones that decides so SHALL fail the repository's checks.
 
 #### Scenario: A write on a moved version
-- **WHEN** the unit test `an_old_write_on_a_moved_version_is_decided_again` lets a drop be decided between a hold's read and its write
-- **THEN** the hold's write is refused as moved, its second read finds the place's work over, and the place holds no such hold
+- **WHEN** the unit test `an_old_write_on_a_moved_version_is_decided_again` lets a drop be decided between the read and the write of a change of priority
+- **THEN** the write is refused as moved, its second read finds the place's work over, and the place's priority stays as it was
 
 #### Scenario: A new file that decides beside the function
 - **WHEN** `root:fence` runs on a tree where a file that the rule does not list changes a place by a closure of its own
@@ -185,3 +185,35 @@ Flume SHALL claim a member's move in the turn that decides it, SHALL record it a
 #### Scenario: A stop after the move was taken
 - **WHEN** the same test stops flume host once the move is taken and before its answer, and starts it again
 - **THEN** the move is answered done once, and its act ran once
+
+### Requirement: A place that waits on work goes on by itself
+
+Where an answer to a place's question named work that comes first, the function SHALL keep the place waiting on that work, and SHALL go on with the answer's words once each named piece merged, or runs where the answer says. A look that finds the work not done SHALL write nothing. A place that waits so SHALL never be stalled (`a-members-move-on-a-places-question-is-an-event-in-flumes-store`, `each-wait-names-whom-or-what-it-waits-on`).
+
+#### Scenario: Two pieces of work
+- **WHEN** the unit test `a_place_goes_on_once_each_named_work_ended` gives the function a place that waits on two pieces of work, and looks that find neither done, then one merged, then both
+- **THEN** the first look gives no event, the second ends one wait and starts nothing, and the third ends the other and goes on with the answer's words once
+
+#### Scenario: A lease that was replaced
+- **WHEN** the unit test `a_replaced_lease_ends_no_wait` lets the named work's place end as dropped because its lease was replaced, while its launch goes on in another place
+- **THEN** the wait stays open, and it ends once the other place landed
+
+### Requirement: A place asks again where the named work does not come
+
+Where named work was dropped or came back, the function SHALL end that wait and ask the place's question again in one turn, with a new id and a new key. The other waits of the answer SHALL stay open until a newer answer ends them as replaced.
+
+#### Scenario: Named work that is dropped
+- **WHEN** the unit test `work_that_was_dropped_asks_the_question_again` drops one of two named pieces of work
+- **THEN** the turn ends its wait as dropped and asks the question under a new id, nothing starts, and the other wait is open
+
+### Requirement: No circle of waits stands
+
+The function SHALL refuse an answer that names work whose own waits lead back to the place, naming the places on the way, and SHALL write no event for it. Where two computers closed a circle while out of touch, the wait that is later in the store's order SHALL end as a circle, and its place SHALL ask again.
+
+#### Scenario: An answer that closes a circle
+- **WHEN** the unit test `a_circle_of_waits_is_found` asks for a wait on a place that waits on a third, which waits on the first
+- **THEN** the answer is refused naming the three, and no event is written
+
+#### Scenario: A circle after a sync
+- **WHEN** the unit test `the_later_wait_of_a_circle_ends` gives the function two places that wait on each other
+- **THEN** only the later wait ends, as a circle, and its place asks its question again

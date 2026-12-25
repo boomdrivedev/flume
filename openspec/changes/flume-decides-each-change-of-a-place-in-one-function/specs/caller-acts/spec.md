@@ -25,3 +25,57 @@ A command that asks `flume host` so SHALL print its answer once each act that it
 #### Scenario: A limit that passes
 - **WHEN** the test `a_command_says_what_still_runs` asks for a drop whose close does not answer in the command's limit
 - **THEN** the command says that the drop is taken and that the close of the agent still runs
+
+## MODIFIED Requirements
+
+### Requirement: An answer reaches the agent kept open
+
+A retry with words naming a stage ended short needing an answer, or a
+message to its place, while its agent is kept open, SHALL be its
+answer: the core SHALL hand that agent the question and the answer as a
+message is handed, record the answer on the stop-short it answers with
+its act and when it was sent and received,
+and carry the stage on as begun under the same start, starting and
+ending no agent and counting no start (42, 47 to 50, 53 to 55, 198).
+
+#### Scenario: A retry's answer
+
+- **WHEN** a code agent ended short needing an answer, "Which file?", its agent kept open, and its caller retries code with the words "notes.md"
+- **THEN** the same agent receives "The question: Which file?" then "The answer: notes.md" as one prompt, code reads begun under its first start and started once, and the stop-short's end holds the answer "notes.md" with `retry` and when it was sent and received (S4, 42, 49, 50)
+
+#### Scenario: A tell's answer
+
+- **WHEN** a caller runs `flume tell`, message's alias, with "notes.md" to a place whose code ended short needing an answer, its agent kept open
+- **THEN** the same agent receives the question then the answer, code reads begun under its first start, and the stop-short's end holds the answer with `message` (42, 53, 55)
+
+#### Scenario: A message's answer
+
+- **WHEN** a caller messages "notes.md" to a place whose code ended short needing an answer, its agent kept open
+- **THEN** the same agent receives the question then the answer, code reads begun under its first start, and the stop-short's end holds the answer with `message` (42, 53, 55)
+
+#### Scenario: An answer taken before its session ends
+
+- **WHEN** a code agent kept open takes a message's answer, commits and ends its session, and a settle reads it let go, `agent_ended`, before the message reads the answer received
+- **THEN** the stop-short's end holds the answer with `message`, and code, carried on under its first start, reads delivered from its commit (42, 96, 121)
+
+#### Scenario: A repeating stage's answer
+
+- **WHEN** the third repetition of change@2's code stops short needing an answer, its agent kept open, and its caller retries code with words
+- **THEN** the same agent receives the question and the answer, and code carries on its third group under the same start, never its first group with a task unticked (142, 198)
+
+#### Scenario: An answer the agent does not take
+
+- **WHEN** an answer is given while the asking agent is asking a person in its pane, until the message's bound passes
+- **THEN** it is refused with nothing typed, nothing is recorded, and the stage still waits on its answer (53, 54)
+
+#### Scenario: An answer after the time passed
+
+- **WHEN** a retry with words comes once the agent's time kept open has passed, before any settle read it let go
+- **THEN** the agent reads let go, it is ended once quiet, and a fresh agent starts whose prompt carries the question and the answer (42, 49, 198)
+
+## REMOVED Requirements
+
+### Requirement: The caller's hold
+
+**Reason**: Work has no hold (`each-wait-names-whom-or-what-it-waits-on`).
+**Migration**: Name the work that comes first in an answer, launch with the promotion policy `manual`, or stop the place.
