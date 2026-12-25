@@ -2463,7 +2463,9 @@ fn owned(drives: &[(&str, Option<&str>)]) -> Vec<(String, Option<String>)> {
         .collect()
 }
 
-/// Each file under `root`, with its bytes and its modification time.
+/// Each file under `root`, with its bytes and its modification time. The
+/// host writes a file beside its place and renames it, so a file that is
+/// gone between the listing and its reading is left out.
 fn files_under(root: &Path) -> BTreeMap<PathBuf, (Vec<u8>, std::time::SystemTime)> {
     let mut found = BTreeMap::new();
     let mut todo = vec![root.to_path_buf()];
@@ -2476,12 +2478,15 @@ fn files_under(root: &Path) -> BTreeMap<PathBuf, (Vec<u8>, std::time::SystemTime
             if path.is_dir() {
                 todo.push(path);
             } else {
-                let bytes = std::fs::read(&path).expect("a file");
-                let at = entry
-                    .metadata()
-                    .and_then(|meta| meta.modified())
-                    .expect("its time");
-                found.insert(path, (bytes, at));
+                let read = std::fs::read(&path)
+                    .and_then(|bytes| Ok((bytes, entry.metadata()?.modified()?)));
+                match read {
+                    Ok(file) => {
+                        found.insert(path, file);
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(error) => panic!("{}: {error}", path.display()),
+                }
             }
         }
     }
