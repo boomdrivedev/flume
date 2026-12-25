@@ -909,6 +909,40 @@ fn move_place(world: &World, id: &PlaceId, control: &str, stream: &str) -> Outco
     Ok(())
 }
 
+/// Why flume host did not do a live control's move of the place `id` to a
+/// stream `personal`, none where it did.
+pub(super) fn moved_by_control(world: &World, id: &PlaceId) -> Option<String> {
+    work_and_personal(world, None);
+    let of = match stored_id(world, id) {
+        Ok(of) => of,
+        Err(why) => return Some(why),
+    };
+    let answered = ask(&world.drive, &[&move_to("ctl-move", &of, "personal")])
+        .and_then(|()| answer(world, LOCAL_DRIVE))
+        .and_then(|_| answer_of(&world.drive, "ctl-move", None));
+    match answered {
+        Ok(answer) if answer.done => None,
+        Ok(answer) => Some(answer.words.unwrap_or_default()),
+        Err(why) => Some(why),
+    }
+}
+
+/// The id in flume's store of the place `id`, live or tidied.
+fn stored_id(world: &World, id: &PlaceId) -> Result<String, String> {
+    store_id(world, id).or_else(|why| {
+        world
+            .drive
+            .events()
+            .iter()
+            .rev()
+            .find_map(|event| match event {
+                Event::PlaceEnded(ended) => Some(ended.place.to_string()),
+                _ => None,
+            })
+            .ok_or(why)
+    })
+}
+
 /// The one answer of `id` that `store` holds, done as `done` and its words
 /// holding each of `words`.
 fn answered_once(store: &FakeDriveStore, id: &str, done: bool, words: &[&str]) -> Outcome {

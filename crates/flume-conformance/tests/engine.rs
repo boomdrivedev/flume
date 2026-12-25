@@ -259,3 +259,18 @@ fn each_message_waits_in_the_log_and_its_agent_gets_a_notice() {
         || (),
     );
 }
+
+/// What each request does in each state of a place, what one asked while an
+/// act runs is given, and what an act that fails leaves: the tables that
+/// one function takes over, held to today's checks
+/// (flume-decides-each-change-of-a-place-in-one-function).
+#[test]
+fn today_answers_each_request_as_the_table_says() {
+    let differences = engine::requests::differences();
+    assert!(
+        differences.is_empty(),
+        "{} answers are not the table's:\n{}",
+        differences.len(),
+        differences.join("\n")
+    );
+}

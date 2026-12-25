@@ -107,6 +107,8 @@ struct TerminalState {
     /// the words.
     sends_unanswered_to: BTreeMap<String, String>,
     during_send: Option<DuringSend>,
+    /// What happens while the next close of an agent runs.
+    during_close: Option<DuringSend>,
     /// The answer of each send to an agent, where a test scripted one.
     send_answers: Option<Sent>,
     open_refusal: Option<String>,
@@ -473,6 +475,7 @@ impl FakeTerminal {
                 sends_refused_to: BTreeMap::new(),
                 sends_unanswered_to: BTreeMap::new(),
                 during_send: None,
+                during_close: None,
                 send_answers: None,
                 open_refusal: None,
                 open_unanswered: None,
@@ -657,6 +660,12 @@ impl FakeTerminal {
     /// is in flight, and then goes on as it would.
     pub fn during_next_send(&self, during: impl FnOnce() + Send + 'static) {
         lock(&self.state).during_send = Some(Box::new(during));
+    }
+
+    /// `during` happens while the next close of an agent runs, before the
+    /// agent ends.
+    pub fn during_next_close(&self, during: impl FnOnce() + Send + 'static) {
+        lock(&self.state).during_close = Some(Box::new(during));
     }
 
     /// Each send to an agent answers `answer`, where one is given, and as
@@ -1558,6 +1567,10 @@ impl Terminal for FakeTerminal {
 
     fn close(&self, agent: &Identity) -> Closed {
         self.log.push(format!("close {agent}"));
+        let during = lock(&self.state).during_close.take();
+        if let Some(during) = during {
+            during();
+        }
         let key = agent.to_string();
         let mut state = lock(&self.state);
         if !state.holds || state.close_refused.contains(&key) {

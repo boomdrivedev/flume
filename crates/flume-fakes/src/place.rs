@@ -40,6 +40,8 @@ pub struct FakePlace {
     /// The gate each readiness waits at, where a test set one, before it
     /// logs anything or runs a step.
     ready_gate: Mutex<Option<Gate>>,
+    /// The gate each removal waits at, where a test set one.
+    remove_gate: Mutex<Option<Gate>>,
     pub log: Log,
 }
 
@@ -74,6 +76,7 @@ impl FakePlace {
             git,
             state: Mutex::default(),
             ready_gate: Mutex::default(),
+            remove_gate: Mutex::default(),
             log: Log::default(),
         }
     }
@@ -84,6 +87,14 @@ impl FakePlace {
     pub fn hold_readiness(&self) -> Gate {
         let gate = Gate::default();
         *lock(&self.ready_gate) = Some(gate.clone());
+        gate
+    }
+
+    /// Each removal of a place from now on waits at a gate until the test
+    /// opens it, once it is logged; it answers the gate.
+    pub fn hold_removals(&self) -> Gate {
+        let gate = Gate::default();
+        *lock(&self.remove_gate) = Some(gate.clone());
         gate
     }
 
@@ -350,6 +361,10 @@ impl Place for FakePlace {
 
     fn remove(&self, place: &PlaceRef) -> Removed {
         self.log.push(format!("remove {}", place.location));
+        let gate = lock(&self.remove_gate).clone();
+        if let Some(gate) = gate {
+            gate.pass();
+        }
         let mut state = lock(&self.state);
         if let Some((step, words)) = state.teardown.get(&place.location) {
             return Removed::Refused {

@@ -99,8 +99,16 @@ impl Engine {
             return Answer::refused(format!("no place {place} stands on this host"));
         };
         let held = read.state;
+        let nothing = || {
+            Answer::refused(format!(
+                "nothing of the place {place} hibernates, so there is nothing to resume (213)"
+            ))
+        };
         let index = held.current.unwrap_or(0);
-        let stage = &held.stages[index];
+        // A base place has no stage.
+        let Some(stage) = held.stages.get(index) else {
+            return nothing();
+        };
         if held.phase == Phase::Live && stage.state == StageState::Hibernating {
             return match self.resume_stage(
                 place,
@@ -125,9 +133,7 @@ impl Engine {
                 stage.name
             ));
         }
-        Answer::refused(format!(
-            "nothing of the place {place} hibernates, so there is nothing to resume (213)"
-        ))
+        nothing()
     }
 
     /// The answer `words` to the stop-short the place's stage at `index`
