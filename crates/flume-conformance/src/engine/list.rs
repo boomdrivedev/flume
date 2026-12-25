@@ -25,7 +25,7 @@ use std::collections::BTreeMap;
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
         Scenario {
-            name: "list: a fix whose code agent works and a change whose kind has code wait give `change--two · code · waiting for a retry · waits on its caller` and `fix--one · code · working` under their repository",
+            name: "list: a fix whose code agent works and a change whose kind has code wait give `change--two · construct · waiting for a retry · waits on its caller` and `fix--one · code · working` under their repository",
             cites: &["47", "56", "130", "200"],
             run: a_working_fix_and_a_change_that_waits,
         },
@@ -297,7 +297,7 @@ fn a_working_fix_and_a_change_that_waits(_: &()) -> Outcome {
     ensure_eq!(
         lines(&places),
         vec![
-            "change--two · code · waiting for a retry · waits on its caller".to_string(),
+            "change--two · construct · waiting for a retry · waits on its caller".to_string(),
             "fix--one · code · working".to_string(),
         ],
         "the places' lines"
@@ -821,13 +821,14 @@ fn s108_the_list_of_fifty_places(_: &()) -> Outcome {
             .collect()
     };
     let before = versions(&world);
+    let events = world.store.events();
     for log in [
         &world.change.log,
         &world.queue.log,
         &world.history.log,
         &world.place.log,
         &world.terminal.log,
-        &world.store.log,
+        &world.drives.host().log,
     ] {
         log.clear();
     }
@@ -858,7 +859,7 @@ fn s108_the_list_of_fifty_places(_: &()) -> Outcome {
         ("fix--ask", "fix--ask · code · asking"),
         (
             "change--waits",
-            "change--waits · code · waiting for a retry · waits on its caller",
+            "change--waits · construct · waiting for a retry · waits on its caller",
         ),
         (
             "fix--room",
@@ -914,12 +915,13 @@ fn s108_the_list_of_fifty_places(_: &()) -> Outcome {
         "the terminal's calls: three runs and nothing else, no session started"
     );
     ensure_eq!(
-        world.store.log.calls(),
-        vec!["read_every".to_string()],
-        "the store's calls: one read and no write"
+        world.drives.host().log.count("registered"),
+        1,
+        "the reads of the places"
     );
+    ensure_eq!(world.store.events(), events, "the events of the stores");
     ensure_eq!(versions(&world), before, "every document's version");
-    world.store.log.clear();
+    world.drives.host().log.clear();
     let (places, _) = every(&world)?;
     ensure_eq!(places.len(), 50, "every place listed");
     for (name, line) in [
@@ -929,10 +931,11 @@ fn s108_the_list_of_fifty_places(_: &()) -> Outcome {
         ensure_eq!(line_of(&places, REPOSITORY, name)?, line, "{name}'s line");
     }
     ensure_eq!(
-        world.store.log.calls(),
-        vec!["read_every".to_string()],
-        "the store's calls for every place: one read and no write"
+        world.drives.host().log.count("registered"),
+        1,
+        "the reads of the places, every one asked"
     );
+    ensure_eq!(world.store.events(), events, "the events of the stores");
     ensure_eq!(versions(&world), before, "every document's version");
     Ok(())
 }

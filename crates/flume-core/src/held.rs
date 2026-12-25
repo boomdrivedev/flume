@@ -414,7 +414,6 @@ pub(crate) fn room_waits(next: &mut HeldState, now: Seconds) {
 fn owed(end: &StageEnd) -> StageEnd {
     StageEnd {
         screen: None,
-        idle_since: None,
         closed: None,
         ..end.clone()
     }

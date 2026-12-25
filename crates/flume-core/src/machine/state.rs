@@ -167,6 +167,9 @@ pub struct PlaceState {
     pub looks: BTreeMap<(String, u32), Look>,
     /// The runs that were told as past their limit.
     pub limits_told: BTreeSet<String>,
+    /// What named each terminal at the first start that opened in it, by the
+    /// terminal's profile.
+    pub terminals_named: BTreeMap<String, NamedBy>,
     /// The number of the newest end of each run, by the run's id.
     pub run_ends: BTreeMap<String, i64>,
     pub acts: Vec<OpenAct>,
@@ -595,6 +598,7 @@ impl PlaceState {
             runs: BTreeMap::new(),
             looks: BTreeMap::new(),
             limits_told: BTreeSet::new(),
+            terminals_named: BTreeMap::new(),
             run_ends: BTreeMap::new(),
             acts: vec![],
             waits: vec![],
@@ -1099,10 +1103,17 @@ impl PlaceState {
                 at(&of.at)
             }
             SessionIdled(of) => {
+                let (since, now) = (at(&of.quiet_since_at), at(&of.at));
                 if let Some(end) = self.end_of(&of.run_id) {
-                    end.idle_since = Some(at(&of.quiet_since_at));
+                    end.idle_since = Some(since);
                 }
-                at(&of.at)
+                // The end that is owed says it as flume ended the stage.
+                self.owed_end(&of.run_id, |_, read_at, end| {
+                    if read_at == now {
+                        end.idle_since = Some(since);
+                    }
+                });
+                now
             }
             SessionClosed(of) => {
                 let closed = flume_seams::SessionClosed {
@@ -2071,6 +2082,10 @@ impl PlaceState {
         stage.made_from = None;
         // The stage counts from its first start since it last delivered.
         stage.counts = stage.counts.take().or_else(|| counts.clone()).or(Some(own));
+        if let Some(of) = &file.terminal {
+            let named = self.terminals_named.entry(of.profile.clone());
+            named.or_insert(of.from);
+        }
         stage.start = Some(StartHeld {
             command: *of.command,
             n,
@@ -2223,6 +2238,10 @@ impl PlaceState {
         let by = same(&of.by).unwrap_or(ResumedBy::Caller);
         let resume = count(*of.resume);
         let file: ResumeFile = read(files, &Some(of.start_file.to_string())).unwrap_or_default();
+        if let Some(of) = &file.start.terminal {
+            let named = self.terminals_named.entry(of.profile.clone());
+            named.or_insert(of.from);
+        }
         if let Some(stage) = self.running(&of.run_id) {
             stage.end = None;
             stage.room = None;
@@ -2547,13 +2566,8 @@ impl PlaceState {
             }
             CluesShown(of) => self.held.shown = Some(of.clues.to_string()),
             TerminalUsed(of) => {
-                let from = self
-                    .held
-                    .stages
-                    .iter()
-                    .filter_map(|stage| stage.start.as_ref()?.terminal.as_ref())
-                    .find(|held| held.profile == *of.terminal)
-                    .map_or(NamedBy::Neither, |held| held.from);
+                let from = self.terminals_named.get(&*of.terminal).copied();
+                let from = from.unwrap_or(NamedBy::Neither);
                 if !self
                     .held
                     .terminals

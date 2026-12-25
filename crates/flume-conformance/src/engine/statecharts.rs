@@ -477,10 +477,15 @@ fn a_chart_that_fires_at_every_tick(_: &()) -> Outcome {
         .set_kinds(REPOSITORY, vec![chart_kind("swing", EVERY_TICK, vec![])]);
     launched(&world.engine.launch(&launch("swing", "a", None)))?;
     let id = World::id("swing", "a");
-    let before = world.kinds.log.count("read_statechart");
+    let ticked = || {
+        let events = world.drive.events().into_iter();
+        events
+            .filter(|event| event.name() == "v10.TransitionApplied")
+            .count()
+    };
+    let before = ticked();
     world.settle(&id);
-    // Each tick reads the statechart back once.
-    let ticks = world.kinds.log.count("read_statechart") - before;
+    let ticks = ticked() - before;
     ensure!(
         ticks > 1 && ticks <= SETTLE_STEPS,
         "one settle ticked {ticks} times, where a tick that fired settles the place again within the {SETTLE_STEPS} steps of a settle"

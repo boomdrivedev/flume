@@ -156,7 +156,11 @@ impl Engine {
         match taken {
             Ok(Some(true)) => self.acted(Act::Needs, &id),
             Ok(_) => Answer::refused(format!("the stage of {identity} is not running")),
-            Err(why) => Answer::refused(format!("nothing of {identity} was recorded: {why}")),
+            Err(why) => {
+                let words = format!("nothing of {identity} was recorded: {why}");
+                self.log(&words);
+                Answer::refused(words)
+            }
         }
     }
 

@@ -1202,6 +1202,16 @@ impl Places {
                     place.questions.insert(at, question);
                 }
             }
+            // A stop-short's answer is said by its agent's event alone.
+            Event::AnswerReceived(answered) => {
+                if let Some(question) = self.question_mut(&answered.place, &answered.question) {
+                    question.answer.get_or_insert_with(|| AnswerFacts {
+                        words: answered.words.words.to_string(),
+                        by: answered.by.0.clone(),
+                        at: answered.at.0.clone(),
+                    });
+                }
+            }
             Event::V10QuestionAnswered(answered) => {
                 if let Some(question) = self.question_mut(&answered.place, &answered.question) {
                     question.answer.get_or_insert_with(|| AnswerFacts {
@@ -1293,7 +1303,6 @@ impl Places {
             | Event::AgentHeadMoved(_)
             | Event::AgentOpened(_)
             | Event::AgentStarted(_)
-            | Event::AnswerReceived(_)
             | Event::BaseRevisionChanged(_)
             | Event::CheckoutAdded(_)
             | Event::CheckoutMoveFailed(_)

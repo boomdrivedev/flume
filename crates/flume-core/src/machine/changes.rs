@@ -800,8 +800,10 @@ fn stage(turn: &mut Turn, next: &HeldState, index: usize) {
     let Some(was) = turn.stages.get(index).cloned() else {
         return;
     };
-    let waits = stage.state == StageState::WaitingForRoom && next.phase == Phase::Live;
-    if was.wait_recorded.is_some() && !waits {
+    let open = matches!(next.phase, Phase::Making { .. } | Phase::Live);
+    let waits = stage.state == StageState::WaitingForRoom && open;
+    // Each retry's wait is one of its own.
+    if was.wait_recorded.is_some() && (!waits || stage.since != was.since) {
         turn.room_wait_ended(index);
     }
     let resumed = match (&was.start, &stage.start) {
@@ -839,7 +841,7 @@ fn stage(turn: &mut Turn, next: &HeldState, index: usize) {
             );
         }
     }
-    if stage.state == StageState::WaitingForRoom {
+    if waits {
         if let Some(waits) = &stage.room {
             room(turn, index, stage, waits);
         }

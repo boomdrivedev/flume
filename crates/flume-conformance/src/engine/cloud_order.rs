@@ -84,7 +84,7 @@ fn dropped_and_answered(world: &World) -> Outcome {
     );
     ensure_eq!(
         (
-            numbers(world, "v1.PlaceEnded").len(),
+            numbers(world, "v10.PlaceEnded").len(),
             numbers(world, "v1.MoveAnswered").len()
         ),
         (1, 1),
@@ -115,7 +115,7 @@ fn an_event_of_the_clouds_before_a_sync_repeats_no_act(_: &()) -> Outcome {
             .drive
             .unsettled()
             .iter()
-            .any(|event| event.name() == "v1.PlaceEnded"),
+            .any(|event| event.name() == "v10.PlaceEnded"),
         "the drop's end is settled already"
     );
     let done = acts(&world);
@@ -137,7 +137,7 @@ fn an_event_of_the_clouds_before_a_sync_repeats_no_act(_: &()) -> Outcome {
     world.drive.settle();
     let (moves, ends) = (
         numbers(&world, "v1.MoveMade"),
-        numbers(&world, "v1.PlaceEnded"),
+        numbers(&world, "v10.PlaceEnded"),
     );
     ensure!(
         moves.len() == 1 && ends.len() == 1 && moves[0] < ends[0],

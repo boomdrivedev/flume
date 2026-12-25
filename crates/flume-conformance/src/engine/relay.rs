@@ -506,7 +506,8 @@ fn nothing_written(_: &()) -> Outcome {
         .set_screen(&agent, Some("the agent shows secret-screen"));
     let before = world.store.versioned(&id).ok_or("no held state")?;
     let status = world.status(&id)?;
-    world.store.log.clear();
+    let events = world.store.events();
+    world.drives.host().log.clear();
     let mut link = Script::new(vec![typed(Typed::Text("secret-typed".into())), tick()]);
     relayed(&world.engine().relay(&id, &mut link))?;
     ensure!(
@@ -517,9 +518,14 @@ fn nothing_written(_: &()) -> Outcome {
         link.given
     );
     ensure_eq!(
-        world.store.log.calls(),
-        vec![format!("read {id}")],
-        "the store's calls during the relay"
+        world.drives.host().log.of("registered_at"),
+        vec![format!("registered_at {id}")],
+        "the reads of the place during the relay"
+    );
+    ensure_eq!(
+        world.store.events(),
+        events,
+        "the events of the stores after the relay"
     );
     let after = world.store.versioned(&id).ok_or("no held state after")?;
     ensure_eq!(after.version, before.version, "the held state's version");

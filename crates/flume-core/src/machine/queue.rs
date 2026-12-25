@@ -11,7 +11,7 @@ use crate::deliveries::{owed_deliveries, StoreEvents};
 use crate::held::{record_ends, refresh_waiting, room_waits};
 use crate::joined::{At, Changed, HeldStates, SharedState, Writes};
 use flume_events::v10::ActResult;
-use flume_seams::{host_store, HeldState, Seconds};
+use flume_seams::{host_store, HeldState, Phase, Seconds};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use weir_decide::{Act, Decide, Decision, End, Message};
@@ -136,7 +136,12 @@ impl Standing {
     /// - Each end that the state shows is recorded.
     fn stamp(&self, was: &HeldState, next: &mut HeldState) {
         let now = self.now;
+        // Nothing of a place whose work is over waits for room.
+        let open = matches!(next.phase, Phase::Making { .. } | Phase::Live);
         for (index, stage) in next.stages.iter_mut().enumerate() {
+            if !open {
+                crate::start::end_wait(stage);
+            }
             if was.stages.get(index).map(|was| was.state) != Some(stage.state) {
                 stage.since = Some(now);
             }

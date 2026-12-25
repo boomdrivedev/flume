@@ -68,13 +68,15 @@ const ACTS: &[Act] = &[
         kind: ActKind::OpenAgent,
         before: |_| Ok(World::id("fix", "one")),
         act: |world, _| {
-            world.engine().launch(&launch("fix", "one", Some("x")));
+            world.engine().launch(&fix_of("nightly-7", "one"));
         },
         ask_again: |world, id| {
-            let a = world
+            // A launch cut off before its first stage's start leaves no
+            // place, and one cut off after it leaves the stage to a retry.
+            world.engine().launch(&fix_of("nightly-7", "one"));
+            world
                 .engine()
                 .retry(id, Retry::Stage("code".into()), None, false);
-            eprintln!("ZZZ {a:?} {:?}", world.stage_state(id, "code"));
         },
         again: Again::ItsAsker,
         done: |world, _| world.terminal.log.count("open"),

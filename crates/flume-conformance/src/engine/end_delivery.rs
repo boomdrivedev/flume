@@ -444,9 +444,9 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: the_log_names_each_delivery,
         },
         Scenario {
-            name: "end delivery: a fix for ops lands while ops is away and the document kept for its ends cannot be written: the place's own document stays, status giving its ends pending for ops with their keys and flume's log saying why, and the next settle keeps the document for them and removes the place's own (43, 62; weir I9)",
+            name: "end delivery: a fix for ops lands while ops is away and the store refuses that it is tidied: the place stands with its work gone, status giving its ends pending for ops with their keys and flume's log saying why, and the next settle tidies it and keeps it for them (43, 62; weir I9)",
             cites: &["43", "62"],
-            run: a_kept_document_not_written,
+            run: a_tidy_not_written,
         },
     ]
 }
@@ -4626,12 +4626,12 @@ fn the_log_names_each_delivery(_: &()) -> Outcome {
     Ok(())
 }
 
-/// A kept document not written: a fix for `ops` lands while `ops` is away
-/// and the document kept for its ends cannot be written. The place's own
-/// document stays, status gives its ends pending for `ops`, and the next
-/// settle keeps the document for them and removes the place's own
+/// The event that tidies a place refused: a fix for `ops` lands while `ops`
+/// is away and the store does not take that it is tidied. The place stands
+/// with its work gone, status gives its ends pending for `ops`, and the next
+/// settle tidies it and keeps it for them
 /// (flume-keeps-only-the-live-state-of-its-places).
-fn a_kept_document_not_written(_: &()) -> Outcome {
+fn a_tidy_not_written(_: &()) -> Outcome {
     let world = World::new();
     let id = fix_for_ops(&world, "one")?;
     deliver_fix(&world, &id);
@@ -4643,12 +4643,12 @@ fn a_kept_document_not_written(_: &()) -> Outcome {
     world.settle(&id);
     ensure!(
         matches!(
-            world.held(&id).map(|held| held.phase),
+            world.held(&kept).map(|held| held.phase),
             Some(Phase::Gone { .. })
         ),
-        "the place's own document once the one kept was refused"
+        "the place once its tidy was refused: {:?}",
+        world.store.places()
     );
-    ensure!(world.held(&kept).is_none(), "a document kept");
     ensure_eq!(
         logged(&world, "the place "),
         vec![format!(
@@ -4661,7 +4661,7 @@ fn a_kept_document_not_written(_: &()) -> Outcome {
         .map(|end| world.delivery_key("fix--one", end))
         .collect();
     ensure!(keys.iter().all(Option::is_some), "the deliveries recorded");
-    let ends = ends(&world, &id)?;
+    let ends = ends(&world, &kept)?;
     ensure_eq!(
         ends.iter()
             .map(|end| (end.delivery.clone(), end.pending_for.clone()))
@@ -4669,19 +4669,19 @@ fn a_kept_document_not_written(_: &()) -> Outcome {
         keys.iter()
             .map(|key| (key.clone(), vec!["ops".to_string()]))
             .collect::<Vec<_>>(),
-        "status's ends while the place's own document stays"
+        "status's ends while the place is not tidied"
     );
     world.drive.refuse_holding(tidied, None);
-    world.settle(&id);
+    world.engine().settle(None);
     ensure!(
         world.held(&id).is_none(),
-        "the place's own document once the one kept was written"
+        "a place at its own path once it was tidied"
     );
     ensure_eq!(
         kept_pending_for(&world)?,
         vec!["ops".to_string()],
-        "whom the document kept waits on"
+        "whom the place kept waits on"
     );
-    ensure!(world.held(&kept).is_some(), "the document kept, by its id");
+    ensure!(world.held(&kept).is_some(), "the place kept, by its id");
     Ok(())
 }

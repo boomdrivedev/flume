@@ -1748,7 +1748,9 @@ impl Engine {
             priority,
             control: control.map(str::to_string),
         };
-        let set = self.ask_or_why(place, ask)?;
+        let set = self.ask_or_why(place, ask).map_err(|why| {
+            format!("the priority of the place {place} was not changed: {why}")
+        })?;
         set.unwrap_or_else(|| Err(over()))
     }
 }

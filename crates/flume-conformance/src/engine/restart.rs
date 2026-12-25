@@ -99,6 +99,11 @@ fn s12_the_host_restarts(_: &()) -> Outcome {
     world.terminal.forget_all();
     let rebuilt = world.engine();
     let after = world.held(&id).ok_or("the place's held state was lost")?;
+    // What flume read of the agent it reads again.
+    let mut before = before;
+    if let Some(start) = &mut before.stages[0].start {
+        ensure!(start.observed.take().is_some(), "code's agent was not read");
+    }
     ensure_eq!(after, before, "the held state after a restart");
     rebuilt.settle(None);
     ensure_eq!(

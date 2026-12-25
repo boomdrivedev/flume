@@ -977,13 +977,18 @@ fn an_answer_the_terminal_does_not_hand(_: &()) -> Outcome {
     world.terminal.cannot_send();
     let made = make_on(&world, &id, &key, "answer", Some("main"), 1)?;
     // The store refuses the first answer, as a restart before it would
-    // leave it: the claim the act never took is let go all the same.
+    // leave it: the claim stands until the answer ends it, and says that the
+    // act never took the move.
     world
         .drive
         .refuse_holding("v1.MoveAnswered", Some("the disk is full"));
     let first = world.engine.answer_moves(LOCAL_DRIVE, None)?;
     ensure_eq!(first.refused.len(), 1, "the answers the store refused");
-    ensure_eq!(recorded(&world, &id), Vec::<String>::new(), "the records");
+    let claims = world.held(&id).ok_or("no place")?.done_moves;
+    ensure!(
+        claims.iter().all(|claim| !claim.taken),
+        "a move is recorded as taken: {claims:?}"
+    );
     // A core built afresh reads the move again, and answers it alike.
     world.drive.refuse_holding("v1.MoveAnswered", None);
     let again = world.engine().answer_moves(LOCAL_DRIVE, None)?;

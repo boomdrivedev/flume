@@ -1668,6 +1668,7 @@ fn a_start_the_store_refuses(_: &()) -> Outcome {
     let id = World::id("fix", "one");
     world.stands_unready(REPOSITORY, "fix");
     launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    world.stands_ready(REPOSITORY);
     world.drive.refuse_holding(STAGE_STARTED, Some(FULL));
     let opens = world.terminal.log.count("open");
     let reason = refused(
@@ -1703,6 +1704,7 @@ fn a_start_whose_wait_the_store_refuses(_: &()) -> Outcome {
     let id = World::id("fix", "one");
     world.stands_unready(REPOSITORY, "fix");
     launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    world.stands_ready(REPOSITORY);
     refuse_whole(&world, Some(FULL));
     let opens = world.terminal.log.count("open");
     let retry = Retry::Stage("code".into());
@@ -1900,11 +1902,11 @@ fn a_retry_beside_a_left_agent_the_store_refuses(_: &()) -> Outcome {
 /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
 fn a_start_after_an_ended_agent_the_store_refuses(_: &()) -> Outcome {
     let code = |start| World::identity("fix", "one", "code", start);
-    let again = |world: &World, id: &PlaceId, n: u32| -> Result<StartHeld, String> {
+    let again = |world: &World, id: &PlaceId, n: u32, stood| -> Result<StartHeld, String> {
         refuse_whole(world, Some(FULL));
         let opens = world.terminal.log.count("open");
         world.settle(id);
-        stands_as(world, id, "code", StageState::Begun, opens)?;
+        stands_as(world, id, "code", stood, opens)?;
         refuse_whole(world, None);
         world.settle(id);
         let start = start_of(world, id, "code")?;
@@ -1922,7 +1924,7 @@ fn a_start_after_an_ended_agent_the_store_refuses(_: &()) -> Outcome {
     carries_to(&world, "work-2");
     let id = begun_fix(&world, "one")?;
     stops_at_limit(&world, "one", 1, Some(world.host.now() + 3600));
-    let start = again(&world, &id, 2)?;
+    let start = again(&world, &id, 2, StageState::Begun)?;
     carried(&world, &id, &start)?;
 
     let world = World::new();
@@ -1933,7 +1935,7 @@ fn a_start_after_an_ended_agent_the_store_refuses(_: &()) -> Outcome {
     stops_at_limit(&world, "one", 1, Some(world.host.now() + 3600));
     world.settle(&id);
     world.host.advance(flume_core::QUIET_LIMIT);
-    let start = again(&world, &id, 3)?;
+    let start = again(&world, &id, 3, StageState::Starting)?;
     afresh_after(
         &world,
         &start,
@@ -1953,7 +1955,7 @@ fn a_start_after_an_ended_agent_the_store_refuses(_: &()) -> Outcome {
     world.agent.set_own_work(&code(1), Reading::Yes);
     launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
     world.agent.set_own_work(&code(1), Reading::No);
-    let start = again(&world, &World::id("fix", "one"), 2)?;
+    let start = again(&world, &World::id("fix", "one"), 2, StageState::Begun)?;
     ensure!(
         start
             .prompt
@@ -1977,6 +1979,7 @@ fn current_and_not_reached(world: &World) -> Result<PlaceId, String> {
         .set_readiness(REPOSITORY, &[("install", false, "no network")]);
     launched(&world.engine.launch(&launch("patch", "one", Some("x"))))?;
     let id = World::id("patch", "one");
+    world.stands_ready(REPOSITORY);
     refuse_whole(world, Some(FULL));
     refused(
         &world

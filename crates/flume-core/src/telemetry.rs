@@ -304,9 +304,9 @@ pub(crate) fn signals_between(
     tracing: Tracing<'_>,
 ) -> (Vec<Signal>, Vec<WaitHeld>) {
     let Tracing { now, conversation } = tracing;
-    let ended = was
-        .and_then(|was| was.trace.as_ref())
-        .is_some_and(|trace| trace.ended.is_some());
+    // The span of a place that landed goes only once the place is gone, so
+    // what the trace says of its end does not tell whether it went.
+    let ended = was.is_some_and(|was| place_over(&was.phase));
     let Some(trace) = next.trace.clone().filter(|_| !ended) else {
         return (vec![], next.waits.clone());
     };
