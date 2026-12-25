@@ -229,7 +229,7 @@ mod late;
 mod watch;
 
 use super::common::{
-    asked, base_label, digest, every_record, held_at, program_process, quoted, read_json,
+    asked, base_label, digest, every_record, held_at, not_passed_on, program_process, quoted, read_json,
     read_record, write_record, Asked, Records, Running,
 };
 use super::unanswered::{NoAnswer, Silence};
@@ -1355,7 +1355,7 @@ impl Herdr {
             .stdout(Stdio::null())
             .stderr(kept);
         for (variable, _) in std::env::vars_os() {
-            if variable.to_string_lossy().starts_with("HERDR_") {
+            if not_passed_on("HERDR_", &variable) {
                 command.env_remove(variable);
             }
         }
@@ -3866,7 +3866,7 @@ impl Runs for Process {
                 .envs(env.iter().filter(|(name, _)| !name.starts_with("HERDR_")));
         }
         for (name, _) in std::env::vars_os() {
-            if name.to_string_lossy().starts_with("HERDR_") {
+            if not_passed_on("HERDR_", &name) {
                 command.env_remove(name);
             }
         }

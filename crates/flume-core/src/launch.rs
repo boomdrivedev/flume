@@ -71,13 +71,23 @@ use std::collections::BTreeMap;
 
 impl Engine {
     /// Launches one place, or refuses naming why
-    /// (a-launch-makes-one-place-whole-or-leaves-nothing).
+    /// (a-launch-makes-one-place-whole-or-leaves-nothing). A launch that
+    /// gives an id starts once for it ([`Engine::launch_once`]).
     pub fn launch(&self, launch: &Launch) -> Answer {
         let what = format!("the brief of {}", launch.name);
         if let Some(refused) = self.refused_secret(&what, launch.brief.as_deref()) {
             return refused;
         }
+        if let Some(id) = &launch.id {
+            return self.launch_once(id, launch);
+        }
         self.settle_attended();
+        self.launch_now(launch)
+    }
+
+    /// Makes the place of `launch`, whose ask was read, or refuses naming
+    /// why.
+    pub(crate) fn launch_now(&self, launch: &Launch) -> Answer {
         match self.make_place(launch, None, None, None, None) {
             Ok(held) => Answer::Launched {
                 place: self.place_status(&held),
@@ -1219,6 +1229,8 @@ impl Engine {
                 drive,
                 params: params.clone(),
                 claims_origin,
+                launch_id: launch.id.clone(),
+                take_up: launch.take_up.clone(),
             },
             phase: Phase::Making {
                 by: self.host.command(),
@@ -1348,7 +1360,6 @@ impl Engine {
             merge_queue,
             base_revision,
             branch,
-            location,
             params,
             take_up,
         })
@@ -1421,8 +1432,65 @@ impl Engine {
         }
     }
 
-    /// Makes the place that `resolution` resolved `launch` to: its
-    /// parameters kept, its launch committed under `lease` where it is
+    /// The first held state of the place `held` written, with its launch
+    /// under `lease` where it is given, and its folder made, `params`
+    /// written in it where it is given. What stands at the folder goes
+    /// first, once no place stands at the place's path: it is of a place
+    /// that was tidied or whose making was cut off. The host's lock over the
+    /// place is held meanwhile, so no other launch at the path clears what
+    /// this one wrote. A place that stands is left as it is, its folder too,
+    /// and refuses the launch; a refusal leaves no folder
+    /// (a-launch-makes-one-place-whole-or-leaves-nothing).
+    fn begin(
+        &self,
+        held: &HeldState,
+        params: Option<(&str, &str)>,
+        lease: Option<&LeaseFacts>,
+    ) -> Result<(), String> {
+        let id = &held.place.id;
+        if self.store.registered_at(id)?.is_some() {
+            // Read before the lock is asked for, since a place that stands
+            // can hold it for a whole settle.
+            return self.create_under(held, lease).map(drop);
+        }
+        let _settling = self.settling(id, true);
+        let writes = crate::joined::Writes {
+            now: self.host.now(),
+            cause: self.new_id(32),
+            random: String::new(),
+            known: Default::default(),
+            with: vec![],
+        };
+        self.store.let_go_left(Some(id), &writes)?;
+        if self.store.registered_at(id)?.is_some() {
+            return self.create_under(held, lease).map(drop);
+        }
+        self.store.forget(id);
+        let wrote = params
+            .map_or(Ok(()), |(path, text)| {
+                self.store.write_file(id, path, text).map_err(|reason| {
+                    format!("the launch's parameters could not be kept in the place's own folder: {reason}")
+                })
+            })
+            .and_then(|()| self.make_folder(id));
+        let begun = wrote.and_then(|()| self.create_under(held, lease).map(drop));
+        if begun.is_err() {
+            self.store.forget(id);
+        }
+        begun
+    }
+
+    /// The folder of the place `id` made, where it does not stand, with the
+    /// file `made.jsonl` that its agents append to, empty
+    /// (a-stage-records-what-it-makes-and-flume-carries-it-as-written).
+    pub(crate) fn make_folder(&self, id: &PlaceId) -> Result<(), String> {
+        let made = self.store.create_file(id, &self.made_path(id), "");
+        made.map(drop)
+            .map_err(|why| format!("the folder of the place {id} could not be made: {why}"))
+    }
+
+    /// Makes the place that `resolution` resolved `launch` to: its folder
+    /// made and its parameters kept, its launch committed under `lease` where it is
     /// given and its first held state written, then its worktree, its
     /// readiness and its first stage, as [`Engine::make_place`] says.
     pub(crate) fn make_resolved(
@@ -1437,72 +1505,22 @@ impl Engine {
             merge_queue,
             base_revision,
             branch,
-            location,
             params,
             take_up,
         } = resolution;
         let repository = &launch.repository;
         let kind = held.place.kind.clone();
         let id = held.place.id.clone();
-        // The parameters are written once nothing refuses the launch before
-        // its held state's first write, and never over a place that stands.
-        // When that write is not taken, the folder goes. A refusal after it
-        // removes the folder with the place
-        // (a-launch-makes-one-place-whole-or-leaves-nothing).
-        let wrote = match (&launch.params, &params) {
-            (Some(text), Some(path)) if self.store.read(&id).is_none() => {
-                self.store.write_file(&id, path, text).map_err(|reason| {
-                    format!("the launch's parameters could not be kept in the place's own folder: {reason}")
-                })?;
-                true
-            }
-            _ => false,
-        };
-        if let Err(reason) = self.create_under(&held, lease) {
-            if wrote {
-                self.store.forget(&id);
-            }
-            return Err(reason);
-        }
+        let params = params.as_deref().zip(launch.params.as_deref());
+        self.begin(&held, params, lease)?;
         if let (true, Some(queue)) = (crate::base::base_place(&kind), &merge_queue) {
             return self.open_base_place(&held, queue.as_ref());
         }
         if held.place.standing_role() {
             return self.open_standing_role(&held, place_seam.as_ref());
         }
-        let refused = match &take_up {
-            // A branch is taken up at its head, touching neither the
-            // branch nor a record of it where the take-up is refused
-            // (one-live-place-for-each-repository-kind-and-name).
-            Some(TakeUp { head, .. }) => {
-                match place_seam.take_up(repository, &branch, head, &location) {
-                    TakenUp::Made => None,
-                    TakenUp::NotAt { head: Some(at) } => Some(format!(
-                        "the branch {branch} stands at {at}, not at {head}, and was not taken up"
-                    )),
-                    TakenUp::NotAt { head: None } => {
-                        Some(format!("no branch {branch} stands to take up at {head}"))
-                    }
-                    TakenUp::LocationExists => {
-                        Some(format!("something already stands at {location}"))
-                    }
-                    TakenUp::Refused { reason } => {
-                        Some(format!("the place could not be made: {reason}"))
-                    }
-                }
-            }
-            None => match place_seam.make(repository, &base_revision, &branch, &location) {
-                MakeOutcome::Made => None,
-                MakeOutcome::BranchExists => Some(format!("the branch {branch} already exists")),
-                MakeOutcome::LocationExists => {
-                    Some(format!("something already stands at {location}"))
-                }
-                MakeOutcome::Refused { reason } => {
-                    Some(format!("the place could not be made: {reason}"))
-                }
-            },
-        };
-        if let Some(reason) = refused {
+        let head = take_up.as_ref().map(|take_up| &take_up.head);
+        if let Some(reason) = worktree_refused(place_seam.as_ref(), &held.place, head) {
             return Err(self.refuse_launch(&id, reason));
         }
         // The record of a kept branch goes with its take-up. A removal that
@@ -1533,23 +1551,37 @@ impl Engine {
         // refuses nothing of the launch
         // (a-worktree-names-its-one-submitter).
         self.claim_worktree(&id);
+        self.make_ready(&id, &base_revision, place_seam.as_ref())
+    }
+
+    /// The readiness of the place `id`, whose worktree stands, at `base`,
+    /// and its conclusion.
+    pub(crate) fn make_ready(
+        &self,
+        id: &PlaceId,
+        base: &Revision,
+        seam: &dyn Place,
+    ) -> Result<HeldState, String> {
         // Under flume host the readiness runs beside the place's task, and
         // its conclusion starts the stage that follows it, so the settle or
         // the act that made the place waits on none of it; the place is
         // being made meanwhile (a-readiness-runs-beside-its-places-task).
         if let Some(beside) = &self.beside {
-            let (place, base) = (id.clone(), base_revision.clone());
+            let (place, base) = (id.clone(), base.clone());
             beside(Box::new(move |core: &Engine| {
                 core.ready_beside(&place, &base)
             }));
-            return self
-                .store
-                .read(&id)
-                .map(|read| read.state.into_owned())
-                .ok_or_else(|| format!("the place {id} was removed while it was launched"));
         }
-        let readiness = place_seam.ready(&held.place.place_ref(), &base_revision);
-        self.conclude_ready(&id, readiness)
+        let held = self
+            .store
+            .read(id)
+            .map(|read| read.state.into_owned())
+            .ok_or_else(|| format!("the place {id} was removed while it was launched"))?;
+        if self.beside.is_some() {
+            return Ok(held);
+        }
+        let readiness = seam.ready(&held.place.place_ref(), base);
+        self.conclude_ready(id, readiness)
     }
 
     /// The readiness of the place `id` that a launch made, run beside its
@@ -1617,6 +1649,40 @@ impl Engine {
     }
 }
 
+/// Makes the worktree of `place` through `seam`, and answers why it could
+/// not: on its branch taken up at `head` where it is given, touching neither
+/// the branch nor a record of it where that is refused, else on its branch
+/// cut from the base's revision
+/// (one-live-place-for-each-repository-kind-and-name).
+pub(crate) fn worktree_refused(
+    seam: &dyn Place,
+    place: &PlaceRecord,
+    head: Option<&Revision>,
+) -> Option<String> {
+    let (repository, branch, location) = (&place.repository, &place.branch, &place.location);
+    let Some(head) = head else {
+        return match seam.make(repository, &place.base_revision, branch, location) {
+            MakeOutcome::Made => None,
+            MakeOutcome::BranchExists => Some(format!("the branch {branch} already exists")),
+            MakeOutcome::LocationExists => Some(format!("something already stands at {location}")),
+            MakeOutcome::Refused { reason } => {
+                Some(format!("the place could not be made: {reason}"))
+            }
+        };
+    };
+    match seam.take_up(repository, branch, head, location) {
+        TakenUp::Made => None,
+        TakenUp::NotAt { head: Some(at) } => Some(format!(
+            "the branch {branch} stands at {at}, not at {head}, and was not taken up"
+        )),
+        TakenUp::NotAt { head: None } => {
+            Some(format!("no branch {branch} stands to take up at {head}"))
+        }
+        TakenUp::LocationExists => Some(format!("something already stands at {location}")),
+        TakenUp::Refused { reason } => Some(format!("the place could not be made: {reason}")),
+    }
+}
+
 /// What a launch's resolution is made for: an act, which reads its base
 /// where the remote holds it, or an offer's decision, which writes
 /// nothing and reads it as the host's copy holds it
@@ -1679,7 +1745,6 @@ pub(crate) struct Resolution {
     pub merge_queue: Option<std::sync::Arc<dyn MergeQueue>>,
     pub base_revision: Revision,
     pub branch: String,
-    pub location: String,
     pub params: Option<String>,
     /// The branch the place takes up, none where it cuts its branch.
     pub take_up: Option<TakeUp>,

@@ -9,6 +9,26 @@ use crate::start::{end_wait, holding, Start, Starts};
 use flume_seams::*;
 use std::collections::BTreeMap;
 
+/// The making of a place whose maker is gone goes on, by the command `by`.
+/// It answers whether the place is still being made. No event says who
+/// makes a place, so another process reads the maker as gone.
+#[derive(Clone, Debug)]
+pub(crate) struct MakingClaimed {
+    pub by: String,
+}
+
+impl Decides for MakingClaimed {
+    type Told = bool;
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<bool> {
+        let Phase::Making { by } = &mut held.phase else {
+            return Step::Keep(false);
+        };
+        by.clone_from(&self.by);
+        Step::Write(true)
+    }
+}
+
 /// The readiness of a statechart place was read: the place is live, and its
 /// first stage starts at its first tick
 /// (flume-runs-a-statechart-kind-on-the-familys-engine-and-decides-no-transition).
@@ -451,6 +471,8 @@ pub(crate) struct RunOf {
     /// The base's revision that the merge queue tested against, where the
     /// place's newest submission stands in conflict
     /// (a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound).
+    /// The place's own address, none where it has none.
+    pub address: Option<String>,
     pub conflict: Option<Revision>,
     /// The stage's last start, which its next one is numbered after.
     last: Option<Identity>,
@@ -464,6 +486,7 @@ impl RunOf {
             place: held.place.clone(),
             words: command_words(held, index)?,
             place_id: crate::drive::store_id(held.trace.as_ref())?,
+            address: crate::Engine::address_of(held),
             conflict: held.submission.conflict_revision().cloned(),
             last: held.stages[index]
                 .start

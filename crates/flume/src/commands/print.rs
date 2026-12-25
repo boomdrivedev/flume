@@ -14,7 +14,7 @@ use flume_core::{
 };
 use flume_seams::{
     AccountFrom, Act, AgentState, AnswerHeld, BaseFrom, BindingHeld, CarryCause, ClosedBy,
-    ConfigLayer, ConfigValue, Contester, ControlMark, Conversation, EndOf, FixEnded, Forecast,
+    ConfigLayer, ConfigValue, Contester, ControlMark, Conversation, EndOf, EndedFacts, FixEnded, Forecast,
     Given, HeldFrom, HostConfiguration, HostWatch, IntentKey, Kept, KindFrom, LabelHeld, Layer,
     LiveProcess, LocalLayer, Made, NamedBy, NamedSession, Observation, Phase, PlaceRead, PoolFrom,
     PriorityFrom, PriorityHeld, ProfileHeld, Readiness, Reading, RecipientsFrom, Seconds,
@@ -23,6 +23,28 @@ use flume_seams::{
     REPO_SOURCE,
 };
 use serde_json::{json, Value};
+
+/// The end of a place as a person reads it: its outcome, the commit that
+/// landed, the head of the branch that flume keeps, and why it ended.
+fn end_words(end: &EndedFacts) -> String {
+    let commit = end
+        .commit
+        .as_deref()
+        .map_or("no commit".to_string(), |commit| format!("commit {commit}"));
+    let head = end.head.as_deref().map_or(String::new(), |head| {
+        format!(", its branch kept at {head}")
+    });
+    let reason = end
+        .reason
+        .as_deref()
+        .map_or(String::new(), |reason| format!(": {reason}"));
+    format!("{}, {commit}{head}{reason}", end.outcome)
+}
+
+/// The id of a launch as it follows what is said of its place.
+fn of_launch(id: Option<&str>) -> String {
+    id.map_or(String::new(), |id| format!(" (launch {id})"))
+}
 
 /// The answer as a person reads it.
 pub fn person(answer: &Answer) -> String {
@@ -47,6 +69,41 @@ pub fn person(answer: &Answer) -> String {
         Answer::Launched { place } => {
             lines.push(format!("launched {}", place.place));
             lines.extend(place_lines(place));
+        }
+        Answer::AlreadyLaunched {
+            launch_id,
+            place,
+            drive,
+            launch,
+            end,
+            status,
+            mismatched_fields,
+            brief_compared,
+        } => {
+            lines.push(format!(
+                "the launch {launch_id} started already, at {}, as the place {place} of the \
+                 drive {drive}; nothing was started",
+                launch.launched_at
+            ));
+            lines.push(format!(
+                "  {} {} from {}",
+                launch.kind, launch.name, launch.base
+            ));
+            if let Some(end) = end {
+                lines.push(format!("  ended {}", end_words(end)));
+            }
+            if !mismatched_fields.is_empty() {
+                lines.push(format!(
+                    "  this ask differs from it in: {}",
+                    mismatched_fields.join(", ")
+                ));
+            }
+            if !brief_compared {
+                lines.push("  the briefs were not compared".to_string());
+            }
+            if let Some(status) = status {
+                lines.extend(place_lines(status));
+            }
         }
         Answer::Prompt { place, stage, text } => {
             lines.push(format!("the prompt {place}'s {stage} would be sent:"));
@@ -232,17 +289,19 @@ pub fn person(answer: &Answer) -> String {
             for read in launches {
                 lines.push(match &read.facts {
                     LaunchOrEnd::Launch(launch) => format!(
-                        "{} launched {} {} from {}",
-                        read.number, read.place, launch.branch, launch.base
-                    ),
-                    LaunchOrEnd::End(end) => format!(
-                        "{} ended {} {}, {}",
+                        "{} launched {} {} from {}{}",
                         read.number,
                         read.place,
-                        end.outcome,
-                        end.commit
-                            .as_deref()
-                            .map_or("no commit".to_string(), |commit| format!("commit {commit}"))
+                        launch.branch,
+                        launch.base,
+                        of_launch(launch.launch_id.as_deref())
+                    ),
+                    LaunchOrEnd::End(end) => format!(
+                        "{} ended {} {}{}",
+                        read.number,
+                        read.place,
+                        end_words(end),
+                        of_launch(end.launch_id.as_deref())
                     ),
                 });
             }

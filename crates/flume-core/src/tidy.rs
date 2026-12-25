@@ -379,6 +379,19 @@ impl Engine {
         }
     }
 
+    /// The head of the branch that flume would keep of the place now, since
+    /// it holds a change that its base lacks, as the place seam judges it;
+    /// none for a place with no branch of its own, a base place's among
+    /// them, and where its seams do not bind
+    /// (a-branch-goes-only-when-its-base-holds-each-change-of-it).
+    pub(crate) fn kept_head(&self, place: &PlaceRecord) -> Option<Revision> {
+        let own = !base_place(&place.kind) && !place.standing_role() && !place.branch.is_empty();
+        let bound = own.then(|| self.bound(place).ok()).flatten()?;
+        bound
+            .place
+            .unmerged_head(&place.repository, &place.branch, &place.base)
+    }
+
     /// The record of the place's branch, kept by remove-branch, written
     /// under its repository and branch at the version read, with the
     /// place's kind and name, the branch's head and the time; or
@@ -412,7 +425,7 @@ impl Engine {
     /// does not land is logged and keeps nothing: a launch that names a
     /// head over a branch that does not stand is refused all the same
     /// (one-live-place-for-each-repository-kind-and-name).
-    fn forget_kept(&self, place: &PlaceRecord) {
+    pub(crate) fn forget_kept(&self, place: &PlaceRecord) {
         let key = HostKey::Kept {
             repository: place.repository.clone(),
             branch: place.branch.clone(),

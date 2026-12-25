@@ -23,7 +23,7 @@ use crate::prompt::{
 };
 use crate::room::Admit;
 use crate::settings::{cannot_run, kind_started, program_name, with_drive, Resolution, RunsOn};
-use crate::start_record::{record_path, start_record, RECORD_VARIABLE};
+use crate::start_record::{record_path, start_record, RECIPIENT_VARIABLE, RECORD_VARIABLE};
 use crate::{repository_id, Engine};
 use flume_seams::*;
 use std::collections::BTreeMap;
@@ -58,6 +58,8 @@ pub(crate) struct RunClaim {
     /// The place's id in flume's store, the `store_id` status gives it
     /// (a-place-is-named-in-flumes-store-by-its-trace).
     place_id: String,
+    /// The place's own address, which its run acts as.
+    address: Option<String>,
     /// The base's revision that the merge queue tested against, where the
     /// place's newest submission stood in conflict at the claim
     /// (a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound).
@@ -810,6 +812,9 @@ impl Engine {
             _ => resolution,
         };
         let mut env = env.unwrap_or_default();
+        if let Some(address) = Engine::address_of(&read.state) {
+            env.insert(RECIPIENT_VARIABLE.to_string(), address);
+        }
         // Each drive variable joins the account's variables, or none under
         // no pool, set to the place's drive, before the start's record,
         // the terminal, a carry and the claim read them, so every agent
@@ -1324,6 +1329,7 @@ impl Engine {
                 hold: opening.hold.words,
                 place: opening.of.place.place_ref(),
                 place_id: opening.of.place_id,
+                address: opening.of.address,
                 conflict: opening.of.conflict,
                 words: opening.of.words,
                 terminal: terminal.clone(),
@@ -1360,7 +1366,7 @@ impl Engine {
         let start_record = start_record(
             &program,
             None,
-            &run_variables(&of.place_id, of.conflict.as_ref()),
+            &run_variables(&of.place_id, of.address.as_ref(), of.conflict.as_ref()),
             &[],
             &identity,
             &of.place.location,
@@ -1545,6 +1551,7 @@ impl Engine {
             hold,
             place,
             place_id,
+            address,
             conflict,
             words,
             terminal,
@@ -1556,7 +1563,7 @@ impl Engine {
         let text = crate::command::run_script(&self.host.launcher(), &ran, &words);
         let recorded = record_path(&folder, &identity);
         let record = serde_json::to_string(&record).expect("a start's record is JSON");
-        let mut env = run_variables(&place_id, conflict.as_ref());
+        let mut env = run_variables(&place_id, address.as_ref(), conflict.as_ref());
         env.extend([
             (RECORD_VARIABLE.to_string(), recorded.clone()),
             (
@@ -1745,14 +1752,22 @@ impl Engine {
 }
 
 /// The variables of a command's run that its start's record takes as
-/// resolved: `FLUME_PLACE_ID`, its place's id in flume's store, and
+/// resolved: `FLUME_PLACE_ID`, its place's id in flume's store,
+/// `FLUME_RECIPIENT`, its place's `address` where it has one, and
 /// `FLUME_CONFLICT_REVISION` only where `conflict` gives one, absent and
 /// never empty otherwise.
-fn run_variables(place_id: &str, conflict: Option<&Revision>) -> BTreeMap<String, String> {
+fn run_variables(
+    place_id: &str,
+    address: Option<&String>,
+    conflict: Option<&Revision>,
+) -> BTreeMap<String, String> {
     let mut given = BTreeMap::from([(
         crate::start_record::PLACE_ID_VARIABLE.to_string(),
         place_id.to_string(),
     )]);
+    if let Some(address) = address {
+        given.insert(RECIPIENT_VARIABLE.to_string(), address.clone());
+    }
     if let Some(revision) = conflict {
         given.insert(
             crate::start_record::CONFLICT_REVISION_VARIABLE.to_string(),

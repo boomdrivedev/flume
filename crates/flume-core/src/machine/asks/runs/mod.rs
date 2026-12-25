@@ -13,7 +13,7 @@ use flume_seams::{HeldState, Identity, StageState, StartHeld};
 family!(
     Runs:
     // A place's making.
-    ReadyAndLive, PlaceReadied, PlaceLive,
+    MakingClaimed, ReadyAndLive, PlaceReadied, PlaceLive,
     // A stage's start.
     StageClaimed, RunClaimed, NextStage,
     // What its open came to.

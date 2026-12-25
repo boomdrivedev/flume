@@ -186,8 +186,8 @@ impl HostRecords for NoHostRecords {
 /// The names of the events that [`DriveStore::launches`] gives: a place's
 /// launch and its end. A place that flume makes is launched and ended in
 /// version 10. An offer refused before its place is made has a launch of
-/// version 3 and an end of version 1, and a store's log can also hold
-/// launches of version 1
+/// version 3 and an end of version 10, and a store's log can also hold
+/// launches and ends of version 1
 /// (a-places-launch-and-end-are-facts-of-flumes-store-alone).
 pub const LAUNCH_AND_END_EVENTS: [&str; 5] = [
     name_of::<v1::PlaceLaunched>(),

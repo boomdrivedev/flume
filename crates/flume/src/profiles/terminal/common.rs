@@ -17,6 +17,16 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+/// Whether no call of a terminal's passes on the variable `name` of its
+/// caller: one of the terminal's own, which begin with `own`, since they name
+/// the caller's session, or one of a single start, since the terminal's
+/// server and every other agent in it outlive that start
+/// (an-agent-gets-only-its-prompts-settings-identity-and-place-in-its-login-environment).
+pub fn not_passed_on(own: &str, name: &std::ffi::OsStr) -> bool {
+    let name = name.to_string_lossy();
+    name.starts_with(own) || flume_core::OF_ONE_START.contains(&&*name)
+}
+
 /// What a screen asks before a start's agent has said it started.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Asked {

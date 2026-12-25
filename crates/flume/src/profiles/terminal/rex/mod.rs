@@ -148,7 +148,7 @@ mod late;
 mod watch;
 
 use super::common::{
-    asked, base_label, digest, every_record, held_at, quoted, read_record, runs_program,
+    asked, base_label, digest, every_record, held_at, not_passed_on, quoted, read_record, runs_program,
     write_record, Asked, FixedWatch, Records, Running,
 };
 use super::unanswered::{Left, NoAnswer, Silence};
@@ -156,8 +156,8 @@ use crate::host::process::{listed, program_path};
 use flume_seams::{
     AgentCommand, AgentState, AgentsIn, Attached, Closed, Clues, Exit, FolderTrust, Heard,
     Identity, Key, KeyName, NamedAgent, OpenIn, Opened, PlaceRef, Relay, RelayScreen, Sent,
-    SessionRuns, Shown, ShownAt, Terminal, TerminalRecords, TerminalTidy, ToSession, TrustAnswer, Typed,
-    View, Wake, Watch,
+    SessionRuns, Shown, ShownAt, Terminal, TerminalRecords, TerminalTidy, ToSession,
+    TrustAnswer, Typed, View, Wake, Watch,
 };
 use serde_json::{json, Value};
 #[cfg(test)]
@@ -3260,11 +3260,12 @@ fn unread_records(reason: &str) -> String {
     format!("what flume made in Rex, whose records could not be read: {reason}")
 }
 
-/// The names among `names` of the `REX_*` variables Rex reads its caller's
-/// block and server from, which no call of the profile's passes on.
+/// The names among `names` that no call of the profile's passes on: the
+/// `REX_*` variables that Rex reads its caller's block and server from, and
+/// those of one start.
 fn rex_variables(names: impl Iterator<Item = std::ffi::OsString>) -> Vec<std::ffi::OsString> {
     names
-        .filter(|name| name.to_string_lossy().starts_with("REX_"))
+        .filter(|name| not_passed_on("REX_", name))
         .collect()
 }
 
@@ -3471,15 +3472,19 @@ mod tests {
     }
 
     #[test]
-    fn no_rex_variable_of_the_callers_is_passed_on() {
+    fn no_rex_variable_and_none_of_one_start_is_passed_on() {
         // Every `REX_*` of the calling command's environment, which names
-        // its own block and server, is left out of a call.
-        let names = ["REX_BLOCK", "PATH", "REX_SERVER", "HOME", "REXY"]
-            .map(std::ffi::OsString::from)
-            .into_iter();
+        // its own block and server, is left out of a call, and so is each
+        // variable of the start that the command runs in, since the call may
+        // start the server that every agent then runs in.
+        let kept = ["PATH", "HOME", "REXY", "FLUME_USER_SCRATCH"];
+        let left_out = ["REX_BLOCK", "REX_SERVER"]
+            .into_iter()
+            .chain(flume_core::OF_ONE_START);
+        let names = kept.into_iter().chain(left_out.clone());
         assert_eq!(
-            rex_variables(names),
-            ["REX_BLOCK", "REX_SERVER"].map(std::ffi::OsString::from)
+            rex_variables(names.map(std::ffi::OsString::from)),
+            left_out.map(std::ffi::OsString::from).collect::<Vec<_>>()
         );
     }
 
@@ -3996,7 +4001,7 @@ mod tests {
         }
         assert!(ran.none(), "a rex command was run");
         assert!(
-            !rex.records.every("").is_ok_and(|kept| !kept.is_empty()),
+            rex.records.every("") == Ok(vec![]),
             "an identity was claimed for a refused open"
         );
         let _ = fs::remove_dir_all(scratch);

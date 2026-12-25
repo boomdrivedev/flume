@@ -20,7 +20,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 /// The resolver, a place's steps run in a scratch home with the test's
-/// own `PATH`.
+/// own `PATH`, its terminals' records in memory.
 fn built_in(scratch: &Scratch) -> BuiltIn {
     let path = std::env::var("PATH").unwrap_or_default();
     let home = scratch.path("home");
@@ -33,6 +33,7 @@ fn built_in(scratch: &Scratch) -> BuiltIn {
             ("LANG", "C"),
         ],
     )
+    .with_terminal_records(FakeTerminalRecords::of_each())
 }
 
 /// A binding naming `merge_queue`, the place left to the one that needs

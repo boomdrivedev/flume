@@ -802,6 +802,7 @@ fn a_launch() {
         drive: Some("drv-a".into()),
         take_up: Some(Revision::new("5598233e9f0c2b3a5598233e9f0c2b3a5598233e")),
         priority_from: PriorityFrom::Launch,
+        id: Some("unit-7f3a".into()),
     });
     // A launch that names no drive writes none, and reads back with none
     // (a-places-drive-is-the-one-its-launch-names); and one that names no
@@ -816,6 +817,30 @@ fn a_launch() {
         serde_json::to_value(RecipientsFrom::RoleRun).unwrap(),
         serde_json::json!({"from": "role-run"})
     );
+}
+
+#[test]
+fn a_launchs_id_and_its_take_up_round_trip() {
+    let head = Revision::new("5598233e9f0c2b3a5598233e9f0c2b3a5598233e");
+    let json = serde_json::to_value(Launch::default()).expect("a launch as JSON");
+    assert!(json.get("id").is_none(), "{json}");
+    round_trips(Launch {
+        id: Some("unit-7f3a".into()),
+        take_up: Some(head.clone()),
+        ..Launch::default()
+    });
+    let mut place = held().place;
+    let json = serde_json::to_value(&place).expect("a place as JSON");
+    assert!(json.get("launch_id").is_none(), "{json}");
+    assert!(json.get("take_up").is_none(), "{json}");
+    place.launch_id = Some("unit-7f3a".into());
+    place.take_up = Some(head.clone());
+    round_trips(place);
+    round_trips(EndOf::Over {
+        over: Over::Dropped,
+        words: Some("its caller dropped it".into()),
+        head: Some(head),
+    });
 }
 
 #[test]

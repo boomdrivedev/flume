@@ -1334,6 +1334,36 @@ pub fn full() -> Vec<(&'static str, Answer)> {
             },
         ),
         (
+            "already_launched",
+            Answer::AlreadyLaunched {
+                launch_id: "unit-7f3a".into(),
+                place: "0af7651916cd43dd8448eb211c80319c".into(),
+                drive: "local".into(),
+                launch: LaunchFacts {
+                    name: "one".into(),
+                    kind: "flume/fix@2".into(),
+                    repository: Some("madswan/atlas".into()),
+                    branch: "fix/one".into(),
+                    base: "main".into(),
+                    launched_at: "2026-12-12T09:15:00Z".into(),
+                    stream: Some("work".into()),
+                    priority: Some(5),
+                    launch_id: Some("unit-7f3a".into()),
+                },
+                end: Some(EndedFacts {
+                    outcome: "dropped".into(),
+                    commit: None,
+                    ended_at: "2026-12-12T10:15:00Z".into(),
+                    launch_id: Some("unit-7f3a".into()),
+                    reason: Some("its caller dropped it".into()),
+                    head: Some(flume_fakes::commit(9).0),
+                }),
+                status: Some(place_status()),
+                mismatched_fields: vec!["brief".into()],
+                brief_compared: true,
+            },
+        ),
+        (
             "prompt",
             Answer::Prompt {
                 place: place.clone(),

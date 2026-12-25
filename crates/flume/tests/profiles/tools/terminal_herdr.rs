@@ -32,8 +32,8 @@
 //! unattended by the host's watch alone, whatever the plugin's state, no
 //! herdr command run to decide it. Under a scratch home of herdr's named
 //! sessions: two streams' sessions, a session name herdr refuses, a place
-//! tidied in two sessions, and attach: a stream's session started for a window's command, a client
-//! that command runs, the own session by its name or refused by its socket,
+//! tidied in two sessions, and attach: a stream's session started for a
+//! window's command, a client that command runs, the own session by its name or refused by its socket,
 //! a name herdr refuses, and herdr's app refused; and runs: a session not
 //! listed left so, a running session and the own session, a herdr that does
 //! not answer within the bound, and an own server held by its socket; and

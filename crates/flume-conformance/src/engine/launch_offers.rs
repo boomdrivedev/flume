@@ -903,7 +903,7 @@ fn a_refused_take_ends_refused(stream: Option<&str>, priority: i64, held: &str) 
     let names: Vec<&str> = events.iter().map(Event::name).collect();
     ensure_eq!(
         names,
-        vec!["v3.PlaceLaunched", "v1.PlaceEnded"],
+        vec!["v3.PlaceLaunched", "v10.PlaceEnded"],
         "the place's events"
     );
     for event in &events {

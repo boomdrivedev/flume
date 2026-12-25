@@ -292,7 +292,7 @@ fn a_lack_the_takes_launch_finds_ends_refused(_: &()) -> Outcome {
         outcomes,
         vec![
             ("v3.PlaceLaunched".to_string(), serde_json::Value::Null),
-            ("v1.PlaceEnded".to_string(), serde_json::json!("refused")),
+            ("v10.PlaceEnded".to_string(), serde_json::json!("refused")),
         ],
         "the place's events"
     );

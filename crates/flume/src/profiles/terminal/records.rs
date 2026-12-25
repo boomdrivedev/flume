@@ -22,7 +22,11 @@ pub fn beside_flume_host(state: &Path) -> RecordsOf {
     let store = crate::profiles::store::state_dir::StateDir::at(state);
     let clock = || {
         let now = SystemTime::now().duration_since(UNIX_EPOCH);
-        (now.map_or(0, |now| now.as_secs()), "terminal".to_string())
+        (
+            now.map_or(0, |now| now.as_secs()),
+            "terminal".to_string(),
+            None,
+        )
     };
     let kept = Terminals::new(Arc::new(drives), Arc::new(store), Arc::new(clock));
     Arc::new(move |terminal: &str| {

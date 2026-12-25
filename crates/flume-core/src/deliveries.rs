@@ -2028,14 +2028,16 @@ mod tests {
         // one `v4.Delivery` of flume's store of the host, keyed
         // `message/east/planner/<token>`, its one reader the address, none
         // in the store of `local` or of an attached drive, and given with
-        // `host` as the drive of its store; and a store of the host that
+        // `host` as the drive of its store, a path in its words as it was
+        // written, while no event of any drive's store holds them; and a store of the host that
         // speaks no version of deliveries records none, refusing the
         // message and naming `flume_host`
         // (a-message-to-a-roles-address-is-a-delivery-of-flumes-store-of-the-host).
         let (engine, fakes) = engine();
         let attached = fakes.drives.open("east");
+        let words = "the nightly job failed: read /Users/ada/work/spring/night.log";
         let key = engine
-            .record_message("east/planner", Some("ops"), "the nightly job failed")
+            .record_message("east/planner", Some("ops"), words)
             .unwrap();
         assert!(key.starts_with("message/east/planner/"), "{key}");
         assert_eq!(delivery_keys(&fakes.drives.host()), vec![key.clone()]);
@@ -2059,8 +2061,12 @@ mod tests {
         assert_eq!(message.readers, ["east/planner"]);
         assert_eq!(
             message.message,
-            "ops messages east/planner:\nthe nightly job failed"
+            format!("ops messages east/planner:\n{words}")
         );
+        for store in [&fakes.local, &attached] {
+            let events = format!("{:?}", store.events());
+            assert!(!events.contains("night.log"), "{events}");
+        }
 
         let (unspoken, fakes) = self::engine();
         fakes.drives.host().speak(&every_version_but(DELIVERIES));

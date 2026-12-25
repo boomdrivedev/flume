@@ -24,6 +24,23 @@ pub enum Answer {
     /// A launch's place, once its first stage is started or
     /// waiting (a-launch-answers-without-waiting-on-an-agent).
     Launched { place: PlaceStatus },
+    /// An ask of a launch whose id a place has already, which started
+    /// nothing: the id, the place's id in the store of its drive, its
+    /// launch, its end or null, its status or null where this host holds it
+    /// no more, the names of the fields in which the ask differs from the
+    /// launch, and whether the brief could be compared, which only a held
+    /// place has
+    /// (every-act-of-flume-is-safe-to-repeat).
+    AlreadyLaunched {
+        launch_id: String,
+        place: String,
+        drive: String,
+        launch: LaunchFacts,
+        end: Option<EndedFacts>,
+        status: Option<PlaceStatus>,
+        mismatched_fields: Vec<String>,
+        brief_compared: bool,
+    },
     /// The exact prompt a stage would be sent.
     Prompt {
         place: PlaceId,

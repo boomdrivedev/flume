@@ -731,15 +731,21 @@ pub fn window(name: &str, login: Option<&[(String, String)]>) -> Option<Arc<dyn 
 /// first engine (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
 /// Each wait of the core's on another tool's resident ends once `halt` is
 /// set, the halt of the process that builds it
-/// (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
-pub fn core(calls: ChildCall, halt: Halt) -> Result<Engine, String> {
+/// (no-wait-on-another-tool-holds-a-resident-past-its-bounds). Its terminals
+/// keep their records in `records`, flume host's own, where it is given, and
+/// otherwise read those of the host's flume host.
+pub fn core(calls: ChildCall, halt: Halt, records: Option<RecordsOf>) -> Result<Engine, String> {
     let config = HostConfig::of_host()?;
     let telemetry = crate::telemetry::held(config.telemetry.as_ref());
+    let mut profiles = BuiltIn::new(calls).with_halt(halt);
+    if let Some(records) = records {
+        profiles = profiles.with_terminal_records(records);
+    }
     Ok(core_over(
         &config::flume_state()?,
         config,
         host::recipient(),
-        BuiltIn::new(calls).with_halt(halt),
+        profiles,
     )?
     .with_telemetry(telemetry))
 }

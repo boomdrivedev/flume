@@ -56,7 +56,7 @@ pub struct WatchBegun {
 
 /// An engine's hold on one place's settle, which lets go of the host's
 /// lock over it once dropped, where it took one.
-struct Settling<'a> {
+pub(crate) struct Settling<'a> {
     engine: &'a Engine,
     place: PlaceId,
     lock: Option<RoomGuard>,
@@ -489,7 +489,7 @@ impl Engine {
     /// it does not wait; a hold that takes no lock where the engine holds
     /// it already, so a settle that settles its own place again takes it no
     /// second time (flume-host-decides-each-places-events-in-turn).
-    fn settling(&self, id: &PlaceId, waits: bool) -> Option<Settling<'_>> {
+    pub(crate) fn settling(&self, id: &PlaceId, waits: bool) -> Option<Settling<'_>> {
         if crate::lock(&self.settling).contains(id) {
             return Some(Settling {
                 engine: self,
@@ -657,7 +657,11 @@ impl Engine {
         };
         let held = read.state;
         match &held.phase {
-            Phase::Making { by } => return !self.host.alive(by) && self.undo(&held),
+            Phase::Making { by } if self.host.alive(by) => return false,
+            Phase::Making { .. } if self.finishes(&held) => return self.finish(&held),
+            Phase::Making { .. } => {
+                return self.undo(&held, "the command that launched it died");
+            }
             Phase::Over { .. } | Phase::Gone { .. } => return self.tidy_place(id, tidied),
             Phase::Tidied { .. } => return self.settle_tidied(id),
             Phase::Live => {}
@@ -886,24 +890,26 @@ impl Engine {
         self.ask(id, RoleRunOver { head }).unwrap_or(false)
     }
 
-    /// A place whose launching command is gone while it was made: what
-    /// was made is removed, so nothing of it is left. A base place's
+    /// A place whose launching command is gone while it was made, and that
+    /// is not finished ([`Engine::finishes`]), or that cannot be: what was
+    /// made is removed, so nothing of it is left. A branch that the launch
+    /// took up stays as it stands, with its record. A base place's
     /// branch is closed by the merge queue into its base, where its open
     /// made it, and nothing is asked of the place seam. A standing role's
     /// checkouts made so far, and what stands at its location, are removed
     /// by the place seam with no teardown, and no branch is removed. The
-    /// launch's end, `refused`, is committed before anything is removed,
+    /// launch's end, `refused`, for `why`, is committed before anything is removed,
     /// so no launch leaves a place the store reads as live. When the store
     /// refuses the end, nothing is removed, and the next settle tries
     /// again (a-launch-makes-one-place-whole-or-leaves-nothing).
-    fn undo(&self, held: &HeldState) -> bool {
+    pub(crate) fn undo(&self, held: &HeldState, why: &str) -> bool {
         let place = &held.place;
         let Ok(bound) = self.bound(place) else {
             return false;
         };
-        if let Err(why) = self.end_launch(&place.id, "the command that launched it died") {
+        if let Err(refused) = self.end_launch(&place.id, why) {
             self.log(&format!(
-                "the launch of {}, whose command died, was not undone: {why}",
+                "the launch of {}, refused since {why}, was not undone: {refused}",
                 place.id
             ));
             return false;
@@ -949,9 +955,11 @@ impl Engine {
             }
         }
         self.forget_worktree(&place.id);
-        bound
-            .place
-            .remove_branch(&place.repository, &place.branch, &place.base, None);
+        if place.take_up.is_none() {
+            bound
+                .place
+                .remove_branch(&place.repository, &place.branch, &place.base, None);
+        }
         self.remove_held(&place.id)
     }
 }

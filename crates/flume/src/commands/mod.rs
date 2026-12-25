@@ -672,6 +672,12 @@ struct LaunchArgs {
     /// worktree on that branch at that head, and no branch is cut.
     #[arg(long, value_name = "HEAD")]
     take_up: Option<String>,
+    /// An id of your own for this launch: 1 to 64 letters, digits, `_` and
+    /// `-`. The launch starts once for its id. Asked again with the same
+    /// id, flume starts nothing and answers with the place that the id has,
+    /// how it ended among the rest. A new try takes a new id.
+    #[arg(long, value_name = "ID")]
+    id: Option<String>,
 }
 
 /// What a command prints, where, and its exit status.
@@ -722,8 +728,13 @@ pub type Build = std::sync::Arc<dyn Fn() -> Result<Engine, String> + Send + Sync
 /// flume host gives the one that its stop sets, and every other command one
 /// that nothing sets
 /// (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
-pub type BuildOver =
-    std::sync::Arc<dyn Fn(ChildCall, Halt) -> Result<Engine, String> + Send + Sync>;
+/// flume host gives the records of its terminals too, which it alone writes,
+/// and every other command gives none: it reads those of flume host.
+pub type BuildOver = std::sync::Arc<
+    dyn Fn(ChildCall, Halt, Option<flume_seams::RecordsOf>) -> Result<Engine, String>
+        + Send
+        + Sync,
+>;
 
 /// How a command asks flume host to run it: what it said, or the words why
 /// flume host gave none ([`crate::served::command_at`]).
@@ -767,7 +778,7 @@ impl<'a> OwnCalls<'a> {
         &'b self,
         over: &'b BuildOver,
     ) -> impl Fn() -> Result<Engine, String> + 'b {
-        move || over(self.calls()?, Halt::default())
+        move || over(self.calls()?, Halt::default(), None)
     }
 }
 
@@ -2004,6 +2015,7 @@ fn launch_at(
         drive: args.drive.clone(),
         take_up: args.take_up.clone().map(Revision::new),
         priority_from: flume_seams::PriorityFrom::Launch,
+        id: args.id.clone(),
     })
 }
 
@@ -2146,6 +2158,29 @@ mod tests {
         assert_eq!(none.take_up, None);
     }
 
+    /// command-line's "An id on the command line": the launch the core is
+    /// given has the id that `--id` gives, and none with no `--id`.
+    #[test]
+    fn launch_passes_its_id_to_the_core() {
+        use clap::Parser;
+        let launched = |more: &[&str]| {
+            let words = ["flume", "launch", "--kind", "fix", "--name", "one"];
+            let cli = Cli::try_parse_from(words.iter().chain(more)).expect("the words parse");
+            let Command::Launch(args) = &cli.command else {
+                panic!("not a launch: {more:?}");
+            };
+            launch_at(
+                args,
+                &Caller::of_process(&|_| None),
+                "/r".into(),
+                "main".into(),
+            )
+            .expect("a launch")
+        };
+        assert_eq!(launched(&["--id", "try-1"]).id.as_deref(), Some("try-1"));
+        assert_eq!(launched(&[]).id, None);
+    }
+
     /// command-line's "A command's git": a command's core, built with a
     /// scratch state folder that does not stand, runs its git through the
     /// command's own child call, which the build makes with the folder:
@@ -2161,7 +2196,7 @@ mod tests {
         let given = std::sync::Arc::new(std::sync::Mutex::new(None::<ChildCall>));
         let over: BuildOver = {
             let (given, state) = (given.clone(), state.clone());
-            std::sync::Arc::new(move |calls: ChildCall, _: Halt| {
+            std::sync::Arc::new(move |calls: ChildCall, _: Halt, _| {
                 *given.lock().expect("the child call given") = Some(calls.clone());
                 crate::profiles::core_over(
                     &state,

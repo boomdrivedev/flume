@@ -1049,6 +1049,7 @@ fn the_runs_start(_: &()) -> Outcome {
             "FLUME_AGENT",
             "FLUME_PLACE",
             "FLUME_PLACE_ID",
+            "FLUME_RECIPIENT",
             "FLUME_STAGE"
         ],
         "the variables its record holds"
@@ -1108,6 +1109,7 @@ fn one_run_no_agent(_: &()) -> Outcome {
             "FLUME_AGENT",
             "FLUME_PLACE",
             "FLUME_PLACE_ID",
+            "FLUME_RECIPIENT",
             "FLUME_RECORD",
             "FLUME_SECRET",
             "FLUME_STAGE"
@@ -1134,6 +1136,11 @@ fn the_runs_place_id(_: &()) -> Outcome {
         command.env.get(flume_core::PLACE_ID_VARIABLE),
         Some(&store_id),
         "the run's FLUME_PLACE_ID"
+    );
+    ensure_eq!(
+        command.env.get(flume_core::RECIPIENT_VARIABLE),
+        Some(&world.address(&id)?),
+        "whom the run's commands act as"
     );
     let started: Vec<String> = world
         .drive

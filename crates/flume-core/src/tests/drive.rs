@@ -466,14 +466,17 @@ fn a_refused_take_names_the_stream_it_would_have_asked() {
             leases: vec![],
         };
         let place = "0af7651916cd43dd8448eb211c80319c";
-        let events = engine.refused_take(drive, &offer, place, &lease);
+        let events = engine.refused_take(drive, &offer, place, &lease, "no room");
         let names: Vec<&str> = events.iter().map(Event::name).collect();
         assert_eq!(
             names,
-            [name_of::<v3::PlaceLaunched>(), name_of::<v1::PlaceEnded>()]
+            [name_of::<v3::PlaceLaunched>(), name_of::<v10::PlaceEnded>()]
         );
         let launch = events[0].args();
         assert_eq!(launch["priority"], 4, "the offer's priority");
+        let end = events[1].args();
+        assert_eq!(end["words"]["words"], "no room", "why it was refused");
+        assert_eq!(end["launch"], lease.launch.as_str(), "the launch's id");
         launch["stream"].clone()
     };
     assert_eq!(asked("drv-a", Some("work")), "work", "the offer's stream");

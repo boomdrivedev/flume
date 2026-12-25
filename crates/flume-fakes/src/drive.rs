@@ -1,7 +1,8 @@
 use crate::{lock, Log};
+use flume_events::v10::ActKind;
 use flume_seams::host_store as host;
 use flume_seams::{
-    delivery_of, unanswered_of, ControlFacts, Controls, DriveStore, DriveStores, Event,
+    delivery_of, unanswered_of, ControlFacts, Controls, DriveStore, DriveStores, Event, Halted,
     HostRecords, MoveFacts, NumberedEvent, OfferFacts, Offers, PlaceFacts, Places, StoreSync,
     HOST_STORE, LAUNCH_AND_END_EVENTS, LOCAL_DRIVE,
 };
@@ -10,6 +11,10 @@ use std::sync::{Arc, Mutex};
 
 /// The id of the store the fake is unless a test names another.
 const LOCAL: &str = "flume_local";
+
+/// The words that a caller ends with where a test stops flume host beside an
+/// act.
+pub const STOPS: &str = "flume host stops beside the act";
 
 /// The version that places are decided in.
 const DECIDED: u32 = 10;
@@ -117,6 +122,48 @@ struct DriveState {
     sync: Option<StoreSync>,
     /// Each commit asked, with whether it was taken.
     commits: Vec<(Vec<Event>, bool)>,
+    /// Where flume host stops beside the next act of a kind, where a test
+    /// set it, with the act once it began.
+    stop: Option<(ActKind, StopAt, Option<String>)>,
+}
+
+/// Where flume host stops beside an act.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StopAt {
+    /// The act is decided and nothing of it is written.
+    BeforeItsEvent,
+    /// The event that begins it stands, and it has not run.
+    BeforeItsRun,
+    /// It has run, and its end is not written.
+    BeforeItsEnd,
+}
+
+impl DriveState {
+    /// Whether flume host stops at the commit of `events`: before it is
+    /// taken where `taken` is false, and once it is otherwise.
+    fn stops(&mut self, events: &[Event], taken: bool) -> bool {
+        let Some((kind, at, began)) = &mut self.stop else {
+            return false;
+        };
+        let begins = events.iter().find_map(|event| match event {
+            Event::ActStarted(of) if of.kind == *kind => Some(of.act.to_string()),
+            _ => None,
+        });
+        let stops = match (*at, taken) {
+            (StopAt::BeforeItsEvent, false) | (StopAt::BeforeItsRun, true) => begins.is_some(),
+            (StopAt::BeforeItsEnd, false) => events.iter().any(|event| {
+                matches!(event, Event::ActEnded(of) if Some(&*of.act) == began.as_deref())
+            }),
+            _ => false,
+        };
+        if taken && began.is_none() {
+            *began = begins;
+        }
+        if stops {
+            self.stop = None;
+        }
+        stops
+    }
 }
 
 impl Default for FakeDriveStore {
@@ -160,6 +207,17 @@ impl FakeDriveStore {
     /// made old.
     pub fn after_next_registered(&self, act: impl FnOnce() + Send + 'static) {
         lock(&self.after_registered).push(Box::new(act));
+    }
+
+    /// flume host stops at `at` beside the next act of `kind`: the commit
+    /// there ends its caller through [`Halted::end`].
+    pub fn stop_beside(&self, kind: ActKind, at: StopAt) {
+        lock(&self.state).stop = Some((kind, at, None));
+    }
+
+    /// Whether a stop that a test set has not come yet.
+    pub fn stop_is_due(&self) -> bool {
+        lock(&self.state).stop.is_some()
     }
 
     /// The next commit is refused in `words`, and takes nothing.
@@ -502,6 +560,10 @@ impl DriveStore for FakeDriveStore {
         let names: Vec<&str> = events.iter().map(Event::name).collect();
         self.log.push(format!("commit {}", names.join(" ")));
         let mut state = lock(&self.state);
+        if state.stops(events, false) {
+            drop(state);
+            Halted::end(STOPS.into());
+        }
         let holding = state
             .refuse_holding
             .iter()
@@ -544,6 +606,10 @@ impl DriveStore for FakeDriveStore {
             state.unsettled.extend(taken);
         } else {
             state.events.extend(taken);
+        }
+        if state.stops(events, true) {
+            drop(state);
+            Halted::end(STOPS.into());
         }
         Ok(count)
     }

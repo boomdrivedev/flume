@@ -460,16 +460,18 @@ fn stand_in_flume() {
         return;
     };
     let words: Vec<String> = serde_json::from_str(&words).expect("the command's words");
-    let build: commands::BuildOver = std::sync::Arc::new(|calls, _| {
+    let build: commands::BuildOver = std::sync::Arc::new(|calls, _, records| {
         let home = std::env::var("HOME").unwrap_or_default();
         let state = config::flume_state()?;
+        let mut profiles = BuiltIn::with_login(calls.clone(), &[("HOME", &home)]);
+        if let Some(records) = records {
+            profiles = profiles.with_terminal_records(records);
+        }
         core_with(
             &state,
             HostConfig::of_host()?,
             flume::host::recipient(),
-            Arc::new(StandIn(
-                BuiltIn::with_login(calls.clone(), &[("HOME", &home)]).over(&state),
-            )),
+            Arc::new(StandIn(profiles.over(&state))),
             calls,
             Some(vec![("HOME".into(), home)]),
         )

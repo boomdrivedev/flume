@@ -791,12 +791,23 @@ fn a_notice_reaches_a_fixs_agent_at_work() {
     // A fix's agent works, its first act not done, when it is messaged, on
     // a host whose settings name nothing of an inbox. It takes the notice
     // between that act and the next, reads the message by `flume inbox
-    // --confirm`, which names no recipient, and the fix lands
+    // --confirm`, which names no recipient, and the fix lands. Its session
+    // stands in a terminal whose own environment names `ops` as the
+    // recipient. The outcome that another place owes `ops` still waits once
+    // the agent confirmed what it read
     // (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
     let walk = Walk::new("walk-notice-fix");
     let (go, read) = (walk.signal("go"), walk.signal("inbox.json"));
     let place = walk.launch("fix", "one", &["--brief", "fix the parser"]);
-    let agent = walk.start_agent(
+    let owes = walk.launch(
+        "fix",
+        "two",
+        &["--brief", "fix the lexer", "--recipient", "ops"],
+    );
+    walk.flume(&["drop", "fix--two", "--force"]);
+    let owed = |status: &Value| status["ends"][0]["pending_for"].clone();
+    assert_eq!(owed(&walk.status(&owes)), json!(["ops"]));
+    let agent = walk.start_agent_with(
         &place,
         json!([
             { "wait_for": go },
@@ -804,6 +815,7 @@ fn a_notice_reaches_a_fixs_agent_at_work() {
             { "write": { "path": "parser.rs", "text": "fn parse() {}\n" } },
             { "bash": "git add -A && git commit --quiet -m 'fix the parser'" },
         ]),
+        &[("FLUME_RECIPIENT", "ops")],
     );
     walk.until(&place, "its agent at work", |status| {
         stage(status, "code")["state"] == "begun"
@@ -837,6 +849,9 @@ fn a_notice_reaches_a_fixs_agent_at_work() {
         LOOK,
         "{given}"
     );
+    let messages = given["inbox"]["messages"].as_array().map(Vec::len);
+    assert_eq!(messages, Some(1), "its own message alone: {given}");
+    assert_eq!(owed(&walk.status(&owes)), json!(["ops"]), "ops' outcome");
     until_landed(&walk, &place);
     assert_eq!(
         walk.on_remote("parser.rs").as_deref(),

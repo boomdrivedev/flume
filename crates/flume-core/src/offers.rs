@@ -16,11 +16,14 @@
 //! (flume-host-launches-a-place-only-from-the-first-settled-take-of-its-lease).
 //! It drops a place of its own whose launch the settled order offers at a
 //! newer lease (a-host-has-no-runner,
-//! a-launch-granted-again-starts-from-its-base).
+//! a-launch-granted-again-starts-from-its-base). Once a place of a launch
+//! landed, on any host and under any lease, it drops each other place of its
+//! own of that launch, and takes and declines no offer of it.
 
 use crate::launch::{Lack, Lacking, Resolving};
-use crate::machine::words::of_host;
+use crate::machine::words::{clean, of_host, Known};
 use crate::{lock, Engine, RoomWanted};
+use flume_events::v10;
 use flume_seams::*;
 use std::collections::BTreeSet;
 use std::sync::Mutex;
@@ -46,7 +49,7 @@ impl LeaseLapses {
 /// each decline it committed, by its launch, its lease's number and its
 /// lack; each place it launched from a take, by its id in the store; each
 /// launch from a take that flume refused, with its words; each place it
-/// dropped for a replaced lease, by its id in the store; and what it says
+/// dropped for a replaced lease or a landing of its launch, by its id in the store; and what it says
 /// in its log of each offer it left, by its launch and its lease's number,
 /// with why.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -63,6 +66,26 @@ pub struct OffersDecided {
 /// read is none.
 fn after(at: &str, now: Seconds) -> bool {
     rfc3339_read(at).is_some_and(|at| at > now)
+}
+
+/// The places of the launch `launch` with no end, of `places`.
+fn working_on<'a>(
+    launch: &'a str,
+    places: &'a [PlaceFacts],
+) -> impl Iterator<Item = &'a PlaceFacts> {
+    places.iter().filter(move |place| {
+        place.ended.is_none() && place.lease.as_ref().is_some_and(|of| of.launch == launch)
+    })
+}
+
+/// The end of the first place of the launch `launch` that landed, of
+/// `places`.
+fn landing_of<'a>(launch: &str, places: &'a [PlaceFacts]) -> Option<&'a EndedFacts> {
+    places
+        .iter()
+        .filter(|place| place.lease.as_ref().is_some_and(|of| of.launch == launch))
+        .filter_map(|place| place.ended.as_ref())
+        .find(|ended| ended.outcome == "landed")
 }
 
 impl Engine {
@@ -89,7 +112,10 @@ impl Engine {
     /// (every-act-of-flume-is-safe-to-repeat). Before all else of an
     /// offer, it drops each place of its own whose launch the offer offers
     /// at a newer lease, as `flume drop` drops it, its `PlaceEnded`
-    /// `dropped` committed under its own lease first. It answers what it
+    /// `dropped` committed under its own lease first. Where a place of the
+    /// offer's launch landed, it drops each other place of its own of the
+    /// launch in the same way, whatever its lease, and passes over the
+    /// offer. It answers what it
     /// took, declined, launched, dropped and left, or why the store's
     /// offers cannot be read.
     pub fn decide_offers(&self, of: &str, host: &str) -> Result<OffersDecided, String> {
@@ -110,6 +136,10 @@ impl Engine {
             vec![]
         };
         for offer in &offers {
+            if let Some(landed) = landing_of(&offer.launch, &places) {
+                self.drop_landed(of, offer, landed, &places, &mut decided);
+                continue;
+            }
             if !self.drop_replaced(of, offer, &places, &mut decided) {
                 continue;
             }
@@ -212,17 +242,22 @@ impl Engine {
         places: &[PlaceFacts],
         decided: &mut OffersDecided,
     ) -> bool {
-        let replaced = places.iter().filter(|place| {
-            place.ended.is_none()
-                && place
-                    .lease
-                    .as_ref()
-                    .is_some_and(|lease| lease.launch == offer.launch && lease.number < offer.lease)
-        });
+        let words = format!(
+            "planning offered its launch {} again, at lease {}",
+            offer.launch, offer.lease
+        );
         let mut read = true;
-        for place in replaced {
-            let held = match self.held_here(of, &place.id) {
-                Ok(held) => held,
+        for place in working_on(&offer.launch, places) {
+            if !place
+                .lease
+                .as_ref()
+                .is_some_and(|lease| lease.number < offer.lease)
+            {
+                continue;
+            }
+            let id = match self.standing_here(of, &place.id) {
+                Ok(Some(id)) => id,
+                Ok(None) => continue,
                 Err(why) => {
                     decided.left.push((
                         offer.launch.clone(),
@@ -233,13 +268,7 @@ impl Engine {
                     continue;
                 }
             };
-            let standing =
-                held.filter(|held| matches!(held.phase, Phase::Making { .. } | Phase::Live));
-            let Some(held) = standing else {
-                continue;
-            };
-            let id = held.place.id.clone();
-            let answer = self.drop_place(&id, true);
+            let answer = self.drop_for(&id, true, None, &words);
             match answer.refusal() {
                 None => {
                     self.log(&format!(
@@ -256,6 +285,72 @@ impl Engine {
             }
         }
         read
+    }
+
+    /// Drops each place of this host's in the drive `of` that `places`, the
+    /// store's, holds with no end and that works on `offer`'s launch, of
+    /// which another place ended as `landed` says. Each is settled first, so
+    /// one that landed too reads its own landing and ends by it. A place that
+    /// cannot be read or dropped is said, and tried again at the next
+    /// decision.
+    fn drop_landed(
+        &self,
+        of: &str,
+        offer: &OfferFacts,
+        landed: &EndedFacts,
+        places: &[PlaceFacts],
+        decided: &mut OffersDecided,
+    ) {
+        let at = landed
+            .commit
+            .as_ref()
+            .map_or(String::new(), |commit| format!(" at {commit}"));
+        let words = format!(
+            "another place of its launch {} landed{at}",
+            offer.launch
+        );
+        let mut left = |why: String| {
+            let words = format!("a place of a launch that landed was not dropped: {why}");
+            decided
+                .left
+                .push((offer.launch.clone(), offer.lease, words));
+        };
+        for place in working_on(&offer.launch, places) {
+            match self.standing_here(of, &place.id) {
+                Ok(Some(id)) => {
+                    self.settle_place(&id);
+                }
+                Ok(None) => continue,
+                Err(why) => {
+                    left(why);
+                    continue;
+                }
+            }
+            let id = match self.standing_here(of, &place.id) {
+                Ok(Some(id)) => id,
+                Ok(None) => continue,
+                Err(why) => {
+                    left(why);
+                    continue;
+                }
+            };
+            match self.drop_for(&id, true, None, &words).refusal() {
+                None => {
+                    self.log(&format!("dropped the place {id}: {words}"));
+                    decided.dropped.push(place.id.clone());
+                }
+                Some(why) => left(format!("the place {id}: {why}")),
+            }
+        }
+    }
+
+    /// The path of the place `id` of the drive `of` where this computer
+    /// holds it and its work is not over, or why it cannot be read.
+    fn standing_here(&self, of: &str, id: &str) -> Result<Option<PlaceId>, String> {
+        let held = self.held_here(of, id)?;
+        Ok(held
+            .filter(|held| matches!(held.phase, Phase::Making { .. } | Phase::Live))
+            .map(|held| held.place.id.clone()))
     }
 
     /// Launches the place `place` of the host's first settled take of
@@ -339,7 +434,7 @@ impl Engine {
                 let ended = if launched {
                     String::new()
                 } else {
-                    match drive.commit(&self.refused_take(of, offer, place, &lease)) {
+                    match drive.commit(&self.refused_take(of, offer, place, &lease, &words)) {
                         Ok(_) => String::new(),
                         Err(why) => {
                             format!("; flume's store {} refused its end: {why}", drive.id())
@@ -363,8 +458,8 @@ impl Engine {
     /// kind and repository, the base offered, else the clone's default
     /// branch, else `HEAD`, no branch, the offer's priority and the stream
     /// that the launch would have asked in the drive `of`
-    /// ([`Engine::stream_asked`]), then its `PlaceEnded` `refused`, both at
-    /// the host's time, to commit as one
+    /// ([`Engine::stream_asked`]), then its `PlaceEnded` `refused` with
+    /// `words`, why flume refused it, both at the host's time, to commit as one
     /// (a-places-end-reaches-the-cloud-as-an-event-in-flumes-store). The
     /// launch is of version 3: one of version 10 states the revision, the
     /// kind's file and the settings that a launch settled, and this one
@@ -375,6 +470,7 @@ impl Engine {
         offer: &OfferFacts,
         place: &str,
         lease: &LeaseFacts,
+        words: &str,
     ) -> Vec<Event> {
         let offered = &offer.offer;
         let at = rfc3339_of(self.host.now());
@@ -404,7 +500,7 @@ impl Engine {
             .read_named(&offered.kind)
             .map_or_else(|_| offered.kind.clone(), |named| named.name);
         let stream = self.stream_asked(offered.stream.as_deref(), &repository, &kind, of);
-        let mut facts = PlaceFacts::launched(
+        let facts = PlaceFacts::launched(
             place,
             Some(lease.clone()),
             LaunchFacts {
@@ -416,17 +512,37 @@ impl Engine {
                 launched_at: at.clone(),
                 stream: Some(stream.name),
                 priority: Some(offered.priority),
+                launch_id: Some(lease.launch.clone()),
             },
         );
-        facts.ended = Some(EndedFacts {
-            outcome: "refused".to_string(),
-            commit: None,
-            ended_at: at,
-        });
+        let known = Known {
+            repository: folder,
+            home: self.host.login("HOME"),
+            ..Known::default()
+        };
+        let ended = v10::PlaceEnded {
+            at: at.into(),
+            cause: self.new_id(32).into(),
+            commit: None::<String>.into(),
+            head: None::<String>.into(),
+            launch: Some(lease.launch.clone()).into(),
+            lease: Some(v10::LeaseOrNoneInner {
+                launch: lease.launch.clone().into(),
+                number: lease.number.into(),
+            })
+            .into(),
+            outcome: v10::Ended::Refused,
+            place: place.to_string().into(),
+            words: Some(v10::TextOrNoneInner {
+                file: None::<String>.into(),
+                words: clean(words, &known).words.into(),
+            })
+            .into(),
+        };
         facts
             .launched_event()
             .into_iter()
-            .chain(facts.ended_event())
+            .chain([ended.into()])
             .collect()
     }
 
@@ -533,6 +649,7 @@ impl Engine {
             stream: offered.stream.clone(),
             intent: offered.intent.clone(),
             drive: Some(of.to_string()),
+            id: Some(offer.launch.clone()),
             ..Launch::default()
         })
     }

@@ -101,7 +101,8 @@ fn tools() -> Value {
                     "stream": text("The stream the place runs in."),
                     "intent": text("The intent the place serves."),
                     "drive": text("The drive whose store holds the place, by its id; the host's own, `local`, where no attachment of the host names it."),
-                    "take_up": text("The head of the branch that the launch takes up: the full id of the head of the branch that the launch's kind and name give, whoever made it, which a refusal of a launch over a branch that stands names.")
+                    "take_up": text("The head of the branch that the launch takes up: the full id of the head of the branch that the launch's kind and name give, whoever made it, which a refusal of a launch over a branch that stands names."),
+                    "id": text("An id of the caller's own for this launch: 1 to 64 letters, digits, `_` and `-`. The launch starts once for its id: asked again with it, flume starts nothing and answers with the place that the id has and how it ended. A new try takes a new id.")
                 },
                 "required": ["kind", "name"],
                 "additionalProperties": false
@@ -181,6 +182,7 @@ fn words(name: &str, arguments: &Value) -> Option<Vec<String>> {
                 ("intent", "intent"),
                 ("drive", "drive"),
                 ("take_up", "take-up"),
+                ("id", "id"),
             ] {
                 flag(&mut words, key, long);
             }
@@ -770,6 +772,29 @@ mod tests {
             ),
             Some(
                 ["launch", "--kind", "fix", "--name", "one", "--drive", "drv-a"]
+                    .map(str::to_string)
+                    .to_vec()
+            )
+        );
+    }
+
+    /// command-line's "An id over MCP": the `launch` tool's input takes
+    /// `id`, a string, which the tool turns into `--id`.
+    #[test]
+    fn the_launch_tools_input_takes_an_id() {
+        let tools = tools();
+        let launch = tools
+            .as_array()
+            .expect("the tools")
+            .iter()
+            .find(|tool| tool["name"] == "launch")
+            .expect("the launch tool");
+        assert_eq!(launch["inputSchema"]["properties"]["id"]["type"], "string");
+        let asked = json!({"kind": "fix", "name": "one", "id": "try-1"});
+        assert_eq!(
+            words("launch", &asked),
+            Some(
+                ["launch", "--kind", "fix", "--name", "one", "--id", "try-1"]
                     .map(str::to_string)
                     .to_vec()
             )

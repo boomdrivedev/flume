@@ -55,6 +55,7 @@ pub mod relay;
 pub mod repeating_stages;
 pub mod requests;
 pub mod restart;
+pub mod stops;
 pub mod role_waking;
 pub mod running_through;
 pub mod selected;
@@ -95,6 +96,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     every.extend(place_line::scenarios());
     every.extend(tidying::scenarios());
     every.extend(restart::scenarios());
+    every.extend(stops::scenarios());
     every.extend(observations::scenarios());
     every.extend(late_opens::scenarios());
     every.extend(deliveries::scenarios());

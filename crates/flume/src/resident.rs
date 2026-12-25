@@ -2223,6 +2223,7 @@ pub fn lock(state: &std::path::Path) -> Result<std::fs::File, String> {
 #[allow(clippy::too_many_arguments)]
 pub async fn serves<Q: Subscribes>(
     build: Build,
+    opened: Arc<Opened>,
     queue: Q,
     every: Seconds,
     folders: &weir_resident::store::Folders,
@@ -2235,11 +2236,11 @@ pub async fn serves<Q: Subscribes>(
 ) -> Result<(), String> {
     let state = folders.state.as_path();
     let say = subject(lines.clone());
-    // flume host's slots of its open stores. Each core that flume host
-    // builds takes them (reads-go-through-the-resident). Each commit that
-    // a store takes moves `changed`.
-    let (changed, following) = watch::channel(0u64);
-    let opened = Arc::new(Opened::moving(changed.clone()));
+    // `opened` is flume host's slots of its open stores. Each core that
+    // flume host builds takes them (reads-go-through-the-resident). Each
+    // commit that a store takes moves `changed`.
+    let changed = opened.changed.clone();
+    let following = changed.subscribe();
     let keeps = DriveLead::new(
         build.clone(),
         folders.clone(),
@@ -2435,9 +2436,10 @@ pub async fn serves<Q: Subscribes>(
 /// host gives their bound, as no setting gives the merge queue's resident
 /// its bound for its git: a departure from workers-within-their-tools-limit
 /// and one-worker-limit-per-tool. Otherwise it answers the words that name
-/// the folder.
+/// the folder. Each core's terminals keep their records in `records`.
 pub async fn children(
     over: BuildOver,
+    records: flume_seams::RecordsOf,
     state: &std::path::Path,
     tasks: &Tasks,
 ) -> Result<(Children, crate::git::ChildCall, Build), String> {
@@ -2460,7 +2462,7 @@ pub async fn children(
     Ok((
         children,
         given,
-        Arc::new(move || over(calls.clone(), halt.clone())),
+        Arc::new(move || over(calls.clone(), halt.clone(), Some(records.clone()))),
     ))
 }
 
@@ -2531,6 +2533,19 @@ pub fn host<Q: Subscribes>(over: BuildOver, queue: Q, every: Seconds) -> Result<
     }
 }
 
+/// The records of flume host's terminals, in its store of the host, which
+/// `opened` gives once it is open. Every core shares them, so that two writes
+/// of one record never meet.
+fn terminal_records(opened: Arc<Opened>, state: &std::path::Path) -> flume_seams::RecordsOf {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let clock: flume_core::Clock = Arc::new(|| {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH);
+        (now.map_or(0, |now| now.as_secs()), "terminal".into(), None)
+    });
+    let texts = Arc::new(crate::profiles::store::state_dir::StateDir::at(state));
+    flume_core::machine::terminals::Terminals::new(opened, texts, clock).of_each()
+}
+
 /// flume host's run once it has started: it owns its children of flume's
 /// state folder `state` and serves, until a SIGTERM or a SIGINT, whose
 /// number it gives once its tasks have stopped; else the words of what
@@ -2563,7 +2578,9 @@ fn hosted<Q: Subscribes>(
             let mut interrupt = signal(SignalKind::interrupt())
                 .map_err(|error| format!("listening for SIGINT: {error}"))?;
             let tasks = Tasks::new();
-            let (children, calls, build) = match children(over, state, &tasks).await {
+            let opened = Arc::new(Opened::default());
+            let records = terminal_records(opened.clone(), state);
+            let (children, calls, build) = match children(over, records, state, &tasks).await {
                 Ok(owned) => owned,
                 Err(why) => {
                     end(&tasks).await;
@@ -2583,7 +2600,8 @@ fn hosted<Q: Subscribes>(
             let lines: Say = Arc::new(|line| eprintln!("{line}"));
             let checkouts = crate::host::keeping_of_host(calls.clone());
             let served = serves(
-                build, queue, every, &folders, &socket, accounts, checkouts, calls, &tasks, lines,
+                build, opened, queue, every, &folders, &socket, accounts, checkouts, calls,
+                &tasks, lines,
             );
             if let Err(why) = served.await {
                 end(&tasks).await;
@@ -3370,7 +3388,7 @@ mod tests {
             let state = kit.state().to_path_buf();
             let over: BuildOver = {
                 let (given, state) = (given.clone(), state.clone());
-                Arc::new(move |calls: crate::git::ChildCall, _: Halt| {
+                Arc::new(move |calls: crate::git::ChildCall, _: Halt, _| {
                     *given.lock().expect("the child call given") = Some(calls.clone());
                     crate::profiles::core_over(
                         &state,
@@ -3380,7 +3398,7 @@ mod tests {
                     )
                 })
             };
-            let (owned, _, build) = children(over, &state, kit.tasks())
+            let (owned, _, build) = children(over, flume_fakes::FakeTerminalRecords::of_each(), &state, kit.tasks())
                 .await
                 .expect("flume host's children");
             let mut count = owned.count();
@@ -3494,8 +3512,8 @@ mod tests {
                 ),
             )
             .expect("the leftover's record");
-            let over: BuildOver = Arc::new(|_, _| Err("this test builds no core".into()));
-            children(over, kit.state(), kit.tasks())
+            let over: BuildOver = Arc::new(|_, _, _| Err("this test builds no core".into()));
+            children(over, flume_fakes::FakeTerminalRecords::of_each(), kit.state(), kit.tasks())
                 .await
                 .expect("flume host's children");
             // SAFETY: kill reads its two integer arguments; signal 0 sends
@@ -3665,6 +3683,7 @@ mod tests {
             let tasks = kit.tasks().scope();
             serves(
                 fake_core(Arc::default(), Arc::default()),
+                Arc::new(Opened::default()),
                 Driven::default(),
                 3600,
                 &folders_of(&kit),
@@ -3706,6 +3725,7 @@ mod tests {
             let tasks = kit.tasks().scope();
             let refused = serves(
                 fake_core(Arc::default(), Arc::default()),
+                Arc::new(Opened::default()),
                 Driven::default(),
                 3600,
                 &folders_of(&kit),
@@ -3753,6 +3773,7 @@ mod tests {
             let tasks = kit.tasks().scope();
             serves(
                 fake_core(Arc::default(), Arc::default()),
+                Arc::new(Opened::default()),
                 Driven::default(),
                 3600,
                 &folders_of(&kit),
@@ -5617,12 +5638,12 @@ mod tests {
             let given = Arc::new(Mutex::new(Vec::<Halt>::new()));
             let over: BuildOver = {
                 let given = given.clone();
-                Arc::new(move |_, halt| {
+                Arc::new(move |_, halt, _| {
                     given.lock().unwrap().push(halt);
                     Ok(flume_conformance::engine::world::World::new().engine())
                 })
             };
-            let (_children, _, build) = children(over, kit.state(), kit.tasks())
+            let (_children, _, build) = children(over, flume_fakes::FakeTerminalRecords::of_each(), kit.state(), kit.tasks())
                 .await
                 .expect("flume host's children");
             let _cores = (build().expect("a core"), build().expect("another"));

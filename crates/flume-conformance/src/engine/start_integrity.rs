@@ -222,6 +222,7 @@ fn the_record_holds_no_value(_: &()) -> Outcome {
             "AGENT_TOKEN",
             "FLUME_AGENT",
             "FLUME_PLACE",
+            "FLUME_RECIPIENT",
             "FLUME_STAGE"
         ],
         "the variables the record names"
@@ -234,7 +235,16 @@ fn the_record_holds_no_value(_: &()) -> Outcome {
     );
     let held = world.held(&id).ok_or("no held state")?;
     let location = &held.place.location;
+    let address = world.address(&id)?;
+    let who = World::identity("fix", "one", "code", 1);
+    let (command, _) = world.terminal.opened(&who).ok_or("no agent opened")?;
+    ensure_eq!(
+        command.env.get(flume_core::RECIPIENT_VARIABLE),
+        Some(&address),
+        "whom the agent's commands act as"
+    );
     for (name, value) in [
+        ("FLUME_RECIPIENT", address.as_str()),
         ("AGENT_HOME", "/s/work-1"),
         ("AGENT_TOKEN", TOKEN),
         ("FLUME_AGENT", start.identity.to_string().as_str()),
@@ -331,7 +341,13 @@ fn what_the_program_withholds_is_left_out(_: &()) -> Outcome {
     let record = code_start(&world, &id)?.start_record;
     ensure_eq!(
         record.env.keys().map(String::as_str).collect::<Vec<_>>(),
-        vec!["AGENT_HOME", "FLUME_AGENT", "FLUME_PLACE", "FLUME_STAGE"],
+        vec![
+            "AGENT_HOME",
+            "FLUME_AGENT",
+            "FLUME_PLACE",
+            "FLUME_RECIPIENT",
+            "FLUME_STAGE"
+        ],
         "the variables the record names"
     );
     let who = World::identity("fix", "one", "code", 1);
