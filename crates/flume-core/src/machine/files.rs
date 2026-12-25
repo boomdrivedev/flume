@@ -1,0 +1,72 @@
+//! What each material of a place holds as JSON, by the event that names it
+//! ([`super::materials`]). An event says a fact, and its material what only
+//! the computer that runs the place needs of it, such as the file that gave
+//! it. A field that a file lacks reads as its type's default.
+
+use flume_seams::*;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// `PlaceLaunched.kind_file`: the kind as the launch read it, and the files
+/// that it came from.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct KindFile {
+    pub kind: Kind,
+    #[serde(default)]
+    pub from: Option<KindFrom>,
+}
+
+/// `PlaceLaunched.settings_file`: the settings that the launch and the
+/// repository gave, and what else of the launch only this computer reads.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SettingsFile {
+    pub settings: BTreeMap<String, Settings>,
+    pub every_stage: Settings,
+    pub repository_settings: KindSettings,
+    pub repository_agents: Settings,
+    /// The recipients' source with its file, whose path no event of a drive
+    /// holds.
+    pub recipients_from: Option<RecipientsFrom>,
+    /// The intent with the folder of a base's repository.
+    pub intent: Option<IntentKey>,
+    /// The kind that the place's fixes are launched as, with its files.
+    pub fixes_as: Option<FixKind>,
+    /// The folder of the place that this one is a fix of, or that its notes
+    /// are of.
+    pub of_place: Option<PlaceId>,
+    /// The newest entry of the branch that the merge queue held at the
+    /// launch.
+    pub before: Option<String>,
+}
+
+/// `StageStarted.start_file`: what the start's agent runs under.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StartFile {
+    pub settings: Settings,
+    pub start_record: StartRecord,
+    pub from: BTreeMap<String, Given>,
+    pub pool_from: Option<PoolFrom>,
+    pub group: Option<GroupHeld>,
+    pub label: Option<LabelHeld>,
+    pub terminal: Option<ProfileHeld>,
+    pub own: Option<OwnHeld>,
+    /// Boom's entry at the start, with why where it was not read.
+    pub boom: Option<BoomEntry>,
+}
+
+/// `SessionAdded.declaration_file`: one session of a statechart's stage.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Declaration {
+    /// The stage's name as the place lists it.
+    pub name: String,
+    #[serde(default)]
+    pub file: Option<String>,
+    pub declared: Stage,
+    #[serde(default)]
+    pub command: Vec<String>,
+    /// The words of the work that sent the place back to the stage.
+    #[serde(default)]
+    pub sent_back: Option<String>,
+}

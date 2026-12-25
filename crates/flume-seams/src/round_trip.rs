@@ -94,17 +94,15 @@ fn stage() -> Stage {
     Stage {
         name: "code".into(),
         prompt: "{{brief}}".into(),
-        conversation: false,
+        policy: Policy::Auto,
         deliverables: vec![Deliverable::Commits, Deliverable::TasksTicked],
         agents: vec![settings(), Settings::default()],
-        waits: true,
         quiet_limit: Some(45 * 60),
         send_back_to: Some("code".into()),
         send_back_limit: Some(3),
         makes: vec!["preview".into(), "spike".into()],
         repeats: true,
         hibernates: false,
-        proposes: vec![],
     }
 }
 
@@ -2155,7 +2153,8 @@ fn talk() -> HeldState {
 fn hibernated_talk() -> HeldState {
     let mut state = held();
     state.place.kind.stages[0].name = "talk".into();
-    state.place.kind.stages[0].conversation = true;
+    state.place.kind.stages[0].policy = Policy::Manual;
+    state.place.kind.stages[0].deliverables = vec![];
     state.place.kind.stages[0].hibernates = true;
     let stage = &mut state.stages[0];
     stage.name = "talk".into();
@@ -2417,7 +2416,7 @@ fn a_proposing_stages_round_round_trips() {
     );
 
     let mut state = hibernated_talk();
-    state.place.kind.stages[0].proposes = vec!["narrative".into(), "decision".into()];
+    state.place.kind.stages[0].deliverables = vec![Deliverable::Claims];
     state.place.claims_origin = Some("elaboration:acme/study--cache".into());
     let stage = &mut state.stages[0];
     stage.round = Some(RoundHeld {
@@ -5701,15 +5700,13 @@ fn a_kind_with_its_stages() {
 fn a_stage_that_hibernates_and_its_hibernate_time() {
     let talk = Stage {
         name: "talk".into(),
-        conversation: true,
+        policy: Policy::Manual,
         deliverables: vec![],
-        waits: false,
         quiet_limit: None,
         send_back_to: None,
         send_back_limit: None,
         repeats: false,
         hibernates: true,
-        proposes: vec![],
         ..stage()
     };
     let research = Kind {
@@ -6057,10 +6054,11 @@ fn the_bare_kinds_reads_no_binding_held() {
 }
 
 #[test]
-fn the_six_deliverable_forms() {
+fn the_deliverable_forms() {
     for deliverable in [
         Deliverable::Commits,
         Deliverable::ChangeWritten,
+        Deliverable::Claims,
         Deliverable::TasksTicked,
         Deliverable::ChangeArchived,
         Deliverable::Report {
@@ -6240,41 +6238,28 @@ fn a_stage_held_before_it_could_repeat() {
     assert!(!state.place.kind.stages[0].repeats, "a place held before");
 }
 
-/// A stage written before it could propose reads as proposing nothing and
-/// writes back the same, and one that proposes keeps its kinds of claims
-/// in the order written
-/// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+/// Who ends a stage: a talk is manual with no deliverable, a stage that
+/// delivers claims has its round for the person's word, and a manual stage
+/// with any other deliverable has the place wait for its caller's
+/// (a-stages-end-takes-the-policy-auto-or-manual).
 #[test]
-fn a_stage_held_before_proposes_nothing() {
-    let written = serde_json::to_value(stage()).unwrap();
-    assert!(
-        written.get("proposes").is_none(),
-        "a stage that proposes nothing leaves it out: {written}"
-    );
-    let before: Stage = serde_json::from_value(written.clone()).unwrap();
-    assert!(before.proposes.is_empty() && !before.proposes());
-    assert_eq!(serde_json::to_value(&before).unwrap(), written, "the same");
-    let mut state = serde_json::to_value(held()).unwrap();
-    assert!(state["place"]["kind"]["stages"][0]
-        .get("proposes")
-        .is_none());
-    let state: HeldState = serde_json::from_value(state.take()).unwrap();
-    assert!(
-        state.place.kind.stages[0].proposes.is_empty(),
-        "a place held before"
-    );
-
-    let proposing = Stage {
-        proposes: vec!["narrative".into(), "decision".into()],
-        ..stage()
+fn who_ends_a_stage() {
+    let ends = |policy, deliverables: &[Deliverable]| {
+        let stage = Stage {
+            policy,
+            deliverables: deliverables.to_vec(),
+            ..stage()
+        };
+        round_trips(stage.clone());
+        (stage.talk(), stage.proposes(), stage.waits_for_word())
     };
-    assert!(proposing.proposes());
-    let json = serde_json::to_value(&proposing).unwrap();
-    assert_eq!(
-        json["proposes"],
-        serde_json::json!(["narrative", "decision"])
-    );
-    round_trips(proposing);
+    let commits = &[Deliverable::Commits][..];
+    let claims = &[Deliverable::Claims][..];
+    assert_eq!(ends(Policy::Auto, commits), (false, false, false));
+    assert_eq!(ends(Policy::Manual, commits), (false, false, true));
+    assert_eq!(ends(Policy::Manual, claims), (false, true, false));
+    assert_eq!(ends(Policy::Auto, claims), (false, true, false));
+    assert_eq!(ends(Policy::Manual, &[]), (true, false, false));
 }
 
 #[test]

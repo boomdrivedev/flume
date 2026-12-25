@@ -35,9 +35,9 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_later_place_of_the_same_origin,
         },
         Scenario {
-            name: "sent notes: A kind that proposes nothing: a kind none of whose stages proposes is launched, and the drive's notes hold nothing for it, and the fake claim store records no call",
+            name: "sent notes: A kind that delivers no claims: a kind none of whose stages delivers claims is launched, and the drive's notes keep its origin, since its agent can propose",
             cites: &["2"],
-            run: a_kind_that_proposes_nothing,
+            run: a_kind_that_delivers_no_claims,
         },
         Scenario {
             name: "sent notes: A place launched before: a held place study--cache names the origin elaboration:acme/study--cache, its drive's notes hold no entry for it, and a caller keeping watch settles twice, and after the first settle the drive's notes hold the origin with that place, and the second settle writes no entry",
@@ -157,7 +157,7 @@ fn studying(world: &World) {
     world.bind_claims();
     world
         .kinds
-        .set_kinds(REPOSITORY, vec![study(&["narrative", "decision"])]);
+        .set_kinds(REPOSITORY, vec![study()]);
     stream_on(world, "east", None, 0);
 }
 
@@ -277,7 +277,7 @@ fn a_later_place_of_the_same_origin(_: &()) -> Outcome {
     kept_as(&world, &second, "cache", "trial")
 }
 
-fn a_kind_that_proposes_nothing(_: &()) -> Outcome {
+fn a_kind_that_delivers_no_claims(_: &()) -> Outcome {
     let world = World::new();
     studying(&world);
     world.kinds.set_kinds(
@@ -293,17 +293,15 @@ fn a_kind_that_proposes_nothing(_: &()) -> Outcome {
             .engine
             .launch(&launch("patch", "cache", Some("mend it"))),
     )?;
+    let notes = notes_of(&world, "local");
     ensure_eq!(
-        world.store.host_document(&HostKey::Notes {
-            drive: "local".into()
-        }),
-        None,
-        "the drive's notes"
-    );
-    ensure!(
-        world.claim_store.log.calls().is_empty(),
-        "the fake claim store was asked: {:?}",
-        world.claim_store.log.calls()
+        notes
+            .origins
+            .values()
+            .map(|kept| (kept.kind.as_str(), kept.place.clone()))
+            .collect::<Vec<_>>(),
+        vec![("patch", World::id("patch", "cache"))],
+        "the origins kept"
     );
     Ok(())
 }
@@ -693,7 +691,7 @@ fn the_place_launched_for_a_send(_: &()) -> Outcome {
         }),
         "the earlier place's stream"
     );
-    let mut again = study(&["narrative", "decision"]);
+    let mut again = study();
     again.version = 2;
     world.kinds.set_kinds(REPOSITORY, vec![again]);
     sent_on(&world, ORIGIN, 3712)?;
@@ -760,7 +758,7 @@ fn a_kind_its_launch_carried(_: &()) -> Outcome {
     world.kinds.set_kinds(REPOSITORY, vec![]);
     world
         .kinds
-        .set_declaration("study.toml", vec![study(&["narrative", "decision"])]);
+        .set_declaration("study.toml", vec![study()]);
     launched(&world.engine.launch(&Launch {
         declaration: Some("study.toml".into()),
         ..study_launch("cache", "main")

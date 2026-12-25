@@ -149,7 +149,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_scripted_title,
         },
         Scenario {
-            name: "streams: A stage that waits on its caller and one that waits for room: work, bounded at one and running one, gives a fix whose code waits for room in its queue, short of its room at its bound of one, and a chore whose kind has code wait in its waiting_on_caller, on its caller with since when, and personal gives neither",
+            name: "streams: A stage that waits on its caller and one that waits for room: work, bounded at one and running one, gives a fix whose code waits for room in its queue, short of its room at its bound of one, and a change whose kind has code wait in its waiting_on_caller, on its caller with since when, and personal gives neither",
             cites: &["56", "143"],
             run: a_streams_stages_on_their_callers,
         },
@@ -1421,7 +1421,7 @@ fn a_streams_stages_on_their_callers(_: &()) -> Outcome {
         }),
     );
     world.host.set_stream("personal", Some(Stream::default()));
-    world.has_wait("chore", &["code"]);
+    world.has_wait("change", &["code"]);
     let in_work = |kind: &str, name: &str| -> Result<PlaceId, String> {
         launched(&world.engine.launch(&Launch {
             stream: Some("work".into()),
@@ -1431,9 +1431,11 @@ fn a_streams_stages_on_their_callers(_: &()) -> Outcome {
         world.settle(&id);
         Ok(id)
     };
-    let running = in_work("fix", "running")?;
+    let held = in_work("change", "asks")?;
+    super::settling::write_change(&world, "asks");
     let since = world.host.now();
-    let held = in_work("chore", "asks")?;
+    world.settle(&held);
+    let running = in_work("fix", "running")?;
     world.host.advance(30);
     let waiting = in_work("fix", "waiting")?;
     ensure!(
@@ -1451,7 +1453,7 @@ fn a_streams_stages_on_their_callers(_: &()) -> Outcome {
             Some(StageState::WaitingOnCaller),
             Some(StageState::WaitingForRoom)
         ),
-        "the chore's code and the waiting one's"
+        "the change's code and the waiting one's"
     );
     let work = stream_status(&world, "work")?;
     ensure_eq!(

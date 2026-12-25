@@ -334,7 +334,7 @@ mod tests {
     use super::*;
     use crate::Defaults;
     use flume_fakes::*;
-    use flume_seams::{Binding, Deliverable, HeldFrom, Settings, Stage};
+    use flume_seams::{Binding, Deliverable, HeldFrom, Policy, Settings, Stage};
     use std::sync::Arc;
 
     /// An engine over fresh fakes, with its kinds, resolver and the merge
@@ -390,21 +390,19 @@ mod tests {
         kind.stages = vec![Stage {
             name: "work".into(),
             prompt: String::new(),
-            conversation: false,
+            policy: Policy::Auto,
             deliverables: if change {
                 vec![Deliverable::ChangeWritten]
             } else {
                 vec![Deliverable::Commits]
             },
             agents: vec![],
-            waits: false,
             quiet_limit: None,
             send_back_to: None,
             send_back_limit: None,
             makes: vec![],
             repeats: false,
             hibernates: false,
-            proposes: vec![],
         }];
         kind
     }

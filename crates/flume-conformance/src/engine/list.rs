@@ -25,9 +25,9 @@ use std::collections::BTreeMap;
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
         Scenario {
-            name: "list: a fix whose code agent works and a change whose kind has construct wait give `change--two · construct · waiting for a retry · waits on its caller` and `fix--one · code · working` under their repository",
+            name: "list: a fix whose code agent works and a change whose kind has code wait give `change--two · code · waiting for a retry · waits on its caller` and `fix--one · code · working` under their repository",
             cites: &["47", "56", "130", "200"],
-            run: a_working_fix_and_a_construct_that_waits,
+            run: a_working_fix_and_a_change_that_waits,
         },
         Scenario {
             name: "list: a change@2 place at its code stage's second group names its stage with no group, run or tasks, and a place being made names no stage",
@@ -232,21 +232,36 @@ fn submitted(world: &World, name: &str) -> Result<PlaceId, String> {
     Ok(id)
 }
 
-fn a_working_fix_and_a_construct_that_waits(_: &()) -> Outcome {
-    let world = World::new();
-    begun_fix(&world, "one")?;
-    world.has_wait("change", &["construct"]);
+/// A change named `name` whose construct delivered, its code waiting for
+/// its caller.
+fn code_of_change_waits(world: &World, name: &str) -> Outcome {
+    world.has_wait("change", &["code"]);
     launched(
         &world
             .engine
-            .launch(&launch("change", "two", Some("plan it"))),
+            .launch(&launch("change", name, Some("plan it"))),
     )?;
-    world.settle(&World::id("change", "two"));
+    let id = World::id("change", name);
+    world.settle(&id);
+    super::settling::write_change(world, name);
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::WaitingOnCaller),
+        "code"
+    );
+    Ok(())
+}
+
+fn a_working_fix_and_a_change_that_waits(_: &()) -> Outcome {
+    let world = World::new();
+    begun_fix(&world, "one")?;
+    code_of_change_waits(&world, "two")?;
     let (places, _) = list(&world)?;
     ensure_eq!(
         lines(&places),
         vec![
-            "change--two · construct · waiting for a retry · waits on its caller".to_string(),
+            "change--two · code · waiting for a retry · waits on its caller".to_string(),
             "fix--one · code · working".to_string(),
         ],
         "the places' lines"
@@ -266,7 +281,7 @@ fn a_working_fix_and_a_construct_that_waits(_: &()) -> Outcome {
     ensure_eq!(
         places[0].waits_on,
         Some(WaitsOn::Caller),
-        "whom the construct waits on"
+        "whom the change waits on"
     );
     Ok(())
 }
@@ -759,9 +774,7 @@ fn s108_the_list_of_fifty_places(_: &()) -> Outcome {
     world
         .agent
         .set_asking(&World::identity("fix", "ask", "code", 1), Reading::Yes);
-    world.has_wait("chore", &["code"]);
-    launched(&world.engine.launch(&launch("chore", "waits", Some("x"))))?;
-    world.settle(&World::id("chore", "waits"));
+    code_of_change_waits(&world, "waits")?;
     world.host.set_bound(Some(1));
     waiting_for_room(&world, "room")?;
     let repositories = [REPOSITORY, "/r/boats", "/r/docks"];
@@ -814,8 +827,8 @@ fn s108_the_list_of_fifty_places(_: &()) -> Outcome {
         ("fix--work", "fix--work · code · working"),
         ("fix--ask", "fix--ask · code · asking"),
         (
-            "chore--waits",
-            "chore--waits · code · waiting for a retry · waits on its caller",
+            "change--waits",
+            "change--waits · code · waiting for a retry · waits on its caller",
         ),
         (
             "fix--room",

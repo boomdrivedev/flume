@@ -60,20 +60,9 @@ impl Engine {
         if waits_on_round(&held) != Some(index) {
             return false;
         }
-        let read = match (&held.place.claims_origin, self.bound(&held.place)) {
-            (None, _) => RoundRead::CouldNotRead {
-                reason: "the place keeps no origin of its claims".into(),
-            },
-            (Some(_), Err(reason)) => RoundRead::CouldNotRead { reason },
-            (Some(origin), Ok(bound)) => match bound.claims {
-                Some(claims) => claims.round(origin, &held.place.drive),
-                None => RoundRead::CouldNotRead {
-                    reason: format!(
-                        "{} binds no claims profile to read the round through",
-                        held.place.repository
-                    ),
-                },
-            },
+        let read = match self.bound(&held.place) {
+            Err(reason) => RoundRead::CouldNotRead { reason },
+            Ok(bound) => self.round_of(&held, &bound),
         };
         match read {
             RoundRead::Waiting { versions } if !versions.is_empty() => {
@@ -163,7 +152,7 @@ impl Engine {
             return false;
         };
         let declared = held.declared(index);
-        let (state, head, report) = if declared.conversation {
+        let (state, head, report) = if declared.talk() {
             let head = self
                 .history
                 .head(&held.place.repository, &held.place.branch)

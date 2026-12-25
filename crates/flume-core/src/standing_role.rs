@@ -32,7 +32,7 @@ use flume_seams::*;
 /// Whether `kind` is a standing role's kind: one stage, a conversation
 /// its kind hibernates.
 pub(crate) fn standing_role(kind: &Kind) -> bool {
-    matches!(kind.stages.as_slice(), [stage] if stage.conversation && stage.hibernates)
+    matches!(kind.stages.as_slice(), [stage] if stage.talk() && stage.hibernates)
 }
 
 /// The parts of a stage's prompt nothing fills for a place with no
@@ -183,15 +183,7 @@ impl Engine {
         if let Some(reason) = refused {
             return Err(self.refuse_launch(id, reason));
         }
-        let first = &held.place.kind.stages[0];
-        if first.waits {
-            self.update(id, |held| {
-                held.stages[0].state = StageState::WaitingOnCaller;
-                Step::Write(())
-            });
-        } else {
-            self.start_stage(id, 0, None);
-        }
+        self.start_stage(id, 0, None);
         self.update(id, |held| {
             held.phase = Phase::Live;
             Step::Write(())

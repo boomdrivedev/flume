@@ -713,7 +713,7 @@ pub fn core(calls: ChildCall, halt: Halt) -> Result<Engine, String> {
 pub fn direct(state: &Path) -> Result<ChildCall, String> {
     std::fs::create_dir_all(state)
         .and_then(|()| weir_resident::children::Direct::new(state))
-        .map(|direct| Arc::new(direct) as ChildCall)
+        .map(|direct| ChildCall::of(Arc::new(direct)))
         .map_err(|error| {
             format!(
                 "flume's child call on its state folder {} could not be made: {error}",
@@ -1000,12 +1000,41 @@ pub async fn drive_store(
     attached: Option<weir_resident::sync::Attached>,
     tasks: &weir_resident::tasks::Tasks,
 ) -> Result<drive::livestore::LiveStoreDrive, String> {
+    opened(folders, drive, drive::livestore::DRIVE, attached, tasks).await
+}
+
+/// The computer's own store, `flume_host`, which holds the events of
+/// `flume-host-store` and the deliveries to the roles of this computer. No
+/// `host.toml` attaches it, so it has no backend and never syncs
+/// (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
+pub async fn host_store(
+    folders: &weir_resident::store::Folders,
+    tasks: &weir_resident::tasks::Tasks,
+) -> Result<drive::livestore::LiveStoreDrive, String> {
+    opened(
+        folders,
+        flume_seams::HOST_STORE,
+        drive::livestore::HOST,
+        None,
+        tasks,
+    )
+    .await
+}
+
+/// Opens the store of `drive`, which holds what `holds` says.
+async fn opened(
+    folders: &weir_resident::store::Folders,
+    drive: &str,
+    holds: drive::livestore::Holds,
+    attached: Option<weir_resident::sync::Attached>,
+    tasks: &weir_resident::tasks::Tasks,
+) -> Result<drive::livestore::LiveStoreDrive, String> {
     let mut opening = weir_resident::store::Opening::new(
         folders,
         flume_core::drive::STORE,
         drive,
-        drive::livestore::schema(),
-        drive::livestore::SPOKEN,
+        (holds.schema)(),
+        holds.spoken,
         weir_resident::store::Build::new(crate::version::REVISION, crate::version::BUILD),
     );
     opening.attached = attached;
@@ -1015,7 +1044,7 @@ pub async fn drive_store(
     Ok(drive::livestore::LiveStoreDrive::new(
         open,
         tokio::runtime::Handle::current(),
-        drive::livestore::SPOKEN.versions,
+        holds.versions,
     ))
 }
 

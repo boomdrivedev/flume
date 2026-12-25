@@ -271,7 +271,7 @@ impl Engine {
         let (held, index) = self.current_start(identity)?;
         let place = &held.place;
         let declared = held.declared(index);
-        if declared.conversation || !held.stages[index].state.running() {
+        if declared.talk() || !held.stages[index].state.running() {
             return None;
         }
         let start = held.stages[index].start.as_ref()?;
@@ -314,6 +314,10 @@ impl Engine {
         let change = bound.change.as_ref().map(|change| change.path(&place.name));
         let change = change.as_deref().unwrap_or("the place's change");
         let what = match declared.deliverables.first()? {
+            Deliverable::Claims => format!(
+                "claims: a version proposed {since} under the origin {}",
+                place.claims_origin.as_deref().unwrap_or("the place keeps")
+            ),
             Deliverable::Commits => format!(
                 "commits: a commit on {} made {since}",
                 place.branch

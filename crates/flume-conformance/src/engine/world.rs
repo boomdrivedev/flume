@@ -670,17 +670,18 @@ pub fn stage(name: &str, deliverable: Option<Deliverable>, prompt: &str) -> Stag
     Stage {
         name: name.into(),
         prompt: prompt.into(),
-        conversation: deliverable.is_none(),
+        policy: match deliverable {
+            None | Some(Deliverable::Claims) => Policy::Manual,
+            Some(_) => Policy::Auto,
+        },
         deliverables: deliverable.into_iter().collect(),
         agents: vec![Settings::default()],
-        waits: false,
         quiet_limit: None,
         send_back_to: None,
         send_back_limit: None,
         makes: vec![],
         repeats: false,
         hibernates: false,
-        proposes: vec![],
     }
 }
 
@@ -1019,18 +1020,39 @@ impl World {
         }
     }
 
-    /// Has each stage of `stages` of flume's own kind `named`, at each
-    /// version the world holds, wait for its caller's retry.
+    /// Has each stage of `stages` of flume's own kind `named`, none of them
+    /// its first, wait for its caller's retry at each version the world
+    /// holds: the stage before it is manual
+    /// (a-stages-end-takes-the-policy-auto-or-manual).
     pub fn has_wait(&self, named: &str, stages: &[&str]) {
         let own = flumes_own()
             .into_iter()
             .filter(|kind| !newest(kind))
             .map(|mut kind| {
                 if kind.name == named {
-                    for stage in &mut kind.stages {
-                        stage.waits |= stages.contains(&stage.name.as_str());
+                    for next in 1..kind.stages.len() {
+                        if stages.contains(&kind.stages[next].name.as_str()) {
+                            kind.stages[next - 1].policy = Policy::Manual;
+                        }
                     }
                 }
+                kind
+            })
+            .collect();
+        self.kinds.set_own(own);
+    }
+
+    /// Has the first stage of a place of flume's own kind `named`, launched
+    /// into `repository`, stand unstarted until a retry names it: the
+    /// readiness fails, and the kind starts no stage in an unready place.
+    pub fn stands_unready(&self, repository: &str, named: &str) {
+        self.place
+            .set_readiness(repository, &[("install", false, "no network")]);
+        let own = flumes_own()
+            .into_iter()
+            .filter(|kind| !newest(kind))
+            .map(|mut kind| {
+                kind.starts_unready &= kind.name != named;
                 kind
             })
             .collect();

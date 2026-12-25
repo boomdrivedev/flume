@@ -91,10 +91,10 @@ pub fn direct(state: &Path) -> flume::git::ChildCall {
 pub fn calls() -> flume::git::ChildCall {
     let state = Scratch::new("state");
     let direct = weir_resident::children::Direct::new(&state.root).expect("the test's child call");
-    std::sync::Arc::new(OwnState {
+    flume::git::ChildCall::of(std::sync::Arc::new(OwnState {
         direct,
         _state: state,
-    })
+    }))
 }
 
 /// A `Direct` that owns its scratch state folder.
@@ -107,8 +107,9 @@ impl weir_resident::children::Run for OwnState {
     fn output(
         &self,
         call: weir_resident::children::Call,
+        halt: &weir_resident::children::Halt,
     ) -> std::io::Result<weir_resident::children::Ended> {
-        self.direct.output(call)
+        self.direct.output(call, halt)
     }
 }
 

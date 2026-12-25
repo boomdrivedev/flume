@@ -457,6 +457,17 @@ impl Engine {
         };
         match stage.deliverables.first() {
             None | Some(Deliverable::Unreadable { .. }) => (false, None),
+            Some(Deliverable::Claims) => (
+                proposed_since(
+                    self.round_of(held, bound),
+                    &asked,
+                    held.stages[index]
+                        .round
+                        .as_ref()
+                        .and_then(|round| round.taken),
+                ),
+                None,
+            ),
             Some(Deliverable::Commits) => (
                 self.history.holds_since(&place.repository, head, since),
                 None,
@@ -493,6 +504,25 @@ impl Engine {
                     .in_commit_since(&place.repository, head, since, path);
                 (committed, committed.then(|| path.clone()))
             }
+        }
+    }
+
+    /// The person's round on the origin that the place `held` holds keeps,
+    /// read once through the claims profile its binding names, or why it
+    /// cannot be read.
+    pub(crate) fn round_of(&self, held: &HeldState, bound: &Bound) -> RoundRead {
+        let place = &held.place;
+        match (&place.claims_origin, &bound.claims) {
+            (None, _) => RoundRead::CouldNotRead {
+                reason: "the place keeps no origin of its claims".into(),
+            },
+            (Some(origin), Some(claims)) => claims.round(origin, &place.drive),
+            (Some(_), None) => RoundRead::CouldNotRead {
+                reason: format!(
+                    "{} binds no claims profile to read the round through",
+                    place.repository
+                ),
+            },
         }
     }
 
@@ -853,3 +883,21 @@ pub(crate) fn shown(screen: &str) -> String {
         .trim_matches('\n')
         .to_string()
 }
+/// Whether `round` holds a version proposed since the ask `asked`: one that
+/// still waits, or an act of the person or the author on one, in an entry
+/// after the ask's and after the last round that the stage took, `taken`
+/// (a-stages-end-takes-the-policy-auto-or-manual).
+fn proposed_since(round: RoundRead, asked: &Ask, taken: Option<u64>) -> bool {
+    match round {
+        RoundRead::Waiting { versions } => !versions.is_empty(),
+        RoundRead::Ended { acts, .. } => acts.iter().any(|act| {
+            taken.is_none_or(|taken| act.entry > taken)
+                && match &asked.boom {
+                    Some(BoomEntry::Read { entry }) => act.entry > *entry,
+                    _ => act.at >= asked.at,
+                }
+        }),
+        RoundRead::CouldNotRead { .. } => false,
+    }
+}
+

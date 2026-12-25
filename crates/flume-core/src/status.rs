@@ -417,7 +417,7 @@ impl Engine {
             }
         };
         let with_start = current.filter(|index| {
-            held.stages[*index].start.is_some() && !held.declared(*index).conversation
+            held.stages[*index].start.is_some() && !held.declared(*index).talk()
         });
         let base = base_place(&place.kind);
         let facts = bound
@@ -662,7 +662,7 @@ impl Engine {
                 end: stage.end.clone(),
                 refused_part: stage.refused_part.clone(),
                 refused_setting: stage.refused_setting.clone(),
-                conversation: declared.conversation,
+                conversation: declared.talk(),
                 group: change.and_then(|change| group_status(held, index, change)),
                 answers: session_answers(held, index),
                 hibernates: declared.hibernates,
@@ -1526,7 +1526,7 @@ mod tests {
             .expect("the fix kind");
         let check = Stage {
             name: "check".into(),
-            waits: true,
+            policy: Policy::Manual,
             ..fix.stages[0].clone()
         };
         fix.stages.push(check);

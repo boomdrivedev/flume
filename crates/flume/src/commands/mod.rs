@@ -1061,16 +1061,53 @@ fn attach_host(cloud: &str, code: &str, new_key: bool) -> Answer {
         Ok(accounts) => accounts,
         Err(reason) => return Answer::refused(reason),
     };
-    let store = weir_attach::credential_store();
-    attach::attach(
-        cloud,
-        code,
-        new_key,
-        &accounts,
-        &crate::host::machine_name(),
-        &attach::TheCloud,
-        store.as_deref().map_err(Clone::clone),
-    )
+    // The credential store's program runs as a child of this command, so
+    // the command has weir-resident's runtime and tasks until it answers.
+    let runtime = match weir_resident::tasks::runtime(1) {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            return Answer::refused(format!(
+                "no runtime could be built for the attach, and nothing was sent: {error}"
+            ))
+        }
+    };
+    let state = match crate::host::config::flume_state() {
+        Ok(state) => state,
+        Err(reason) => return Answer::refused(reason),
+    };
+    runtime.block_on(async {
+        let tasks = weir_resident::tasks::Tasks::new();
+        let children = std::fs::create_dir_all(&state);
+        let children = match children {
+            Ok(()) => weir_resident::children::Children::own(&state, &tasks, 1).await,
+            Err(error) => Err(error),
+        };
+        let answer = match children {
+            Ok(children) => {
+                let halt = Halt::default();
+                let store = weir_attach::credential_store(std::sync::Arc::new(children), &halt);
+                let store = store.await;
+                let machine = crate::host::machine_name();
+                let store = store.as_deref().map_err(Clone::clone);
+                attach::attach(
+                    cloud,
+                    code,
+                    new_key,
+                    &accounts,
+                    &machine,
+                    &attach::TheCloud,
+                    store,
+                )
+                .await
+            }
+            Err(error) => Answer::refused(format!(
+                "the attach could own no child in {}, and nothing was sent: {error}",
+                state.display()
+            )),
+        };
+        crate::resident::end(&tasks).await;
+        answer
+    })
 }
 
 /// The core's answer to the command, or the refusal naming what kept it

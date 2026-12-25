@@ -382,7 +382,7 @@ pub(crate) fn state_words(
             "asking"
         } else if state == StageState::Stuck {
             "stuck"
-        } else if held.declared(index).conversation {
+        } else if held.declared(index).talk() {
             "in conversation"
         } else if start.unread_since.is_some() {
             // The last settle could not read the agent, which is then not

@@ -102,12 +102,12 @@ fn fix(name: &str) -> Launch {
     launch("fix", name, Some("x"))
 }
 
-/// A fix named `name`, whose kind has code wait for its caller so that it
-/// delivers nothing, launched, a commit made on its branch, and the fix
+/// A fix named `name`, whose failed readiness keeps code from its start so
+/// that it delivers nothing, launched, a commit made on its branch, and the fix
 /// dropped and tidied, its branch kept: the place and the branch's head.
 fn kept(world: &World, name: &str) -> Result<(PlaceId, Revision), String> {
     let id = World::id("fix", name);
-    world.has_wait("fix", &["code"]);
+    world.stands_unready(REPOSITORY, "fix");
     launched(&world.engine.launch(&fix(name)))?;
     world.settle(&id);
     let branch = format!("fix/{name}");

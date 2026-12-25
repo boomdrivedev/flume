@@ -60,7 +60,7 @@
 use flume_events::name_of;
 use flume_seams::{
     AnswerFacts, CloudSync, ControlFacts, Controls, DriveStore, EndedFacts, Event, HoldFacts,
-    LaunchFacts, LeaseFacts, MoveAnswerFacts, MoveFacts, NumberedEvent, OfferFacts, Offers,
+    HostRecords, LaunchFacts, LeaseFacts, MoveAnswerFacts, MoveFacts, NumberedEvent, OfferFacts, Offers,
     PlaceFacts, Places, QuestionFacts, RoomWaitFacts, RunEndFacts, RunFacts, StageFacts, StoreSync,
     SyncFailure, LAUNCH_AND_END_EVENTS,
 };
@@ -503,6 +503,39 @@ impl ControlsWait {
     }
 }
 
+impl HostRecords for LiveStoreDrive {
+    fn registered(&self) -> Result<Vec<String>, String> {
+        rows(&self.store()?, REGISTERED, &[text(PLACED), text(PLACED), text(UNPLACED)])?
+            .iter()
+            .map(|row| needed(row, "place"))
+            .collect()
+    }
+
+    fn records_of(&self, place: &str) -> Result<Vec<flume_events::host::Event>, String> {
+        place_events(&self.store()?, place)?
+            .into_iter()
+            .map(|(name, args)| {
+                flume_events::host::Event::read(&name, args)
+                    .map_err(|refused| format!("flume's store {} holds {refused}", self.open.id()))
+            })
+            .collect()
+    }
+
+    fn record(&self, events: &[flume_events::host::Event]) -> Result<(), String> {
+        if events.is_empty() {
+            return Ok(());
+        }
+        let inputs = events
+            .iter()
+            .map(|event| event.input().map_err(|refused| refused.to_string()))
+            .collect::<Result<Vec<_>, String>>()?;
+        self.runtime
+            .block_on(self.open.commit(inputs))
+            .map(|_| ())
+            .map_err(|error| error.to_string())
+    }
+}
+
 impl DriveStore for LiveStoreDrive {
     fn id(&self) -> &str {
         self.open.id()
@@ -518,6 +551,17 @@ impl DriveStore for LiveStoreDrive {
 
     fn place(&self, id: &str) -> Result<Option<PlaceFacts>, String> {
         Ok(self.places_of(&BTreeSet::from([id.to_string()]))?.pop())
+    }
+
+    /// The place's rows of `place_events`, in one query.
+    fn events_of(&self, place: &str) -> Result<Vec<Event>, String> {
+        place_events(&self.store()?, place)?
+            .into_iter()
+            .map(|(name, args)| {
+                Event::read(&name, args)
+                    .map_err(|refused| format!("flume's store {} holds {refused}", self.open.id()))
+            })
+            .collect()
     }
 
     /// Each move with no answer, in one query of the moves.
@@ -971,6 +1015,28 @@ fn statement(sql: &str, binds: Vec<SqlValue>) -> SqlStatement {
 
 type Made = Result<Vec<SqlStatement>, MaterializeError>;
 
+/// Every event of a place, whole and in the store's order: what a place's
+/// state is built from
+/// (each-place-is-a-state-machine-built-from-its-events).
+fn place_events_table() -> Table {
+    Table::new("place_events")
+        .column(Column::integer("n").primary_key())
+        .column(Column::text("place"))
+        .column(Column::text("name"))
+        .column(Column::text("args"))
+        .index("events_of_a_place", &["place", "n"])
+}
+
+/// The row that keeps `event` whole among those of `place`.
+fn kept<E: livestore_schema::Event + serde::Serialize>(place: &str, event: &E) -> Made {
+    let args =
+        serde_json::to_string(event).map_err(|error| MaterializeError::Other(error.to_string()))?;
+    Ok(vec![statement(
+        r#"insert into "place_events" ("place", "name", "args") values (?, ?, ?)"#,
+        vec![text(place), text(E::NAME), text(&args)],
+    )])
+}
+
 fn lease_of(lease: &flume_events::v1::Lease) -> (SqlValue, SqlValue) {
     match &lease.0 {
         Some(lease) => (text(&lease.launch), number(lease.number)),
@@ -1042,10 +1108,81 @@ fn stage_ended(run_id: &str, end: i64, outcome: SqlValue, ended_at: &str) -> Sql
 /// (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds,
 /// a-refused-push-waits-on-its-copy-and-is-shown).
 pub const SPOKEN: weir_resident::check::Spoken = weir_resident::check::Spoken {
-    versions: flume_events::VERSIONS,
+    names: flume_events::NAMES,
     check: flume_events::check,
     makers: flume_events::MAKERS,
 };
+
+/// What one store of flume's holds: its schema, its events with their check,
+/// and the versions of a drive's events among them.
+#[derive(Clone, Copy)]
+pub struct Holds {
+    pub schema: fn() -> SchemaBuilder,
+    pub spoken: weir_resident::check::Spoken,
+    pub versions: &'static [u32],
+}
+
+/// The store of a drive.
+pub const DRIVE: Holds = Holds {
+    schema,
+    spoken: SPOKEN,
+    versions: flume_events::VERSIONS,
+};
+
+/// The computer's own store, whose one version of a drive's events is that of
+/// a delivery's.
+pub const HOST: Holds = Holds {
+    schema: host_schema,
+    spoken: HOST_SPOKEN,
+    versions: &[flume_events::DELIVERIES],
+};
+
+/// The computer's own store as it opens: the events of `flume-host-store`,
+/// and a delivery's four events, since a message to a role of this computer
+/// is recorded here. It has no backend, so no event of it names a maker that a
+/// cloud would check
+/// (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
+pub const HOST_SPOKEN: weir_resident::check::Spoken = weir_resident::check::Spoken {
+    names: &HOST_EVENTS,
+    check: host_check,
+    makers: &[],
+};
+
+/// The names of the events that the computer's own store holds.
+const HOST_EVENTS: [&str; flume_events::host::NAMES.len() + DELIVERY_EVENTS.len()] = {
+    let own = flume_events::host::NAMES;
+    let mut names = [""; flume_events::host::NAMES.len() + DELIVERY_EVENTS.len()];
+    let mut at = 0;
+    while at < names.len() {
+        names[at] = if at < own.len() {
+            own[at]
+        } else {
+            DELIVERY_EVENTS[at - own.len()]
+        };
+        at += 1;
+    }
+    names
+};
+
+/// Holds an event of the computer's own store to the file of its schema.
+fn host_check(name: &str, args: &Value) -> Result<(), flume_events::Refused> {
+    if DELIVERY_EVENTS.contains(&name) {
+        return flume_events::check(name, args);
+    }
+    flume_events::host::check(name, args)
+}
+
+/// The name of a place's registration on this computer, and of its end.
+const PLACED: &str = name_of::<flume_events::host::v1::PlaceRegistered>();
+const UNPLACED: &str = name_of::<flume_events::host::v1::PlaceUnregistered>();
+
+/// The places whose last registration no unregistration follows.
+const REGISTERED: &str = r#"select "place" from "place_events" as "last"
+     where "name" = ?
+       and not exists (select 1 from "place_events" as "later"
+                        where "later"."place" = "last"."place" and "later"."n" > "last"."n"
+                          and "later"."name" in (?, ?))
+     order by "place""#;
 
 /// The name of a live control's ask, which the profile reads from the
 /// store's log in its settled order.
@@ -1093,7 +1230,7 @@ const OFFER_EVENTS: [&str; 3] = [
 /// the build filling the store's tables
 /// (a-copy-names-its-build-by-the-default-of-an-empty-build-table).
 pub fn schema() -> SchemaBuilder {
-    use flume_events::{v1, v2, v3, v4, v5, v6, v7, v8, v9};
+    use flume_events::{v1, v10, v2, v3, v4, v5, v6, v7, v8, v9};
     Schema::builder()
         .table(places_table())
         .table(room_waits_table())
@@ -1105,6 +1242,7 @@ pub fn schema() -> SchemaBuilder {
         .table(leases_table())
         .table(controls_table())
         .table(control_answers_table())
+        .table(place_events_table())
         // A place's first launch makes its row, and the store keeps the
         // row. A launch again changes nothing.
         .materialize::<v1::PlaceLaunched, _>(|e, _| -> Made {
@@ -1359,7 +1497,8 @@ pub fn schema() -> SchemaBuilder {
         // A move's first answer sets the answer in its row. An answer again
         // changes nothing.
         .materialize::<v1::MoveAnswered, _>(|e, _| -> Made {
-            Ok(vec![statement(
+            let mut made = kept(&e.place, &e)?;
+            made.push(statement(
                 r#"update "moves" set "answer_done" = ?, "answer_words" = ?, "answer_host" = ?,
                      "answer_at" = ?
                    where "id" = ? and "place" = ? and "answer_at" is null"#,
@@ -1371,7 +1510,8 @@ pub fn schema() -> SchemaBuilder {
                     text(&e.id),
                     text(&e.place),
                 ],
-            )])
+            ));
+            Ok(made)
         })
         .materialize::<v1::LaunchOffered, _>(|e, _| -> Made {
             Ok(vec![statement(
@@ -1414,6 +1554,83 @@ pub fn schema() -> SchemaBuilder {
         .materialize::<v9::Confirmation, _>(|_, _| -> Made { Ok(vec![]) })
         .materialize::<v9::Known, _>(|_, _| -> Made { Ok(vec![]) })
         .materialize::<v9::MoveSigned, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<v9::LaunchOffered, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<v9::MergeRequested, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<v9::MergeCancelRequested, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<v9::MergeStatusChanged, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<v9::PlaceLaunched, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<v9::PlaceEnded, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<v10::AccountChanged, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::ActEnded, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::ActStarted, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::AgentDialogClosed, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::AgentDialogOpened, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::AgentHeadMoved, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::AgentOpened, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::AgentStarted, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::AnswerReceived, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::BaseRevisionChanged, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::CheckoutAdded, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::CheckoutMoveFailed, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::CheckoutMoved, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::ConversationCarryFailed, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::DecisionAnswered, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::FinishRequested, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::FixEnded, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::FixLaunched, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::ForecastChanged, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::LandingRefused, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::MoveClaimed, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::MoveTaken, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::PlaceCreated, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::PlaceEnded, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::PlaceLaunched, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::PlacePriorityChanged, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::PlaceRemoved, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::PlaceStreamChanged, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::PlaceTidied, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::PromotionPolicyRaised, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::PromptReceived, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::PromptSent, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::QuestionAnswered, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::QuestionAsked, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::ReadinessStepFinished, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::RetryRequested, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::RoleWakeFailed, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::RoleWoken, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::RoomWaitBegan, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::RoomWaitEnded, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::SessionAdded, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::SessionClosed, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::SessionIdled, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::SessionKeptOpen, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::StageEnded, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::StageEntered, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::StageHibernated, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::StageLimitPassed, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::StageRecovered, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::StageRefused, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::StageResumed, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::StageStarted, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::StageStopped, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::StageStuck, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::StartSettingsDiffered, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::StopRequested, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::SubmissionBlocked, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::SubmissionEnded, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::SubmissionQueued, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::SubmissionRequested, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::TakeEnded, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::TakeQueued, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::TakeRequested, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::TransitionApplied, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::WaitBegan, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::WaitChanged, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::WaitEnded, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::WaitLimitPassed, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::WaitStalled, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::WorkSaved, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::WorkSentBack, _>(|e, _| kept(&e.place, &e))
         // A lease's first take in the store's order takes its row, and a
         // later take of the same lease changes nothing. A rebase applies
         // the log again in the order the cloud fixed, so the row names the
@@ -1464,7 +1681,14 @@ pub fn schema() -> SchemaBuilder {
         // (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents).
         .materialize::<v1::LiveControlAnswered, _>(|e, _| -> Made {
             let host = e.host.as_deref().unwrap_or_default();
-            let mut made = vec![];
+            let args = serde_json::to_string(&e)
+                .map_err(|error| MaterializeError::Other(error.to_string()))?;
+            let mut made = vec![statement(
+                r#"insert into "place_events" ("place", "name", "args")
+                   select "place", ?, ? from "controls"
+                    where "id" = ? and "place" is not null"#,
+                vec![text(ANSWERED), text(&args), text(&e.id)],
+            )];
             if e.done {
                 made.push(statement(
                     r#"update "places"
@@ -1491,6 +1715,53 @@ pub fn schema() -> SchemaBuilder {
         })
 }
 
+/// The schema of the computer's own store, as LiveStore keeps it: every event
+/// of `flume-host-store`, and a delivery's four events, which the store's log
+/// alone holds
+/// (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
+pub fn host_schema() -> SchemaBuilder {
+    use flume_events::{host::v1 as host, v4};
+    Schema::builder()
+        .table(place_events_table())
+        .materialize::<v4::Delivery, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<v4::Handover, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<v4::Confirmation, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<v4::Known, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<host::AccountRead, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<host::AccountSpent, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<host::AgentLeft, _>(|e, _| kept(&e.place, &e))
+        .materialize::<host::AgentRead, _>(|e, _| kept(&e.place, &e))
+        .materialize::<host::AgentRecordFound, _>(|e, _| kept(&e.place, &e))
+        .materialize::<host::AgentRegistered, _>(|e, _| kept(&e.place, &e))
+        .materialize::<host::BranchKept, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<host::BranchReleased, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<host::CheckoutRegistered, _>(|e, _| kept(&e.place, &e))
+        .materialize::<host::CluesShown, _>(|e, _| kept(&e.place, &e))
+        .materialize::<host::ConversationProcessesRead, _>(|e, _| kept(&e.place, &e))
+        .materialize::<host::EntryPassedOver, _>(|e, _| kept(&e.place, &e))
+        .materialize::<host::NotesLaunchEnded, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<host::NotesLaunchOwed, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<host::NotesRead, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<host::OriginAdded, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<host::PlaceRegistered, _>(|e, _| kept(&e.place, &e))
+        .materialize::<host::PlaceUnregistered, _>(|e, _| kept(&e.place, &e))
+        .materialize::<host::ProcessTrackingEnded, _>(|e, _| kept(&e.place, &e))
+        .materialize::<host::ProcessTrackingStarted, _>(|e, _| kept(&e.place, &e))
+        .materialize::<host::RepositoriesChanged, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<host::ScreenRead, _>(|e, _| kept(&e.place, &e))
+        .materialize::<host::SessionNamed, _>(|e, _| kept(&e.place, &e))
+        .materialize::<host::StageOrdered, _>(|e, _| kept(&e.place, &e))
+        .materialize::<host::StreamDrained, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<host::StreamPaused, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<host::StreamResumed, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<host::SubmissionUnread, _>(|e, _| kept(&e.place, &e))
+        .materialize::<host::TerminalRecordChanged, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<host::TerminalRecordRemoved, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<host::TerminalUsed, _>(|e, _| kept(&e.place, &e))
+        .materialize::<host::WatchFinished, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<host::WatchStarted, _>(|_, _| -> Made { Ok(vec![]) })
+}
+
 // ---- the places, read from the tables ----
 
 fn rows(store: &Store, sql: &str, binds: &[SqlValue]) -> Result<Vec<Map<String, Value>>, String> {
@@ -1509,6 +1780,23 @@ fn whole(row: &Map<String, Value>, name: &str) -> Option<i64> {
 
 fn needed(row: &Map<String, Value>, name: &str) -> Result<String, String> {
     field(row, name).ok_or_else(|| format!("flume's store holds a row with no {name}: {row:?}"))
+}
+
+/// Each event that the table `place_events` keeps of `place`, its name with
+/// its arguments, in the store's order.
+fn place_events(store: &Store, place: &str) -> Result<Vec<(String, Value)>, String> {
+    rows(
+        store,
+        r#"select "name", "args" from "place_events" where "place" = ? order by "n""#,
+        &[text(place)],
+    )?
+    .iter()
+    .map(|row| {
+        let args = serde_json::from_str(&needed(row, "args")?)
+            .map_err(|error| format!("flume's store holds an event that is no JSON: {error}"))?;
+        Ok((needed(row, "name")?, args))
+    })
+    .collect()
 }
 
 /// The id of the place of the run `run_id`, where the store holds the run.
@@ -1807,9 +2095,12 @@ mod tests {
             OFFER_EVENTS,
             ["v1.LaunchOffered", "v1.LeaseTaken", "v5.LaunchDeclined"]
         );
-        // flume takes no offer of version 7 yet, whose parameters no launch
+        // flume takes no offer of versions 7 and 9 yet, whose parameters no launch
         // of flume's holds, and planning offers it none.
-        let offers = [name_of::<flume_events::v7::LaunchOffered>()];
+        let offers = [
+            name_of::<flume_events::v7::LaunchOffered>(),
+            name_of::<flume_events::v9::LaunchOffered>(),
+        ];
         // flume makes and reads a delivery's events in version 4 alone, so
         // no store of its own holds one of version 9.
         let deliveries = [
@@ -1850,6 +2141,45 @@ mod tests {
         assert_eq!(registered, named);
     }
 
+    /// host-store-schema's "The definition of the store of the host": the
+    /// computer's own store holds each event of `flume-host-store` and a
+    /// delivery's four, and no other, and its check knows each by its own
+    /// schema. No event's name is in both schemas.
+    #[test]
+    fn the_host_store_holds_its_own_schema_and_deliveries() {
+        let schema = host_schema().build();
+        let mut registered: Vec<&str> = schema
+            .events()
+            .iter()
+            .map(|event| event.name.as_str())
+            .collect();
+        registered.sort_unstable();
+        let mut named = flume_events::host::NAMES.to_vec();
+        named.extend(DELIVERY_EVENTS);
+        named.sort_unstable();
+        assert_eq!(registered, named);
+        let mut spoken = HOST_SPOKEN.names.to_vec();
+        spoken.sort_unstable();
+        assert_eq!(spoken, named);
+        for name in named {
+            let refused = (HOST_SPOKEN.check)(name, &serde_json::json!({}));
+            assert!(
+                matches!(refused, Err(flume_events::Refused::Failed { .. })),
+                "{name}: {refused:?}"
+            );
+        }
+        let event = |name: &str| name.split_once('.').expect("v<N>.<Name>").1.to_string();
+        let drives: Vec<String> = flume_events::NAMES.iter().map(|name| event(name)).collect();
+        for name in flume_events::host::NAMES {
+            assert!(!drives.contains(&event(name)), "{name} is in both schemas");
+        }
+        let unknown = (HOST_SPOKEN.check)("v10.PlaceEnded", &serde_json::json!({}));
+        assert!(
+            matches!(unknown, Err(flume_events::Refused::Unknown { .. })),
+            "{unknown:?}"
+        );
+    }
+
     /// Each part of weir-resident's health, built as weir's plain data, read
     /// as the profile reads it.
     #[test]
@@ -1870,6 +2200,8 @@ mod tests {
             token_refusal: Some("the store is not the host's".into()),
             push_refusal: None,
             last_answer: None,
+            head_refusal: None,
+            proof: None,
         }));
         let StoreSync::Cloud(cloud) = &sync else {
             panic!("the sync is not the cloud's: {sync:?}");
@@ -1924,7 +2256,7 @@ mod tests {
                     .await
                     .expect("the store opens");
             kit.tasks()
-                .core(move || {
+                .core(move |_| {
                     let mut events = vec![];
                     for n in 0..50 {
                         let mut place = numbered(n);

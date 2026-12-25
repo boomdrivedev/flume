@@ -158,15 +158,23 @@ pub(crate) fn after_roles(
 }
 
 /// The words a stage that proposes is given after its own text and before
-/// the way to stop short: the origin each claim it proposes names, the
-/// kinds of claims it proposes, in the order its kind writes them, and
+/// the way to stop short: the origin each claim it proposes names, and
 /// that flume then waits on the person's round on that origin and brings
 /// a send back to this session with the person's notes
 /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
-pub(crate) fn proposing_text(origin: &str, kinds: &[String]) -> String {
+pub(crate) fn proposing_text(origin: &str) -> String {
     format!(
-        "This stage proposes claims under the origin {origin}: name that origin on each claim you propose, and propose {}. Once you have proposed them and are done, flume waits on the person's round on {origin}, keeping this session; where the person sends your proposal back, flume brings the send back to this session with the person's notes, and you answer each note with a new version under the same origin.",
-        crate::launch::and_list(kinds.to_vec())
+        "This stage proposes claims under the origin {origin}: name that origin on each claim you propose. Once you have proposed them and are done, flume waits on the person's round on {origin}, keeping this session; where the person sends your proposal back, flume brings the send back to this session with the person's notes, and you answer each note with a new version under the same origin."
+    )
+}
+
+/// The words a talk is given at the same place where its place keeps an
+/// origin: what a claim it proposes names, and that the talk, once its
+/// caller finishes it, waits on the person's round while one still waits
+/// (a-stages-end-takes-the-policy-auto-or-manual).
+pub(crate) fn talk_text(origin: &str) -> String {
+    format!(
+        "A claim that you propose names the origin {origin}. Where one still waits once this talk is finished, flume waits on the person's round on {origin}, keeping this session; where the person sends your proposal back, flume brings the send back to this session with the person's notes, and you answer each note with a new version under the same origin."
     )
 }
 
@@ -280,6 +288,7 @@ pub(crate) fn render(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flume_seams::Policy;
 
     fn fill(words: Option<&str>) -> impl Fn(PromptPart) -> Option<String> + '_ {
         move |part| match part {
@@ -304,17 +313,15 @@ mod tests {
             declared: flume_seams::Stage {
                 name: "stages.test#2/3".into(),
                 prompt: String::new(),
-                conversation: false,
+                policy: Policy::Auto,
                 deliverables: vec![],
                 agents: vec![],
-                waits: false,
                 quiet_limit: None,
                 send_back_to: None,
                 send_back_limit: None,
                 makes: vec![],
                 repeats: false,
                 hibernates: false,
-                proposes: vec![],
             },
         };
         let template = "Session {{session}} tests {{file}}.";

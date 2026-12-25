@@ -3271,7 +3271,7 @@ fn store_with_no_flume_host_is_refused() {
     weir_resident::kit::run(weir_resident::kit::Setup::default(), |kit| async move {
         let user = kit.state().to_path_buf();
         kit.tasks()
-            .core(move || {
+            .core(move |_| {
                 let host = Host::with_no_flume_host("store-alone", &user);
                 std::fs::create_dir_all(host.state()).expect("flume's state folder");
                 let output = host
@@ -3311,7 +3311,7 @@ fn a_launch_with_no_flume_host_is_refused_before_it_acts() {
     weir_resident::kit::run(weir_resident::kit::Setup::default(), |kit| async move {
         let user = kit.state().to_path_buf();
         kit.tasks()
-            .core(move || {
+            .core(move |_| {
                 let host = Host::with_no_flume_host("launch-alone", &user);
                 std::fs::create_dir_all(host.state()).expect("flume's state folder");
                 let repository = repository("launch-alone", None);

@@ -3750,7 +3750,6 @@ fn the_row_follows_the_line() {
         "{{brief}} {{needs}}",
     );
     code.repeats = true;
-    code.waits = true;
     let repository = bound(&server, &world, vec![code]);
     // Code waits for its caller, its change is written on its branch, then
     // code is started at the head that holds it, at its first group.

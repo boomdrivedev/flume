@@ -29,7 +29,6 @@ impl ::std::convert::From<::std::string::String> for Channel {
     Debug
 )]
 #[event(name = "v6.DriveFollows")]
-#[serde(deny_unknown_fields)]
 pub struct DriveFollows {
     pub drive: DriveId,
     ///Each follow of the drive that stands, in the order they came to stand.
@@ -37,7 +36,6 @@ pub struct DriveFollows {
 }
 ///One follow: its id, the drive it follows and the channel.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-#[serde(deny_unknown_fields)]
 pub struct DriveFollowsFollowsItem {
     pub channel: Channel,
     pub followed: DriveId,

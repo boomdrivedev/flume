@@ -727,7 +727,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::Step;
     use flume_seams::{
-        AccountFrom, AccountHeld, Act, Binding, Dialog, Host, Identity, Prompt, Readiness,
+        AccountFrom, AccountHeld, Act, Binding, Dialog, Host, Identity, Policy, Prompt, Readiness,
         Revision, Secret, Settings, StageEnd, StageHeld, StartRecord, SubmissionHeld, Waiting,
         WaitingOn, STALL_AFTER,
     };
@@ -800,17 +800,15 @@ pub(crate) mod tests {
         flume_seams::Stage {
             name: "code".into(),
             prompt: "{{brief}}{{needs}}".into(),
-            conversation: false,
+            policy: Policy::Auto,
             deliverables: vec![flume_seams::Deliverable::Commits],
             agents: vec![Settings::default()],
-            waits: false,
             quiet_limit: None,
             send_back_to: None,
             send_back_limit: None,
             makes: vec![],
             repeats: false,
             hibernates: false,
-            proposes: vec![],
         }
     }
 

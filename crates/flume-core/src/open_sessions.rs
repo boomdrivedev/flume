@@ -173,7 +173,7 @@ impl Engine {
         let Some(by) = self.let_go_by(id, kept, &reading, hibernates) else {
             return false;
         };
-        let conversation = held.declared(kept.index).conversation;
+        let conversation = held.declared(kept.index).talk();
         let left = conversation && self.bare(id, start, &reading).is_some();
         let now = self.host.now();
         self.update(id, |held| {
@@ -265,7 +265,7 @@ impl Engine {
         }
         let reading = self.read_agent(id, start);
         if let Some(stands) = self.bare(id, start, &reading) {
-            if held.declared(kept.index).conversation {
+            if held.declared(kept.index).talk() {
                 // An agent the terminal brought back in a conversation's
                 // pane is left there, sent nothing and never ended by a
                 // settle: a person may be at it

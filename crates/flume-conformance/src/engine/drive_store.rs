@@ -1647,7 +1647,7 @@ fn a_start_commits_its_run_first(_: &()) -> Outcome {
 fn a_start_the_store_refuses(_: &()) -> Outcome {
     let world = World::new();
     let id = World::id("fix", "one");
-    world.has_wait("fix", &["code"]);
+    world.stands_unready(REPOSITORY, "fix");
     launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
     world.drive.refuse_holding(V8_STAGE_STARTED, Some(FULL));
     let opens = world.terminal.log.count("open");
@@ -1673,7 +1673,7 @@ fn a_start_the_store_refuses(_: &()) -> Outcome {
 
 /// drive-stores' "A start whose wait the store refuses too": while the store
 /// refuses each start and each begin of a wait, a retry of a code
-/// stage that waits for its caller, a fix round and a statechart kind's launch each write no wait and
+/// stage whose place is unready, a fix round and a statechart kind's launch each write no wait and
 /// open nothing, the retry answering the store's words; the settle once the
 /// store takes them again starts each stage, the fix round's with the merge
 /// queue's words
@@ -1682,7 +1682,7 @@ fn a_start_the_store_refuses(_: &()) -> Outcome {
 fn a_start_whose_wait_the_store_refuses(_: &()) -> Outcome {
     let world = World::new();
     let id = World::id("fix", "one");
-    world.has_wait("fix", &["code"]);
+    world.stands_unready(REPOSITORY, "fix");
     launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
     refuse_whole(&world, Some(FULL));
     let opens = world.terminal.log.count("open");
@@ -1929,10 +1929,12 @@ fn a_start_after_an_ended_agent_the_store_refuses(_: &()) -> Outcome {
 /// current and not reached, since the store refuses its retry's start and
 /// wait, and refuses them still.
 fn current_and_not_reached(world: &World) -> Result<PlaceId, String> {
+    let mut patch = super::world::patch_that_hibernates();
+    patch.starts_unready = false;
+    world.kinds.set_kinds(REPOSITORY, vec![patch]);
     world
-        .kinds
-        .set_kinds(REPOSITORY, vec![super::world::patch_that_hibernates()]);
-    world.has_wait("patch", &["code"]);
+        .place
+        .set_readiness(REPOSITORY, &[("install", false, "no network")]);
     launched(&world.engine.launch(&launch("patch", "one", Some("x"))))?;
     let id = World::id("patch", "one");
     refuse_whole(world, Some(FULL));

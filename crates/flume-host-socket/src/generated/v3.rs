@@ -29,7 +29,6 @@ impl ::std::convert::From<::std::string::String> for DriveId {
     Debug
 )]
 #[event(name = "v3.DriveRepositories")]
-#[serde(deny_unknown_fields)]
 pub struct DriveRepositories {
     pub drive: DriveId,
     ///Each repository registered to the drive.

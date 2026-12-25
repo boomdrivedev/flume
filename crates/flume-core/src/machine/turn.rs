@@ -1,0 +1,1658 @@
+//! One turn of a place: a message is decided on the place's state, and each
+//! change is the event that a method of [`Turn`] writes. The method applies
+//! the event at once ([`PlaceState::apply`]), so what is decided next in the
+//! turn reads it. The state can be changed in no other way
+//! (each-place-is-a-state-machine-built-from-its-events).
+//!
+//! A turn makes no call and reads no clock: its time, its cause and its new
+//! ids come with its message.
+
+use super::files::{Declaration, StartFile};
+use super::materials::{fingerprint, Text};
+use super::state::{spelled, PlaceState, Reads, Work};
+use super::words::{clean, holds_secret, Known};
+use flume_events::{host, v10, Event};
+use flume_seams::*;
+use serde::Serialize;
+use std::collections::BTreeMap;
+
+/// A text that an event of the turn names by its fingerprint.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Material {
+    pub fingerprint: String,
+    pub text: String,
+}
+
+/// What a turn is given beside the state and its message.
+pub struct Given<'a> {
+    pub now: Seconds,
+    /// The id of the request, the act or the look that the turn comes from.
+    pub cause: String,
+    /// The folders and the secrets that no event's words may hold.
+    pub known: Known,
+    pub reads: &'a dyn Reads,
+    /// A secret text that the host drew for this message. The turn makes
+    /// each new id from it and a count, so one message and one state give
+    /// one answer.
+    pub random: String,
+}
+
+pub struct Turn<'a> {
+    state: PlaceState,
+    given: Given<'a>,
+    /// The events for the store of the place's drive.
+    events: Vec<Event>,
+    /// The events for the host's own store.
+    local: Vec<host::Event>,
+    materials: BTreeMap<String, String>,
+    drawn: u32,
+}
+
+/// What a turn decided.
+#[derive(Debug, Default)]
+pub struct Written {
+    pub events: Vec<Event>,
+    pub local: Vec<host::Event>,
+    pub materials: Vec<Material>,
+}
+
+impl std::ops::Deref for Turn<'_> {
+    type Target = PlaceState;
+
+    fn deref(&self) -> &PlaceState {
+        &self.state
+    }
+}
+
+/// The materials that the turn made, before those that stand.
+struct With<'a> {
+    made: &'a BTreeMap<String, String>,
+    reads: &'a dyn Reads,
+}
+
+impl Reads for With<'_> {
+    fn file(&self, fingerprint: &str) -> Option<String> {
+        self.made
+            .get(fingerprint)
+            .cloned()
+            .map(super::materials::shown)
+            .or_else(|| self.reads.file(fingerprint))
+    }
+
+    fn standing(&self, kind: &Kind, chart: &ChartHeld) -> Option<(Vec<DecisionHeld>, bool)> {
+        self.reads.standing(kind, chart)
+    }
+}
+
+/// Writes the event `$name` of version 10, its time, its cause, its lease
+/// and its place filled.
+macro_rules! drive {
+    ($turn:ident, $name:ident { $($field:ident: $value:expr),* $(,)? }) => {{
+        // One match, so no value's words mean a field already read.
+        let event = match ($($value,)*) { ($($field,)*) => v10::$name {
+            at: rfc3339_of($turn.given.now).into(),
+            cause: $turn.given.cause.clone().into(),
+            lease: $turn.lease_field(),
+            place: $turn.state.id.clone().into(),
+            $($field: $field.into(),)*
+        }};
+        $turn.write(event.into())
+    }};
+}
+
+/// Writes the event `$name` of the host's own store, its time, its cause and
+/// its place filled.
+macro_rules! local {
+    ($turn:ident, $name:ident { $($field:ident: $value:expr),* $(,)? }) => {{
+        let event = match ($($value,)*) { ($($field,)*) => host::v1::$name {
+            at: rfc3339_of($turn.given.now).into(),
+            cause: $turn.given.cause.clone().into(),
+            place: $turn.state.id.clone().into(),
+            $($field: $field.into(),)*
+        }};
+        $turn.write_local(event.into())
+    }};
+}
+
+fn whole(n: usize) -> i64 {
+    i64::try_from(n).unwrap_or(i64::MAX)
+}
+
+fn big(n: u64) -> i64 {
+    i64::try_from(n).unwrap_or(i64::MAX)
+}
+
+fn time(at: Seconds) -> String {
+    rfc3339_of(at)
+}
+
+fn time_or(at: Option<Seconds>) -> Option<String> {
+    at.map(rfc3339_of)
+}
+
+fn revision_or(of: Option<&Revision>) -> Option<String> {
+    of.map(|of| of.0.clone())
+}
+
+/// `name` as an event may hold it: one line that opens with no `/` and has
+/// at most 200 characters, else its fingerprint.
+fn name(name: &str) -> String {
+    let fits = !name.is_empty()
+        && !name.starts_with('/')
+        && !name.contains(['\r', '\n'])
+        && name.chars().count() <= 200;
+    match fits {
+        true => name.to_string(),
+        false => fingerprint(name),
+    }
+}
+
+fn entries(of: &[Contester]) -> Vec<v10::Entry> {
+    of.iter()
+        .map(|entry| v10::Entry {
+            branch: Some(entry.from.clone())
+                .filter(|from| !from.is_empty())
+                .into(),
+            id: entry.id.clone().into(),
+        })
+        .collect()
+}
+
+/// `of`, a word of the state, as the event's type spells it.
+fn enumed<T: serde::de::DeserializeOwned>(of: &impl Serialize) -> T {
+    let word = spelled(of).replace('-', "_");
+    serde_json::from_value(serde_json::Value::String(word))
+        .expect("an event's type has each word of the state's")
+}
+
+pub fn fix_cause(of: &FixCause) -> v10::FixCause {
+    let (kind, head, onto, entry) = match of {
+        FixCause::Forecast { head, onto } => (
+            v10::FixCauseKind::Forecast,
+            Some(head.0.clone()),
+            Some(onto.0.clone()),
+            None,
+        ),
+        FixCause::Failed { submission } => {
+            (v10::FixCauseKind::SubmissionFailed, None, None, Some(submission))
+        }
+        FixCause::Conflicted { submission } => {
+            (v10::FixCauseKind::SubmissionConflicted, None, None, Some(submission))
+        }
+        FixCause::TakeConflicted { submission } => {
+            (v10::FixCauseKind::TakeConflicted, None, None, Some(submission))
+        }
+        FixCause::TakeFailed { submission } => {
+            (v10::FixCauseKind::TakeFailed, None, None, Some(submission))
+        }
+    };
+    v10::FixCause {
+        entry: entry.cloned().filter(|entry| !entry.is_empty()).into(),
+        head: head.into(),
+        kind,
+        onto: onto.into(),
+    }
+}
+
+pub fn work(of: &Work) -> v10::Work {
+    v10::Work {
+        channel: of.channel.clone().into(),
+        installation: of.installation.clone().into(),
+        name: of.name.clone().into(),
+        place: of.place.clone().into(),
+        repository: of.repository.clone().into(),
+        soak_time: of.soak_time.clone().into(),
+    }
+}
+
+/// A verdict's parts, as the end of a submission and of a take say it.
+struct Ending {
+    outcome: v10::Verdict,
+    commit: Option<String>,
+    words: Option<String>,
+    files: Vec<String>,
+    place_removed: bool,
+    branch_removed: bool,
+}
+
+fn ending(verdict: &Verdict) -> Ending {
+    let mut of = Ending {
+        outcome: v10::Verdict::Withdrawn,
+        commit: None,
+        words: None,
+        files: vec![],
+        place_removed: false,
+        branch_removed: false,
+    };
+    match verdict {
+        Verdict::Landed {
+            commit,
+            place_removed,
+            branch_removed,
+        } => {
+            of.outcome = v10::Verdict::Landed;
+            of.commit = Some(commit.0.clone());
+            (of.place_removed, of.branch_removed) = (*place_removed, *branch_removed);
+        }
+        Verdict::Failed { words } => {
+            of.outcome = v10::Verdict::Failed;
+            of.words = Some(words.clone());
+        }
+        Verdict::Conflict { files, words } => {
+            of.outcome = v10::Verdict::Conflict;
+            of.words = Some(words.clone());
+            of.files = files.clone();
+        }
+        Verdict::Withdrawn => {}
+        Verdict::Refused { reason } => {
+            of.outcome = v10::Verdict::Refused;
+            of.words = Some(reason.clone());
+        }
+    }
+    of
+}
+
+fn difference(of: &Unsettled) -> v10::SettingsDifference {
+    let names = |of: &[String]| of.iter().map(|of| name(of).into()).collect();
+    v10::SettingsDifference {
+        different: names(&of.different),
+        missing: names(&of.missing),
+        mode: of
+            .mode
+            .as_ref()
+            .map(|mode| mode.began.clone().unwrap_or(super::state::NO_MODE.to_string()))
+            .into(),
+        process: of.process.into(),
+        program: of.program.into(),
+        session: of.session.into(),
+    }
+}
+
+/// What a wait of the place is on, as its begin says it.
+#[derive(Clone, Debug, Default)]
+pub struct Wait {
+    pub on: &'static str,
+    pub stage: Option<String>,
+    pub run_id: Option<String>,
+    pub question: Option<String>,
+    pub on_move: Option<&'static str>,
+    pub since: Seconds,
+    pub words: Option<String>,
+    pub tasks: Vec<OwnTask>,
+    pub entries: Vec<Contester>,
+    pub contest: Option<ContestedHeld>,
+    /// The branch that the merge queue holds, its check and its file.
+    pub blocked: Option<(String, String, String)>,
+    pub round_from: Option<u64>,
+    pub origin: Option<String>,
+    pub work: Option<Work>,
+}
+
+/// A run's start, as its event says it.
+pub struct Start {
+    pub stage: usize,
+    pub run: u32,
+    pub command: bool,
+    pub program: String,
+    pub account: Option<AccountHeld>,
+    pub head: Revision,
+    pub made_from: usize,
+    pub counts: Option<Counted>,
+    pub words: Option<String>,
+    pub may_name: Vec<String>,
+    pub conversation: Option<Conversation>,
+    pub session: Option<SessionHeld>,
+    pub stream: String,
+    pub file: StartFile,
+}
+
+impl<'a> Turn<'a> {
+    pub fn new(state: PlaceState, given: Given<'a>) -> Turn<'a> {
+        Turn {
+            state,
+            given,
+            events: vec![],
+            local: vec![],
+            materials: BTreeMap::new(),
+            drawn: 0,
+        }
+    }
+
+    pub fn now(&self) -> Seconds {
+        self.given.now
+    }
+
+    pub fn state(&self) -> &PlaceState {
+        &self.state
+    }
+
+    /// Whether the turn wrote any event.
+    pub fn wrote(&self) -> bool {
+        !self.events.is_empty() || !self.local.is_empty()
+    }
+
+    /// The turn's state and what it wrote.
+    pub fn done(self) -> (PlaceState, Written) {
+        let materials = self
+            .materials
+            .into_iter()
+            .map(|(fingerprint, text)| Material { fingerprint, text })
+            .collect();
+        let written = Written {
+            events: self.events,
+            local: self.local,
+            materials,
+        };
+        (self.state, written)
+    }
+
+    fn write(&mut self, event: Event) {
+        let with = With {
+            made: &self.materials,
+            reads: self.given.reads,
+        };
+        self.state.apply(&event, &with);
+        self.events.push(event);
+    }
+
+    fn write_local(&mut self, event: host::Event) {
+        let with = With {
+            made: &self.materials,
+            reads: self.given.reads,
+        };
+        self.state.apply_local(&event, &with);
+        self.local.push(event);
+    }
+
+    fn lease_field(&self) -> v10::LeaseOrNone {
+        self.state
+            .lease
+            .as_ref()
+            .map(|lease| v10::LeaseOrNoneInner {
+                launch: lease.launch.clone().into(),
+                number: lease.number.into(),
+            })
+            .into()
+    }
+
+    /// A new id, a UUID version 7 of the turn's time.
+    pub fn new_id(&mut self) -> String {
+        self.drawn += 1;
+        let drawn = format!("{} {}", self.given.random, self.drawn);
+        crate::drive::run_id_of(&drawn, self.given.now)
+    }
+
+    /// The fingerprint of `text`, which the turn's materials take.
+    pub fn material(&mut self, text: &str) -> String {
+        let fingerprint = fingerprint(text);
+        self.materials
+            .insert(fingerprint.clone(), text.to_string());
+        fingerprint
+    }
+
+    /// The fingerprint of `text`, a secret or a text that holds one. The
+    /// material opens with random characters, so its name tells nothing of a
+    /// short text.
+    pub fn hidden(&mut self, text: &str) -> String {
+        self.drawn += 1;
+        let random = fingerprint(&format!("{} {}", self.given.random, self.drawn));
+        let text = super::materials::hidden(text, &random);
+        self.material(&text)
+    }
+
+    fn json(&mut self, of: &impl Serialize) -> String {
+        let text = serde_json::to_string(of).unwrap_or_default();
+        self.material(&text)
+    }
+
+    fn lines(&mut self, of: &[String]) -> Option<String> {
+        (!of.is_empty()).then(|| self.json(&of))
+    }
+
+    /// `words` as an event holds them, the whole text a material where the
+    /// two differ.
+    fn cleaned(&mut self, words: &str) -> Text {
+        let cleaned = clean(words, &self.given.known);
+        let file = cleaned.differs.then(|| {
+            match holds_secret(words, &self.given.known) {
+                true => self.hidden(words),
+                false => self.material(words),
+            }
+        });
+        Text {
+            words: cleaned.words,
+            file,
+        }
+    }
+
+    fn text(&mut self, words: &str) -> v10::Text {
+        let text = self.cleaned(words);
+        v10::Text {
+            file: text.file.into(),
+            words: text.words.into(),
+        }
+    }
+
+    fn text_or(&mut self, words: Option<&str>) -> v10::TextOrNone {
+        words
+            .map(|words| {
+                let text = self.cleaned(words);
+                v10::TextOrNoneInner {
+                    file: text.file.into(),
+                    words: text.words.into(),
+                }
+            })
+            .into()
+    }
+
+    fn stage_name(&self, index: usize) -> String {
+        self.state.held.stages[index].name.clone()
+    }
+
+    fn run(&self, index: usize) -> String {
+        self.state
+            .current_run(index)
+            .expect("a stage that runs has the run of its start")
+            .to_string()
+    }
+
+    fn resume(&self, index: usize) -> i64 {
+        self.state.held.stages[index]
+            .start
+            .as_ref()
+            .map_or(0, |start| i64::from(start.identity.resume))
+    }
+
+    // The acts.
+
+    /// Begins an act of `kind`, and answers its id.
+    pub fn act_started(
+        &mut self,
+        kind: v10::ActKind,
+        stage: Option<usize>,
+        limit: Seconds,
+    ) -> String {
+        let act = self.new_id();
+        let named = stage.map(|index| self.stage_name(index));
+        let run_id = stage.and_then(|index| self.state.current_run(index).map(str::to_string));
+        drive!(self, ActStarted {
+            act: act.clone(),
+            kind: kind,
+            stage: named,
+            run_id: run_id,
+            limit_seconds: big(limit),
+        });
+        act
+    }
+
+    pub fn act_ended(&mut self, act: &str, result: v10::ActResult, words: Option<&str>) {
+        let words = self.text_or(words);
+        drive!(self, ActEnded {
+            act: act.to_string(),
+            result: result,
+            words: words,
+        });
+    }
+
+    /// The end of the act `act` that a tidy ran, which something keeps from
+    /// its end.
+    pub fn act_kept(&mut self, act: &str, kept: &Kept, words: &str) {
+        let file = self.json(kept);
+        let words = v10::TextOrNone(Some(v10::TextOrNoneInner {
+            file: Some(file).into(),
+            words: clean(words, &self.given.known).words.into(),
+        }));
+        drive!(self, ActEnded {
+            act: act.to_string(),
+            result: v10::ActResult::Failed,
+            words: words,
+        });
+    }
+
+    pub fn readiness_step(&mut self, act: &str, step: &ReadyStep) {
+        let output = (!step.words.is_empty()).then(|| self.hidden(&step.words));
+        drive!(self, ReadinessStepFinished {
+            act: act.to_string(),
+            step: name(&step.step),
+            passed: step.passed,
+            output_file: output,
+        });
+    }
+
+    // The place's life.
+
+    /// Writes the launch that made this state.
+    pub fn launched(&mut self, launched: v10::PlaceLaunched, materials: Vec<Material>) {
+        for material in materials {
+            self.materials.insert(material.fingerprint, material.text);
+        }
+        self.events.push(launched.into());
+    }
+
+    pub fn created(&mut self, act: &str, revision: &Revision) {
+        drive!(self, PlaceCreated {
+            act: act.to_string(),
+            revision: revision.0.clone(),
+        });
+    }
+
+    pub fn ended(&mut self, over: &Over, words: Option<&str>, head: Option<&Revision>) {
+        let (outcome, commit) = match over {
+            Over::Landed { commit } => (v10::Ended::Landed, Some(commit.0.clone())),
+            Over::Dropped => (v10::Ended::Dropped, None),
+            Over::Done => (v10::Ended::Done, None),
+        };
+        self.end_as(outcome, commit, words, head);
+    }
+
+    /// The end of a launch that made no place, for `why`.
+    pub fn refused(&mut self, why: &str) {
+        self.end_as(v10::Ended::Refused, None, Some(why), None);
+    }
+
+    fn end_as(
+        &mut self,
+        outcome: v10::Ended,
+        commit: Option<String>,
+        words: Option<&str>,
+        head: Option<&Revision>,
+    ) {
+        let words = self.text_or(words);
+        let launch = self.state.lease.as_ref().map(|lease| lease.launch.clone());
+        drive!(self, PlaceEnded {
+            commit: commit,
+            head: revision_or(head),
+            launch: launch,
+            outcome: outcome,
+            words: words,
+        });
+    }
+
+    pub fn removed(&mut self, act: &str) {
+        drive!(self, PlaceRemoved { act: act.to_string() });
+    }
+
+    pub fn tidied(&mut self) {
+        drive!(self, PlaceTidied {});
+    }
+
+    pub fn priority_changed(&mut self, priority: i64, from: &PriorityHeld) {
+        drive!(self, PlacePriorityChanged {
+            priority: priority,
+            source: enumed::<v10::PrioritySource>(&from.from),
+            control: from.control.clone(),
+        });
+    }
+
+    pub fn stream_changed(&mut self, stream: &StreamHeld) {
+        let selector = stream.selector.as_ref().map(|of| v10::SelectorOrNoneInner {
+            kind: of.kind.clone().into(),
+            repository: of.repository.clone().into(),
+        });
+        drive!(self, PlaceStreamChanged {
+            stream: stream.name.clone(),
+            source: enumed::<v10::StreamSource>(&stream.from),
+            selector: selector,
+            control: stream.control.clone(),
+        });
+    }
+
+    pub fn base_changed(&mut self, revision: &Revision, from: BaseFrom) {
+        drive!(self, BaseRevisionChanged {
+            revision: revision.0.clone(),
+            source: enumed::<v10::BaseSource>(&from),
+        });
+    }
+
+    pub fn checkout_moved(&mut self, checkout: usize, revision: &Revision, from: BaseFrom) {
+        drive!(self, CheckoutMoved {
+            checkout: whole(checkout),
+            revision: revision.0.clone(),
+            source: enumed::<v10::BaseSource>(&from),
+        });
+    }
+
+    pub fn checkout_unmoved(&mut self, checkout: usize, tip: Option<&Revision>, why: &str) {
+        let words = self.text(why);
+        drive!(self, CheckoutMoveFailed {
+            checkout: whole(checkout),
+            tip: revision_or(tip),
+            words: words,
+        });
+    }
+
+    // A statechart.
+
+    pub fn transition(&mut self, id: &str, next: &ObjectHeld) {
+        let regions: Vec<v10::RegionState> = next
+            .regions
+            .iter()
+            .map(|(region, state)| v10::RegionState {
+                entered_at: time(next.entered_at.get(region).copied().unwrap_or_default()).into(),
+                region: region.clone().into(),
+                state: state.clone().into(),
+            })
+            .collect();
+        let counters: Vec<v10::Counter> = next
+            .counters
+            .iter()
+            .map(|(name, value)| v10::Counter {
+                name: name.clone().into(),
+                value: big(*value).into(),
+            })
+            .collect();
+        let set_aside: Vec<v10::SetAside> = next
+            .set_aside
+            .iter()
+            .flat_map(|(region, inner)| {
+                inner.iter().map(|(inner, state)| v10::SetAside {
+                    inner: inner.clone().into(),
+                    region: region.clone().into(),
+                    state: state.clone().into(),
+                })
+            })
+            .collect();
+        drive!(self, TransitionApplied {
+            transition: id.to_string(),
+            regions: regions,
+            counters: counters,
+            set_aside: set_aside,
+        });
+    }
+
+    pub fn stage_entered(&mut self, stage: &str, entry: u32, made: usize) {
+        drive!(self, StageEntered {
+            stage: stage.to_string(),
+            entry: i64::from(entry),
+            made_count: whole(made),
+        });
+    }
+
+    pub fn session_added(&mut self, session: &ChartSession, sent_back: Option<String>) {
+        let file = self.json(&Declaration {
+            name: session.name(),
+            file: session.file.clone(),
+            declared: session.declared.clone(),
+            command: session.command.clone(),
+            sent_back,
+        });
+        drive!(self, SessionAdded {
+            stage: session.stage.clone(),
+            entry: i64::from(session.entry),
+            session: i64::from(session.n),
+            declaration_file: file,
+        });
+    }
+
+    pub fn decision_answered(&mut self, given: &AnswerGiven, waits: &[Work]) {
+        drive!(self, DecisionAnswered {
+            answer: given.answer.clone(),
+            answer_id: given.id.clone(),
+            by: given.by.clone(),
+            region: given.region.clone(),
+            waits: waits.iter().map(work).collect::<Vec<_>>(),
+        });
+    }
+
+    pub fn sent_back(
+        &mut self,
+        source: v10::SentBackSource,
+        stage: Option<&str>,
+        count: u32,
+        words: Option<&str>,
+    ) {
+        let words = self.text_or(words);
+        drive!(self, WorkSentBack {
+            stage: stage.map(str::to_string),
+            source: source,
+            count: i64::from(count),
+            words: words,
+        });
+    }
+
+    // Waits.
+
+    pub fn room_wait(&mut self, index: usize, room: &RoomWait) {
+        let stage = self.stage_name(index);
+        let words = self.text(room.words.as_deref().unwrap_or_default());
+        let carry = room.carry.as_ref().and_then(|carry| {
+            let run_id = self.state.run_id(index, carry.start.start)?.to_string();
+            Some((carry.clone(), run_id))
+        });
+        let carry = carry.map(|(carry, run_id)| {
+            let words = self.text_or(carry.why.as_deref());
+            v10::CarryOrNoneInner {
+                carried: carry.carry.into(),
+                cause: enumed(&carry.cause),
+                resume: i64::from(carry.start.resume).into(),
+                resumed_by: carry.resumed_by.map(|by| spelled(&by)).into(),
+                run_id: run_id.into(),
+                words,
+            }
+        });
+        drive!(self, RoomWaitBegan {
+            stage: stage.clone(),
+            words: words,
+            carry: carry,
+        });
+        local!(self, StageOrdered {
+            stage: stage,
+            order: big(room.order),
+        });
+        self.conversation_processes(index, &room.live, room.live_unread.as_deref(), None);
+    }
+
+    pub fn room_wait_ended(&mut self, index: usize) {
+        let stage = self.stage_name(index);
+        drive!(self, RoomWaitEnded { stage: stage });
+    }
+
+    /// Begins a wait, and answers its id.
+    pub fn wait(&mut self, wait: Wait) -> String {
+        let id = self.new_id();
+        let words = self.text_or(wait.words.as_deref());
+        let contest = wait.contest.as_ref().map(|contest| {
+            let files = self.lines(&contest.files);
+            v10::ContestOrNoneInner {
+                cause: fix_cause(&contest.cause),
+                files_file: files.into(),
+                onto: revision_or(contest.onto.as_ref()).into(),
+                queue: contest.queue.clone().into(),
+            }
+        });
+        let blocked = wait.blocked.map(|(branch, check, path)| {
+            let path = self.text(&path);
+            v10::BlockedBranchOrNoneInner {
+                branch: branch.into(),
+                check: name(&check).into(),
+                path,
+            }
+        });
+        let tasks: Vec<v10::OwnTask> = wait
+            .tasks
+            .iter()
+            .map(|task| v10::OwnTask {
+                id: name(&task.id).into(),
+                since_at: time_or(task.since).into(),
+            })
+            .collect();
+        let on: v10::WaitOn = enumed(&wait.on);
+        let named = wait.work.as_ref().map(|of| v10::WorkOrNoneInner {
+            channel: of.channel.clone().into(),
+            installation: of.installation.clone().into(),
+            name: of.name.clone().into(),
+            place: of.place.clone().into(),
+            repository: of.repository.clone().into(),
+            soak_time: of.soak_time.clone().into(),
+        });
+        drive!(self, WaitBegan {
+            wait: id.clone(),
+            on: on,
+            work: named,
+            question: wait.question,
+            stage: wait.stage,
+            run_id: wait.run_id,
+            move_: wait.on_move.map(str::to_string),
+            since_at: time(wait.since),
+            words: words,
+            tasks: tasks,
+            entries: entries(&wait.entries),
+            contest: contest,
+            blocked_branch: blocked,
+            round_from: wait.round_from.map(big),
+            origin: wait.origin,
+        });
+        id
+    }
+
+    pub fn wait_changed(
+        &mut self,
+        wait: &str,
+        words: Option<&str>,
+        waiting: Option<usize>,
+        on: &[Contester],
+    ) {
+        let words = self.text_or(words);
+        drive!(self, WaitChanged {
+            wait: wait.to_string(),
+            words: words,
+            waiting: waiting.map(whole),
+            entries: entries(on),
+        });
+    }
+
+    pub fn wait_ended(&mut self, wait: &str, taken: Option<u64>) {
+        self.wait_over(wait, taken, None);
+    }
+
+    /// The end of a wait on work, with how the work ended.
+    pub fn work_ended(&mut self, wait: &str, end: v10::WorkEndOrNoneInner) {
+        self.wait_over(wait, None, Some(end));
+    }
+
+    fn wait_over(&mut self, wait: &str, taken: Option<u64>, end: Option<v10::WorkEndOrNoneInner>) {
+        drive!(self, WaitEnded {
+            wait: wait.to_string(),
+            work_end: end,
+            taken: taken.map(big),
+        });
+    }
+
+    pub fn wait_limit_passed(&mut self, wait: &str) {
+        drive!(self, WaitLimitPassed { wait: wait.to_string() });
+    }
+
+    pub fn wait_stalled(
+        &mut self,
+        wait: &str,
+        question: Option<String>,
+        answerer: Option<String>,
+        unread: Option<&str>,
+    ) {
+        let words = self.text_or(unread);
+        drive!(self, WaitStalled {
+            wait: wait.to_string(),
+            question: question,
+            answerer: answerer,
+            answerer_words: words,
+        });
+    }
+
+    // A stage's runs.
+
+    pub fn stage_refused(
+        &mut self,
+        index: usize,
+        part: Option<&str>,
+        setting: Option<&str>,
+        words: &str,
+    ) {
+        let stage = self.stage_name(index);
+        let words = self.text(words);
+        drive!(self, StageRefused {
+            stage: stage,
+            part: part.map(name),
+            setting: setting.map(name),
+            words: words,
+        });
+    }
+
+    /// Writes the start of a run, and answers its id.
+    pub fn stage_started(&mut self, start: Start) -> String {
+        let run_id = self.new_id();
+        let stage = self.stage_name(start.stage);
+        let words = self.text_or(start.words.as_deref());
+        let file = match serde_json::to_string(&start.file) {
+            Ok(text) => self.hidden(&text),
+            Err(_) => self.material("{}"),
+        };
+        let carried = start.conversation.as_ref().map(|of| {
+            let words = self.text_or(of.why.as_deref());
+            v10::ConversationOrNoneInner {
+                carried: of.carried.into(),
+                cause: enumed(&of.cause),
+                run: i64::from(of.from).into(),
+                words,
+            }
+        });
+        let counted = start.counts.as_ref().map(|of| v10::CountedOrNoneInner {
+            at: time(of.at).into(),
+            boom_entry: read_entry(of.boom.as_ref()).into(),
+            head: of.head.0.clone().into(),
+            made_count: whole(of.made_from).into(),
+            run: i64::from(of.start.max(1)).into(),
+        });
+        let group = start.file.group.as_ref().map(|of| v10::GroupOrNoneInner {
+            index: whole(of.index).into(),
+            number: of.number.clone().into(),
+            tasks: whole(of.tasks.len()).into(),
+        });
+        let settings_from: Vec<v10::SettingSource> = start
+            .file
+            .from
+            .iter()
+            .map(|(setting, given)| v10::SettingSource {
+                setting: name(setting).into(),
+                source: spelled(&given.layer).into(),
+            })
+            .collect();
+        let own = match &start.file.own {
+            None => v10::OwnSettings::None,
+            Some(own) if own.files.iter().any(|file| !file.left_out.is_empty()) => {
+                v10::OwnSettings::Refused
+            }
+            Some(_) => v10::OwnSettings::Passed,
+        };
+        let account = start.account.as_ref();
+        let session = start.session.as_ref();
+        let label = start.file.label.as_ref();
+        drive!(self, StageStarted {
+            run_id: run_id.clone(),
+            stage: stage,
+            run: i64::from(start.run),
+            command: start.command,
+            program: name(&start.program),
+            settings_from: settings_from,
+            start_file: file,
+            pool: account.map(|of| of.pool.clone()),
+            account: account.map(|of| of.name.clone()),
+            account_source: account.map(|of| spelled(&of.from)),
+            start_head: start.head.0.clone(),
+            made_count: whole(start.made_from),
+            counted: counted,
+            boom_entry: read_entry(start.file.boom.as_ref()),
+            words: words,
+            group: group,
+            may_name: start.may_name.iter().map(|of| of.clone().into()).collect::<Vec<_>>(),
+            conversation: carried,
+            session_name: session.and_then(|of| of.name.clone()),
+            session_source: session.map_or(v10::SessionSource::Own, |of| enumed(&of.from)),
+            label: label.map(|of| of.name.clone()),
+            label_source: label.map(|of| spelled(&of.from).replace('-', "_")),
+            stream: start.stream,
+            own_settings: own,
+        });
+        run_id
+    }
+
+    pub fn agent_opened(&mut self, act: &str, index: usize) {
+        let (run_id, resume) = (self.run(index), self.resume(index));
+        drive!(self, AgentOpened {
+            act: act.to_string(),
+            run_id: run_id,
+            resume: resume,
+        });
+    }
+
+    pub fn prompt_sent(&mut self, index: usize, text: &str, attempt: usize, carried: bool) {
+        let (run_id, resume) = (self.run(index), self.resume(index));
+        let file = self.hidden(text);
+        drive!(self, PromptSent {
+            run_id: run_id,
+            resume: resume,
+            attempt: whole(attempt),
+            prompt_file: file,
+            carried: carried,
+        });
+    }
+
+    pub fn prompt_received(&mut self, index: usize) {
+        let (run_id, resume) = (self.run(index), self.resume(index));
+        drive!(self, PromptReceived { run_id: run_id, resume: resume });
+    }
+
+    pub fn agent_started(&mut self, index: usize) {
+        let (run_id, resume) = (self.run(index), self.resume(index));
+        drive!(self, AgentStarted { run_id: run_id, resume: resume });
+    }
+
+    pub fn head_moved(&mut self, index: usize, head: &Revision) {
+        let run_id = self.run(index);
+        drive!(self, AgentHeadMoved { run_id: run_id, head: head.0.clone() });
+    }
+
+    pub fn dialog_opened(&mut self, index: usize, words: &str) {
+        let run_id = self.run(index);
+        let file = self.hidden(words);
+        drive!(self, AgentDialogOpened { run_id: run_id, dialog_file: file });
+    }
+
+    pub fn dialog_closed(&mut self, index: usize) {
+        let run_id = self.run(index);
+        drive!(self, AgentDialogClosed { run_id: run_id });
+    }
+
+    pub fn limit_passed(&mut self, index: usize, limit: Seconds) {
+        let run_id = self.run(index);
+        drive!(self, StageLimitPassed { run_id: run_id, limit_seconds: big(limit) });
+    }
+
+    pub fn stage_stuck(&mut self, index: usize, quiet_since: Seconds, words: Option<&str>) {
+        let run_id = self.run(index);
+        let words = self.text_or(words);
+        drive!(self, StageStuck {
+            run_id: run_id,
+            quiet_since_at: time(quiet_since),
+            words: words,
+        });
+    }
+
+    pub fn stage_recovered(&mut self, index: usize) {
+        let run_id = self.run(index);
+        drive!(self, StageRecovered { run_id: run_id });
+    }
+
+    pub fn stage_stopped(&mut self, index: usize) {
+        let run_id = self.run(index);
+        drive!(self, StageStopped { run_id: run_id });
+    }
+
+    /// The end `end` of the current run of the stage at `index`, as
+    /// `state`, one of the states that end a run.
+    pub fn stage_ended(&mut self, index: usize, state: StageState, end: &StageEnd) {
+        let run_id = self.run(index);
+        let stage = self.stage_name(index);
+        let start = self.state.held.stages[index].start.as_ref();
+        let (n, answered) = start.map_or((0, 0), |start| (start.n, start.answered));
+        let before = self
+            .state
+            .held
+            .ends
+            .iter()
+            .filter(|held| {
+                matches!(&held.of, EndOf::Stage { stage: of, start, state, .. }
+                    if *of == stage && *start == n && state.ends_a_run())
+            })
+            .count();
+        let outcome = match state {
+            StageState::Delivered => v10::Outcome::Delivered,
+            StageState::EndedShort => v10::Outcome::EndedShort,
+            StageState::Finished => v10::Outcome::Finished,
+            StageState::Lost => v10::Outcome::Lost,
+            StageState::NeverBegun => v10::Outcome::NeverBegun,
+            _ => v10::Outcome::Failed,
+        };
+        let words = self.text_or(end.words.as_deref());
+        let report = end.report.as_deref().map(|text| self.hidden(text));
+        let last_words = end.last_words.as_deref().map(|text| self.hidden(text));
+        let made = (!end.made.is_empty()).then(|| {
+            let text = serde_json::to_string(&end.made).unwrap_or_default();
+            self.hidden(&text)
+        });
+        let output = end.ran.as_ref().map(|ran| self.hidden(&ran.output));
+        let missing = end.unsettled.as_ref().map(|of| {
+            let of = difference(of);
+            v10::SettingsDifferenceOrNoneInner {
+                different: of.different,
+                missing: of.missing,
+                mode: of.mode,
+                process: of.process,
+                program: of.program,
+                session: of.session,
+            }
+        });
+        let group = end.group.as_ref().map(|of| v10::GroupOrNoneInner {
+            index: whole(of.index).into(),
+            number: of.number.clone().into(),
+            tasks: whole(of.tasks.len()).into(),
+        });
+        drive!(self, StageEnded {
+            run_id: run_id,
+            stage: stage,
+            end: whole(before + 1),
+            outcome: outcome,
+            head: revision_or(end.head.as_ref()),
+            report_file: report,
+            words: words,
+            needs: end.needs.map(|needs| spelled(&needs)),
+            addressee: end.addressee.clone(),
+            last_words_file: last_words,
+            commits: end.commits.iter().map(|of| of.0.clone().into()).collect::<Vec<_>>(),
+            made_file: made,
+            group: group,
+            exit_code: end.ran.as_ref().and_then(|ran| ran.exit).map(i64::from),
+            output_file: output,
+            settings_missing: missing,
+            answers: i64::from(answered),
+            no_round_on: end.no_round_on.clone(),
+        });
+    }
+
+    pub fn settings_differed(&mut self, index: usize, of: &Unsettled) {
+        let run_id = self.run(index);
+        drive!(self, StartSettingsDiffered { run_id: run_id, difference: difference(of) });
+    }
+
+    pub fn carry_failed(&mut self, index: usize, words: &str) {
+        let run_id = self.run(index);
+        let words = self.text(words);
+        drive!(self, ConversationCarryFailed { run_id: run_id, words: words });
+    }
+
+    pub fn account_changed(&mut self, pool: &str, of: &AccountMove) {
+        let (on, stage) = match &of.on {
+            MoveOn::Stage { stage } => (v10::AccountOn::Stage, Some(stage.clone())),
+            MoveOn::Intent { .. } => (v10::AccountOn::Launch, None),
+        };
+        drive!(self, AccountChanged {
+            on: on,
+            stage: stage,
+            pool: pool.to_string(),
+            from: of.from.clone(),
+            to: of.to.clone(),
+            why: enumed::<v10::AccountWhy>(&of.why),
+            carried: of.carried.unwrap_or_default(),
+            window: of.window.clone(),
+            until_at: time_or(of.until),
+        });
+    }
+
+    // A session after its run's end.
+
+    pub fn kept_open(&mut self, index: usize, until: Seconds) {
+        let run_id = self.run(index);
+        drive!(self, SessionKeptOpen { run_id: run_id, until_at: time(until) });
+    }
+
+    pub fn session_idled(&mut self, index: usize) {
+        let run_id = self.run(index);
+        drive!(self, SessionIdled { run_id: run_id });
+    }
+
+    pub fn session_closed(&mut self, index: usize, by: ClosedBy) {
+        let run_id = self.run(index);
+        drive!(self, SessionClosed { run_id: run_id, by: enumed::<v10::ClosedBy>(&by) });
+    }
+
+    pub fn hibernated(&mut self, index: usize, why: HibernatedBy) {
+        let run_id = self.run(index);
+        drive!(self, StageHibernated { run_id: run_id, why: enumed::<v10::HibernatedBy>(&why) });
+    }
+
+    pub fn resumed(&mut self, index: usize, by: ResumedBy) {
+        let (run_id, resume) = (self.run(index), self.resume(index) + 1);
+        drive!(self, StageResumed {
+            run_id: run_id,
+            resume: resume,
+            by: enumed::<v10::ResumedBy>(&by),
+        });
+    }
+
+    // Questions and answers.
+
+    /// Asks a question, and answers its id.
+    pub fn asked(
+        &mut self,
+        key: &str,
+        stage: Option<String>,
+        words: Option<&str>,
+        by: v10::AnsweredBy,
+        addressee: Option<String>,
+        moves: Vec<v10::Move>,
+    ) -> String {
+        let id = self.new_id();
+        let words = self.text_or(words);
+        drive!(self, QuestionAsked {
+            id: id.clone(),
+            question: key.to_string(),
+            stage: stage,
+            words: words,
+            answered_by: by,
+            addressee: addressee,
+            moves: moves,
+        });
+        id
+    }
+
+    pub fn answered(&mut self, question: &str, words: &str, waits: &[Work], by: Option<String>) {
+        let words = self.text(words);
+        drive!(self, QuestionAnswered {
+            question: question.to_string(),
+            words: words,
+            waits: waits.iter().map(work).collect::<Vec<_>>(),
+            by: by,
+        });
+    }
+
+    pub fn answer_received(
+        &mut self,
+        index: usize,
+        question: &str,
+        answer: &AnswerHeld,
+        ask: &Ask,
+        key: Option<String>,
+    ) {
+        let run_id = self.run(index);
+        let n = self.state.held.stages[index]
+            .start
+            .as_ref()
+            .map_or(1, |start| start.n.max(1));
+        let words = self.text(&answer.words);
+        let act = match answer.act {
+            Act::Retry => v10::AnswerAct::Retry,
+            _ => v10::AnswerAct::Message,
+        };
+        let counted = v10::Counted {
+            at: time(ask.at).into(),
+            boom_entry: read_entry(ask.boom.as_ref()).into(),
+            head: ask.head.0.clone().into(),
+            made_count: whole(ask.made_from).into(),
+            run: i64::from(n).into(),
+        };
+        drive!(self, AnswerReceived {
+            question: question.to_string(),
+            run_id: run_id,
+            act: act,
+            key: key,
+            words: words,
+            waits: Vec::<v10::Work>::new(),
+            by: answer.by.clone(),
+            sent_at: time_or(answer.session.as_ref().map(|session| session.sent_at)),
+            counted: counted,
+        });
+    }
+
+    pub fn move_claimed(&mut self, made: &str, taken: bool) {
+        drive!(self, MoveClaimed { made: made.to_string(), taken: taken });
+    }
+
+    pub fn move_taken(&mut self, made: &str) {
+        drive!(self, MoveTaken { made: made.to_string() });
+    }
+
+    // What a caller asked.
+
+    pub fn retry_asked(
+        &mut self,
+        target: v10::RetryTarget,
+        stage: Option<&str>,
+        words: Option<&str>,
+        waits: &[Work],
+        forced: bool,
+    ) {
+        let words = self.text_or(words);
+        drive!(self, RetryRequested {
+            target: target,
+            stage: stage.map(str::to_string),
+            words: words,
+            waits: waits.iter().map(work).collect::<Vec<_>>(),
+            forced: forced,
+        });
+    }
+
+    pub fn stop_asked(&mut self, index: Option<usize>, by: Option<String>, forced: bool) {
+        let run_id = index.and_then(|index| self.state.current_run(index).map(str::to_string));
+        drive!(self, StopRequested { run_id: run_id, by: by, forced: forced });
+    }
+
+    pub fn finish_asked(&mut self, index: usize, words: Option<&str>, forced: bool) {
+        let run_id = self.run(index);
+        let words = self.text_or(words);
+        drive!(self, FinishRequested { run_id: run_id, words: words, forced: forced });
+    }
+
+    // Merges and fixes.
+
+    pub fn submission_asked(&mut self) {
+        drive!(self, SubmissionRequested {});
+    }
+
+    pub fn submission_queued(
+        &mut self,
+        act: &str,
+        submission: u32,
+        entry: Option<String>,
+        request: Option<String>,
+        before: Option<String>,
+    ) {
+        drive!(self, SubmissionQueued {
+            act: act.to_string(),
+            submission: i64::from(submission),
+            entry: entry,
+            request: request,
+            previous_entry: before,
+        });
+    }
+
+    pub fn submission_blocked(&mut self, words: &str) {
+        let words = self.text(words);
+        drive!(self, SubmissionBlocked { words: words });
+    }
+
+    pub fn landing_refused(&mut self, of: v10::LandingOf, words: &str) {
+        let words = self.text(words);
+        drive!(self, LandingRefused { of: of, words: words });
+    }
+
+    pub fn submission_ended(
+        &mut self,
+        submission: u32,
+        verdict: &Verdict,
+        onto: Option<&Revision>,
+        with: &[Contester],
+    ) {
+        let of = ending(verdict);
+        let words = self.text_or(of.words.as_deref());
+        let files = self.lines(&of.files);
+        drive!(self, SubmissionEnded {
+            submission: i64::from(submission),
+            outcome: of.outcome,
+            onto: revision_or(onto),
+            commit: of.commit,
+            words: words,
+            files_file: files,
+            entries: entries(with),
+            place_removed: of.place_removed,
+            branch_removed: of.branch_removed,
+        });
+    }
+
+    pub fn take_asked(&mut self, take: u32) {
+        drive!(self, TakeRequested { take: i64::from(take) });
+    }
+
+    pub fn take_queued(
+        &mut self,
+        act: &str,
+        take: u32,
+        entry: Option<String>,
+        request: Option<String>,
+        before: Option<String>,
+        revision: Option<&Revision>,
+    ) {
+        drive!(self, TakeQueued {
+            act: act.to_string(),
+            take: i64::from(take),
+            entry: entry,
+            request: request,
+            previous_entry: before,
+            revision: revision_or(revision),
+        });
+    }
+
+    pub fn take_ended(
+        &mut self,
+        take: u32,
+        verdict: &Verdict,
+        onto: Option<&Revision>,
+        with: &[Contester],
+    ) {
+        let of = ending(verdict);
+        let words = self.text_or(of.words.as_deref());
+        let files = self.lines(&of.files);
+        drive!(self, TakeEnded {
+            take: i64::from(take),
+            outcome: of.outcome,
+            onto: revision_or(onto),
+            commit: of.commit,
+            words: words,
+            files_file: files,
+            entries: entries(with),
+        });
+    }
+
+    /// The forecast that a look read. One that could not be read is no
+    /// event: the next look reads it again.
+    pub fn forecast(&mut self, forecast: &Forecast) {
+        let (head, onto, result, files, with, words) = match forecast {
+            Forecast::Clear { head, onto } => {
+                (head, onto, v10::Forecast::Clear, vec![], vec![], None)
+            }
+            Forecast::Conflict {
+                head,
+                onto,
+                files,
+                words,
+                entries,
+                ..
+            } => (
+                head,
+                onto,
+                v10::Forecast::Conflict,
+                files.clone(),
+                entries.clone(),
+                Some(words.clone()),
+            ),
+            Forecast::CouldNotRead { .. } => return,
+        };
+        let files = self.lines(&files);
+        let words = self.text_or(words.as_deref());
+        drive!(self, ForecastChanged {
+            head: head.0.clone(),
+            onto: onto.0.clone(),
+            result: result,
+            files_file: files,
+            entries: entries(&with),
+            words: words,
+        });
+    }
+
+    pub fn fix_launched(&mut self, fix: &BaseFix, id: &str) {
+        drive!(self, FixLaunched {
+            fix: i64::from(fix.number),
+            name: fix.name.clone(),
+            fix_place: id.to_string(),
+            fix_cause: fix_cause(&fix.cause),
+            onto: revision_or(fix.onto.as_ref()),
+        });
+    }
+
+    pub fn fix_ended(&mut self, fix: u32, ended: &FixEnded) {
+        let (outcome, commit, words) = match ended {
+            FixEnded::Live => return,
+            FixEnded::Landed { commit } => (v10::FixOutcome::Landed, Some(commit), None),
+            FixEnded::Dropped => (v10::FixOutcome::Dropped, None, None),
+            FixEnded::Refused { reason } => (v10::FixOutcome::Refused, None, Some(reason)),
+        };
+        let words = self.text_or(words.map(String::as_str));
+        drive!(self, FixEnded {
+            fix: i64::from(fix),
+            outcome: outcome,
+            commit: revision_or(commit),
+            words: words,
+        });
+    }
+
+    pub fn role_wake_failed(&mut self, role: &str, why: &str) {
+        let words = self.text(why);
+        drive!(self, RoleWakeFailed { role: role.to_string(), words: words });
+    }
+
+    pub fn role_woken(&mut self, role: &str) {
+        drive!(self, RoleWoken { role: role.to_string() });
+    }
+
+    // What is so on this computer alone.
+
+    pub fn registered(&mut self, place: &PlaceId, repository: &str, location: &str) {
+        let drive = self.state.held.place.drive.clone();
+        local!(self, PlaceRegistered {
+            drive: drive,
+            location_path: location.to_string(),
+            path: place.0.clone(),
+            repository_path: repository.to_string(),
+        });
+    }
+
+    pub fn unregistered(&mut self) {
+        local!(self, PlaceUnregistered {});
+    }
+
+    pub fn checkout_registered(&mut self, checkout: usize, repository: &str, folder: &str) {
+        local!(self, CheckoutRegistered {
+            checkout: whole(checkout),
+            folder_path: folder.to_string(),
+            repository_path: repository.to_string(),
+        });
+    }
+
+    pub fn clues_shown(&mut self, clues: &str) {
+        let clues = clean(clues, &self.given.known).words;
+        local!(self, CluesShown { clues: clues });
+    }
+
+    pub fn terminal_used(&mut self, terminal: &str) {
+        local!(self, TerminalUsed { terminal: terminal.to_string() });
+    }
+
+    pub fn agent_registered(
+        &mut self,
+        index: usize,
+        secret: &Secret,
+        terminal: &str,
+        printed: Option<&str>,
+    ) {
+        let (run_id, resume) = (self.run(index), self.resume(index));
+        let secret_file = self.hidden(&secret.0);
+        let printed = printed.map(|printed| self.hidden(printed));
+        local!(self, AgentRegistered {
+            printed_file: printed,
+            resume: resume,
+            run_id: run_id,
+            secret_file: secret_file,
+            terminal: terminal.to_string(),
+        });
+    }
+
+    pub fn record_found(&mut self, index: usize, record: &str) {
+        let (run_id, resume) = (self.run(index), self.resume(index));
+        local!(self, AgentRecordFound {
+            record_path: record.to_string(),
+            resume: resume,
+            run_id: run_id,
+        });
+    }
+
+    pub fn session_named(&mut self, index: usize) {
+        let (run_id, resume) = (self.run(index), self.resume(index));
+        local!(self, SessionNamed { resume: resume, run_id: run_id });
+    }
+
+    pub fn tracking_started(&mut self, index: usize, hold: &HoldHeld) {
+        let (run_id, resume) = (self.run(index), self.resume(index));
+        let secret_file = self.hidden(&hold.secret.0);
+        local!(self, ProcessTrackingStarted {
+            resume: resume,
+            run_id: run_id,
+            scope: hold.scope.clone(),
+            secret_file: secret_file,
+            unscoped_words: hold.unscoped.clone(),
+        });
+    }
+
+    /// The end of the hold of `identity`'s processes.
+    pub fn tracking_ended(&mut self, identity: &Identity) {
+        let index = self
+            .state
+            .held
+            .stages
+            .iter()
+            .position(|stage| stage.name == identity.stage);
+        let run = index.and_then(|index| self.state.run_id(index, identity.start));
+        let Some(run_id) = run.map(str::to_string) else {
+            return;
+        };
+        local!(self, ProcessTrackingEnded {
+            resume: i64::from(identity.resume),
+            run_id: run_id,
+        });
+    }
+
+    /// What a look read of the agent of the stage at `index`, written only
+    /// where it differs from what the last look left.
+    pub fn agent_read(&mut self, index: usize, read: &StartHeld) {
+        let Some(start) = &self.state.held.stages[index].start else {
+            return;
+        };
+        if same_read(start, read) {
+            return;
+        }
+        let exited = read.observed.as_ref().and_then(|observed| {
+            let Observation::Exited { exit } = &observed.observation else {
+                return None;
+            };
+            Some(host::v1::ExitOrNoneInner {
+                at: time(observed.at).into(),
+                code: match exit {
+                    Exit::Code { code } => u32::try_from(*code).ok().map(i64::from),
+                    _ => None,
+                }
+                .into(),
+                gone: (*exit == Exit::Gone).into(),
+                signal: None.into(),
+            })
+        });
+        let (run_id, resume) = (self.run(index), self.resume(index));
+        let unanswered = read.unanswered.as_ref().map(|_| time(self.given.now));
+        local!(self, AgentRead {
+            asking_since_at: time_or(read.asking_since),
+            ended_quiet_at: time_or(read.ended_quiet_at),
+            exited: exited,
+            outlives_since_at: time_or(read.outlives_since),
+            own_work_since_at: time_or(read.own_work_since),
+            quiet_since_at: time_or(read.first_quiet),
+            resume: resume,
+            run_id: run_id,
+            unanswered_since_at: unanswered,
+            unread_since_at: time_or(read.unread_since),
+            waiting_since_at: time_or(read.waiting_read.as_ref().map(|read| read.since)),
+        });
+    }
+
+    pub fn conversation_processes(
+        &mut self,
+        index: usize,
+        live: &[LiveProcess],
+        unread: Option<&str>,
+        left: Option<&LiveProcess>,
+    ) {
+        let process = |of: &LiveProcess| host::v1::Process {
+            pid: i64::from(of.pid).into(),
+            started_at: time(of.started).into(),
+        };
+        let stage = self.stage_name(index);
+        local!(self, ConversationProcessesRead {
+            left: left.map(|of| host::v1::ProcessOrNoneInner {
+                pid: i64::from(of.pid).into(),
+                started_at: time(of.started).into(),
+            }),
+            processes: live.iter().map(process).collect::<Vec<_>>(),
+            stage: stage,
+            unread_words: unread.map(str::to_string),
+        });
+    }
+
+    pub fn screen_read(&mut self, index: usize, screen: &str) {
+        let run_id = self.run(index);
+        let file = self.hidden(screen);
+        local!(self, ScreenRead { run_id: run_id, screen_file: file });
+    }
+
+    pub fn agent_left(&mut self, index: usize, process: &LiveProcess) {
+        let run_id = self.run(index);
+        local!(self, AgentLeft {
+            process: host::v1::Process {
+                pid: i64::from(process.pid).into(),
+                started_at: time(process.started).into(),
+            },
+            run_id: run_id,
+        });
+    }
+
+    pub fn submission_unread(&mut self, of: host::v1::LandingOf, words: &str) {
+        let words = clean(words, &self.given.known).words;
+        local!(self, SubmissionUnread { of: of, words: words });
+    }
+
+    pub fn passed_over(&mut self, entry: &str, words: &str) {
+        let words = clean(words, &self.given.known).words;
+        local!(self, EntryPassedOver { entry: entry.to_string(), words: words });
+    }
+}
+
+/// Boom's entry where it was read.
+fn read_entry(of: Option<&BoomEntry>) -> Option<i64> {
+    match of {
+        Some(BoomEntry::Read { entry }) => Some(big(*entry)),
+        _ => None,
+    }
+}
+
+/// Whether two looks at an agent read the same: a later look at a state
+/// that stands is no news.
+fn same_read(was: &StartHeld, read: &StartHeld) -> bool {
+    let exit = |of: &StartHeld| match of.observed.as_ref().map(|of| &of.observation) {
+        Some(Observation::Exited { exit }) => Some(exit.clone()),
+        _ => None,
+    };
+    let waiting = |of: &StartHeld| of.waiting_read.as_ref().map(|read| read.since);
+    was.first_quiet == read.first_quiet
+        && was.asking_since == read.asking_since
+        && waiting(was) == waiting(read)
+        && was.unread_since == read.unread_since
+        && was.own_work_since == read.own_work_since
+        && was.unanswered.is_some() == read.unanswered.is_some()
+        && was.outlives_since == read.outlives_since
+        && was.ended_quiet_at == read.ended_quiet_at
+        && exit(was) == exit(read)
+}

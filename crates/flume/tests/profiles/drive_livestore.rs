@@ -181,7 +181,7 @@ fn the_drive_store_profile_passes_the_drive_store_scenarios() {
         let state = kit.state().to_path_buf();
         let made = AtomicUsize::new(0);
         kit.tasks()
-            .core(move || {
+            .core(move |_| {
                 pass_all("drive store", &drive::scenarios(), || {
                     let state =
                         state.join(format!("harness-{}", made.fetch_add(1, Ordering::Relaxed)));
@@ -279,7 +279,7 @@ fn the_profile_reads_its_delivery_events_after_a_number() {
         let drive = opened.drive.clone();
         let (first, after) = kit
             .tasks()
-            .core(move || {
+            .core(move |_| {
                 for event in &events {
                     drive
                         .commit(std::slice::from_ref(event))
@@ -305,7 +305,7 @@ fn the_profile_reads_its_delivery_events_after_a_number() {
         let drive = again.drive.clone();
         let reread = kit
             .tasks()
-            .core(move || drive.deliveries(0).expect("read after 0 again"))
+            .core(move |_| drive.deliveries(0).expect("read after 0 again"))
             .await;
         assert_eq!(reread, first, "read again after an opening");
         again.stop().await;
@@ -357,7 +357,7 @@ fn the_profile_reads_its_launch_and_end_events_after_a_number() {
         let drive = opened.drive.clone();
         let (first, after) = kit
             .tasks()
-            .core(move || {
+            .core(move |_| {
                 for event in &events {
                     drive
                         .commit(std::slice::from_ref(event))
@@ -383,7 +383,7 @@ fn the_profile_reads_its_launch_and_end_events_after_a_number() {
         let drive = again.drive.clone();
         let reread = kit
             .tasks()
-            .core(move || drive.launches(0).expect("read after 0 again"))
+            .core(move |_| drive.launches(0).expect("read after 0 again"))
             .await;
         assert_eq!(reread, first, "read again after an opening");
         again.stop().await;
@@ -444,7 +444,7 @@ fn the_profile_reads_offers_takes_and_declines_in_settled_order() {
         let drive = opened.drive.clone();
         let offers = kit
             .tasks()
-            .core(move || {
+            .core(move |_| {
                 for event in &brought {
                     drive
                         .commit(std::slice::from_ref(event))
@@ -490,7 +490,7 @@ fn the_profile_reads_offers_takes_and_declines_in_settled_order() {
         let drive = again.drive.clone();
         let reread = kit
             .tasks()
-            .core(move || drive.offers().expect("the offers again"))
+            .core(move |_| drive.offers().expect("the offers again"))
             .await;
         assert_eq!(reread, offers, "read again after an opening");
         again.stop().await;
@@ -529,7 +529,7 @@ fn the_leases_table_keeps_the_first_take_of_each_lease() {
         let drive = opened.drive.clone();
         let taken = kit
             .tasks()
-            .core(move || {
+            .core(move |_| {
                 for event in &brought {
                     drive
                         .commit(std::slice::from_ref(event))
@@ -565,7 +565,7 @@ fn a_drives_store_is_a_folder_with_no_backend() {
         assert_eq!(opened.drive.backend(), &Backend::None);
         let committing = opened.drive.clone();
         kit.tasks()
-            .core(move || {
+            .core(move |_| {
                 committing
                     .commit(&[launch_of(&a_place(PLACE))])
                     .expect("the commit")
@@ -707,7 +707,7 @@ fn an_attached_drives_store_syncs_at_its_files_origin() {
         let committing = drive.clone();
         let taken = kit
             .tasks()
-            .core(move || committing.commit(&[launch_of(&a_place(PLACE))]))
+            .core(move |_| committing.commit(&[launch_of(&a_place(PLACE))]))
             .await;
         assert_eq!(taken, Ok(1), "the commit returns with no network");
         drop(drive);
@@ -768,7 +768,7 @@ fn a_move_made_by_another_is_refused_at_the_commit() {
         let committing = drive.clone();
         let (asked, refused, unanswered) = kit
             .tasks()
-            .core(move || {
+            .core(move |_| {
                 (
                     committing.commit(&[launch_of(&place), place.asked_event(&question)]),
                     committing.commit(&[place.made_event(&made)]),
@@ -803,12 +803,12 @@ fn an_attached_drives_store_gives_its_sync() {
         let committing = drive.clone();
         let taken = kit
             .tasks()
-            .core(move || committing.commit(&[launch_of(&a_place(PLACE))]))
+            .core(move |_| committing.commit(&[launch_of(&a_place(PLACE))]))
             .await;
         assert_eq!(taken, Ok(1), "the commit returns with no network");
         let read = || {
             let reading = drive.clone();
-            kit.tasks().core(move || reading.sync())
+            kit.tasks().core(move |_| reading.sync())
         };
         let mut seen = read().await;
         let errs = tokio::time::timeout(WAITS, async {
@@ -858,7 +858,7 @@ fn a_store_opened_again_keeps_its_places() {
         let asked = opened.drive.clone();
         let before = kit
             .tasks()
-            .core(move || {
+            .core(move |_| {
                 asked.commit(&events).expect("the commit");
                 asked.places().expect("the places")
             })
@@ -872,7 +872,7 @@ fn a_store_opened_again_keeps_its_places() {
         );
         let after = kit
             .tasks()
-            .core(move || again.places().expect("the places again"))
+            .core(move |_| again.places().expect("the places again"))
             .await;
         assert_eq!(after, before);
     });
@@ -895,7 +895,7 @@ fn a_second_leader_is_refused() {
         let asked = first.clone();
         let places = kit
             .tasks()
-            .core(move || {
+            .core(move |_| {
                 asked
                     .commit(&[launch_of(&a_place(PLACE))])
                     .expect("the first still commits");
@@ -913,7 +913,7 @@ fn the_store_ends_with_its_token_and_lets_its_lock_go() {
         let drive = opened.drive.clone();
         let asked = drive.clone();
         kit.tasks()
-            .core(move || {
+            .core(move |_| {
                 asked
                     .commit(&[launch_of(&a_place(PLACE))])
                     .expect("the commit")
@@ -923,7 +923,7 @@ fn the_store_ends_with_its_token_and_lets_its_lock_go() {
         // on cancelled, and each of their tasks waited on, while a handle
         // to the store is still held.
         opened.stop().await;
-        let shut = kit.tasks().core(move || drive.places()).await;
+        let shut = kit.tasks().core(move |_| drive.places()).await;
         assert!(
             shut.as_ref().is_err_and(|why| why.contains("is shut")),
             "{shut:?}"
@@ -937,7 +937,7 @@ fn the_store_ends_with_its_token_and_lets_its_lock_go() {
         );
         let places = kit
             .tasks()
-            .core(move || again.places().expect("the places"))
+            .core(move |_| again.places().expect("the places"))
             .await;
         assert_eq!(places.len(), 1);
     });
@@ -1130,7 +1130,7 @@ fn the_tables_give_what_the_events_mean() {
         let asked = drive.clone();
         let (read_back, places, refused) = kit
             .tasks()
-            .core(move || {
+            .core(move |_| {
                 let mut read_back = vec![];
                 for (at, event) in each.iter().enumerate() {
                     asked
@@ -1245,7 +1245,7 @@ fn the_tables_give_what_the_events_mean() {
             }
         }
         kit.tasks()
-            .core(move || {
+            .core(move |_| {
                 let given = || {
                     (
                         drive.places().expect("the places"),
@@ -1319,7 +1319,7 @@ fn a_place_of_the_older_forms_takes_its_next_acts() {
         ];
         let given = kit
             .tasks()
-            .core(move || {
+            .core(move |_| {
                 for upto in 1..=events.len() {
                     let event = &events[upto - 1];
                     let taken = drive.commit(std::slice::from_ref(event));
@@ -1385,7 +1385,7 @@ fn a_place_reads_as_places_gives_it() {
         let asked = drive.clone();
         let (places, read, none) = kit
             .tasks()
-            .core(move || {
+            .core(move |_| {
                 asked.commit(&events).expect("the commit");
                 let places = asked.places().expect("the places");
                 let read: Vec<Option<PlaceFacts>> = places
@@ -1411,7 +1411,7 @@ fn a_repeated_launch_commits_nothing() {
         let asked = opened.drive.clone();
         let (taken, refused) = kit
             .tasks()
-            .core(move || {
+            .core(move |_| {
                 let launch = launch_of(&a_place(PLACE));
                 let taken = [
                     asked.commit(std::slice::from_ref(&launch)),
@@ -1443,7 +1443,7 @@ fn a_repeated_end_of_a_run_commits_nothing() {
         let place = drive::run(a_place(PLACE), RUN, &["delivered"]);
         let (started, ended, third, place_read) = kit
             .tasks()
-            .core(move || {
+            .core(move |_| {
                 let run = &place.stages[0].runs[0];
                 let started = asked.commit(&[
                     launch_of(&place),
@@ -1512,7 +1512,7 @@ fn a_failed_runs_end_of_version_two_is_kept() {
         let place = drive::run(a_place(PLACE), RUN, &["failed"]);
         let (started, ended, again, place_read) = kit
             .tasks()
-            .core(move || {
+            .core(move |_| {
                 let run = &place.stages[0].runs[0];
                 let started = asked.commit(&[
                     launch_of(&place),
@@ -1571,7 +1571,7 @@ fn a_repeated_answer_of_a_move_commits_nothing() {
         let place = a_place(PLACE);
         let (taken, unanswered, read) = kit
             .tasks()
-            .core(move || {
+            .core(move |_| {
                 let taken = [
                     asked.commit(&[launch_of(&place), place.made_event(&made)]),
                     asked.commit(&[place.move_answered_event(&id, &answer(true, None))]),
@@ -1632,7 +1632,7 @@ fn a_move_committed_wakes_the_wait_on_the_moves() {
         };
         let commit = |events: Vec<Event>| {
             let asked = drive.clone();
-            kit.tasks().core(move || {
+            kit.tasks().core(move |_| {
                 asked.commit(&events).expect("the commit");
                 asked.unanswered().expect("the moves with no answer")
             })
@@ -1713,7 +1713,7 @@ fn the_profile_gives_the_live_controls_in_settled_order() {
         ];
         let controls = kit
             .tasks()
-            .core(move || {
+            .core(move |_| {
                 for event in &events {
                     asked
                         .commit(std::slice::from_ref(event))
@@ -1766,7 +1766,7 @@ fn a_repeated_answer_of_a_control_commits_nothing() {
         );
         let (taken, controls) = kit
             .tasks()
-            .core(move || {
+            .core(move |_| {
                 let taken = [
                     asked.commit(&[pause.asked_event()]),
                     asked.commit(&[pause.answered_event(&answer(true, "hst-a"))]),
@@ -1840,7 +1840,7 @@ fn a_control_committed_wakes_the_wait_on_the_controls() {
         };
         let commit = |events: Vec<Event>| {
             let asked = drive.clone();
-            kit.tasks().core(move || {
+            kit.tasks().core(move |_| {
                 asked.commit(&events).expect("the commit");
             })
         };

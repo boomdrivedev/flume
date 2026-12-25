@@ -10,9 +10,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::Seconds;
 
+pub use flume_events::host as host_store;
 pub use flume_events::{
     launch_declined_event, lease_taken_event, name_of, unanswered_of, unclassed, v1, v2, v3, v4,
-    v5, v7, v8, v9, AnswerFacts, ControlActFacts, ControlAnswerFacts, ControlFacts, Controls,
+    v10, v5, v7, v8, v9, AnswerFacts, ControlActFacts, ControlAnswerFacts, ControlFacts, Controls,
     DeclineFacts, EndedFacts, Event, HoldFacts, LaunchFacts, LeaseFacts, MoveAnswerFacts,
     MoveFacts, NumberFacts, OfferFacts, OfferedFacts, Offers, PlaceFacts, Places, QuestionFacts,
     RoomWaitFacts, RunEndFacts, RunFacts, Runs, StageFacts, TakeFacts, DECLINES, DELIVERIES, NAMES,
@@ -43,6 +44,18 @@ pub trait DriveStore: Send + Sync {
     /// store does not hold the place. It answers why when the store cannot
     /// be read.
     fn place(&self, id: &str) -> Result<Option<PlaceFacts>, String>;
+
+    /// Every event of the place whose id is `place` that a place's state is
+    /// built from, in the store's order
+    /// (each-place-is-a-state-machine-built-from-its-events). It answers why
+    /// when the store cannot be read. flume host alone decides a place, so by
+    /// default, and for the socket's client, it refuses, naming the store.
+    fn events_of(&self, place: &str) -> Result<Vec<Event>, String> {
+        Err(format!(
+            "the store {} gives no events of the place {place}: flume host alone reads them",
+            self.id()
+        ))
+    }
 
     /// Each move that the store holds with no answer, in order of id. It
     /// answers why when the store cannot be read
@@ -131,6 +144,37 @@ pub trait DriveStore: Send + Sync {
     fn sync(&self) -> Result<StoreSync, String>;
 }
 
+/// The computer's own store of what is so on it alone, such as a path, a
+/// pane or a process. Nothing of it leaves the computer
+/// (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
+pub trait HostRecords: Send + Sync {
+    /// The id of each place that this computer holds, in order.
+    fn registered(&self) -> Result<Vec<String>, String>;
+
+    /// Every event of the place whose id is `place`, in the store's order.
+    fn records_of(&self, place: &str) -> Result<Vec<flume_events::host::Event>, String>;
+
+    /// Commits `events` in order, all or none.
+    fn record(&self, events: &[flume_events::host::Event]) -> Result<(), String>;
+}
+
+/// The computer's own store where it is not open: each call answers why.
+pub struct NoHostRecords(pub String);
+
+impl HostRecords for NoHostRecords {
+    fn registered(&self) -> Result<Vec<String>, String> {
+        Err(self.0.clone())
+    }
+
+    fn records_of(&self, _: &str) -> Result<Vec<flume_events::host::Event>, String> {
+        Err(self.0.clone())
+    }
+
+    fn record(&self, _: &[flume_events::host::Event]) -> Result<(), String> {
+        Err(self.0.clone())
+    }
+}
+
 /// The names of the events that [`DriveStore::launches`] gives: a place's
 /// launch and its end. flume makes a launch of version 3 alone, and a
 /// store's log can still hold launches of version 1
@@ -189,6 +233,14 @@ pub trait DriveStores: Send + Sync {
     /// and another from then on, since a reader keeps its position in one
     /// opening of a store (a-reader-keeps-its-own-position).
     fn store(&self, drive: &str) -> Arc<dyn DriveStore>;
+
+    /// The computer's own records, in its store `flume_host`. flume host
+    /// alone holds that store, so by default each call of them is refused.
+    fn host_records(&self) -> Arc<dyn HostRecords> {
+        Arc::new(NoHostRecords(
+            "flume host alone reads this computer's own store".into(),
+        ))
+    }
 
     /// Each drive whose store is open, in order of id. It never answers
     /// `host`, since the store of the host is no drive's

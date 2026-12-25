@@ -262,7 +262,7 @@ impl Host {
             &kinds,
             "[kinds.fix]\nversion = 1\nbranch = \"fix\"\nstarts_unready = true\nlands = false\n\n\
              [[kinds.fix.stages]]\nname = \"code\"\nprompt = \"prompts/work.md\"\n\
-             deliverables = [\"commits\"]\nagents = [{}]\nwait = true\n",
+             deliverables = [\"commits\"]\nagents = [{}]\n",
         )
         .expect("the declaration");
         let repository = Repository::new(label);
@@ -363,8 +363,7 @@ impl Host {
         command
     }
 
-    /// Launches `fix--one`, whose kind has its stage wait for its caller,
-    /// so the place waits on it from its launch.
+    /// Launches `fix--one`, whose stage starts at once.
     fn launch(&self, env: &[(&str, &str)]) -> Ran {
         let brief = format!("mend {PHRASE} under /home/someone/notes");
         let ran = self.flume(
@@ -386,13 +385,13 @@ impl Host {
         ran
     }
 
-    /// Retries the waiting stage with words holding [`PHRASE`] and a path:
-    /// the place's wait on its caller ends, and its stage starts.
+    /// Retries the running stage, forced, with words holding [`PHRASE`] and a path:
+    /// its run ends, and its stage starts again.
     fn retry(&self, place: &str, env: &[(&str, &str)]) -> Ran {
         let words = format!("{PHRASE}, as /home/someone/notes says");
         let ran = self.flume(
             &[
-                "retry", place, "--stage", "code", "--words", &words, "--json",
+                "retry", place, "--stage", "code", "--words", &words, "--force", "--json",
             ],
             env,
         );

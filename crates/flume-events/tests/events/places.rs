@@ -26,7 +26,8 @@ fn event(name: &str, mut fields: Value) -> Event {
 /// copy that the devenv shell names
 /// (a-tool-builds-each-schema-only-from-its-pinned-set).
 fn examples(version: u32, name: &str) -> Vec<Event> {
-    let file = pinned::pinned()
+    let file = pinned::DRIVE
+        .pinned()
         .unwrap_or_else(|why| panic!("{why}"))
         .join(format!("v{version}/{name}.schema.json"));
     let schema: Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();

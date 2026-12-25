@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 /// A named list of stages in order, at a version
 /// (a-kind-is-a-simple-kind-or-a-statechart-kind).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Kind {
     pub name: String,
     pub version: u32,
@@ -219,19 +219,17 @@ impl std::fmt::Display for Join {
 /// One step of a kind, as declared. Every agent and every deliverable it
 /// names is kept, so the core can refuse a stage that asks for more than
 /// flume runs (flume-refuses-a-launch-that-asks-for-more-than-it-runs).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stage {
     pub name: String,
     /// The prompt's text, with its parts unfilled.
     pub prompt: String,
-    /// A conversation has no deliverable and ends on its caller's finish
-    /// (a-conversation-ends-only-on-its-callers-finish).
-    pub conversation: bool,
+    /// Who ends it: `auto`, once its deliverable exists, or `manual`, which
+    /// also waits for a person's word
+    /// (a-stages-end-takes-the-policy-auto-or-manual).
+    pub policy: Policy,
     pub deliverables: Vec<Deliverable>,
     pub agents: Vec<Settings>,
-    /// Whether the stage waits on its caller's word
-    /// (a-stage-or-submission-on-hold-runs-only-on-a-retry-that-names-it).
-    pub waits: bool,
     /// How long its agent may be quiet before the stage is stuck.
     pub quiet_limit: Option<u64>,
     /// On a kind's last stage, the stage a failed submission sends its
@@ -262,24 +260,43 @@ pub struct Stage {
     /// declares nothing, and in a held state written before.
     #[serde(default)]
     pub hibernates: bool,
-    /// The kinds of claims the stage proposes, in the order written. A
-    /// stage that proposes waits on the person's round where it would end
-    /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom). Read
-    /// from weir's `Stage` alone (flume-defines-no-field-of-the-kind-format).
-    /// Empty when the kind declares none, and in a held state written
-    /// before.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub proposes: Vec<String>,
+}
+
+/// Who ends a stage (a-stages-end-takes-the-policy-auto-or-manual).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Policy {
+    /// The stage ends once its deliverable exists and its agent is quiet.
+    #[default]
+    Auto,
+    /// The stage also waits for a person's word.
+    Manual,
 }
 
 impl Stage {
-    /// Whether the stage proposes claims.
+    /// Whether the stage is a talk: a manual stage with no deliverable, which
+    /// ends on its caller's finish alone
+    /// (a-conversation-ends-only-on-its-callers-finish).
+    pub fn talk(&self) -> bool {
+        self.policy == Policy::Manual && self.deliverables.is_empty()
+    }
+
+    /// Whether the stage delivers claims, whose word at its end is the
+    /// person's round on them
+    /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
     pub fn proposes(&self) -> bool {
-        !self.proposes.is_empty()
+        self.deliverables.contains(&Deliverable::Claims)
+    }
+
+    /// Whether the place waits, once the stage delivered, on its caller's
+    /// word before it goes on: a manual stage whose deliverable a person
+    /// reads. Claims have their round for that word.
+    pub fn waits_for_word(&self) -> bool {
+        self.policy == Policy::Manual && !self.talk() && !self.proposes()
     }
 }
 
-/// What must exist for a stage to end, in one of the six forms below, or
+/// What must exist for a stage to end, in one of the seven forms below, or
 /// a form flume cannot read, which refuses the kind
 /// (flume-refuses-a-launch-that-asks-for-more-than-it-runs).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -301,6 +318,8 @@ pub enum Deliverable {
     CommittedReport {
         path: String,
     },
+    /// Claims proposed under the place's origin.
+    Claims,
     Unreadable {
         spelled: String,
     },

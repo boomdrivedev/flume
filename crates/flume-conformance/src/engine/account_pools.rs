@@ -4644,7 +4644,7 @@ fn the_preview_of_a_stage_on_the_strategys_pick(_: &()) -> Outcome {
 /// The launching spec's scenario "flume's default and a pool": a fix's
 /// code naming no program in any layer runs once on the stream `solo`,
 /// which names no pool, and once on `pooled`, whose pool holds other-1 of
-/// `other` alone; the second place's kind has code wait for its caller, while
+/// `other` alone; the second place's failed readiness keeps code from its start, while
 /// `pooled` names no pool, and it is started by its caller's retry once the
 /// host's configuration gives `pooled` its pool, read as it stands at
 /// that start.
@@ -4654,7 +4654,7 @@ fn flumes_default_and_a_pool(_: &()) -> Outcome {
     stream_on(&world, "solo", None, 0);
     stream_on(&world, "pooled", None, 0);
     let first = fix_of(&world, Some("solo"), "one", None)?;
-    world.has_wait("fix", &["code"]);
+    world.stands_unready(REPOSITORY, "fix");
     launched(&world.engine.launch(&Launch {
         stream: Some("pooled".into()),
         ..launch("fix", "two", Some("x"))

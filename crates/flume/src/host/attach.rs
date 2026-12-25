@@ -23,13 +23,16 @@
 use super::config;
 use flume_core::{Answer, AttachedDrive};
 use std::fmt::Display;
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::Arc;
 use weir_attach::{
     can_write_attachment, key_of, read_attachment, write_attachment, Attachment, CallError,
     CallLabels, Failure, HostKey, KeyError, KeyName, KeyStore, Origin,
 };
 use weir_bounded::Halt;
+use weir_resident::children::Children;
 
 /// The prefix of each statement of host calls version 1, as the cloud's
 /// calls name it; in no help and no output.
@@ -105,6 +108,8 @@ pub fn labels() -> Result<CallLabels, String> {
 /// key of the host's, under the calls' labels and with the machine's name,
 /// whose answer is the attachment to write.
 pub trait Cloud {
+    /// The attach. Nothing halts it, since the command runs in the
+    /// foreground.
     fn attach(
         &self,
         labels: &CallLabels,
@@ -112,7 +117,7 @@ pub trait Cloud {
         code: &str,
         key: &HostKey,
         machine: &str,
-    ) -> Result<Attachment, CallError>;
+    ) -> impl Future<Output = Result<Attachment, CallError>>;
 }
 
 /// The cloud itself, reached by weir's attach, one try to the family's
@@ -121,7 +126,7 @@ pub trait Cloud {
 pub struct TheCloud;
 
 impl Cloud for TheCloud {
-    fn attach(
+    async fn attach(
         &self,
         labels: &CallLabels,
         address: &str,
@@ -129,26 +134,7 @@ impl Cloud for TheCloud {
         key: &HostKey,
         machine: &str,
     ) -> Result<Attachment, CallError> {
-        // weir's attach is async and starts no runtime, so the command
-        // runs it on a runtime of one thread of its own, which ends with
-        // the call. The command runs in the foreground, and nothing halts
-        // it.
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|error| {
-                CallError::Given(format!(
-                    "no runtime could be built for the attach, and nothing was sent: {error}"
-                ))
-            })?;
-        runtime.block_on(weir_attach::attach(
-            labels,
-            address,
-            code,
-            key,
-            machine,
-            &Halt::default(),
-        ))
+        weir_attach::attach(labels, address, code, key, machine, &Halt::default()).await
     }
 }
 
@@ -174,13 +160,13 @@ impl Cloud for TheCloud {
 /// other file; each other account's file is left as it is. The answer is
 /// `attached`, or `refused` with what failed; neither holds the code nor a
 /// byte of a key.
-pub fn attach(
+pub async fn attach(
     address: &str,
     code: &str,
     new_key: bool,
     accounts: &Path,
     machine: &str,
-    cloud: &dyn Cloud,
+    cloud: &impl Cloud,
     store: Result<&dyn KeyStore, KeyError>,
 ) -> Answer {
     let attach = Attach {
@@ -190,7 +176,10 @@ pub fn attach(
         accounts,
         machine,
     };
-    attach.run(cloud, store).unwrap_or_else(Answer::refused)
+    attach
+        .run(cloud, store)
+        .await
+        .unwrap_or_else(Answer::refused)
 }
 
 /// What a person gave an attach, and where the attachments lie.
@@ -219,9 +208,9 @@ impl Attach<'_> {
     /// the cloud, or a key made new where the host keeps none for it or with
     /// `new_key`. The cloud's refusal of that key is the answer, and no
     /// other key is sent.
-    fn run(
+    async fn run(
         &self,
-        cloud: &dyn Cloud,
+        cloud: &impl Cloud,
         store: Result<&dyn KeyStore, KeyError>,
     ) -> Result<Answer, String> {
         // 1. The address: nothing is sent for an attach that cannot go.
@@ -245,7 +234,7 @@ impl Attach<'_> {
         let kept = if self.new_key {
             None
         } else {
-            kept_key(&held, &path, store)?
+            kept_key(&held, &path, store).await?
         };
         // 6. The machine's name, which the cloud records the host by.
         if self.machine.is_empty() {
@@ -258,8 +247,10 @@ impl Attach<'_> {
         };
         let attachment = cloud
             .attach(&labels, self.address, self.code, &key, self.machine)
+            .await
             .map_err(|error| call_words(&error))?;
         self.keep(account, &path, attachment, &key, &held, store)
+            .await
     }
 
     /// Keeps what the cloud attached to the code's account `account`, whose
@@ -270,7 +261,7 @@ impl Attach<'_> {
     /// tools' own keys of that account's earlier file, whatever origin that
     /// file named, so the host follows its cloud to a new address. Where
     /// the file cannot be written, the key that the file names is put back.
-    fn keep(
+    async fn keep(
         &self,
         account: &str,
         path: &Path,
@@ -287,14 +278,16 @@ impl Attach<'_> {
         }
         let earlier = held.iter().find(|held| held.path == path);
         let name = KeyName::of(path).map_err(|error| self.unkept(&attachment, &error))?;
+        let halt = Halt::default();
         let before = store
-            .read(&name)
+            .read(&name, &halt)
+            .await
             .map_err(|error| self.unkept(&attachment, &error))?;
         if before.as_ref() != Some(key) {
             store
                 .keep(&name, key)
                 .map_err(|error| self.unkept(&attachment, &error))?;
-            match store.read(&name) {
+            match store.read(&name, &halt).await {
                 Ok(Some(read)) if &read == key => {}
                 Ok(_) => {
                     let error = KeyError::NotGivenBack(path.to_path_buf());
@@ -379,20 +372,32 @@ fn host_of_drive_in(accounts: &Path, drive: &str) -> Option<String> {
 }
 
 /// The host's credential store, reached through
-/// `weir_attach::credential_store` at each ask and at no other time: only
+/// `weir_attach::credential_store` at each read and at no other time: only
 /// a store's sync that asks for a token reads it, so no opening, and no
-/// store with no backend, does.
-pub struct HostCredentials;
+/// store with no backend, does. Each program that the read runs is a child
+/// of flume host's (each-process-a-tool-starts-goes-through-weir-residents-child-call).
+pub struct HostCredentials(Children);
 
 impl KeyStore for HostCredentials {
     fn keep(&self, name: &KeyName, key: &HostKey) -> Result<(), KeyError> {
-        weir_attach::credential_store()?.keep(name, key)
+        let _ = (name, key);
+        Err(KeyError::Store {
+            run: "a keep of the host's key".into(),
+            why: "flume host only reads the key, and `flume host attach` alone keeps one".into(),
+        })
     }
 
-    fn read(&self, name: &KeyName) -> Result<Option<HostKey>, KeyError> {
-        weir_attach::credential_store()?.read(name)
+    fn read<'a>(&'a self, name: &'a KeyName, halt: &'a Halt) -> KeyRead<'a> {
+        Box::pin(async move {
+            let store = weir_attach::credential_store(Arc::new(self.0.clone()), halt).await?;
+            store.read(name, halt).await
+        })
     }
 }
+
+/// A read of a host's key, as a store of keys gives it.
+pub(crate) type KeyRead<'a> =
+    Pin<Box<dyn Future<Output = Result<Option<HostKey>, KeyError>> + Send + 'a>>;
 
 /// Where the host's attachments lie, and what signs a store's sync tokens:
 /// flume's accounts folder, each account's `host.toml` in a folder of its
@@ -408,11 +413,12 @@ pub struct Accounts {
 
 impl Accounts {
     /// The host's own: [`accounts`], the host's credential store reached
-    /// only when a sync asks a token ([`HostCredentials`]), and [`labels`].
-    pub fn of_host() -> Result<Accounts, String> {
+    /// only when a sync asks a token ([`HostCredentials`]), each program of
+    /// it run through `children`, and [`labels`].
+    pub fn of_host(children: Children) -> Result<Accounts, String> {
         Ok(Accounts {
             folder: accounts()?,
-            keys: Arc::new(HostCredentials),
+            keys: Arc::new(HostCredentials(children)),
             labels: labels()?,
         })
     }
@@ -625,11 +631,15 @@ fn held(accounts: &Path) -> Result<Vec<Held>, String> {
 /// whatever cloud the file names. Where the host holds no file there, or
 /// the store gives back none or another host's key for it, there is no
 /// key to send: the cloud takes a key made new for the account.
-fn kept_key(held: &[Held], path: &Path, store: &dyn KeyStore) -> Result<Option<HostKey>, String> {
+async fn kept_key(
+    held: &[Held],
+    path: &Path,
+    store: &dyn KeyStore,
+) -> Result<Option<HostKey>, String> {
     let Some(held) = held.iter().find(|held| held.path == path) else {
         return Ok(None);
     };
-    match key_of(&held.path, &held.attachment, store) {
+    match key_of(&held.path, &held.attachment, store, &Halt::default()).await {
         Ok(key) => Ok(Some(key)),
         Err(KeyError::NoneKept(_) | KeyError::AnotherHost { .. }) => Ok(None),
         Err(error) => Err(said(&error)),
@@ -668,7 +678,10 @@ pub(crate) mod tests {
     use std::cell::{Cell, RefCell};
     use std::collections::BTreeMap;
     use std::sync::Mutex;
-    use weir_attach::{credential_store_for, Call, Drive, ATTACH_LINE};
+    use futures::executor::block_on;
+    use weir_attach::{
+        credential_store_for, Call, Drive, Runs, StoreEnd, StoreRun, ATTACH_LINE,
+    };
 
     const CLOUD: &str = "https://cloud.example/console/";
     const ORIGIN: &str = "https://cloud.example";
@@ -697,8 +710,9 @@ pub(crate) mod tests {
             Ok(())
         }
 
-        fn read(&self, name: &KeyName) -> Result<Option<HostKey>, KeyError> {
-            Ok(self.keys.lock().unwrap().get(name.account()).cloned())
+        fn read<'a>(&'a self, name: &'a KeyName, _: &'a Halt) -> KeyRead<'a> {
+            let key = self.keys.lock().unwrap().get(name.account()).cloned();
+            Box::pin(std::future::ready(Ok(key)))
         }
     }
 
@@ -709,8 +723,21 @@ pub(crate) mod tests {
 
         /// The key kept under the name of the `host.toml` at `path`.
         fn kept_at(&self, path: &Path) -> Option<HostKey> {
-            self.read(&KeyName::of(path).expect("an absolute path"))
-                .expect("the store reads")
+            let name = KeyName::of(path).expect("an absolute path");
+            self.keys.lock().unwrap().get(name.account()).cloned()
+        }
+    }
+
+    /// The child call of a store that runs nothing.
+    struct NoRuns;
+
+    impl Runs for NoRuns {
+        fn run<'a>(
+            &'a self,
+            run: StoreRun,
+            _: &'a Halt,
+        ) -> Pin<Box<dyn Future<Output = std::io::Result<StoreEnd>> + Send + 'a>> {
+            panic!("a store that is refused ran {run:?}")
         }
     }
 
@@ -759,7 +786,7 @@ pub(crate) mod tests {
     }
 
     impl Cloud for Fake {
-        fn attach(
+        async fn attach(
             &self,
             labels: &CallLabels,
             address: &str,
@@ -868,7 +895,7 @@ pub(crate) mod tests {
             cloud: &Fake,
             store: &Memory,
         ) -> Answer {
-            attach(
+            block_on(attach(
                 CLOUD,
                 code,
                 new_key,
@@ -876,7 +903,7 @@ pub(crate) mod tests {
                 machine,
                 cloud,
                 Ok(store),
-            )
+            ))
         }
 
         /// The `host.toml` of the account.
@@ -985,18 +1012,19 @@ pub(crate) mod tests {
             Ok(())
         }
 
-        fn read(&self, name: &KeyName) -> Result<Option<HostKey>, KeyError> {
+        fn read<'a>(&'a self, name: &'a KeyName, _: &'a Halt) -> KeyRead<'a> {
             self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             self.named
                 .lock()
                 .expect("the names")
                 .push(name.account().to_string());
-            Ok(self
+            let key = self
                 .keys
                 .lock()
                 .expect("the keys")
                 .get(name.account())
-                .cloned())
+                .cloned();
+            Box::pin(std::future::ready(Ok(key)))
         }
     }
 
@@ -1230,7 +1258,7 @@ pub(crate) mod tests {
         let host = host("origin");
         let cloud = fake(ACCT_1);
         let store = Memory::default();
-        let answer = attach(
+        let answer = block_on(attach(
             "not-an-origin",
             CODE,
             false,
@@ -1238,7 +1266,7 @@ pub(crate) mod tests {
             "studio",
             &cloud,
             Ok(&store),
-        );
+        ));
         assert!(refusal(&answer).contains("not-an-origin"), "{answer:?}");
         assert!(cloud.calls.borrow().is_empty());
         assert!(store.kept().is_empty());
@@ -1301,7 +1329,7 @@ pub(crate) mod tests {
         let host = host("address-code");
         let cloud = fake(ACCT_1);
         let store = Memory::default();
-        let answer = attach(
+        let answer = block_on(attach(
             "not-an-origin",
             "ac-7f3a9c41d2e8b605",
             false,
@@ -1309,7 +1337,7 @@ pub(crate) mod tests {
             "studio",
             &cloud,
             Ok(&store),
-        );
+        ));
         assert!(refusal(&answer).contains("not-an-origin"), "{answer:?}");
         assert!(cloud.calls.borrow().is_empty());
         assert!(store.kept().is_empty());
@@ -1320,8 +1348,9 @@ pub(crate) mod tests {
     fn checked_no_credential_store() {
         let host = host("no-store");
         let cloud = fake(ACCT_1);
-        let store = credential_store_for("freebsd");
-        let answer = attach(
+        let runs = Arc::new(NoRuns);
+        let store = block_on(credential_store_for("freebsd", runs, &Halt::default()));
+        let answer = block_on(attach(
             CLOUD,
             CODE,
             false,
@@ -1329,7 +1358,7 @@ pub(crate) mod tests {
             "studio",
             &cloud,
             store.as_deref().map_err(Clone::clone),
-        );
+        ));
         assert!(refusal(&answer).contains("freebsd"), "{answer:?}");
         assert!(cloud.calls.borrow().is_empty());
     }
@@ -1428,7 +1457,7 @@ pub(crate) mod tests {
         let host = host("new-address");
         let store = Memory::default();
         let cloud = fake(ACCT_1);
-        let once = attach(
+        let once = block_on(attach(
             "https://old.example",
             CODE,
             false,
@@ -1436,7 +1465,7 @@ pub(crate) mod tests {
             "studio",
             &cloud,
             Ok(&store),
-        );
+        ));
         let first = attached(&once).0.to_string();
         let tooled = format!("{}\n[mill]\nrevision = 7\n", host.text("acct-1"));
         host.write("acct-1", &tooled);
@@ -1518,7 +1547,7 @@ pub(crate) mod tests {
         // `acct-9`, of another cloud, is not sent with a code of `acct-1`.
         let host = host("other-account");
         let store = Memory::default();
-        attach(
+        block_on(attach(
             "https://elsewhere.example",
             &code_of("acct-9"),
             false,
@@ -1526,7 +1555,7 @@ pub(crate) mod tests {
             "studio",
             &fake(Told::Attach("acct-9")),
             Ok(&store),
-        );
+        ));
         let elsewhere = store.kept_at(&host.file("acct-9")).expect("a key kept");
         let cloud = fake(ACCT_1);
         attached(&host.attach(&cloud, &store));

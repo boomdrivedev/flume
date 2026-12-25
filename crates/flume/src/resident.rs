@@ -99,7 +99,9 @@
 //! checkout is no place (one-live-place-for-each-repository-kind-and-name).
 
 use crate::commands::{Build, BuildOver};
-use flume_seams::{DriveStore, DriveStores, Halted, Seconds, HOST_STORE};
+use flume_seams::{
+    DriveStore, DriveStores, Halted, HostRecords, NoHostRecords, Seconds, HOST_STORE,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::sync::Arc;
@@ -122,6 +124,20 @@ pub const BLOCKING: usize = 512;
 /// submission.
 pub const GATHER: Duration = Duration::from_secs(2);
 
+/// The longest that flume host's stop waits for its tasks to end, after which
+/// it ends all the same and says how many still ran. launchd kills a service
+/// 20 seconds after it asked it to end, and systemd later, so the runtime's
+/// drop ([`weir_resident::tasks::DROPS_WITHIN`]) still has its time.
+pub const ENDS_WITHIN: Duration = Duration::from_secs(15);
+
+/// Stops `tasks` within [`ENDS_WITHIN`], and says in the log where some of
+/// them still ran then.
+pub(crate) async fn end(tasks: &Tasks) {
+    if let Err(running) = tasks.stop(ENDS_WITHIN).await {
+        eprintln!("{running}");
+    }
+}
+
 /// Runs `call`, a call of the core, through [`Tasks::core`]. It answers
 /// the answer of `call`, the words that a halted call ended with, or the
 /// words of its panic.
@@ -141,7 +157,7 @@ pub async fn core<T: Send + 'static>(
     call: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, String> {
     tasks
-        .core(move || {
+        .core(move |_| {
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(call)).map_err(|panic| {
                 if let Some(halted) = panic.downcast_ref::<Halted>() {
                     return halted.words.clone();
@@ -420,7 +436,7 @@ pub async fn run<S: Settles, Q: Subscribes>(
         }
     }
     settles.end_watches().await;
-    subscription.stop().await;
+    end(&subscription).await;
 }
 
 /// The settles of the host's own core. Each call builds the core again,
@@ -1004,6 +1020,7 @@ struct Slots {
     open: BTreeMap<String, Arc<dyn DriveStore>>,
     unopened: BTreeMap<String, String>,
     host: Option<Arc<dyn DriveStore>>,
+    records: Option<Arc<dyn HostRecords>>,
     shut: Option<String>,
 }
 
@@ -1022,6 +1039,7 @@ impl Opened {
                 open: BTreeMap::new(),
                 unopened: BTreeMap::new(),
                 host: None,
+                records: None,
                 shut: Some("flume host has not opened it yet".into()),
             }),
             changed,
@@ -1067,9 +1085,10 @@ impl Opened {
     /// Fills the slot of flume's store of the host with its open store,
     /// which stays there until flume host stops. No list of the drives
     /// holds it (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
-    pub fn fill_host(&self, store: Arc<dyn DriveStore>) {
+    pub fn fill_host<S: DriveStore + HostRecords + 'static>(&self, store: Arc<S>) {
         let mut slots = self.held();
         slots.shut = None;
+        slots.records = Some(store.clone());
         slots.host = Some(Arc::new(Moving {
             drive: store,
             changed: self.changed.clone(),
@@ -1128,6 +1147,7 @@ impl Opened {
         slots.open.clear();
         slots.unopened.clear();
         slots.host = None;
+        slots.records = None;
         slots.shut = Some(why.to_string());
     }
 
@@ -1163,6 +1183,20 @@ impl Opened {
 }
 
 impl DriveStores for Opened {
+    /// The computer's own records, while flume host has its store open.
+    fn host_records(&self) -> Arc<dyn HostRecords> {
+        let slots = self.held();
+        match &slots.records {
+            Some(records) => records.clone(),
+            None => Arc::new(NoHostRecords(
+                slots
+                    .shut
+                    .clone()
+                    .unwrap_or_else(|| "flume host has not opened its own store".into()),
+            )),
+        }
+    }
+
     /// The open store of `drive`, and flume's store of the host for
     /// `host`. Otherwise a [`Shut`] store that names the drive, or the
     /// store of the host, and why it is not open
@@ -1220,6 +1254,10 @@ impl DriveStore for Moving {
 
     fn place(&self, id: &str) -> Result<Option<flume_seams::PlaceFacts>, String> {
         self.drive.place(id)
+    }
+
+    fn events_of(&self, place: &str) -> Result<Vec<flume_seams::Event>, String> {
+        self.drive.events_of(place)
     }
 
     fn unanswered(&self) -> Result<Vec<flume_seams::MoveFacts>, String> {
@@ -1308,6 +1346,10 @@ impl DriveStore for Shut {
     }
 
     fn place(&self, _: &str) -> Result<Option<flume_seams::PlaceFacts>, String> {
+        self.refused()
+    }
+
+    fn events_of(&self, _: &str) -> Result<Vec<flume_seams::Event>, String> {
         self.refused()
     }
 
@@ -1506,9 +1548,7 @@ impl DriveLead {
         if host.is_some() {
             return Ok(());
         }
-        let store = Arc::new(
-            crate::profiles::drive_store(&self.folders, HOST_STORE, None, &self.tasks).await?,
-        );
+        let store = Arc::new(crate::profiles::host_store(&self.folders, &self.tasks).await?);
         *host = Some(store.clone());
         self.opened.fill_host(store);
         Ok(())
@@ -2359,7 +2399,7 @@ pub async fn children(
     over: BuildOver,
     state: &std::path::Path,
     tasks: &Tasks,
-) -> Result<(Children, Build), String> {
+) -> Result<(Children, crate::git::ChildCall, Build), String> {
     let children = Children::own(state, tasks, BLOCKING)
         .await
         .map_err(|error| {
@@ -2368,15 +2408,18 @@ pub async fn children(
                 state.display()
             )
         })?;
-    let calls: crate::git::ChildCall = Arc::new(children.clone());
     let halt = Halt::default();
+    let calls =
+        crate::git::ChildCall::of(Arc::new(children.clone())).with_halt(halt.clone());
     let halts = halt.clone();
     tasks.spawn(move |stop| async move {
         stop.cancelled().await;
         halts.halt();
     });
+    let given = calls.clone();
     Ok((
         children,
+        given,
         Arc::new(move || over(calls.clone(), halt.clone())),
     ))
 }
@@ -2471,10 +2514,6 @@ fn hosted<Q: Subscribes>(
         Err(why) => return (Err(why), None),
     };
     let ran = (|| {
-        // The host's attachments. The host's key signs the sync of each
-        // store. The credential store gives the key only when a sync asks
-        // for a token.
-        let accounts = crate::host::attach::Accounts::of_host()?;
         let runtime = weir_resident::tasks::runtime(BLOCKING)
             .map_err(|error| format!("building flume host's runtime: {error}"))?;
         runtime.block_on(async {
@@ -2484,27 +2523,37 @@ fn hosted<Q: Subscribes>(
             let mut interrupt = signal(SignalKind::interrupt())
                 .map_err(|error| format!("listening for SIGINT: {error}"))?;
             let tasks = Tasks::new();
-            let (children, build) = match children(over, state, &tasks).await {
+            let (children, calls, build) = match children(over, state, &tasks).await {
                 Ok(owned) => owned,
                 Err(why) => {
-                    tasks.stop().await;
+                    end(&tasks).await;
+                    return Err(why);
+                }
+            };
+            // The host's attachments. The host's key signs the sync of each
+            // store. The credential store gives the key only when a sync
+            // asks for a token.
+            let accounts = match crate::host::attach::Accounts::of_host(children.clone()) {
+                Ok(accounts) => accounts,
+                Err(why) => {
+                    end(&tasks).await;
                     return Err(why);
                 }
             };
             let lines: Say = Arc::new(|line| eprintln!("{line}"));
-            let checkouts = crate::host::keeping_of_host(Arc::new(children.clone()));
+            let checkouts = crate::host::keeping_of_host(calls);
             let served = serves(
                 build, queue, every, &folders, &socket, accounts, checkouts, &tasks, lines,
             );
             if let Err(why) = served.await {
-                tasks.stop().await;
+                end(&tasks).await;
                 return Err(why);
             }
             let signal = tokio::select! {
                 _ = terminate.recv() => libc::SIGTERM,
                 _ = interrupt.recv() => libc::SIGINT,
             };
-            tasks.stop().await;
+            end(&tasks).await;
             Ok(signal)
         })
     })();
@@ -3287,7 +3336,7 @@ mod tests {
                     )
                 })
             };
-            let (owned, build) = children(over, &state, kit.tasks())
+            let (owned, _, build) = children(over, &state, kit.tasks())
                 .await
                 .expect("flume host's children");
             let mut count = owned.count();
@@ -3475,7 +3524,7 @@ mod tests {
             let cores = opened.cores(build.clone());
             let reads = |cores: Build, id: flume_seams::PlaceId| {
                 kit.tasks()
-                    .core(move || cores().expect("a core").held(&id).is_some())
+                    .core(move |_| cores().expect("a core").held(&id).is_some())
             };
             assert!(!reads(cores.clone(), id.clone()).await, "read while shut");
             opened.fill(flume_core::drive::LOCAL_DRIVE, Ok(open.clone()));
@@ -3556,7 +3605,7 @@ mod tests {
                 .await;
             });
             let status = |socket: std::path::PathBuf| {
-                kit.tasks().core(move || {
+                kit.tasks().core(move |_| {
                     crate::served::status_at(&socket, &crate::served::Asked::default())
                         .expect("flume host answers")
                 })
@@ -3567,7 +3616,7 @@ mod tests {
             assert_eq!(reads.load(Ordering::SeqCst), 1, "no change, so one read");
             // A commit through flume host, then a status that shows it.
             let drive = crate::served::SocketDrive::new(Ok(socket.clone()), "local");
-            let committed = kit.tasks().core(move || drive.commit(&[launch])).await;
+            let committed = kit.tasks().core(move |_| drive.commit(&[launch])).await;
             assert_eq!(committed, Ok(1));
             let after = status(socket.clone()).await;
             assert!(after.contains("fix--one"), "{after}");
@@ -3576,7 +3625,7 @@ mod tests {
                 2,
                 "read again after the commit"
             );
-            tasks.stop().await;
+            end(&tasks).await;
         });
     }
 
@@ -3640,11 +3689,11 @@ mod tests {
             let asked = place.clone();
             let (committed, read) = kit
                 .tasks()
-                .core(move || (drive.commit(&[launch_of(&asked)]), drive.place(&asked.id)))
+                .core(move |_| (drive.commit(&[launch_of(&asked)]), drive.place(&asked.id)))
                 .await;
             assert_eq!(committed, Ok(1));
             assert_eq!(read, Ok(Some(place)));
-            tasks.stop().await;
+            end(&tasks).await;
         });
     }
 
@@ -3657,10 +3706,9 @@ mod tests {
     fn a_store_of_the_host_that_does_not_open_refuses_flume_hosts_start() {
         use weir_resident::kit::{self, Setup};
         kit::run(Setup::default(), |kit| async move {
-            let _held =
-                crate::profiles::drive_store(&folders_of(&kit), HOST_STORE, None, kit.tasks())
-                    .await
-                    .expect("the test holds the store");
+            let _held = crate::profiles::host_store(&folders_of(&kit), kit.tasks())
+                .await
+                .expect("the test holds the store");
             let socket = kit.state().join("host.sock");
             let tasks = kit.tasks().scope();
             let refused = serves(
@@ -3683,7 +3731,7 @@ mod tests {
                 "{refused}"
             );
             assert!(!socket.exists(), "flume host bound its socket");
-            tasks.stop().await;
+            end(&tasks).await;
         });
     }
 
@@ -3725,7 +3773,7 @@ mod tests {
             let (asking, message) = (socket.clone(), a_message());
             let (committed, given, document) = kit
                 .tasks()
-                .core(move || {
+                .core(move |_| {
                     let host = crate::served::SocketDrive::new(Ok(asking.clone()), HOST_STORE);
                     (
                         host.commit(&[message]),
@@ -3744,7 +3792,7 @@ mod tests {
             let folder = kit.data().join("stores/flume_local");
             let why = document["closed"][0]["why"].as_str().unwrap_or_default();
             assert!(why.contains(&folder.display().to_string()), "{document}");
-            tasks.stop().await;
+            end(&tasks).await;
         });
     }
 
@@ -3865,12 +3913,12 @@ mod tests {
             );
             let seeding = drive.clone();
             kit.tasks()
-                .core(move || seeding.commit(&events))
+                .core(move |_| seeding.commit(&events))
                 .await
                 .expect("the store takes them");
             let read = |drive: Arc<dyn DriveStore>, place: String| {
                 kit.tasks()
-                    .core(move || drive.place(&place).expect("the store").expect("the place"))
+                    .core(move |_| drive.place(&place).expect("the store").expect("the place"))
             };
             // A run of the lead asks the lost wait's question.
             let say: Say = Arc::new(|_| {});
@@ -3910,7 +3958,7 @@ mod tests {
             let committing = drive.clone();
             let before = tokio::time::Instant::now();
             kit.tasks()
-                .core(move || committing.commit(&[event]))
+                .core(move |_| committing.commit(&[event]))
                 .await
                 .expect("the store takes the move");
             // The answer to the move wakes the wait once the lead commits
@@ -4091,7 +4139,7 @@ mod tests {
             let (d1, message) = (opened.store("d1"), a_message());
             let (committed, held, theirs) = kit
                 .tasks()
-                .core(move || {
+                .core(move |_| {
                     (
                         host.commit(&[message]),
                         host.deliveries(0).map(|given| given.len()),
@@ -4242,7 +4290,7 @@ mod tests {
             let shut = opened.store("drv-a");
             let words = kit
                 .tasks()
-                .core(move || shut.places())
+                .core(move |_| shut.places())
                 .await
                 .expect_err("drv-a's store is not open");
             assert!(words.contains("drv-a"), "{words}");
@@ -4314,7 +4362,7 @@ mod tests {
             let (asked_place, store) = (place.clone(), opened.store("drv-a"));
             let (committed, read) = kit
                 .tasks()
-                .core(move || {
+                .core(move |_| {
                     (
                         store.commit(&[launch_of(&asked_place)]),
                         store.place(&asked_place.id),
@@ -4373,7 +4421,7 @@ mod tests {
             let (launching, store) = (place.clone(), opened.store("drv-a"));
             let committed = kit
                 .tasks()
-                .core(move || store.commit(&[launch_of(&launching)]))
+                .core(move |_| store.commit(&[launch_of(&launching)]))
                 .await;
             assert_eq!(committed, Ok(1));
 
@@ -4386,7 +4434,7 @@ mod tests {
                 Ok(vec!["drv-a".to_string(), "local".to_string()])
             );
             let (reading, store) = (place.id.clone(), opened.store("drv-a"));
-            let read = kit.tasks().core(move || store.place(&reading)).await;
+            let read = kit.tasks().core(move |_| store.place(&reading)).await;
             assert_eq!(read, Ok(Some(place.clone())), "the store keeps its events");
 
             // Put the file back. The next run syncs the drive again.
@@ -4394,7 +4442,7 @@ mod tests {
             assert_eq!(keeps.open().await, Vec::<String>::new(), "the stores open");
             assert_eq!(keeps.backend("drv-a").await, Some(cloud.clone()));
             let (reading, store) = (place.id.clone(), opened.store("drv-a"));
-            let read = kit.tasks().core(move || store.place(&reading)).await;
+            let read = kit.tasks().core(move |_| store.place(&reading)).await;
             assert_eq!(read, Ok(Some(place)), "the store keeps its events");
 
             // A run with nothing changed opens nothing again.
@@ -4475,12 +4523,12 @@ mod tests {
             );
             let seeding = drive.clone();
             kit.tasks()
-                .core(move || seeding.commit(&events))
+                .core(move |_| seeding.commit(&events))
                 .await
                 .expect("drv-a's store takes them");
             let read = |drive: Arc<dyn DriveStore>, place: String| {
                 kit.tasks()
-                    .core(move || drive.place(&place).expect("the store").expect("the place"))
+                    .core(move |_| drive.place(&place).expect("the store").expect("the place"))
             };
             let say: Say = Arc::new(|_| {});
             keep_once(&keeps, &mut BTreeSet::new(), &say, Run::Acting).await;
@@ -4517,14 +4565,14 @@ mod tests {
             let pushed = event.clone();
             let refused = kit
                 .tasks()
-                .core(move || committing.commit(&[pushed]))
+                .core(move |_| committing.commit(&[pushed]))
                 .await
                 .expect_err("the host's commit of a member's move");
             assert!(refused.contains("principal"), "{refused}");
             let synced = keeps.drives.lock().await["drv-a"].store.clone();
             let before = tokio::time::Instant::now();
             kit.tasks()
-                .core(move || synced.brought(&[event]))
+                .core(move |_| synced.brought(&[event]))
                 .await
                 .expect("drv-a's store takes the move its sync brings");
             answered
@@ -4546,7 +4594,7 @@ mod tests {
             let local = opened.store(flume_core::drive::LOCAL_DRIVE);
             let held_locally = kit
                 .tasks()
-                .core(move || local.places().expect("local's store"))
+                .core(move |_| local.places().expect("local's store"))
                 .await;
             assert!(
                 held_locally.is_empty(),
@@ -4621,7 +4669,7 @@ mod tests {
             let synced = keeps.drives.lock().await["drv-a"].store.clone();
             let before = tokio::time::Instant::now();
             kit.tasks()
-                .core(move || synced.brought(&[offer]))
+                .core(move |_| synced.brought(&[offer]))
                 .await
                 .expect("drv-a's store takes the offer its sync brings");
             followed
@@ -4848,7 +4896,7 @@ mod tests {
             let events = world.drive.events();
             let seeding = drive.clone();
             kit.tasks()
-                .core(move || seeding.commit(&events))
+                .core(move |_| seeding.commit(&events))
                 .await
                 .expect("the store takes the place's events");
             let say: Say = Arc::new(|_| {});
@@ -4882,7 +4930,7 @@ mod tests {
             let committing = drive.clone();
             let before = tokio::time::Instant::now();
             kit.tasks()
-                .core(move || committing.commit(&[event]))
+                .core(move |_| committing.commit(&[event]))
                 .await
                 .expect("the store takes the control");
             answered
@@ -4911,7 +4959,7 @@ mod tests {
             let reading = drive.clone();
             let controls = kit
                 .tasks()
-                .core(move || reading.controls())
+                .core(move |_| reading.controls())
                 .await
                 .expect("the store's controls");
             let answer = controls[0].answer_of(None).expect("its answer");
@@ -5273,7 +5321,7 @@ mod tests {
         let cores = cores.clone();
         let launched = kit
             .tasks()
-            .core(move || cores().map(|core| core.launch(&launch("fix", "one", Some("mend it")))))
+            .core(move |_| cores().map(|core| core.launch(&launch("fix", "one", Some("mend it")))))
             .await
             .expect("a core");
         assert!(launched.refusal().is_none(), "{launched:?}");
@@ -5373,7 +5421,7 @@ mod tests {
             for _ in 0..2 {
                 let (cores, id, bases) = (cores.clone(), id.clone(), bases.clone());
                 kit.tasks()
-                    .core(move || {
+                    .core(move |_| {
                         let core = cores().expect("a core");
                         core.settle_beside(&id, &bases).is_some()
                     })
@@ -5467,7 +5515,7 @@ mod tests {
         runtime.block_on(async {
             let tasks = Tasks::new();
             test(tasks.clone()).await;
-            tasks.stop().await;
+            end(&tasks).await;
         });
     }
 
@@ -5560,7 +5608,7 @@ mod tests {
                     Ok(flume_conformance::engine::world::World::new().engine())
                 })
             };
-            let (_children, build) = children(over, kit.state(), kit.tasks())
+            let (_children, _, build) = children(over, kit.state(), kit.tasks())
                 .await
                 .expect("flume host's children");
             let _cores = (build().expect("a core"), build().expect("another"));
@@ -5694,7 +5742,7 @@ mod tests {
             });
             assert!(until(|| gate.0.waiting() == 1).await, "A's submit waits");
             let before = world.held(&a).expect("A");
-            let stopped = tokio::time::timeout(Duration::from_secs(2), tasks.stop()).await;
+            let stopped = tasks.stop(Duration::from_secs(2)).await;
             assert!(stopped.is_ok(), "the tasks did not end within 2 seconds");
             let after = world.held(&a).expect("A");
             let ours = &after.submission;
@@ -5776,7 +5824,7 @@ mod tests {
             assert_eq!(gate.0.waiting(), 1, "A's settle ran twice at once");
             gate.0.open();
             assert!(until(|| gate.0.passed() == 1).await);
-            tasks.stop().await;
+            end(&tasks).await;
             assert_eq!(world.queue.log.count("submit"), 1, "A is submitted once");
             let _ = a;
         });
@@ -5799,7 +5847,7 @@ mod tests {
             let b = {
                 let world = world.clone();
                 tasks
-                    .core(move || launched_place(&world, "beta", "b", "one"))
+                    .core(move |_| launched_place(&world, "beta", "b", "one"))
                     .await
             };
             delivers(&world, "beta", "b", "b.rs");
@@ -5839,7 +5887,7 @@ mod tests {
             let b = {
                 let world = world.clone();
                 tasks
-                    .core(move || launched_place(&world, "beta", "b", "one"))
+                    .core(move |_| launched_place(&world, "beta", "b", "one"))
                     .await
             };
             delivers(&world, "beta", "b", "b.rs");
@@ -5847,7 +5895,7 @@ mod tests {
                 let (world, b) = (world.clone(), b.clone());
                 tokio::time::timeout(
                     WITHIN,
-                    tasks.core(move || {
+                    tasks.core(move |_| {
                         world
                             .engine()
                             .retry(&b, flume_core::Retry::Current, None, false)
@@ -5880,7 +5928,7 @@ mod tests {
             let cores = besides(world_cores(&world), &tasks, quiet());
             let launched = tokio::time::timeout(
                 WITHIN,
-                tasks.core(move || {
+                tasks.core(move |_| {
                     cores().map(|core| core.launch(&launch("beta", "b", Some("do it"))))
                 }),
             )

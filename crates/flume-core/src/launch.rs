@@ -699,7 +699,7 @@ impl Engine {
                     stage.agents.len()
                 ));
             }
-            let due = usize::from(!stage.conversation);
+            let due = usize::from(!stage.talk());
             if stage.deliverables.len() != due {
                 return Err(format!(
                     "{named} asks for more than flume runs: its stage {} names {} deliverables",
@@ -1601,17 +1601,14 @@ impl Engine {
                 .ok_or_else(|| format!("the place {id} was removed while it was launched"));
         }
         let first = &kind.stages[0];
-        let waits = first.waits;
         self.update(&id, |held| {
             held.readiness = readiness.clone();
             if failed && !kind.starts_unready {
                 held.stages[0].state = StageState::WaitingOnReadiness;
-            } else if waits {
-                held.stages[0].state = StageState::WaitingOnCaller;
             }
             Step::Write(())
         });
-        if !(failed && !kind.starts_unready) && !waits {
+        if !failed || kind.starts_unready {
             self.start_stage(&id, 0, None);
         }
         self.update(&id, |held| {
@@ -2473,15 +2470,15 @@ impl Engine {
     }
 }
 
-/// The origin each claim of the place `place` names, where a stage of
-/// `kind` proposes, named by the claims profile its repository binds;
-/// none where no stage proposes, as a kind that does not land reaches no
-/// merge queue. A launch is refused before anything is made, naming the
-/// kind and the stage, where a stage that proposes repeats, where the
-/// repository binds no claims profile, where a stage proposes a kind of
-/// claim the profile does not keep, and where the profile names no
-/// origin for the place
-/// (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
+/// The origin each claim of the place `place` names, named by the claims
+/// profile its repository binds, for each kind, since any agent of the
+/// place can propose; none where the repository binds none. A launch of a
+/// kind with a stage that delivers claims is refused before anything is
+/// made, naming the kind and the stage, where that stage repeats, where the
+/// repository binds no claims profile, and where the profile names no
+/// origin for the place; a kind that delivers none launches without one
+/// (a-stages-end-takes-the-policy-auto-or-manual,
+/// a-stage-that-proposes-waits-on-the-persons-round-in-boom,
 /// flume-refuses-a-launch-that-asks-for-more-than-it-runs).
 fn claims_origin(
     kind: &Kind,
@@ -2498,36 +2495,25 @@ fn claims_origin(
         .filter(|stage| stage.proposes())
         .collect();
     let Some(first) = proposing.first() else {
-        return Ok(None);
+        return Ok(claims.and_then(|claims| {
+            match claims.origin(repository, drive, place) {
+                OriginNamed::Named(origin) => Some(origin),
+                OriginNamed::Refused { .. } => None,
+            }
+        }));
     };
     if let Some(stage) = proposing.iter().find(|stage| stage.repeats) {
         return Err(format!(
-            "{named}'s stage {} repeats per task group and proposes {}, and flume runs no repeating stage that proposes: a round of each repetition has no ruling (4)",
+            "{named}'s stage {} repeats per task group and proposes claims, and flume runs no repeating stage that proposes: a round of each repetition has no ruling (4)",
             stage.name,
-            and_list(stage.proposes.clone())
         ));
     }
     let (Some(claims), Some(profile)) = (claims, binding.claims.as_deref()) else {
         return Err(format!(
-            "{named}'s stage {} proposes {}, and {repository} binds no claims profile for it to propose through (4)",
+            "{named}'s stage {} proposes claims, and {repository} binds no claims profile for it to propose through (4)",
             first.name,
-            and_list(first.proposes.clone())
         ));
     };
-    let kept = claims.kinds();
-    for stage in &proposing {
-        if let Some(unkept) = stage
-            .proposes
-            .iter()
-            .find(|proposed| !kept.contains(proposed))
-        {
-            return Err(format!(
-                "{named}'s stage {} proposes {unkept}, a kind of claim the claims profile {profile} does not keep: it keeps {} (4)",
-                stage.name,
-                and_list(kept.clone())
-            ));
-        }
-    }
     match claims.origin(repository, drive, place) {
         OriginNamed::Named(origin) => Ok(Some(origin)),
         OriginNamed::Refused { reason } => Err(format!(

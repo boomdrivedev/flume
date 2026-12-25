@@ -45,7 +45,22 @@ pub fn write_hidden(
     text: &str,
     random: &Secret,
 ) -> Result<String, String> {
-    write(store, place, &format!("{RANDOM}{}\n{text}", random.0))
+    write(store, place, &hidden(text, &random.0))
+}
+
+/// `text` as a material holds it whose name must tell nothing of it.
+pub fn hidden(text: &str, random: &str) -> String {
+    format!("{RANDOM}{random}\n{text}")
+}
+
+/// The text that the material's content `held` gives, without the random
+/// line of one that is hidden.
+pub fn shown(held: String) -> String {
+    let hidden = held
+        .strip_prefix(RANDOM)
+        .and_then(|rest| rest.split_once('\n'))
+        .map(|(_, hidden)| hidden.to_string());
+    hidden.unwrap_or(held)
 }
 
 /// The text of the place's material under `fingerprint`, without the line
@@ -61,11 +76,7 @@ pub fn read(
     let path = path_of(store, place, fingerprint);
     match store.read_file(place, &path) {
         Some(text) if self::fingerprint(&text) == fingerprint => {
-            let hidden = text
-                .strip_prefix(RANDOM)
-                .and_then(|rest| rest.split_once('\n'))
-                .map(|(_, hidden)| hidden.to_string());
-            Ok(Some(hidden.unwrap_or(text)))
+            Ok(Some(shown(text)))
         }
         Some(_) => Err(damaged(&path)),
         None if store.file_stands(place, &path) => Err(damaged(&path)),

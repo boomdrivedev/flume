@@ -803,9 +803,8 @@ impl Engine {
     /// and that stands not reached, because flume's store refused the
     /// start's run and its wait for room. It is the first stage, with no
     /// stage current, where the act was its launch, and the current stage
-    /// otherwise. Where its kind has a first stage wait for its caller, it
-    /// waits instead. So the settle after the store takes commits again reads
-    /// the start, or the wait, again
+    /// otherwise. So the settle after the store takes commits again reads
+    /// the start again
     /// (a-settle-starts-a-live-places-first-stage-that-its-launch-did-not-start,
     /// flume-confirms-an-outcome-only-once-it-acted-on-it,
     /// an-act-is-done-only-after-its-event-is-committed,
@@ -829,23 +828,17 @@ impl Engine {
             if !due(held) {
                 return Step::Keep(None);
             }
-            let declared = held.declared(index);
-            if current.is_none() && declared.waits {
-                held.stages[index].state = StageState::WaitingOnCaller;
-                held.stages[index].room = None;
-                return Step::Write(Some(false));
-            }
-            Step::Keep(Some(true))
+            Step::Keep(Some(()))
         });
         match starts.flatten() {
-            Some(true) => self.start_due(id, index, words),
-            Some(false) => true,
+            Some(()) => self.start_due(id, index, words),
             None => false,
         }
     }
 
     /// After a stage delivered and its agent ended, starts the next stage,
-    /// unless it waits on its caller's word
+    /// unless the ended one is manual, and the place waits on its caller's
+    /// word before it goes on (a-stages-end-takes-the-policy-auto-or-manual)
     /// (a-delivered-stage-ends-once-its-agent-is-quiet-and-the-next-stage-follows).
     /// After a repetition delivered its group with a task still unticked,
     /// starts the same stage again, waiting for room like any start
@@ -878,8 +871,7 @@ impl Engine {
             if next >= held.stages.len() || held.stages[next].state != StageState::NotReached {
                 return Step::Keep(None);
             }
-            let declared = held.declared(next);
-            if declared.waits {
+            if held.declared(index).waits_for_word() {
                 held.stages[next].state = StageState::WaitingOnCaller;
                 return Step::Write(None);
             }

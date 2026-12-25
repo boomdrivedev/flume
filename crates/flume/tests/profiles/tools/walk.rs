@@ -1254,7 +1254,7 @@ pub fn desk_source(walk: &Walk) {
         dir.join("kind.toml"),
         "[kinds.desk]\nversion = 1\nbranch = \"desk\"\nstarts_unready = true\nlands = false\n\n\
          [[kinds.desk.stages]]\nname = \"talk\"\nprompt = \"prompts/talk.md\"\n\
-         conversation = true\nhibernate = true\nagents = [{}]\n",
+         policy = \"manual\"\nhibernate = true\nagents = [{}]\n",
     )
     .expect("the package's declaration");
     std::fs::write(dir.join("prompts/talk.md"), DESK_PROMPT).expect("the package's prompt");

@@ -20,9 +20,9 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_fix_launched,
         },
         Scenario {
-            name: "launch: a first stage its kind has wait starts no agent, and the place waits on its caller to retry it",
+            name: "launch: a first stage that is manual starts its agent at the launch, and the place waits on nobody",
             cites: &["7", "47", "130", "I6"],
-            run: a_first_stage_its_kind_has_wait,
+            run: a_first_stage_that_is_manual,
         },
         Scenario {
             name: "launch: recipients named, from the caller's environment, or the launching session, fixed at the launch",
@@ -410,7 +410,7 @@ fn no_drive_named(_: &()) -> Outcome {
 /// a core built afresh.
 fn the_drive_after_a_restart(_: &()) -> Outcome {
     let world = attached_to(&["drv-a"]);
-    world.has_wait("fix", &["code"]);
+    world.stands_unready(REPOSITORY, "fix");
     launched(&world.engine.launch(&naming("one", Some("drv-a"))))?;
     world.host.set_attached_drives(&[]);
     world.terminal.comes_up(AgentState::Unknown);
@@ -574,7 +574,7 @@ fn a_place_held_with_no_address(_: &()) -> Outcome {
     world
         .host
         .set_settings(Some("acme/acme"), "chore", every_stage_model("haiku"));
-    world.has_wait("chore", &["code"]);
+    world.stands_unready(REPOSITORY, "chore");
     launched(&world.engine.launch(&launch("chore", "one", Some("x"))))?;
     let id = World::id("chore", "one");
     ensure_eq!(
@@ -994,28 +994,25 @@ fn a_fix_launched(_: &()) -> Outcome {
     Ok(())
 }
 
-fn a_first_stage_its_kind_has_wait(_: &()) -> Outcome {
+fn a_first_stage_that_is_manual(_: &()) -> Outcome {
     let world = World::new();
-    world.has_wait("fix", &["code"]);
-    let now = world.host.now();
-    let place = launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
-    ensure_eq!(
-        place.stages[0].state,
-        StageState::WaitingOnCaller,
-        "the code stage"
+    let mut code = stage("code", Some(Deliverable::Commits), "{{brief}}");
+    code.policy = Policy::Manual;
+    world
+        .kinds
+        .set_kinds(REPOSITORY, vec![kind("mend", true, vec![code])]);
+    let place = launched(&world.engine.launch(&launch("mend", "one", Some("x"))))?;
+    ensure!(
+        place.stages[0].state.running(),
+        "the code stage: {:?}",
+        place.stages[0].state
     );
     ensure_eq!(world.place.log.count("ready"), 1, "readiness");
-    ensure_eq!(world.terminal.log.count("open"), 0, "agents opened");
-    let waiting = place.waiting_on.ok_or("the place waits on nobody")?;
-    ensure_eq!(
-        (
-            waiting.act,
-            waiting.stage.as_deref(),
-            waiting.why,
-            waiting.since
-        ),
-        (Act::Retry, Some("code"), Waits::KindWaits, Some(now)),
-        "the move the place waits on"
+    ensure_eq!(world.terminal.log.count("open"), 1, "agents opened");
+    ensure!(
+        place.waiting_on.is_none(),
+        "the place waits on {:?}",
+        place.waiting_on
     );
     Ok(())
 }

@@ -374,7 +374,7 @@ impl Engine {
                 return Step::Keep(());
             };
             let declared = held.declared(index);
-            if !(declared.conversation && declared.hibernates) {
+            if !(declared.talk() && declared.hibernates) {
                 return Step::Keep(());
             }
             match held.stages[index].start.as_mut() {

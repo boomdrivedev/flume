@@ -141,9 +141,9 @@ pub fn construct_asks(
 
 fn a_stage_its_kind_has_wait_waits_on_its_caller(_: &()) -> Outcome {
     let world = World::new();
-    let mut check = stage("check", Some(Deliverable::Commits), "{{brief}}");
-    check.waits = true;
-    let code = stage("code", Some(Deliverable::Commits), "{{brief}}");
+    let check = stage("check", Some(Deliverable::Commits), "{{brief}}");
+    let mut code = stage("code", Some(Deliverable::Commits), "{{brief}}");
+    code.policy = Policy::Manual;
     world
         .kinds
         .set_kinds(REPOSITORY, vec![kind("mend", true, vec![code, check])]);

@@ -268,7 +268,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
 fn the_prompt_rendered(_: &()) -> Outcome {
     let world = World::new();
     let brief = "Bump the pin to 2.4.1.\n\nKeep the lockfile — exactly as it stands.";
-    world.has_wait("fix", &["code"]);
+    world.stands_unready(REPOSITORY, "fix");
     launched(&world.engine.launch(&launch("fix", "one", Some(brief))))?;
     let calls = (
         world.terminal.log.calls().len(),
@@ -1103,7 +1103,7 @@ fn the_six_forms(_: &()) -> Outcome {
             Deliverable::CommittedReport { .. } => {
                 world.commit(&branch, &["notes/report.md"]);
             }
-            Deliverable::Unreadable { .. } => {}
+            Deliverable::Claims | Deliverable::Unreadable { .. } => {}
         }
         world.settle(&id);
         ensure_eq!(

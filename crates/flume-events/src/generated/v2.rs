@@ -22,7 +22,6 @@ impl ::std::convert::From<::std::option::Option<LeaseInner>> for Lease {
 }
 ///The launch and the number of the lease that a place runs under, or null for a place that no lease gave.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-#[serde(deny_unknown_fields)]
 pub struct LeaseInner {
     ///The lease's launch, by the id planning gives it.
     pub launch: ::std::string::String,
@@ -73,7 +72,6 @@ impl ::std::convert::From<::std::string::String> for RunId {
     Debug
 )]
 #[event(name = "v2.StageEnded")]
-#[serde(deny_unknown_fields)]
 pub struct StageEnded {
     ///The end's number within its run, from 1.
     pub end: i64,

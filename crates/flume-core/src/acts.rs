@@ -312,7 +312,7 @@ impl Engine {
             return Ok(());
         };
         let held = read.state;
-        if held.declared(index).conversation {
+        if held.declared(index).talk() {
             return Ok(());
         }
         let stage = &held.stages[index];
@@ -607,7 +607,7 @@ impl Engine {
         // program carries it
         // (a-retry-runs-the-stage-it-names-afresh-with-its-words).
         if let Some(index) = index.filter(|_| words.is_some()) {
-            let carried = held.declared(index).conversation && carries_lost(&held.stages[index]);
+            let carried = held.declared(index).talk() && carries_lost(&held.stages[index]);
             if !carried {
                 if let Some(why) = takes_no_words(&held, index) {
                     return Answer::refused(why);
@@ -642,7 +642,7 @@ impl Engine {
         // any process that runs its session, are left as they are
         // (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
         let lost = index
-            .filter(|&index| held.declared(index).conversation && carries_lost(&held.stages[index]))
+            .filter(|&index| held.declared(index).talk() && carries_lost(&held.stages[index]))
             .and_then(|index| held.stages[index].start.as_ref())
             .map(|start| start.identity.clone());
         // A conversation closed never begun, or not started since, whose
@@ -651,7 +651,7 @@ impl Engine {
         // conversation, and its start waits while that agent stands
         // (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
         let left = index
-            .filter(|&index| held.declared(index).conversation && left_beside(&held.stages[index]))
+            .filter(|&index| held.declared(index).talk() && left_beside(&held.stages[index]))
             .and_then(|index| held.stages[index].start.as_ref())
             .map(|start| start.identity.clone());
         // Each agent that runs in the place is ended first, as a stop ends
@@ -1076,7 +1076,7 @@ impl Engine {
         let held = read.state;
         let current = held.current.filter(|index| {
             let state = held.stages[*index].state;
-            held.declared(*index).conversation
+            held.declared(*index).talk()
                 && (state.running()
                     || state == StageState::Lost
                     || state == StageState::Hibernating)
@@ -1087,12 +1087,10 @@ impl Engine {
         let Some(start) = held.stages[index].start.clone() else {
             return Answer::refused(format!("the place {place}'s conversation has no agent"));
         };
-        let proposes = held.declared(index).proposes();
-        if proposes
-            && start
-                .hibernated
-                .as_ref()
-                .is_some_and(|hibernated| hibernated.why == HibernatedBy::Round)
+        if start
+            .hibernated
+            .as_ref()
+            .is_some_and(|hibernated| hibernated.why == HibernatedBy::Round)
         {
             return Answer::refused(format!(
                 "the place {place}'s conversation {} waits on the person's round on {}, whose end ends it",
@@ -1100,6 +1098,24 @@ impl Engine {
                 held.place.claims_origin.as_deref().unwrap_or("its origin")
             ));
         }
+        // A talk whose claims still wait ends by the person's round on them
+        // (a-stages-end-takes-the-policy-auto-or-manual).
+        let proposes = match held.place.claims_origin {
+            None => false,
+            Some(_) => match self.bound(&held.place) {
+                Err(reason) => return Answer::refused(reason),
+                Ok(bound) => match self.round_of(&held, &bound) {
+                    RoundRead::Waiting { versions } => !versions.is_empty(),
+                    RoundRead::Ended { .. } => false,
+                    RoundRead::CouldNotRead { .. } if force => false,
+                    RoundRead::CouldNotRead { reason } => {
+                        return Answer::refused(format!(
+                            "whether claims of the place {place} wait on the person could not be read: {reason}; ask again forced to finish it without that"
+                        ));
+                    }
+                },
+            },
+        };
         let reading = (!start.exited()).then(|| self.read_agent(place, &start));
         let running = reading
             .as_ref()

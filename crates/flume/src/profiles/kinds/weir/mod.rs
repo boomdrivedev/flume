@@ -113,7 +113,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
 use std::path::Path;
 use weir_kinds::toml::{Table, Value};
-use weir_kinds::{End, Refusal};
+use weir_kinds::{Policy, Refusal};
 
 /// Where a repository declares its kinds and its binding, in its tree.
 pub const DECLARATION: &str = ".config/flume.toml";
@@ -1467,10 +1467,6 @@ fn map_stage(
             problems.push(format!("{at}.prompt: {reason}"));
             String::new()
         });
-    let (conversation, deliverables) = match &stage.end {
-        End::Conversation => (true, vec![]),
-        End::Deliverable(deliverable) => (false, vec![map_deliverable(deliverable)]),
-    };
     let send_back_limit = stage.max_send_backs.map(|times| {
         u32::try_from(times).unwrap_or_else(|_| {
             problems.push(format!("{at}.max_send_backs: is more than flume counts"));
@@ -1480,15 +1476,17 @@ fn map_stage(
     Stage {
         name: stage.name.clone(),
         prompt: text,
-        conversation,
-        deliverables,
+        policy: match stage.policy {
+            Policy::Auto => flume_seams::Policy::Auto,
+            Policy::Manual => flume_seams::Policy::Manual,
+        },
+        deliverables: stage.deliverable.iter().map(map_deliverable).collect(),
         agents: stage
             .agents
             .iter()
             .enumerate()
             .map(|(n, agent)| map_agent(agent, &format!("{at}.agents[{n}]"), beside, problems))
             .collect(),
-        waits: stage.wait,
         quiet_limit: stage.quiet.map(|quiet| quiet.as_secs()),
         send_back_to: stage.on_fail.clone(),
         send_back_limit,
@@ -1505,12 +1503,6 @@ fn map_stage(
         // leaves it out as not hibernating, and never reads its sections
         // for it (flume-defines-no-field-of-the-kind-format).
         hibernates: stage.hibernate.unwrap_or(false),
-        // weir gives `proposes` in the order written, empty where it is left
-        // out or declared empty, and refuses any other value naming the
-        // field; which kinds of claims there are is the claim store's, and
-        // flume reads no section for it
-        // (flume-defines-no-field-of-the-kind-format).
-        proposes: stage.proposes.clone(),
     }
 }
 
@@ -1524,12 +1516,7 @@ fn map_deliverable(deliverable: &weir_kinds::Deliverable) -> Deliverable {
         weir_kinds::Deliverable::Committed(path) => {
             Deliverable::CommittedReport { path: path.clone() }
         }
-        // A plan is a form flume does not yet read, so a kind whose stage
-        // names it is refused at its launch, naming the spelling
-        // (each-deliverable-is-one-of-seven-forms-read-where-it-lives).
-        weir_kinds::Deliverable::Plan => Deliverable::Unreadable {
-            spelled: deliverable.to_string(),
-        },
+        weir_kinds::Deliverable::Claims => Deliverable::Claims,
     }
 }
 
@@ -2048,7 +2035,7 @@ agents = [{ effort = 3 }]
         repository.write(
             DECLARATION,
             "[[kinds.research.stages]]\nname = \"talk\"\n\
-         prompt = \"prompts/talk.md\"\nconversation = true\nhibernate = true\n\n\
+         prompt = \"prompts/talk.md\"\npolicy = \"manual\"\nhibernate = true\n\n\
          [[kinds.research.stages]]\nname = \"code\"\n\
          prompt = \"prompts/code.md\"\ndeliverables = [\"commits\"]\n\
          agents = [{}]\nhibernate = false\n\n\
@@ -2088,7 +2075,7 @@ agents = [{ effort = 3 }]
         // table for a kind it does not declare, and in its table for every
         // kind.
         let research = "[[kinds.research.stages]]\nname = \"talk\"\n\
-         prompt = \"prompts/talk.md\"\nconversation = true\n";
+         prompt = \"prompts/talk.md\"\npolicy = \"manual\"\n";
         for (given, _, field) in [
             (
                 format!("[kinds.research.agents]\nhibernate_after = \"2h\"\n\n{research}"),

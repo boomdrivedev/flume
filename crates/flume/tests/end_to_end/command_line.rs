@@ -531,7 +531,9 @@ fn a_target_names_an_address_or_a_place() {
 /// The child call of a command over the fakes: the kit's scripted call,
 /// which answers no git, since a place named by its location runs none.
 fn no_git() -> Result<flume::git::ChildCall, String> {
-    Ok(std::sync::Arc::new(weir_resident::kit::Scripted::default()))
+    Ok(flume::git::ChildCall::of(std::sync::Arc::new(
+        weir_resident::kit::Scripted::default(),
+    )))
 }
 
 /// What `flume relay` wrote, line by line as JSON, serving the place
@@ -1182,7 +1184,7 @@ fn a_launch_takes_up_the_branch_flume_kept_by_its_head() {
             claims: None,
         },
     );
-    world.has_wait("fix", &["code"]);
+    world.stands_unready(&repository, "fix");
     let launch = |more: &[&str]| -> Vec<String> {
         [
             "--repository",

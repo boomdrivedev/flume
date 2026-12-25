@@ -614,7 +614,7 @@ impl Engine {
         let AgentAt { held, start, .. } = at;
         let conversation = held
             .index_of(&start.identity)
-            .is_none_or(|index| held.declared(index).conversation);
+            .is_none_or(|index| held.declared(index).talk());
         !conversation
             && at.read().waits
             && self.agent(&start.program).is_some_and(|agent| {

@@ -57,10 +57,11 @@ in
     # The engine's own declarations, as the pinned Claude Code writes them,
     # compared byte for byte (plugins/claude/tests/engine-types.sh).
     "plugins/claude/engine-types/**"
-    # The Rust that weir's generator writes from flume's store's schema,
-    # held byte for byte to what it writes by flume-events' test
+    # The Rust that weir's generator writes from the schemas of flume's two
+    # stores, held byte for byte to what it writes by flume-events' test
     # (each-stores-events-have-one-schema-and-one-generator).
     "crates/flume-events/src/generated/*"
+    "crates/flume-events/src/generated-host/*"
     # The Rust that weir's generator writes from the schema of flume host's
     # socket, held byte for byte to what it writes by flume-host-socket's
     # test (each-stores-events-have-one-schema-and-one-generator).

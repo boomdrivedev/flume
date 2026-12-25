@@ -563,8 +563,11 @@ impl Engine {
         let proposing = place
             .claims_origin
             .as_deref()
-            .filter(|_| stage.proposes())
-            .map(|origin| crate::prompt::proposing_text(origin, &stage.proposes));
+            .filter(|_| stage.proposes() || stage.talk())
+            .map(|origin| match stage.proposes() {
+                true => crate::prompt::proposing_text(origin),
+                false => crate::prompt::talk_text(origin),
+            });
         let stop_short = agent.map(|agent| {
             let way = way_to_stop_short(agent, identity);
             [batch, proposing.as_deref(), Some(&way)]

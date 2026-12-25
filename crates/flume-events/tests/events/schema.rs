@@ -7,7 +7,7 @@ use weir_schema::{check_schema, read_schema, Event, Form};
 
 /// The events of version `number` of the schema, as weir reads it whole.
 fn version(number: u32) -> Vec<Event> {
-    let dir = pinned::pinned().unwrap_or_else(|why| panic!("{why}"));
+    let dir = pinned::DRIVE.pinned().unwrap_or_else(|why| panic!("{why}"));
     let tree = read_schema(&dir).unwrap_or_else(|error| panic!("the schema: {error}"));
     let schema = check_schema(&tree, Form::Store).unwrap_or_else(|refusals| {
         let lines: Vec<String> = refusals.iter().map(ToString::to_string).collect();
@@ -20,7 +20,7 @@ fn version(number: u32) -> Vec<Event> {
         .collect();
     assert_eq!(
         numbers,
-        [1, 2, 3, 4, 5, 6, 7, 8, 9],
+        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
         "the schema's versions"
     );
     schema
@@ -37,7 +37,7 @@ fn version_one() -> Vec<Event> {
 
 /// The number of each version folder of the pinned copy, rising.
 fn folders() -> Vec<u32> {
-    let schema = pinned::pinned().unwrap_or_else(|why| panic!("{why}"));
+    let schema = pinned::DRIVE.pinned().unwrap_or_else(|why| panic!("{why}"));
     let mut versions: Vec<u32> = std::fs::read_dir(&schema)
         .expect("the schema's folder")
         .filter_map(|entry| {
@@ -372,16 +372,16 @@ fn the_makers_are_held_to_the_definition() {
 }
 
 /// drive-store-schema's "The versions and the names": the versions that
-/// flume-events gives are the version folders of the pinned copy, 1 to 9,
+/// flume-events gives are the version folders of the pinned copy, 1 to 10,
 /// and its names are `v<N>.<Name>` of each file of each version but its shared
 /// definitions, by version and then by name, as weir's generator writes
 /// them
 /// (each-stores-events-have-one-schema-and-one-generator).
 #[test]
 fn the_schemas_versions_and_names_are_weirs() {
-    let schema = pinned::pinned().unwrap_or_else(|why| panic!("{why}"));
+    let schema = pinned::DRIVE.pinned().unwrap_or_else(|why| panic!("{why}"));
     let versions = folders();
-    assert_eq!(versions, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    assert_eq!(versions, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     assert_eq!(flume_events::VERSIONS, versions.as_slice());
     let mut names = vec![];
     for version in versions {
@@ -415,4 +415,232 @@ fn the_schemas_versions_and_names_are_weirs() {
     ] {
         assert!(flume_events::NAMES.contains(&name), "{name}");
     }
+}
+
+/// The events of version 10, as the design of the change
+/// `flume-decides-each-change-of-a-place-in-one-function` lists them.
+const TEN: [&str; 71] = [
+    "AccountChanged",
+    "ActEnded",
+    "ActStarted",
+    "AgentDialogClosed",
+    "AgentDialogOpened",
+    "AgentHeadMoved",
+    "AgentOpened",
+    "AgentStarted",
+    "AnswerReceived",
+    "BaseRevisionChanged",
+    "CheckoutAdded",
+    "CheckoutMoveFailed",
+    "CheckoutMoved",
+    "ConversationCarryFailed",
+    "DecisionAnswered",
+    "FinishRequested",
+    "FixEnded",
+    "FixLaunched",
+    "ForecastChanged",
+    "LandingRefused",
+    "MoveClaimed",
+    "MoveTaken",
+    "PlaceCreated",
+    "PlaceEnded",
+    "PlaceLaunched",
+    "PlacePriorityChanged",
+    "PlaceRemoved",
+    "PlaceStreamChanged",
+    "PlaceTidied",
+    "PromotionPolicyRaised",
+    "PromptReceived",
+    "PromptSent",
+    "QuestionAnswered",
+    "QuestionAsked",
+    "ReadinessStepFinished",
+    "RetryRequested",
+    "RoleWakeFailed",
+    "RoleWoken",
+    "RoomWaitBegan",
+    "RoomWaitEnded",
+    "SessionAdded",
+    "SessionClosed",
+    "SessionIdled",
+    "SessionKeptOpen",
+    "StageEnded",
+    "StageEntered",
+    "StageHibernated",
+    "StageLimitPassed",
+    "StageRecovered",
+    "StageRefused",
+    "StageResumed",
+    "StageStarted",
+    "StageStopped",
+    "StageStuck",
+    "StartSettingsDiffered",
+    "StopRequested",
+    "SubmissionBlocked",
+    "SubmissionEnded",
+    "SubmissionQueued",
+    "SubmissionRequested",
+    "TakeEnded",
+    "TakeQueued",
+    "TakeRequested",
+    "TransitionApplied",
+    "WaitBegan",
+    "WaitChanged",
+    "WaitEnded",
+    "WaitLimitPassed",
+    "WaitStalled",
+    "WorkSaved",
+    "WorkSentBack",
+];
+
+/// The events of the computer's own store, version 1, as that design lists
+/// them.
+const HOST_ONE: [&str; 33] = [
+    "AccountRead",
+    "AccountSpent",
+    "AgentLeft",
+    "AgentRead",
+    "AgentRecordFound",
+    "AgentRegistered",
+    "BranchKept",
+    "BranchReleased",
+    "CheckoutRegistered",
+    "CluesShown",
+    "ConversationProcessesRead",
+    "EntryPassedOver",
+    "NotesLaunchEnded",
+    "NotesLaunchOwed",
+    "NotesRead",
+    "OriginAdded",
+    "PlaceRegistered",
+    "PlaceUnregistered",
+    "ProcessTrackingEnded",
+    "ProcessTrackingStarted",
+    "RepositoriesChanged",
+    "ScreenRead",
+    "SessionNamed",
+    "StageOrdered",
+    "StreamDrained",
+    "StreamPaused",
+    "StreamResumed",
+    "SubmissionUnread",
+    "TerminalRecordChanged",
+    "TerminalRecordRemoved",
+    "TerminalUsed",
+    "WatchFinished",
+    "WatchStarted",
+];
+
+/// The JSON of each event file of version `version` of `store`, with the
+/// event's name, sorted.
+fn event_files(store: pinned::Store, version: u32) -> Vec<(String, serde_json::Value)> {
+    let folder = store
+        .pinned()
+        .unwrap_or_else(|why| panic!("{why}"))
+        .join(format!("v{version}"));
+    let mut files: Vec<(String, serde_json::Value)> = std::fs::read_dir(&folder)
+        .expect("a version's folder")
+        .filter_map(|entry| {
+            let entry = entry.expect("an entry");
+            let name = entry.file_name();
+            let event = name.to_str()?.strip_suffix(".schema.json")?;
+            if event == "shared" {
+                return None;
+            }
+            let bytes = std::fs::read(entry.path()).expect("an event's file");
+            let file = serde_json::from_slice(&bytes).expect("an event's file");
+            Some((event.to_string(), file))
+        })
+        .collect();
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    files
+}
+
+/// The names of `files`.
+fn names(files: &[(String, serde_json::Value)]) -> Vec<&str> {
+    files.iter().map(|(name, _)| name.as_str()).collect()
+}
+
+/// drive-store-schema's "The events of version 10", and those of the
+/// computer's own store beside them: each is of the design's list, with the
+/// fields that every event of its store holds.
+#[test]
+fn version_10_holds_the_designs_events() {
+    let lists: [(pinned::Store, u32, &[&str], &[&str]); 2] = [
+        (pinned::DRIVE, 10, &TEN, &["place", "lease", "cause", "at"]),
+        (pinned::HOST, 1, &HOST_ONE, &["cause", "at"]),
+    ];
+    for (store, version, listed, shared) in lists {
+        let files = event_files(store, version);
+        assert_eq!(names(&files), listed, "{}", store.schema);
+        for (name, file) in &files {
+            assert_eq!(file["additionalProperties"], false, "{name} is not closed");
+            for field in shared {
+                assert!(
+                    file["required"]
+                        .as_array()
+                        .is_some_and(|held| held.iter().any(|held| held == field)),
+                    "{name} requires no {field}"
+                );
+            }
+        }
+    }
+    let ten: Vec<&str> = flume_events::NAMES
+        .iter()
+        .filter_map(|name| name.strip_prefix("v10."))
+        .collect();
+    assert_eq!(ten, TEN);
+}
+
+/// drive-store-schema's "The skippable events": a reader that does not know
+/// an event of these may pass over it, and stops at every other
+/// (each-event-is-critical-unless-its-schema-marks-it-skippable).
+#[test]
+fn version_10_marks_only_the_designs_events_skippable() {
+    assert_eq!(
+        flume_events::SKIPPABLE,
+        [
+            "v10.AccountChanged",
+            "v10.AgentHeadMoved",
+            "v10.CheckoutMoveFailed",
+            "v10.RoleWakeFailed",
+            "v10.RoleWoken",
+            "v10.StageLimitPassed",
+        ]
+    );
+    assert_eq!(
+        flume_events::host::SKIPPABLE,
+        [
+            "v1.CluesShown",
+            "v1.EntryPassedOver",
+            "v1.ScreenRead",
+            "v1.SessionNamed",
+            "v1.SubmissionUnread",
+        ]
+    );
+}
+
+/// host-store-schema's "The path fields": only the schema of the computer's
+/// own store has the type `host_path`, and each of its fields that is named
+/// for a path is of it.
+#[test]
+fn only_the_host_schema_types_a_path() {
+    for version in folders() {
+        for (name, file) in event_files(pinned::DRIVE, version) {
+            assert!(
+                !file.to_string().contains("host_path"),
+                "v{version}.{name} types a path"
+            );
+        }
+    }
+    let mut typed = 0;
+    for (name, file) in event_files(pinned::HOST, 1) {
+        for (field, schema) in file["properties"].as_object().expect("an event's fields") {
+            let path = schema.to_string().contains("host_path");
+            let named = field == "path" || field.ends_with("_path");
+            assert_eq!(path, named, "{name}'s {field}");
+            typed += usize::from(path);
+        }
+    }
+    assert_eq!(typed, 10);
 }

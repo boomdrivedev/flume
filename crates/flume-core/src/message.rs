@@ -322,7 +322,7 @@ impl Engine {
         let channel = self
             .agent(&start.program)
             .is_some_and(|agent| agent.parts().builds(Part::Notice));
-        if !channel && held.declared(index).conversation {
+        if !channel && held.declared(index).talk() {
             return MessageWaits::NextSession;
         }
         if let Some(at) = next {

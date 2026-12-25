@@ -252,15 +252,17 @@ fn a_landed_place(_: &()) -> Outcome {
 
 fn waiting_for_a_retry_then_stalled(_: &()) -> Outcome {
     let world = World::new();
-    world.has_wait("fix", &["code"]);
-    launched(&world.engine.launch(&launch("fix", "parser", Some("x"))))?;
-    let id = World::id("fix", "parser");
+    world.has_wait("change", &["code"]);
+    launched(&world.engine.launch(&launch("change", "parser", Some("x"))))?;
+    let id = World::id("change", "parser");
+    world.settle(&id);
+    super::settling::write_change(&world, "parser");
     world.settle(&id);
     let held = line(&world, &id)?;
     ensure_eq!(held.state.as_str(), "waiting for a retry", "the state");
     ensure_eq!(
         held.full.as_str(),
-        "fix--parser · fix@1 · code · waiting for a retry",
+        "change--parser · change@3 · code · waiting for a retry",
         "the line"
     );
     world.host.advance(STALL_AFTER);

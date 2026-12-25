@@ -6,7 +6,7 @@
 //! a-tools-store-holds-no-repository-content).
 
 use crate::pinned;
-use flume_events::{v1, v2, v3, v4, v5, v6, v7, v8, v9, Failure, Refused};
+use flume_events::{v1, v2, v3, v4, v5, v6, v7, v8, Event, Failure, Refused};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -16,7 +16,8 @@ use std::path::PathBuf;
 /// pinned copy that the devenv shell names
 /// (a-tool-builds-each-schema-only-from-its-pinned-set).
 fn version_folder(version: u32) -> PathBuf {
-    pinned::pinned()
+    pinned::DRIVE
+        .pinned()
         .unwrap_or_else(|why| panic!("{why}"))
         .join(format!("v{version}"))
 }
@@ -220,21 +221,61 @@ fn each_example_reads_through_its_type_and_its_schema() {
         assert_eq!(event_files(version), [name]);
     }
 
-    // And every event file of version 9.
-    let held = [
-        (
-            "Confirmation",
-            holds_in::<v9::Confirmation>(9, "Confirmation"),
-        ),
-        ("Delivery", holds_in::<v9::Delivery>(9, "Delivery")),
-        ("Handover", holds_in::<v9::Handover>(9, "Handover")),
-        ("Known", holds_in::<v9::Known>(9, "Known")),
-        ("MoveSigned", holds_in::<v9::MoveSigned>(9, "MoveSigned")),
-    ];
-    let names: Vec<String> = held.iter().map(|(name, _)| name.to_string()).collect();
-    assert_eq!(event_files(9), names);
+    // And every event of versions 9 and 10, and of the computer's own store,
+    // through the enum that names them all.
+    for name in flume_events::NAMES {
+        if name.starts_with("v9.") || name.starts_with("v10.") {
+            reads_back(pinned::DRIVE, name, |name, example| {
+                flume_events::check(name, example)?;
+                let input = flume_events::Event::read(name, example.clone())?.input()?;
+                Ok((input.name().to_string(), input.args().clone()))
+            });
+        }
+    }
+    for name in flume_events::host::NAMES {
+        reads_back(pinned::HOST, name, |name, example| {
+            flume_events::host::check(name, example)?;
+            let input = flume_events::host::Event::read(name, example.clone())?.input()?;
+            Ok((input.name().to_string(), input.args().clone()))
+        });
+    }
 
-    assert_eq!(flume_events::VERSIONS, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    assert_eq!(flume_events::VERSIONS, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+}
+
+/// `example` as an event writes it: without each null of its own fields that
+/// `args` leaves out, since the generated Rust writes no field that its file
+/// lets an event leave out and that holds nothing.
+pub fn as_written(example: &Value, args: &Value) -> Value {
+    let mut example = example.clone();
+    if let Some(fields) = example.as_object_mut() {
+        fields.retain(|field, value| !value.is_null() || args.get(field).is_some());
+    }
+    example
+}
+
+/// Holds each example of `store`'s event `name`, `v<N>.<Name>`, to what
+/// `read` gives of it: the same name, and the same JSON.
+fn reads_back(
+    store: pinned::Store,
+    name: &str,
+    read: impl Fn(&str, &Value) -> Result<(String, Value), Refused>,
+) {
+    let (version, event) = name.split_once('.').expect("v<N>.<Name>");
+    let path = store
+        .pinned()
+        .unwrap_or_else(|why| panic!("{why}"))
+        .join(version)
+        .join(format!("{event}.schema.json"));
+    let bytes = std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+    let file: Value = serde_json::from_slice(&bytes).expect("the event's file");
+    let examples = file["examples"].as_array().cloned().unwrap_or_default();
+    assert!(!examples.is_empty(), "{name} gives no example");
+    for example in &examples {
+        let (named, args) = read(name, example).unwrap_or_else(|why| panic!("{name}: {why}"));
+        let example = as_written(example, &args);
+        assert_eq!((named.as_str(), &args), (name, &example));
+    }
 }
 
 /// drive-store-schema's "Each example passes the check, and a value past
@@ -309,11 +350,11 @@ fn the_schema_refuses_what_no_event_may_carry() {
     launched["repository"] = json!("madswan/atlas");
     assert_eq!(fails("PlaceLaunched", &launched), Vec::<Failure>::new());
 
-    // A field the schema does not name is refused, by the schema and the
-    // type alike.
+    // A field the schema does not name is refused, by the schema and by the
+    // event's reader alike.
     launched["path"] = json!("/Users/a/atlas/places/fix--a");
     assert!(!fails("PlaceLaunched", &launched).is_empty());
-    assert!(serde_json::from_value::<v1::PlaceLaunched>(launched).is_err());
+    assert!(Event::read("v1.PlaceLaunched", launched).is_err());
 }
 
 /// The fields the event `name`'s schema requires, sorted.

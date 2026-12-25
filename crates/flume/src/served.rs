@@ -1554,7 +1554,7 @@ pub async fn serve<R: Reads + Settles + Drives>(
             },
         }
     }
-    connections.stop().await;
+    crate::resident::end(&connections).await;
 }
 
 /// The repositories that a client gives, kept by their holder through the
@@ -2895,7 +2895,7 @@ mod tests {
             let drives = SocketDrives::new(Ok(served.socket.clone()));
             let (id, drives_read, deliveries) = kit
                 .tasks()
-                .core(move || {
+                .core(move |_| {
                     let host = drives.store(flume_seams::HOST_STORE);
                     (
                         host.id().to_string(),
@@ -3260,7 +3260,7 @@ mod tests {
             }
             let socket = served.socket.clone();
             kit.tasks()
-                .core(move || {
+                .core(move |_| {
                     flume_conformance::scenario::pass_all(
                         "claims over flume host's socket",
                         &flume_conformance::seams::claims::scenarios(),
@@ -3335,7 +3335,7 @@ mod tests {
             let place = a_place(ONE, "fix/one");
             let answered = kit
                 .tasks()
-                .core(move || {
+                .core(move |_| {
                     let drive = drives.store("local");
                     let launch = [launch_of(&place)];
                     (
@@ -3377,7 +3377,7 @@ mod tests {
             let asked = local.clone();
             let (read, direct, none) = kit
                 .tasks()
-                .core(move || {
+                .core(move |_| {
                     let two = BTreeSet::from([TWO.to_string()]);
                     let drive = drives.store("local");
                     (
@@ -3415,7 +3415,7 @@ mod tests {
             let store = local.clone();
             let refused = kit
                 .tasks()
-                .core(move || {
+                .core(move |_| {
                     let drive = drives.store("local");
                     let nowhere = "f".repeat(32);
                     for (ids, given) in [
@@ -3477,7 +3477,7 @@ mod tests {
             let store = local.clone();
             let (read, direct) = kit
                 .tasks()
-                .core(move || (drives.store("local").unanswered(), store.unanswered()))
+                .core(move |_| (drives.store("local").unanswered(), store.unanswered()))
                 .await;
             assert_eq!(read, Ok(vec![open]));
             assert_eq!(read, direct);
@@ -3515,7 +3515,7 @@ mod tests {
         let drives = SocketDrives::new(Ok(socket.clone()));
         let read = kit
             .tasks()
-            .core(move || drives.store("local").places_of(&ids));
+            .core(move |_| drives.store("local").places_of(&ids));
         let (bytes, read) = tokio::join!(relayed, read);
         (read.expect("the places"), bytes)
     }
@@ -3619,7 +3619,7 @@ mod tests {
                 Some(json!({ "drives": ["drv-a", "local"] }))
             );
             let drives = SocketDrives::new(Ok(served.socket.clone()));
-            let read = kit.tasks().core(move || drives.drives()).await;
+            let read = kit.tasks().core(move |_| drives.drives()).await;
             assert_eq!(read, Ok(vec!["drv-a".to_string(), "local".to_string()]));
         });
     }
@@ -3751,13 +3751,13 @@ mod tests {
             );
             let reached = served.socket.clone();
             kit.tasks()
-                .core(move || reach_at(&reached))
+                .core(move |_| reach_at(&reached))
                 .await
                 .expect("flume host answers the hello");
             let asked = served.socket.clone();
             let read = kit
                 .tasks()
-                .core(move || status_at(&asked, &Asked::default()))
+                .core(move |_| status_at(&asked, &Asked::default()))
                 .await;
             assert_eq!(read.unwrap(), r#"{"status":{"n":1}}"#, "the next client");
             // The server stopped, so each connection's task has ended.
@@ -3795,7 +3795,7 @@ mod tests {
                 let asked = socket.clone();
                 let read = kit
                     .tasks()
-                    .core(move || status_at(&asked, &Asked::default()))
+                    .core(move |_| status_at(&asked, &Asked::default()))
                     .await
                     .expect("flume host answers the status ask");
                 let answer: Answer = serde_json::from_str(&read).expect("an answer's JSON");
@@ -3805,7 +3805,7 @@ mod tests {
                     "{read}"
                 );
             }
-            tasks.stop().await;
+            crate::resident::end(&tasks).await;
             handle.await.expect("flume host's server ends at its stop");
         });
     }
@@ -3817,7 +3817,7 @@ mod tests {
             let reached = socket.clone();
             let words = kit
                 .tasks()
-                .core(move || reach_at(&reached))
+                .core(move |_| reach_at(&reached))
                 .await
                 .unwrap_err();
             assert!(words.contains(&socket.display().to_string()), "{words}");
@@ -3971,7 +3971,7 @@ mod tests {
             .with_submitter(Arc::new(SocketSubmitter::new(Ok(socket))));
             let retried = kit
                 .tasks()
-                .core(move || command.retry(&id, flume_core::Retry::Submission, None, false))
+                .core(move |_| command.retry(&id, flume_core::Retry::Submission, None, false))
                 .await;
             assert!(retried.refusal().is_none(), "the retry: {retried:?}");
             assert_eq!(

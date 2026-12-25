@@ -494,7 +494,7 @@ impl Engine {
 /// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it,
 /// every-act-of-flume-is-safe-to-repeat). It answers the range of `ends`
 /// that it recorded.
-fn record_ends(next: &mut HeldState, now: Seconds) -> std::ops::Range<usize> {
+pub(crate) fn record_ends(next: &mut HeldState, now: Seconds) -> std::ops::Range<usize> {
     let from = next.ends.len();
     if matches!(next.phase, Phase::Tidied { .. }) {
         return from..from;

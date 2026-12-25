@@ -66,7 +66,7 @@ impl Engine {
             // person's, sent nothing and never ended by a settle; its
             // caller's stop, drop or done ends it
             // (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
-            if declared.conversation {
+            if declared.talk() {
                 return false;
             }
             return self.end_foreign(id, &start, &reading);
@@ -85,7 +85,7 @@ impl Engine {
         }
         let foreign = reading.started == Reading::No || reading.own_record == Reading::No;
         let gone = reading.state == AgentState::Stopped || foreign;
-        if gone && !declared.conversation {
+        if gone && !declared.talk() {
             let facts = self.facts(&held, &bound, Some(index));
             if facts.delivered && declared.proposes() {
                 return self.wait_on_round(id, index, &start, false);
@@ -97,7 +97,7 @@ impl Engine {
         }
         if !foreign
             && self.read_spent(id, index, &start, &reading, || {
-                !declared.conversation && self.facts(&held, &bound, Some(index)).delivered
+                !declared.talk() && self.facts(&held, &bound, Some(index)).delivered
             })
         {
             return true;
@@ -110,7 +110,7 @@ impl Engine {
             let stands = self.stands(id, &start) != AgentState::Stopped;
             // An agent the terminal brought back in a conversation's pane is
             // left there, sent nothing: a person may be at it.
-            let left = stands && declared.conversation;
+            let left = stands && declared.talk();
             let end = StageEnd {
                 left_in_pane: left,
                 ..self.read_out(&held, &start, false)
@@ -128,7 +128,7 @@ impl Engine {
             }
             return true;
         }
-        if declared.conversation {
+        if declared.talk() {
             return declared.hibernates && self.idle(id, &start, &reading);
         }
         let facts = self.facts(&held, &bound, Some(index));
@@ -516,7 +516,7 @@ impl Engine {
         if self.stands(id, &start) == AgentState::Stopped {
             return false;
         }
-        if held.declared(index).conversation {
+        if held.declared(index).talk() {
             let identity = &start.identity;
             return self
                 .update(id, |held| {
@@ -601,7 +601,7 @@ impl Engine {
                 continue;
             }
             let identity = &start.identity;
-            let why = if held.declared(at).conversation {
+            let why = if held.declared(at).talk() {
                 Some("in its conversation's pane".to_string())
             } else if !self.read_agent(id, start).quiet_as(stands) {
                 Some("not quiet".to_string())

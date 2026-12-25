@@ -93,7 +93,7 @@ lands = false
 [[kinds.talk.stages]]
 name = "chat"
 prompt = "prompts/work.md"
-conversation = true
+policy = "manual"
 agents = [{}]
 "#;
 

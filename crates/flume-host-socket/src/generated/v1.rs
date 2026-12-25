@@ -9,7 +9,6 @@
     Debug
 )]
 #[event(name = "v1.Capacity")]
-#[serde(deny_unknown_fields)]
 pub struct Capacity {
     ///How many agents may run at once on the host, or null where the host has no bound.
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
@@ -24,7 +23,6 @@ pub struct Capacity {
 }
 ///One stream of the host: its name, its priority, its agents running, its bound and its room.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-#[serde(deny_unknown_fields)]
 pub struct Stream {
     ///How many of the stream's agents may run at once, or null where the stream has no bound.
     #[serde(deserialize_with = "::std::option::Option::deserialize")]

@@ -159,6 +159,7 @@ use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 use tokio_tungstenite::{Connector, MaybeTlsStream, WebSocketStream};
 use weir_attach::{AttachmentError, CallLabels, KeyStore};
+use weir_bounded::Halt;
 use weir_bounded::TRY_FOR;
 use weir_resident::tasks::{Clock, Tasks};
 
@@ -1224,15 +1225,18 @@ enum Unopened {
 /// `Authorization` header that weir's attachment crate gives, asked at the
 /// time of `clock`; its TCP connection, its TLS and its upgrade under one
 /// timeout of [`TRY_FOR`], with no subprotocol.
-async fn open(attached: &Attached, clock: &Clock, tasks: &Tasks) -> Result<Socket, Unopened> {
+async fn open(attached: &Attached, clock: &Clock) -> Result<Socket, Unopened> {
     let asked = attached.clone();
     let now = clock.now();
-    let upgrade = crate::resident::core(tasks, move || {
-        weir_attach::socket_upgrade(&asked.labels, &asked.host_toml, asked.keys.as_ref(), now)
-            .map_err(|error| error.to_string())
-    })
+    let halt = Halt::default();
+    let upgrade = weir_attach::socket_upgrade(
+        &asked.labels,
+        &asked.host_toml,
+        asked.keys.as_ref(),
+        now,
+        &halt,
+    )
     .await
-    .and_then(|upgrade| upgrade)
     .map_err(|why| {
         Unopened::Refused(format!(
             "weir gave no statement for the socket of the account {}: {why}",
@@ -1856,7 +1860,7 @@ pub async fn hold(
         let opened = tokio::select! {
             biased;
             () = stop.cancelled() => return Ended::Stopped,
-            opened = open(&attached, &clock, &tasks) => opened,
+            opened = open(&attached, &clock) => opened,
         };
         match opened {
             Ok(mut socket) => {
@@ -2070,7 +2074,7 @@ pub async fn carry(
                 .collect();
             for path in gone {
                 if let Some(holding) = held.remove(&path) {
-                    holding.scope.stop().await;
+                    crate::resident::end(&holding.scope).await;
                 }
             }
             for (path, at) in standing {
