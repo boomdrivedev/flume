@@ -56,8 +56,14 @@ flume host submit the place. flume host sends sluice host one `submit`
 ask on sluice host's socket, as this command in the place would ask it:
 
 ```sh
-sluice submit <base> --drive <drive> --no-wait --json
+sluice submit <base> --drive <drive> --priority <n> --no-wait --json
 ```
+
+`<n>` is the place's [priority](/reference/commands/#flume-priority) as
+the submit is made, zero and negative numbers too; flume chooses none. A
+submit again at the head of the place's live entry names that entry's own
+priority instead, so the entry keeps its turn. A take of a base place's
+base names its priority the same way.
 
 flume runs no `sluice` command to submit. `<drive>` is the place's
 drive, the one status gives it, `local` among them, so sluice keeps the
@@ -113,9 +119,10 @@ waits for it while sluice host says it is still at work. An outcome a
 settle could not act on, or could not confirm, stays unconfirmed, and
 the next settle is given it again. Where no sluice host answers, the
 settle reads the inbox as unread, which `flume status` names, and the
-next settle asks again. An outcome of an earlier submission of the
-place, given again after the place was submitted anew, decides nothing:
-flume confirms it and sends nothing back for it.
+next settle asks again. Where the inbox was read and gives nothing of a
+submission that sluice's records hold failed or in conflict, the settle
+acts on the record, and only confirms the outcome if a later inbox gives
+it.
 
 sluice's queue moves on its own once submitted, whichever way runs it:
 sluice's own host process, which the host's service manager starts, a
@@ -212,6 +219,49 @@ submission sluice already held for the branch from before the launch
 counts for nothing, so a place reusing an earlier place's name never
 reads that place's outcome.
 
+Only the place's last submission moves it. Before flume submits a place
+again, it reads what became of the submission before. Where that one is
+still open, flume keeps its number and its id, and reads it at each
+settle until it is decided. The end of each earlier submission, a
+landing, a failure, a conflict or a withdrawal, is delivered once, as
+`earlier submission 2 failed, submission 3 made since`. It starts no
+stage, launches no fix and counts toward no bound. sluice withdraws a
+branch's open entry when the branch is submitted again. That withdrawal
+is flume's own, and nobody is told of it. An outcome of a submission the
+place never made is confirmed, and nobody is told of it either.
+
+Where sluice's records cannot be read, flume does not submit a place
+whose last submission has no outcome yet. A submission that is due waits
+for the next settle, and `flume retry <place> --submission` is refused
+with the words of the read.
+
+## When a place reads submitted
+
+A place's line says `submitted` while flume host asks sluice for the
+submission, and then while sluice has it: its entry is open, or its pull
+request is not taken in yet.
+
+Where sluice's records answer and hold nothing of the submission, the
+place waits on you for `flume retry <place> --submission`. Its words say
+what the records hold, as `the merge queue holds nothing of its
+submission; the newest entry of its branch, #888, failed`. It is stalled
+after five minutes, as any place that waits on you. A read that sluice
+does not answer changes nothing.
+
+An open entry of the branch ends that wait, whoever sent it. The entry
+becomes the place's submission, and flume follows it to its end. Where
+you submit the branch yourself while flume's entry is open, sluice
+withdraws flume's. flume delivers that withdrawal and follows yours as
+the next submission. Where the newest entry of the branch landed at the
+place's own head, the work is over, landed.
+
+flume reads a pull request that sluice has not taken in once five minutes
+have passed since the submit or the last read, at a settle and never for
+status. A closed or missing pull request, or a draft, has the place wait
+on you, and an open one ends that wait. sluice reads no pull request of a
+branch submitted by name, so a base place stays `submitted` until its
+pull request is taken in.
+
 ## What each outcome does
 
 - **Landed.** The work is over. flume records the landing commit,
@@ -236,9 +286,10 @@ reads that place's outcome.
   submits it again, and `flume drop <place>` gives it up. While the
   place waits on you after a refusal, flume reads sluice's records of
   its branch at each settle, a watch's among them. A landing there ends
-  the work, and an open entry there becomes the place's submission and
-  ends the wait. So a submit whose answer flume could not read is
-  followed to its landing.
+  the work. An entry there that is newer than the submit becomes the
+  place's submission: an open one ends the wait, and a decided one is
+  acted on. So a submit whose answer flume could not read is followed to
+  its end.
 
 Each fix round counts toward the kind's bound, three goings-back unless
 the last stage sets `max_send_backs`, together with found work from
@@ -247,6 +298,42 @@ from a last stage that is its own fix round, as fix's and chore's
 `code` is, sends nothing back and counts nothing: the place waits on an
 answer. Past the bound the place waits on you with the last words, and
 a retry starts it again.
+
+## When sluice holds the branch
+
+sluice holds a branch when a check read a file that the tested files do
+not hold as the check read it. It blames nobody's work: each submission
+that the hold keeps waits, and goes on by itself once a change of the
+branch ends the hold. Nothing has ended, so flume leaves the place
+`submitted`. It sends nothing back, launches no fix and submits nothing
+again.
+
+flume tells each recipient of the place once for the hold, naming the
+branch, the check and the file:
+
+```text
+submission still waits in the merge queue: main is held, because the check root:format read src/lib.rs, and the tested files do not hold it as the check read it. Nobody's work is blamed. This work goes on by itself once a change of main ends the hold
+```
+
+A second submit during the same hold tells nobody again, and a later
+hold of the branch is told as a new one. A hold that ended before flume
+read it is told to nobody.
+
+flume finds the hold in two ways, and tells of it once whichever comes
+first:
+
+- **sluice's notice**, in the inbox of the place's worktree. flume
+  confirms it to sluice only once the hold is recorded for the
+  recipients, every branch of that inbox could be read, and each outcome
+  the inbox gave before it was acted on. Until then sluice gives it
+  again.
+- **sluice's record** of the submission, which names the hold while it
+  stands. Work sent as a pull request, a base place's submission and a
+  base place's take have no notice, so flume reads their hold there and
+  confirms nothing. A take waits on a hold of the base place's own
+  branch, and stays open.
+
+While the hold stands, `flume status` gives it under the submission.
 
 ## Branches that land on branches
 

@@ -135,7 +135,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: the_author_withdraws_the_proposal,
         },
         Scenario {
-            name: "proposing stages: Nothing proposed: draft commits its deliverable and goes quiet having proposed nothing, the fake claim store answering its origin waiting on no version, and draft ends short in flume's words naming the origin, its recipients sent the end short's one notice naming flume retry",
+            name: "proposing stages: Nothing proposed: draft commits its deliverable and goes quiet having proposed nothing, the fake claim store answering its origin waiting on no version, and draft ends short in flume's words naming the origin, its recipients sent the end short's one notice, whose end names flume retry",
             cites: &["42", "213"],
             run: nothing_proposed,
         },
@@ -155,7 +155,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: two_settles_read_one_accept,
         },
         Scenario {
-            name: "proposing stages: A message while the round goes on: draft waits on its round, and its caller messages the place \"add the term too\", and draft resumes its own session with those words then the way to stop short, and once its agent is quiet draft waits on its round again",
+            name: "proposing stages: A message while the round goes on: draft waits on its round, and its caller messages the place \"add the term too\", and draft resumes its own session with that message and its confirm then the way to stop short, and once its agent has confirmed it and is quiet draft waits on its round again",
             cites: &["52", "213"],
             run: a_message_while_the_round_goes_on,
         },
@@ -855,7 +855,7 @@ fn an_accept_of_a_landing_kinds_last_stage(_: &()) -> Outcome {
     );
     ensure_eq!(
         world.queue.log.of("submit"),
-        vec![format!("submit paper/cache {head} main")],
+        vec![format!("submit paper/cache {head} main at 0")],
         "the place's submission"
     );
     Ok(())
@@ -1179,14 +1179,16 @@ fn nothing_proposed(_: &()) -> Outcome {
     delivered_draft(&world, &id, FakeClaimStore::waiting(&[]))?;
     ended_short_naming_the_origin(&world, &id, 0)?;
     let notices: Vec<String> = world
-        .notice_items(CALLER)
+        .terminal
+        .notices(CALLER)
         .into_iter()
         .filter(|item| item.contains("draft"))
         .collect();
+    // The line tells what waits, and the inbox gives how to go on.
     ensure!(
         notices.len() == 1
             && notices[0].contains(&format!("draft found no round of its own on {PAPER}"))
-            && notices[0].contains("clear: flume retry paper--cache"),
+            && world.noticed(CALLER, "clear: flume retry paper--cache") == 1,
         "the notices of draft's end: {notices:?}"
     );
     Ok(())
@@ -1264,10 +1266,7 @@ fn a_message_while_the_round_goes_on(_: &()) -> Outcome {
     delivered_draft(&world, &id, FakeClaimStore::waiting(&["a@1"]))?;
     world.terminal.comes_up(AgentState::Working);
     world.host.advance(60);
-    let answered = world.engine().message(&id, "add the term too", None);
-    if let Some(reason) = answered.refusal() {
-        return Err(format!("the message was refused: {reason}"));
-    }
+    let key = world.message(&id, "ops", "add the term too")?;
     let resumed = draft_resumed(1, 1);
     let draft = stage_of(&world, &id, "draft")?;
     let start = draft.start.clone().ok_or("draft holds no start")?;
@@ -1284,12 +1283,21 @@ fn a_message_while_the_round_goes_on(_: &()) -> Outcome {
     ensure_eq!(
         world.prompt(&id, &resumed),
         Some(format!(
-            "add the term too\n\n{}",
+            "{}\n\n{}",
+            world.carried(&key, &world.address(&id)?)?,
             flume_core::way_to_stop_short(world.agent.as_ref(), &resumed)
         )),
         "the resume's prompt"
     );
     world.terminal.set_state(&resumed, AgentState::Waiting);
+    world.host.advance(60);
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "draft").map(StageState::running),
+        Some(true),
+        "whether draft runs while its agent has not confirmed the message"
+    );
+    world.confirm_every(&world.address(&id)?);
     world.host.advance(60);
     let at = world.host.now();
     world.settle(&id);

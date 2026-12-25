@@ -96,7 +96,7 @@ fn begun(
     spike(
         world,
         makes,
-        "{{brief}}\n\nRecord what you made at {{made}}.",
+        "{{brief}}{{#words}}\n\n{{words}}{{/words}}\n\nRecord what you made at {{made}}.",
     );
     let id = spiked(world, name, recipients)?;
     ensure_eq!(

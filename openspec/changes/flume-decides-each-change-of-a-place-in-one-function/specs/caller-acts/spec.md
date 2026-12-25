@@ -30,13 +30,7 @@ A command that asks `flume host` so SHALL print its answer once each act that it
 
 ### Requirement: An answer reaches the agent kept open
 
-A retry with words naming a stage ended short needing an answer, or a
-message to its place, while its agent is kept open, SHALL be its
-answer: the core SHALL hand that agent the question and the answer as a
-message is handed, record the answer on the stop-short it answers with
-its act and when it was sent and received,
-and carry the stage on as begun under the same start, starting and
-ending no agent and counting no start (42, 47 to 50, 53 to 55, 198).
+A retry with words naming a stage ended short needing an answer, or a message to its place, while its agent is kept open, SHALL be its answer: the core SHALL type the question and the answer at that agent's prompt by its terminal, as a prompt is sent, record the answer on that stop-short with its act and when it was sent and received, and carry the stage on as begun under the same start, starting and ending no agent and counting no start (42, 47 to 50, 53 to 55, 198).
 
 #### Scenario: A retry's answer
 
@@ -65,7 +59,7 @@ ending no agent and counting no start (42, 47 to 50, 53 to 55, 198).
 
 #### Scenario: An answer the agent does not take
 
-- **WHEN** an answer is given while the asking agent is asking a person in its pane, until the message's bound passes
+- **WHEN** an answer is given while the asking agent is asking a person in its pane, until ten minutes pass
 - **THEN** it is refused with nothing typed, nothing is recorded, and the stage still waits on its answer (53, 54)
 
 #### Scenario: An answer after the time passed

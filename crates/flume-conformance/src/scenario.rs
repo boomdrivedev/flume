@@ -238,6 +238,8 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
             counts: None,
             session: None,
             round: None,
+            sent_back: None,
+            untaken: None,
         }],
         current: None,
         submission: SubmissionHeld::default(),

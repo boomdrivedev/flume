@@ -654,7 +654,7 @@ settings, each entry named for a program
 | Key | Values | Meaning |
 |---|---|---|
 | `file` | a path | a settings file in the program's own words, JSON where its name ends `.json` and TOML where it ends `.toml`, its top level a table, its keys beneath `settings` |
-| `settings` | a table | the program's own keys as it spells them, each taken whole |
+| `settings` | a table | the program's own keys as it spells them, each taken whole, but for those the program's agent profile reserves, such as Claude Code's `crossSessionInbound`, which flume's notices own ([keys another setting owns](/guides/agent-settings/#keys-another-setting-owns)) |
 
 ```toml
 [agents.programs.claude]

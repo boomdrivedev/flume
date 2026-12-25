@@ -264,15 +264,17 @@ pub fn ask(socket: &Path, ask: &Value, bounds: Bounds) -> Result<Output, Failed>
 }
 
 /// The `submit` ask of `branch` from `folder`, as `sluice submit <branch>
-/// [--head <head>] --drive <drive> --no-wait --json` run there asks it,
-/// with no `caller`, so sluice names the worktree as the submitter and no
-/// session.
-pub fn submit(folder: &str, branch: &str, head: Option<&str>, drive: &str) -> Value {
+/// [--head <head>] --drive <drive> --priority <priority> --no-wait --json`
+/// run there asks it, with no `caller`, so sluice names the worktree as
+/// the submitter and no session. The priority is named whatever it is,
+/// zero too (a-submission-carries-its-places-priority).
+pub fn submit(folder: &str, branch: &str, head: Option<&str>, drive: &str, priority: i64) -> Value {
     let mut ask = json!({
         "ask": "submit",
         "folder": folder,
         "branch": branch,
         "drive": drive,
+        "priority": priority,
         "no_wait": true,
         "json": true,
     });
@@ -280,6 +282,13 @@ pub fn submit(folder: &str, branch: &str, head: Option<&str>, drive: &str) -> Va
         ask["head"] = json!(head);
     }
     ask
+}
+
+/// The ask where the pull request of the worktree at `folder` into
+/// `branch` stands, as `sluice submit <branch> --status --json` run there
+/// asks it. It submits nothing.
+pub fn request_status(folder: &str, branch: &str) -> Value {
+    json!({ "ask": "submit", "folder": folder, "branch": branch, "status": true, "json": true })
 }
 
 /// The claim of the worktree at `worktree`, on `branch`, for the

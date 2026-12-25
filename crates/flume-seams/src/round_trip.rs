@@ -341,6 +341,11 @@ fn held() -> HeldState {
             name: "code".into(),
             state: StageState::Begun,
             starts: 2,
+            sent_back: Some("the checks failed".into()),
+            untaken: Some(Untaken {
+                question: Some("which design?".into()),
+                words: Some("the second".into()),
+            }),
             refused_part: Some("words".into()),
             refused_setting: Some("the program nothing-here, from host-kind".into()),
             end: Some(StageEnd {
@@ -509,7 +514,6 @@ fn held() -> HeldState {
                 hibernated: None,
                 resumes: vec![],
                 handing: None,
-                messages: vec![],
                 counts: Some(Counted {
                     start: 1,
                     at: 3,
@@ -562,6 +566,8 @@ fn held() -> HeldState {
             }],
             landing_refused: false,
             cut_off: true,
+            earlier: vec![],
+            request_read: Some(125),
         },
         failures: vec!["the agent did not end".into()],
         priority: -3,
@@ -754,6 +760,7 @@ fn ends() -> Vec<EndHeld> {
                     place_removed: false,
                     branch_removed: false,
                 },
+                earlier: false,
             },
             read_at: 180,
             delivery_recorded: true,
@@ -1583,6 +1590,46 @@ fn a_held_state_with_a_stream_an_account_and_a_record() {
     assert_eq!(start["start_record"]["account"], "work-2");
     assert_eq!(start["start_record"]["env"]["AGENT_HOME"], "9f2c");
     assert_eq!(start["from"]["env.AGENT_HOME"]["layer"], "account");
+}
+
+/// The seam-contracts spec's scenario "The address".
+#[test]
+fn a_places_address_is_never_a_roles() {
+    let mut place = held().place;
+    place.kind.name = "fix".into();
+    place.name = "one".into();
+    place.token = Some("0a1b2c3d".into());
+    let address = place.address().expect("the place's address");
+    assert_eq!(address, "place/fix--one/0a1b2c3d");
+    assert_eq!(place_of(&address), Some(("fix--one", "0a1b2c3d")));
+    assert!(!is_address(&address));
+    for other in ["east/planner", "place/fix--one", "place/fix--one/", "ops"] {
+        assert_eq!(place_of(other), None, "{other}");
+    }
+    place.token = None;
+    assert_eq!(place.address(), None);
+}
+
+/// The seam-contracts spec's scenario "A send to a session with no answer".
+#[test]
+fn a_send_to_a_session_with_no_answer_round_trips() {
+    let why = "the terminal did not answer within 10 seconds";
+    round_trips(ToSession::Unknown { why: why.into() });
+    assert_eq!(
+        serde_json::to_value(ToSession::Unknown { why: why.into() }).unwrap(),
+        serde_json::json!({"unknown": {"why": why}})
+    );
+}
+
+/// The seam-contracts spec's scenario "Written and read" of "A recipient
+/// taken from the launching place".
+#[test]
+fn a_recipient_from_the_launching_place_round_trips() {
+    round_trips(RecipientsFrom::PlaceAgent);
+    assert_eq!(
+        serde_json::to_value(RecipientsFrom::PlaceAgent).unwrap(),
+        serde_json::json!({"from": "place-agent"})
+    );
 }
 
 #[test]
@@ -3365,7 +3412,7 @@ fn each_part_reads_back_from_its_word() {
         "send_back",
         "guard",
         "on_quiet",
-        "deliver",
+        "notice",
         "mode",
         "instructions",
         "carry",
@@ -3380,7 +3427,7 @@ fn each_part_reads_back_from_its_word() {
         );
         round_trips(part);
     }
-    for word in ["colour", "ended"] {
+    for word in ["colour", "ended", "deliver"] {
         let words = serde_json::from_value::<Part>(serde_json::json!(word))
             .expect_err(&format!("`{word}` was read as a part"))
             .to_string();
@@ -3408,6 +3455,10 @@ fn each_part_reads_back_from_its_word() {
         "{}",
         Part::Started.read()
     );
+    assert_eq!(
+        Part::Notice.read(),
+        "typed by the terminal once the agent waits"
+    );
     let names: Vec<&str> = Part::ALL.into_iter().map(Part::name).collect();
     assert_eq!(
         names,
@@ -3422,7 +3473,7 @@ fn each_part_reads_back_from_its_word() {
             "send-back",
             "guard",
             "on-quiet",
-            "deliver",
+            "notice",
             "mode",
             "instructions",
             "carry",
@@ -3455,7 +3506,7 @@ fn a_profile_that_keeps_the_seams_defaults_builds_no_part() {
             "not offered, so it may go quiet with its deliverable missing",
             "not offered, so nothing refuses its submitting, merging or pushing its place's branch",
             "not offered, so the host's watch, or a command where none keeps watch, settles its place",
-            "not offered, so words reach it by the terminal's send while it waits",
+            "typed by the terminal once the agent waits",
             "recorded and not compared with the mode it began in",
             "not passed, so instructions given for its program are refused",
             "not offered, so a stage whose agent stopped at its account's usage limit starts afresh",
@@ -3464,7 +3515,6 @@ fn a_profile_that_keeps_the_seams_defaults_builds_no_part() {
     );
     assert_eq!(Bare.send_back(), Offered::NotOffered);
     assert_eq!(Bare.on_quiet(), Offered::NotOffered);
-    assert_eq!(Bare.deliver(), Offered::NotOffered);
     assert_eq!(Bare.reports_windows(), Offered::NotOffered);
     assert_eq!(Bare.mode_read_back(), Offered::NotOffered);
     // No part's lesser reading names a terminal, the names spelled in
@@ -3484,7 +3534,7 @@ fn a_profile_that_keeps_the_seams_defaults_builds_no_part() {
     let parts = Parts::of(&[Part::OnQuiet, Part::SendBack, Part::SendBack]);
     assert!(parts.builds(Part::SendBack) && parts.builds(Part::OnQuiet));
     assert_eq!(parts.offered(Part::SendBack), Offered::Offered);
-    assert_eq!(parts.offered(Part::Deliver), Offered::NotOffered);
+    assert_eq!(parts.offered(Part::Mode), Offered::NotOffered);
     assert_eq!(parts.degraded().len(), 13);
     assert!(!parts.degraded().contains(&Part::SendBack));
     assert_eq!(Parts::all().degraded(), vec![]);
@@ -3492,6 +3542,27 @@ fn a_profile_that_keeps_the_seams_defaults_builds_no_part() {
         Parts::all().without(Part::Carry).degraded(),
         vec![Part::Carry]
     );
+}
+
+/// The seam-contracts spec's scenario "A profile that keeps the seam's
+/// default" of "The agent seam's notice part".
+#[test]
+fn a_profile_that_keeps_the_seams_default_gives_no_channel() {
+    let who = Identity {
+        repository: "0123456789ab".into(),
+        place: "fix--one".into(),
+        stage: "code".into(),
+        start: 1,
+        resume: 0,
+    };
+    assert_eq!(
+        Bare.post("/state/fix--one", &who, "flume: 1 waits for east/ops."),
+        Posted::NotReached {
+            why: "its program gives no channel".into()
+        }
+    );
+    assert!(Bare.parts().degraded().contains(&Part::Notice));
+    round_trips(Posted::Posted);
 }
 
 /// The seam-contracts spec's scenario "A profile that keeps the seam's
@@ -3564,53 +3635,20 @@ fn a_start_begun_in_another_process_says_so() {
 }
 
 #[test]
-fn a_profile_that_names_no_deliver_offers_none() {
-    // An agent profile that says nothing of deliver offers none.
-    assert_eq!(Bare.deliver(), Offered::NotOffered);
-}
-
-#[test]
-fn a_start_with_messages_waiting_round_trips() {
-    // A start holding one message taken and one waiting reads back equal;
-    // a start written before reads with no message waiting.
-    let mut state = held();
-    let start = state.stages[0].start.as_mut().expect("the fixture's start");
-    start.messages = vec![
-        MessageHeld {
-            words: "use the second".into(),
-            at: 40,
-            by: Some("ops".into()),
-            taken_at: Some(45),
-        },
-        MessageHeld {
-            words: "and the third".into(),
-            at: 50,
-            by: None,
-            taken_at: None,
-        },
-    ];
-    round_trips(state.clone());
-    let json = serde_json::to_value(&state).expect("held state as JSON");
-    assert_eq!(
-        json["stages"][0]["start"]["messages"],
-        serde_json::json!([
-            {"words": "use the second", "at": 40, "by": "ops", "taken_at": 45},
-            {"words": "and the third", "at": 50},
-        ])
-    );
-    let mut before = json.clone();
-    before["stages"][0]["start"]
-        .as_object_mut()
-        .expect("a start")
-        .remove("messages");
+fn a_start_written_with_messages_reads_without_them() {
+    // The seam-contracts spec's scenario "A state written before": a held
+    // state whose start holds `messages`, one taken and one not, reads back
+    // whole without them and is written with none.
+    let state = held();
+    let mut before = serde_json::to_value(&state).expect("held state as JSON");
+    assert!(before["stages"][0]["start"].get("messages").is_none());
+    before["stages"][0]["start"]["messages"] = serde_json::json!([
+        {"words": "use the second", "at": 40, "by": "ops", "taken_at": 45},
+        {"words": "and the third", "at": 50},
+    ]);
     let read: HeldState = serde_json::from_value(before).expect("a start written before");
-    assert_eq!(
-        read.stages[0]
-            .start
-            .as_ref()
-            .map(|start| start.messages.len()),
-        Some(0)
-    );
+    assert_eq!(read, state);
+    round_trips(read);
 }
 
 #[test]
@@ -4125,7 +4163,11 @@ fn every_ends_key_round_trips() {
         answered,
         end: Box::default(),
     };
-    let submission = |verdict| EndOf::Submission { submit: 2, verdict };
+    let submission = |verdict| EndOf::Submission {
+        submit: 2,
+        verdict,
+        earlier: false,
+    };
     let ends = [
         (
             stage(StageState::EndedShort, None, 0),
@@ -4392,6 +4434,11 @@ fn a_key_in_another_form_is_refused() {
         "outlives//1",
         "outlives/construct/one",
         "outlives/construct/01",
+        "branch-held/main",
+        "branch-held//1",
+        "branch-held/main/one",
+        "branch-held/main/01",
+        "branch_held/main/1",
         "over/landed",
         "over/",
         "over/Dropped",
@@ -5215,6 +5262,7 @@ fn an_ends_key_and_its_pending_recipients() {
             number: 3,
             readers: recipients.clone(),
             owed: vec![OwedTo {
+                noticed_at: Some(1_796_641_380),
                 recipient: "ops".into(),
                 expired: false,
                 known: false,
@@ -5258,6 +5306,7 @@ fn whom_each_end_is_pending_for() {
                 place_removed: false,
                 branch_removed: false,
             },
+            earlier: false,
         }),
         end(EndOf::Over {
             over: Over::Dropped,
@@ -5336,6 +5385,7 @@ fn whom_each_end_is_pending_for() {
                     .any(|owed| owed.delivery.key().as_str() == key)
             })
             .map(|reader| OwedTo {
+                noticed_at: None,
                 recipient: reader.reader.to_string(),
                 expired: false,
                 known: reader.known,
@@ -6351,6 +6401,39 @@ fn a_stages_recorded_wait_round_trips() {
     );
 }
 
+/// stage-runs' "Round trips, and an older document": the words a stage was
+/// sent back with, and what a retry gave it that no agent has read
+/// (a-retry-runs-the-stage-it-names-afresh-with-its-words).
+#[test]
+fn a_stages_kept_words_round_trip() {
+    let whole = held().stages[0].clone();
+    assert!(whole.sent_back.is_some() && whole.untaken.is_some());
+    round_trips(whole.clone());
+    let question = Untaken {
+        question: Some("which design?".into()),
+        words: None,
+    };
+    assert_eq!(
+        serde_json::to_value(&question).unwrap(),
+        serde_json::json!({ "question": "which design?" }),
+        "a question alone"
+    );
+    let mut json = serde_json::to_value(whole).unwrap();
+    for field in ["sent_back", "untaken"] {
+        json.as_object_mut().unwrap().remove(field);
+    }
+    let before: StageHeld = serde_json::from_value(json).unwrap();
+    assert_eq!(
+        (&before.sent_back, &before.untaken),
+        (&None, &None),
+        "a stage held before"
+    );
+    let none = serde_json::to_value(before).unwrap();
+    for field in ["sent_back", "untaken"] {
+        assert!(none.get(field).is_none(), "{field} written with none");
+    }
+}
+
 #[test]
 fn a_submission_and_its_outcomes() {
     for state in [
@@ -6382,6 +6465,9 @@ fn a_submission_and_its_outcomes() {
                     target: "main".into(),
                     state: state.clone(),
                     request,
+                    head: None,
+                    priority: None,
+                    branch_hold: None,
                 },
             });
         }
@@ -6415,6 +6501,41 @@ fn a_submission_and_its_outcomes() {
         },
     ] {
         round_trips(verdict);
+    }
+}
+
+/// seam-contracts' "With a hold and without".
+#[test]
+fn a_submissions_branch_hold_round_trips() {
+    let held = Submission {
+        state: SubmissionState::Waiting,
+        branch_hold: Some(a_branch_hold()),
+        ..a_submission()
+    };
+    round_trips(held.clone());
+    round_trips(a_submission());
+    assert_eq!(
+        serde_json::to_value(&held).unwrap()["branch_hold"],
+        serde_json::json!({
+            "check": "root:format",
+            "file": "src/lib.rs",
+            "since": 1793288141
+        })
+    );
+    let written = serde_json::to_value(a_submission()).unwrap();
+    assert!(written.get("branch_hold").is_none(), "{written}");
+    let before: Submission = serde_json::from_value(serde_json::json!({
+        "id": "7", "branch": "fix/one", "target": "main", "state": "under_test"
+    }))
+    .unwrap();
+    assert_eq!(before, a_submission(), "one written before the field");
+}
+
+fn a_branch_hold() -> BranchHold {
+    BranchHold {
+        check: "root:format".into(),
+        file: "src/lib.rs".into(),
+        since: 1793288141,
     }
 }
 
@@ -6499,6 +6620,9 @@ fn a_submission() -> Submission {
         target: "main".into(),
         state: SubmissionState::UnderTest,
         request: None,
+        head: None,
+        priority: None,
+        branch_hold: None,
     }
 }
 
@@ -8222,6 +8346,68 @@ fn an_unread_report_reads_back() {
     round_trips(held);
 }
 
+/// The seam-contracts spec's scenario "A held branch's end", with a held
+/// document that holds one and an older document that holds none.
+#[test]
+fn a_held_branchs_end_reads_back() {
+    let end = EndOf::BranchHeld {
+        branch: "train/spring".into(),
+        check: "root:format".into(),
+        file: "src/lib.rs".into(),
+        since: 1793288141,
+    };
+    round_trips(end.clone());
+    assert_eq!(
+        serde_json::to_value(&end).expect("as JSON"),
+        serde_json::json!({
+            "of": "branch_held",
+            "branch": "train/spring",
+            "check": "root:format",
+            "file": "src/lib.rs",
+            "since": 1793288141
+        })
+    );
+    assert_eq!(end.key(), "branch held train/spring 1793288141");
+    let key = end.end_key();
+    assert_eq!(key.to_string(), "branch-held/train/spring/1793288141");
+    assert_eq!(
+        "branch-held/train/spring/1793288141".parse::<EndKey>(),
+        Ok(EndKey::BranchHeld {
+            branch: "train/spring".into(),
+            since: 1793288141
+        })
+    );
+    round_trips(key);
+    round_trips(SubmissionOutcome::BranchHeld {
+        branch: "main".into(),
+        hold: a_branch_hold(),
+    });
+
+    let older = held();
+    let told = EndHeld {
+        of: end,
+        read_at: 1793288200,
+        delivery_recorded: true,
+        answer: None,
+        claim: None,
+    };
+    assert!(told.noticed(), "a notice carries it");
+    assert_eq!(
+        told.recipients(&["ops".into(), "east/ops".into()]),
+        vec!["ops".to_string(), "east/ops".to_string()],
+        "owed to each of the place's recipients"
+    );
+    let mut newer = older.clone();
+    newer.ends.push(told);
+    round_trips(newer.clone());
+    let written = serde_json::to_string(&older).expect("written");
+    assert!(!written.contains("branch_held"), "{written}");
+    let read: HeldState = serde_json::from_str(&written).expect("read back");
+    assert_eq!(read, older, "an older document reads as it was written");
+    newer.ends.pop();
+    assert_eq!(newer, read, "the end alone is what the newer one adds");
+}
+
 /// The seam-contracts spec's scenario "A task of own work".
 #[test]
 fn an_own_task_reads_back() {
@@ -8871,6 +9057,50 @@ fn a_start_whose_open_went_unanswered_round_trips() {
         serde_json::json!("the terminal did not answer its open within 10 seconds")
     );
     assert_eq!(serde_json::from_value::<StartHeld>(written).unwrap(), start);
+}
+
+/// seam-contracts' "Round trips, and an older document".
+#[test]
+fn an_earlier_submission_round_trips() {
+    let mut state = held();
+    state.submission.earlier = vec![
+        EarlierSubmission {
+            submit: 1,
+            id: "5".into(),
+            replaced: true,
+            verdict: None,
+        },
+        EarlierSubmission {
+            submit: 2,
+            id: "6".into(),
+            replaced: false,
+            verdict: Some(Verdict::Withdrawn),
+        },
+    ];
+    let end = EndOf::Submission {
+        submit: 2,
+        verdict: Verdict::Withdrawn,
+        earlier: true,
+    };
+    round_trips(state.clone());
+    round_trips(end.clone());
+
+    let mut older = serde_json::to_value(&state).unwrap();
+    for field in ["earlier", "request_read"] {
+        older["submission"].as_object_mut().unwrap().remove(field);
+    }
+    let read: HeldState = serde_json::from_value(older).unwrap();
+    assert_eq!(read.submission.earlier, vec![]);
+    assert_eq!(read.submission.request_read, None);
+    let none = serde_json::to_value(&read).unwrap();
+    assert!(none["submission"].get("earlier").is_none(), "{none}");
+
+    let mut older = serde_json::to_value(&end).unwrap();
+    older.as_object_mut().unwrap().remove("earlier");
+    let read: EndOf = serde_json::from_value(older.clone()).unwrap();
+    assert!(matches!(read, EndOf::Submission { earlier: false, .. }));
+    assert_eq!(serde_json::to_value(&read).unwrap(), older);
+    assert_eq!(read.key(), end.key(), "the key is the same either way");
 }
 
 /// The base's revision that a conflicting submission was tested against,

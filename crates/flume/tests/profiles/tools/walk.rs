@@ -791,23 +791,46 @@ impl Walk {
             .unwrap_or_default()
     }
 
-    /// Where sluice holds submission `id`'s delivery: its `delivery` as
-    /// `sluice status <id> --json` gives it.
-    pub fn delivery(&self, id: &Value) -> Value {
-        let id = id.to_string();
+    /// The delivery of the outcome under `key` in sluice's store, as `sluice
+    /// outcomes --json` gives it, which `sluice status` gives no more once
+    /// the branch is submitted anew.
+    pub fn stored_delivery(&self, key: &str) -> Value {
         let output = self
             .command("sluice", &self.repository.dir)
-            .args(["status", id.as_str(), "--json"])
+            .args(["outcomes", "--json"])
             .output()
             .expect("sluice runs");
-        let status: Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|_| {
+        let stored: Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|_| {
             panic!(
-                "sluice status {id}: {}{}",
+                "sluice outcomes: {}{}",
                 String::from_utf8_lossy(&output.stdout),
                 String::from_utf8_lossy(&output.stderr)
             )
         });
-        status["delivery"].clone()
+        stored["outcomes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|outcome| outcome["delivery"].clone())
+            .find(|delivery| delivery["key"] == key)
+            .unwrap_or_else(|| panic!("sluice's store holds no {key}: {stored}"))
+    }
+
+    /// Each ask of sluice host to confirm the outcome under `key`, as its
+    /// log holds it. sluice takes a second confirm of an outcome as the
+    /// first, so only the asks tell the two apart.
+    pub fn confirms(&self, key: &str) -> Vec<String> {
+        let log = self.home.join("state/sluice/host/log");
+        std::fs::read_to_string(&log)
+            .unwrap_or_else(|e| panic!("sluice host's log at {}: {e}", log.display()))
+            .lines()
+            .filter(|line| {
+                line.split_once(": change ")
+                    .and_then(|(_, ask)| serde_json::from_str::<Value>(ask).ok())
+                    .is_some_and(|ask| ask["ask"] == "confirm" && ask["keys"][0] == key)
+            })
+            .map(str::to_string)
+            .collect()
     }
 }
 
@@ -1156,6 +1179,50 @@ pub fn now() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .expect("a clock past the epoch")
         .as_secs()
+}
+
+/// The prompt of the talk of `desk@1`: the inbox read once, then a wait
+/// for what comes later, each read whole and confirmed.
+pub const DESK_PROMPT: &str = "You are w's ops desk. Read what is pending for you with `flume inbox`, say in one line what it holds, and then wait: when a line from flume says that something waits for you, read it with the command the line gives, answer each in one line, and confirm each with the command the inbox gives.\n";
+
+/// The source acme of the walk's host, its kind `desk@1`, whose one stage
+/// `talk` is a conversation that hibernates and lands nothing, and its
+/// roles file declaring `w/ops` the standing role of the walk's
+/// repository in the stream `w`, which the host's configuration declares
+/// and `desk@1` is locked for by the caller.
+pub fn desk_source(walk: &Walk) {
+    let config = walk.config_dir();
+    let kinds = config.join("kinds/acme");
+    let dir = kinds.join("desk@1");
+    std::fs::create_dir_all(dir.join("prompts")).expect("the package's folder");
+    std::fs::write(
+        dir.join("kind.toml"),
+        "[kinds.desk]\nversion = 1\nbranch = \"desk\"\nstarts_unready = true\nlands = false\n\n\
+         [[kinds.desk.stages]]\nname = \"talk\"\nprompt = \"prompts/talk.md\"\n\
+         conversation = true\nhibernate = true\nagents = [{}]\n",
+    )
+    .expect("the package's declaration");
+    std::fs::write(dir.join("prompts/talk.md"), DESK_PROMPT).expect("the package's prompt");
+    let roles = config.join("acme-roles.toml");
+    let repository = walk.repository.dir.display().to_string();
+    std::fs::write(
+        &roles,
+        format!(
+            "[roles.\"w/ops\"]\nkind = \"desk\"\nrepositories = [{repository:?}]\n\
+             answers = \"w's live systems\"\n"
+        ),
+    )
+    .expect("acme's roles file");
+    std::fs::create_dir_all(config.join("sources")).expect("the sources folder");
+    std::fs::write(
+        config.join("sources/acme.toml"),
+        format!(
+            "kinds_dir = {:?}\nroles = {:?}\n",
+            kinds.display().to_string(),
+            roles.display().to_string()
+        ),
+    )
+    .expect("acme's source file");
 }
 
 /// The place's stage named `name`, as status gives it.

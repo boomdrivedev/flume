@@ -2333,13 +2333,14 @@ fn a_fix_runs_unattended(_: &()) -> Outcome {
         "submissions: {:?}",
         world.queue.log.of("submit")
     );
-    let notices = world.terminal.notices("ops");
-    ensure!(
-        notices
-            .iter()
-            .any(|notice| notice.contains("code delivered"))
-            && notices.iter().any(|notice| notice.contains("landed")),
-        "the notices to ops: {notices:?}"
+    ensure_eq!(
+        (
+            world.noticed("ops", "code delivered"),
+            world.noticed("ops", "submission landed"),
+            world.terminal.notices("ops").len()
+        ),
+        (1, 1, 1),
+        "the ends a notice told ops of, and the notices"
     );
     ensure!(
         world

@@ -4,7 +4,8 @@
 //! under `<folder>/claude/<identity>/`, the started ack, the digests of
 //! the prompts received, the asking mark, the acts the guard refused, the
 //! session's end, a failed turn's reason, its error and when it ran, and
-//! the word that the agent began otherwise than its start recorded. Each
+//! the word that the agent began otherwise than its start recorded, and
+//! the inbox its session last reported. Each
 //! names the length the session's transcript held when it was first
 //! written, from which every reading of the start's transcript reads, so
 //! a start that carries a conversation reads none of its earlier agent's
@@ -84,6 +85,15 @@ pub struct Unsettled {
 pub struct KeptWindows {
     pub taken_at: u64,
     pub windows: Vec<flume_seams::UsageWindow>,
+}
+
+/// The inbox the start's session last reported, as its hooks keep it: its
+/// address and when, by the host's clock
+/// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Inbox {
+    pub address: String,
+    pub at: u64,
 }
 
 /// The file in a start's record that holds the windows its program last
@@ -290,6 +300,18 @@ impl Record {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
             _ => Ok(()),
         }
+    }
+
+    /// The inbox the start's session last reported; none where it reported
+    /// none or it cannot be read.
+    pub fn inbox(&self) -> Option<Inbox> {
+        let text = fs::read_to_string(self.file("inbox.json")).ok()?;
+        serde_json::from_str(&text).ok()
+    }
+
+    pub fn set_inbox(&self, inbox: &Inbox) -> std::io::Result<()> {
+        let text = serde_json::to_string(inbox).expect("the inbox as JSON");
+        self.write("inbox.json", &text)
     }
 
     /// The windows the program last reported, as `flume hook usage` kept

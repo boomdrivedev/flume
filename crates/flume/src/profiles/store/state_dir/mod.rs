@@ -133,6 +133,7 @@ impl StateDir {
                 self.root.join("kept"),
                 format!("{}%3A{}", flat_name(repository), flat_name(branch)),
             ),
+            HostKey::Notices { recipient } => (self.root.join("notices"), flat_name(recipient)),
         };
         (
             directory.join(format!("{name}.json")),

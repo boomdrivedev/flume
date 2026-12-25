@@ -53,8 +53,8 @@ Status, the room count, a stop, a message and each step of a settle SHALL take w
 
 #### Scenario: A message to a place whose agent exited
 
-- **WHEN** the engine scenario `observations: a message to an agent that exited is refused` sends a message to a place whose agent's exit the fake terminal sent
-- **THEN** the message is refused, naming the agent's exit, and nothing is typed
+- **WHEN** the engine scenario `observations: a message to an agent that exited waits for the next session` sends a message to a place whose agent's exit the fake terminal sent
+- **THEN** the message is recorded and waits, and nothing is posted or typed to the agent that exited
 
 ### Requirement: flume's record of an agent is a cache that the observation overrides
 

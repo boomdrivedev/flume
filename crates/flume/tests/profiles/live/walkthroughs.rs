@@ -4,18 +4,14 @@
 //! host gives, the fix launched at the effort `low`, a fix whose code
 //! agent stops at its account's usage limit going on in its own
 //! conversation under the pool's other account, a fix whose code agent's
-//! pane holds the place's line under its prompt, a fix whose host's own
-//! settings for the program reach its code agent's session, and a standing
-//! role's session, words typed into its input and not submitted, taking
-//! two messages for its address through flume's plugin's deliver part, its
-//! input left as typed.
+//! pane holds the place's line under its prompt, and a fix whose host's
+//! own settings for the program reach its code agent's session.
 //! Each brief asks for what the stand-in's script acted; the kinds' own
 //! prompts say the rest.
 
 use super::common::git;
-use super::walk::{now, stage};
-use super::Live;
-use super::{desk_source, session_limit_after};
+use super::walk::{desk_source, now, stage};
+use super::{session_limit_after, Live};
 use flume::profiles::agent::claude::record::Record;
 use flume::profiles::terminal::herdr::herdr_name;
 use serde_json::{json, Value};
@@ -674,16 +670,16 @@ fn a_hosts_own_settings_reach_its_fix_agents_session_and_commit() {
 const DRAFT: &str = "a draft its person half typed";
 
 /// The two messages for `w/ops`, each asking for one word.
-const MESSAGES: [(&str, &str); 2] = [
-    (
-        "The nightly job failed: reply with the one word BLUEBIRD.",
-        "BLUEBIRD",
-    ),
-    (
-        "And the weekly one: reply with the one word REDWING.",
-        "REDWING",
-    ),
+const MESSAGES: [&str; 2] = [
+    "The nightly job failed: reply with the one word BLUEBIRD.",
+    "And the weekly one: reply with the one word REDWING.",
 ];
+
+/// The word each of [`MESSAGES`] asks for, in their order.
+const ASKED: [&str; 2] = ["BLUEBIRD", "REDWING"];
+
+/// How the one line of a notice for `w/ops` ends.
+const POINTS_AT: &str = "Read it: flume inbox --recipient w/ops";
 
 /// The texts of the user turns of the transcript at `path` from the
 /// byte `from` on.
@@ -708,19 +704,17 @@ fn prompt_row(screen: &str) -> Option<&str> {
 }
 
 #[test]
-fn a_standing_roles_session_takes_a_batch_through_its_deliver_part_its_draft_left_as_typed() {
-    // The standing role `w/ops`, whose kind's one stage is a conversation
-    // that hibernates, is woken, and its talk's Claude Code session reads its
-    // inbox and waits. Words are typed into its input and not submitted. Two
-    // messages for `w/ops` then reach the session through flume's plugin's
-    // deliver part, its hooks module running `flume hook deliver` while the
-    // session waits and submitting what it prints by `$.prompt.submit`, as
-    // the person's words: flume types nothing into the pane, each message is
-    // recorded handed to `w/ops` by `message`, and the session answers each
-    // (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
-    // The words typed are in no turn, and the session's input holds them as
-    // typed once it answered.
-    let live = Live::with_host("live-deliver", |walk| {
+fn a_notice_reaches_the_pinned_claude_code_and_asks_no_approval() {
+    // The standing role `w/ops`, whose kind's one stage is a conversation,
+    // is woken under a scratch configuration home that gives no setting of
+    // an inbox. Its session reads its inbox and waits. Words are typed into
+    // its input and not submitted, and two messages for `w/ops` follow one
+    // another. One notice reaches the session, by its own inbox, and the
+    // transcript holds it; no approval is asked; the session reads both
+    // messages by `flume inbox` and confirms them; the words typed are in no
+    // turn, and its input still holds them
+    // (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+    let live = Live::with_host("live-notice", |walk| {
         desk_source(walk);
         "\n[streams.w]\npool = \"live\"\n".into()
     });
@@ -736,9 +730,12 @@ fn a_standing_roles_session_takes_a_batch_through_its_deliver_part_its_draft_lef
         status["agent"]["started"] == "yes"
     });
     let start = live.live_start(&place);
-    let started = Record::at(&live.folder(&place), &start.identity)
-        .started()
-        .expect("the talk's started ack");
+    let record = Record::at(&live.folder(&place), &start.identity);
+    let started = record.started().expect("the talk's started ack");
+    assert!(
+        record.inbox().is_some(),
+        "the talk's hooks kept no inbox of its session"
+    );
     live.until(
         &place,
         "its talk waiting after its first prompt",
@@ -769,11 +766,10 @@ fn a_standing_roles_session_takes_a_batch_through_its_deliver_part_its_draft_lef
         );
         std::thread::sleep(Duration::from_secs(1));
     }
-    let typed = user_turns(&started.transcript_path, started.from).len();
 
     let keys: Vec<String> = MESSAGES
         .iter()
-        .map(|(words, _)| {
+        .map(|words| {
             let messaged = live.walk.flume(&["message", "w/ops", words]);
             messaged["messaged"]["key"]
                 .as_str()
@@ -781,22 +777,45 @@ fn a_standing_roles_session_takes_a_batch_through_its_deliver_part_its_draft_lef
                 .to_string()
         })
         .collect();
-    live.until(&place, "both messages answered", 5, |status| {
-        let turns = user_turns(&started.transcript_path, started.from);
-        let after = turns.get(typed..).unwrap_or_default().join("\n");
-        let answered = records(&started.transcript_path)
-            .iter()
-            .filter(|record| record["type"] == "assistant")
-            .filter_map(|record| text(&record["message"]["content"]))
-            .collect::<Vec<_>>()
-            .join("\n");
-        status["agent"]["state"] == "waiting"
-            && MESSAGES
+    let read = live.until(
+        &place,
+        "both messages answered and confirmed",
+        5,
+        |status| {
+            let screen = live.screen_at(&socket, &pane);
+            assert!(
+                !screen.contains("Message body (this is what will be delivered):"),
+                "the notice asks its person's approval:\n{screen}"
+            );
+            let answered = records(&started.transcript_path)
                 .iter()
-                .all(|(words, word)| after.contains(words) && answered.contains(word))
-    });
+                .filter(|record| record["type"] == "assistant")
+                .filter_map(|record| text(&record["message"]["content"]))
+                .collect::<Vec<_>>()
+                .join("\n");
+            status["agent"]["state"] == "waiting"
+                && ASKED.iter().all(|word| answered.contains(word))
+                && keys.iter().all(|key| {
+                    status["messages"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .any(|message| {
+                            message["key"] == key.as_str() && message["state"] == "confirmed"
+                        })
+                })
+        },
+    );
+    for message in read["messages"].as_array().into_iter().flatten() {
+        assert_eq!(message["read"]["by"], "inbox", "{message}");
+    }
 
     let turns = user_turns(&started.transcript_path, started.from);
+    let notices: Vec<&String> = turns
+        .iter()
+        .filter(|turn| turn.contains("flume: ") && turn.contains(POINTS_AT))
+        .collect();
+    assert_eq!(notices.len(), 1, "the notices taken: {turns:?}");
     assert!(
         turns.iter().all(|turn| !turn.contains(DRAFT)),
         "the draft was submitted: {turns:?}"
@@ -806,27 +825,4 @@ fn a_standing_roles_session_takes_a_batch_through_its_deliver_part_its_draft_lef
         prompt_row(&screen).is_some_and(|row| row.contains(DRAFT)),
         "the talk's input holds the draft no longer:\n{screen}"
     );
-    let host = live.walk.host();
-    let ops = host["addresses"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|address| address["address"] == "w/ops")
-        .unwrap_or_else(|| panic!("status names no w/ops: {host}"));
-    for key in &keys {
-        let message = ops["messages"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|message| message["key"] == key.as_str())
-            .unwrap_or_else(|| panic!("no message {key} at w/ops: {ops}"));
-        assert_eq!(
-            message["handovers"].as_array().map(|handed| handed
-                .iter()
-                .map(|one| one["by"].clone())
-                .collect::<Vec<_>>()),
-            Some(vec![json!("message")]),
-            "{message}"
-        );
-    }
 }

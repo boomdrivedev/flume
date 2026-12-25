@@ -43,6 +43,29 @@ pub(crate) fn submission_open(held: &HeldState) -> bool {
     held.submission.submits > 0 && held.submission.verdict.is_none()
 }
 
+/// Whether the merge queue has a place's submission, one whose landing the
+/// forge refused among them, which it holds while the place waits on its
+/// caller
+/// (a-landing-the-forge-refused-is-held-and-neither-fails-nor-lands).
+pub(crate) fn queue_has(held: &HeldState) -> bool {
+    held.submission.in_merge_queue() || held.submission.landing_refused
+}
+
+/// Whether a place waits on its caller because the merge queue holds
+/// nothing of its submission, as a settle read: live and submitted, with
+/// no verdict, its wait no held landing's, nothing due and no start live
+/// (a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes).
+pub(crate) fn waits_unheld(held: &HeldState) -> bool {
+    let ours = &held.submission;
+    held.phase == Phase::Live
+        && submission_open(held)
+        && ours.waiting.is_some()
+        && !ours.landing_refused
+        && !ours.submitting
+        && !ours.due
+        && held.live_start().is_none()
+}
+
 /// Whether a place waits on its caller after the merge queue refused its
 /// submission: live, its verdict the refusal and its wait standing,
 /// nothing due and no start live. A caller's retry of a stage ends the
@@ -125,7 +148,7 @@ impl Engine {
                 ));
             }
             let why = match other.phase {
-                Phase::Live if submission_open(&other) => {
+                Phase::Live if queue_has(&other) => {
                     "whose submission is open, so a place landing there would land after what was submitted"
                 }
                 Phase::Live => continue,
@@ -205,7 +228,7 @@ impl Engine {
         // conflict named, which the merge queue decides.
         if self.live_fix(id, &held)
             || !self.on_branch(place).is_empty()
-            || submission_open(&held)
+            || queue_has(&held)
             || held.take.open()
             || held.contested.is_some()
         {

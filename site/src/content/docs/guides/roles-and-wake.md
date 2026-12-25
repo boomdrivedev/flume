@@ -189,16 +189,17 @@ whose stage is no hibernating conversation, or where it gives
 
 ### A delivery resumes it
 
-While the role's conversation hibernates, an end or a message pending
-at its address resumes it: one fresh agent carries its own session, and
-its prompt is every delivery pending at the address as one batch, then
-the way to stop short. This holds for any role whose run's stage
-hibernates. A settle that reads the delivery resumes it, and so does
-`flume wake` and a message to the address. Each delivery counts handed
-once the resumed agent reads its prompt. A run that hibernated waiting
-on its answer takes no delivery until the answer resumes it. A role's
-conversation with a delivery waiting for it never hibernates on its
-idling: its quiet starts again once it has taken the delivery.
+While the role's conversation hibernates, an end or a message at its
+address that it has not read resumes it: one fresh agent carries its
+own session, and its prompt is everything it has not read, as one
+batch, each with how long ago it was recorded, then the way to stop
+short. This holds for any role whose run's stage hibernates. A settle
+that reads the delivery resumes it, and so does `flume wake` and a
+message to the address. Each delivery counts handed once the resumed
+agent reads its prompt. A run that hibernated waiting on its answer
+takes no delivery until the answer resumes it. A role's conversation
+with a delivery it has not read, or a message it has not confirmed,
+never hibernates on its idling: its quiet starts again once it has.
 
 The role ends only at its caller's word, `flume finish`, `stop`, `drop`
 or `done`. Its finish declares it done and tidies its place, checkout by
@@ -210,12 +211,13 @@ wakes a new place, its checkouts at each base's tip then.
 
 A role wakes in two ways:
 
-- **An end pending for its address that nothing has handed to it.** A
+- **An end or a message at its address that nothing has read.** A
   settle that finds one with no run live or waiting launches the run,
-  inside that settle. An end a run was handed, by a notice, a wait or
-  its inbox, and did not confirm wakes no run again, so a run that
-  never confirms what it reads wakes no run after it; the next run
-  another end wakes is handed it by its own inbox.
+  inside that settle, whether or not a notice told an earlier run of
+  it. One a run read, by a wait, its inbox or its prompt, and did not
+  confirm wakes no run again, so a run that never confirms what it
+  reads wakes no run after it; the prompt of the next run that something
+  else wakes carries it.
 - **`flume wake <address>`**, for another tool that carries word of
   something flume cannot see, such as a person's answer or a message,
   and wants the role to look.
@@ -239,11 +241,12 @@ that.
 
 ## How a role reads its ends
 
-An end for an address is handed over as a notice into the pane of the
-address's live run, found again by its agent's herdr name when the
-pane moved. When no run is live the end stays pending, and the wake
-launches one. A hand-over delivers nothing: the end stays pending for
-the address until the run confirms it by its key.
+[A notice](/guides/callers-and-holds/#ends) tells the address's live
+run that ends or messages wait, by the program's own channel, or typed
+into its pane, found again by its agent's herdr name when the pane
+moved. When no run is live the end stays pending, and the wake launches
+one, whose prompt carries it. A hand-over delivers nothing: the end
+stays pending for the address until the run confirms it by its key.
 
 Inside the run, `flume wait` and `flume inbox` act for the role by
 default: an agent flume started carries `FLUME_PLACE`, and a command
@@ -257,8 +260,8 @@ flume inbox --json
 which collects every end pending for its address, on every place of
 the host, each handed to the address, with its delivery's key. Once
 the run has acted on one, it confirms it as the address,
-`flume confirm --recipient <address> <key> --json`, as the notice and
-the inbox print it, or it collects with `--confirm` where
+`flume confirm --recipient <address> <key> --json`, as the inbox prints
+it, or it collects with `--confirm` where
 taking an end is acting on it. An end the run leaves unconfirmed stays
 pending for the address, shown expired in status once the host's span
 passes. Its `waiting` gives every place that waits on the address,
@@ -392,32 +395,34 @@ it found none.
 
 ### What goes in, and when
 
-Each settle that reads an end pending for the address asks the
-stream's multiplexer for the agents in the session and looks among them
-for the entry's name. Where it finds exactly one, working or waiting,
-the end goes into its pane as a notice, as into any recipient's, and
-counts handed over on the multiplexer's answer, pending until the agent
-confirms it. flume keeps nothing of
+Each settle that reads an end pending for the address asks the stream's
+multiplexer for the agents in the session and looks among them for the
+entry's name. Where it finds exactly one, waiting, a notice of one line
+goes into its pane, as into any recipient's, for everything pending at
+the address, and each stays pending until the agent confirms it. A
+notice it does not act on is posted again on the same times as any
+other ([ends](/guides/callers-and-holds/#ends)). flume keeps nothing of
 where the agent was. It finds the agent again at each delivery, so an
 agent started again under the same name in the session takes the next
-end.
+notice.
 
-An end stays pending while:
+No notice goes in while:
 
 - the session holds no agent of the name, or more than one;
-- the agent is asking a question, or herdr cannot say what it is doing;
+- the agent is at work or asking a question, or herdr cannot say what it
+  is doing;
 - the session does not run, the stream's multiplexer is one flume
   carries no profile for, or the multiplexer cannot be read. The
   printed command holds no agent a name finds.
 
-Each end that no notice has gone in for goes in at the first settle
-that finds the agent, one notice each, so an agent back after a day
-away reads a notice for each end of that day. Meanwhile
-`flume inbox --recipient east/planner` collects them, and an end it
-handed over is sent no notice after. herdr forgets the name of an agent that starts again
-inside its pane, as after a `/clear`, and the address's ends wait until
-its keeper names it again. A question left pending reaches the
-answerer behind the asking place's stream at its stall.
+The first settle that finds the agent waiting posts one notice for all
+that waits, so an agent back after a day away reads one line for that
+day. Meanwhile `flume inbox --recipient east/planner` collects what is
+pending, and what it handed over is told by no notice after. herdr
+forgets the name of an agent that starts again inside its pane, as
+after a `/clear`, and the address's ends wait until its keeper names it
+again. A question left pending reaches the answerer behind the asking
+place's stream at its stall.
 
 flume trusts the name. It did not start the agent and checks no
 identity for it, so an agent that takes the name in that session takes
@@ -427,11 +432,11 @@ the address's ends.
 
 A command the agent runs in its own pane that names no recipient acts
 as its address. `flume confirm <key>`, `flume inbox` and `flume wait`
-confirm, collect and wait as `east/planner`, so the agent confirms a
-notice by the key at its end with no flag, and a retry or a message that
-answers a question records `east/planner` as its giver. `flume launch`
-naming no `--recipient` takes `east/planner` as the place's recipient,
-and status says where it came from:
+confirm, collect and wait as `east/planner`, so the agent reads what
+its notice points at and confirms it by its key with no flag, and a
+retry or a message that answers a question records `east/planner` as
+its giver. `flume launch` naming no `--recipient` takes `east/planner`
+as the place's recipient, and status says where it came from:
 
 ```console
   recipients: east/planner, from the standing agent east-planner that launched it, declared by acme

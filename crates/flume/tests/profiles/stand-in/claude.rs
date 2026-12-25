@@ -120,6 +120,20 @@
 //! command no prompt is typed into it, so a script of one run acts as a
 //! single prompt does.
 //!
+//! It opens an inbox of its own before its session starts, a Unix socket
+//! in the temporary folder, as that release opens one for each session,
+//! and names it in `CLAUDE_CODE_MESSAGING_SOCKET` to its hooks and to its
+//! Bash acts, whatever its own environment named there. Each line written
+//! to it that is a user's message with content that is a string not empty
+//! is one it takes: at rest, a turn of its own, which makes the next run's
+//! acts as a typed prompt does; at work, between two acts, the next act
+//! made after it. Its input stays as typed either way. It logs `took the
+//! notice: <the content as JSON>`. Unless the settings it merged give
+//! `crossSessionInbound` as `accept`, it takes none and logs `held for
+//! approval: <the content as JSON>`, as that release holds one for its
+//! person where its mode asks no permission. The socket goes as the
+//! session ends.
+//!
 //! Each prompt it takes, its argument's, one typed into its terminal or
 //! one the plugin's module submits, it takes as that release submits a
 //! prompt: its text escaped as that release escapes every prompt's text,
@@ -145,20 +159,6 @@
 //! takes a prompt, and `done` at its turn's end, kept until the next, in the
 //! states the pinned Rex, 1.0.1, names.
 //!
-//! Where its session's environment names `FLUME_PLACE`, `FLUME_AGENT` and
-//! `FLUME_DELIVER` and its plugin holds the hooks module, it runs the
-//! module's deliver part as that release runs the module: `flume hook
-//! deliver`, by the binary the module names, at the session's start, at
-//! each turn's end where another run follows, and every ten seconds while
-//! it waits for a prompt in its terminal, each run bounded at ten seconds;
-//! what a run that exits 0 prints is the next run's prompt, the person's
-//! own words and no paste, and what was typed into its terminal and not
-//! yet submitted stays there, as that release's prompt box keeps a draft.
-//! It logs each such prompt as `took the prompt`, after
-//! `the plugin's module submitted what flume hook deliver printed` and,
-//! where its input holds a draft, `its input still holds: <the draft as
-//! JSON>`.
-//!
 //! A prompt UserPromptSubmit blocked is held back, as that release holds
 //! it back: no act is made and no turn taken, and the session ends.
 //! Otherwise the turn ends: Stop, once more with `stop_hook_active` where
@@ -175,23 +175,15 @@ use flume::profiles::agent::claude::paste;
 use flume::profiles::agent::claude::withheld::WITHHELD;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::mpsc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// The release whose shape the transcript takes.
 const VERSION: &str = "2.1.322";
-
-/// How often the plugin's module asks for its deliveries while no turn
-/// runs, as its `EVERY_MS` says, and how long one run of its hook may
-/// take, as its `RUN_MS` says.
-const DELIVER_EVERY: Duration = Duration::from_secs(10);
-const DELIVER_RUN: Duration = Duration::from_secs(10);
-
-/// The variables naming a session flume started whose agent takes its
-/// deliveries itself, as the plugin's module reads them.
-const DELIVERS: [&str; 3] = ["FLUME_PLACE", "FLUME_AGENT", "FLUME_DELIVER"];
 
 /// The events whose input that release builds with the session's mode.
 const MODED: [&str; 4] = ["UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"];
@@ -263,17 +255,18 @@ fn main() {
         }
     }
     let cwd = std::env::current_dir().expect("the place");
-    match settings(&cwd, flag.as_deref()) {
+    let accepts = match settings(&cwd, flag.as_deref()) {
         Ok(read) => {
             if let Some(file) = std::env::var_os("STAND_IN_SETTINGS").filter(|f| !f.is_empty()) {
                 std::fs::write(&file, format!("{read}\n")).expect("the settings read");
             }
+            read["crossSessionInbound"] == "accept"
         }
         Err(words) => {
             eprintln!("{words}");
             std::process::exit(1);
         }
-    }
+    };
     let resumed = resume.map(|session| {
         let transcript = transcript_of(&cwd, &session);
         if !transcript.is_file() {
@@ -282,11 +275,13 @@ fn main() {
         }
         (session, transcript)
     });
-    let mut session = Session::new(cwd, plugin, mode, resumed);
+    let inbox = Inbox::opened(accepts);
+    let mut session = Session::new(cwd, plugin, mode, resumed, inbox);
     let record = session.name_running();
     let typed = Typed::taken();
     let failed = session.run(prompt, &runs, typed.as_ref());
     drop(typed);
+    drop(session);
     if let Some(record) = record {
         let _ = std::fs::remove_file(record);
     }
@@ -382,47 +377,32 @@ impl Typed {
         })
     }
 
-    /// The next prompt typed: the keys up to the enter that submits it,
-    /// those before a ctrl+c cleared, an enter with nothing typed taking
-    /// nothing; none once the input ends.
-    fn next(&self) -> Option<String> {
-        loop {
-            match self.within(None) {
-                Keys::Submitted(prompt) => return Some(prompt),
-                Keys::Ended => return None,
-                Keys::Waiting => {}
-            }
-        }
-    }
-
-    /// The keys typed within `wait`, or until a prompt is submitted where
-    /// it is none: the prompt submitted, the input ended, or nothing yet,
-    /// what was typed kept for the next wait. Each key is read from the
+    /// The keys typed within `wait`: the prompt submitted, the keys up to
+    /// the enter that submits it, those before a ctrl+c cleared and an
+    /// enter with nothing typed taking nothing; the input ended; or
+    /// nothing yet, what was typed kept for the next wait. Each key is read from the
     /// descriptor itself, so no key waits in a buffer the wait cannot see.
-    fn within(&self, wait: Option<Duration>) -> Keys {
-        let until = wait.map(|wait| Instant::now() + wait);
+    fn within(&self, wait: Duration) -> Keys {
+        let until = Instant::now() + wait;
         let mut key = [0u8; 1];
         loop {
-            if let Some(until) = until {
-                let left = until.saturating_duration_since(Instant::now());
-                let mut ready = libc::pollfd {
-                    fd: 0,
-                    events: libc::POLLIN,
-                    revents: 0,
-                };
-                let millis = libc::c_int::try_from(left.as_millis()).unwrap_or(libc::c_int::MAX);
-                // SAFETY: one `pollfd` for standard input, read for `millis`.
-                match unsafe { libc::poll(&mut ready, 1, millis) } {
-                    0 => return Keys::Waiting,
-                    n if n < 0 => {
-                        if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted
-                        {
-                            continue;
-                        }
-                        return Keys::Ended;
+            let left = until.saturating_duration_since(Instant::now());
+            let mut ready = libc::pollfd {
+                fd: 0,
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            let millis = libc::c_int::try_from(left.as_millis()).unwrap_or(libc::c_int::MAX);
+            // SAFETY: one `pollfd` for standard input, read for `millis`.
+            match unsafe { libc::poll(&mut ready, 1, millis) } {
+                0 => return Keys::Waiting,
+                n if n < 0 => {
+                    if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                        continue;
                     }
-                    _ => {}
+                    return Keys::Ended;
                 }
+                _ => {}
             }
             // SAFETY: standard input's descriptor, and one byte to fill.
             let read = unsafe { libc::read(0, key.as_mut_ptr().cast(), 1) };
@@ -451,11 +431,84 @@ impl Typed {
             }
         }
     }
+}
 
-    /// What is typed and not yet submitted.
-    fn draft(&self) -> String {
-        String::from_utf8_lossy(&self.line.borrow()).into_owned()
+/// The variable that release names a session's inbox in, to each process
+/// it starts.
+const INBOX: &str = "CLAUDE_CODE_MESSAGING_SOCKET";
+
+/// How long the session at rest reads its terminal before it looks at its
+/// inbox again.
+const REST: Duration = Duration::from_millis(100);
+
+/// The session's inbox: the socket it listens at, and what came to it.
+struct Inbox {
+    socket: PathBuf,
+    came: mpsc::Receiver<String>,
+    /// Whether the settings let what comes in with no approval.
+    accepts: bool,
+}
+
+impl Inbox {
+    /// An inbox opened, none where its socket cannot be bound, which the
+    /// log says.
+    fn opened(accepts: bool) -> Option<Inbox> {
+        let socket = std::env::temp_dir().join(format!("si-{}.sock", std::process::id()));
+        let _ = std::fs::remove_file(&socket);
+        let listener = match UnixListener::bind(&socket) {
+            Ok(listener) => listener,
+            Err(error) => {
+                say(&format!("no inbox at {}: {error}", socket.display()));
+                return None;
+            }
+        };
+        let (tells, came) = mpsc::channel();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().map_while(Result::ok) {
+                for line in BufReader::new(stream).lines().map_while(Result::ok) {
+                    let line: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
+                    let content = line["message"]["content"].as_str().unwrap_or_default();
+                    if line["type"] == "user"
+                        && !content.is_empty()
+                        && tells.send(content.to_string()).is_err()
+                    {
+                        return;
+                    }
+                }
+            }
+        });
+        Some(Inbox {
+            socket,
+            came,
+            accepts,
+        })
     }
+
+    /// The next notice that came and is let in, each held one logged on
+    /// the way; none where none waits.
+    fn next(&self) -> Option<String> {
+        while let Ok(content) = self.came.try_recv() {
+            if self.accepts {
+                say(&format!("took the notice: {}", json!(content)));
+                return Some(content);
+            }
+            say(&format!("held for approval: {}", json!(content)));
+        }
+        None
+    }
+}
+
+impl Drop for Inbox {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.socket);
+    }
+}
+
+/// What a turn begins on: a prompt, its argument's or one typed, or a
+/// notice from the inbox, which it has logged.
+enum Begun {
+    Prompt(String),
+    Notice(String),
 }
 
 impl Drop for Typed {
@@ -625,22 +678,8 @@ struct Session {
     /// The herdr pane or the Rex block it runs in, if any, to which it
     /// shows its state.
     reporter: Option<Reporter>,
-    /// The binary the plugin's module names, where the session takes its
-    /// deliveries itself: its environment names the three [`DELIVERS`] and
-    /// its plugin holds the module.
-    deliver: Option<PathBuf>,
-}
-
-/// The binary the module's text names as its `FLUME`, the JSON string
-/// after `const FLUME = `.
-fn module_flume(text: &str) -> Option<PathBuf> {
-    let named = text
-        .lines()
-        .find_map(|line| line.trim().strip_prefix("const FLUME = "))?;
-    let named = named.trim().strip_suffix(';')?;
-    serde_json::from_str::<String>(named)
-        .ok()
-        .map(PathBuf::from)
+    /// The inbox it opened, if it could.
+    inbox: Option<Inbox>,
 }
 
 impl Session {
@@ -651,6 +690,7 @@ impl Session {
         plugin: Option<PathBuf>,
         mode: String,
         resumed: Option<(String, PathBuf)>,
+        inbox: Option<Inbox>,
     ) -> Session {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -687,15 +727,6 @@ impl Session {
             .and_then(|dir| std::fs::read_to_string(dir.join("hooks/hooks.json")).ok())
             .and_then(|text| serde_json::from_str::<Value>(&text).ok())
             .map_or(Value::Null, |file| file["hooks"].clone());
-        let deliver = plugin
-            .as_ref()
-            .filter(|_| {
-                DELIVERS
-                    .iter()
-                    .all(|name| std::env::var(name).is_ok_and(|value| !value.is_empty()))
-            })
-            .and_then(|dir| std::fs::read_to_string(dir.join("hooks/flume.ts")).ok())
-            .and_then(|text| module_flume(&text));
         Session {
             cwd,
             plugin,
@@ -709,7 +740,7 @@ impl Session {
             resumed: is_resumed,
             records: calls,
             reporter: Reporter::here(),
-            deliver,
+            inbox,
         }
     }
 
@@ -752,7 +783,7 @@ impl Session {
 
     /// The session: its start, then each run's turn, its prompt the
     /// command's `prompt` for the first where it passes one and otherwise
-    /// the next typed into `typed`, then the end. Whether an act failed.
+    /// the next typed into `typed` or the next notice, then the end. Whether an act failed.
     fn run(&mut self, prompt: Option<String>, runs: &[Vec<Value>], typed: Option<&Typed>) -> bool {
         if let Some(dir) = self.transcript.parent() {
             std::fs::create_dir_all(dir).expect("the transcript's folder");
@@ -770,28 +801,22 @@ impl Session {
         }
         let mut failed = false;
         let mut given = prompt;
-        if given.is_none() && !runs.is_empty() {
-            given = self.take(typed);
-        }
         for (at, acts) in runs.iter().enumerate() {
             let prompt = match given.take() {
-                Some(prompt) => Some(prompt),
+                Some(prompt) => Some(Begun::Prompt(prompt)),
                 None => {
                     if at == 0 {
                         self.report("idle");
                     }
-                    typed.and_then(|typed| self.next_prompt(typed))
+                    typed.and_then(|typed| self.at_rest(typed))
                 }
             };
             if prompt.is_none() && at > 0 {
                 break;
             }
-            match self.turn(prompt.as_deref(), acts) {
+            match self.turn(prompt, acts) {
                 Turn::Ended(acted) => {
                     failed |= !acted;
-                    if at + 1 < runs.len() {
-                        given = self.take(typed);
-                    }
                 }
                 Turn::Over => return failed,
             }
@@ -801,82 +826,28 @@ impl Session {
         failed
     }
 
-    /// The next prompt, typed into `typed`; or, where the session takes its
-    /// deliveries itself, the words the plugin's module submits at one of
-    /// its idle ticks, every [`DELIVER_EVERY`] while nothing is submitted,
-    /// what is typed kept in the input; none once the input ends.
-    fn next_prompt(&self, typed: &Typed) -> Option<String> {
-        if self.deliver.is_none() {
-            return typed.next();
-        }
+    /// What the session at rest is given next, a prompt typed into `typed`
+    /// or a notice, what is typed and not submitted left as it is; none
+    /// once the terminal's input ends.
+    fn at_rest(&self, typed: &Typed) -> Option<Begun> {
         loop {
-            match typed.within(Some(DELIVER_EVERY)) {
-                Keys::Submitted(prompt) => return Some(prompt),
+            if let Some(notice) = self.inbox.as_ref().and_then(Inbox::next) {
+                return Some(Begun::Notice(notice));
+            }
+            match typed.within(REST) {
+                Keys::Submitted(prompt) => return Some(Begun::Prompt(prompt)),
                 Keys::Ended => return None,
-                Keys::Waiting => {
-                    if let Some(taken) = self.take(Some(typed)) {
-                        return Some(taken);
-                    }
-                }
+                Keys::Waiting => {}
             }
         }
     }
 
-    /// The deliver part of the plugin's module, where the session takes its
-    /// deliveries itself: `flume hook deliver` run by the binary the module
-    /// names, in the place, with the session's environment less the
-    /// credentials that release keeps from every process it starts, bounded
-    /// at [`DELIVER_RUN`]; what a run that exits 0 prints, its last
-    /// newlines taken off, is submitted as the person's own words, and a
-    /// run that fails, or prints nothing, submits nothing. What is typed
-    /// into `typed` and not yet submitted stays there.
-    fn take(&self, typed: Option<&Typed>) -> Option<String> {
-        let flume = self.deliver.as_ref()?;
-        let mut command = Command::new(flume);
-        command.args(["hook", "deliver"]);
-        for name in WITHHELD {
-            command.env_remove(name);
+    /// Each notice that came while the session worked, taken between two
+    /// acts as a user's message.
+    fn at_work(&mut self) {
+        while let Some(notice) = self.inbox.as_ref().and_then(Inbox::next) {
+            self.user(json!(notice));
         }
-        let mut child = command
-            .current_dir(&self.cwd)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .ok()?;
-        let mut out = child.stdout.take()?;
-        let reading = std::thread::spawn(move || {
-            let mut text = String::new();
-            let _ = out.read_to_string(&mut text);
-            text
-        });
-        let began = Instant::now();
-        let code = loop {
-            match child.try_wait() {
-                Ok(Some(status)) => break status.code(),
-                Ok(None) if began.elapsed() < DELIVER_RUN => {
-                    std::thread::sleep(Duration::from_millis(20));
-                }
-                _ => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    break None;
-                }
-            }
-        };
-        let printed = reading.join().unwrap_or_default();
-        if code != Some(0) {
-            return None;
-        }
-        let words = printed.trim_end_matches('\n');
-        if words.trim().is_empty() {
-            return None;
-        }
-        say("the plugin's module submitted what flume hook deliver printed");
-        if let Some(draft) = typed.map(Typed::draft).filter(|draft| !draft.is_empty()) {
-            say(&format!("its input still holds: {}", json!(draft)));
-        }
-        Some(words.to_string())
     }
 
     /// The state shown to herdr or Rex where the stand-in runs in a herdr
@@ -887,14 +858,20 @@ impl Session {
         }
     }
 
-    /// One turn: `prompt` submitted, the run's `acts` made and the turn's
+    /// One turn: `begun` submitted, the run's `acts` made and the turn's
     /// stop; with no prompt, the stop alone, as a session given none.
-    fn turn(&mut self, prompt: Option<&str>, acts: &[Value]) -> Turn {
+    fn turn(&mut self, begun: Option<Begun>, acts: &[Value]) -> Turn {
         let mut acted = true;
-        if let Some(prompt) = prompt {
-            let prompt = &paste::escaped(prompt);
+        if let Some(begun) = begun {
             self.report("working");
-            say(&format!("took the prompt: {}", json!(prompt)));
+            let prompt = &match begun {
+                Begun::Prompt(prompt) => {
+                    let prompt = paste::escaped(&prompt);
+                    say(&format!("took the prompt: {}", json!(prompt)));
+                    prompt
+                }
+                Begun::Notice(notice) => notice,
+            };
             self.prompt = prompt.to_string();
             self.queued(prompt);
             let answer = self.hook("UserPromptSubmit", json!({ "prompt": prompt }), None);
@@ -913,6 +890,7 @@ impl Session {
                 if !self.act(act) {
                     acted = false;
                 }
+                self.at_work();
             }
         }
         self.assistant(json!([{ "type": "text", "text": "Done." }]), "end_turn");
@@ -1058,7 +1036,9 @@ impl Session {
     fn bash(&mut self, line: &str) -> bool {
         let prompt = self.prompt.clone();
         self.tool("Bash", json!({ "command": line }), move |session| {
-            let output = Command::new("sh")
+            let mut command = Command::new("sh");
+            session.names_inbox(&mut command);
+            let output = command
                 .args(["-c", line])
                 .current_dir(&session.cwd)
                 .env("STAND_IN_PROMPT", &prompt)
@@ -1076,6 +1056,15 @@ impl Session {
                 Err(format!("{line}: {text}"))
             }
         })
+    }
+
+    /// The session's inbox named to `command`, a process it starts, and no
+    /// other session's.
+    fn names_inbox(&self, command: &mut Command) {
+        match &self.inbox {
+            Some(inbox) => command.env(INBOX, &inbox.socket),
+            None => command.env_remove(INBOX),
+        };
     }
 
     /// One tool call: written as the assistant's, PreToolUse asked, the
@@ -1210,6 +1199,7 @@ impl Session {
         for name in WITHHELD {
             command.env_remove(name);
         }
+        self.names_inbox(&mut command);
         if let Some(root) = &self.plugin {
             command.env("CLAUDE_PLUGIN_ROOT", root);
         }

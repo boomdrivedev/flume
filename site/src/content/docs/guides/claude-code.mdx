@@ -22,23 +22,23 @@ manifest naming the binary's revision as its version, and starts each
 agent with it:
 
 ```sh
-claude --plugin-dir <plugin> [--settings <file>] [--resume <session>] [--model <model>] [--effort <word>] [--permission-mode <mode>] [--append-system-prompt-file <file>] '<prompt>'
+claude --plugin-dir <plugin> --settings <file> [--resume <session>] [--model <model>] [--effort <word>] [--permission-mode <mode>] [--append-system-prompt-file <file>] '<prompt>'
 ```
 
-`--settings` is there only where a layer gives Claude Code's own
-settings ([a program's own
-settings](/guides/agent-settings/#a-programs-own-settings)). It
-names `own-settings.json`, a file beside the start's record holding
-the keys the layers resolved as one JSON object, never a file a layer
-named. Claude Code lays it over the user's, the project's and the local
-settings. Take a host that gives no own setting but its table for a
-fork, whose commits and pull requests must name no one ([what a commit
-says about who made
+`--settings` names `own-settings.json`, a file beside the start's
+record holding one JSON object, never a file a layer named: the keys
+the layers resolved ([a program's own
+settings](/guides/agent-settings/#a-programs-own-settings)), and
+`crossSessionInbound` as `accept`, which lets flume's notices in ([how
+a notice gets in](#how-a-notice-gets-in)). Claude Code lays it over the
+user's, the project's and the local settings. Take a host that gives no
+own setting but its table for a fork, whose commits and pull requests
+must name no one ([what a commit says about who made
 it](/guides/agent-settings/#what-a-commit-says-about-who-made-it)).
 Each agent in the fork gets this file:
 
 ```json
-{"attribution":{"commit":"","pr":"","sessionUrl":false}}
+{"attribution":{"commit":"","pr":"","sessionUrl":false},"crossSessionInbound":"accept"}
 ```
 
 `--effort` is there only where a layer gives the agent an effort, one
@@ -85,11 +85,11 @@ Claude Code's profile builds every part of what flume reads of an
 agent, each from Claude Code's own record or the plugin's hooks: that
 it started and received its prompt, its asking, own work, end and last
 words, whether its account reached a usage limit, its usage windows,
-the Stop hook's send-back and on-quiet, the guard, the deliver part, the
-mode it began in, its instructions, the carry of its conversation to
-another account, and its own settings. So status names no part of a
-Claude Code agent degraded, and its JSON holds no `degraded`
-([state](/reference/state/)).
+the Stop hook's send-back and on-quiet, the guard, the inbox a notice
+goes into, the mode it began in, its instructions, the carry of its
+conversation to another account, and its own settings. So status names
+no part of a Claude Code agent degraded, and its JSON holds no
+`degraded` ([state](/reference/state/)).
 
 flume checks the plugin's hooks against the Claude Code release its
 repository pins, 2.1.322: the input each hook event hands them and how
@@ -180,8 +180,7 @@ up the start no longer than its 20 seconds' timeout.
 
 Beside the command hooks the plugin carries one hooks module,
 `hooks/flume.ts`, which pins the place's line under the prompt ([the
-status line](#the-status-line)) and holds the deliver part ([the
-deliver part](#the-deliver-part)).
+status line](#the-status-line)).
 
 **The guard.** flume submits the place once its last stage delivers,
 so an agent never submits, merges or pushes its branch itself. The
@@ -349,7 +348,7 @@ find.
 
 ## Prompt delivery
 
-<Delivery caption="The first sending is lost, and flume reads that it never arrived: it sends the prompt once more and reads it received. Later the pane goes quiet while the checks run; with no deliverable, the stage goes on until the change is committed." />
+<Delivery caption="The first sending is lost, and flume reads that it never arrived: it sends the prompt once more and reads it received. Later the pane goes quiet while the checks run; with no deliverable, the stage goes on until the change is committed. A notice of one line tells the agent at work that a message waits, and the agent reads it by its inbox." />
 
 Keys typed into a pane prove nothing about what the agent took, so
 flume reads the agent's own word:
@@ -374,39 +373,50 @@ its one sending counts from the started ack. A prompt that is a slash
 command fires no UserPromptSubmit hook, so flume reads it as received
 from the transcript instead.
 
-Text left typed in a pane is never a stage's state. A `flume message`,
-your words to a place's agent, reaches it the same way: as a prompt the
-agent says it received, or not at all. flume holds a message while the
-agent works and sends it once the agent waits, for up to ten minutes or
-the `--within` you give. It refuses a message, with nothing typed, when
-no agent is live or the agent is asking a person a question. A message
-never starts, ends or moves a stage.
+Text left typed in a pane is never a stage's state, and a message never
+starts, ends or moves a stage but one it answers or resumes.
 
-A notice of an end, and a message to a role's address, reach a session
-only at its wait too, never while it works: at its wait the session
-takes every end and message pending for it as one prompt, in the order
-they were recorded, each with how to confirm it
-([ends](/guides/callers-and-holds/#ends)).
+### How a notice gets in
 
-### The deliver part
+A message to an agent, and an end owed to it, wait in flume's log at the
+agent's address, and [a notice](/guides/callers-and-holds/#ends) of one
+line says so:
 
-The plugin's hooks module holds a deliver part: in a session whose
-environment names `FLUME_PLACE`, `FLUME_AGENT` and `FLUME_DELIVER`, it
-runs `flume hook deliver` at the session's start and at each turn's
-end, and every ten seconds while no turn runs, one run at a time, and
-submits what it prints as your own words, a turn of its own once the
-session is idle, leaving the prompt box as you left it. What it prints
-is flume's take for the agent: a message to its place waiting on its
-start, else, for a role's run, every end and message pending at its
-address, recorded handed as it is taken. Where the agent's program
-takes words so, flume types nothing into its pane.
+```text
+flume: 1 waits for east/ops. ops: "The nightly job failed.". Read it: flume inbox --recipient east/ops
+```
 
-flume sets `FLUME_DELIVER` only where the agent's profile offers the
-part. Claude Code's profile offers it on the release flume pins,
-2.1.322, which runs a plugin's hooks module in an interactive session;
-so the plugin takes every batch and message for a Claude Code agent,
-and the multiplexer types none into its pane. Outside such a session
-the part registers no clock and runs nothing.
+Claude Code 2.1.322 opens an inbox for each session, a Unix socket that
+only your user can write to, and names it to its hooks. The plugin's
+SessionStart and UserPromptSubmit hooks keep that address beside the
+start's record, and never the token beside it, and flume writes the
+line there. A session at rest begins a turn on it. A session at work
+reads it between two tool calls. A question the session asks a person
+stays open, and what you typed into its prompt box stays as you left it.
+The session sees the line as a message from another session, `flume`,
+and reads the rest with the command the line gives.
+
+By itself, Claude Code may hold such a line for your approval. So each
+start passes `crossSessionInbound` as `accept` in its own settings, and
+no layer can give the key otherwise ([keys another setting
+owns](/guides/agent-settings/#keys-another-setting-owns)). Two settings
+stand over flume's, and either can hold the line or refuse it: your
+organization's managed settings, and `crossSessionInbound` in the
+repository's own `.claude/settings.json` or
+`.claude/settings.local.json`, which can only be stricter. The line is
+then never read. flume posts it again as it does any notice nobody read,
+and status goes on showing the message as `noticed`, with no reading of
+it.
+
+flume waits two seconds at most for the socket. Where the session named
+no inbox, or nothing takes the line, `flume.log` says why and the
+multiplexer types the line, once the agent waits and asks nothing. It
+types nothing into a conversation's pane, which is yours. There flume
+tries the inbox again at each settle, and status says that the message
+waits on the next settle. Where the inbox is never reached, the
+conversation's next session is given the message. A conversation whose
+program gives no channel at all is given it only then. Under the printed
+command the inbox works as it does anywhere.
 
 ## How flume reads an agent
 
@@ -510,5 +520,5 @@ the marketplace, add it at the new tag, then
   ([a message to a role](/guides/callers-and-holds/#a-message-to-a-role)).
 
 The launching session is the place's recipient unless the launch names
-another, so under herdr each end of its stages reaches that session's
-pane as a notice.
+another, so under herdr a notice in that session's pane says when an end
+of its stages waits.

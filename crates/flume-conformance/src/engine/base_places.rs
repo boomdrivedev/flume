@@ -956,7 +956,7 @@ fn s110_a_base_place_and_two_changes_land(_: &()) -> Outcome {
     retry_submission(&world, &spring)?;
     ensure_eq!(
         world.queue.log.of("submit").last().cloned(),
-        Some("submit train/spring named".to_string()),
+        Some("submit train/spring named at 0".to_string()),
         "the base place's submit"
     );
     let landed = match world
@@ -973,7 +973,7 @@ fn s110_a_base_place_and_two_changes_land(_: &()) -> Outcome {
     };
     ensure_eq!(
         world.terminal.notices("ops"),
-        vec![world.confirming(
+        vec![world.told_of(
             &notice(
                 "spring",
                 &format!("submission landed {landed}"),
@@ -1039,7 +1039,7 @@ fn s111_a_retry_and_a_launch_refused(_: &()) -> Outcome {
     retry_submission(&world, &spring)?;
     ensure_eq!(
         world.queue.log.of("submit").last().cloned(),
-        Some("submit train/spring named".to_string()),
+        Some("submit train/spring named at 0".to_string()),
         "the base place's submit"
     );
     let reason = refused(&world.engine.launch(&Launch {
@@ -1109,7 +1109,7 @@ fn landed_with_no_inbox(_: &()) -> Outcome {
         .ok_or("the submission did not land")?;
     ensure_eq!(
         world.terminal.notices("ops"),
-        vec![world.confirming(
+        vec![world.told_of(
             &notice(
                 "spring",
                 &format!("submission landed {landed}"),
@@ -1163,6 +1163,15 @@ fn s112_a_failed_base_place_takes_a_fix(_: &()) -> Outcome {
         "a place was launched for the failure: {:?}",
         world.store.places()
     );
+    ensure_eq!(
+        world.terminal.notices("ops"),
+        vec![world.told_of(
+            &notice_waiting("spring", "submission failed", "submission/1/failed"),
+            "ops"
+        )],
+        "the notices of the failure"
+    );
+    world.reads("ops");
     let fix = World::id("fix", "spring-test");
     launched(&world.engine.launch(&Launch {
         base: "train/spring".into(),
@@ -1182,26 +1191,13 @@ fn s112_a_failed_base_place_takes_a_fix(_: &()) -> Outcome {
         world.held(&spring).is_none(),
         "the base place did not land and go"
     );
-    let notices = world.terminal.notices("ops");
     ensure_eq!(
-        notices
-            .iter()
-            .filter(|text| {
-                **text
-                    == world.confirming(
-                        &notice_waiting("spring", "submission failed", "submission/1/failed"),
-                        "ops",
-                    )
-            })
-            .count(),
-        1,
-        "notices of the failure: {notices:?}"
-    );
-    ensure!(
-        notices
-            .iter()
-            .any(|text| text.starts_with("flume: train--spring submission landed")),
-        "no notice of the landing: {notices:?}"
+        (
+            world.noticed("ops", "flume: train--spring submission failed"),
+            world.noticed("ops", "flume: train--spring submission landed")
+        ),
+        (1, 1),
+        "how often a notice told ops of the failure and of the landing"
     );
     ensure!(
         world
@@ -1467,7 +1463,7 @@ fn waiting_on_its_caller(_: &()) -> Outcome {
     ensure_eq!(status.line.short, "stalled", "its line");
     ensure_eq!(
         world.terminal.notices("ops"),
-        vec![world.confirming(
+        vec![world.told_of(
             &notice_waiting(
                 "spring",
                 "stalled: a retry of the submission",
@@ -2310,7 +2306,7 @@ fn a_conflict_with_an_entry_that_leaves_the_queue_unlanded(_: &()) -> Outcome {
     world
         .queue
         .decide(REPOSITORY, "bolt/ahead", flume_fakes::Plan::Withdraw);
-    let submits = logged(&world, "submit train/spring named");
+    let submits = logged(&world, "submit train/spring named at 0");
     for _ in 0..10 {
         world.engine().settle(None);
     }
@@ -2319,7 +2315,7 @@ fn a_conflict_with_an_entry_that_leaves_the_queue_unlanded(_: &()) -> Outcome {
         "a fix was launched for an entry that left the queue"
     );
     ensure_eq!(
-        logged(&world, "submit train/spring named"),
+        logged(&world, "submit train/spring named at 0"),
         submits,
         "submits of train/spring over ten settles"
     );
@@ -2331,7 +2327,7 @@ fn a_conflict_with_an_entry_that_leaves_the_queue_unlanded(_: &()) -> Outcome {
     );
     retry_submission(&world, &spring)?;
     ensure_eq!(
-        logged(&world, "submit train/spring named"),
+        logged(&world, "submit train/spring named at 0"),
         submits + 1,
         "submits of train/spring by name once the caller retried"
     );
@@ -2341,11 +2337,11 @@ fn a_conflict_with_an_entry_that_leaves_the_queue_unlanded(_: &()) -> Outcome {
 fn a_retry_while_it_waits_on_an_entry(_: &()) -> Outcome {
     let world = World::new();
     let (spring, _, _) = conflicted_with_bolt_ahead(&world)?;
-    let submits = logged(&world, "submit train/spring named");
+    let submits = logged(&world, "submit train/spring named at 0");
     world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
     retry_submission(&world, &spring)?;
     ensure_eq!(
-        logged(&world, "submit train/spring named"),
+        logged(&world, "submit train/spring named at 0"),
         submits + 1,
         "submits of train/spring by name once the caller retried"
     );
@@ -2612,13 +2608,10 @@ fn s120_a_base_place_forecast_in_conflict_launches_its_fix(_: &()) -> Outcome {
         },
         "the fix's stream, which no selector and no drive names"
     );
+    world.reads("ops");
     mend_lands(&world, 1)?;
     ensure!(
-        world
-            .terminal
-            .notices("ops")
-            .iter()
-            .any(|text| text.starts_with("flume: mend--spring-1 ")),
+        world.noticed("ops", "flume: mend--spring-1 ") > 0,
         "ops was delivered nothing of the fix"
     );
     forecast_clear(&world)?;
@@ -2690,7 +2683,7 @@ fn the_fix_lands_and_the_forecast_is_clear(_: &()) -> Outcome {
     retry_submission(&world, &spring)?;
     ensure_eq!(
         world.queue.log.of("submit").last().cloned(),
-        Some("submit train/spring named".to_string()),
+        Some("submit train/spring named at 0".to_string()),
         "the base place's submit"
     );
     world.engine().settle(None);
@@ -2900,16 +2893,12 @@ fn the_bound_spent(_: &()) -> Outcome {
             && words.contains("Its kind's 1 fix was launched, as many as it allows"),
         "its words give neither the merge queue's words nor the bound spent: {words}"
     );
+    world.reads("ops");
     world.host.advance(6 * 60);
     world.engine().settle(None);
     world.engine().settle(None);
     ensure!(world.status(&spring)?.stalled, "not stalled");
-    let stalls = world
-        .terminal
-        .notices("ops")
-        .into_iter()
-        .filter(|text| text.starts_with("flume: train--spring stalled"))
-        .count();
+    let stalls = world.noticed("ops", "flume: train--spring stalled");
     ensure_eq!(stalls, 1, "the stalls delivered to ops");
     Ok(())
 }
@@ -3042,7 +3031,7 @@ fn a_declaration_changed_after_the_launch(_: &()) -> Outcome {
 
 /// The caller's ask that `place` take its base in
 /// (a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask).
-fn take(world: &World, place: &PlaceId) -> flume_core::Answer {
+pub(crate) fn take(world: &World, place: &PlaceId) -> flume_core::Answer {
     world.engine().take_base(place)
 }
 
@@ -3062,7 +3051,7 @@ fn take_answered(answer: &flume_core::Answer) -> Result<flume_core::TakeStatus, 
 }
 
 /// The takes the fake merge queue logged.
-fn takes(world: &World) -> Vec<String> {
+pub(crate) fn takes(world: &World) -> Vec<String> {
     world.queue.log.of("take")
 }
 
@@ -3073,7 +3062,7 @@ fn a_take_asked_waiting_on_its_caller(_: &()) -> Outcome {
     let answer = take(&world, &spring);
     ensure_eq!(
         takes(&world),
-        vec!["take main into train/spring".to_string()],
+        vec!["take main into train/spring at 0".to_string()],
         "the takes logged"
     );
     let taken = take_answered(&answer)?;
@@ -3099,7 +3088,7 @@ fn a_take_asked_while_a_change_works(_: &()) -> Outcome {
     take_answered(&take(&world, &spring))?;
     ensure_eq!(
         takes(&world),
-        vec!["take main into train/spring".to_string()],
+        vec!["take main into train/spring at 0".to_string()],
         "the takes logged"
     );
     world.settle(&one);
@@ -3497,7 +3486,7 @@ fn a_failed_take_delivered(_: &()) -> Outcome {
     for _ in 0..3 {
         world.settle(&spring);
     }
-    let delivered = vec![world.confirming(
+    let delivered = vec![world.told_of(
         &notice_waiting("spring", "take 1 failed: the check test failed", "take/1"),
         "ops",
     )];

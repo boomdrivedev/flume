@@ -256,7 +256,7 @@ impl Host {
         }
         std::fs::write(
             scratch.path("kinds/prompts/work.md"),
-            "Do the work of {{name}}: {{brief}}. To stop short: {{needs}}\n",
+            "Do the work of {{name}}: {{brief}}. {{#words}}You are started again with these words: {{words}} {{/words}}To stop short: {{needs}}\n",
         )
         .expect("the prompt");
         let kinds = scratch.path("kinds/kinds.toml");

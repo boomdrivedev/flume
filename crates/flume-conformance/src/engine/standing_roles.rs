@@ -656,7 +656,7 @@ fn moved_at_the_next_start(_: &()) -> Outcome {
 pub fn message_ops(world: &World, words: &str) -> Result<String, String> {
     match world
         .engine()
-        .message_address(OPS, words, None, &flume_core::Answering::default())
+        .message_address(OPS, words, &flume_core::Answering::default())
     {
         flume_core::Answer::Messaged { key, .. } => Ok(key),
         other => Err(format!("the message answered {other:?}")),
@@ -853,7 +853,7 @@ fn two_places_launched_and_the_role_asleep(_: &()) -> Outcome {
         "the resume's prompt: {}",
         start.prompt.text
     );
-    taken(&world.engine().message(&chore, "The release notes.", None))?;
+    taken(&world.engine().message(&chore, "The release notes."))?;
     talk_hibernates(&world, &id)?;
     // The host's room is held by the chore's agent while the fix
     // delivers, so the talk's resume waits for room until the chore

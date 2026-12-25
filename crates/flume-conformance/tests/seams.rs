@@ -202,7 +202,7 @@ fn the_fake_merge_queue_holds_a_landing_the_forge_refused() {
     };
     let submit = || {
         let Submitted::Submitted { submission } =
-            queue.submit(&place, &SubmitHead::Worktree { head: head.clone() })
+            queue.submit(&place, &SubmitHead::Worktree { head: head.clone() }, 0)
         else {
             panic!("submitted")
         };

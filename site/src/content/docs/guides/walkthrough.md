@@ -224,11 +224,10 @@ host: 0 agents running, no bound
 ```
 
 With every end delivered, flume removed the place's record too. Under
-herdr, each end reaches the recipient's own pane as a notice at the
-settle that reads it, naming the key `flume confirm` takes, and the
-inbox is for a session that restarted. A notice, a wait and the inbox
-hand an end over and deliver nothing: it stays pending until its
-recipient confirms it.
+herdr, a notice of one line in the recipient's own pane says that ends
+wait, and the inbox gives each with the key `flume confirm` takes. A
+notice, a wait and the inbox hand an end over and deliver nothing: it
+stays pending until its recipient confirms it.
 
 ## What a change adds
 

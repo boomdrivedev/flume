@@ -1027,6 +1027,24 @@ pub fn is_address(name: &str) -> bool {
         .is_some_and(|(stream, role)| word(stream) && word(role))
 }
 
+/// The address of the agent of the place `short`, `<kind>--<name>`, whose
+/// launch drew `token`: `place/<kind>--<name>/<token>`. Its three parts keep
+/// it apart from a role's address, and its token apart from every other
+/// launch of the place's name
+/// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+pub fn place_address(short: &str, token: &str) -> String {
+    format!("place/{short}/{token}")
+}
+
+/// The short name and the token of the place whose agent `address` names,
+/// as [`place_address`] writes it; none where it is no such address.
+pub fn place_of(address: &str) -> Option<(&str, &str)> {
+    let (short, token) = address.strip_prefix("place/")?.split_once('/')?;
+    let (kind, name) = short.split_once("--")?;
+    (!kind.is_empty() && !name.is_empty() && !token.is_empty() && !token.contains('/'))
+        .then_some((short, token))
+}
+
 /// The role an address names, its part after its stream.
 pub fn role_of(address: &str) -> &str {
     address.split_once('/').map_or(address, |(_, role)| role)

@@ -342,12 +342,7 @@ fn a_confirmed_end_across_a_restart_with_the_drive_unread(_: &()) -> Outcome {
         .delivery_key("fix--one", code)
         .ok_or("code's delivery was not recorded")?;
     for recipient in recipients {
-        let handed = world
-            .terminal
-            .notices(recipient)
-            .iter()
-            .filter(|notice| notice.contains(&format!("[{code}]")))
-            .count();
+        let handed = world.noticed(recipient, &format!("[{code}]"));
         ensure_eq!(handed, 1, "code's notices to {recipient}");
         world.confirm(recipient, "fix--one", &[code])?;
     }

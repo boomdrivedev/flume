@@ -8,10 +8,12 @@
 //! `--settings` names and the release lays over the user's, the
 //! project's and the local settings. Every other key is taken as written,
 //! `attribution` among them: nothing of flume's is added to a value or
-//! read in it. Every fragment of the release this rests on is in
+//! read in it. The one key of flume's own is what lets its notices into
+//! the session ([`inbox`]). Every fragment of the release this rests on is in
 //! [`fragments`], which a test of the check-tools layer finds byte for
 //! byte in the release the tree pins.
 
+use super::inbox;
 use super::record::Record;
 use flume_seams::{Identity, Reserved};
 use serde_json::Value;
@@ -41,9 +43,10 @@ const PERSON: &str = "a person, who alone accepts the warning it records";
 /// schema past its name, through the opening of its description: the
 /// account's environment, flume's model, effort and mode, the account's
 /// credential helpers and sign-in, the hooks of flume's plugin, which the
-/// start's ack, the guard and the stop check are read from, and the two
-/// acceptances of a person's.
-const RESERVED: [(&str, &str, &str); 14] = [
+/// start's ack, the guard and the stop check are read from, the two
+/// acceptances of a person's, and what a session does with a line that
+/// reaches its inbox, which every start gives as [`inbox::ACCEPT`].
+const RESERVED: [(&str, &str, &str); 15] = [
     (
         "env",
         ACCOUNT,
@@ -114,7 +117,17 @@ const RESERVED: [(&str, &str, &str); 14] = [
         PERSON,
         "I().optional().describe(\"Whether the user has accepted the auto mode opt-in dialog\")",
     ),
+    (inbox::SETTING, NOTICES, INBOUND),
 ];
+
+/// flume's notices, which reach a session by its inbox
+/// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+const NOTICES: &str = "flume's notices";
+
+/// The declaration of [`inbox::SETTING`] in the release's settings schema,
+/// past its name, through the opening of its description.
+pub(super) const INBOUND: &str =
+    "()=>B($un).optional().catch(void 0).describe(\"Inbound cross-session peer messages";
 
 /// The keys the profile reserves, by their paths, each with its owner
 /// (a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key).
@@ -136,9 +149,14 @@ pub fn file(folder: &str, identity: &Identity) -> PathBuf {
 }
 
 /// The file's text: `own`, the agent's resolved keys, as one JSON object,
-/// its keys in order and each value as the layers wrote it.
+/// its keys in order and each value as the layers wrote it, with the one
+/// key flume gives every start, [`inbox::SETTING`] as [`inbox::ACCEPT`],
+/// so a notice needs no approval
+/// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
 pub fn text(own: &BTreeMap<String, Value>) -> String {
-    let mut text = serde_json::to_string(own).expect("own settings as JSON");
+    let mut given = own.clone();
+    given.insert(inbox::SETTING.into(), inbox::ACCEPT.into());
+    let mut text = serde_json::to_string(&given).expect("own settings as JSON");
     text.push('\n');
     text
 }
@@ -216,6 +234,7 @@ mod tests {
                 r#"disableAllHooks:()=>I().optional().describe("Disable all hooks and statusLine execution"#,
                 r#"skipDangerousModePermissionPrompt:()=>I().optional().describe("Whether the user has accepted the bypass permissions mode dialog")"#,
                 r#"skipAutoPermissionPrompt:I().optional().describe("Whether the user has accepted the auto mode opt-in dialog")"#,
+                r#"crossSessionInbound:()=>B($un).optional().catch(void 0).describe("Inbound cross-session peer messages"#,
                 "Attribution text for git commits, including any trailers. Empty string hides attribution.",
                 "Attribution text for pull request descriptions. Empty string hides attribution.",
             ]
@@ -240,7 +259,7 @@ mod tests {
     }
 
     #[test]
-    fn the_text_is_one_json_object_of_the_keys_as_given() {
+    fn the_text_is_one_json_object_of_the_keys_as_given_and_flumes_one() {
         let own = BTreeMap::from([
             ("tui".to_string(), json!("fullscreen")),
             (
@@ -250,7 +269,11 @@ mod tests {
         ]);
         assert_eq!(
             text(&own),
-            "{\"attribution\":{\"commit\":\"\",\"pr\":\"\",\"sessionUrl\":false},\"tui\":\"fullscreen\"}\n"
+            "{\"attribution\":{\"commit\":\"\",\"pr\":\"\",\"sessionUrl\":false},\"crossSessionInbound\":\"accept\",\"tui\":\"fullscreen\"}\n"
+        );
+        assert_eq!(
+            text(&BTreeMap::new()),
+            "{\"crossSessionInbound\":\"accept\"}\n"
         );
     }
 }

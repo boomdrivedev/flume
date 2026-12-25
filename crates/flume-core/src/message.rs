@@ -18,11 +18,19 @@
 //! (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
 //! The act refuses, naming why and recording nothing, an address that no
 //! source declares or two declare, whose stream the host does not
-//! declare, or whose entry is at fault. It refuses a bound or an answer's
-//! key with an address the same way.
+//! declare, or whose entry is at fault. It refuses an answer's key with an
+//! address the same way.
 
-use crate::deliveries::{time, token};
+use crate::base::base_place;
+use crate::deliveries::{
+    is_owed, last_notice, next_notice, noticed_at, read_by, time, token, unread,
+};
+use crate::ends::{confirm_command, cut, NOTICE_BRIEF};
+use crate::joined::SharedState;
+use crate::open_sessions::waits_on_answer;
+use crate::start::Starts;
 use crate::{Answer, Answering, CollectedMessage, Engine, Found, Woke};
+use crate::{MessageState, MessageWaits, PendingMessage, StandingFound, UndeliveredMessage};
 use flume_seams::*;
 use weir_delivery::Recorded;
 
@@ -68,7 +76,108 @@ pub fn sent(message: &str) -> (Option<String>, String) {
     (from, words.to_string())
 }
 
+/// The sender a message of flume's own names.
+pub(crate) const FLUME: &str = "flume";
+
+/// The first line of a message's `words`, cut as a notice cuts it.
+fn first_line(words: &str) -> String {
+    cut(words.lines().next().unwrap_or_default(), NOTICE_BRIEF)
+}
+
+/// Each message of `owing` unconfirmed at the address of a place's agent,
+/// with that address, in the order they were recorded.
+pub(crate) fn left_at_places(owing: &Owing) -> impl Iterator<Item = (&str, &EndDelivery)> {
+    owing
+        .in_order()
+        .filter(|delivery| is_message_key(&delivery.key))
+        .flat_map(|delivery| {
+            delivery
+                .readers
+                .iter()
+                .filter(|reader| place_of(reader).is_some() && is_owed(delivery, reader))
+                .map(move |reader| (reader.as_str(), delivery))
+        })
+}
+
+/// Whether a place of `every` whose work is not over has its agent at
+/// `address`.
+pub(crate) fn stands_at(every: &[SharedState], address: &str) -> bool {
+    every
+        .iter()
+        .filter(|held| matches!(held.phase, Phase::Making { .. } | Phase::Live))
+        .any(|held| Engine::address_of(held).as_deref() == Some(address))
+}
+
+/// How the place whose agent had `address` ended, in words: from its
+/// document where one stands, and otherwise from the key of the end that
+/// the log keeps of it.
+fn how_ended(every: &[SharedState], owing: &Owing, address: &str) -> &'static str {
+    let word = |over: &Over| match over {
+        Over::Landed { .. } => "landed",
+        Over::Dropped => "was dropped",
+        Over::Done => "was done",
+    };
+    let held = every
+        .iter()
+        .filter(|held| held.place.address().as_deref() == Some(address))
+        .find_map(|held| match &held.phase {
+            Phase::Over { over, .. } | Phase::Gone { over, .. } | Phase::Tidied { over, .. } => {
+                Some(word(over))
+            }
+            _ => None,
+        });
+    if let Some(held) = held {
+        return held;
+    }
+    let of = address.strip_prefix("place/").unwrap_or(address);
+    let ended = |end: &str| {
+        owing
+            .deliveries
+            .keys()
+            .filter_map(|key| key.strip_prefix(of)?.strip_prefix('/'))
+            .any(|key| key == end || (key.starts_with("submission/") && key.ends_with(end)))
+    };
+    if ended("over/dropped") {
+        "was dropped"
+    } else if ended("over/done") {
+        "was done"
+    } else if ended("/landed") {
+        "landed"
+    } else {
+        "ended"
+    }
+}
+
 impl Engine {
+    /// The address of the agent of the place `held`: the role's alone,
+    /// where the place is a role's, so what waits for the role is in one
+    /// inbox, and otherwise the place's own, which the token its launch
+    /// drew keeps apart from every other launch of its name; none for a
+    /// base place, which runs no agent, or for a place an earlier flume
+    /// launched with no token
+    /// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+    pub(crate) fn address_of(held: &HeldState) -> Option<String> {
+        if held.role.is_some() {
+            return held.role.clone();
+        }
+        if base_place(&held.place.kind) {
+            return None;
+        }
+        held.place.address()
+    }
+
+    /// The address of the agent of the place that `here` names, as
+    /// [`Engine::address_of`] gives it, with whether it is a role's: what
+    /// a command that runs in the place acts as; none where no place
+    /// stands there.
+    pub(crate) fn address_here(&self, here: Option<&PlaceId>) -> Option<(String, bool)> {
+        let held = self.store.read(here?)?.state;
+        if matches!(held.phase, Phase::Tidied { .. }) {
+            return None;
+        }
+        Some((Self::address_of(&held)?, held.role.is_some()))
+    }
+
     /// Every message owed to `recipient` as `owing` reads the stores'
     /// deliveries, in the order they were recorded, each with whether it
     /// is expired for it.
@@ -82,6 +191,177 @@ impl Engine {
                     .iter()
                     .find(|owed| owed.recipient == recipient)?;
                 Some((delivery.clone(), owed.expired))
+            })
+            .collect()
+    }
+
+    /// When the last notice that covered `delivery` was posted to
+    /// `recipient`: the host's time of it while the delivery is unread, and
+    /// otherwise its hand-over by `notice`, as the log holds it; none where
+    /// no notice covered it.
+    pub(crate) fn last_noticed(
+        &self,
+        delivery: &EndDelivery,
+        recipient: &str,
+        owing: &Owing,
+    ) -> Option<Seconds> {
+        let first = noticed_at(delivery, recipient)?;
+        if !is_owed(delivery, recipient) || read_by(delivery, recipient).is_some() {
+            return Some(first);
+        }
+        let times = self.notice_times(recipient);
+        last_notice(&unread(owing, recipient), recipient, times.as_ref())
+            .map(|last| last.at)
+            .or(Some(first))
+    }
+
+    /// Each message at `address`, in the order recorded, the confirmed
+    /// among them, as status gives it, where `held` is the place whose
+    /// agent has the address and `standing` what a terminal found of a
+    /// standing agent there
+    /// (a-message-reaches-its-agent-or-waits-and-never-answers-its-question).
+    pub(crate) fn messages_at(
+        &self,
+        address: &str,
+        held: Option<&HeldState>,
+        standing: Option<&StandingFound>,
+        owing: &Owing,
+    ) -> Vec<PendingMessage> {
+        let mut waits = None;
+        owing
+            .in_order()
+            .filter(|delivery| is_message_key(&delivery.key))
+            .filter(|delivery| delivery.readers.iter().any(|reader| reader == address))
+            .map(|delivery| {
+                let (from, words) = sent(&delivery.message);
+                let confirmed = delivery
+                    .confirmed
+                    .iter()
+                    .find(|confirmed| confirmed.recipient == address);
+                let read = read_by(delivery, address).cloned();
+                let first = noticed_at(delivery, address)
+                    .into_iter()
+                    .chain(read.as_ref().map(|read| read.at))
+                    .min();
+                let (state, since) = match (confirmed, first) {
+                    (Some(confirmed), _) => (MessageState::Confirmed, confirmed.at),
+                    (None, Some(first)) => (MessageState::Noticed, first),
+                    (None, None) => (MessageState::Waiting, delivery.recorded_at),
+                };
+                PendingMessage {
+                    key: delivery.key.clone(),
+                    from,
+                    at: delivery.recorded_at,
+                    line: words.lines().next().unwrap_or_default().to_string(),
+                    handovers: delivery
+                        .handovers
+                        .iter()
+                        .filter(|handover| handover.recipient == address)
+                        .cloned()
+                        .collect(),
+                    expired: delivery
+                        .owed
+                        .iter()
+                        .any(|owed| owed.recipient == address && owed.expired),
+                    state,
+                    since,
+                    noticed_at: self.last_noticed(delivery, address, owing),
+                    read,
+                    waits: (state == MessageState::Waiting).then(|| {
+                        *waits.get_or_insert_with(|| {
+                            self.message_waits(address, held, standing, owing)
+                        })
+                    }),
+                }
+            })
+            .collect()
+    }
+
+    /// What a message at `address` that no notice covered waits on now, as
+    /// a settle reads the same: `held` the place whose agent has the
+    /// address, `standing` what a terminal found of a standing agent there.
+    fn message_waits(
+        &self,
+        address: &str,
+        held: Option<&HeldState>,
+        standing: Option<&StandingFound>,
+        owing: &Owing,
+    ) -> MessageWaits {
+        let unread = unread(owing, address);
+        let last = last_notice(&unread, address, self.notice_times(address).as_ref());
+        let next = last
+            .as_ref()
+            .map(|last| next_notice(&unread, address, last))
+            .filter(|at| *at > self.host.now());
+        let by_agent = |waits: bool, asks: bool| match (asks, waits) {
+            (true, _) => MessageWaits::Question,
+            (_, true) => MessageWaits::NextSettle,
+            _ => MessageWaits::Work,
+        };
+        if let Some(found) = standing {
+            return match (found, next) {
+                (_, Some(at)) => MessageWaits::NextNotice { at },
+                (StandingFound::One { state, .. }, None) => {
+                    by_agent(*state == AgentState::Waiting, *state == AgentState::Asking)
+                }
+                _ => MessageWaits::NextSession,
+            };
+        }
+        let Some(held) = held else {
+            return MessageWaits::NextSession;
+        };
+        if waits_on_answer(held).is_some() {
+            return MessageWaits::Answer;
+        }
+        let Some((index, start)) = held.live_start() else {
+            return MessageWaits::NextSession;
+        };
+        if start.prompt.received_at.is_none() {
+            return MessageWaits::Prompt;
+        }
+        let channel = self
+            .agent(&start.program)
+            .is_some_and(|agent| agent.parts().builds(Part::Notice));
+        if !channel && held.declared(index).conversation {
+            return MessageWaits::NextSession;
+        }
+        if let Some(at) = next {
+            return MessageWaits::NextNotice { at };
+        }
+        // A first notice goes through a channel whatever the agent does,
+        // and a repeat to one that ended a turn since the last.
+        if channel && last.is_none() {
+            return MessageWaits::NextSettle;
+        }
+        let read = self.agent_read(&held.place.id, start);
+        let turned = channel && last.is_some_and(|last| last.turn_ended.is_some());
+        by_agent(read.waits || turned, read.asks)
+    }
+
+    /// Each message unconfirmed at the address of a place that no document
+    /// of `every` holds with its work not over, as `owing` reads the log
+    /// (flumes-store-keeps-each-place-after-its-document-goes).
+    pub(crate) fn undelivered(every: &[SharedState], owing: &Owing) -> Vec<UndeliveredMessage> {
+        left_at_places(owing)
+            .filter(|(address, _)| !stands_at(every, address))
+            .map(|(address, delivery)| {
+                let (from, words) = sent(&delivery.message);
+                let token = delivery.key.rsplit('/').next().unwrap_or_default();
+                UndeliveredMessage {
+                    address: address.to_string(),
+                    key: delivery.key.clone(),
+                    told: from.as_deref().is_some_and(|from| {
+                        owing.deliveries.contains_key(&message_key(from, token))
+                    }),
+                    from,
+                    at: delivery.recorded_at,
+                    line: words.lines().next().unwrap_or_default().to_string(),
+                    expired: delivery
+                        .owed
+                        .iter()
+                        .any(|owed| owed.recipient == address && owed.expired),
+                    confirm: confirm_command(address, &[&delivery.key]),
+                }
             })
             .collect()
     }
@@ -116,25 +396,12 @@ impl Engine {
 
     /// Messages the role's address `address` `words`, from the recipient
     /// `answering` names as the sending command's: refused, recording
-    /// nothing, with a bound or a key, or for an address no source of the
+    /// nothing, with a key, or for an address no source of the
     /// host can take; otherwise recorded as a delivery at the address,
     /// its run woken where its source gives it one and none stands, and
     /// answered at once with the delivery's key, the address and what the
     /// act found of it.
-    pub fn message_address(
-        &self,
-        address: &str,
-        words: &str,
-        bound: Option<Seconds>,
-        answering: &Answering,
-    ) -> Answer {
-        if bound.is_some() {
-            return Answer::refused(format!(
-                "{address} is a role's address, and a bound is how long a message waits for a \
-                 place's agent: a message to an address waits at it, with no bound, until its \
-                 session takes it; nothing was recorded"
-            ));
-        }
+    pub fn message_address(&self, address: &str, words: &str, answering: &Answering) -> Answer {
         if let Some(key) = &answering.key {
             return Answer::refused(format!(
                 "{address} is a role's address, and an answer naming {key} goes to the place that \
@@ -200,7 +467,7 @@ impl Engine {
     }
 
     /// The settle's wake for messages: each role's address a message is
-    /// pending for, handed to it by nothing, is woken where its source
+    /// pending for that it has not read is woken where its source
     /// gives it a run and none is live or waiting for room, as an end's
     /// address is. One that its source gives a standing agent or declares
     /// carried, or that no source declares, is passed over.
@@ -212,11 +479,8 @@ impl Engine {
                 continue;
             }
             for owed in &delivery.owed {
-                let handed = delivery
-                    .handovers
-                    .iter()
-                    .any(|handover| handover.recipient == owed.recipient);
-                if !handed && !addresses.contains(&owed.recipient) {
+                let read = read_by(delivery, &owed.recipient).is_some();
+                if !read && !addresses.contains(&owed.recipient) {
                     addresses.push(owed.recipient.clone());
                 }
             }
@@ -232,6 +496,63 @@ impl Engine {
                         "{address}, a message pending for it, was not woken: {why}"
                     ));
                 }
+            }
+        }
+    }
+
+    /// Tells the sender of each message unconfirmed at the address of a
+    /// place that ended, once: a message to it from `flume`, naming the
+    /// place, how it ended and the message's first line and key, under the
+    /// message's own token, so however many settles read it one is
+    /// recorded. One that names no sender, that flume sent, or whose
+    /// sender's own place ended tells no one, and flume's log says so once.
+    /// Nothing is read of it while a store or a place could not be, since a
+    /// place not read would seem to have ended
+    /// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+    pub(crate) fn tell_senders(&self) {
+        let owing = self.owing();
+        if !left_at_places(&owing).any(|_| true) || !owing.unread.is_empty() {
+            return;
+        }
+        let every = self.every_held();
+        for (address, delivery) in left_at_places(&owing) {
+            if stands_at(&every, address) {
+                continue;
+            }
+            self.forget_notices(address);
+            let token = delivery.key.rsplit('/').next().unwrap_or_default();
+            let (from, words) = sent(&delivery.message);
+            let untold = match from.as_deref() {
+                None => Some("it names no sender".to_string()),
+                Some(FLUME) => Some("flume sent it".to_string()),
+                Some(from) if place_of(from).is_some() && !stands_at(&every, from) => {
+                    Some(format!("its sender's place ended too: {from}"))
+                }
+                Some(_) => None,
+            };
+            if let Some(why) = untold {
+                if self.reading.says_once(&delivery.key) {
+                    self.log(&format!(
+                        "the message {} waits at a place that ended, and no one is told: {why}",
+                        delivery.key
+                    ));
+                }
+                continue;
+            }
+            let from = from.unwrap_or_default();
+            let key = message_key(&from, token);
+            if owing.deliveries.contains_key(&key) {
+                continue;
+            }
+            let (short, _) = place_of(address).unwrap_or((address, ""));
+            let told = format!(
+                "{short} {} before its agent confirmed your message \"{}\" [{}].",
+                how_ended(&every, &owing, address),
+                first_line(&words),
+                delivery.key
+            );
+            if let Err(why) = self.record_under(key, &from, Some(FLUME), &told) {
+                self.log(&why);
             }
         }
     }
@@ -253,6 +574,33 @@ impl Engine {
         words: &str,
     ) -> Result<String, String> {
         let refused = |why: &str| format!("the message to {address} was not recorded: {why}");
+        // A token another message holds is drawn again, so two messages
+        // never share a key
+        // (a-second-record-under-a-held-key-returns-the-delivery-that-stands).
+        let key = loop {
+            let key = message_key(address, &token(&self.host.secret()));
+            if !self
+                .read_store(HOST_STORE)
+                .map_err(|why| refused(&why))?
+                .holds(&key)
+            {
+                break key;
+            }
+        };
+        self.record_under(key, address, from, words)
+    }
+
+    /// Records the message `words` to `address` from `from` under `key`, as
+    /// [`Engine::record_message`] does under a key it draws; a key the
+    /// store holds records nothing again.
+    fn record_under(
+        &self,
+        key: String,
+        address: &str,
+        from: Option<&str>,
+        words: &str,
+    ) -> Result<String, String> {
+        let refused = |why: &str| format!("the message to {address} was not recorded: {why}");
         let host = self.drives.store(HOST_STORE);
         if !host.speaks(DELIVERIES) {
             return Err(refused(&format!(
@@ -262,15 +610,6 @@ impl Engine {
             )));
         }
         let store = self.read_store(HOST_STORE).map_err(|why| refused(&why))?;
-        // A token another message holds is drawn again, so two messages
-        // never share a key
-        // (a-second-record-under-a-held-key-returns-the-delivery-that-stands).
-        let key = loop {
-            let key = message_key(address, &token(&self.host.secret()));
-            if !store.holds(&key) {
-                break key;
-            }
-        };
         let message = message_words(address, from, words);
         let at = time(self.host.now());
         match weir_delivery::record(

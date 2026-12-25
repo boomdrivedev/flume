@@ -114,7 +114,7 @@ fn submitted<H: MergeQueueHarness>(
     head: &Revision,
 ) -> Result<Submission, String> {
     let head = SubmitHead::Worktree { head: head.clone() };
-    match harness.seam().submit(place, &head) {
+    match harness.seam().submit(place, &head, 0) {
         Submitted::Submitted { submission } => Ok(submission),
         other => Err(format!("submit answered {other:?}")),
     }
@@ -244,6 +244,11 @@ pub fn scenarios<H: MergeQueueHarness>() -> Vec<Scenario<H>> {
             name: "merge queue: submit holds no wait, answering once the merge queue holds the submission",
             cites: &["117", "111", "15"],
             run: submit_holds_no_wait::<H>,
+        },
+        Scenario {
+            name: "merge queue: submit carries its priority, and the record gives it with the head",
+            cites: &["117"],
+            run: submit_carries_its_priority::<H>,
         },
         Scenario {
             name: "merge queue: the inbox gives a landing, with the commit it landed as and the submission it decides, again until the place confirms it and never after",
@@ -398,6 +403,37 @@ fn submit_holds_no_wait<H: MergeQueueHarness>(harness: &H) -> Outcome {
         vec![],
         "outcomes of an undecided submission"
     );
+    Ok(())
+}
+
+/// A submit's priority and its head, as the merge queue's record of its
+/// entry gives them by its branch and by its id
+/// (a-submission-carries-its-places-priority).
+fn submit_carries_its_priority<H: MergeQueueHarness>(harness: &H) -> Outcome {
+    let (place, head) = harness.place();
+    harness.will_hold();
+    let at = SubmitHead::Worktree { head: head.clone() };
+    let submission = match harness.seam().submit(&place, &at, 7) {
+        Submitted::Submitted { submission } => submission,
+        other => return Err(format!("submit answered {other:?}")),
+    };
+    let by_branch = found(
+        harness
+            .seam()
+            .read_submission(&place.repository, &place.branch),
+    )?;
+    let by_id = found(
+        harness
+            .seam()
+            .read_entry(&place.repository, &place.base, &submission.id),
+    )?;
+    for (entry, by) in [(by_branch, "its branch"), (by_id, "its id")] {
+        ensure!(
+            (&entry.id, &entry.priority, &entry.head)
+                == (&submission.id, &Some(7), &Some(head.clone())),
+            "the entry read by {by}, submitted at 7 and {head}: {entry:?}"
+        );
+    }
     Ok(())
 }
 
@@ -898,6 +934,7 @@ fn a_submit_by_name<H: MergeQueueHarness>(harness: &H) -> Outcome {
             branch: OPENED.into(),
             revision,
         },
+        0,
     ) {
         Submitted::Submitted { submission } => submission,
         other => return Err(format!("submit by name answered {other:?}")),
@@ -998,7 +1035,7 @@ fn a_take_answered_with_no_wait<H: MergeQueueHarness>(harness: &H) -> Outcome {
     let (place, _) = harness.place();
     let (bolt, moved) = opened_and_behind(harness, &place)?;
     harness.will_hold();
-    let take = taken(harness.seam().take(&bolt, &moved))?;
+    let take = taken(harness.seam().take(&bolt, &moved, 0))?;
     ensure_eq!(take.branch, place.base, "the branch a take submits");
     ensure_eq!(take.target, OPENED, "the target of a take");
     ensure!(take.state.open(), "a take waited on its verdict: {take:?}");
@@ -1013,7 +1050,7 @@ fn a_take_read_until_it_lands<H: MergeQueueHarness>(harness: &H) -> Outcome {
     let (place, _) = harness.place();
     let repository = &place.repository;
     let (bolt, moved) = opened_and_behind(harness, &place)?;
-    let take = taken(harness.seam().take(&bolt, &moved))?;
+    let take = taken(harness.seam().take(&bolt, &moved, 0))?;
     let first = found(harness.seam().read_taken(repository, OPENED, &place.base))?;
     ensure_eq!(first.id, take.id, "the take read first");
     ensure_eq!(first.target, OPENED, "the target read");

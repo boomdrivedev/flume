@@ -1465,7 +1465,8 @@ fn spent_until(world: &World, pool: &str, account: &str) -> Option<AccountSpent>
         HostDocument::Watch(_)
         | HostDocument::Notes(_)
         | HostDocument::Controls(_)
-        | HostDocument::Kept(_) => None,
+        | HostDocument::Kept(_)
+        | HostDocument::Notices(_) => None,
     }
 }
 

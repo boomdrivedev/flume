@@ -12,6 +12,7 @@
 //! keeps no copy in its store.
 
 use crate::base::base_place;
+use crate::submit::refusal;
 use crate::{lock, Answer, Engine};
 use flume_seams::*;
 use std::collections::BTreeMap;
@@ -137,12 +138,13 @@ impl Engine {
                 _ => Ok(()),
             },
             SubmitterAct::Submit { place, retried } => {
-                if self.submit_here(place, *retried) {
-                    Ok(())
-                } else {
-                    Err(format!(
-                        "the place {place} has no submission to make: it is not live, or none is due"
-                    ))
+                self.submit_here(place, *retried)?;
+                // A caller waits on a retry's answer, so the merge queue's
+                // refusal is one; a settle's own submit was made, and its
+                // refusal is the place's verdict.
+                match self.store.read(place) {
+                    Some(read) if *retried => refusal(&read.state).map_or(Ok(()), Err),
+                    _ => Ok(()),
                 }
             }
             SubmitterAct::Take { place } => match self.take_here(place) {
@@ -157,17 +159,24 @@ impl Engine {
     }
 
     /// `act` asked of the engine's submitter, where it holds one: its
-    /// answer, the words of a refusal logged; none where it holds no
-    /// submitter, and makes the act itself.
-    pub(crate) fn ask_submitter(&self, act: SubmitterAct) -> Option<Result<(), String>> {
+    /// answer, the words of a refusal logged, and those of no answer as an
+    /// act not known yet; none where it holds no submitter, and makes the
+    /// act itself (flume-confirms-an-outcome-only-once-it-acted-on-it).
+    pub(crate) fn ask_submitter(&self, act: SubmitterAct) -> Option<Result<(), NotMade>> {
         let submitter = self.submitter.as_ref()?;
         let answer = submitter.act(&act);
-        if let Err(words) = &answer {
-            self.log(&format!(
+        match &answer {
+            Ok(()) => {}
+            Err(NotMade::Refused(words)) => self.log(&format!(
                 "flume host did not {} {}: {words}",
                 act.word(),
                 act.place()
-            ));
+            )),
+            Err(NotMade::Unanswered(words)) => self.log(&format!(
+                "flume host gave no answer to the {} of {}, so whether it was made is not known yet: {words}",
+                act.word(),
+                act.place()
+            )),
         }
         Some(answer)
     }
@@ -248,7 +257,7 @@ impl Engine {
     /// since the merge queue drops the claim of a worktree that is gone.
     pub(crate) fn release_worktree(&self, id: &PlaceId) -> Option<String> {
         match self.ask_submitter(SubmitterAct::Release { place: id.clone() }) {
-            Some(answer) => answer.err(),
+            Some(answer) => answer.err().map(|not_made| not_made.to_string()),
             None => self.release_here(id),
         }
     }

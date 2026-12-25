@@ -103,7 +103,12 @@ struct TerminalState {
     /// Every send to a session of these names refused with its words,
     /// nothing typed, until it is taken again.
     sends_refused_to: BTreeMap<String, String>,
+    /// Each session whose sends are delivered and answered unknown, with
+    /// the words.
+    sends_unanswered_to: BTreeMap<String, String>,
     during_send: Option<DuringSend>,
+    /// The answer of each send to an agent, where a test scripted one.
+    send_answers: Option<Sent>,
     open_refusal: Option<String>,
     /// The next open or run left unanswered with these words.
     open_unanswered: Option<String>,
@@ -177,6 +182,17 @@ struct TerminalState {
 
 /// What the fake says of a watch whose sender is out of reach.
 pub const FAKE_LOST: &str = "the fake terminal's sender is out of reach";
+
+impl TerminalState {
+    /// What a send delivered to the session `name` is answered: sent, or
+    /// unknown where a test scripted it no answer.
+    fn delivered_to(&self, name: &str) -> ToSession {
+        match self.sends_unanswered_to.get(name) {
+            Some(why) => ToSession::Unknown { why: why.clone() },
+            None => ToSession::Sent,
+        }
+    }
+}
 
 /// A watch the fake armed: on its agent's run current when it was armed,
 /// none where none ran or it was brought back bare, its wake, and what it
@@ -455,7 +471,9 @@ impl FakeTerminal {
                 holds: true,
                 send_refused: None,
                 sends_refused_to: BTreeMap::new(),
+                sends_unanswered_to: BTreeMap::new(),
                 during_send: None,
+                send_answers: None,
                 open_refusal: None,
                 open_unanswered: None,
                 unanswered: BTreeMap::new(),
@@ -623,10 +641,30 @@ impl FakeTerminal {
         };
     }
 
+    /// Every send to the session `name` answered unknown with `why`, once
+    /// the text is delivered, as a terminal that typed the line and gave no
+    /// answer within its bound, where words are given, and as it would be
+    /// where none are.
+    pub fn unanswer_sends_to(&self, name: &str, why: Option<&str>) {
+        let mut state = lock(&self.state);
+        match why {
+            Some(why) => state.sends_unanswered_to.insert(name.into(), why.into()),
+            None => state.sends_unanswered_to.remove(name),
+        };
+    }
+
     /// The next send to a session runs `during`, as what happens while it
     /// is in flight, and then goes on as it would.
     pub fn during_next_send(&self, during: impl FnOnce() + Send + 'static) {
         lock(&self.state).during_send = Some(Box::new(during));
+    }
+
+    /// Each send to an agent answers `answer`, where one is given, and as
+    /// it would where none is: a refusal with nothing typed, and any other
+    /// once the text is delivered, as a terminal that typed the line and
+    /// gave no answer within its bound.
+    pub fn answer_sends(&self, answer: Option<Sent>) {
+        lock(&self.state).send_answers = answer;
     }
 
     /// The terminal cannot send to a running agent: it says it sends
@@ -1351,7 +1389,14 @@ impl Terminal for FakeTerminal {
 
     fn send(&self, agent: &Identity, text: &str) -> Sent {
         self.log.push(format!("send {agent}"));
-        self.deliver(agent, text)
+        let scripted = lock(&self.state).send_answers.clone();
+        if let Some(refused @ Sent::Refused { .. }) = scripted {
+            return refused;
+        }
+        match self.deliver(agent, text) {
+            Sent::Sent => scripted.unwrap_or(Sent::Sent),
+            answer => answer,
+        }
     }
 
     /// Delivered and refused as `send` is, logged `send-watching
@@ -1430,7 +1475,7 @@ impl Terminal for FakeTerminal {
             }
             state.sent.push((key, text.into()));
             state.notices.push((session.into(), text.into()));
-            return ToSession::Sent;
+            return state.delivered_to(session);
         }
         let mut state = lock(&self.state);
         let Some(read) = state.sessions.get(session).copied() else {
@@ -1447,7 +1492,7 @@ impl Terminal for FakeTerminal {
             };
         }
         state.notices.push((session.into(), text.into()));
-        ToSession::Sent
+        state.delivered_to(session)
     }
 
     fn session_state(&self, session: &str) -> Option<AgentState> {

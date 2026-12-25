@@ -108,8 +108,8 @@ pub trait Store: Send + Sync {
 
 /// A document of the host's own, by what it is of: an account of a pool,
 /// the host's watch, one for the host, the notes or the live controls of a
-/// drive, one of each for each drive, or a kept branch by its repository
-/// and branch. The host keeps no document of deliveries: each is an event
+/// drive, one of each for each drive, a kept branch by its repository
+/// and branch, or the times of a recipient's notices by the recipient. The host keeps no document of deliveries: each is an event
 /// of the store of its drive
 /// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it),
 /// and none of a place's intent, since no record of an earlier agent picks
@@ -142,6 +142,13 @@ pub enum HostKey {
         repository: String,
         branch: String,
     },
+    /// The times of the notices posted to the recipient `recipient`: this
+    /// host's own bookkeeping of how it repeats itself, no record of what
+    /// the recipient was given
+    /// (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
+    Notices {
+        recipient: String,
+    },
 }
 
 impl std::fmt::Display for HostKey {
@@ -154,6 +161,7 @@ impl std::fmt::Display for HostKey {
             HostKey::Kept { repository, branch } => {
                 write!(f, "the kept branch `{branch}` of `{repository}`")
             }
+            HostKey::Notices { recipient } => write!(f, "the notices of {recipient}"),
         }
     }
 }
@@ -166,8 +174,8 @@ pub struct HostVersioned {
 }
 
 /// A host's own document: an account's spent time and reading, the host's
-/// watch, a drive's notes, a drive's live controls, or a kept branch's
-/// record.
+/// watch, a drive's notes, a drive's live controls, a kept branch's
+/// record, or the times of a recipient's notices.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "of", rename_all = "snake_case")]
 pub enum HostDocument {
@@ -176,6 +184,23 @@ pub enum HostDocument {
     Notes(DriveNotes),
     Controls(DriveControls),
     Kept(KeptBranch),
+    Notices(NoticeTimes),
+}
+
+/// When flume host repeats a recipient's notice: when the last one was
+/// posted, how often it was posted again since one covered something new,
+/// and when the recipient's agent last ended a turn since, none where it
+/// ended none. It says nothing of what the recipient was given, which the
+/// deliveries' stores hold
+/// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice,
+/// a-hosts-own-bookkeeping-stays-apart-from-every-drive).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoticeTimes {
+    pub at: Seconds,
+    #[serde(default)]
+    pub again: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_ended: Option<Seconds>,
 }
 
 /// The record of a branch that a place's tidy kept, because it holds a

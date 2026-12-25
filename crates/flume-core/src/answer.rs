@@ -30,12 +30,15 @@ pub enum Answer {
         stage: String,
         text: String,
     },
-    /// A caller's or an agent's act taken on a place.
+    /// A caller's or an agent's act taken on a place; a message recorded at
+    /// the address of the place's agent with the key that confirms it.
     Acted {
         act: Act,
         place: PlaceId,
         status: Option<PlaceStatus>,
         tidy: Option<Tidied>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        key: Option<String>,
     },
     /// The places a settle read, and what its tidies did.
     Settled { places: Vec<PlaceId>, tidy: Tidied },
@@ -99,6 +102,18 @@ pub enum Answer {
         /// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         left_owed: Vec<String>,
+        /// Each delivery the inbox read and could not hand over, with why:
+        /// given in neither `ends` nor `messages`, and owed still; left out
+        /// where there is none
+        /// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        not_handed: Vec<NotHanded>,
+        /// Each store the inbox could not read, with why, so more may be
+        /// owed to the recipient than it gives; left out where it read
+        /// every store
+        /// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        cannot_read: Vec<StoreUnread>,
     },
     /// A read past a reader's own position in a drive's store, `flume
     /// inbox --after`: the drive, every delivery of its store naming the
@@ -166,13 +181,6 @@ pub enum Answer {
         run: Option<PlaceId>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         why: Option<String>,
-    },
-    /// The deliver part's take: the words its agent takes as one prompt,
-    /// none where nothing waits for it
-    /// (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
-    Taken {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        words: Option<String>,
     },
     /// `flume kinds lock`'s act: the lock it wrote, each kind it recorded
     /// at its content's hash, and each it removed
@@ -484,6 +492,15 @@ pub struct PlaceStatus {
     /// it; none where it had none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
+    /// The address of the place's agent, the role's for a role's place;
+    /// none for a base place and one launched before an agent had one
+    /// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_address: Option<String>,
+    /// Each message at that address, in the order recorded, the confirmed
+    /// among them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub messages: Vec<PendingMessage>,
     /// The origin each claim its stages that propose names, as its launch
     /// kept it, apart from the clone's git origin; none for a place whose
     /// kind proposes nothing
@@ -1144,6 +1161,7 @@ impl EndStatus {
                     .pending(place, owing)
                     .into_iter()
                     .map(|recipient| OwedTo {
+                        noticed_at: None,
                         known: owing.known.contains(&recipient),
                         recipient,
                         expired: false,
@@ -1273,6 +1291,24 @@ pub struct CollectedMessage {
     pub confirmed: bool,
     #[serde(default)]
     pub expired: bool,
+}
+
+/// A delivery an inbox read and could not hand over to its recipient: its
+/// key, and why.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotHanded {
+    pub key: String,
+    pub why: String,
+}
+
+/// A store of deliveries an inbox could not read: its drive, `host` for
+/// flume's store of the host, or none where the drives the host serves
+/// could not be read, so no store of one was; and why.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoreUnread {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drive: Option<String>,
+    pub why: String,
 }
 
 /// An end expired for a recipient on the host, as status gives it: its
@@ -1408,6 +1444,11 @@ pub struct HostStatus {
     /// (a-deliverys-expiry-is-fixed-when-recorded-and-an-expired-one-stays-shown).
     #[serde(default)]
     pub expired: Vec<ExpiredEnd>,
+    /// Each message unconfirmed at the address of a place that ended, in
+    /// the order recorded
+    /// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub undelivered: Vec<UndeliveredMessage>,
     /// The notes of each drive the host serves whose notes keep an
     /// origin, in order of the drive's id
     /// (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work).
@@ -1508,6 +1549,7 @@ impl Default for HostStatus {
             configuration: HostConfiguration::default(),
             sources: vec![],
             expired: vec![],
+            undelivered: vec![],
             notes: vec![],
         }
     }
@@ -1599,10 +1641,60 @@ pub struct StandingRoleStatus {
     pub hibernating_since: Option<Seconds>,
 }
 
-/// A message pending at a role's address, as status gives it: its
-/// delivery's key, who sent it where its first line names one, when it
-/// was recorded, its words' first line, each hand-over with its way and
-/// when, and whether it is expired for the address.
+/// Where a message at an address stands: before its first notice, after it
+/// or once its agent read it, and once its agent confirmed it
+/// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MessageState {
+    #[default]
+    Waiting,
+    Noticed,
+    Confirmed,
+}
+
+/// What a message that no notice covered yet waits on: the next settle;
+/// the wait of the notice that stands, over at `at`; the next session of
+/// its agent, as where none is live or a conversation's pane takes no
+/// line; its agent's receipt of its prompt; the answer its stage waits on;
+/// or, where nothing reaches its agent while it works or asks a person, or
+/// a notice stands, the end of that work or that question.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MessageWaits {
+    NextSettle,
+    NextNotice { at: Seconds },
+    NextSession,
+    Prompt,
+    Answer,
+    Work,
+    Question,
+}
+
+/// A message unconfirmed at the address of a place that ended, as status
+/// of the host gives it, read from the log alone: the address, the
+/// message's key, who sent it, when, its first line, whether it is
+/// expired, whether its sender was told, and the command that confirms it
+/// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UndeliveredMessage {
+    pub address: String,
+    pub key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    pub at: Seconds,
+    pub line: String,
+    pub expired: bool,
+    pub told: bool,
+    pub confirm: String,
+}
+
+/// A message at an agent's address, as status gives it: its delivery's
+/// key, who sent it where its first line names one, when it was recorded,
+/// its words' first line, each hand-over with its way and when, whether it
+/// is expired for the address, its state and since when, when its last
+/// notice was posted, when and by what its agent read it, and what one
+/// that waits waits on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingMessage {
     pub key: String,
@@ -1612,6 +1704,16 @@ pub struct PendingMessage {
     pub line: String,
     pub handovers: Vec<Delivery>,
     pub expired: bool,
+    #[serde(default)]
+    pub state: MessageState,
+    #[serde(default)]
+    pub since: Seconds,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub noticed_at: Option<Seconds>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read: Option<Delivery>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waits: Option<MessageWaits>,
 }
 
 /// A role's run as status gives it under its address: what its source's

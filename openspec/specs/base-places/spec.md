@@ -818,3 +818,39 @@ The next settle of a base place whose take was cut off by flume host's end SHALL
 
 - **WHEN** the same scenario stops a take before the fake merge queue makes anything of it, starts the host again, settles, and has the caller ask the take again
 - **THEN** the settle holds the take refused with those words and launches no fix, and the caller's second ask is taken
+
+### Requirement: A base place the merge queue holds nothing of takes launches on its branch
+
+A launch on a base place's branch SHALL be refused for its open submission only while the merge queue has that submission, and SHALL be taken while the base place waits on its caller because the merge queue holds nothing of it (`a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes`).
+
+#### Scenario: A fix launched on a bolt that waits
+
+- **WHEN** the engine scenario "base place: a launch on the branch of one the merge queue holds nothing of is taken" launches a fix on `train/spring` while `train--spring`'s submission is open, and again once a settle read that the merge queue holds nothing of it
+- **THEN** the first launch is refused naming the submission, and the second is taken
+
+### Requirement: A base place the merge queue holds nothing of can take its base in
+
+An ask to take a base in SHALL be refused for the base place's own submission only while that submit is being asked or was cut off, or while the merge queue has that submission (`a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes`).
+
+#### Scenario: A take of a bolt that waits
+
+- **WHEN** the engine scenario "base place: a take of one the merge queue holds nothing of is taken" asks `train--spring` to take `main` in while its submission is open, and again once a settle read that the merge queue holds nothing of it
+- **THEN** the first ask is refused naming the open submission, and the fake merge queue logs one take, the second's
+
+### Requirement: A base place whose submission waits on a held branch is told of
+
+Where a hold on its base keeps a base place's submission waiting, the settle SHALL tell the base place's recipients once for the hold, read from the merge queue's record, since no inbox gives an outcome of a submission by name. It SHALL launch no fix for it (`a-key-the-tree-does-not-bear-out-holds-the-branch`).
+
+#### Scenario: A submission by name
+
+- **WHEN** the engine scenario "branch held: a base place's submission is told of from the record" holds `main` with the submission of `train--spring` open, and settles twice
+- **THEN** its recipient is delivered one end naming `main`, the check and the file, no fix is launched, and nothing is confirmed
+
+### Requirement: A base place whose take waits on its own held branch is told of
+
+Where a hold on a base place's own branch keeps its open take waiting, the settle SHALL tell the base place's recipients once for the hold. The take SHALL stay open, and no fix SHALL be launched for it (`a-key-the-tree-does-not-bear-out-holds-the-branch`, `a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask`).
+
+#### Scenario: A take behind a hold
+
+- **WHEN** the engine scenario "branch held: a base place's take is told of from the record" holds `train/spring` with a take of `main` open, settles twice, ends the hold and lets the take land
+- **THEN** the recipient is delivered one end naming `train/spring`, the check and the file, the take has no verdict until it lands, and no fix is launched
