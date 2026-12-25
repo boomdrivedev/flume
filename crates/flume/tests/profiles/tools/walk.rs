@@ -1098,7 +1098,7 @@ pub fn deciding_host(socket: &Path, pinned: &Path, sluice: Command) {
                 false => None,
             };
             match first {
-                Some(sluice) => Asked::Answered(decided(&ask, sluice)),
+                Some(sluice) => Asked::Answered(decided(&ask, &sluice)),
                 None => Asked::Passed(ask),
             }
         },
@@ -1107,8 +1107,10 @@ pub fn deciding_host(socket: &Path, pinned: &Path, sluice: Command) {
 }
 
 /// The answer to the submit `ask` once `sluice` made it and waited for its
-/// outcome.
-fn decided(ask: &Value, mut sluice: Command) -> Value {
+/// outcome, and that outcome's delivery stands: sluice commits the delivery
+/// after it writes the decided state, so a wait that ends between the two
+/// prints a record with none, and the submission is waited on again.
+fn decided(ask: &Value, sluice: &Command) -> Value {
     let named = |key: &str| {
         ask[key]
             .as_str()
@@ -1120,17 +1122,51 @@ fn decided(ask: &Value, mut sluice: Command) -> Value {
         Some(Path::new(named("folder"))),
         "the worktree submitted from: {ask}"
     );
-    let ran = sluice
-        .args(["submit", named("branch"), "--drive", named("drive")])
-        .args(["--priority", &ask["priority"].to_string(), "--json"])
-        .output()
-        .expect("sluice runs");
+    let base = named("branch");
+    let mut submit = same(sluice);
+    submit
+        .args(["submit", base, "--drive", named("drive")])
+        .args(["--priority", &ask["priority"].to_string(), "--json"]);
+    let mut ran = submit.output().expect("sluice runs");
+    let deadline = Instant::now() + Duration::from_secs(50);
+    loop {
+        let entry = serde_json::from_slice::<Value>(&ran.stdout).unwrap_or_default();
+        if entry["delivery"]["key"].is_string() {
+            break;
+        }
+        assert!(
+            entry["id"].is_u64() && Instant::now() < deadline,
+            "no delivery of the submission's outcome: {ran:?}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+        ran = same(sluice)
+            .args(["wait", &entry["id"].to_string(), "--branch", base, "--json"])
+            .output()
+            .expect("sluice runs");
+    }
     let said = String::from_utf8_lossy(&ran.stderr);
     json!({ "submitted": { "output": {
         "code": ran.status.code(),
         "stdout": String::from_utf8_lossy(&ran.stdout),
         "stderr": said.lines().collect::<Vec<_>>(),
     } } })
+}
+
+/// `command`'s program in its folder and environment, with none of its
+/// words, reading nothing.
+fn same(command: &Command) -> Command {
+    let mut same = Command::new(command.get_program());
+    if let Some(dir) = command.get_current_dir() {
+        same.current_dir(dir);
+    }
+    for (name, value) in command.get_envs() {
+        match value {
+            Some(value) => same.env(name, value),
+            None => same.env_remove(name),
+        };
+    }
+    same.stdin(Stdio::null());
+    same
 }
 
 /// sluice host's `output` line `line` for an `inbox`, given with no

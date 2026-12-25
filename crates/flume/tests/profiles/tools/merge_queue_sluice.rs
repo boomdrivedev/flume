@@ -338,20 +338,21 @@ impl Harness {
 
     /// The check released, and main's status read until `branch`'s
     /// newest submission is decided by sluice's host process, which the
-    /// submit started; nothing steps main.
+    /// submit started, and its outcome owed ([`Harness::is_owed`]); nothing steps main.
     fn decide(&self, branch: &str) {
         self.release();
         let deadline = Instant::now() + Duration::from_secs(90);
         loop {
-            let state = self
-                .record(branch)
-                .and_then(|record| record["state"].as_str().map(str::to_string));
-            if !matches!(state.as_deref(), Some("queued" | "testing" | "landing")) {
+            let record = self.record(branch);
+            if record
+                .as_ref()
+                .is_none_or(|record| self.is_owed("main", record))
+            {
                 return;
             }
             assert!(
                 Instant::now() < deadline,
-                "{branch}'s submission stayed {state:?}; {}",
+                "{branch}'s submission stayed {record:?}; {}",
                 self.host_process()
             );
             std::thread::sleep(Duration::from_millis(300));
@@ -451,6 +452,24 @@ impl Harness {
 }
 
 impl Harness {
+    /// Whether the submission to `base` that `record` gives is decided, and
+    /// its outcome, where it has one, is owed to its work: sluice writes the
+    /// decided state in the branch's records first, and then commits the
+    /// delivery, which its inbox reads, to its store of the drive, so an
+    /// inbox between the two gives nothing
+    /// (an-outcome-is-owed-to-the-entrys-work-until-its-reader-confirms).
+    fn is_owed(&self, base: &str, record: &Value) -> bool {
+        match record["state"].as_str() {
+            Some("queued" | "testing" | "landing") => false,
+            Some("landed" | "failed" | "conflict") => {
+                let id = record["id"].to_string();
+                let one = ["status", &id, "--branch", base, "--json"];
+                self.sluice(&self.repository.dir, &one)["delivery"]["key"].is_string()
+            }
+            _ => true,
+        }
+    }
+
     /// `bolt/x`, made from main, its policy naming it.
     fn open_another(&self) -> &'static str {
         let other = "bolt/x";
@@ -485,14 +504,16 @@ impl Harness {
     }
 
     /// `other`'s records locked, as [`MergeQueueHarness::refuse_another`]
-    /// gives them.
+    /// gives them: the folder first, so sluice's host process, which writes
+    /// a branch's records as a new file in place of the old one, puts no
+    /// readable one there after the file is locked.
     fn lock_records(&self, other: &str) {
         let records = self.repository.dir.join(".git/sluice").join(other);
         let file = records.join("branch.json");
         assert!(file.exists(), "{other}'s records at {file:?}");
-        fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).expect("the records locked");
         fs::set_permissions(&records, fs::Permissions::from_mode(0o500))
             .expect("the records' folder locked");
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).expect("the records locked");
         self.locked.borrow_mut().extend([file, records]);
         let deadline = Instant::now() + Duration::from_secs(30);
         while self
@@ -522,18 +543,17 @@ impl Harness {
         let deadline = Instant::now() + Duration::from_secs(90);
         loop {
             let status = self.sluice(&self.repository.dir, &["status", other, "--all", "--json"]);
-            let state = status["submissions"]
+            let record = status["submissions"]
                 .as_array()
                 .into_iter()
                 .flatten()
-                .find(|record| record["id"] == id)
-                .map(|record| record["state"].clone());
-            if state == Some(json!("landed")) {
+                .find(|record| record["id"] == id);
+            if record.is_some_and(|record| self.is_owed(other, record)) {
                 break;
             }
             assert!(
                 Instant::now() < deadline,
-                "the submission to {other} stayed {state:?}; {}",
+                "the submission to {other} stayed {record:?}; {}",
                 self.host_process()
             );
             std::thread::sleep(Duration::from_millis(300));
