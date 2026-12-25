@@ -357,7 +357,7 @@ Each session SHALL have at most one run, a session that waits for room counting 
 
 #### Scenario: A waiting session of a passed stage
 
-- **WHEN** over the fakes, on a host of one agent whose fake drive store speaks versions 1, 2 and 3, build's second session waits for room while its first works, and the first delivers so build passes under a join of `any`
+- **WHEN** over the fakes, on a host of one agent, build's second session waits for room while its first works, and the first delivers so build passes under a join of `any`
 - **THEN** build's second session reads stopped, and the store holds its `RoomWaitEnded` before test's session's `StageStarted` (30, 70, 175)
 
 ### Requirement: A command's exit is evidence

@@ -33,7 +33,7 @@ of its recipients with no key and no expiry (43, 56; weir 101, 102).
 
 #### Scenario: A delivery not yet recorded
 
-- **WHEN** a fix's code delivers for `ops` while the fake store of its drive speaks versions 1 and 2, and status is asked
+- **WHEN** a fix's code delivers for `ops` while the fake store of its drive speaks every version but 4, and status is asked
 - **THEN** code's end is pending for `ops` with no `delivery` and no `expires_at`; once the store speaks version 4 and the place's next write commits the end's delivery, status names its key, and `ops` confirming that key is taken
 
 ### Requirement: A message's delivery key

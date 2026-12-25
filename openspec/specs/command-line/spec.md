@@ -841,7 +841,7 @@ flume host's socket SHALL take `{"ask":"commit","drive":<id>,"events":[...]}`, w
 
 #### Scenario: A failed run's end of version 2
 
-- **WHEN** the unit test `a_commit_ask_takes_a_failed_end_of_version_two` asks `commit` naming `local` with a run's `v1.StageStarted`, then with its `v2.StageEnded` whose outcome is `failed`
+- **WHEN** the unit test `a_commit_ask_takes_a_failed_end_of_version_two` asks `commit` naming `local` with a run's `v8.StageStarted`, then with its `v2.StageEnded` whose outcome is `failed`
 - **THEN** each answer is `{"committed": 1}`, and the store holds the run with one end, `failed`
 
 ### Requirement: flume host commits nothing of a commit ask its store refuses
