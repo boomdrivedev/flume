@@ -231,7 +231,7 @@ pub fn resumed(world: &World, identity: &Identity) -> Result<Option<String>, Str
 
 /// The start carries the conversation of its stage's start 1, resuming
 /// `s-1`, as the profile answered it may.
-fn carried(world: &World, id: &PlaceId, start: &StartHeld) -> Outcome {
+pub fn carried(world: &World, id: &PlaceId, start: &StartHeld) -> Outcome {
     ensure_eq!(
         start.conversation,
         Some(Conversation {
@@ -683,7 +683,7 @@ fn nothing_delivered(world: &World, id: &PlaceId) -> Outcome {
 /// The fresh start after the carried start `carried`, which did not
 /// begin as `why` says: afresh under flume's words for a spent agent,
 /// after code's start 1, resuming nothing.
-fn afresh_after(world: &World, start: &StartHeld, why: &str) -> Outcome {
+pub fn afresh_after(world: &World, start: &StartHeld, why: &str) -> Outcome {
     ensure_eq!(
         start.conversation,
         Some(Conversation {

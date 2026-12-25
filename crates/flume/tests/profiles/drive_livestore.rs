@@ -1264,6 +1264,95 @@ fn the_tables_give_what_the_events_mean() {
     });
 }
 
+/// drive-store-profile's "A place of the older forms through its next acts":
+/// a place whose launch is `v1.PlaceLaunched` and whose run 1 is
+/// `v1.StageStarted` takes that run's end, a change of its priority, a wait
+/// for room, its run 2 as `v8.StageStarted` and its end, and after each the
+/// tables give the fold's place
+/// (a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone).
+#[test]
+fn a_place_of_the_older_forms_takes_its_next_acts() {
+    kit::run(Setup::default(), |kit| async move {
+        let drive = Arc::new(
+            drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks())
+                .await
+                .expect("the store opens"),
+        );
+        let mut place = drive::run(a_place(PLACE), RUN, &["delivered"]);
+        place.ended = Some(EndedFacts {
+            outcome: "dropped".into(),
+            commit: None,
+            ended_at: "2026-11-30T11:00:00Z".into(),
+        });
+        let first = place.stages[0].runs[0].clone();
+        let second = RunFacts {
+            run: 2,
+            run_id: "019ad4b0-0000-7c3d-9e4f-5a6b7c8d9e0f".into(),
+            ends: vec![],
+            ..first.clone()
+        };
+        // An event in the form of version 1, without the fields `gone`.
+        let earlier = |name: &str, event: Event, gone: &[&str]| {
+            let mut args = event.args();
+            for field in gone {
+                args.as_object_mut().expect("its fields").remove(*field);
+            }
+            Event::read(name, args).expect("the event in its older form")
+        };
+        let events = [
+            earlier(
+                name_of::<v1::PlaceLaunched>(),
+                launch_of(&place),
+                &["stream", "priority"],
+            ),
+            earlier(
+                name_of::<v1::StageStarted>(),
+                place.started_event("code", &first, Runs::Agent),
+                &["runs"],
+            ),
+            place.run_ended_event(&first, &first.ends[0]),
+            place.priority_changed_event(7, "2026-11-30T10:00:00Z"),
+            place.wait_began_event("code", "2026-11-30T10:01:00Z"),
+            place.started_event("code", &second, Runs::Agent),
+            place.wait_ended_event("code", "2026-11-30T10:02:00Z"),
+            place.ended_event().expect("its end"),
+        ];
+        let given = kit
+            .tasks()
+            .core(move || {
+                for upto in 1..=events.len() {
+                    let event = &events[upto - 1];
+                    let taken = drive.commit(std::slice::from_ref(event));
+                    assert_eq!(taken, Ok(1), "{}", event.name());
+                    assert_eq!(
+                        drive.places().expect("the places"),
+                        Places::of(&events[..upto]).places(),
+                        "the tables and the fold after {}",
+                        event.name()
+                    );
+                }
+                drive.place(PLACE).expect("the place").expect("it stands")
+            })
+            .await;
+        assert_eq!(
+            (given.launch.stream, given.priority, given.waits.len()),
+            (None, Some(7), 1),
+            "its launch's stream, its priority and its waits"
+        );
+        assert_eq!(
+            given.waits[0].ended_at.as_deref(),
+            Some("2026-11-30T10:02:00Z")
+        );
+        let runs: Vec<(i64, usize)> = given.stages[0]
+            .runs
+            .iter()
+            .map(|run| (run.run, run.ends.len()))
+            .collect();
+        assert_eq!(runs, [(1, 1), (2, 0)], "its runs, each with its ends");
+        assert_eq!(given.ended, place.ended, "its end");
+    });
+}
+
 /// The places that version 3's examples launch, in place of the examples'
 /// own, which version 1's examples launch.
 const STREAMED: [&str; 2] = [

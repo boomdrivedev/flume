@@ -208,6 +208,15 @@ impl FakeDriveStore {
         state.events.extend(taken);
     }
 
+    /// Puts each settled event the store holds in the form that `earlier`
+    /// gives it, as an earlier flume wrote it, its number kept.
+    pub fn write_as_earlier(&self, earlier: impl Fn(&Event) -> Event) {
+        let mut state = lock(&self.state);
+        for event in &mut state.events {
+            *event = earlier(event);
+        }
+    }
+
     /// Commits `events` as another writer's copy of the store committed
     /// them, another host's or planning's, brought by the store's sync
     /// settled: numbered among every event the store took and kept in its
