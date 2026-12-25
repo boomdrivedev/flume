@@ -4,7 +4,7 @@
 
 ### Requirement: A place's document is written in the place's turn
 
-Only the queue of a place SHALL write the place's document, after the turn's events passed the writer's checks. No act SHALL read, decide and write it again on a moved version. The document SHALL name the turn that wrote it, with the events that the store does not yet hold (`flume-host-decides-each-places-events-in-turn`).
+Only the queue of a place SHALL write the place's document, after the turn's events passed the writer's checks. No act SHALL read, decide and write it again on a moved version. The document SHALL name the turn that wrote it and keep the state of before, and a read SHALL give the state of before where the drive's store does not hold that turn (`flume-host-decides-each-places-events-in-turn`).
 
 #### Scenario: Two acts on one place at once
 - **WHEN** a stop and a retry act on one place at once over one fake store

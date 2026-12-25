@@ -8,7 +8,7 @@ Version 6 of flume's store's schema SHALL hold each event that the design lists 
 
 #### Scenario: The events of version 6
 - **WHEN** the test `version_6_holds_the_designs_events` reads the generated names of version 6
-- **THEN** they are the 71 names of the design's list, and each event holds the four shared fields
+- **THEN** they are the 73 names of the design's list, and each event holds the four shared fields
 
 ### Requirement: Version 6's events say what a reader may pass over
 

@@ -14,6 +14,8 @@ This is the first of the changes that together end that file. It builds the one 
 - **Acts run beside the queue.** Each act has an event before it, a time limit, and an event for its end, also when it fails. After a restart Flume looks at what an act did before it does it again.
 - **Commands ask `flume host`.** A command no longer acts in its own process. **BREAKING** for a host where `flume host` does not run: the command refuses before it does anything, as it does today for a write to the store.
 - **A place's life and its acts are events.** That it was made, what its setup gave, that its work ended, that it was removed and that it was tidied are events of the drive's store. So is each act's start and end.
+- **The store of the host comes first.** A place's drive and a start's hold are committed there before the drive's store takes the launch or the start.
+- **A hook's word is never lost.** Each hook leaves its message in the place's folder also where no `flume host` answers. `flume host` commits it at its next start, and a status ask takes in each message that stands.
 - **Two published forms.** Version 6 of the schema of Flume's store, and version 1 of the schema of the store of the host, hold every event of the whole design, so that each is published once.
 - **The file stays for now**, and holds only the facts that have not moved. One table in the code says where each of the 321 facts lives.
 
@@ -27,9 +29,13 @@ This is the first of the changes that together end that file. It builds the one 
 ### Modified Capabilities
 
 - `held-state`: a place's file is written in the place's turn, and holds no fact that has moved.
-- `drive-stores`: only a place's queue commits its events, and a turn that a stop cut is finished.
+- `drive-stores`: only a place's queue commits its events, a turn counts once the drive's store holds it, and a place's drive is in the store of the host before its launch.
 - `drive-store-schema`: version 6 and its events.
 - `caller-acts`: a command asks `flume host` for each act, by an id.
+- `command-line`: a hook leaves its message in the place's folder whether or not `flume host` answers.
+- `settling`: a status ask takes in each message that stands when it arrives.
+- `question-moves`: a member's move is claimed in the place's own turn.
+- `agent-processes`: a start's hold is committed to the store of the host before its program starts.
 
 ## Impact
 

@@ -10,13 +10,13 @@
 - **WHEN** the unit test `the_socket_takes_no_event_of_a_place` sends a `commit` ask that holds `v1.PlaceEnded`
 - **THEN** flume host refuses it, naming the event, and the store holds no new event
 
-### Requirement: A turn that a stop cut is finished
+### Requirement: A turn counts once the drive's store holds it
 
-Where `flume host` stops after it wrote a turn's document and before the store held the turn's events, it SHALL write those events when the place's queue next opens, before any other message of the place. Where the store refuses a turn, the document SHALL read as before the turn.
+`flume host` SHALL commit a turn's events for the store of the host first and those for the drive's store last. Only the drive's commit SHALL make the turn count: before it no asker SHALL be answered, no act SHALL start, and the place SHALL read as before the turn, also after a stop or a refusal between the two.
 
 #### Scenario: A stop between the two writes
-- **WHEN** the unit test `a_turn_cut_between_its_two_writes_is_finished` stops flume host after the document's write and starts it again
-- **THEN** the store holds the turn's events once, and the state is what the whole turn gives
+- **WHEN** the unit test `a_turn_cut_before_its_last_write_does_not_count` stops flume host after each write of a drop's turn but the last, starts it again and asks the drop again with the same id
+- **THEN** the place reads live after the start, the asker got no yes, and the drop asked again is taken once
 
 #### Scenario: A turn the store refuses
 - **WHEN** the unit test `a_turn_the_store_refuses_changes_nothing` lets the store refuse a turn's events
@@ -29,3 +29,45 @@ Where `flume host` stops after it wrote a turn's document and before the store h
 #### Scenario: A store that is behind
 - **WHEN** the unit test `a_store_behind_version_6_is_not_served` opens a drive whose store speaks versions 1 to 5
 - **THEN** a launch on that drive is refused with the version named, and another drive's launch is taken
+
+### Requirement: A place's drive is in the store of the host before its launch
+
+A launch SHALL commit `PlaceRegistered`, with the place's drive, to the store of the host before it commits `PlaceLaunched` to the drive's store. A drive so named whose store holds no such place SHALL be opened and hold nothing, and `flume host` SHALL then take the registration back. `flume host` SHALL take back the registration of a tidied place only after the drive's store holds `PlaceTidied` (`flume-host-serves-each-drive-an-attachment-or-a-held-place-names`).
+
+#### Scenario: A stop between the two commits
+- **WHEN** the unit test `a_places_drive_is_in_the_hosts_store_before_its_launch` stops flume host after a launch's commit to the store of the host and before the one to the drive's store, and starts it again
+- **THEN** flume host opens that drive's store, which holds no such place, no worktree is made, and the registration is taken back
+
+#### Scenario: A tidy that is cut
+- **WHEN** the same test stops flume host after `PlaceTidied` and before the registration is taken back, and starts it again
+- **THEN** the drive's store is open, the place reads tidied, and the registration is taken back once
+
+## MODIFIED Requirements
+
+### Requirement: A launch commits its place before it makes anything
+
+A launch SHALL commit `PlaceLaunched` before it makes the place's worktree, and no place SHALL read from a document whose `PlaceLaunched` the store does not hold. The event SHALL hold the place's id, its lease, name, kind identity, repository, branch, base and the launch's time. Where the store refuses the commit, flume SHALL refuse the launch with the store's words, and SHALL make nothing (`an-act-is-done-only-after-its-event-is-committed`, `a-launch-makes-one-place-whole-or-leaves-nothing`).
+
+#### Scenario: A launch
+
+- **WHEN** a place is launched over the fakes
+- **THEN** the fake drive store's log holds the commit of `PlaceLaunched` before the fake place's make
+
+#### Scenario: A launch the store refuses
+
+- **WHEN** a place is launched over the fakes while the fake drive store refuses every commit
+- **THEN** the launch is refused with the store's words, no read gives the place, and the fake place made nothing
+
+### Requirement: flume host serves each drive that an attachment or a held place names
+
+flume host SHALL serve the drive `local`, each drive that an attachment of the host names, and each drive that its store of the host names for a held place, with one store for each (`flume-host-serves-each-drive-an-attachment-or-a-held-place-names`). It SHALL read no folder's name for a drive. Each store SHALL stay open until flume host stops, but where the attachments give it another sync, when flume host opens it again at once.
+
+#### Scenario: The stores at the start
+
+- **WHEN** the unit test `flume_host_opens_the_store_of_each_drive_it_serves` opens flume host's stores through its lead in weir-resident's kit, with a scratch accounts folder whose `host.toml` names one drive, and a held place of a second drive that no attachment names
+- **THEN** the lead serves `local`, the attached drive and the second drive, and the store of each is open, in order of their ids
+
+#### Scenario: A registered place
+
+- **WHEN** the unit test `flume_host_opens_the_drive_of_each_registered_place` starts flume host with a place registered in the store of the host, on a drive that no attachment names, and with no document of the place
+- **THEN** the store of that drive is open, and a read of the drive gives the place

@@ -8,7 +8,7 @@ How Flume decides each change of a place: one function that answers events or a 
 
 ### Requirement: One function decides each change of a place
 
-Flume SHALL decide each change of a place in one function. It SHALL take the place's state and one message: a request, an act's end, an act left with no end, or news. It SHALL answer the events to write with the acts to start, or a refusal with its reason, and SHALL make no call that waits (`the-state-of-each-thing-comes-from-its-events-and-one-function-decides-it`).
+Flume SHALL decide each change of a place in one function. It SHALL take the place's state and one message: a request, an act's end, an act with no recorded end, an event that another writer's store sent, or news. News SHALL hold no content. It SHALL answer the events to write with the acts to start, or a refusal with its reason, and SHALL make no call that waits (`the-state-of-each-thing-comes-from-its-events-and-one-function-decides-it`).
 
 #### Scenario: Each request in each state
 - **WHEN** the unit test `each_request_in_each_state_follows_the_table` gives the function each request in each state of a place
@@ -64,7 +64,7 @@ The writer SHALL refuse a turn whose event holds the secret of a start or a valu
 
 ### Requirement: The writer refuses a repeat
 
-The writer SHALL refuse a turn whose cause, the id of a request or of an act's end, the store already holds, and SHALL answer it with the events of the first turn. A repeat SHALL start no act (`every-act-of-flume-is-safe-to-repeat`).
+The writer SHALL refuse a turn whose cause, the id of what the turn comes from, the store already holds, and SHALL answer it with the events of the first turn. A repeat SHALL start no act (`every-act-of-flume-is-safe-to-repeat`).
 
 #### Scenario: One request asked twice
 - **WHEN** the unit test `the_writer_answers_a_repeat_as_the_first` drops a place two times with one request id
@@ -132,7 +132,7 @@ Flume SHALL write the event that begins an act before it starts the act, and SHA
 
 ### Requirement: One place's start takes no room that another's took
 
-`flume host` SHALL give room to waiting stages through one queue of the host, in the order that the host's queue gives them. It SHALL count a room as taken from the moment it is given until the run ends or does not begin.
+`flume host` SHALL offer room to waiting stages through one queue of the host, to one place at a time, in the order that the host's queue gives them. It SHALL make the next offer only once that place started or declined, on a count of the runs that the stores then hold as open.
 
 #### Scenario: One room and two places
 - **WHEN** the unit test `one_room_is_given_once` lets two places wait for one room
@@ -145,3 +145,43 @@ An act SHALL wait for its event to be written on the host, and SHALL NOT wait fo
 #### Scenario: A move answered while a drop syncs
 - **WHEN** the test `an_event_of_the_clouds_before_a_sync_repeats_no_act` puts a member's move in the store's order between a drop's decision and its sync
 - **THEN** the place reads dropped, the move is answered as not taken, and the fakes record one close
+
+### Requirement: What a hook leaves in the place's folder is taken once
+
+`flume host` SHALL take each message that a hook or a run's wrapper left in a place's folder as news of that place, and SHALL commit what it says once, under the message's id. At its start it SHALL take those that were left while it was stopped. It SHALL remove a message once its events are written or `decide` refused it. A message that does not read SHALL stay as it is, and SHALL be named with its path and why.
+
+#### Scenario: Messages left while flume host was stopped
+- **WHEN** the unit test `a_message_left_while_flume_host_was_stopped_is_committed_at_its_start` leaves each kind of message in a place's folder with no flume host, starts it, and starts it again
+- **THEN** each message's change is in the store or the state once, and no message stands
+
+#### Scenario: A message that does not read
+- **WHEN** the same test leaves a file that is no message
+- **THEN** the file stands byte for byte, and flume's log and `flume status` name its path and why
+
+### Requirement: A start's hold is committed before its program starts
+
+Flume SHALL commit the hold of each start, with the start's identity, its scope and the fingerprint of its secret, to the store of the host before the terminal starts the program (`flume-holds-each-start-by-its-secret-and-the-hosts-scope`).
+
+#### Scenario: A stop before the open
+- **WHEN** the unit test `a_starts_hold_is_committed_before_its_program_starts` stops flume host after each step of a start
+- **THEN** each time the fake terminal logged an open, the store of the host already held that start's hold, no event holds the secret, and a hold with no start is ended at the next settle
+
+### Requirement: A member's move is answered after its act
+
+Flume SHALL claim a member's move in the turn that decides it, SHALL record it as taken in the turn that first changes the place for it, and SHALL answer it once, in the turn that ends its last act. It SHALL answer done only a move that was taken, after a restart too (`flume-host-does-a-members-move-once-while-its-question-takes-it`).
+
+#### Scenario: A close that fails
+- **WHEN** the unit test `a_move_is_answered_after_its_act` makes a member's retry of a stage whose agent must first be closed, and the close fails
+- **THEN** the store holds the move claimed and not taken, and answered not done with the close's words
+
+#### Scenario: A stop after the move was taken
+- **WHEN** the same test stops flume host once the move is taken and before its answer, and starts it again
+- **THEN** the move is answered done once, and its act ran once
+
+### Requirement: A made place's first stage always starts or is held
+
+Where a made place's first stage never began and nothing holds it or waits on it, Flume SHALL start it at the next news of the place, as the launch does (`a-settle-starts-a-live-places-first-stage-that-its-launch-did-not-start`).
+
+#### Scenario: A first start that the store refused
+- **WHEN** the unit test `news_starts_a_first_stage_that_never_began` refuses the commit of a launch's first start and then settles
+- **THEN** the stage starts once, and a stage that a hold names is held instead

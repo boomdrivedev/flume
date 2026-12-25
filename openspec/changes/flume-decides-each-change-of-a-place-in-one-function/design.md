@@ -7,13 +7,15 @@ Each name is a word that developers already use, or one that Boom's rules alread
 | name | what it is |
 |---|---|
 | **decide** | the one function that takes a place's state and one message, and answers events with acts, or a refusal |
-| **message** | one thing that a place's queue takes: a request, an act's end, an act left with no end, or news |
+| **message** | one thing that a place's queue takes: a request, an act's end, an act with no recorded end, an event that another writer's store sent, or news |
 | **request** | what a person, an agent or a command asks of a place, with an id that the asker makes |
 | **act** | one call to the outside, such as opening an agent. Weir's rules use the word so. |
-| **news** | something that changed outside, such as an agent's message in the place's folder. It wakes the queue and decides nothing. |
+| **news** | word that something changed outside. It has no content: it wakes the queue, which then looks. |
+| **look** | an act that only reads. It needs no event before it. |
+| **folder message** | a file that a hook or a run's wrapper leaves in the place's folder for `flume host` |
 | **readings** | what Flume read of the outside for one message, given to `decide` beside it |
-| **event writer** | the one function that writes events to a store |
-| **cause** | the field of an event that holds the id of the request or act that it comes from |
+| **event writer** | the one function that every event passes on its way to a store |
+| **cause** | the field of an event that holds the id of the request, act, look or folder message that it comes from |
 | **material** | a file named by the SHA-256 of its content, written once and never changed. Boom's rule uses the word so. |
 | **clean** | to replace host paths and secrets in words before they are decided on |
 | **home** | where a fact of a place lives |
@@ -56,17 +58,24 @@ Constraints:
 ### 1. `decide` is one plain Rust function in flume-core
 
 ```rust
-pub fn decide(state: &PlaceState, message: &Message, readings: &Readings, now: Seconds)
+pub fn decide(state: &PlaceState, message: &Message, now: Seconds)
     -> Result<Decided, Refused>;
 
 pub enum Message {
-    Asked { id: RequestId, request: Request },
+    Request { id: RequestId, request: Request, readings: Readings },
     Ended { act: ActId, end: ActEnd },
-    LeftOpen { act: ActId },
-    News(News),
+    Unfinished { act: ActId },
+    Stored(PlaceEvent),
+    News,
 }
 
-pub struct Decided { pub events: Vec<PlaceEvent>, pub acts: Vec<Act>, pub files: Vec<Material> }
+pub struct Decided {
+    pub events: Vec<PlaceEvent>,
+    pub host_events: Vec<HostEvent>,
+    pub acts: Vec<Act>,
+    pub looks: Vec<Look>,
+    pub files: Vec<Material>,
+}
 ```
 
 It lives in `crates/flume-core/src/machine/`, with one module for each family of messages and one `match` that sends a message to its module. It makes no call, reads no clock and holds no state. `PlaceState` is today's `HeldState`, so each check that a closure holds today moves over as it is.
@@ -84,11 +93,11 @@ What `decide` needs of other places comes from the tables in the same turn: the 
 
 ### 3. The event writer
 
-One function, `EventWriter::write(turn)`, in `crates/flume-core/src/machine/writer.rs`. It is the only caller of `DriveStore::commit`. `root:fence` gains an ast-grep rule that fails on any other. The rule starts with today's callers in its `ignores` list, and each task that moves a caller takes it off.
+One function, `writer::admit(turn)`, in `crates/flume-core/src/machine/writer.rs`, takes each turn and gives an `Admitted` one or a refusal. Only `admit` can make an `Admitted`, and only an `Admitted` can be committed, so no event reaches a store past it. Weir's queue commits a place's turn. An event of the host that is no place's goes through `writer::write`, which admits and commits it. `root:fence` gains an ast-grep rule that fails on any other caller of a store's commit. The rule starts with today's callers in its `ignores` list, and each task that moves a caller takes it off.
 
 It checks a turn in this order, and writes all of it or nothing:
 
-1. **Repeat.** The store holds the turn's `cause` already: it answers the first turn's events and starts nothing. A launch, an act's end, a run and a question have an id of their own too, which today's guard `Places::admit` holds.
+1. **Repeat.** The store that the turn writes last holds the turn's `cause` already: the asker gets the first turn's events, and nothing is written or started. A launch, an act's end, a run and a question have an id of their own too, which today's guard `Places::admit` holds.
 2. **Store.** Each event belongs to the store that it goes to.
 3. **Path.** No string of a drive's event is or holds an absolute path, a path from `~` or a `file:` address. In an event of the host's store only a field of the type `host_path` may.
 4. **Secret.** No string holds a live start's secret, or is shaped as a credential by the check that own settings use today (`shaped_as_credential`). A revision, an id and a fingerprint are checked by their own type and pass over this one, since a long id can look like a token.
@@ -110,38 +119,57 @@ On another computer the material is not there. `flume status` then says that the
 
 ### 5. One queue for each place, from weir
 
-The queue's key is the drive and the place's id in the store. `flume host` gives weir `decide` and gets back what weir's rule describes: one message at a time, acts beside the queue, a limit on each act, every end brought back, and each act with no end handed over at a start.
+The queue's key is the drive and the place's id in the store. `crates/flume/src/queues.rs` gives weir its three parts:
 
-**What Flume needs of weir's queue:**
+- **`Decide`**: reads the clock, calls `decide`, then `writer::admit`, and writes the turn's materials and, until the last fact has moved, its document. A repeat is answered with the first turn's events.
+- **`Records`**: reads a place's state from the tables, with the document's part until the last fact has moved. It names an event that another host or the cloud wrote as `Stored`, such as a member's move or a live control.
+- **`Acts`**: runs and checks each kind of act through its seam.
 
-1. *A write that the tool gives.* The queue hands the decided events to Flume's event writer, and counts the turn as written when it returns. Flume needs this for the three refusals, and, until the last fact has moved, to write the document in the same turn.
-2. *A state that the tool reads*, from the tables, with the document's part until the last fact has moved.
-3. *A look before a repeat*, given by the tool for each kind of act, with the answers "happened", "did not happen" and "cannot tell".
-4. *An act that waits for its event on the host alone*, never for the cloud, as the rule says for Flume.
-5. *An act with no room.* Flume decides itself which agent starts next, by priority, so no act of Flume's names one of weir's rooms.
-6. *The four stops in the test kit*: a message in the queue with no event yet, an act's start written with no call made, a call that took effect with no end written, and news not read. Weir's specs of today name the second and the third. The first follows from "nothing that was not written stays". The fourth needs the kit to call the tool's own reading of news again after a restart.
-7. *Queues of several stores.* A place's queue writes to its drive's store and to the store of the host.
+What Flume needs of weir's queue, and where weir's specs of today give it:
 
-If weir's queue lands without 1, 6 or 7, the tasks that use them stop, and the need goes back to weir's change. Flume builds no queue of its own beside it.
+| need | weir's requirement |
+|---|---|
+| one message of a place at a time, places side by side | "Each thing has one queue that takes one message at a time" |
+| the events for the host's own store are written first, the drive's last, and only the last counts | "Events for the host's own store are written first" |
+| an act that waits for its event on the host alone, never for the cloud | "A tool says when its events stand", as *written* |
+| each act beside the queue, with a limit in time, and each end brought back until it is recorded | "An act runs beside its queue", "Each act ends at its timeout", "An end is tried until it is recorded" |
+| a check before a repeat, with the answers happened, not done and unknown | "A retry checks first whether the act happened" |
+| looks with no event, and a look at each place at a start | "A read changes nothing and needs no event", "News wakes a queue and carries no fact" |
+| the four stops, on the tool's own function | the capability `restart-cases` |
+
+Those specs are proposed and not landed. Where weir's queue lands without one of them, the task that uses it stops, and the need goes back to weir's change. Flume builds no queue of its own beside it.
 
 ### 6. Two stores in one turn
 
-A turn can hold events of the drive's store and of the store of the host, and until the last fact has moved, a write of the document. They cannot be one transaction. The turn's order is:
+A turn can hold events of the store of the host and of the drive's store. They cannot be one transaction. The order is one rule for every turn:
 
-1. The writer checks the whole turn.
-2. The document is written with the new state, and with `turn`: the cause and the events that are not in a store yet.
-3. The drive's store takes its events as one commit.
-4. The store of the host takes its events as one commit.
-5. The document's `turn` is emptied with the next write. No write is made for it alone.
-6. The acts start, and the asker gets its answer.
+1. `writer::admit` checks the whole turn, and the materials are written.
+2. The document is written with the new state, and with `turn`: the turn's cause and the state of before.
+3. The store of the host takes its events as one commit.
+4. The drive's store takes its events as one commit. This one makes the turn count.
+5. The acts start, and the asker gets its answer.
 
-Where Flume stops between 2 and 4, the queue finds `turn` when it opens and writes what the stores lack. The writer passes over what they hold. Where the drive's store refuses in step 3, the document of before is written back and the asker gets the store's words.
+A read that finds `turn` looks for its cause in the drive's store. Where the store has it, the new state stands. Where it does not, the state of before stands. So a turn that a stop cut, or that a store refused, reads as if it never was. Its asker got no yes, an act's end is brought back to the queue, and a look is made again at the start. A turn that writes nothing to the drive's store, since its facts have not moved, has no `turn`, and its document counts once it is written.
 
-This differs from today, where the store is written first. Store first loses the facts that live in the document when Flume stops between the two.
+The host's store first is what two rules ask:
 
-- Not taken: the document first with no `turn`. The state would then hold an outcome that no store has, and nothing would say so.
+- **A place's drive.** `PlaceRegistered`, with the drive, is committed before `PlaceLaunched`. So a restart always knows each drive that a launch went to (`flume-host-serves-each-drive-an-attachment-or-a-held-place-names@7b04cd192485`).
+- **A start's hold.** `ProcessHoldStarted` is committed before the drive's store takes the start, and so before the terminal starts the program (`flume-holds-each-start-by-its-secret-and-the-hosts-scope@a3cece11dc00`).
 
-Once no fact lives in the document, steps 2 and 5 go. A turn with events of both stores then writes the drive's first. An event of the host's store in such a turn can always be read again from the outside or from the drive's event: a folder's name follows from the place's name, and what an agent looks like is read at the next look.
+An event of the host whose drive's part never came must do no harm. Each one says only something about this computer, and is put right at the next look:
+
+| left over | what happens |
+|---|---|
+| `PlaceRegistered` with no launch | the drive is opened and holds no such place; the start's news writes `PlaceUnregistered` |
+| `ProcessHoldStarted` with no start | no process has the secret; the next settle ends the hold |
+| a terminal, a record or a read of an agent | the next look writes it again or writes what it is by then |
+
+`PlaceUnregistered` would do harm if it came first, since the drive could stay closed with the tidy unwritten. So it is a turn of its own, after the one that wrote `PlaceTidied`.
+
+- Not taken: the drive's store first. A stop between the two would leave a launch in a store that no restart opens, and an agent's processes with no hold.
+- Not taken: a document with no `turn`. The state would hold an outcome that no store has, and nothing would say so.
+
+Once no fact lives in the document, step 2 goes.
 
 ### 7. Acts
 
@@ -150,7 +178,7 @@ Each act has one kind, one event before it and one after it. The event before it
 | act kind | what it does | limit | how Flume looks whether it happened |
 |---|---|---|---|
 | `create_place` | makes the worktree and the branch | 10 min | the place seam reads the folder and the branch |
-| `run_setup` | runs the repository's setup steps | 60 min | cannot tell: the steps run again, which each step must stand |
+| `run_setup` | runs the repository's setup steps | 60 min | says not done: the steps run again, which each step must stand |
 | `open_agent` | opens a terminal and starts an agent or a command | 150 s | the terminal seam reads the tab by the start's name and secret |
 | `close_agent` | ends an agent | 60 s | the agent seam reads whether it lives |
 | `hand_words` | gives an agent words | the asker's limit, else 10 min | the agent's own record says whether it received them |
@@ -170,7 +198,7 @@ Where a call has a shorter limit in its profile today, that one still ends the c
 
 ### 8. Room is given by one queue of the host
 
-Two places' queues could each count one free room and both start. So one more queue, with the key `room` in the store of the host, holds the host's order of starts. A place that wants room asks it. The room queue answers with `RoomGiven` as news to the first place in line, and counts that room as taken from then, in memory. The place's turn writes `StageStarted`. Where the place no longer wants the room, it gives it back. After a restart the count comes from the runs that the stores hold as open. This takes the place of `room.lock`.
+Two places' queues could each count one free room and both start. So one more queue, with the key `room` in the store of the host, holds the host's order of starts. It offers room to one place at a time, as a look with one id. The look asks the first place in line. That place's turn writes `StageStarted` or answers that it no longer wants the room. Only then does the room queue make the next offer, on a count that it reads from the stores again. So no room is given twice, and nothing is counted in memory. A restart makes the offer again. This takes the place of `room.lock`.
 
 ### 9. Commands ask
 
@@ -182,7 +210,39 @@ A test runs each command through `commands::run`, in its own process, with a soc
 
 ### 10. How sluice says what came of a merge
 
-It goes in at one place: `News::MergeResult`, a message to the queue of the place that submitted or took. `decide` answers it with `SubmissionEnded` or `TakeEnded` and what follows. What the news holds, how it reaches Flume and how Flume confirms it come from Sluice's design. Until then Flume's read of the merge queue, through the merge queue seam and its profile, makes the same message.
+It goes in at one place: `Look::MergeResult`, the look that news of the merge queue starts in the queue of the place that submitted or took. `decide` answers its end with `SubmissionEnded` or `TakeEnded` and what follows. Flume confirms a result to the merge queue only once that turn is written (`flume-confirms-an-outcome-only-once-it-acted-on-it@59c5192e79ee`). What the look reads, how the news reaches Flume and how the confirmation is sent come from Sluice's design. Until then the merge queue seam and its profile read it, as today.
+
+### 11. What a hook leaves in the place's folder
+
+Today only the two acks reach the folder with no `flume host`: they find it by the file that `FLUME_RECORD` names. The marks of a dialog, a failed turn, a session's end and a refused command, the usage windows and a command's exit code build the core first, and are lost where no `flume host` answers.
+
+Each of them becomes a **folder message**: one file, `messages/<id>.json` in the place's folder, mode 0600, written to a temporary name and renamed. Its id is a UUID version 7 that the hook makes. It holds the agent's identity and what happened. The hook finds the folder by `FLUME_RECORD`, and takes it only where the file's digest is that of its own identity and secret, as the acks do. It writes first and then tells `flume host`. Where none answers, it says so on its error stream and exits 0. What a hook needs the core for, such as the check at a stop, is not done then.
+
+`flume host` hears the file, or finds it at its start, and the place's queue looks. The turn has the message's id as its cause, so a message read twice changes nothing. The file is removed once its turn is written. A message that `decide` refuses, such as one of a run that ended, is said in the log and removed. One that does not read stays as it is, is named with its path in the log and in status, and is counted as refused.
+
+`flume needs` and each other command is no folder message. It asks `flume host` and is refused where none answers (`each-command-of-flume-asks-flume-host@8e86b6dc83af`). A report, the notes and the list of what a stage made are read when the stage ends.
+
+### 12. What a status ask waits for
+
+At each ask `flume host` lists the folder messages that stand, of the place that the ask names or of all. It gives each place's queue its news, waits until each listed message is committed or refused, and answers from a read that began after that. A message written after the ask is not waited for. The ask waits for no act and no settle, since neither holds a queue. Asks at one time share one read, and a read that no change followed is given again (`flume-host-answers-status-from-the-status-it-keeps@a96f80c21a4f`).
+
+The stamp of the state folder stays beside this until change 8, since the document is a file until then.
+
+### 13. A member's move and a live control
+
+A move is claimed, taken and answered by three events, since its act can fail after the claim (`flume-host-does-a-members-move-once-while-its-question-takes-it@497ac00aff82`):
+
+- `MoveClaimed` is in the turn that decides the move, only while its question takes it. `taken` says whether this turn changes the place already, as an answer to a decision, a hold and a drop do.
+- `MoveTaken` is in the first later turn that changes the place, such as the end of the close that a retry waited for.
+- `MoveAnswered` is in the turn that ends the last act of the move. It says done only where the move was taken, with the act's words where it then failed.
+
+A claim that was not taken when `flume host` stopped is decided again with its open act: the act goes on where the question still takes the move, and else the move is answered not done.
+
+A live control changes the place or the stream in one commit, so its answer is in that commit too. A priority that stands already as asked writes `LiveControlAnswered` alone. A pause, a drain or a resume writes the stream's mark in the store of the host first and the answer after, and a control whose mark stands is only answered (`flume-host-does-each-live-control-once-and-its-record-decides-the-answer@f7cf9217f4aa`).
+
+### 14. A first stage that nothing started
+
+At each news, `decide` looks for a made place whose first stage never began and does not wait. It starts that stage as the launch does, or holds it where a hold names it (`a-settle-starts-a-live-places-first-stage-that-its-launch-did-not-start@e0cd2e6f1de2`).
 
 ## The states of a place
 
@@ -301,7 +361,7 @@ Tests with the prefix `reads_back_` commit the event to a scratch store, build t
 | 17 | `HeldState.forecast` | event of the drive's store | ForecastChanged.result | 4 | `reads_back_forecast_changed` |
 | 18 | `HeldState.fixes` | event of the drive's store | FixLaunched.fix; FixEnded.fix | 4 | `reads_back_fix_launched` |
 | 19 | `HeldState.contested` | event of the drive's store | WaitBegan.contest; WaitEnded.wait | 6 | `reads_back_wait_began` |
-| 20 | `HeldState.done_moves` | event of the drive's store | v1.MoveAnswered.id | 1 | `reads_back_move_answered` |
+| 20 | `HeldState.done_moves` | event of the drive's store | MoveClaimed.made | 1 | `reads_back_move_claimed` |
 | 21 | `HeldState.done_controls` | event of the drive's store | v1.LiveControlAnswered.id, .words | 1 | `reads_back_live_control_answered` |
 | 22 | `PlaceRecord.id` | event of the computer's store | PlaceRegistered.path | 5 | `reads_back_place_registered` |
 | 23 | `PlaceRecord.repository` | event of the computer's store | PlaceRegistered.repository_path | 5 | `reads_back_place_registered` |
@@ -600,9 +660,22 @@ Tests with the prefix `reads_back_` commit the event to a scratch store, build t
 | 316 | `UncarriedStart.start` | event of the drive's store | ConversationCarryFailed.run_id | 2 | `reads_back_conversation_carry_failed` |
 | 317 | `UncarriedStart.at` | event of the drive's store | ConversationCarryFailed.at | 2 | `reads_back_conversation_carry_failed` |
 | 318 | `UncarriedStart.words` | event of the drive's store | ConversationCarryFailed.words | 2 | `reads_back_conversation_carry_failed` |
-| 319 | `MoveDone.id` | event of the drive's store | v1.MoveAnswered.id | 1 | `reads_back_move_answered` |
-| 320 | `MoveDone.taken` | event of the drive's store | v1.MoveAnswered.done | 1 | `reads_back_move_answered` |
+| 319 | `MoveDone.id` | event of the drive's store | MoveClaimed.made | 1 | `reads_back_move_claimed` |
+| 320 | `MoveDone.taken` | event of the drive's store | MoveClaimed.taken; MoveTaken.made | 1 | `reads_back_move_claimed` |
 | 321 | `MoveDone.words` | event of the drive's store | v1.MoveAnswered.words | 1 | `reads_back_move_answered` |
+
+### The four points that the accepted rules add
+
+This change builds all four.
+
+| point | rule | built in | test that proves it |
+|---|---|---|---|
+| a place's drive is in the store of the host before `PlaceLaunched` | `flume-host-serves-each-drive-an-attachment-or-a-held-place-names@7b04cd192485` | change 1, tasks 8.2 and 8.3 | `a_places_drive_is_in_the_hosts_store_before_its_launch`, `flume_host_opens_the_drive_of_each_registered_place` |
+| a start's hold is committed before the terminal starts the program | `flume-holds-each-start-by-its-secret-and-the-hosts-scope@a3cece11dc00` | change 1, task 8.4 | `a_starts_hold_is_committed_before_its_program_starts` |
+| a hook writes its message whether or not `flume host` answers, and `flume host` commits it at its next start | `each-command-of-flume-asks-flume-host@8e86b6dc83af` | change 1, tasks 5.7 and 5.8 | `a_hook_leaves_its_message_with_no_flume_host`, `a_message_left_while_flume_host_was_stopped_is_committed_at_its_start` |
+| a status ask takes in each message that stands when it arrives | `flume-host-answers-status-from-the-status-it-keeps@a96f80c21a4f` | change 1, task 5.9 | `a_status_ask_takes_in_each_message_that_stands` |
+
+The facts of a registration and of a hold have rows at change 5. Change 1 writes their events in full, with the secret as a material, and Flume reads those facts from the document until change 5 turns the rows. The drive is the exception: from change 1 Flume reads from the store of the host which drives to open.
 
 ### What else each change holds
 
@@ -611,7 +684,8 @@ Parts of the design that are no row of the table, each with its holder:
 | part | holder |
 |---|---|
 | `decide`, the event writer, materials, the queues, the acts, the room queue, requests over the socket | 1 |
-| news from the place's folder: what an agent or a command writes there is read once, in the place's queue | 1 |
+| folder messages, and what a status ask waits for | 1 |
+| which drives to open, read from the store of the host | 1 |
 | stream, priority and waits for room, which version 3 defines and Flume never wrote: written in version 6's forms | 2 |
 | the place's folder is named by the place's id in the store, and no longer by its path | 5 |
 | one launch for each id, also when it is asked again after a restart | 3 |
@@ -622,7 +696,7 @@ Parts of the design that are no row of the table, each with its holder:
 | a hold can name the work that it waits for; each question says whether a person or an agent answers | 7 |
 | questions made by the acts and no longer by a comparison | 7 |
 | the document, its join, its reader, `turn` and the lock of each place go; a check refuses a build that writes one | 8 |
-| `served.rs`'s stamp, the capacity message and the list of drives to open read the stores | 8 |
+| `served.rs`'s stamp goes, and the capacity message reads the stores | 8 |
 | the scripts under `trackers/` read `flume status --json` | 8 |
 | `deliveries.json` and `intents/`, which nothing reads, go | 8 |
 | places that stand at the switch are carried over by a script that is run once and never shipped | 8 |
@@ -635,10 +709,10 @@ Every event is a closed object. Each event of the first list also holds, require
 
 - `place: place_id`
 - `lease: lease|null`
-- `cause: uuid|null`, null for what Flume read by itself
+- `cause: cause_id`, the id of the request, act, look, folder message, move or control that it comes from
 - `at: time`, when it happened
 
-Each event of the second list holds `at: time` and `cause: uuid|null`, and `place: place_id` where the list says so.
+Each event of the second list holds `at: time` and `cause: cause_id`, and `place: place_id` where the list says so.
 
 `?` marks a value that may be null. Each field is required all the same. `[x]` is a list of at most 500.
 
@@ -653,6 +727,8 @@ Each event of the second list holds `at: time` and `cause: uuid|null`, and `plac
 | `RetryRequested` | `target: retry_target`, `stage: stage?`, `words: text?`, `forced: bool` | 1 | no | It cannot say why an agent was ended and a fresh run began. |
 | `StopRequested` | `run_id: run_id?`, `forced: bool` | 1 | no | It reads the agent's end as a loss, and reports the stage lost. |
 | `FinishRequested` | `run_id: run_id`, `forced: bool` | 1 | no | It reads the conversation's end as a loss, and does not move the place on. |
+| `MoveClaimed` | `made: move_id`, `taken: bool` | 1 | no | It does a member's move a second time. |
+| `MoveTaken` | `made: move_id` | 1 | no | It answers a move that changed the place as not done. |
 | `PlaceEnded` | `outcome: ended`, `commit: revision?`, `head: revision?`, `words: text?` | 1 | no | It shows finished work as live, and starts more of it. |
 | `PlaceRemoved` | `act: act_id` | 1 | no | It shows a worktree that is gone, and removes it again. |
 | `PlaceTidied` | none of its own | 1 | no | It keeps the place in the list of what stands on a host. |
@@ -720,18 +796,20 @@ Each event of the second list holds `at: time` and `cause: uuid|null`, and `plac
 
 ### Version 1 of the store of the host
 
+`AccountRead` holds only what a session that Flume started reported. The host's own reading of an account is a file that Flume reads and never writes to a store. `RepositoriesChanged` with an empty list says that the drive has none any more. Flume takes no points and no pace today, so no event holds a charge; the work that builds them adds its event to this schema.
+
 | event | fields | written from | skippable | what a reader gets wrong that passes over it |
 |---|---|---|---|---|
-| `PlaceRegistered` | `place: place_id`, `drive: name`, `path: host_path`, `repository_path: host_path`, `location_path: host_path` | 5 | no | No command on this computer finds the place. |
-| `PlaceUnregistered` | `place: place_id` | 5 | no | It lists a folder that is gone. |
+| `PlaceRegistered` | `place: place_id`, `drive: name`, `path: host_path`, `repository_path: host_path`, `location_path: host_path` | 1 | no | No command on this computer finds the place, and after a restart the store of its drive may stay closed. |
+| `PlaceUnregistered` | `place: place_id` | 1 | no | It lists a folder that is gone. |
 | `CheckoutRegistered` | `place: place_id`, `checkout: int`, `repository_path: host_path`, `folder_path: host_path` | 5 | no | A tidy leaves the folder behind. |
 | `CluesShown` | `place: place_id`, `clues: words` | 5 | yes | It shows the same line once more. |
 | `TerminalUsed` | `place: place_id`, `terminal: name` | 5 | no | A tidy leaves a tab open. |
 | `AgentRegistered` | `place: place_id`, `run_id: run_id`, `resume: int`, `secret_file: file`, `terminal: name`, `printed_file: file?` | 5 | no | It refuses the agent's own words, since it cannot check the secret. |
 | `AgentRecordFound` | `place: place_id`, `run_id: run_id`, `resume: int`, `record_path: host_path` | 5 | no | It cannot read whether the agent received its prompt. |
 | `SessionNamed` | `place: place_id`, `run_id: run_id`, `resume: int` | 5 | yes | It names the session once more. |
-| `ProcessHoldStarted` | `place: place_id`, `run_id: run_id`, `resume: int`, `secret_file: file`, `scope: name?`, `unscoped_words: words?` | 5 | no | Processes of the agent run on after it ended. |
-| `ProcessHoldEnded` | `place: place_id`, `run_id: run_id`, `resume: int` | 5 | no | It looks for processes that are gone. |
+| `ProcessHoldStarted` | `place: place_id`, `run_id: run_id`, `resume: int`, `secret_file: file`, `scope: name?`, `unscoped_words: words?` | 1 | no | Processes of the agent run on after it ended. |
+| `ProcessHoldEnded` | `place: place_id`, `run_id: run_id`, `resume: int` | 1 | no | It looks for processes that are gone. |
 | `AgentRead` | `place: place_id`, `run_id: run_id`, `resume: int`, `exited: exit?`, `quiet_since_at: time?`, `asking_since_at: time?`, `waiting_since_at: time?`, `unread_since_at: time?`, `own_work_since_at: time?`, `unanswered_since_at: time?`, `outlives_since_at: time?`, `ended_quiet_at: time?` | 5 | no | After a restart it counts an agent's quiet time from nothing. |
 | `StageOrdered` | `place: place_id`, `stage: stage`, `order: int` | 5 | no | It starts what came last before what came first. |
 | `ConversationProcessesRead` | `place: place_id`, `stage: stage`, `processes: [process]`, `unread_words: words?`, `left: process?` | 5 | no | It carries a conversation that a person still uses. |
@@ -750,11 +828,11 @@ Each event of the second list holds `at: time` and `cause: uuid|null`, and `plac
 | `StreamPaused` | `drive: name`, `stream: name`, `control: control_id` | 5 | no | It starts agents on a paused stream. |
 | `StreamDrained` | `drive: name`, `stream: name`, `control: control_id` | 5 | no | It starts agents on a stream that is to run empty. |
 | `StreamResumed` | `drive: name`, `stream: name`, `control: control_id` | 5 | no | It starts nothing on a stream that was let go. |
-| `OriginAdded` | `drive: name`, `profile: name`, `origin: name`, `address: repository?`, `repository_path: host_path`, `path: host_path`, `kind: name`, `source: name`, `declaration_file: file?` | 5 | no | A person's notes on the work launch nothing. |
+| `OriginAdded` | `drive: name`, `profile: name`, `origin: name`, `address: repository?`, `repository_path: host_path`, `path: host_path`, `kind: name`, `source: name`, `declaration_file: file?`, `launched_name: name`, `stem: name`, `base: branch`, `priority: int`, `recipients: [address]`, `intent: name?` | 5 | no | A person's notes on the work launch nothing. |
 | `NotesRead` | `drive: name`, `profile: name`, `position: int?`, `unread_words: words?` | 5 | no | It reads notes again that it acted on. |
 | `NotesLaunchOwed` | `drive: name`, `entry: int`, `origin: name`, `name: name`, `person: address`, `notes_file: file` | 5 | no | A person's notes are lost at a restart. |
 | `NotesLaunchEnded` | `drive: name`, `entry: int`, `name: name`, `refused_words: words?` | 5 | no | It launches the same notes again. |
-| `RepositoriesChanged` | `drive: name`, `repositories: [repository_at]` | 5 | no | It offers a drive's work no repository. |
+| `RepositoriesChanged` | `drive: name`, `repositories: [repository]` | 5 | no | It offers a drive's work no repository. |
 | `TerminalRecordChanged` | `terminal: name`, `key: name`, `record_file: file` | 5 | no | A tidy leaves tabs and panes that Flume made. |
 | `TerminalRecordRemoved` | `terminal: name`, `key: name` | 5 | no | It closes a tab that is gone. |
 
@@ -765,7 +843,8 @@ Each event of the second list holds `at: time` and `cause: uuid|null`, and `plac
 | `int` | integer from 0 to 9007199254740991 |
 | `bool` | true or false |
 | `time` | RFC 3339 date-time |
-| `uuid` | UUID, lower case, hyphenated |
+| `cause_id` | string, 1 to 64, of letters, digits, `_` and `-`, as version 1's `launch_id`; Flume makes a UUID version 7 for each of its own |
+| `move_id` | as version 1's |
 | `place_id` | as version 1's |
 | `run_id` | as version 1's |
 | `launch_id` | as version 1's |
@@ -785,7 +864,7 @@ Each event of the second list holds `at: time` and `cause: uuid|null`, and `plac
 | `revision` | 40 or 64 hex digits |
 | `entry_id` | string, 1 to 64, the merge queue's id of an entry |
 | `token` | string, 1 to 64, the random part of the place's delivery keys. It opens nothing. |
-| `file` | 64 hex digits, a material's fingerprint |
+| `file` | 64 hex digits, a material's fingerprint. A material that an event of no place names is in `materials/` of the state folder, and goes once no event that stands names it. |
 | `text` | object: `words`, a string of at most 8000 characters, cleaned; `file: file?`, the whole text where it differs |
 | `words` | string of at most 8000 characters; only in the store of the host |
 | `host_path` | string, 1 to 4096, an absolute path; only in the store of the host |
@@ -844,13 +923,12 @@ Each event of the second list holds `at: time` and `cause: uuid|null`, and `plac
 | `exit` | object: `code: int?`, `signal: int?`, `gone: bool`, `at: time` |
 | `span_of` | `place`, `run`, `wait` |
 | `usage_window` | object: `name: name`, `used_percent: int`, `resets_at: time?` |
-| `repository_at` | object: `address: repository?`, `path: host_path` |
 
 ## How Flume works while some facts have moved
 
 One table in the code, `HOMES` in `crates/flume-core/src/machine/homes.rs`, has a row for each of the 321 facts, with its home. Today's strip and fill of the document both read it. So each fact is read from one home, the one that its row names, and none is left without one.
 
-`decide` names every change by its event from the first day, also where no store takes the event yet. One fold applies each event to the state. The event writer then does two things in the turn:
+`decide` names every change by its event from the first day, also where no store takes the event yet. One fold applies each event to the state. The turn then does two things:
 
 - It writes to a store each event that Flume writes by then, as the lists' column "written from" says.
 - It writes into the document the facts of the new state whose row still names the document.
@@ -861,7 +939,7 @@ So a later change does three things for a group of facts: it turns the rows of `
 
 | after change | in stores | Flume's readers |
 |---|---|---|
-| 1 | a place's life, its acts and requests; the 16 facts of today | read the state through the join, as today |
+| 1 | a place's life, its acts and requests; the 16 facts of today; each place's registration and each start's hold | read the state through the join, as today |
 | 2 | and the launch, holds, runs, statecharts, waits for room | the same |
 | 3 | and the launch's id; a launch asked again is found by it in the store | the same |
 | 4 | and submissions, takes, forecasts, fixes | the same |
@@ -874,16 +952,56 @@ After each change the whole gate and the slow walkthroughs pass on that mix. A p
 
 ## Claims
 
-Relied on:
+The 37 rules that hold with no file for each place. "Stands" means that today's code does it and this group keeps it.
 
-- `the-state-of-each-thing-comes-from-its-events-and-one-function-decides-it@b9d4bdbf4131`
+| rule | what it asks here | change |
+|---|---|---|
+| `each-place-is-a-state-machine-built-from-its-events@e63886092771` | The state is what the events give; each request and each act's end is an event. | 1 to 8 |
+| `the-state-of-each-thing-comes-from-its-events-and-one-function-decides-it@b9d4bdbf4131` | One function decides, and makes no call that waits. | 1 |
+| `weir-resident-gives-each-tool-its-queues-and-runs-its-acts@3b29720a7352` | The queue commits, runs the acts and hands back what has no end. | 1 |
+| `flumes-held-state@7e58861f4207` | The narrative of all of this. | 1 to 8 |
+| `flume-keeps-its-held-state-on-its-host-outside-every-repository@a45c99134ab0` | No document of a place's state outside the stores. Departed from until change 8, as below. | 8 |
+| `a-document-flume-cannot-read-is-never-taken-as-absent-or-written-over@a2c50bd779be` | A material or a folder message that does not read stays and is named. | 1 |
+| `a-place-is-named-in-flumes-store-by-its-trace@26933cefca55` | `place` is the launch's trace. | stands |
+| `a-places-launch-and-end-are-facts-of-flumes-store-alone@067f30522e82` | `PlaceLaunched` before the worktree is made, `PlaceEnded` before the agent is ended. | 1 |
+| `a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone@83e611dcdf8f` | `StageStarted` before the agent opens; a start that never opened keeps its run; a resume starts none. | 1, 2 |
+| `flumes-store-keeps-each-place-after-its-document-goes@4459d43ef162` | No event takes a place out of the tables. | 1 |
+| `a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it@a63e78f8c9fe` | Materials are written once, before the event; no drive event holds a path. | 1, 5 |
+| `each-command-of-flume-asks-flume-host@8e86b6dc83af` | Requests over the socket, and the folder messages. | 1 |
+| `flume-host-serves-each-drive-an-attachment-or-a-held-place-names@7b04cd192485` | The drive is registered first. | 1 |
+| `flume-holds-each-start-by-its-secret-and-the-hosts-scope@a3cece11dc00` | The hold is committed first, by the secret's fingerprint. | 1, 5 |
+| `flume-host-answers-status-from-the-status-it-keeps@a96f80c21a4f` | What an ask waits for. | 1 |
+| `a-read-holds-each-change-before-its-ask-and-waits-for-no-pass@b7c3cb7bd2aa` | A status ask waits for no act and no settle. | 1 |
+| `flume-host-serves-status-and-its-subscription-on-its-socket@04e313cc0cc9` | The same document on the socket. | stands |
+| `flumes-status@7fca4404ffa3` | The narrative of status. Its fields only grow. | stands |
+| `an-ends-delivery-is-committed-with-the-write-that-records-the-end@4e22df5ac44f` | `v4.Delivery` is in the turn that records the end. | 1 |
+| `flume-confirms-an-outcome-only-once-it-acted-on-it@59c5192e79ee` | A result is confirmed once its turn is written. | 1, 4 |
+| `a-wait-for-room-begins-and-ends-in-the-store-with-the-write-that-makes-or-ends-it@45830f66f11b` | `decide` gives both events from the state that it leaves; `PlaceEnded` ends each open wait. | 2 |
+| `a-settle-starts-a-live-places-first-stage-that-its-launch-did-not-start@e0cd2e6f1de2` | News of a made place whose first stage never began starts it. | 1 |
+| `flume-host-does-a-members-move-once-while-its-question-takes-it@497ac00aff82` | The three events of a move. | 1 |
+| `flume-host-does-each-live-control-once-and-its-record-decides-the-answer@f7cf9217f4aa` | The change and the answer in one commit. | 1; a stream's marks 5 |
+| `flume-host-does-each-live-control-and-each-host-answers-it@76b16f40a98e` | Which host answers stays as it is. | stands |
+| `flume-runs-a-statechart-kind-on-the-familys-engine-and-decides-no-transition@b3cb33b546ac` | `decide` calls the engine, and its answer is `TransitionApplied`. | 1, 2 |
+| `each-atom-is-bound-to-one-operation-of-one-seam@0b133284ef6c` | The engine's evidence comes from the state and the looks. | 1, 2 |
+| `a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another@9766197beb12` | `AccountSpent` in the store of the host. | 5 |
+| `an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started@ec66f33458f5` | `AccountRead` holds a session's report alone. | 5 |
+| `a-places-points-are-its-callers-and-bound-a-streams-first-starts@9d822be3633f` | Flume takes no points today, so nothing is written. | not built |
+| `flume-keeps-each-origin-on-its-host-and-reads-the-sends-at-each-watch@91b43cde339d` | `OriginAdded` holds all that a new launch needs; the read and the owed launches are one commit. | 5 |
+| `the-runner-gives-flume-host-each-drives-repositories-by-one-ask@687569fdc988` | `RepositoriesChanged` for each drive that an ask changes. | 5 |
+| `flume-host-holds-a-socket-for-each-attached-account-and-sends-each-change-of-its-capacity-once@49a410b496b9` | The capacity is read at each commit. | 8 |
+| `a-reader-with-storage-of-its-own-is-named-by-the-hosts-configuration@e95762e7f511` | Deliveries stay as they are. | stands |
+| `status-reads-a-repositorys-binding-as-it-holds-its-default-branch-and-fetches-nothing@bfd312a476f4` | Status's read of a binding stays as it is. | stands |
+| `sluice-host-alone-fetches-and-only-when-an-act-asks@452f5d051a3a` | No act here fetches in another way than today. | stands |
+| `boom-host-leads-booms-store-and-a-command-opens-it-alone-where-none-answers@fac539f4c27a` | Binds boom alone. | none |
+
+Relied on beside them:
+
 - `flume-host-decides-each-places-events-in-turn@c057441ea2f6`
 - `each-event-of-a-place-holds-its-own-facts@bde0230e4ee6`: no event is made by comparing two states, and none sets "whatever changed"
 - `an-act-is-done-only-after-its-event-is-committed@7047238b8340`
 - `an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated@a7a4a351f5bc`
 - `a-call-that-can-wait-never-holds-a-queue@86cf773b3995`
 - `every-act-of-flume-is-safe-to-repeat@ce357261788a`
-- `each-command-of-flume-asks-flume-host@8e86b6dc83af`
 - `decision-logic-is-in-a-crate-with-no-runtime-network-git-or-database@d2f974ff6e6f`
 - `a-hosts-own-bookkeeping-stays-apart-from-every-drive@b134ed8b4a89`
 - `a-tools-store-holds-no-repository-content@de94d3729f08`: it binds the store that syncs. The store of the host holds folders and no content either.
@@ -892,11 +1010,6 @@ Relied on:
 - `names-use-the-domains-terms@16a574f08fa9`: a wait begins, as the rule on waits for room says, so the other waits have `WaitBegan`
 - `news-from-outside-wakes-a-tool-and-decides-nothing@7655cc680ce2`
 - `a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45`: the two tables of holders
-- `weir-resident-gives-each-tool-its-queues-and-runs-its-acts@3b29720a7352`
-- `a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it@a63e78f8c9fe`: a path on the host is a fact of the store of the host, and an event of a drive holds none
-- `flume-holds-each-start-by-its-secret-and-the-hosts-scope@a3cece11dc00`
-- `a-wait-for-room-begins-and-ends-in-the-store-with-the-write-that-makes-or-ends-it@45830f66f11b`: `decide` gives both events from the state that a decision leaves, and `PlaceEnded` ends each wait that stands open
-- `an-ends-delivery-is-committed-with-the-write-that-records-the-end@4e22df5ac44f`
 - `flumes-store-records-each-wait-for-room-and-each-priority@f854b7e2a282`: Flume writes these facts in version 6's forms, which also say where a priority came from and what a wait carries
 
 The code still follows two retired rules, and this change ends the first: `a-write-commits-its-places-events-through-flume-host-at-the-base-it-read@947941d1cd72`. The second, `a-read-document-gives-no-fact-of-flumes-store-before-its-join@8956c817c43f`, goes with the document in change 8.
@@ -904,16 +1017,19 @@ The code still follows two retired rules, and this change ends the first: `a-wri
 Departed from:
 
 - `one-agent-codes-a-change-and-its-whole-checks-run-once-at-verify@ec5e1ce4277d` says that no task runs the whole checks. Here the last task of each group runs the whole gate and the slow walkthroughs. The brief of this work asks for it, since the earlier try was checked once at its end and failed there. The verify stage runs the gate once more as always. Each other task has a narrow check of its own.
-- `flume-keeps-its-held-state-on-its-host-outside-every-repository@a45c99134ab0` allows no document of a place's state outside the store. Main has that document today. It stays on the group's branch, with fewer facts after each change, until change 8 removes it. The branch reaches main only after that.
+- `flume-keeps-its-held-state-on-its-host-outside-every-repository@a45c99134ab0` allows no document of a place's state outside the store, and `each-place-is-a-state-machine-built-from-its-events@e63886092771` and `the-state-of-each-thing-comes-from-its-events-and-one-function-decides-it@b9d4bdbf4131` say the same. Main has that document today. It stays on the group's branch, with fewer facts after each change, until change 8 removes it. The branch reaches main only after that.
+
+Two of the rules differ on one point that this group does not touch. `each-command-of-flume-asks-flume-host@8e86b6dc83af` lets no command start `flume host`, also on a bare install. `flume-host-serves-status-and-its-subscription-on-its-socket@04e313cc0cc9` has `flume status` start it there. Today `flume status` refuses on every host, and it stays so here.
 
 ## Risks / Trade-offs
 
 - [This change moves 124 write sites] → They move module by module. The fence's list of files that still write in the old way gets shorter with each task and is empty at the end, and the old scenarios run after each group.
 - [A check gets lost on its way into `decide`] → Task 4.1 writes the table as cases against today's code first. The same cases then run against `decide`.
-- [Weir's queue lands with another form] → Only `crates/flume/src/queues.rs` knows it. The needs above are what the form must allow.
+- [Weir's queue lands with another form] → Only `crates/flume/src/queues.rs` knows it, and the table of needs says what the form must allow.
+- [A status ask waits on a message whose turn the store refuses] → Weir tries that turn again, and the asker's own limit of 60 seconds ends the wait with its words. Status then says that the store refuses.
 - [The published schemas differ from these lists] → `events:schema-generated` fails on a difference, and the list or the schema is mended before a task uses it.
 - [A path hides in words in a form that the pattern does not know] → The seams' types mark which fields are paths, so those never become words. The pattern is the second guard.
-- [Two commits in one turn] → `turn` in the document finishes a cut turn, and a test stops Flume at each step.
+- [Two commits in one turn] → Only the drive's commit counts, `turn` says which state stands, and a test stops Flume at each step.
 - [More events for each start] → About 12 for a stage's run. A look at an agent writes only when what it saw changed.
 
 ## Migration Plan
