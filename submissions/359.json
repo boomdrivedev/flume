@@ -1,0 +1,30 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 359,
+  "branch": "bolt/flume-tells-how-each-submission-ended",
+  "head": "03de601dec039dac4f6e2dc0b588b6fa3316fbde",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-24T13:45:14Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 6,
+  "state": "conflict",
+  "conflict": {
+    "paths": [
+      "crates/flume-core/src/submit.rs",
+      "openspec/specs/seam-contracts/spec.md",
+      "site/src/content/docs/reference/state.md"
+    ],
+    "with": []
+  },
+  "span": "00-22a511a3e74a88bd6ebf083707555339-15244818b2ea9d62-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-24T13:56:49Z"
+  }
+}

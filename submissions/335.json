@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 335,
+  "branch": "bolt/flume-tells-how-each-submission-ended",
+  "head": "bd768dfbb5c629d2e88bb711477d2def5ae9c8e5",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-24T04:05:48Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "conflict",
+  "conflict": {
+    "paths": [
+      "crates/flume-core/src/take.rs"
+    ],
+    "with": []
+  },
+  "span": "00-622621162ad6c6c70271ae27c36984ec-47cddef072b9fc99-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-24T04:06:35Z"
+  }
+}
