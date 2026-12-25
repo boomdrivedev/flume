@@ -7,10 +7,10 @@
 use flume_core::{
     group_name, percentage, to_role, AgentStatus, Answer, AnswerTake, CallerWait, ChartStatus,
     CopiesStatus, DriveNotesStatus, Found, HoldingStart, HostStatus, LastReadStatus, LaunchOrEnd,
-    OwnStatus, OwnTaskStatus, PlaceStatus, PoolStatus, Queued, ReadingStatus, RelayEnded,
-    RepositoryStatus, Reserves, SessionAnswer, SessionWait, SourceStatus, StageStatus, StageWait,
-    StandingFound, StandingStatus, StreamControls, StreamOpened, StreamStatus, TakeState, Tidied,
-    TitleFrom, WaitingPlace, WindowOutcome, Woke,
+    MessageState, MessageWaits, OwnStatus, OwnTaskStatus, PlaceStatus, PoolStatus, Queued,
+    ReadingStatus, RelayEnded, RepositoryStatus, Reserves, SessionAnswer, SessionWait,
+    SourceStatus, StageStatus, StageWait, StandingFound, StandingStatus, StreamControls,
+    StreamOpened, StreamStatus, TakeState, Tidied, TitleFrom, WaitingPlace, WindowOutcome, Woke,
 };
 use flume_seams::{
     AccountFrom, Act, AgentState, AnswerHeld, BaseFrom, BindingHeld, CarryCause, ClosedBy,
@@ -57,8 +57,12 @@ pub fn person(answer: &Answer) -> String {
             place,
             status,
             tidy,
+            key,
         } => {
             lines.push(format!("{} {place}", word(json!(act))));
+            if let Some(key) = key {
+                lines.push(format!("  recorded as {key}, for its agent's address"));
+            }
             if let Some(status) = status {
                 lines.extend(place_lines(status));
             }
@@ -134,8 +138,13 @@ pub fn person(answer: &Answer) -> String {
             waiting,
             messages,
             left_owed,
+            not_handed,
+            cannot_read,
         } => {
-            if ends.is_empty() && messages.is_empty() {
+            // Only an inbox that read every store can say that nothing is
+            // owed.
+            let unread = flume_core::unread_lines(recipient, not_handed, cannot_read);
+            if ends.is_empty() && messages.is_empty() && unread.is_empty() {
                 lines.push(format!("nothing pending for {recipient}"));
             }
             for collected in ends {
@@ -181,6 +190,7 @@ pub fn person(answer: &Answer) -> String {
                     left_owed.join(", ")
                 ));
             }
+            lines.extend(unread);
             for place in waiting {
                 lines.extend(waiting_place_lines(recipient, place));
             }
@@ -277,11 +287,6 @@ pub fn person(answer: &Answer) -> String {
                 Woke::Waiting => format!("{address}'s run {} waits; nothing made", place.place),
             });
             lines.extend(place_lines(place));
-        }
-        Answer::Taken { words } => {
-            if let Some(words) = words {
-                lines.push(words.clone());
-            }
         }
         Answer::Messaged {
             key,
@@ -688,6 +693,12 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
         lines.push(line);
         lines.extend(recipient_lines(end));
     }
+    if let (Some(address), false) = (&place.agent_address, place.messages.is_empty()) {
+        lines.push(format!("  messages at {address}:"));
+        for message in &place.messages {
+            lines.push(format!("    {}", message_line(message)));
+        }
+    }
     for (name, list) in [
         ("refused act", &place.refused_acts),
         ("cannot read", &place.cannot_read),
@@ -793,6 +804,7 @@ fn recipients_from_words(from: &RecipientsFrom) -> String {
         }
         RecipientsFrom::BasePlace => "from the base place it fixes".into(),
         RecipientsFrom::RoleRun => "from the role's run that launched it".into(),
+        RecipientsFrom::PlaceAgent => "from the place whose agent launched it".into(),
         RecipientsFrom::Standing { agent, source } => {
             format!("from the standing agent {agent} that launched it, declared by {source}")
         }
@@ -2559,12 +2571,77 @@ fn host_lines(host: &HostStatus) -> Vec<String> {
             flume_core::confirm_command(&end.recipient, &[end.delivery.as_str()])
         ));
     }
+    for message in &host.undelivered {
+        let told = if message.told {
+            "its sender told"
+        } else {
+            "its sender not told"
+        };
+        let expired = if message.expired { ", expired" } else { "" };
+        lines.push(format!(
+            "  undelivered at {}: {} from {}: {}; {told}{expired}; confirm: {}",
+            message.address,
+            message.key,
+            message.from.as_deref().unwrap_or("no one named"),
+            message.line,
+            message.confirm
+        ));
+    }
     lines
 }
 
+/// A message at an agent's address: its key, who sent it, its first line,
+/// and its state: what it waits on, when its last notice was posted, when
+/// and by what its agent read it, when it was confirmed, and whether it is
+/// expired (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+fn message_line(message: &flume_core::PendingMessage) -> String {
+    let mut state: Vec<String> = vec![];
+    if message.state == MessageState::Waiting {
+        state.push(match message.waits {
+            Some(waits) => format!("waiting: {}", message_waits_words(waits)),
+            None => "waiting".to_string(),
+        });
+    }
+    if let Some(at) = message.noticed_at {
+        state.push(format!("noticed at {}", clock(at)));
+    }
+    if let Some(read) = &message.read {
+        state.push(format!(
+            "read at {} by {}",
+            clock(read.at),
+            word(json!(read.by))
+        ));
+    }
+    if message.state == MessageState::Confirmed {
+        state.push(format!("confirmed at {}", clock(message.since)));
+    }
+    if message.expired {
+        state.push("expired".to_string());
+    }
+    format!(
+        "{} from {}: {}; {}",
+        message.key,
+        message.from.as_deref().unwrap_or("no one named"),
+        message.line,
+        state.join(", ")
+    )
+}
+
+/// What a message that no notice covered waits on, in words.
+fn message_waits_words(waits: MessageWaits) -> String {
+    match waits {
+        MessageWaits::NextSettle => "the next settle gives the notice".to_string(),
+        MessageWaits::NextNotice { at } => format!("the next notice is due at {}", clock(at)),
+        MessageWaits::NextSession => "its agent's next session is given it".to_string(),
+        MessageWaits::Prompt => "its agent has yet to receive its prompt".to_string(),
+        MessageWaits::Answer => "its stage waits on an answer".to_string(),
+        MessageWaits::Work => "its agent works".to_string(),
+        MessageWaits::Question => "its agent asks a person".to_string(),
+    }
+}
+
 /// Under a role's address, each message pending at it, with its key, who
-/// sent it and its first line, handed to none or by what, and each place
-/// whose work is not over that reports to it, by `<kind>--<name>`
+/// sent it, its first line and its state, and each place whose work is not over that reports to it, by `<kind>--<name>`
 /// (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
 fn address_messages_lines(address: &flume_core::AddressStatus) -> Vec<String> {
     let mut lines = vec![];
@@ -2572,17 +2649,7 @@ fn address_messages_lines(address: &flume_core::AddressStatus) -> Vec<String> {
         lines.push("    messages:".to_string());
     }
     for message in &address.messages {
-        let handed = match message.handovers.last() {
-            None => "handed to none".to_string(),
-            Some(handover) => format!("handed by {} at {}", word(json!(handover.by)), handover.at),
-        };
-        let expired = if message.expired { ", expired" } else { "" };
-        lines.push(format!(
-            "      {} from {}: {}; {handed}{expired}",
-            message.key,
-            message.from.as_deref().unwrap_or("no one named"),
-            message.line
-        ));
+        lines.push(format!("      {}", message_line(message)));
     }
     if !address.reporting.is_empty() {
         let places: Vec<String> = address
@@ -2600,7 +2667,8 @@ fn address_messages_lines(address: &flume_core::AddressStatus) -> Vec<String> {
     lines
 }
 
-/// Under an end, each of its recipients: pending, and expired since when
+/// Under an end, each of its recipients: pending, when its last notice was
+/// posted, and expired since when
 /// where its span passed; delivered by its position and when the position
 /// passed it; or keeping its own position
 /// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
@@ -2615,7 +2683,14 @@ fn recipient_lines(end: &flume_core::EndStatus) -> Vec<String> {
             (false, _) => String::new(),
         };
         let never = if owed.known { "" } else { ", never confirmed" };
-        lines.push(format!("    {}: pending{expired}{never}", owed.recipient));
+        let noticed = owed
+            .noticed_at
+            .map(|at| format!(", noticed at {}", clock(at)))
+            .unwrap_or_default();
+        lines.push(format!(
+            "    {}: pending{noticed}{expired}{never}",
+            owed.recipient
+        ));
     }
     for confirmed in &end.confirmed {
         lines.push(format!(
@@ -3040,6 +3115,7 @@ mod tests {
     };
     use flume_core::{CopyStatus, KindLands, MergeQueueBound, TakeStatus};
     use flume_core::{DegradedPart, ModelStatus};
+    use flume_core::{NotHanded, StoreUnread};
     use flume_seams::{
         AccountFrom, AccountHeld, AccountMove, AgentState, AnswerGiven, AnswerHeld, BaseFix,
         DecisionHeld, Declared, EndHeld, EndOf, FixCause, FixKind, FixOf, ForecastHeld, Given,
@@ -5021,11 +5097,13 @@ mod tests {
         let end = EndStatus {
             owed: vec![
                 flume_seams::OwedTo {
+                    noticed_at: None,
                     recipient: "bomdrive".into(),
                     expired: true,
                     known: false,
                 },
                 flume_seams::OwedTo {
+                    noticed_at: None,
                     recipient: "ops".into(),
                     expired: false,
                     known: true,
@@ -5152,6 +5230,8 @@ mod tests {
             waiting: vec![],
             messages: vec![],
             left_owed: vec![],
+            not_handed: vec![],
+            cannot_read: vec![],
         };
         assert_eq!(
             person(&inbox),
@@ -5472,6 +5552,11 @@ mod tests {
                     line: "the nightly job failed".into(),
                     handovers: vec![],
                     expired: false,
+                    state: MessageState::Waiting,
+                    since: 120,
+                    noticed_at: None,
+                    read: None,
+                    waits: Some(MessageWaits::NextSettle),
                 }],
                 reporting: vec![
                     PlaceId::new("/places/fix--one"),
@@ -5487,9 +5572,77 @@ mod tests {
             [
                 "  0 ends pending for east/ops, its run /places/turn--east-ops",
                 "    messages:",
-                "      message/east/ops/0a1b2c3d from ops: the nightly job failed; handed to none",
+                "      message/east/ops/0a1b2c3d from ops: the nightly job failed; waiting: the next settle gives the notice",
                 "    reporting: fix--one, fix--two",
             ]
+        );
+    }
+
+    #[test]
+    fn status_gives_a_places_messages() {
+        // Under the place, each message at its agent's address: one noticed
+        // at 14:02, and one whose stage waits on an answer.
+        let at = 1_798_120_920;
+        let message = |token: &str, line: &str| flume_core::PendingMessage {
+            key: format!("message/place/fix--one/0a1b2c3d/{token}"),
+            from: Some("ops".into()),
+            at,
+            line: line.into(),
+            handovers: vec![],
+            expired: false,
+            state: MessageState::Waiting,
+            since: at,
+            noticed_at: None,
+            read: None,
+            waits: None,
+        };
+        let lines = place_lines(&PlaceStatus {
+            agent_address: Some("place/fix--one/0a1b2c3d".into()),
+            messages: vec![
+                flume_core::PendingMessage {
+                    state: MessageState::Noticed,
+                    noticed_at: Some(at),
+                    ..message("1111aaaa", "commit lock.rs")
+                },
+                flume_core::PendingMessage {
+                    waits: Some(MessageWaits::Answer),
+                    ..message("2222bbbb", "main has moved")
+                },
+            ],
+            ..a_place()
+        });
+        let from = lines
+            .iter()
+            .position(|line| line == "  messages at place/fix--one/0a1b2c3d:");
+        assert_eq!(
+            from.map(|from| &lines[from + 1..from + 3]),
+            Some(
+                &[
+                    "    message/place/fix--one/0a1b2c3d/1111aaaa from ops: commit lock.rs; noticed at 14:02"
+                        .to_string(),
+                    "    message/place/fix--one/0a1b2c3d/2222bbbb from ops: main has moved; waiting: its stage waits on an answer"
+                        .to_string(),
+                ][..]
+            ),
+            "{lines:?}"
+        );
+        // Under the host, one left at a place that ended.
+        let lines = host_lines(&HostStatus {
+            undelivered: vec![flume_core::UndeliveredMessage {
+                address: "place/fix--one/0a1b2c3d".into(),
+                key: "message/place/fix--one/0a1b2c3d/1111aaaa".into(),
+                from: Some("ops".into()),
+                at,
+                line: "commit lock.rs".into(),
+                expired: false,
+                told: true,
+                confirm: "flume confirm --recipient place/fix--one/0a1b2c3d message/place/fix--one/0a1b2c3d/1111aaaa".into(),
+            }],
+            ..HostStatus::default()
+        });
+        assert_eq!(
+            lines.last().map(String::as_str),
+            Some("  undelivered at place/fix--one/0a1b2c3d: message/place/fix--one/0a1b2c3d/1111aaaa from ops: commit lock.rs; its sender told; confirm: flume confirm --recipient place/fix--one/0a1b2c3d message/place/fix--one/0a1b2c3d/1111aaaa")
         );
     }
 
@@ -6332,6 +6485,8 @@ mod tests {
             drive: "local".into(),
             repository: "/r".into(),
             address: None,
+            agent_address: None,
+            messages: vec![],
             claims_origin: None,
             kind: "fix".into(),
             version: 1,
@@ -6730,6 +6885,8 @@ mod tests {
             waiting: vec![],
             messages: vec![],
             left_owed: vec![],
+            not_handed: vec![],
+            cannot_read: vec![],
         };
         assert_eq!(
             person(&inbox),
@@ -6960,6 +7117,8 @@ mod tests {
             waiting: vec![],
             messages: vec![],
             left_owed: vec![],
+            not_handed: vec![],
+            cannot_read: vec![],
         };
         assert_eq!(
             person(&inbox),
@@ -7008,6 +7167,8 @@ mod tests {
             }],
             messages: vec![],
             left_owed: vec![],
+            not_handed: vec![],
+            cannot_read: vec![],
         };
         assert_eq!(
             person(&inbox),
@@ -7018,6 +7179,41 @@ mod tests {
                 "  its stop-short stage/construct/1/ended-short needs an answer, asking east/ops",
                 "    its agent kept open for the answer until 3700: retry with --words, or message it",
                 "  the move it waits on on hold since 160, for 3600 seconds: east-planner has it",
+            ]
+            .join("\n")
+        );
+    }
+
+    #[test]
+    fn an_inbox_that_could_not_read_a_store_never_says_nothing_is_pending() {
+        // end-delivery's "An inbox says what it could not read": the
+        // person's form names each delivery not handed over and each store
+        // not read, with why, and says "nothing pending" only where every
+        // store was read.
+        let inbox = |not_handed: Vec<NotHanded>, cannot_read: Vec<StoreUnread>| Answer::Inbox {
+            recipient: "ops".into(),
+            ends: vec![],
+            waiting: vec![],
+            messages: vec![],
+            left_owed: vec![],
+            not_handed,
+            cannot_read,
+        };
+        assert_eq!(person(&inbox(vec![], vec![])), "nothing pending for ops");
+        assert_eq!(
+            person(&inbox(
+                vec![NotHanded {
+                    key: "message/east/ops/1b2c3d4e".into(),
+                    why: "the store is shut".into(),
+                }],
+                vec![StoreUnread {
+                    drive: Some("east".into()),
+                    why: "the deliveries of flume's store flume_east of the drive east could not be read: the store is shut".into(),
+                }],
+            )),
+            [
+                "not handed over, and owed to ops still: [message/east/ops/1b2c3d4e]: the store is shut",
+                "more may be owed to ops than this inbox gives: the deliveries of flume's store flume_east of the drive east could not be read: the store is shut",
             ]
             .join("\n")
         );
@@ -7055,6 +7251,8 @@ mod tests {
             }],
             messages: vec![],
             left_owed: vec![],
+            not_handed: vec![],
+            cannot_read: vec![],
         };
         let words = person(&inbox);
         assert!(

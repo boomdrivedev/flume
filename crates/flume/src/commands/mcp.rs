@@ -69,13 +69,12 @@ fn tools() -> Value {
         },
         {
             "name": "message",
-            "description": "`flume message`: words to a place's agent, handed as a prompt once it waits, or to a role's address, `<stream>/<role>`, kept as a delivery its session takes at its next wait, the address's run woken where none stands. Answers as `flume message --json` does.",
+            "description": "`flume message`: words to a place's agent or to a role's address, `<stream>/<role>`, the address's run woken where none stands. A message waits at its agent's address, a notice of one line tells the agent, and `flume inbox` reads it whole. Answers as `flume message --json` does.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "target": text("A role's address, `<stream>/<role>`; else a place, by its location or `<kind>--<name>` in the repository the server runs in."),
                     "words": text("The words."),
-                    "within": text("How long to wait for a place's agent, as `<n>`, `<n>s`, `<n>m` or `<n>h`."),
                     "answers": text("The key of the stop-short the words answer, as the inbox and status give it.")
                 },
                 "required": ["target", "words"],
@@ -166,7 +165,6 @@ fn words(name: &str, arguments: &Value) -> Option<Vec<String>> {
     };
     match name {
         "message" => {
-            flag(&mut words, "within", "within");
             flag(&mut words, "answers", "answers");
             words.push("--".into());
             words.push(string("target").unwrap_or_default());
@@ -708,10 +706,10 @@ mod tests {
         assert_eq!(
             words(
                 "message",
-                &json!({"target": "east/planner", "words": "--look", "within": "5m"})
+                &json!({"target": "east/planner", "words": "--look"})
             ),
             Some(
-                ["message", "--within", "5m", "--", "east/planner", "--look"]
+                ["message", "--", "east/planner", "--look"]
                     .map(str::to_string)
                     .to_vec()
             )

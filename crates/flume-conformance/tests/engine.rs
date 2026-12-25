@@ -192,3 +192,15 @@ fn a_world_holds_the_store_of_local_alone() {
     assert_eq!(open, ["local"]);
     assert!(world.host.attached_drives().is_empty());
 }
+
+/// How each message and end that waits at an address reaches its agent,
+/// run alone as a stage that proposes is
+/// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+#[test]
+fn each_message_waits_in_the_log_and_its_agent_gets_a_notice() {
+    pass_all(
+        "message delivery",
+        &engine::message_delivery::scenarios(),
+        || (),
+    );
+}

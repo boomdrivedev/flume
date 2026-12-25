@@ -200,6 +200,20 @@ fn place_status() -> PlaceStatus {
             drive: "local".into(),
         repository: "/r".into(),
         address: None,
+        agent_address: Some("place/fix--one/0a1b2c3d".into()),
+        messages: vec![PendingMessage {
+            key: "message/place/fix--one/0a1b2c3d/1111aaaa".into(),
+            from: Some("ops".into()),
+            at: 120,
+            line: "commit lock.rs".into(),
+            handovers: vec![],
+            expired: false,
+            state: MessageState::Waiting,
+            since: 120,
+            noticed_at: None,
+            read: None,
+            waits: Some(MessageWaits::NextNotice { at: 720 }),
+        }],
         claims_origin: None,
         kind: "fix".into(),
         version: 1,
@@ -645,6 +659,7 @@ fn place_status() -> PlaceStatus {
                 expires_at: Some(605_220),
                 number: Some(3),
                 owed: vec![OwedTo {
+noticed_at: None,
                     recipient: "operator".into(),
                     expired: true,
                     known: false,
@@ -704,6 +719,7 @@ fn place_status() -> PlaceStatus {
                 expires_at: Some(604_930),
                 number: Some(4),
                 owed: vec![OwedTo {
+noticed_at: None,
                     recipient: "operator".into(),
                     expired: false,
                     known: true,
@@ -932,6 +948,16 @@ fn holding_start() -> HoldingStart {
 
 fn host_status() -> HostStatus {
     HostStatus {
+        undelivered: vec![UndeliveredMessage {
+            address: "place/fix--two/0a1b2c3d".into(),
+            key: "message/place/fix--two/0a1b2c3d/2222bbbb".into(),
+            from: Some("ops".into()),
+            at: 120,
+            line: "main has moved".into(),
+            expired: false,
+            told: true,
+            confirm: "flume confirm --recipient place/fix--two/0a1b2c3d message/place/fix--two/0a1b2c3d/2222bbbb".into(),
+        }],
         expired: vec![ExpiredEnd {
             place: PlaceId::new("/r/places/fix--one"),
             key: "stall/120".parse().unwrap(),
@@ -1351,6 +1377,7 @@ pub fn full() -> Vec<(&'static str, Answer)> {
                 place: place.clone(),
                 status: Some(place_status()),
                 tidy: Some(tidied()),
+                key: Some("message/place/fix--one/0a1b2c3d/1111aaaa".into()),
             },
         ),
         (
@@ -1438,6 +1465,14 @@ pub fn full() -> Vec<(&'static str, Answer)> {
                     expired: false,
                 }],
                 left_owed: vec!["message/east/planner/1a2b3c4d".into()],
+                not_handed: vec![NotHanded {
+                    key: "message/east/planner/2a3b4c5d".into(),
+                    why: "the store is shut".into(),
+                }],
+                cannot_read: vec![StoreUnread {
+                    drive: Some("east".into()),
+                    why: "the store is shut".into(),
+                }],
             },
         ),
         (
@@ -1531,12 +1566,6 @@ pub fn full() -> Vec<(&'static str, Answer)> {
                     key: "stage/code/1/ended-short".parse().unwrap(),
                     what: "code delivered".into(),
                 }],
-            },
-        ),
-        (
-            "taken",
-            Answer::Taken {
-                words: Some("ops messages east/planner:\nthe nightly job failed".into()),
             },
         ),
         (
@@ -3309,6 +3338,12 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "inbox.messages[].drive",
             "inbox.messages[].words",
             "inbox.left_owed",
+            "inbox.not_handed",
+            "inbox.not_handed[].key",
+            "inbox.not_handed[].why",
+            "inbox.cannot_read",
+            "inbox.cannot_read[].drive",
+            "inbox.cannot_read[].why",
         ],
     ),
     (
@@ -3713,7 +3748,6 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "held.standing.terminal",
         ],
     ),
-    ("taken", &["taken", "taken.words"]),
     (
         "messaged",
         &[

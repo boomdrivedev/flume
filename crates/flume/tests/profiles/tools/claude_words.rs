@@ -7,7 +7,8 @@
 //! (claude-codes-profile-maps-flumes-modes-to-its-permission-modes); how it
 //! keeps and resumes a session, which its carry rests on; how it names a
 //! session it runs, which its live rests on; how it takes its own settings
-//! by `--settings`, the keys the profile reserves and the `attribution` the
+//! by `--settings`, the inbox its session takes a notice by, the keys the
+//! profile reserves and the `attribution` the
 //! docs give as their example, `effortLevel` among those keys; the efforts
 //! its `--effort` takes and the variable it reads over them; the input each
 //! of its hook events hands the plugin's hooks and how it reads their
@@ -19,7 +20,7 @@
 //! again. No agent runs.
 
 use flume::profiles::agent::claude::{
-    self, carry, effort, hook, limit, live, mode, paste, settings, withheld, wrapper,
+    self, carry, effort, hook, inbox, limit, live, mode, paste, settings, withheld, wrapper,
 };
 use std::path::{Path, PathBuf};
 
@@ -149,6 +150,18 @@ fn the_pinned_release_takes_own_settings_as_the_profile_passes_them() {
     assert!(
         missing.is_empty(),
         "Claude Code {version}, at {}, does not hold the fragments its own settings' way rests on:\n{}",
+        program.display(),
+        missing.join("\n")
+    );
+}
+
+/// The agent-profile spec's scenario "The pinned release's inbox read".
+#[test]
+fn the_pinned_release_holds_the_inbox_a_notice_is_posted_to() {
+    let (missing, program, version) = missing(&inbox::fragments());
+    assert!(
+        missing.is_empty(),
+        "Claude Code {version}, at {}, does not hold the fragments the inbox a notice is posted to rests on:\n{}",
         program.display(),
         missing.join("\n")
     );

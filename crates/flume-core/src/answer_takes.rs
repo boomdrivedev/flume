@@ -18,9 +18,7 @@
 //! goes on in that session; where nothing was sent, or the agent still
 //! waits for input once a sending's receipt could be read, flume lets the
 //! take go, and the next answer takes the stop-short. An answer is never
-//! typed twice: a sending put on the agent's start that its program has
-//! not taken is taken back in the write that lets the take go, and an
-//! agent read neither way keeps its take until it lapses. A take on
+//! typed twice: an agent read neither way keeps its take until it lapses. A take on
 //! another host, and one written before that names no command, holds until
 //! it lapses, and the settle that reads it lapsed lets it go.
 
@@ -112,9 +110,6 @@ enum Reached {
     Yes(Seconds),
     /// They did not, and never will from this take.
     No,
-    /// They were put on its start for its program to take, which the
-    /// write that settles the take reads.
-    Put,
     /// Nothing reads it either way yet.
     Unread,
 }
@@ -157,9 +152,7 @@ impl Engine {
     /// Settles `take`, whose command ended, on the stop-short `key`: a take
     /// whose words a fresh agent or a resume carries is let go, since the
     /// write that records them starts it; one handed to the agent kept open
-    /// is read there. A sending put on the agent's start decides it, taken
-    /// back where its program never took it; otherwise a take never sent
-    /// is let go, and a sent one is recorded where the agent's own record
+    /// is read there. A take never sent is let go, and a sent one is recorded where the agent's own record
     /// read the words received, or, where its profile builds no such
     /// record, the agent works or asks, and let go where the agent ended,
     /// or still waits once a sending's receipt could be read. The write
@@ -176,9 +169,6 @@ impl Engine {
         let handed = handed_start(held, key, take);
         let reached = match &handed {
             None => Reached::No,
-            Some((_, start, words)) if start.messages.iter().any(|put| put.words == *words) => {
-                Reached::Put
-            }
             Some((_, start, words)) => match take.sent {
                 None => Reached::No,
                 Some(sent) => self.take_reached(id, start, words, sent),
@@ -205,20 +195,17 @@ impl Engine {
                 return Step::Keep(false);
             };
             end.claim = None;
-            let mut sent = match reached {
+            let sent = match reached {
                 Reached::Yes(sent) => Some(sent),
                 _ => None,
             };
-            if let Some((index, start, words)) = &handed {
+            if let Some((index, start, _)) = &handed {
                 if let Some(own) = held.stages[*index]
                     .start
                     .as_mut()
                     .filter(|own| own.identity == start.identity)
                 {
                     own.handing = None;
-                    if let Some(at) = own.messages.iter().position(|put| put.words == *words) {
-                        sent = own.messages.remove(at).taken_at;
-                    }
                 }
             }
             if let (Some(sent), Some(kept), Some(ask)) = (sent, &kept, &ask) {

@@ -489,6 +489,8 @@ pub struct FakeDriveStores {
     /// The versions each store speaks that a test gave them all, those
     /// opened later among them; flume-events' spoken versions otherwise.
     spoken: Mutex<Option<Vec<u32>>>,
+    /// Why the list of the drives cannot be read, while a test has it so.
+    unlisted: Mutex<Option<String>>,
 }
 
 impl Default for FakeDriveStores {
@@ -505,7 +507,14 @@ impl FakeDriveStores {
             stores: Mutex::new(BTreeMap::from([(LOCAL_DRIVE.to_string(), local)])),
             host: Arc::new(FakeDriveStore::new(&format!("flume_{HOST_STORE}"))),
             spoken: Mutex::default(),
+            unlisted: Mutex::default(),
         }
+    }
+
+    /// The list of the drives cannot be read, for `reason`, or can again
+    /// where none; each store is read as before.
+    pub fn unlisted(&self, reason: Option<&str>) {
+        *lock(&self.unlisted) = reason.map(str::to_string);
     }
 
     /// Every store open, the store of the host among them, speaks the
@@ -587,6 +596,9 @@ impl DriveStores for FakeDriveStores {
     }
 
     fn drives(&self) -> Result<Vec<String>, String> {
+        if let Some(reason) = &*lock(&self.unlisted) {
+            return Err(reason.clone());
+        }
         Ok(lock(&self.stores).keys().cloned().collect())
     }
 }

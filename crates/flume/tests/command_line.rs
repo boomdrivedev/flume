@@ -244,29 +244,61 @@ fn a_command_that_does_not_reach_flume_host_acts_on_nothing() {
     );
 }
 
+/// The command-line spec's scenario "The option refused".
 #[test]
-fn tell_runs_as_message() {
-    // For a caller not yet moved to `message`, `flume tell` runs as
-    // `flume message`: the agent receives the words, the answer is the one
-    // `flume message` gives, its act `message`, and the help lists
-    // `message` alone.
+fn message_takes_no_bound() {
+    // A message waits as long as its agent takes to read it, so `flume
+    // message` knows no `--within`: it exits with a usage error naming the
+    // option and records nothing, and its help names `flume inbox` and no
+    // bound.
     let world = World::new();
     let id = world
         .begun("build", Some(Deliverable::Commits), "one")
         .expect("build begun");
-    let work = World::identity("build", "one", "work", 1);
     let place = &id.to_string();
-    let told = answered(&world, &["tell", place, "go on", "--json"]);
-    assert_eq!(
-        world.terminal.sent_to(&work).last().map(String::as_str),
-        Some("go on")
+    let (text, code) = run(&world, &["message", place, "words", "--within", "1m"]);
+    assert_eq!(code, 2, "{text}");
+    assert!(text.contains("--within"), "{text}");
+    // The next message is the only one its address holds.
+    let messaged = acted(
+        answered(&world, &["message", place, "go on", "--json"]),
+        Act::Message,
     );
-    let messaged = answered(&world, &["message", place, "go on", "--json"]);
-    assert_eq!(
-        serde_json::to_value(&told).expect("tell's answer"),
-        serde_json::to_value(&messaged).expect("message's answer")
+    assert_eq!(messaged.messages.len(), 1, "{:?}", messaged.messages);
+    let words = help(&world, "message");
+    assert!(words.contains("`flume inbox`"), "{words}");
+    assert!(!words.contains("--within"), "{words}");
+}
+
+#[test]
+fn tell_runs_as_message() {
+    // For a caller not yet moved to `message`, `flume tell` runs as
+    // `flume message`: the words wait at the address of the place's agent,
+    // the answer is the one `flume message` gives, its act `message`, but
+    // for the message each records, and the help lists `message` alone.
+    let world = World::new();
+    let id = world
+        .begun("build", Some(Deliverable::Commits), "one")
+        .expect("build begun");
+    let place = &id.to_string();
+    let told = acted(
+        answered(&world, &["tell", place, "go on", "--json"]),
+        Act::Message,
     );
-    acted(told, Act::Message);
+    let lines = |status: &flume_core::PlaceStatus| {
+        status
+            .messages
+            .iter()
+            .map(|message| message.line.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(lines(&told), ["go on"]);
+    let messaged = acted(
+        answered(&world, &["message", place, "go on", "--json"]),
+        Act::Message,
+    );
+    assert_eq!(lines(&messaged), ["go on", "go on"]);
+    assert_eq!(told.agent_address, messaged.agent_address);
     let (help, code) = run(&world, &["--help"]);
     assert_eq!(code, 0, "{help}");
     let commands: Vec<&str> = help
@@ -460,9 +492,11 @@ fn a_message_to_an_address_answers_with_its_key() {
 
 #[test]
 fn a_target_names_an_address_or_a_place() {
-    // An address is a delivery at it; a place, named here by the location
-    // the fakes' world holds it at, is messaged its agent; and
-    // `./east/planner` is a place's location, never the address.
+    // The caller-acts scenario "An address and a place": an address is a
+    // delivery at it; a place, named here by the location the fakes' world
+    // holds it at, is a delivery at the address of its agent, which is
+    // typed the notice of it and none of its words; and `./east/planner`
+    // is a place's location, never the address.
     let world = World::new();
     configure_at(
         &world,
@@ -481,9 +515,19 @@ fn a_target_names_an_address_or_a_place() {
         answered(&world, &["message", place, "words", "--json"]),
         Act::Message,
     );
+    let address = world.address(&id).expect("the address of its agent");
+    let recorded: Vec<String> = message_keys(&world)
+        .into_iter()
+        .filter(|key| key.starts_with(&format!("message/{address}/")))
+        .collect();
+    assert_eq!(recorded.len(), 1, "the delivery at {address}: {recorded:?}");
     assert_eq!(
-        world.terminal.sent_to(&work).last().map(String::as_str),
-        Some("words")
+        world.terminal.sent_to(&work).last(),
+        Some(
+            &world
+                .notice(&address, &[&recorded[0]])
+                .expect("the notice of the message")
+        )
     );
     let refusal = refused(&world, &["message", "./east/planner", "words", "--json"]);
     assert!(
@@ -492,7 +536,7 @@ fn a_target_names_an_address_or_a_place() {
     );
     assert_eq!(
         message_keys(&world).len(),
-        1,
+        2,
         "a delivery at ./east/planner"
     );
 }
@@ -712,6 +756,9 @@ fn each_commands_help_says_its_words() {
         ("message", "--answers <KEY>"),
         ("message", "its agent kept open for its answer"),
         ("message", "a role's address, `<stream>/<role>`"),
+        ("message", "the words wait at the agent's address"),
+        ("message", "a notice of one line tells it"),
+        ("message", "reads them whole by `flume inbox`"),
         ("launch", "a role's address, `<stream>/<role>`, of any stream"),
         ("launch", "the answerer behind the place's stream"),
         ("launch", "A name no pane holds is sent no notice"),
@@ -762,6 +809,7 @@ fn each_commands_help_says_its_words() {
         ("hold", "partition"),
         ("retry", "partition"),
         ("message", "partition"),
+        ("message", "--within"),
         ("launch", "partition"),
         ("launch", "--caller"),
         ("inbox", "partition"),

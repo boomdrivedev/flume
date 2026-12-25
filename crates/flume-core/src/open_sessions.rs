@@ -38,7 +38,7 @@ use crate::acts::{asked, Answering, Taking};
 use crate::question_moves::take_move;
 use crate::reading::AgentReading;
 use crate::start::Starts;
-use crate::{Answer, Engine, Step, MESSAGE_BOUND};
+use crate::{Answer, Engine, Step, ANSWER_BOUND};
 use flume_seams::*;
 
 impl Engine {
@@ -66,7 +66,7 @@ impl Engine {
 
     /// Hands `words`, the answer to the question the agent `kept` holds
     /// open stopped short with, to its session as a message is handed,
-    /// within `bound`, the question then the answer; once received, in
+    /// the question then the answer; once received, in
     /// one write, records it on the stop-short's end with `act`, when it
     /// was sent and received, and who gave it and the key it named as
     /// `answering` names them, raises its start's count of answers,
@@ -83,7 +83,6 @@ impl Engine {
         kept: &Kept,
         words: &str,
         act: Act,
-        bound: Option<Seconds>,
         answering: &Answering,
     ) -> Answer {
         let at = self.host.now();
@@ -104,11 +103,10 @@ impl Engine {
             handed: true,
             asks: true,
         };
-        let claimed =
-            match self.claim_answer(id, &key, answering, bound.unwrap_or(MESSAGE_BOUND), &taking) {
-                Ok(claimed) => claimed,
-                Err(reason) => return Answer::refused(reason),
-            };
+        let claimed = match self.claim_answer(id, &key, answering, ANSWER_BOUND, &taking) {
+            Ok(claimed) => claimed,
+            Err(reason) => return Answer::refused(reason),
+        };
         let ask = match claimed.ask() {
             Some(ask) => ask.clone(),
             None => match self.store.read(id) {
@@ -116,13 +114,7 @@ impl Engine {
                 None => return Answer::refused(format!("no place {id} stands on this host")),
             },
         };
-        let handed = match self.hand(
-            id,
-            &kept.start,
-            &asked(&question, words),
-            bound,
-            answering.by.as_deref(),
-        ) {
+        let handed = match self.hand(id, &kept.start, &asked(&question, words)) {
             Ok(handed) => handed,
             Err(reason) => return Answer::refused(reason),
         };

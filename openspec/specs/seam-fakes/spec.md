@@ -579,7 +579,7 @@ The fake store SHALL give, by `read_file`, the text of each file that `write_fil
 
 ### Requirement: The fake agent's parts follow its scripts
 
-The fake agent SHALL build each part its scripts give it and degrade each other. Started, instructions, received, asking, own work, last words, send-back, guard, on-quiet and windows SHALL be built unless a script degrades them, spent always, and deliver, the mode, carry and own settings once scripted. Each part it degrades SHALL then be answered the lesser way. It SHALL pass the agent seam's parts scenarios under each of its harnesses (`a-fake-is-proved-by-its-seams-suite-alone`).
+The fake agent SHALL build each part its scripts give it and degrade each other. Started, instructions, received, asking, own work, last words, send-back, guard, on-quiet and windows SHALL be built unless a script degrades them, spent always, and the notice, the mode, carry and own settings once scripted. Each part it degrades SHALL then be answered the lesser way. It SHALL pass the agent seam's parts scenarios under each of its harnesses (`a-fake-is-proved-by-its-seams-suite-alone`).
 
 #### Scenario: The fake scripted as each harness scripts it
 
@@ -589,7 +589,7 @@ The fake agent SHALL build each part its scripts give it and degrade each other.
 #### Scenario: The fake as a new fake makes it
 
 - **WHEN** the test `a_new_fake_agent_builds_its_default_parts` asks a fake agent that no test has scripted for its parts
-- **THEN** started, instructions, received, asking, own work, last words, send-back, guard, on-quiet, windows and spent are built, and deliver, the mode, carry and own settings are degraded
+- **THEN** started, instructions, received, asking, own work, last words, send-back, guard, on-quiet, windows and spent are built, and the notice, the mode, carry and own settings are degraded
 
 ### Requirement: The fake agent scripts the models it takes
 
@@ -935,3 +935,12 @@ The fake merge queue SHALL let a test hold a branch on a check and a file since 
 
 - **WHEN** the test `the_fake_merge_queue_holds_a_branch` holds `main` with a worktree's entry and one by name, runs a round, ends the hold and runs another
 - **THEN** both wait through the first round with the hold on their records, only the worktree's inbox gives a notice, and after the hold ends no inbox gives it, no record has a hold and the second round moves them
+
+### Requirement: The fake agent scripts its channel
+
+The fake agent SHALL script whether its program gives a channel and, for each agent, that the channel is not reached and why. It SHALL keep each line posted to an agent, log each `post <identity> <line>`, and pass the agent seam's notice scenario (`a-fake-is-proved-by-its-seams-suite-alone`).
+
+#### Scenario: A channel scripted
+
+- **WHEN** the test `the_fake_agent_scripts_its_channel` posts to a new fake agent, scripts a channel and posts, then scripts it not reached and posts
+- **THEN** the first answers not reached with no channel given, the second is posted and kept, and the third answers not reached with the scripted words, each logged
