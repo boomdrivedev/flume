@@ -135,6 +135,7 @@ fn standing(of: Of, state: State) -> Result<(World, PlaceId), String> {
                     stage.counts = None;
                 }
                 held.current = None;
+                held.waiting = None;
                 held.phase = Phase::Making { by };
             });
         }

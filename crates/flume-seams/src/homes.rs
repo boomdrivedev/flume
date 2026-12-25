@@ -63,8 +63,8 @@ const fn row(
     }
 }
 
-/// Each fact of a place's state, with its home. The last eight are in
-/// their home from the first day, and no document ever holds them.
+/// Each fact of a place's state, with its home. No state holds the seven
+/// of `named_work` and `StageHeld.stopped_by`, which events alone say.
 #[rustfmt::skip]
 pub const HOMES: &[Fact] = &[
     row(1, "HeldState", "phase", Home::Drive, "PlaceCreated.act; PlaceEnded.outcome; PlaceRemoved.act; PlaceTidied", "1", "reads_back_place_created"),
@@ -117,6 +117,8 @@ pub const HOMES: &[Fact] = &[
     row(52, "PlaceRecord", "drive", Home::WorkedOut, "the drive whose store holds the PlaceLaunched", "7", "works_out_place_record_drive"),
     row(53, "PlaceRecord", "params", Home::Material, "PlaceLaunched.params_file", "2", "reads_back_the_file_of_place_launched"),
     row(54, "PlaceRecord", "claims_origin", Home::Drive, "PlaceLaunched.claims_origin", "2", "reads_back_place_launched"),
+    row(339, "PlaceRecord", "launch_id", Home::Drive, "PlaceLaunched.launch", "3", "reads_back_place_launched"),
+    row(340, "PlaceRecord", "take_up", Home::Material, "PlaceLaunched.settings_file", "2", "reads_back_the_file_of_place_launched"),
     row(55, "CheckoutHeld", "repository", Home::Host, "CheckoutRegistered.repository_path", "5", "reads_back_checkout_registered"),
     row(56, "CheckoutHeld", "folder", Home::Host, "CheckoutRegistered.folder_path", "5", "reads_back_checkout_registered"),
     row(57, "CheckoutHeld", "address", Home::Drive, "CheckoutAdded.address", "2", "reads_back_checkout_added"),
@@ -325,6 +327,7 @@ pub const HOMES: &[Fact] = &[
     row(269, "EndOf.Outlives", "since", Home::Drive, "WaitBegan.since_at", "6", "reads_back_wait_began"),
     row(270, "EndOf.Over", "over", Home::Drive, "v1.PlaceEnded.outcome, .commit", "", "a_read_joins_the_document_with_the_store"),
     row(271, "EndOf.Over", "words", Home::Drive, "PlaceEnded.words", "1", "reads_back_place_ended"),
+    row(341, "EndOf.Over", "head", Home::Drive, "PlaceEnded.head", "1", "reads_back_place_ended"),
     row(272, "EndOf.Nothing", "words", Home::Drive, "PlaceEnded.words", "1", "reads_back_place_ended"),
     row(273, "EndOf.Nothing", "head", Home::Drive, "PlaceEnded.head", "1", "reads_back_place_ended"),
     row(274, "Phase.Over", "over", Home::Drive, "v1.PlaceEnded.outcome, .commit", "", "a_read_joins_the_document_with_the_store"),

@@ -172,11 +172,11 @@ mod tests {
         assert!(read_span(&format!("{}h", u64::MAX)).is_err(), "past a u64");
     }
 
-    /// A stage and its start held before stages kept their count read as
-    /// counting nothing earlier: the stage has no count, so its next start
-    /// begins one, and the start counts from its own point.
+    /// A stage and its start with no count count nothing earlier: the
+    /// stage's next start begins one, and the start counts from its own
+    /// point.
     #[test]
-    fn a_start_written_before_counts_from_itself() {
+    fn a_start_with_no_count_counts_from_itself() {
         let stage: StageHeld = serde_json::from_value(serde_json::json!({
             "name": "code",
             "state": "ended_short",
@@ -197,6 +197,7 @@ mod tests {
                 },
                 "secret": "s3cret",
                 "program": "agent",
+                "from": {},
                 "settings": {
                     "program": "agent",
                     "model": null,
@@ -214,7 +215,7 @@ mod tests {
                 "past_limit": false
             }
         }))
-        .expect("a stage written before reads");
+        .expect("a stage reads");
         assert_eq!(stage.counts, None, "the stage counts from its next start");
         let start = stage.start.expect("its start");
         assert_eq!(start.counts, None, "the start began no count earlier");

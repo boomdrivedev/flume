@@ -98,14 +98,18 @@ fn holds(events: &[Numbered], key: &str) -> bool {
 
 /// `added`, the events one of weir's calls gave, after `events`, each
 /// numbered past the last, so a later call of the same act reads them
-/// before the store numbers them.
+/// before the store numbers them. They are this computer's, as each event
+/// read is.
 fn append(events: &mut Vec<Numbered>, added: &[weir_delivery::Event]) {
+    let last = events.last();
+    let writer = last.map_or(String::new(), |numbered| numbered.writer.clone());
     let mut next = events.last().map_or(0, |numbered| numbered.number.get());
     for event in added {
         next += 1;
         if let Ok(number) = weir_delivery::Number::new(next) {
             events.push(Numbered {
                 number,
+                writer: writer.clone(),
                 event: event.clone(),
             });
         }
@@ -424,7 +428,7 @@ fn store_owing(
     let mut place: BTreeMap<String, usize> = BTreeMap::new();
     let mut known = BTreeSet::new();
     let mut moves: BTreeMap<String, Vec<Moved>> = BTreeMap::new();
-    for Numbered { number, event } in events {
+    for Numbered { number, event, .. } in events {
         match event {
             weir_delivery::Event::Delivery(delivery) => {
                 let key = delivery.key().to_string();
@@ -621,7 +625,7 @@ pub(crate) fn unconfirmed<'a>(owing: &'a Owing, recipient: &str) -> Vec<&'a EndD
 
 /// Each delivery of [`unconfirmed`] that `recipient` has not read: handed
 /// to it by nothing but notices, since an inbox, a wait, a session's
-/// start and a batch an earlier flume typed whole each gave its words
+/// start and a batch typed whole each gave its words
 /// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
 pub(crate) fn unread<'a>(owing: &'a Owing, recipient: &str) -> Vec<&'a EndDelivery> {
     unconfirmed(owing, recipient)
@@ -806,8 +810,7 @@ pub(crate) fn owed_deliveries(
 
 /// Whether the end `at` of `held` has a delivery to record: an end with
 /// recipients whose delivery the held state does not mark recorded, of a
-/// place that holds a token, but a stall an earlier flume recorded, which
-/// is recorded once a settle has read whom it reaches
+/// place that holds a token, but a stall whose answerer could not be read
 /// (an-ends-delivery-is-committed-with-the-write-that-records-the-end).
 pub(crate) fn to_record(held: &HeldState, at: usize) -> Option<(String, Vec<String>)> {
     let end = &held.ends[at];
@@ -1526,8 +1529,7 @@ mod tests {
         assert!(due(Some(&times), waits, times.at + 10 * MINUTE));
         assert!(due(Some(&times), waits, times.at + 30 * MINUTE));
 
-        // Read by a hand-over an earlier flume recorded by `message`, and
-        // by an inbox: unconfirmed, no longer unread, never due.
+        // Read by a hand-over recorded by `message`, and by an inbox: unconfirmed, no longer unread, never due.
         engine.hand_over(
             std::slice::from_ref(&second),
             "ops",
@@ -2635,6 +2637,7 @@ mod tests {
                 };
                 Numbered {
                     number: weir_delivery::Number::new(last).unwrap(),
+                    writer: "here".into(),
                     event,
                 }
             })
@@ -2651,7 +2654,7 @@ mod tests {
         own: &[String],
     ) -> Vec<ConfirmedBy> {
         let mut by: Vec<ConfirmedBy> = vec![];
-        for Numbered { number, event } in events {
+        for Numbered { number, event, .. } in events {
             let weir_delivery::Event::Confirmation(confirmation) = event else {
                 continue;
             };

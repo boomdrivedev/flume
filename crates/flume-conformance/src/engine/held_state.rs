@@ -32,9 +32,9 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_restart_between_two_settles,
         },
         Scenario {
-            name: "held state: a change@2 place whose held state was written before statechart kinds, settled after them while its code stage repeats, runs its next repetition, verify and its submission as before, holding no statechart and no session and ticked never",
+            name: "held state: a change@2 place, settled by an engine built anew after a restart while its code stage repeats, runs its next repetition, verify and its submission, holding no statechart and no session and ticked never",
             cites: &["21", "140", "177", "S77"],
-            run: a_change_2_place_across_the_release,
+            run: a_change_2_place_across_a_restart,
         },
     ]
 }
@@ -168,9 +168,9 @@ fn a_restart_between_two_settles(_: &()) -> Outcome {
 }
 
 /// The place holds no statechart and no session, and no tick read a
-/// statechart back for it: a simple kind runs as it did before statechart
-/// kinds (flume-reads-and-runs-both-kind-formats-side-by-side).
-fn as_before(world: &World, id: &PlaceId, when: &str) -> Outcome {
+/// statechart back for it: a simple kind runs with no statechart
+/// (flume-reads-and-runs-both-kind-formats-side-by-side).
+fn runs_simply(world: &World, id: &PlaceId, when: &str) -> Outcome {
     let held = world.held(id).ok_or("the place holds no state")?;
     ensure!(held.chart.is_none(), "{when}: the place holds a statechart");
     ensure!(
@@ -185,7 +185,7 @@ fn as_before(world: &World, id: &PlaceId, when: &str) -> Outcome {
     Ok(())
 }
 
-fn a_change_2_place_across_the_release(_: &()) -> Outcome {
+fn a_change_2_place_across_a_restart(_: &()) -> Outcome {
     let world = World::new();
     world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
     launched(
@@ -202,31 +202,11 @@ fn a_change_2_place_across_the_release(_: &()) -> Outcome {
         Some(StageState::Begun),
         "code's first repetition"
     );
-    // Its held state as a release before statechart kinds wrote it: none
-    // of their fields, and read back the same
-    // (flume-reads-and-runs-both-kind-formats-side-by-side).
-    let held = world.held(&id).ok_or("the place holds no state")?;
-    let mut json = serde_json::to_value(&held).map_err(|error| error.to_string())?;
-    let document = json.as_object_mut().ok_or("the held state is no object")?;
-    ensure!(
-        !document.contains_key("chart"),
-        "the held state writes a chart"
-    );
-    let stages = document
-        .get_mut("stages")
-        .and_then(|stages| stages.as_array_mut())
-        .ok_or("the held state has no stages")?;
-    for stage in stages.iter_mut() {
-        let stage = stage.as_object_mut().ok_or("a stage is no object")?;
-        ensure!(!stage.contains_key("session"), "a stage writes a session");
-    }
-    let read: HeldState = serde_json::from_value(json).map_err(|error| error.to_string())?;
-    ensure_eq!(read, held, "the held state written before, read back");
     world.restart();
-    as_before(&world, &id, "after its launch")?;
+    runs_simply(&world, &id, "after its launch")?;
     world.tick_groups("change/plan", "plan", GROUPS, 2);
     world.engine().settle(Some(&id));
-    as_before(&world, &id, "after group 1")?;
+    runs_simply(&world, &id, "after group 1")?;
     let group = world.held(&id).ok_or("the place holds no state")?.stages[1]
         .start
         .clone()
@@ -239,7 +219,7 @@ fn a_change_2_place_across_the_release(_: &()) -> Outcome {
     );
     world.tick_groups("change/plan", "plan", GROUPS, 5);
     world.engine().settle(Some(&id));
-    as_before(&world, &id, "after every group")?;
+    runs_simply(&world, &id, "after every group")?;
     ensure_eq!(
         world.stage_state(&id, "verify"),
         Some(StageState::Begun),
@@ -247,7 +227,7 @@ fn a_change_2_place_across_the_release(_: &()) -> Outcome {
     );
     super::settling::archive(&world, "plan");
     world.engine().settle(Some(&id));
-    as_before(&world, &id, "after verify")?;
+    runs_simply(&world, &id, "after verify")?;
     ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
     Ok(())
 }

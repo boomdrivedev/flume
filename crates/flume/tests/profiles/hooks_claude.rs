@@ -8,6 +8,9 @@
 //! lets the stop through where no flume host answers. Each hook's logic
 //! is tested in-process over the fakes in `hooks.rs`.
 
+#[path = "../end_to_end/left_messages.rs"]
+mod left_messages;
+
 use super::agent_claude::fixture;
 use crate::common::*;
 use flume::profiles::place::git_worktree;

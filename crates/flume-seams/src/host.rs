@@ -576,9 +576,8 @@ impl RepositoryName {
 pub enum StreamFrom {
     /// The launch named it.
     Launch,
-    /// The intent's affinity stood in it, as an earlier version wrote:
-    /// no launch of this version gives it, and a held state that holds it
-    /// reads as written (an-upgrade-of-flume-or-sluice-starts-with-no-state).
+    /// The intent's affinity stood in it, which the event of a launch can
+    /// name and no launch of flume gives.
     Intent,
     /// The host's selector for the repository and kind.
     HostRepositoryKind,
@@ -609,9 +608,7 @@ pub struct AttachedDrive {
 /// A stream by its name, where it came from, the match of the selector
 /// that gave it, none where no selector did, and the id of the live
 /// control whose move gave it, none where no move did. Each is left out of
-/// the JSON where none and read as none where a record holds none, as one
-/// an earlier release wrote does
-/// (a-document-flume-cannot-read-is-never-taken-as-absent-or-written-over).
+/// the JSON where none.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StreamHeld {
     pub name: String,
@@ -657,8 +654,7 @@ impl std::fmt::Debug for RoomGuard {
 
 /// The settings the host's configuration gives a kind's agents in one
 /// repository and one stream, each value as the configuration wrote it,
-/// each table none when the configuration gives none, and in settings
-/// written before
+/// each table none when the configuration gives none
 /// (an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HostSettings {

@@ -390,8 +390,7 @@ impl Engine {
 
     /// The lines a stage's end carries, every line written to
     /// `made.jsonl` since its stage started: from where the stage's count
-    /// began, else from where a document written before kept them, else
-    /// from the start's own count; each as written
+    /// began, else from the start's own count; each as written
     /// (a-stage-records-what-it-makes-and-flume-carries-it-as-written).
     pub(crate) fn stage_made(&self, held: &HeldState, start: &StartHeld) -> Vec<Made> {
         let stage = held.stages.iter().find(|stage| {
@@ -790,10 +789,9 @@ fn tree_at(read: PlaceRead, head: &Revision) -> (Vec<String>, Option<String>) {
     }
 }
 
-/// How many lines of `made.jsonl` a stage's end passes over: the count a
-/// document written before kept for a repeating stage between its
-/// repetitions, else where the stage's count began, else where the
-/// start's began, so the end carries every line since the stage started.
+/// How many lines of `made.jsonl` a stage's end passes over: the stage's
+/// own `made_from` where it holds one, else where the stage's count began,
+/// else where the start's began, so the end carries every line since the stage started.
 pub(crate) fn lines_from(stage: Option<&StageHeld>, start: &StartHeld) -> usize {
     stage
         .and_then(|stage| {
@@ -856,6 +854,7 @@ pub(crate) fn shown(screen: &str) -> String {
         .trim_matches('\n')
         .to_string()
 }
+
 /// Whether `round` holds a version proposed since the ask `asked`: one that
 /// still waits, or an act of the person or the author on one, in an entry
 /// after the ask's and after the last round that the stage took, `taken`

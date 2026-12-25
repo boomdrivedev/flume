@@ -541,7 +541,7 @@ impl Joined {
             .ok_or_else(|| format!("the launch of {} named no trace", next.place.id))?;
         self.speaks(crate::drive::drive_of(&next.place))?;
         let turns = self.kept.turn_of(&next.place.id.0);
-        let _turn = turns.lock().unwrap_or_else(PoisonError::into_inner);
+        let one = turns.lock().unwrap_or_else(PoisonError::into_inner);
         self.let_go_left(Some(&next.place.id), &writes)?;
         if self.find(&next.place.id)?.is_some() {
             return Err(format!("the place {} already stands", next.place.id));
@@ -562,6 +562,7 @@ impl Joined {
         changes::unsaid(next, &mut state.held);
         let version = state.written;
         self.kept.keep(&id, version, state);
+        drop(one);
         self.prove(&id);
         Ok(version)
     }
@@ -750,7 +751,7 @@ impl Joined {
     ) -> Result<Written, String> {
         self.speaks(&at.drive)?;
         let turns = self.kept.turn_of(&at.id);
-        let _turn = turns.lock().unwrap_or_else(PoisonError::into_inner);
+        let one = turns.lock().unwrap_or_else(PoisonError::into_inner);
         let stands = match self.find(&at.kept.held.place.id)? {
             Some(of) => self.state_of(&of)?,
             None => None,
@@ -764,6 +765,7 @@ impl Joined {
         self.commit(&at.id, &at.drive, changed.written, with)?;
         let version = changed.state.written;
         self.kept.keep(&at.id, version, changed.state);
+        drop(one);
         self.prove(&at.id);
         Ok(Written::Written { version })
     }

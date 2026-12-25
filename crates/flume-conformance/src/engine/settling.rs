@@ -695,11 +695,7 @@ fn a_launch_that_died(_: &()) -> Outcome {
     let world = World::new();
     let id = World::id("fix", "one");
     launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
-    let mut held = world.held(&id).ok_or("no place")?;
-    held.phase = Phase::Making {
-        by: world.host.another_command(),
-    };
-    let held = world.seed(&id, held);
+    let held = world.making(&id, world.host.another_command());
     world.settle(&id);
     ensure!(
         world.held(&id).is_some(),

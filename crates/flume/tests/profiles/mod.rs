@@ -10,6 +10,7 @@ mod built_in;
 mod change_openspec;
 mod claims_boom;
 mod drive_livestore;
+mod held_status;
 mod hooks;
 mod hooks_claude;
 mod inbox_millpond;

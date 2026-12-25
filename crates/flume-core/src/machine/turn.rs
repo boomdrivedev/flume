@@ -36,6 +36,9 @@ pub struct Given<'a> {
 pub struct Turn<'a> {
     state: PlaceState,
     given: Given<'a>,
+    /// The time of the place's newest event before the turn, zero before its
+    /// launch.
+    last_event: Seconds,
     /// The events for the store of the place's drive.
     events: Vec<Event>,
     /// The events for the host's own store.
@@ -344,9 +347,8 @@ fn recipients_source(of: Option<&RecipientsFrom>) -> v10::RecipientsSource {
     };
     match of {
         None | Some(RecipientsFrom::Launch) => named(v10::RecipientsFrom::Launch, None, None),
-        Some(RecipientsFrom::Environment | RecipientsFrom::PlaceAgent) => {
-            named(v10::RecipientsFrom::Environment, None, None)
-        }
+        Some(RecipientsFrom::Environment) => named(v10::RecipientsFrom::Environment, None, None),
+        Some(RecipientsFrom::PlaceAgent) => named(v10::RecipientsFrom::PlaceAgent, None, None),
         Some(RecipientsFrom::Session) => named(v10::RecipientsFrom::Session, None, None),
         Some(RecipientsFrom::Answerer { source }) => {
             named(v10::RecipientsFrom::Answerer, None, Some(source))
@@ -365,6 +367,7 @@ fn launch_event(
     id: &str,
     lease: Option<&LeaseFacts>,
     params: Option<&str>,
+    base_from: BaseFrom,
     given: &Given,
     texts: &mut Texts,
 ) -> v10::PlaceLaunched {
@@ -399,7 +402,7 @@ fn launch_event(
         at: rfc3339_of(next.trace.as_ref().map_or(given.now, |trace| trace.from)).into(),
         base: place.base.clone().into(),
         base_revision: place.base_revision.0.clone().into(),
-        base_source: enumed(&place.base_from.unwrap_or(BaseFrom::NoOrigin)),
+        base_source: enumed(&base_from),
         binding: binding(&place.binding),
         branch: place.branch.clone().into(),
         brief: place.brief.as_deref().map(|brief| texts.text(brief)).into(),
@@ -576,6 +579,7 @@ pub struct Start {
 impl<'a> Turn<'a> {
     pub fn new(state: PlaceState, given: Given<'a>) -> Turn<'a> {
         Turn {
+            last_event: state.last,
             state,
             given,
             events: vec![],
@@ -602,7 +606,14 @@ impl<'a> Turn<'a> {
             materials: BTreeMap::new(),
             drawn: 0,
         };
-        let launched = launch_event(next, &id, lease, params, &given, &mut texts);
+        let unnamed = |what: &str| format!("the launch of {} does not say {what}", place.id);
+        let base_from = place
+            .base_from
+            .ok_or_else(|| unnamed("where its base was read"))?;
+        if place.recipients_from.is_none() && !place.recipients.is_empty() {
+            return Err(unnamed("where its recipients come from"));
+        }
+        let launched = launch_event(next, &id, lease, params, base_from, &given, &mut texts);
         let event = Event::from(launched);
         let with = With {
             made: &texts.materials,
@@ -611,6 +622,7 @@ impl<'a> Turn<'a> {
         let state = PlaceState::build(&place.drive, [&event], [], &with)
             .ok_or_else(|| format!("the launch of {} makes no place", place.id))?;
         Ok(Turn {
+            last_event: 0,
             state,
             events: vec![event],
             local: vec![],
@@ -622,6 +634,10 @@ impl<'a> Turn<'a> {
 
     pub fn now(&self) -> Seconds {
         self.given.now
+    }
+
+    pub(super) fn last_event(&self) -> Seconds {
+        self.last_event
     }
 
     pub fn state(&self) -> &PlaceState {
@@ -979,7 +995,7 @@ impl<'a> Turn<'a> {
         );
     }
 
-    pub fn checkout_added(&mut self, at: usize, checkout: &CheckoutHeld) {
+    pub fn checkout_added(&mut self, at: usize, checkout: &CheckoutHeld, from: BaseFrom) {
         drive!(
             self,
             CheckoutAdded {
@@ -988,9 +1004,7 @@ impl<'a> Turn<'a> {
                 binding: binding(&checkout.binding),
                 checkout: whole(at),
                 revision: checkout.revision.0.clone(),
-                source: enumed::<v10::BaseSource>(
-                    &checkout.base_from.unwrap_or(BaseFrom::NoOrigin)
-                ),
+                source: enumed::<v10::BaseSource>(&from),
             }
         );
     }
@@ -1170,13 +1184,7 @@ impl<'a> Turn<'a> {
 
     /// What a look read of what the stage at `index` waits beside.
     pub fn waits_beside(&mut self, index: usize, room: &RoomWait) {
-        let left = room.left.as_ref().map(|_| LEFT);
-        self.conversation_processes(
-            index,
-            &room.live,
-            room.live_unread.as_deref(),
-            left.as_ref(),
-        );
+        self.conversation_processes(index, &room.live, room.live_unread.as_deref());
     }
 
     pub fn room_wait_ended(&mut self, index: usize) {
@@ -1642,15 +1650,12 @@ impl<'a> Turn<'a> {
     }
 
     pub fn account_changed(&mut self, pool: &str, of: &AccountMove) {
-        let (on, stage) = match &of.on {
-            MoveOn::Stage { stage } => (v10::AccountOn::Stage, Some(stage.clone())),
-            MoveOn::Intent { .. } => (v10::AccountOn::Launch, None),
-        };
+        let MoveOn::Stage { stage } = &of.on;
         drive!(
             self,
             AccountChanged {
-                on: on,
-                stage: stage,
+                on: v10::AccountOn::Stage,
+                stage: Some(stage.clone()),
                 pool: pool.to_string(),
                 from: of.from.clone(),
                 to: of.to.clone(),
@@ -2178,7 +2183,6 @@ impl<'a> Turn<'a> {
         terminal: Option<&str>,
         printed: Option<&str>,
     ) {
-        let terminal = terminal.unwrap_or(super::state::NO_TERMINAL);
         let (run_id, resume) = (self.run(index), self.resume(index));
         let secret_file = self.hidden(&secret.0);
         let printed = printed.map(|printed| self.hidden(printed));
@@ -2189,7 +2193,7 @@ impl<'a> Turn<'a> {
                 resume: resume,
                 run_id: run_id,
                 secret_file: secret_file,
-                terminal: terminal.to_string(),
+                terminal: terminal.map(str::to_string),
             }
         );
     }
@@ -2313,7 +2317,6 @@ impl<'a> Turn<'a> {
         index: usize,
         live: &[LiveProcess],
         unread: Option<&str>,
-        left: Option<&LiveProcess>,
     ) {
         let process = |of: &LiveProcess| host::v1::Process {
             pid: i64::from(of.pid).into(),
@@ -2323,10 +2326,9 @@ impl<'a> Turn<'a> {
         local!(
             self,
             ConversationProcessesRead {
-                left: left.map(|of| host::v1::ProcessOrNoneInner {
-                    pid: i64::from(of.pid).into(),
-                    started_at: time(of.started).into(),
-                }),
+                // No look reads the process that an agent left in its pane
+                // has; whether one is there, each look asks the terminal.
+                left: None,
                 processes: live.iter().map(process).collect::<Vec<_>>(),
                 stage: stage,
                 unread_words: unread.map(str::to_string),
@@ -2348,16 +2350,14 @@ impl<'a> Turn<'a> {
         );
     }
 
-    pub fn agent_left(&mut self, index: usize, process: &LiveProcess) {
+    pub fn agent_left(&mut self, index: usize) {
         let (run_id, end) = (self.run(index), self.state.newest_end(index));
         local!(
             self,
             AgentLeft {
                 end: end,
-                process: host::v1::Process {
-                    pid: i64::from(process.pid).into(),
-                    started_at: time(process.started).into(),
-                },
+                // No look reads which process it is.
+                process: None,
                 run_id: run_id,
             }
         );
@@ -2371,10 +2371,6 @@ fn read_entry(of: Option<&BoomEntry>) -> Option<i64> {
         _ => None,
     }
 }
-
-/// The process that a stage's agent left in its last start's pane, whose
-/// number no look of the core reads.
-const LEFT: LiveProcess = LiveProcess { pid: 1, started: 0 };
 
 /// How a program ended, in the host's store's word.
 fn exit_kind(exit: &Exit) -> &'static str {

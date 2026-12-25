@@ -50,7 +50,14 @@ pub fn write(turn: &mut Turn, next: &HeldState) -> Result<(), String> {
     looks(turn, next);
     let mut told = turn.state().held.clone();
     unsaid(next, &mut told);
-    match differences(&told, &traced(next, &told)) {
+    let next = &traced(next, &told);
+    // The events of the write have its time. A time that the decision read
+    // since the place's last event, for what these events say, is that time.
+    let read = turn.last_event()..=turn.now();
+    let one_time = |told: &serde_json::Value, next: &serde_json::Value| {
+        told.as_u64() == Some(turn.now()) && next.as_u64().is_some_and(|at| read.contains(&at))
+    };
+    match differences_but(&told, next, &one_time) {
         differ if differ.is_empty() => Ok(()),
         differ => Err(format!(
             "no event says what the change of the place {} makes of {}",
@@ -86,7 +93,13 @@ pub fn launch<'a>(
     let mut turn = Turn::launching(next, lease, params, given)?;
     turn.registered(&next.place.id, &next.place.repository, &next.place.location);
     for (at, checkout) in next.place.checkouts.iter().enumerate() {
-        turn.checkout_added(at, checkout);
+        let from = checkout.base_from.ok_or_else(|| {
+            format!(
+                "the launch of {} does not say where the base of its checkout of {} was read",
+                next.place.id, checkout.repository
+            )
+        })?;
+        turn.checkout_added(at, checkout, from);
         turn.checkout_registered(at, &checkout.repository, &checkout.folder);
     }
     turn.act_started(v10::ActKind::CreatePlace, None, MAKES);
@@ -698,31 +711,33 @@ fn stage(turn: &mut Turn, next: &HeldState, index: usize) {
             .refused_part
             .as_ref()
             .or(stage.refused_setting.as_ref());
-        let words = words.cloned().unwrap_or_default();
-        turn.stage_refused(
-            index,
-            stage.refused_part.as_deref(),
-            stage.refused_setting.as_deref(),
-            &words,
-        );
+        if let Some(words) = words.cloned() {
+            turn.stage_refused(
+                index,
+                stage.refused_part.as_deref(),
+                stage.refused_setting.as_deref(),
+                &words,
+            );
+        }
     }
     if stage.state == StageState::WaitingForRoom {
-        room(turn, index, stage);
+        if let Some(waits) = &stage.room {
+            room(turn, index, stage, waits);
+        }
     }
     session(turn, index, stage);
 }
 
 /// The stage's wait for room begun, or what a look read of what it waits
 /// beside.
-fn room(turn: &mut Turn, index: usize, stage: &StageHeld) {
-    let room = stage.room.clone().unwrap_or_default();
+fn room(turn: &mut Turn, index: usize, stage: &StageHeld, room: &RoomWait) {
     let held = turn.stages[index].room.clone();
     let stands = turn.stages[index].state == StageState::WaitingForRoom;
     let same = held.as_ref().is_some_and(|held| {
         (held.order, &held.words, &held.carry) == (room.order, &room.words, &room.carry)
     });
     if !stands || !same {
-        turn.room_wait(index, &room, stage.counts.as_ref());
+        turn.room_wait(index, room, stage.counts.as_ref());
         return;
     }
     let looked = held.is_some_and(|held| {
@@ -734,7 +749,7 @@ fn room(turn: &mut Turn, index: usize, stage: &StageHeld) {
             )
     });
     if looked {
-        turn.waits_beside(index, &room);
+        turn.waits_beside(index, room);
     }
 }
 
@@ -764,6 +779,7 @@ fn begin(turn: &mut Turn, next: &HeldState, index: usize, start: &StartHeld) {
 fn start_file(start: &StartHeld) -> StartFile {
     StartFile {
         repository: start.identity.repository.clone(),
+        program: start.program.clone(),
         settings: start.settings.clone(),
         start_record: start.start_record.clone(),
         from: start.from.clone(),
@@ -783,7 +799,6 @@ fn resume_file(start: &StartHeld) -> ResumeFile {
     let resume = start.resumes.last();
     ResumeFile {
         start: start_file(start),
-        program: start.program.clone(),
         account: start.account.clone(),
         session: start.session.clone(),
         stream: start.stream.clone(),
@@ -841,7 +856,7 @@ fn session(turn: &mut Turn, index: usize, stage: &StageHeld) {
         (of.left_in_pane, closed)
     };
     if left(end) != left(&was) && left(end) != (false, false) {
-        turn.agent_left(index, &LiveProcess { pid: 0, started: 0 });
+        turn.agent_left(index);
     }
 }
 
@@ -1131,7 +1146,8 @@ fn waits(turn: &mut Turn, next: &HeldState) {
                 Act::Done => "drop",
                 _ => "answer",
             }),
-            since: on.since.unwrap_or(turn.now()), // the wait begins in this turn
+            // One with no time begins in this turn.
+            since: on.since.unwrap_or(turn.now()),
             words: on.words.clone(),
             ..Wait::default()
         });
@@ -1413,28 +1429,48 @@ fn stage_unsaid(stage: &StageHeld, told: &mut StageHeld) {
 
 /// Each fact in which `told` is not `next`, by its path.
 pub fn differences(told: &HeldState, next: &HeldState) -> Vec<String> {
+    differences_but(told, next, &|_, _| false)
+}
+
+/// Whether two values that differ say one thing all the same.
+type Same<'a> = &'a dyn Fn(&serde_json::Value, &serde_json::Value) -> bool;
+
+/// [`differences`] but for those that are the `same`.
+fn differences_but(told: &HeldState, next: &HeldState, same: Same) -> Vec<String> {
     if told == next {
         return vec![];
     }
     let json = |of: &HeldState| serde_json::to_value(of).unwrap_or_default();
     let mut found = vec![];
-    differ("", &json(told), &json(next), &mut found);
-    if found.is_empty() {
+    let passed = std::cell::Cell::new(false);
+    let same = |told: &serde_json::Value, next: &serde_json::Value| {
+        let same = same(told, next);
+        passed.set(passed.get() || same);
+        same
+    };
+    differ("", &json(told), &json(next), &same, &mut found);
+    if found.is_empty() && !passed.get() {
         found.push("a fact that its document leaves out".to_string());
     }
     found
 }
 
 /// Adds to `found` each path under `path` at which `told` and `next`
-/// differ.
-fn differ(path: &str, told: &serde_json::Value, next: &serde_json::Value, found: &mut Vec<String>) {
+/// differ and are not the `same`.
+fn differ(
+    path: &str,
+    told: &serde_json::Value,
+    next: &serde_json::Value,
+    same: Same,
+    found: &mut Vec<String>,
+) {
     use serde_json::Value::{Array, Null, Object};
     let under = |key: &str| match path {
         "" => key.to_string(),
         path => format!("{path}.{key}"),
     };
     match (told, next) {
-        (told, next) if told == next => {}
+        (told, next) if told == next || same(told, next) => {}
         (Object(told), Object(next)) => {
             let keys: std::collections::BTreeSet<&String> =
                 told.keys().chain(next.keys()).collect();
@@ -1444,13 +1480,14 @@ fn differ(path: &str, told: &serde_json::Value, next: &serde_json::Value, found:
                     &under(key),
                     told.unwrap_or(&Null),
                     next.unwrap_or(&Null),
+                    same,
                     found,
                 );
             }
         }
         (Array(told), Array(next)) if told.len() == next.len() => {
             for (at, (told, next)) in told.iter().zip(next).enumerate() {
-                differ(&under(&at.to_string()), told, next, found);
+                differ(&under(&at.to_string()), told, next, same, found);
             }
         }
         _ => found.push(shown(path, told, next)),

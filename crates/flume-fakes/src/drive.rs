@@ -371,6 +371,7 @@ impl FakeDriveStore {
             given.push(weir_delivery::Numbered {
                 number: weir_delivery::Number::new(number)
                     .map_err(|refused| refused.to_string())?,
+                writer: "here".to_string(),
                 event: read?,
             });
         }

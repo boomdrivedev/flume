@@ -773,6 +773,7 @@ impl DriveStore for LiveStoreDrive {
                     .map_err(|refused| format!("the event {} {refused}", event.name))?;
                 Ok(weir_delivery::Numbered {
                     number,
+                    writer: event.client_id,
                     event: read,
                 })
             })

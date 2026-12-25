@@ -458,8 +458,10 @@ pub(crate) fn record_ends(next: &mut HeldState, now: Seconds) -> std::ops::Range
             continue;
         };
         let ended = match stage.state {
+            // The stop-short of a hibernated agent that has its answer waits
+            // for the resume, and is no end again.
+            StageState::EndedShort => start.hibernated.is_none() || stage.untaken.is_none(),
             StageState::Delivered
-            | StageState::EndedShort
             | StageState::Finished
             | StageState::Lost
             | StageState::NeverBegun

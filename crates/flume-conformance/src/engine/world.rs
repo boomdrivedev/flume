@@ -294,6 +294,17 @@ impl World {
         self.held(place).expect("the place that was put")
     }
 
+    /// Puts the place as the launch `by` left it while it still makes it, and
+    /// gives its held state. No event takes back that a place was made, so it
+    /// gets a history of its own.
+    pub fn making(&self, place: &PlaceId, by: String) -> HeldState {
+        self.store.again(place, |held| {
+            held.waiting = None;
+            held.phase = Phase::Making { by };
+        });
+        self.held(place).expect("the place that was put")
+    }
+
     /// A fake terminal of its own, which the resolver gives by `name` and
     /// the fake agent reads its agents in.
     pub fn other_terminal(&self, name: &str) -> Arc<FakeTerminal> {

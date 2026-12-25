@@ -354,9 +354,9 @@ enum Command {
     Inbox {
         /// The place whose ends alone are collected, named as `flume
         /// status` names one: a location, or `<kind>--<name>` in the
-        /// repository, its own document or, once it was tidied, those kept
-        /// for it, a tidied document's `<place>@<at>` naming that one
-        /// alone; every place on the host where none is named.
+        /// repository, or, once it was tidied, those kept for it, each as
+        /// `<place>@<at>`, which names that one alone; every place on the
+        /// host where none is named.
         place: Option<String>,
         /// The recipient collected for; `$FLUME_RECIPIENT`, a role's
         /// run's address, the address the standing agent whose pane it
@@ -565,9 +565,9 @@ enum Ack {
         command: Vec<String>,
     },
     /// A command stage's run's exit, which its run script tells once its
-    /// command ended: recorded in the run's folder with the start's
-    /// secret, then flume host is asked to settle the place, as an agent's
-    /// quiet asks it.
+    /// command ended: left as a message in the place's own folder with the
+    /// start's secret, then flume host is asked to settle the place, as an
+    /// agent's quiet asks it.
     Exited {
         /// The command's exit status.
         #[arg(allow_hyphen_values = true)]
@@ -967,7 +967,7 @@ impl Command {
     /// (each-command-of-flume-asks-flume-host). `flume status` asks flume
     /// host for the document it keeps, by an ask of its own; a hook's command
     /// leaves its message by itself; `flume host` is flume host; `flume
-    /// store` reads files alone; and `flume mcp`,
+    /// store` asks flume host for each store's sync by itself; and `flume mcp`,
     /// `flume relay` and `flume open` serve the process they run in, its
     /// streams or the person's windows, each act of an MCP tool being a
     /// command that asks.

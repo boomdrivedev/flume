@@ -314,30 +314,55 @@ fn a_moving_clock_leaves_each_change_said_by_its_events() {
     every.extend(engine::live_controls::scenarios());
     every.extend(engine::agent_processes::scenarios());
     every.extend(engine::sent_notes::scenarios());
-    let mut unsaid = vec![];
-    for scenario in &every {
-        flume_fakes::unsaid_changes();
-        let ran = std::panic::catch_unwind(|| {
-            flume_fakes::with_a_clock_that_moves(|| (scenario.run)(&())).err()
-        });
-        let words = match ran {
-            Ok(failure) => failure,
-            Err(panic) => panic
-                .downcast_ref::<String>()
-                .cloned()
-                .or_else(|| panic.downcast_ref::<&str>().map(|words| words.to_string())),
-        };
-        let told = words.filter(|words| {
-            words.contains("no event says") || words.contains("alone do not give its state")
-        });
-        for line in flume_fakes::unsaid_changes().into_iter().chain(told) {
-            unsaid.push(format!("  {}: {line}", scenario.name));
-        }
-    }
+    // Each thread takes the next scenario that none has. The clock and the
+    // lines that hosts log are a thread's own.
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let threads = std::thread::available_parallelism().map_or(1, |count| count.get().min(8));
+    let unsaid: Vec<String> = std::thread::scope(|scope| {
+        let each: Vec<_> = (0..threads)
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut unsaid = vec![];
+                    while let Some(scenario) =
+                        every.get(next.fetch_add(1, std::sync::atomic::Ordering::SeqCst))
+                    {
+                        unsaid.extend(unsaid_on_a_moving_clock(scenario));
+                    }
+                    unsaid
+                })
+            })
+            .collect();
+        each.into_iter()
+            .flat_map(|thread| thread.join().expect("a scenario's panic is caught"))
+            .collect()
+    });
     assert!(
         unsaid.is_empty(),
         "{} changes are said by no event on a clock that moves:\n{}",
         unsaid.len(),
         unsaid.join("\n")
     );
+}
+
+/// Each change of `scenario` that no event says, on a clock that moves.
+fn unsaid_on_a_moving_clock(scenario: &flume_conformance::Scenario<()>) -> Vec<String> {
+    flume_fakes::unsaid_changes();
+    let ran = std::panic::catch_unwind(|| {
+        flume_fakes::with_a_clock_that_moves(|| (scenario.run)(&())).err()
+    });
+    let words = match ran {
+        Ok(failure) => failure,
+        Err(panic) => panic
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| panic.downcast_ref::<&str>().map(|words| words.to_string())),
+    };
+    let told = words.filter(|words| {
+        words.contains("no event says") || words.contains("alone do not give its state")
+    });
+    flume_fakes::unsaid_changes()
+        .into_iter()
+        .chain(told)
+        .map(|line| format!("  {}: {line}", scenario.name))
+        .collect()
 }

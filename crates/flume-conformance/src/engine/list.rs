@@ -299,13 +299,7 @@ fn a_repeating_stage_and_a_place_being_made(_: &()) -> Outcome {
     );
     launched(&world.engine.launch(&launch("fix", "made", Some("x"))))?;
     let made = World::id("fix", "made");
-    phased(
-        &world,
-        &made,
-        Phase::Making {
-            by: "flume launch".into(),
-        },
-    )?;
+    world.making(&made, "flume launch".into());
     let (places, _) = list(&world)?;
     ensure_eq!(
         line_of(&places, REPOSITORY, "change--parser")?,

@@ -58,6 +58,9 @@ pub struct StartFile {
     /// The id of the place's repository on this computer, which each
     /// identity of the place's agents names.
     pub repository: String,
+    /// The program that the start runs, which can be a path that its event
+    /// may not hold.
+    pub program: String,
     pub settings: Settings,
     pub start_record: StartRecord,
     pub from: BTreeMap<String, Given>,
@@ -94,7 +97,6 @@ pub struct Hibernates {
 #[serde(default)]
 pub struct ResumeFile {
     pub start: StartFile,
-    pub program: String,
     pub account: Option<AccountHeld>,
     pub session: Option<SessionHeld>,
     pub stream: Option<String>,

@@ -691,6 +691,7 @@ impl Change<'_> {
             .iter()
             .filter(|done| told.done_of(&done.id).is_none())
         {
+            // A control that set no mark is done in this turn.
             if let Some((act, stream)) = act_in(&done.words) {
                 let at = mark_of(&done.id).map_or(self.given.now, |mark| mark.at);
                 self.control(act, drive, stream, &done.id, at)?;

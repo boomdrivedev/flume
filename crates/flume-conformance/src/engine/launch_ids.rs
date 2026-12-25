@@ -499,11 +499,7 @@ fn a_launch_with_an_id_is_finished(_: &()) -> Outcome {
     );
     launched(&world.engine.launch(&fix_of("try-started", "started")))?;
     let started = World::id("fix", "started");
-    let mut held = world.held(&started).ok_or("no place")?;
-    held.phase = Phase::Making {
-        by: "a command that is gone".into(),
-    };
-    world.seed(&started, held);
+    world.making(&started, "a command that is gone".into());
     let makes = world.place.log.count("make");
     for _ in 0..2 {
         for id in [&bare, &made, &started] {

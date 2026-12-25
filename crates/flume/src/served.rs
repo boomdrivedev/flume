@@ -95,7 +95,8 @@
 //! - `{"ask":"drives"}`: flume host answers `{"drives": [<id>, ...]}`, each
 //!   drive whose store is open, in order of its id, never `host`.
 //! - `{"ask":"deliveries","drive":<id>,"after":<n>}`: flume host answers
-//!   `{"deliveries": [{"number": <n>, "name": "v4.<Name>", "args": {...}}, ...],
+//!   `{"deliveries": [{"number": <n>, "writer": <client id>, "name":
+//!   "v4.<Name>", "args": {...}}, ...],
 //!   "settled": <n>}`, the events of version 4 that its own copy of that
 //!   drive's store committed after the number, each with its number, read
 //!   from the open store, and the number up to which that order is settled.
@@ -221,30 +222,14 @@ use weir_resident::tasks::Tasks;
 /// socket is. The tests and a host set it.
 pub const USER_SCRATCH: &str = "FLUME_USER_SCRATCH";
 
-/// The version of the lines that flume host speaks. In version 4, the asks
-/// of flume's stores name their drive. A `drives` ask gives each open
-/// store, and the document of a `read` holds a list of stores. The
-/// `repositories` ask came after version 4. That ask changes no answer
-/// that an older client reads, so the protocol stays at 4
+/// The version of the lines that flume host speaks. An ask that a version
+/// gains, or a field that an answer gains, leaves it as it is, since a
+/// client that knows neither reads what it read
 /// (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
-/// Each open store's `sync` in the document of a `read` came after it too.
-/// The document only gains that field, so the protocol stays at 4
-/// (flume-store-gives-each-open-stores-sync-read-at-the-ask). The
-/// `deliveries`, `claims`, `submitter` and `launches` asks came after it
-/// too: an older client asks none of them and reads no answer that
-/// changed, so the protocol stays at 4
-/// (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
-/// The `lines` of a `submitter` ask, and the `waiting` lines that it asks
-/// for, came after it as well. An older client sends no `lines` and gets its
-/// one answer alone, and an older flume host passes the field over and
-/// sends no `waiting` line, so the protocol stays at 4
-/// (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
-/// The `places-of` and `unanswered` asks came after it too. An older flume
-/// host refuses each as a line it cannot read, and the client then asks it
-/// `places`. In version 5, flume host runs a command that a client asks
-/// for. A flume host of version 4 says a line that it cannot read in its
-/// log, and a command's ask holds an agent's secret, so a client reads the
-/// version before it sends one ([`COMMANDS`]).
+/// From version 5 flume host runs a command that a client asks for. A
+/// command's ask holds an agent's secret, and a flume host that cannot read
+/// a line says the line in its log, so a client reads the version before it
+/// sends one ([`COMMANDS`]).
 pub const PROTOCOL: u32 = 5;
 
 /// The first version of the lines in which flume host takes a `command`
@@ -864,6 +849,7 @@ pub fn numbered_line(numbered: &weir_delivery::Numbered) -> Value {
         serde_json::from_str(&weir_delivery::json::write(&numbered.event)).unwrap_or(Value::Null);
     json!({
         "number": numbered.number.get(),
+        "writer": numbered.writer,
         "name": format!("v{}.{}", flume_seams::DELIVERIES, numbered.event.name()),
         "args": args,
     })
@@ -877,12 +863,20 @@ fn numbered_of(line: &Value) -> Result<weir_delivery::Numbered, String> {
         .and_then(Value::as_u64)
         .and_then(|number| weir_delivery::Number::new(number).ok())
         .ok_or_else(|| format!("flume host gave a delivery event with no number: {line}"))?;
+    let writer = line
+        .get("writer")
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("flume host gave a delivery event with no writer: {line}"))?;
     let args = line
         .get("args")
         .ok_or_else(|| format!("flume host gave a delivery event with no args: {line}"))?;
     let event = weir_delivery::json::read(&args.to_string())
         .map_err(|refused| format!("flume host gave a delivery event weir refuses, {refused}"))?;
-    Ok(weir_delivery::Numbered { number, event })
+    Ok(weir_delivery::Numbered {
+        number,
+        writer: writer.to_string(),
+        event,
+    })
 }
 
 /// An event of flume's store with its number, as flume host's socket writes
@@ -2403,8 +2397,9 @@ async fn send(writer: &mut Writer, line: &Value) -> Result<(), String> {
 
 /// Moves `changed` at each event in flume's state folder `state` that
 /// changes the folder, for as long as the watcher that it gives lives. It
-/// counts no event in flume's log, its locks or flume's stores. Each command
-/// of flume's writes the state of its places in the folder
+/// counts no event in flume's log, its locks or flume's stores. A hook and a
+/// run script leave their messages in the folder, and flume host writes the
+/// files of its places there
 /// (residents-learn-of-change-from-events-and-poll-once-a-minute-as-a-backstop).
 /// The watch asks the system for no event of an open. It counts no event
 /// that only says a file was opened or read ([`changes_held_state`]). Where
@@ -2495,6 +2490,10 @@ mod tests {
         made: Mutex<Vec<flume_seams::SubmitterAct>>,
         /// The store of the host the test's flume host holds open.
         host: HostSlot,
+        /// The messages that stand, and how many were taken in, which is the
+        /// stamp of the held state.
+        standing: Mutex<Vec<String>>,
+        taken: Mutex<u64>,
     }
 
     /// The store of the host the test's flume host holds open: an empty
@@ -2518,6 +2517,19 @@ mod tests {
                 gate.notified().await;
             }
             self.answer.lock().unwrap().clone()
+        }
+
+        async fn stamp(&self) -> u64 {
+            *self.taken.lock().unwrap()
+        }
+
+        /// Each message that stands goes, and the answer holds what they say.
+        async fn take_in(&self, _: Option<&str>) {
+            let said = std::mem::take(&mut *self.standing.lock().unwrap());
+            if !said.is_empty() {
+                *self.taken.lock().unwrap() += said.len() as u64;
+                *self.answer.lock().unwrap() = json!({"status": {"said": said}}).to_string();
+            }
         }
     }
 
@@ -3105,6 +3117,54 @@ mod tests {
                 Some(json!({"document": {"status": {"n": 2}}}))
             );
             assert_eq!(served.held.reads.lock().unwrap().len(), 2);
+        });
+    }
+
+    /// settling's three asks of one status after one message: each answer
+    /// holds the message, and the status is read once for the three. The
+    /// status that was kept before the message serves none of them. The same
+    /// ask while an act and a settle are held is in
+    /// `tests/profiles/held_status.rs`.
+    #[test]
+    fn a_status_ask_takes_in_each_message_that_stands_for_asks_at_once() {
+        kit::run(Setup::default(), |kit| async move {
+            let held = Arc::new(Held::default());
+            *held.answer.lock().unwrap() = r#"{"status":{"said":[]}}"#.into();
+            let served = serving(
+                kit.state().join("host.sock"),
+                held.clone(),
+                kit.tasks().scope(),
+                quiet(),
+            );
+            let ask = json!({"ask": "status"});
+            assert_eq!(
+                answer(&served, &ask).await,
+                Some(json!({"document": {"status": {"said": []}}}))
+            );
+            assert_eq!(held.reads.lock().unwrap().len(), 1);
+
+            let gate = Arc::new(tokio::sync::Notify::new());
+            *held.gate.lock().unwrap() = Some(gate.clone());
+            held.standing.lock().unwrap().push("started".into());
+            let mut asks = vec![];
+            for _ in 0..3 {
+                asks.push(client(&served.socket, &ask.to_string()).await);
+            }
+            // The clock moves only once each ask waits: one for its read, and
+            // two for that same read.
+            sleep(Duration::from_secs(1)).await;
+            assert_eq!(held.reads.lock().unwrap().len(), 2, "one read in flight");
+            *held.gate.lock().unwrap() = None;
+            gate.notify_one();
+            for mut lines in asks {
+                line(&mut lines).await.expect("its hello");
+                assert_eq!(
+                    line(&mut lines).await,
+                    Some(json!({"document": {"status": {"said": ["started"]}}}))
+                );
+            }
+            assert_eq!(held.reads.lock().unwrap().len(), 2, "the status's reads");
+            assert_eq!(*held.taken.lock().unwrap(), 1, "the messages taken in");
         });
     }
 

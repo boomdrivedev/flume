@@ -4,8 +4,10 @@ use super::*;
 use std::collections::BTreeSet;
 
 /// The fields of a place's state that hold other types' facts, or a list of
-/// them, and are no fact of their own.
-const HOLDING: [&str; 17] = [
+/// them, and are no fact of their own; and what callers asked in the change
+/// that is being decided, which no state that is read holds.
+const HOLDING: [&str; 18] = [
+    "HeldState.asks",
     "HeldState.chart",
     "HeldState.ends",
     "HeldState.place",
@@ -80,7 +82,7 @@ fn fields_of_a_state(types: &BTreeSet<&str>) -> BTreeSet<String> {
 #[test]
 fn each_fact_of_a_place_has_one_home() {
     // Each field of a place's state has one row, each row names a field but
-    // the eight that no state holds yet, and each names what gives it, the
+    // the eight that no state holds, and each names what gives it, the
     // change that moves it and the test that reads it back.
     let named: BTreeSet<String> = HOMES.iter().map(Fact::name).collect();
     assert_eq!(named.len(), HOMES.len(), "a fact with two rows");
@@ -94,7 +96,7 @@ fn each_fact_of_a_place_has_one_home() {
     }
     let to_come: BTreeSet<String> = TO_COME.map(String::from).into();
     let of_today: BTreeSet<String> = named.difference(&to_come).cloned().collect();
-    assert_eq!(of_today.len(), 317);
+    assert_eq!(of_today.len(), 320);
     let rowless: Vec<_> = fields.difference(&of_today).collect();
     let fieldless: Vec<_> = of_today.difference(&fields).collect();
     assert!(

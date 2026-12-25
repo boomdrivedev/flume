@@ -259,6 +259,7 @@ fn the_profile_reads_its_delivery_events_after_a_number() {
         let weir_delivery::Confirmed::Add(confirmed) = weir_delivery::confirm(
             &[weir_delivery::Numbered {
                 number: weir_delivery::Number::new(1).expect("a number"),
+                writer: "here".into(),
                 event: delivery.clone().into(),
             }],
             key,

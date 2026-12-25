@@ -103,3 +103,54 @@ fn a_change_to_a_state_read_leaves_the_kept_one_as_it_was() {
     read.priority = 7;
     assert_eq!(stores.held(&state.place.id), Some(was));
 }
+
+#[test]
+fn an_agent_left_in_its_pane_reads_back_after_flume_host_starts_again() {
+    // A conversation's end holds, of the agent that was let go, that flume
+    // left what the terminal brought back in its pane.
+    let (stores, _) = stores();
+    let [_, mut held, _] = <[HeldState; 3]>::try_from(states()).expect("three states");
+    let id = held.place.id.clone();
+    stores.put(&id, held.clone());
+    held.stages[0].state = StageState::EndedShort;
+    held.stages[0].end = Some(StageEnd {
+        words: Some("which form?".into()),
+        needs: Some(StopKind::NeedsAnswer),
+        open_until: Some(1_003_600),
+        ..StageEnd::default()
+    });
+    crate::held::record_ends(&mut held, 1_000_000);
+    stores.put(&id, held);
+    stores.change(&id, |held| {
+        let end = held.stages[0].end.as_mut().expect("its end");
+        end.closed = Some(SessionClosed {
+            at: 1_000_000,
+            by: ClosedBy::AgentEnded,
+            ended_at: None,
+            left_in_pane: true,
+        });
+    });
+    stores.restart();
+    let held = stores.held(&id).expect("the place");
+    let end = held.stages[0].end.as_ref().expect("its end");
+    assert!(end.closed.is_some_and(|closed| closed.left_in_pane));
+    assert!(!end.left_in_pane, "the stage's own end left none");
+}
+
+#[test]
+fn a_change_with_no_reason_is_refused() {
+    // A wait for room is said with what it waits for. A decision that has a
+    // stage wait and gives no such words is written by no event, so it is
+    // refused and the place stays as it was.
+    let (stores, _) = stores();
+    let state = held();
+    let id = state.place.id.clone();
+    stores.put(&id, state);
+    let was = stores.held(&id).expect("the place");
+    let mut next = was.clone();
+    next.stages[0].state = StageState::WaitingForRoom;
+    next.stages[0].room = None;
+    let refused = stores.refusal(&next).expect("a refusal");
+    assert!(refused.contains("no event says"), "{refused}");
+    assert_eq!(stores.held(&id), Some(was));
+}

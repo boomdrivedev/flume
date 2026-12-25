@@ -1131,7 +1131,7 @@ fn an_end_that_recorded_no_commit(_: &()) -> Outcome {
             *head = None;
         }
     }
-    world.store.put(&id, held);
+    world.store.again(&id, |of| *of = held);
     world.place.set_holds(&id.0, Holds::default());
     let kept = kept_branches(&world, &id)?;
     branch_stays(&world, &id, "fix/one", &back, kept)

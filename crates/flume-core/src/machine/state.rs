@@ -125,9 +125,6 @@ pub(crate) fn stream_set(name: &str, stream: &str, from: &str) -> String {
     )
 }
 
-/// What `AgentRegistered` names for a run that no terminal shows.
-pub const NO_TERMINAL: &str = "none";
-
 /// Why an agent gave no answer, where flume host has started since it read
 /// why.
 const UNANSWERED: &str = "its program gave no answer";
@@ -178,6 +175,8 @@ pub struct PlaceState {
     pub promotion: String,
     /// How many events of the place both stores hold.
     pub written: u64,
+    /// The time of the newest event of the place in its drive's store.
+    pub last: Seconds,
     /// Whether the launch ended as refused, with what it made still to
     /// remove.
     pub refused: bool,
@@ -390,6 +389,7 @@ fn recipients_from(of: &v10::RecipientsSource) -> RecipientsFrom {
         },
         v10::RecipientsFrom::BasePlace => RecipientsFrom::BasePlace,
         v10::RecipientsFrom::RoleRun => RecipientsFrom::RoleRun,
+        v10::RecipientsFrom::PlaceAgent => RecipientsFrom::PlaceAgent,
     }
 }
 
@@ -599,6 +599,7 @@ impl PlaceState {
             saved: None,
             promotion: spelled(&of.promotion_policy),
             written: 1,
+            last: at(&of.at),
             refused: false,
             repository: String::new(),
         }
@@ -688,6 +689,7 @@ impl PlaceState {
         let Some(at) = at else {
             return;
         };
+        self.last = at;
         crate::held::record_ends(&mut self.held, at);
     }
 
@@ -1043,23 +1045,23 @@ impl PlaceState {
                 at(&of.at)
             }
             AccountChanged(of) => {
-                let on = match (&of.on, &of.stage.0) {
-                    (v10::AccountOn::Stage, Some(stage)) => MoveOn::Stage {
-                        stage: stage.clone(),
-                    },
-                    _ => MoveOn::Intent { program: None },
-                };
-                let why = same(&of.why).unwrap_or(MoveWhy::Spent);
-                self.held.moves.push(AccountMove {
-                    on,
-                    from: of.from.to_string(),
-                    to: of.to.to_string(),
-                    why,
-                    at: at(&of.at),
-                    carried: (why == MoveWhy::Spent).then_some(*of.carried),
-                    window: of.window.0.clone(),
-                    until: at_of(&of.until_at.0),
-                });
+                // A move that the state holds is a stage's: an event that
+                // names no stage adds none.
+                if let Some(stage) = &of.stage.0 {
+                    let why = same(&of.why).unwrap_or(MoveWhy::Spent);
+                    self.held.moves.push(AccountMove {
+                        on: MoveOn::Stage {
+                            stage: stage.clone(),
+                        },
+                        from: of.from.to_string(),
+                        to: of.to.to_string(),
+                        why,
+                        at: at(&of.at),
+                        carried: (why == MoveWhy::Spent).then_some(*of.carried),
+                        window: of.window.0.clone(),
+                        until: at_of(&of.until_at.0),
+                    });
+                }
                 at(&of.at)
             }
             SessionKeptOpen(of) => {
@@ -2017,7 +2019,7 @@ impl PlaceState {
             words: text_of(files, &of.words),
             identity,
             secret: Secret::default(),
-            program: of.program.to_string(),
+            program: file.program,
             settings: file.settings,
             from,
             account,
@@ -2183,7 +2185,7 @@ impl PlaceState {
                     words: file.words.clone(),
                     identity,
                     secret: Secret::default(),
-                    program: file.program.clone(),
+                    program: file.start.program.clone(),
                     settings: made.settings,
                     from: made.from,
                     account: file.account.clone(),
@@ -2492,13 +2494,13 @@ impl PlaceState {
                 if let Some(start) = self.local_start(&of.run_id, *of.resume) {
                     start.secret = secret.unwrap_or_default();
                     start.printed = printed;
-                    if *of.terminal != *NO_TERMINAL {
+                    if let Some(profile) = of.terminal.0.clone() {
                         let from = start
                             .terminal
                             .as_ref()
                             .map_or(NamedBy::Neither, |of| of.from);
                         start.terminal = Some(ProfileHeld {
-                            profile: of.terminal.to_string(),
+                            profile,
                             from,
                         });
                     }
@@ -2558,13 +2560,11 @@ impl PlaceState {
                 let index = self.stage_at(&of.stage);
                 let Some(index) = index else { return };
                 let stage = &mut self.held.stages[index];
-                let pane = stage.start.as_ref().map(|start| start.identity.clone());
                 let Some(room) = stage.room.as_mut() else {
                     return;
                 };
                 room.live = of.processes.iter().map(process).collect();
                 room.live_unread = of.unread_words.0.clone();
-                room.left = of.left.as_ref().and(pane);
             }
             ScreenRead(of) => {
                 let screen = files.file(&of.screen_file);

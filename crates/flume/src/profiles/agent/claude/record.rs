@@ -234,7 +234,12 @@ impl Record {
         fs::read_to_string(self.file("received")).is_ok_and(|text| !text.trim().is_empty())
     }
 
+    /// The prompt of `digest` acked received, once: a message taken in
+    /// again writes nothing.
     pub fn ack_received(&self, digest: &str) -> std::io::Result<()> {
+        if self.received(digest) == Some(true) {
+            return Ok(());
+        }
         self.append("received", digest)
     }
 

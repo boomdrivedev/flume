@@ -176,19 +176,14 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_group_added_mid_stage,
         },
         Scenario {
-            name: "status: a stage that moved from a spent account gives its agent's account from the strategy, and the move with why, when and the cache lost",
-            cites: &["56", "145", "147"],
+            name: "status: a stage that moved from a spent account gives its agent's account from the strategy, and the move with why, when and the cache lost, naming no window and no end, in the JSON form and the person's",
+            cites: &["56", "61", "145", "147"],
             run: a_stage_that_moved,
         },
         Scenario {
             name: "status: a place whose code started on agent-2 from the strategy while agent-1 was spent, and whose review started on other-1 from the strategy, gives no move and the review's account from the strategy",
             cites: &["56", "147", "S80"],
             run: two_programs_of_one_place,
-        },
-        Scenario {
-            name: "status: a place whose held state an earlier version wrote, its stream from intent, the intent's move for agent and its review's start from affinity, gives each as written, in the JSON form and the person's",
-            cites: &["56", "147", "S80"],
-            run: an_intent_that_moved_for_one_program,
         },
         Scenario {
             name: "status: the host's pools give each pool's strategy and each account's agents running, bound and spent time, and no value of an account's environment",
@@ -224,16 +219,6 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "status: a code started again on work-2 once work-1 is past its threshold in 5-hour until 17:00 gives code's move with why threshold, the window and its end, in the JSON form and the person's",
             cites: &["56", "147", "185"],
             run: a_stages_move_past_a_threshold,
-        },
-        Scenario {
-            name: "status: an intent's move for agent off work-1, past its threshold in 5-hour until 17:00, to work-2, as an earlier version wrote it in a held state, is given as written with why threshold, the window and its end, in the JSON form and the person's",
-            cites: &["56", "147", "185"],
-            run: an_intents_move_past_a_threshold,
-        },
-        Scenario {
-            name: "status: a move a held state holds as an earlier release wrote it, spent with no window or end, is given as written, in the JSON form and the person's",
-            cites: &["56", "61"],
-            run: a_move_recorded_before,
         },
         Scenario {
             name: "status: an agent that took edits from the host's table gives its mode as written from host-kind, the value its profile passed and that it was read back, in the JSON form",
@@ -2495,6 +2480,19 @@ fn a_stage_that_moved(_: &()) -> Outcome {
         .retry(&id, Retry::Stage("code".into()), None, false);
     ensure!(answer.refusal().is_none(), "the retry: {answer:?}");
     let status = world.status(&id)?;
+    let json = serde_json::to_value(&status).map_err(|error| error.to_string())?;
+    ensure!(
+        json["moves"][0].get("window").is_none() && json["moves"][0].get("until").is_none(),
+        "the move in the JSON form: {}",
+        json["moves"]
+    );
+    let words = status.moves.first().map(MoveStatus::words);
+    ensure!(
+        words
+            .as_deref()
+            .is_some_and(|words| words.contains("work-1 spent,") && !words.contains("threshold")),
+        "the move in the person's form: {words:?}"
+    );
     ensure_eq!(
         status.agent.and_then(|agent| agent.account),
         Some(AccountHeld {
@@ -2569,85 +2567,6 @@ fn two_programs_of_one_place(_: &()) -> Outcome {
             Some("strategy")
         ),
         "the review's agent and its account in the JSON form"
-    );
-    Ok(())
-}
-
-/// The held state of the place `id` as an earlier version wrote it: its
-/// JSON as `change` makes it of the JSON the store holds now.
-fn as_written_before(
-    world: &World,
-    id: &PlaceId,
-    change: impl FnOnce(&mut serde_json::Value),
-) -> Outcome {
-    let held = world.held(id).ok_or("no held state")?;
-    let mut json = serde_json::to_value(&held).map_err(|error| error.to_string())?;
-    change(&mut json);
-    let held: HeldState = serde_json::from_value(json).map_err(|error| error.to_string())?;
-    world.store.put(id, held);
-    Ok(())
-}
-
-fn an_intent_that_moved_for_one_program(_: &()) -> Outcome {
-    let world = World::new();
-    two_programs(&world, None);
-    spent(&world, "work", "agent-1", world.host.now() + 3600);
-    let id = of_the_surfaces(&world, "two", "b")?;
-    code_delivered(&world, &id, "b")?;
-    let at = world.host.now();
-    let moved = serde_json::json!({
-        "on": "intent",
-        "program": "agent",
-        "from": "agent-1",
-        "to": "agent-2",
-        "why": "spent",
-        "at": at,
-    });
-    as_written_before(&world, &id, |json| {
-        json["place"]["stream"]["from"] = "intent".into();
-        json["moves"] = serde_json::json!([moved.clone()]);
-        if let Some(review) = json["stages"]
-            .as_array_mut()
-            .and_then(|stages| stages.iter_mut().find(|stage| stage["name"] == "review"))
-        {
-            review["start"]["account"]["from"] = "affinity".into();
-        }
-    })?;
-    let status = world.status(&id)?;
-    let json = serde_json::to_value(&status).map_err(|error| error.to_string())?;
-    ensure_eq!(
-        json["stream"]["from"].as_str(),
-        Some("intent"),
-        "the place's stream's source in the JSON form"
-    );
-    let mut given = moved;
-    given["cache"] = "lost".into();
-    ensure_eq!(
-        json["moves"],
-        serde_json::json!([given]),
-        "the place's moves in the JSON form"
-    );
-    ensure_eq!(
-        (
-            json["agent"]["stage"].as_str(),
-            json["agent"]["program"].as_str(),
-            json["agent"]["account"]["name"].as_str(),
-            json["agent"]["account"]["from"].as_str(),
-        ),
-        (
-            Some("review"),
-            Some("other"),
-            Some("other-1"),
-            Some("affinity")
-        ),
-        "the review's agent and its account in the JSON form"
-    );
-    let words = status.moves.first().map(MoveStatus::words);
-    ensure!(
-        words.as_deref().is_some_and(
-            |words| words.starts_with("the intent moved for agent from agent-1 to agent-2")
-        ),
-        "the move's words: {words:?}"
     );
     Ok(())
 }
@@ -3094,83 +3013,6 @@ fn a_stages_move_past_a_threshold(_: &()) -> Outcome {
             "code moved from work-1 to work-2 at {now}, work-1 past its threshold in 5-hour until {seventeen},"
         ))),
         "the move in the person's form: {words:?}"
-    );
-    Ok(())
-}
-
-fn an_intents_move_past_a_threshold(_: &()) -> Outcome {
-    let world = World::new();
-    let now = world.host.now();
-    let seventeen = now + 2 * 3600;
-    let id = fix_in(&world, None, "one")?;
-    let moved = serde_json::json!({
-        "on": "intent",
-        "program": "agent",
-        "from": "work-1",
-        "to": "work-2",
-        "why": "threshold",
-        "at": now,
-        "window": "5-hour",
-        "until": seventeen,
-    });
-    as_written_before(&world, &id, |json| {
-        json["moves"] = serde_json::json!([moved.clone()]);
-    })?;
-    let status = world.status(&id)?;
-    let json = serde_json::to_value(&status).map_err(|error| error.to_string())?;
-    let mut given = moved;
-    given["cache"] = "lost".into();
-    ensure_eq!(
-        json["moves"],
-        serde_json::json!([given]),
-        "the place's moves in the JSON form"
-    );
-    let words = status.moves.first().map(MoveStatus::words);
-    ensure!(
-        words.as_deref().is_some_and(|words| words.starts_with(&format!(
-            "the intent moved for agent from work-1 to work-2 at {now}, work-1 past its threshold in 5-hour until {seventeen},"
-        ))),
-        "the move in the person's form: {words:?}"
-    );
-    Ok(())
-}
-
-fn a_move_recorded_before(_: &()) -> Outcome {
-    let world = World::new();
-    let id = fix_in(&world, None, "one")?;
-    let before = serde_json::json!({
-        "on": "stage",
-        "stage": "code",
-        "from": "work-1",
-        "to": "work-2",
-        "why": "spent",
-        "at": world.host.now(),
-    });
-    let mut held = world.held(&id).ok_or("no held state")?;
-    held.moves
-        .push(serde_json::from_value(before.clone()).map_err(|error| error.to_string())?);
-    world.seed(&id, held);
-    let status = world.status(&id)?;
-    ensure_eq!(
-        status
-            .moves
-            .iter()
-            .map(|moved| (moved.moved.window.clone(), moved.moved.until))
-            .collect::<Vec<_>>(),
-        vec![(None, None)],
-        "the move's window and end"
-    );
-    let words = status.moves[0].words();
-    ensure!(
-        words.contains("work-1 spent,") && !words.contains("threshold"),
-        "the move in the person's form: {words}"
-    );
-    let mut given = before;
-    given["cache"] = serde_json::json!("lost");
-    ensure_eq!(
-        serde_json::to_value(&status).map_err(|error| error.to_string())?["moves"],
-        serde_json::json!([given]),
-        "the move in the JSON form"
     );
     Ok(())
 }

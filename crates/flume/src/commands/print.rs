@@ -4814,42 +4814,6 @@ mod tests {
         );
     }
 
-    /// An intent's move for its program and one with no program, each as
-    /// only an earlier version wrote it, read as written.
-    #[test]
-    fn an_intents_move_for_its_program_and_one_recorded_before() {
-        let moved = |program: Option<&str>| {
-            MoveStatus::of(&AccountMove {
-                on: MoveOn::Intent {
-                    program: program.map(str::to_string),
-                },
-                from: "agent-1".into(),
-                to: "agent-2".into(),
-                why: MoveWhy::Spent,
-                at: 54_000,
-                carried: None,
-                window: None,
-                until: None,
-            })
-        };
-        assert_eq!(
-            moved(Some("agent")).words(),
-            "the intent moved for agent from agent-1 to agent-2 at 54000, agent-1 spent, its agents after starting without agent-1's cache"
-        );
-        assert_eq!(
-            serde_json::to_value(moved(Some("agent"))).unwrap(),
-            json!({"on": "intent", "program": "agent", "from": "agent-1", "to": "agent-2", "why": "spent", "at": 54000, "cache": "lost"})
-        );
-        assert_eq!(
-            moved(None).words(),
-            "the intent moved from agent-1 to agent-2 at 54000, agent-1 spent, its agents after starting without agent-1's cache"
-        );
-        assert_eq!(
-            serde_json::to_value(moved(None)).unwrap(),
-            json!({"on": "intent", "from": "agent-1", "to": "agent-2", "why": "spent", "at": 54000, "cache": "lost"})
-        );
-    }
-
     #[test]
     fn the_hosts_pools() {
         let host = HostStatus {

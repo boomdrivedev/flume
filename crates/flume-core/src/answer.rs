@@ -510,7 +510,7 @@ pub struct PlaceStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
     /// The address of the place's agent, the role's for a role's place;
-    /// none for a base place and one launched before an agent had one
+    /// none for a base place
     /// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_address: Option<String>,
@@ -543,8 +543,7 @@ pub struct PlaceStatus {
     pub name: String,
     pub branch: String,
     pub base: String,
-    /// Where the launch read the base's revision, none for a place
-    /// launched before flume said
+    /// Where the launch read the base's revision
     /// (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_from: Option<BaseFrom>,
@@ -586,8 +585,7 @@ pub struct PlaceStatus {
     /// (a-launch-carries-its-callers-settings-holds-recipients-and-mark).
     pub recipients: Vec<String>,
     /// Where the launch took them from, the answerer behind the place's
-    /// stream with the source that declares it; none for a role's run and
-    /// a place launched before flume kept it.
+    /// stream with the source that declares it; none for a role's run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recipients_from: Option<RecipientsFrom>,
     /// The move the place waits on its caller for, and since when; none
@@ -601,7 +599,7 @@ pub struct PlaceStatus {
     pub stalled: bool,
     /// The take on the answer to the stop-short the place waits on, while
     /// one holds: the place then waits on no move of its caller's and is
-    /// never stalled. None otherwise, and in a status written before.
+    /// never stalled. None otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answer_take: Option<AnswerTake>,
     /// The stage that waits for room while a process runs the
@@ -615,7 +613,7 @@ pub struct PlaceStatus {
     pub priority: i64,
     /// Where its priority came from: its launch, an offer, the place it
     /// was launched for, a role's entry, a caller's change, or a live
-    /// control with its id; its launch in a status written before
+    /// control with its id
     /// (status-gives-each-fact-of-each-place-with-where-it-came-from).
     #[serde(default)]
     pub priority_from: PriorityHeld,
@@ -1050,22 +1048,13 @@ impl MoveStatus {
         }
     }
 
-    /// The move as a person reads it: a stage's, or an intent's, which
-    /// only an earlier version wrote, for the program whose account moved
-    /// where it names one, as that version wrote it
-    /// (an-upgrade-of-flume-or-sluice-starts-with-no-state); off an
-    /// account past its threshold with the window that held it and its
-    /// end, with whether a stage's conversation went with it where its
-    /// agent stopped at its account's usage limit.
+    /// The move as a person reads it: a move off an account past its
+    /// threshold with the window that held it and its end, and with whether
+    /// the stage's conversation went with it where its agent stopped at its
+    /// account's usage limit.
     pub fn words(&self) -> String {
         let moved = &self.moved;
-        let what = match &moved.on {
-            MoveOn::Stage { stage } => format!("{stage} moved"),
-            MoveOn::Intent {
-                program: Some(program),
-            } => format!("the intent moved for {program}"),
-            MoveOn::Intent { program: None } => "the intent moved".to_string(),
-        };
+        let MoveOn::Stage { stage } = &moved.on;
         let conversation = match moved.carried {
             Some(true) => ", its conversation with it",
             Some(false) => ", its conversation stayed behind",
@@ -1080,7 +1069,7 @@ impl MoveStatus {
             (MoveWhy::Full, ..) => "at its bound".to_string(),
         };
         format!(
-            "{what} from {} to {} at {}, {} {why}{conversation}, its agents after starting without {}'s cache",
+            "{stage} moved from {} to {} at {}, {} {why}{conversation}, its agents after starting without {}'s cache",
             moved.from, moved.to, moved.at, moved.from, moved.from
         )
     }
@@ -1367,8 +1356,8 @@ pub struct WaitingPlace {
 
 /// The role a stop-short named, in the words status gives it: handed to
 /// the role where the stop-short found work, whose work goes back with no
-/// answer, and asking it where the stop-short needs an answer or, written
-/// before, says neither
+/// answer, and asking it where the stop-short needs an answer or says
+/// neither
 /// (a-question-for-the-caller-needs-an-answer-and-found-work-is-what-a-stage-before-settles).
 pub fn to_role(needs: Option<StopKind>, role: &str) -> String {
     match needs {
@@ -1602,8 +1591,7 @@ pub struct PlaceClues {
 /// stalled and its stall reached no one, its run being its own stream's
 /// answerer or no role standing behind its stream, that stall, so status
 /// names what no one was told; each message pending at it, and each place
-/// whose work is not over that reports to it: each read at the ask, and
-/// none in a status written before.
+/// whose work is not over that reports to it: each read at the ask.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AddressStatus {
     pub address: String,
@@ -1799,8 +1787,7 @@ pub struct Queued {
 /// place's drive, tagged `paused`; its stream's room, whose bound its
 /// agents running have reached; its stream's room past what the stream's
 /// other labels hold reserved and do not use, naming those labels, tagged
-/// `kept-free`; the host's room, at the bound it names, none in a status
-/// written before; its pool's, every account that runs its program spent,
+/// `kept-free`; the host's room, at the bound it names; its pool's, every account that runs its program spent,
 /// past its threshold or at its own bound, with the soonest time one is
 /// back, none where each is only at its bound; else its turn, with how
 /// many stages ahead of it can start, tagged `turn`. The tag stays `room`
@@ -1997,7 +1984,7 @@ pub struct StreamStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pool: Option<String>,
     /// Where its pool came from, its own `pool` or the host's, none where
-    /// it has none, and in a status written before
+    /// it has none
     /// (status-gives-each-fact-of-each-place-with-where-it-came-from).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pool_from: Option<PoolFrom>,
@@ -2381,8 +2368,8 @@ pub struct StageStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub round: Option<RoundStatus>,
     /// For a stage that waits to start, the one reason that holds it,
-    /// with since when; none for any other stage, and in a status written
-    /// before (status-gives-each-fact-of-each-place-with-where-it-came-from).
+    /// with since when; none for any other stage
+    /// (status-gives-each-fact-of-each-place-with-where-it-came-from).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waits: Option<StageWait>,
 }
@@ -2546,16 +2533,15 @@ pub struct AgentStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conversation: Option<Conversation>,
     /// The session the agent opened in, with where it came from; none for
-    /// an agent opened beside a pane and for a start written before.
+    /// an agent opened beside a pane.
     #[serde(default)]
     pub session: Option<SessionHeld>,
-    /// The terminal the agent opened in, with where it came from; none
-    /// for a start written before, whose agent is in the host's.
+    /// The terminal the agent opened in, with where it came from; none is
+    /// the host's.
     #[serde(default)]
     pub terminal: Option<ProfileHeld>,
     /// The stream the agent opened in, its start's, which a live control's
-    /// move of its place leaves it in; none for a start written before,
-    /// whose agent opened in its place's stream
+    /// move of its place leaves it in; none is its place's stream
     /// (each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stream: Option<String>,

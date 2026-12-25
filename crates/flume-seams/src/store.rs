@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 /// A place's held state, joined with flume's store, with the version its
 /// document was read at.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Versioned {
     pub version: u64,
     pub state: HeldState,
@@ -299,8 +299,6 @@ pub struct DriveNotes {
 /// It keeps no stream: the place launched for notes takes its own by the
 /// host's order
 /// (flume-keeps-each-origin-on-its-host-and-reads-the-sends-at-each-watch).
-/// A document an earlier release wrote, whose origin holds `stream`, reads
-/// with that field dropped, and the next write of the notes holds none.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OriginKept {
     /// The claims profile that named the origin, as the repository's
@@ -377,18 +375,16 @@ pub struct NotesLaunch {
 /// host's clock, the bound it stated, the command running it and when it
 /// ended. A caller keeps watch while that settle runs, and until twice
 /// its bound after it ended, or after it began where its command died
-/// with no end or a document written before names no command. A host that
-/// holds none has no watch.
+/// with no end or none is named. A host that holds none has no watch.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Watched {
     pub began: Seconds,
     pub bound: Seconds,
     /// The command running the watch's settle, as held state names a
-    /// launch's making; none in a document written before.
+    /// launch's making; none where none is named.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by: Option<String>,
-    /// When the watch's settle ended, none while it runs and in a
-    /// document written before.
+    /// When the watch's settle ended, none while it runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended: Option<Seconds>,
 }
@@ -415,12 +411,10 @@ impl Watched {
 }
 
 /// An account's own document: the time it is spent until, none when it
-/// is not spent, its keys at the document's top as an earlier release
-/// wrote them; and its reading under `reading`, none when no session
+/// is not spent, its keys at the document's top; and its reading under `reading`, none when no session
 /// flume started has reported its windows
 /// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
-/// A document an earlier release wrote reads as spent with no reading;
-/// one with a reading and no spent time reads with none.
+/// One with a reading and no spent time reads as not spent.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountDocument {
     #[serde(flatten)]
@@ -435,8 +429,7 @@ pub struct AccountDocument {
 /// after flume recorded it, whether an agent that started while an
 /// earlier pause stood marked it again, so no reading ends it before its
 /// time, and the window of the account's reading whose reset the time is,
-/// where flume read none in the words; each false or none in a document
-/// written before
+/// where flume read none in the words
 /// (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another,
 /// a-held-seat-takes-no-start-before-the-reset-its-reading-names).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -107,6 +107,12 @@ impl Kept {
         }
     }
 
+    /// Why no events make `held` of the place, none where they do and stand
+    /// written.
+    pub fn refusal(&self, held: &HeldState) -> Option<String> {
+        self.joined().put(held, self.writes()).err()
+    }
+
     /// Puts the place as `change` leaves it, by events after those that it
     /// has.
     pub fn change(&self, place: &PlaceId, change: impl FnOnce(&mut HeldState)) {

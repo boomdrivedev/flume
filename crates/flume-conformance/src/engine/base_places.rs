@@ -653,10 +653,8 @@ fn the_merge_queue_refuses_the_branch(_: &()) -> Outcome {
 fn a_launch_that_died_while_making(_: &()) -> Outcome {
     let world = World::new();
     let id = spring(&world)?;
-    let mut held = world.held(&id).ok_or("no place")?;
     let by = world.host.another_command();
-    held.phase = Phase::Making { by: by.clone() };
-    let held = world.seed(&id, held);
+    let held = world.making(&id, by.clone());
     world.engine().settle(None);
     ensure!(
         world.held(&id).is_some(),
