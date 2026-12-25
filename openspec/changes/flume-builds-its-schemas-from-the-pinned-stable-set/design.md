@@ -100,6 +100,10 @@ A reader that selects by name is held to the definition by `unclassed` (`a-reade
 
 A start that the store refuses leaves its stage waiting to start, and that wait is a `v3.RoomWaitBegan`, which every store now takes or refuses. Where the store refuses the wait as well, nothing of it is written (`a-wait-for-room-begins-and-ends-in-the-store-with-the-write-that-makes-or-ends-it`). `Engine::claim` answers the store's words and leaves the stage not reached and current. A settle starts a live place's current stage that stands not reached, as it starts the first stage of a launch (`a-settle-starts-a-live-places-first-stage-that-its-launch-did-not-start`), and a statechart's session in the same way.
 
+The stage's `room`, the held record of its wait, stays on the stage that stands not reached: the conversation to carry, flume's words, and the agent left in its pane. `Engine::wait_or_due` makes the write of a wait, and where the store refuses the wait's begin it makes the same write with the stage not reached. The store reads a wait from the stage's state alone, so it begins none. The settle's start reads `room` as a start from a wait does.
+
+*Alternative*: keep the state from before the act, lost or begun. A settle could not tell a lost stage that its caller retried from one that waits on its caller, without a new field.
+
 ### Files that two finished bolts also change
 
 Two bolts reach main before this is built. They share these files with it:

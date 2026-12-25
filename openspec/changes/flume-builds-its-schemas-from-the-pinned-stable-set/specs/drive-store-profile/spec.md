@@ -89,3 +89,12 @@ The profile SHALL register every event that flume-events names with its store, s
 
 - **WHEN** the test `the_tables_give_what_the_events_mean` commits the examples of those seven events to a store of `local`
 - **THEN** the store takes each, and gives the places, offers and moves it gave before them
+
+### Requirement: The tables take a place of the older forms through its next acts
+
+The profile's tables SHALL give the fold's place after each later event of a place whose launch is `v1.PlaceLaunched` and whose first run is `v1.StageStarted`: that run's end, a change of priority, a wait for room, the next run as `v8.StageStarted`, and the place's end.
+
+#### Scenario: A place of the older forms through its next acts
+
+- **WHEN** the test `a_place_of_the_older_forms_takes_its_next_acts` commits those events one by one to a store of `local`
+- **THEN** after each the tables give the fold's place, and at the end the place holds no launch stream, the priority changed, one wait ended, runs 1 and 2 of its stage, and its end

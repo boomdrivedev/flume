@@ -184,3 +184,40 @@ Where the store refuses a start's `StageStarted` and then the begin of the stage
 
 - **WHEN** over the fakes, while the fake drive store refuses each commit of `StageStarted` and of `RoomWaitBegan`, a retry starts a fix's held code stage, a fix's failed submission starts its fix round, and a statechart kind launches its one session, and then a settle of each place runs once the store takes commits again
 - **THEN** after each refusal nothing opened, the stage stands not reached and the store holds no wait of it, and the retry answers the store's words; after the settle its agent has opened and the store holds its run, and the fix round's agent holds the merge queue's words
+
+### Requirement: A start the store refuses whole keeps what it was to carry
+
+A stage whose start and whose wait the store both refuse SHALL keep what its start was to carry: the conversation of a lost, spent, unsettled or uncarried start, flume's words for the fresh agent, and the agent left in its pane that the start waits beside. The settle that starts the stage SHALL give the start all of it (`flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages`).
+
+#### Scenario: A lost conversation's retry the store refuses whole
+
+- **WHEN** over the fakes, while the fake drive store refuses each commit of `StageStarted` and of `RoomWaitBegan`, a caller retries a lost talk with words, then again with none, and then a settle runs once the store takes commits again
+- **THEN** each retry answers the store's words and opens nothing; after the settle one agent has opened, which carries the lost start's conversation and is given the first retry's words
+
+#### Scenario: A retry beside an agent left in its pane that the store refuses whole
+
+- **WHEN** over the fakes, while the fake drive store refuses both, a caller retries a talk whose pane holds an agent the terminal brought back, closed never begun and lost alike, and a settle runs once the store takes commits again, and another once that agent exits
+- **THEN** after the first settle no agent has opened or closed and the talk waits for room; after the second one agent has opened
+
+#### Scenario: A start after an ended agent that the store refuses whole
+
+- **WHEN** over the fakes, while the fake drive store refuses both, a settle ends an agent stopped at its account's usage limit, a carried start that did not begin, or a start that began without its settings, and then a settle runs once the store takes commits again
+- **THEN** after the refusal nothing opened and the stage stands not reached; after the settle one agent has opened, which carries the spent start's conversation, or starts afresh with flume's words for its cause
+
+### Requirement: A stage that stands not reached is read as it stands
+
+While a live place's current stage stands not reached, flume SHALL read it as neither a run nor a wait, and SHALL take each act on the place as it takes it on a stage not started.
+
+#### Scenario: Each reader of a stage that stands not reached
+
+- **WHEN** a place's current stage stands not reached since the store refused its start and its wait
+- **THEN** status and the line give the stage `not reached` and no wait on the caller, a settle of the places with something pending starts it, a retry starts it, a hold holds it from the next settle, a drop ends the place, a stop, a hibernate and a resume are refused, the place does not stall, and the room's count holds no agent and no wait of it
+
+### Requirement: A place whose launch and runs are of version 1 takes its next acts
+
+flume SHALL take a place whose launch the store holds as `v1.PlaceLaunched`, and whose runs as `v1.StageStarted`, through its later acts on the same store, each committed in the form flume makes now, its runs counting on.
+
+#### Scenario: A place of the older forms through its next acts
+
+- **WHEN** over the fakes, on a host of one agent, a fix whose launch and run 1 the store holds in version 1 loses its agent, has its priority set to 7, is retried while a second fix runs, starts once that one ends, and is dropped
+- **THEN** the store gives the fix one wait, begun at the retry and ended, the priority 7, the runs 1 and 2 of its code stage, run 1 ended `lost`, and the end `dropped`
