@@ -13,12 +13,12 @@ A base place SHALL have one wait for each live place on its branch, which names 
 
 ### Requirement: A base place that the drive launched waits for the ask of its merge
 
-With no live place on its branch, a base place whose launch has a lease SHALL wait for the ask of its merge and SHALL NOT be stalled, and one that a caller launched by hand SHALL wait on that caller (`a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes`).
+With no live place on its branch, a base place whose launch has a lease SHALL wait for the ask of its merge and SHALL NOT be stalled, SHALL end that wait by a merge asked for in the drive's store or by a retry of its submission, and one that a caller launched by hand SHALL wait on that caller (`a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes`).
 
 #### Scenario: After the last unit
 
 - **WHEN** the same test lets an hour pass after the last of those places is over
-- **THEN** the base place with a lease is not stalled, and one that was launched by hand waits on its caller and is stalled
+- **THEN** the base place with a lease is not stalled, each of the two asks ends its wait, and one that was launched by hand waits on its caller and is stalled
 
 ## MODIFIED Requirements
 

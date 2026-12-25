@@ -46,3 +46,8 @@ a teardown's words, or an agent's last words;
 
 **Reason**: It names a hold, and work has none.
 **Migration**: Its text with no hold is the requirement "The list gives each place a line under its repository".
+
+### Requirement: The list says held for each place that waits on a hold
+
+**Reason**: Work has no hold (`each-wait-names-whom-or-what-it-waits-on`).
+**Migration**: The line of a place that waits on its caller says for what: `waiting for a retry` or `waiting on an answer`.

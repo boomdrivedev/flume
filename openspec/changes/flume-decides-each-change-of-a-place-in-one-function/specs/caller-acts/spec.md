@@ -67,6 +67,44 @@ A retry with words naming a stage ended short needing an answer, or a message to
 - **WHEN** a retry with words comes once the agent's time kept open has passed, before any settle read it let go
 - **THEN** the agent reads let go, it is ended once quiet, and a fresh agent starts whose prompt carries the question and the answer (42, 49, 198)
 
+### Requirement: A retry's words are kept until an agent has read them
+
+Where a retry's start never began, or waited for room or on readiness, the stage SHALL keep the retry's words and the question before them. A later retry with words SHALL replace the words and keep the question. One with none SHALL give both (`a-retry-runs-the-stage-it-names-afresh-with-its-words`).
+
+#### Scenario: Two retries with words
+
+- **WHEN** the engine scenario "retry: words that no agent read are kept until other words replace them" has a retry with words whose start never begins, then a second with other words
+- **THEN** the second's agent gets the second's words and none of the first's
+
+#### Scenario: A second retry with none
+
+- **WHEN** the same scenario makes the second retry with no words
+- **THEN** its agent gets the first's words
+
+#### Scenario: Words beside a send-back
+
+- **WHEN** the engine scenario "fix round: the words of a send-back stand before the retry's" retries with words a fix round whose start never began, and in another run one that waits for room
+- **THEN** each fresh agent's prompt holds the merge queue's words, then the retry's
+
+### Requirement: A retry whose words can reach no agent is refused
+
+A retry with words SHALL be refused, saying why, before it ends or changes anything, where it names the submission, or a stage whose prompt asks for no words and whose start would be a fresh one. Where the stage waits on readiness and readiness fails again, the retry SHALL be refused with the failed step's words, and its own words SHALL be kept for the next retry (`a-retry-runs-the-stage-it-names-afresh-with-its-words`).
+
+#### Scenario: The submission
+
+- **WHEN** the engine scenario "retry: words for the submission are refused" retries a fix's submission that the merge queue refused with words, then a base place's
+- **THEN** each is refused saying that a submission runs no agent, the place waits as before, and the fake merge queue logs no submit
+
+#### Scenario: A prompt that asks for no words
+
+- **WHEN** the engine scenario "retry: words for a stage whose prompt asks for none are refused" retries a lost stage of such a kind with words, then with none
+- **THEN** the first is refused naming the stage and that its prompt takes no words, no agent opened, and the second starts it
+
+#### Scenario: Readiness fails again
+
+- **WHEN** the engine scenario "retry: words beside a readiness that fails again are refused and kept" retries a change's construct with words while readiness fails, then with none once it passes
+- **THEN** the first is refused with the failed step and says that the words are kept, and the second's agent gets them
+
 ## REMOVED Requirements
 
 ### Requirement: The caller's hold

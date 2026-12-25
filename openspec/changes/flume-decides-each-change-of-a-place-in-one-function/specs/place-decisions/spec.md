@@ -206,6 +206,14 @@ Where named work was dropped or came back, the function SHALL end that wait and 
 - **WHEN** the unit test `work_that_was_dropped_asks_the_question_again` drops one of two named pieces of work
 - **THEN** the turn ends its wait as dropped and asks the question under a new id, nothing starts, and the other wait is open
 
+### Requirement: An answer names only work that has a place
+
+The function SHALL refuse an answer that names work with no place in the drive's store, live or ended, naming that work, and SHALL write no event for it (`each-wait-names-whom-or-what-it-waits-on`).
+
+#### Scenario: Three names
+- **WHEN** the unit test `an_answer_names_only_work_with_a_place` answers a question with a live place, then with a place that landed, then with a name that no place of the store has
+- **THEN** the first two are taken, the third is refused naming it, no event is written for it, and the question stays open
+
 ### Requirement: No circle of waits stands
 
 The function SHALL refuse an answer that names work whose own waits lead back to the place, naming the places on the way, and SHALL write no event for it. Where two computers closed a circle while out of touch, the wait that is later in the store's order SHALL end as a circle, and its place SHALL ask again.

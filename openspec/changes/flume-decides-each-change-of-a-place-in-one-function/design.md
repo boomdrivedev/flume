@@ -291,13 +291,13 @@ The stamp of the state folder stays beside this until change 7, since the docume
 
 A move is claimed, taken and answered by three events, since its act can fail after the claim (`flume-host-does-a-members-move-once-while-its-question-takes-it@0c6e7ecf40a8`):
 
-- `MoveClaimed` is in the turn that decides the move, only while its question takes it. `taken` says whether this turn changes the place already, as an answer that names work and a drop do.
+- `MoveClaimed` is in the turn that decides the move, only while its question takes it. `taken` says whether this turn changes the place already, as a drop does.
 - `MoveTaken` is in the first later turn that changes the place, such as the end of the close that a retry waited for.
 - `MoveAnswered` is in the turn that ends the last act of the move. It says done only where the move was taken, with the act's words where it then failed.
 
 A claim that was not taken when `flume host` stopped is decided again with its open act: the act goes on where the question still takes the move, and else the move is answered not done.
 
-A member's move is `v1.MoveMade` or `v10.MoveMade`, which also has `waits`. Both are one message to `decide`.
+A member's move is `v1.MoveMade`, one message to `decide`. It names no work: a list of work comes from Flume's own command and its MCP tool alone.
 
 A live control changes the place or the stream in one commit, so its answer is in that commit too. A priority that stands already as asked writes `LiveControlAnswered` alone. A pause, a drain or a resume writes the stream's mark in the store of the host first and the answer after, and a control whose mark stands is only answered (`flume-host-does-each-live-control-once-and-its-record-decides-the-answer@f7cf9217f4aa`).
 
@@ -342,11 +342,11 @@ A settle is news to the place's queue, and the look reads each open wait:
 | the work was dropped or came back | `WaitEnded` `dropped` or `sent_back`, `QuestionAsked` with a new id and a new key, `WaitBegan` for that question | the place waits on its answer; the first answer's other waits stay open until the new answer ends them as `replaced` |
 | a circle that two computers closed while out of touch | for the wait that is later in the store's order: `WaitEnded` `circle`, `QuestionAsked`, `WaitBegan` | the same |
 
-Flume knows a piece of work by its places in the drive's store: by `place` where the answer has it, and else by the newest launch of that repository and name. A landing, and an end `done`, is `merged`. An end `dropped` is `dropped`, and an end `refused` is `sent_back`. An end of a place whose lease was replaced ends no wait, since the launch goes on elsewhere (`a-unit-ends-with-its-launch-and-comes-back-where-nothing-merged@f3cef3380786`). Work with no place yet is not done.
+Flume knows a piece of work by its places in the drive's store: by `place` where the answer has it, and else by the newest launch of that repository and name. A landing, and an end `done`, is `merged`. An end `dropped` is `dropped`, and an end `refused` is `sent_back`. An end of a place whose lease was replaced ends no wait, since the launch goes on elsewhere (`a-unit-ends-with-its-launch-and-comes-back-where-nothing-merged@f3cef3380786`). An answer names only work that Flume knows by a place in the drive's store, live or ended. Any other name is refused, and the refusal names it and says that no place of it stands in the store. So no place waits for work that nobody began.
 
-**A circle is refused.** `decide` follows the open waits of the drive's places from the named work. Where they lead back to this place, the answer is refused, naming the places on the way. The question stays open, and no `MoveClaimed`, `QuestionAnswered` or `WaitBegan` is written. A member's move gets `v1.MoveAnswered`, not done, with those words.
+**A circle is refused.** `decide` follows the open waits of the drive's places from the named work. Where they lead back to this place, the answer is refused, naming the places on the way. The question stays open, and no `MoveClaimed`, `QuestionAnswered` or `WaitBegan` is written. The command and the MCP tool print those words.
 
-**A base place waits on its units.** For each live place on its branch, a base place has one `WaitBegan` `on` `work` that names it, with no question, no stage and no move. A place launched on the branch later begins one more. It ends as `merged`, `dropped` or `sent_back`, and asks nothing, since what follows is the plan's. Such a base place is never stalled. Units that are still queued stand in Rollway's store, which Flume does not read. So with no live place on its branch, a base place that the drive launched, one with a lease, waits for `v9.MergeRequested` and is not stalled either. One that a caller launched by hand waits on that caller to retry its submission, as today.
+**A base place waits on its units.** For each live place on its branch, a base place has one `WaitBegan` `on` `work` that names it, with no question, no stage and no move. A place launched on the branch later begins one more. It ends as `merged`, `dropped` or `sent_back`, and asks nothing, since what follows is the plan's. Such a base place is never stalled. Units that are still queued stand in Rollway's store, which Flume does not read. So with no live place on its branch, a base place that the drive launched, one with a lease, waits for the ask of its merge and is not stalled either. Two things are that ask, and each ends the wait: `v9.MergeRequested`, and a retry of the submission, which crew's runner makes for a bolt that it launched with a lease. One that a caller launched by hand waits on that caller to retry its submission, as today.
 
 **A stop.** `flume stop` leaves a wait `on` `stop`, with who stopped it in `StopRequested.by`. Only a retry of the stage or a drop ends it, and it is never stalled.
 
@@ -359,8 +359,6 @@ What is built where:
 | the state, the rows, what a look's result gives, the refusal of a circle, a base place's waits, all in `decide`, with their unit tests | 1 |
 | the answer, the retry and the decision are taken by `decide`, with `waits` | 1b |
 | the option `--waits` and the MCP tool's `waits`, the events in the stores, the look at each settle, timber's answer, status and the line `waits for <work>` | 6 |
-
-Until change 6 stands on the group's branch, a `v10.MoveMade` whose `waits` is not empty is answered not done, with the words that this Flume does not take it yet. Main never holds that step.
 
 Flume asks timber nothing today. Change 6 adds a read seam that answers whether a version with a commit runs on a channel or an installation, and since when, and its profile asks timber.
 
@@ -384,9 +382,9 @@ Two units of a repository never share a name while either is in work (`an-open-b
 
 **Moved aside** is a rename to `<branch>--<launch>-<lease number>` of the old launch, with every commit. Its record moves with it, and the new launch's answer names the moved branch and its head. The place seam gains the operation, and it is a part of `create_place`, whose look reads both names, so a restart moves nothing twice. A bolt's branch is the merge queue's (`a-base-places-branch-is-the-merge-queues-to-make-and-close@5278a2c74a22`), so for a base place the rename is asked of the merge queue's seam. Where its tool cannot do it, the launch is refused as today, with the branch and its head.
 
-The record of a kept branch gains the launch, the lease's number and the unit, which it reads from the place that kept it. A kept branch of a launch by hand has none of the three. It is taken up at a named head alone.
+The record of a kept branch gives the launch and the lease's number, by the `lease` of its event, and the unit, from the place that kept it. A kept branch of a launch by hand has none of the three. It is taken up at a named head alone.
 
-A launch learns its unit from the offer. Version 9's offer does not name it. Until it does, only the branch of the same launch counts as its own. A kept branch of any other launch refuses, as today, since Flume cannot tell a unit that came back from a new one of the same name. The table's fourth row, and the earlier launch in its third, work from the day that the offer names the unit, and their tests give it.
+A launch learns its unit from the offer's `planned_work`. Where an offer names none, only the branch of the same launch counts as its own, and a kept branch of any other launch refuses.
 
 A place starts at its first stage here. An offer's `saved`, its stage and the fetch of the saved commit are read by `flume-saves-unfinished-work-and-goes-on-from-it`. So is a branch of the same unit that lacks the saved commit, which moves aside by the same operation.
 
@@ -861,7 +859,7 @@ Parts of the design that are no row of the table, each with its holder:
 
 The forms are the cloud's, as the plan of its change `flumes-store-holds-every-fact-of-a-place` gives them at `4b49774741`, in its decisions 1, 2 and 4. The last two columns are Flume's. Where a published form differs from these lists, the published one stands. The first list is version 10 of the schema `flume`. The second is version 1 of a schema of its own, `flume-host-store`, since its events never leave the computer and one of its types is a path. In the published set, `flume-host` is another thing: the messages of `flume host`'s socket. "Written from" is the number of the change whose Flume first writes the event.
 
-Every event is a closed object. Each event of the first list but `MoveMade` also holds, required:
+Every event is a closed object. Each event of the first list also holds, required:
 
 - `place: place_id`
 - `lease: lease?`, which in `WorkSaved` is never null
@@ -902,7 +900,6 @@ Flume writes the newest form of an event alone, never two forms of one event at 
 | `RoomWaitBegan`, `RoomWaitEnded` | `v3` | change 2 | version 3's |
 | `QuestionAsked` | `v1` | change 6 | `v1.QuestionAsked` |
 | `QuestionAnswered` | `v1` | change 6 | `v1.QuestionAnswered` |
-| `MoveMade` | `v1` | never: the cloud writes it | – |
 
 The last column is only for the group's branch. Main gets the group whole, so a Flume on a host writes version 10's form of each. The events of versions 1 and 5 that version 10 does not replace, such as `v1.MoveAnswered` and `v5.LaunchDeclined`, are the newest forms of their names and stay.
 
@@ -917,14 +914,14 @@ The last column is only for the group's branch. Main gets the group whole, so a 
 | `RetryRequested` | `target: retry_target`, `stage: stage?`, `words: text?`, `waits: [work]`, `forced: bool` | 1b | no | It cannot say why an agent was ended and a fresh run began. |
 | `StopRequested` | `run_id: run_id?`, `by: address?`, `forced: bool` | 1b | no | It reads the agent's end as a loss, and reports the stage lost. |
 | `FinishRequested` | `run_id: run_id`, `words: text?`, `forced: bool` | 1b | no | It reads the conversation's end as a loss, and does not move the place on. |
-| `MoveMade` | these alone: `id: move_id`, `place: place_id`, `lease: lease?`, `question: question_id`, `move: move`, `words: words?`, `waits: [work]`, `by: name`, `made_at: time` | the cloud alone; read from 1 | no | It never does a member's answer that names work. |
 | `MoveClaimed` | `made: move_id`, `taken: bool` | 1 | no | It does a member's move a second time. |
 | `MoveTaken` | `made: move_id` | 1 | no | It answers a move that changed the place as not done. |
 | `PlaceEnded` | `launch: launch_id?`, `outcome: ended`, `commit: revision?`, `head: revision?`, `words: text?` | 1 | no | It shows finished work as live, and starts more of it. |
 | `PlaceRemoved` | `act: act_id` | 1 | no | It shows a worktree that is gone, and removes it again. |
 | `PlaceTidied` | none of its own | 1 | no | It keeps the place in the list of what stands on a host. |
-| `PlaceLaunched` | `launch: launch_id?`, `intent: intent?`, `name: name`, `kind: name`, `repository: repository?`, `branch: place_branch`, `base: branch`, `base_revision: revision`, `base_source: base_source`, `declared_by: declared_by`, `kind_source: kind_source`, `kind_file: file`, `template_file: file?`, `settings_file: file`, `params_file: file?`, `variables: [name]`, `stages: [stage]`, `lands: bool`, `binding: binding`, `brief: text?`, `mark: name?`, `recipients: [address]`, `recipients_source: recipients_source`, `role: address?`, `stream: name`, `stream_source: stream_source`, `stream_selector: selector?`, `stream_control: control_id?`, `priority: priority`, `priority_source: priority_source`, `priority_control: control_id?`, `stall_after_seconds: int`, `fix_kind: name?`, `fix_of: fix_ref?`, `notes_of: notes_ref?`, `claims_origin: name?`, `follows_takes: bool`, `token: token` | 2 | no | It does not know the place at all, and refuses each later event of it. |
+| `PlaceLaunched` | `launch: launch_id?`, `planned_work: planned_work?`, `intent: intent?`, `name: name`, `kind: name`, `repository: repository?`, `branch: place_branch`, `base: branch`, `base_revision: revision`, `base_source: base_source`, `declared_by: declared_by`, `kind_source: kind_source`, `kind_file: file`, `template_file: file?`, `settings_file: file`, `params_file: file?`, `variables: [name]`, `stages: [stage]`, `lands: bool`, `binding: binding`, `brief: text?`, `mark: name?`, `recipients: [address]`, `recipients_source: recipients_source`, `role: address?`, `stream: name`, `stream_source: stream_source`, `stream_selector: selector?`, `stream_control: control_id?`, `priority: priority`, `priority_source: priority_source`, `priority_control: control_id?`, `promotion_policy: promotion_policy`, `stall_after_seconds: int`, `fix_kind: name?`, `fix_of: fix_ref?`, `notes_of: notes_ref?`, `claims_origin: name?`, `follows_takes: bool`, `token: token` | 2 | no | It does not know the place at all, and refuses each later event of it. |
 | `PlacePriorityChanged` | `priority: priority`, `source: priority_source`, `control: control_id?` | 2 | no | It orders the queue by an old priority. |
+| `PromotionPolicyRaised` | `by: address?` | 4 | no | It merges work that a caller asked to approve first. |
 | `PlaceStreamChanged` | `stream: name`, `source: stream_source`, `selector: selector?`, `control: control_id?` | 2 | no | It counts the place's next agent against the wrong stream. |
 | `BaseRevisionChanged` | `revision: revision`, `source: base_source` | 2 | no | It counts a stage's commits from the wrong commit. |
 | `CheckoutAdded` | `checkout: int`, `address: repository?`, `base: branch`, `binding: binding`, `revision: revision`, `source: base_source` | 2 | no | It shows a standing role's place without one of its repositories. |
@@ -1086,10 +1083,14 @@ The last column is only for the group's branch. Main gets the group whole, so a 
 | `own_settings` | one of `none`, `passed`, `refused` | drive |
 | `own_task` | object: `id: name`, `since_at: time?` | drive |
 | `place_branch` | string, 0 to 300, `^([^/\r\n][^\r\n]*)?$` | drive |
+| `planned_work` | object: `type: planned_work_type`, `id: planned_work_id` | drive |
+| `planned_work_id` | string, `^[0-9a-f]{32}$` | drive |
+| `planned_work_type` | one of `unit`, `bolt` | drive |
 | `place_id` | string, `^[0-9a-f]{32}$` | both |
 | `priority` | integer, -9007199254740991 to 9007199254740991 | both |
 | `priority_source` | one of `launch`, `offer`, `origin`, `role`, `caller`, `control` | drive |
 | `process` | object: `pid: int`, `started_at: time` | computer |
+| `promotion_policy` | one of `auto`, `manual` | drive |
 | `question_id` | string, `^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$` | drive |
 | `question_key` | string, 1 to 400, `^[^/\r\n][^\r\n]*$` | drive |
 | `recipients_from` | one of `launch`, `environment`, `session`, `answerer`, `standing`, `base_place`, `role_run` | drive |
@@ -1131,16 +1132,14 @@ The last column is only for the group's branch. Main gets the group whole, so a 
 - `token` is the random part of the place's delivery keys. It opens nothing.
 - `group`: the title and the tasks are in the start's file. `own_task`: its description is in the start's folder. `kind_source`: the names of its files are in the kind's file.
 
-### Forms that lack something
+### Fields that decisions 16 and 17 read
 
-Flume builds on the forms as they are. Each of these is a fact that a rule needs and that no form holds:
-
-| form | what it lacks | why |
-|---|---|---|
-| `v9.LaunchOffered`, `v10.PlaceLaunched` | the unit of the launch, by an id that is never used again | Flume must tell an earlier launch of the same unit from a new unit of the same name (decision 17). |
-| `BranchKept` | the launch, the lease's number and the unit; or the place and its drive, from which Flume reads them | A kept branch is taken up for its own unit, and its name when it moves aside needs the launch and the number. |
-| `v9.LaunchOffered`, `v10.PlaceLaunched`, and an event for a raise | the promotion policy of the place's landing | `each-submission-carries-the-promotion-policy-that-its-caller-names@709da84a62d3` has Flume keep it with the place. With no hold, it is the one way to keep a merge back for a person. |
-| `work`, or an event of the drive's store | that a unit was dropped before it had a place | Only Rollway's store says so. A place whose answer names such a unit would wait for ever (decision 16). |
+| fact | where it is |
+|---|---|
+| the unit of a launch | `planned_work` of `v9.LaunchOffered` and of `v10.PlaceLaunched` |
+| the unit, the launch and the lease's number of a kept branch | the `lease` of `BranchKept`, which holds the launch and its number; the unit is in the `PlaceLaunched` of that place |
+| the promotion policy of a place's landing | `promotion_policy` of `v10.PlaceLaunched`, and `PromotionPolicyRaised` for a raise |
+| a wait that ended since it closed a circle | `circle` of `work_result` |
 
 ## How Flume works while some facts have moved
 
@@ -1265,7 +1264,7 @@ Departed from:
 
 ## Risks / Trade-offs
 
-- [An answer names work by a wrong name, or a unit that was dropped before it started] → Status names the work and since when, and a member can answer again or drop the place. The mend is a fact that no form holds yet, as "Forms that lack something" says.
+- [An answer names work by a wrong name, or a unit that never got a place] → The answer is refused at once, naming what no place of the store stands for, and the question stays open.
 - [A caller still uses `flume hold` at the switch] → The command is refused as unknown. boomdrive-planner reads what is held before the switch.
 - [Old writers and `decide` change one place side by side] → Both go through the place's queue, an old write on a moved version is decided again, and an act of `decide` waits for the lock of the place's settle.
 - [The second change moves the rest of the 124 write sites] → They move module by module. The fence's list of files that still write in the old way gets shorter with each task and is empty at its end, and the old scenarios run after each group.

@@ -36,11 +36,6 @@ A move of a question the store does not hold, of a place whose work is over, who
 - **WHEN** the test `a_members_hold_is_answered_not_done` brings a `v1.MoveMade` of `hold` on the question of a lost code stage
 - **THEN** the move is answered not done with the words that work has no hold, and the question takes `retry` and `drop` as before
 
-#### Scenario: An answer that names work before flume waits on work
-
-- **WHEN** the unit test `a_move_that_names_work_is_answered_not_done` brings a `v10.MoveMade` whose `waits` names a piece of work
-- **THEN** the move is answered not done with the words that flume does not take it yet, no claim is written, and the question stays open
-
 ### Requirement: Each move is answered once
 
 flume host SHALL answer each move once, by its id, with `MoveAnswered`: its place, the place's lease as the store holds it, whether it was done, what flume says of it, the host's own id for the store's drive, as the attachment of the account that holds the drive names it, or none, and the time. It SHALL commit the answer once the act has answered and the move's place alone is brought into line.

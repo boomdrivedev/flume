@@ -4,11 +4,11 @@
 
 ### Requirement: Version 10 holds every event of a place
 
-Version 10 of flume's store's schema SHALL hold each event that the design lists for a drive's store. Each but `MoveMade`, which a member signs, SHALL be a closed object that holds `place`, `lease`, `cause` and `at` beside its own fields. None SHALL be of a hold.
+Version 10 of flume's store's schema SHALL hold each event that the design lists for a drive's store. Each SHALL be a closed object that holds `place`, `lease`, `cause` and `at` beside its own fields. None SHALL be of a hold.
 
 #### Scenario: The events of version 10
 - **WHEN** the test `version_10_holds_the_designs_events` reads the generated names of version 10
-- **THEN** they are the 73 names of the design's list, and each but `MoveMade` holds the four shared fields
+- **THEN** they are the 73 names of the design's list, and each holds the four shared fields
 
 ### Requirement: Version 10's events say what a reader may pass over
 
