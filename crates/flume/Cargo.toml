@@ -95,7 +95,7 @@ backon = { version = "1.6", default-features = false, features = [
   "tokio-sleep",
 ] }
 # The id of each capacity the socket sends, a random UUID of version 4,
-# and of each message the cloud proof's calls send (tests/cloud.rs).
+# and of each message the cloud proof's calls send (tests/end_to_end/cloud.rs).
 uuid = { version = "1", features = ["v4"] }
 # LiveStore's Rust client, the drive store's one profile: its store, the
 # leader that keeps a store's events in a folder, and the schema its
@@ -166,7 +166,7 @@ command-fds = "0.3.3"
 nix = { version = "0.31", features = ["fs"] }
 # The cloud proof's calls, as a running cloud's stand-in member, to the
 # member's own routes, made as the attachment crate's own proof makes them
-# (tests/cloud.rs).
+# (tests/end_to_end/cloud.rs).
 ureq = { version = "3.5.2", default-features = false }
 # The time the cloud proof asks a sync token at.
 time.workspace = true

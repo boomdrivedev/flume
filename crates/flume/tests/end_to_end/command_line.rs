@@ -8,8 +8,7 @@
 //! A launch's `--take-up` runs over the same fakes, which stand for the
 //! repository of a scratch folder that `--repository` names.
 
-mod common;
-
+use crate::common;
 use flume::commands;
 use flume_conformance::engine::caller_acts::asks_ops;
 use flume_conformance::engine::role_waking::{configure_at, planner_run};

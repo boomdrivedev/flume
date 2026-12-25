@@ -4,9 +4,6 @@
 //! sit under `profiles/`, as the profiles do, since each names its tool
 //! (code-outside-a-profile-names-no-tool).
 
-#[path = "../common/mod.rs"]
-mod common;
-
 mod agent_claude;
 mod agent_common;
 mod built_in;

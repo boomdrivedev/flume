@@ -210,7 +210,7 @@ Once a message to a place is recorded, `flume message` SHALL ask flume host to s
 
 #### Scenario: flume host asked
 
-- **WHEN** the end-to-end test `a_message_asks_flume_host_to_settle_its_place` in `crates/flume/tests/commands.rs` runs `flume message` to a place under a caller's watch over the host, a listener of the test's at the socket the command reaches
+- **WHEN** the end-to-end test `a_message_asks_flume_host_to_settle_its_place` in `crates/flume/tests/end_to_end/commands.rs` runs `flume message` to a place under a caller's watch over the host, a listener of the test's at the socket the command reaches
 - **THEN** the listener reads one ask to settle the place, and the command exits 0 with the message's key and the message waiting in the status it gives
 
 ### Requirement: A notice posted again hands nothing over

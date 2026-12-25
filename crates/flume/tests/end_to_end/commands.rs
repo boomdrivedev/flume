@@ -12,11 +12,10 @@
 //! submission and recording each step for a caller's watch. Every answer
 //! read back is read through flume's own binary where the scenario allows.
 
-mod common;
-#[path = "profiles/silent_queue.rs"]
+#[path = "../profiles/silent_queue.rs"]
 mod silent_queue;
 
-use common::{git, Repository, Scratch};
+use crate::common::{self, git, Repository, Scratch};
 use flume::commands;
 use flume::host::config::{self, HostConfig};
 use flume::profiles::kinds::weir::Weir;
@@ -561,7 +560,7 @@ impl Host {
             .env(AS_FLUME, serde_json::to_string(&words).expect("words"))
             .args([
                 "--exact",
-                "stand_in_flume",
+                "commands::stand_in_flume",
                 "--nocapture",
                 "--test-threads=1",
                 "-q",
@@ -653,7 +652,7 @@ impl Host {
             .env(AS_FLUME, serde_json::to_string(words).expect("words"))
             .args([
                 "--exact",
-                "stand_in_flume",
+                "commands::stand_in_flume",
                 "--nocapture",
                 "--test-threads=1",
                 "-q",
