@@ -1000,28 +1000,12 @@ pub async fn drive_store(
     attached: Option<weir_resident::sync::Attached>,
     tasks: &weir_resident::tasks::Tasks,
 ) -> Result<drive::livestore::LiveStoreDrive, String> {
-    drive_store_speaking(folders, drive, attached, tasks, drive::livestore::SPOKEN).await
-}
-
-/// Opens flume's store of the drive `drive` as [`drive_store`] opens it,
-/// speaking `spoken` in place of the versions the cloud speaks, with its
-/// check and its makers. A test opens a store speaking every version of
-/// flume's schema with it, `drive::livestore::EVERY_VERSION`; flume host
-/// opens each store through [`drive_store`]
-/// (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
-pub async fn drive_store_speaking(
-    folders: &weir_resident::store::Folders,
-    drive: &str,
-    attached: Option<weir_resident::sync::Attached>,
-    tasks: &weir_resident::tasks::Tasks,
-    spoken: weir_resident::check::Spoken,
-) -> Result<drive::livestore::LiveStoreDrive, String> {
     let mut opening = weir_resident::store::Opening::new(
         folders,
         flume_core::drive::STORE,
         drive,
         drive::livestore::schema(),
-        spoken,
+        drive::livestore::SPOKEN,
         weir_resident::store::Build::new(crate::version::REVISION, crate::version::BUILD),
     );
     opening.attached = attached;
@@ -1031,7 +1015,7 @@ pub async fn drive_store_speaking(
     Ok(drive::livestore::LiveStoreDrive::new(
         open,
         tokio::runtime::Handle::current(),
-        spoken.versions,
+        drive::livestore::SPOKEN.versions,
     ))
 }
 

@@ -12,8 +12,10 @@ impl Event {
     /// through its run. It is also none for an offer, a lease and a live
     /// control, for a delivery's four events of version 4, which name
     /// their place, if any, through a delivery's key alone
-    /// (weir-delivery-alone-spells-a-deliverys-records), and for a host's
-    /// decline of version 5, which names a launch and no place.
+    /// (weir-delivery-alone-spells-a-deliverys-records), for version 9's
+    /// four, for a host's decline of version 5, which names a launch and no
+    /// place, for an account's reading of version 6, and for an offer of
+    /// version 7.
     pub fn place(&self) -> Option<&str> {
         match self {
             Event::PlaceLaunched(event) => Some(&event.place),
@@ -23,6 +25,7 @@ impl Event {
             Event::RoomWaitEnded(event) => Some(&event.place),
             Event::PlaceEnded(event) => Some(&event.place),
             Event::StageStarted(event) => Some(&event.place),
+            Event::V8StageStarted(event) => Some(&event.place),
             Event::QuestionAsked(event) => Some(&event.place),
             Event::QuestionAnswered(event) => Some(&event.place),
             Event::QuestionHeld(event) => Some(&event.place),
@@ -31,6 +34,7 @@ impl Event {
             Event::QuestionWordsChanged(event) => Some(&event.place),
             Event::MoveMade(event) => Some(&event.place),
             Event::MoveAnswered(event) => Some(&event.place),
+            Event::MoveSigned(event) => Some(&event.place),
             Event::StageEnded(_)
             | Event::V2StageEnded(_)
             | Event::LaunchOffered(_)
@@ -41,7 +45,13 @@ impl Event {
             | Event::Handover(_)
             | Event::Confirmation(_)
             | Event::Known(_)
-            | Event::LaunchDeclined(_) => None,
+            | Event::LaunchDeclined(_)
+            | Event::ReadingTaken(_)
+            | Event::V7LaunchOffered(_)
+            | Event::V9Delivery(_)
+            | Event::V9Handover(_)
+            | Event::V9Confirmation(_)
+            | Event::V9Known(_) => None,
         }
     }
 

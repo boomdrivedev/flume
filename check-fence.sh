@@ -4,7 +4,10 @@
 # check-fence.sh holds sluice's: only the files that
 # .config/ast-grep/rules/git-remote-calls.yml lists run git's `fetch`,
 # `ls-remote`, `pull` or `remote update`, and any other file that runs one
-# fails the scan, naming the file and the line.
+# fails the scan, naming the file and the line. Under
+# .config/ast-grep/rules/own-schema.yml it holds the tree to no schema of
+# flume's own too (a-tool-builds-each-schema-only-from-its-pinned-set): a JSON
+# file with the key `x-permission` fails the scan the same way.
 # The same scan holds that flume's Rust code names no hold of work, by
 # .config/ast-grep/rules/no-hold-of-work.yml
 # (each-wait-names-whom-or-what-it-waits-on).

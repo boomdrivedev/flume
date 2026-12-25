@@ -827,7 +827,6 @@ mod tests {
         let terminal = Arc::new(FakeTerminal::new(host.clone()));
         terminal.set_session(Some("pane"));
         let local = Arc::new(FakeDriveStore::default());
-        local.speak(VERSIONS);
         let engine = Engine::new(
             Arc::new(FakeResolver::new(Arc::new(FakeKinds::default()))),
             terminal,
@@ -868,7 +867,7 @@ mod tests {
                 "role": role,
             }))
             .unwrap();
-            local.seed(crate::drive::launched_of(&held, true).as_slice());
+            local.seed(crate::drive::launched_of(&held).as_slice());
             store.put(&place.id, held);
             place.id
         };

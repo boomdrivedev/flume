@@ -12,10 +12,11 @@ use crate::Seconds;
 
 pub use flume_events::{
     launch_declined_event, lease_taken_event, name_of, unanswered_of, unclassed, v1, v2, v3, v4,
-    v5, AnswerFacts, ControlActFacts, ControlAnswerFacts, ControlFacts, Controls, DeclineFacts,
-    EndedFacts, Event, HoldFacts, LaunchFacts, LeaseFacts, MoveAnswerFacts, MoveFacts, NumberFacts,
-    OfferFacts, OfferedFacts, Offers, PlaceFacts, Places, QuestionFacts, RoomWaitFacts,
-    RunEndFacts, RunFacts, StageFacts, TakeFacts, DECLINES, DELIVERIES, SPOKEN, VERSIONS,
+    v5, v7, v8, v9, AnswerFacts, ControlActFacts, ControlAnswerFacts, ControlFacts, Controls,
+    DeclineFacts, EndedFacts, Event, HoldFacts, LaunchFacts, LeaseFacts, MoveAnswerFacts,
+    MoveFacts, NumberFacts, OfferFacts, OfferedFacts, Offers, PlaceFacts, Places, QuestionFacts,
+    RoomWaitFacts, RunEndFacts, RunFacts, Runs, StageFacts, TakeFacts, DECLINES, DELIVERIES, NAMES,
+    VERSIONS,
 };
 
 /// The drive store seam. Like the store seam, it belongs to the host and to
@@ -111,14 +112,14 @@ pub trait DriveStore: Send + Sync {
     fn commit(&self, events: &[Event]) -> Result<u64, String>;
 
     /// Whether the store's commit takes events of version `version` of
-    /// flume's store. A store speaks each version that flume-events lists
-    /// as spoken by the cloud, and no other, unless a test opened it
-    /// speaking more
-    /// (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
-    /// flume makes an event of a version only for a store that speaks it.
-    /// A store that wraps another forwards it.
+    /// flume's store. A store speaks each version that flume-events gives,
+    /// those of the pinned published set, and no other, unless a test
+    /// opened it speaking fewer
+    /// (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds,
+    /// a-tool-builds-each-schema-only-from-its-pinned-set). A store that
+    /// wraps another forwards it.
     fn speaks(&self, version: u32) -> bool {
-        flume_events::SPOKEN.contains(&version)
+        flume_events::VERSIONS.contains(&version)
     }
 
     /// The store's sync, read at the ask with no call to the network: none
@@ -131,7 +132,8 @@ pub trait DriveStore: Send + Sync {
 }
 
 /// The names of the events that [`DriveStore::launches`] gives: a place's
-/// launch, of version 1 or 3, and its end
+/// launch and its end. flume makes a launch of version 3 alone, and a
+/// store's log can still hold launches of version 1
 /// (a-places-launch-and-end-are-facts-of-flumes-store-alone).
 pub const LAUNCH_AND_END_EVENTS: [&str; 3] = [
     name_of::<v1::PlaceLaunched>(),
@@ -150,7 +152,8 @@ pub struct NumberedEvent {
 
 /// The delivery event that `event` holds, read through weir-delivery's
 /// JSON from its arguments: none for an event of another version than
-/// [`DELIVERIES`], and why where weir refuses it
+/// [`DELIVERIES`], version 9's four events of a delivery among them, which
+/// flume does not take yet, and why where weir refuses it
 /// (weir-delivery-alone-spells-a-deliverys-records).
 pub fn delivery_of(event: &Event) -> Option<Result<weir_delivery::Event, String>> {
     (event.version() == DELIVERIES).then(|| {

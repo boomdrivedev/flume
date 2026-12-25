@@ -4048,11 +4048,11 @@ fn the_fake_kinds_reads_a_held_statechart() {
 /// A place's launch, valid by its schema.
 fn launched(place: &str) -> flume_seams::Event {
     flume_seams::Event::read(
-        "v1.PlaceLaunched",
+        "v3.PlaceLaunched",
         serde_json::json!({
             "place": place, "lease": null, "name": "store-drives", "kind": "flume/fix@2",
             "repository": "madswan/atlas", "branch": "fix/store-drives", "base": "main",
-            "launched_at": "2026-11-30T09:15:00Z"
+            "launched_at": "2026-11-30T09:15:00Z", "stream": "work", "priority": 5
         }),
     )
     .expect("a launch")
@@ -4068,20 +4068,20 @@ fn the_fake_drive_store_refuses_an_event_its_schema_refuses() {
     // refuses it. So the event is made by its type alone.
     let args = serde_json::json!({
         "run_id": "019ad4a2-7c3e-7b10-8f2a-3c5d6e7f8a9b", "place": "abc", "lease": null,
-        "stage": "code", "run": 1, "started_at": "2026-11-30T09:20:00Z"
+        "stage": "code", "run": 1, "started_at": "2026-11-30T09:20:00Z", "runs": "agent"
     });
     assert!(
-        flume_seams::Event::read("v1.StageStarted", args.clone()).is_err(),
+        flume_seams::Event::read("v8.StageStarted", args.clone()).is_err(),
         "the read holds the run's place to its schema"
     );
-    let started = flume_seams::Event::StageStarted(
+    let started = flume_seams::Event::V8StageStarted(
         serde_json::from_value(args).expect("a run's start, which its Rust type takes"),
     );
     let refused = store
         .commit(&[launched(place), started])
         .expect_err("the schema refuses the run's place");
     assert!(
-        refused.contains("v1.StageStarted") && refused.contains("/place"),
+        refused.contains("v8.StageStarted") && refused.contains("/place"),
         "{refused}"
     );
     assert_eq!(store.places(), Ok(vec![]), "neither event is taken");
@@ -4622,8 +4622,8 @@ fn two_fake_programs_give_two_ways_to_stop_short() {
 }
 
 /// seam-fakes' "An event of a version the fake does not speak": the fake
-/// drive store speaks flume-events' spoken versions, 1, 2, 4 and 5, until a
-/// test gives it others, and refuses a commit whole at an event of a
+/// drive store speaks every version flume-events gives until a test gives
+/// it others, and refuses a commit whole at an event of a
 /// version it does not speak, naming the event, as weir-resident's commit
 /// refuses it
 /// (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
@@ -4642,9 +4642,11 @@ fn the_fake_drive_store_speaks_the_versions_a_test_gives_it() {
     )
     .expect("a launch of version 3");
 
-    assert_eq!(flume_seams::SPOKEN, [1, 2, 4, 5]);
-    assert!(store.speaks(1) && store.speaks(2) && store.speaks(4) && store.speaks(5));
-    assert!(!store.speaks(3));
+    let but_three = flume_fakes::every_version_but(3);
+    store.speak(&but_three);
+    for version in flume_seams::VERSIONS {
+        assert_eq!(store.speaks(*version), *version != 3, "version {version}");
+    }
     let refused = store
         .commit(std::slice::from_ref(&launched))
         .expect_err("the store does not speak version 3");
@@ -4655,8 +4657,10 @@ fn the_fake_drive_store_speaks_the_versions_a_test_gives_it() {
     assert_eq!(store.places(), Ok(vec![]), "the fake gives no place");
     assert_eq!(store.commits(), vec![(vec![launched.clone()], false)]);
 
-    store.speak(&[1, 2, 3]);
-    assert!(store.speaks(1) && store.speaks(2) && store.speaks(3));
+    let store = flume_fakes::FakeDriveStore::default();
+    for version in flume_seams::VERSIONS {
+        assert!(store.speaks(*version), "version {version}");
+    }
     assert_eq!(store.commit(std::slice::from_ref(&launched)), Ok(1));
     let places = store.places().expect("the places");
     assert_eq!(places.len(), 1);

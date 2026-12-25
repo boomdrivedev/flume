@@ -121,7 +121,7 @@ The profile SHALL give each move that its store holds with no answer, in order o
 
 ### Requirement: The store opens as the cloud speaks it
 
-The profile SHALL open flume's store of each drive with the store as the cloud speaks it: the spoken versions and the makers that flume-events gives, and its generated check. weir-resident's commit SHALL then refuse the whole commit, before LiveStore takes any event, where an event is past one sync message's size, of a version the cloud does not speak, or names as its maker another than the host that `host.toml` attaches (`a-refused-push-waits-on-its-copy-and-is-shown`).
+The profile SHALL open flume's store of each drive with the store as the cloud speaks it: each version of the pinned set and the makers, as flume-events gives them, and its generated check. weir-resident's commit SHALL then refuse the whole commit, before LiveStore takes any event, where an event is past one sync message's size, of a version the pinned set lacks, or names as its maker another than the host that `host.toml` attaches (`a-refused-push-waits-on-its-copy-and-is-shown`).
 
 #### Scenario: A move made by another on an attached drive
 
@@ -153,17 +153,8 @@ The places that the profile's tables give SHALL equal the fold's for the events 
 
 #### Scenario: Each event of version 3
 
-- **WHEN** the test `the_tables_give_what_the_events_mean` commits, through the profile opened speaking every version of the schema and through the fold, the examples of each event of a place, version 3's among them, then a change of priority, the begin of two waits, the end of one, and the place's end
+- **WHEN** the test `the_tables_give_what_the_events_mean` commits, through the profile and through the fold, the examples of each event of a place, versions 3's and 8's among them, then a change of priority, the begin of two waits, the end of one, and the place's end
 - **THEN** the profile's `places` equals the fold's, giving the place's stream, its priority now, the first wait ended at its own end's time and the second at the place's end's time
-
-### Requirement: The profile opens a store speaking the versions it is given
-
-The profile SHALL open a drive's store speaking flume-events' spoken versions, and, for a test, a store speaking every version that flume's schema holds, with the same check and makers. Its `speaks` SHALL answer the versions it opened with (`flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds`).
-
-#### Scenario: A store as the cloud speaks it and a store of every version
-
-- **WHEN** the test `the_drive_store_profile_passes_the_drive_store_scenarios` opens a store of `local` through `profiles::drive_store`, and the harness opens one speaking every version of the schema
-- **THEN** the first speaks versions 1, 2, 4 and 5, takes a `v4.Delivery` and a `v5.LaunchDeclined` and refuses a commit of `v3.PlaceLaunched` naming it, and the second speaks versions 1, 2, 3, 4 and 5 and takes it
 
 ### Requirement: The profile reads its delivery events in its settled order
 
@@ -272,7 +263,7 @@ The profile SHALL give the `PlaceLaunched` and `PlaceEnded` events of every writ
 
 #### Scenario: Launch and end events of a store of local
 
-- **WHEN** the test `the_profile_reads_its_launch_and_end_events_after_a_number` opens a store of `local` speaking every version, commits a place's `v1.PlaceLaunched`, a `v4.Delivery`, the place's end and a second place's `v3.PlaceLaunched`, then reads the launch and end events after 0 and after the end's number
+- **WHEN** the test `the_profile_reads_its_launch_and_end_events_after_a_number` opens a store of `local`, commits a place's `v1.PlaceLaunched`, a `v4.Delivery`, the place's end and a second place's `v3.PlaceLaunched`, then reads the launch and end events after 0 and after the end's number
 - **THEN** the first read gives the two launches and the end, each with a number, the numbers rising, and no delivery; the second gives the second place's launch alone
 
 #### Scenario: Read again after an opening
@@ -282,11 +273,11 @@ The profile SHALL give the `PlaceLaunched` and `PlaceEnded` events of every writ
 
 ### Requirement: The profile reads each event it selects by its generated name
 
-The profile SHALL take the name of each event that it selects from the store's log, a live control's ask and its answer, a delivery's four events, and a launch's offer, a take and a decline, from the event's generated type, never from a string it spells. A test SHALL hold each of its selections to the definition with flume-events' check (`a-reader-names-each-event-by-its-stores-generated-definition`).
+The profile SHALL take the name of each event that it selects from the store's log, a live control's ask and its answer, a delivery's four events, and a launch's offer, a take and a decline, from the event's generated type, never from a string it spells. A test SHALL hold each of its selections, with the versions it passes over, to the definition with flume-events' check (`a-reader-names-each-event-by-its-stores-generated-definition`).
 
 #### Scenario: The profile's selections held to the definition
 
-- **WHEN** the unit test `the_profiles_selections_are_held_to_the_definition` reads the profile's selections and checks each as read
+- **WHEN** the unit test `the_profiles_selections_are_held_to_the_definition` reads the profile's selections and checks each as read, with version 9's four events of a delivery and `v7.LaunchOffered` passed over
 - **THEN** they are `v1.LiveControlAsked`; `v1.LiveControlAnswered`; `v4.Delivery`, `v4.Handover`, `v4.Confirmation` and `v4.Known`; and `v1.LaunchOffered`, `v1.LeaseTaken` and `v5.LaunchDeclined`; and the check names nothing of any
 
 ### Requirement: The profile's tests search the store's log by generated names
@@ -295,5 +286,37 @@ Each test of the profile that searches the store's event log for an event's name
 
 #### Scenario: The names searched held to the definition
 
-- **WHEN** the test `the_logs_searches_are_held_to_the_definition` checks the names that the profile's tests search the event log for as read, with `v3.PlaceLaunched` passed over, since those tests commit version 1's launch
-- **THEN** the names searched are `v1.PlaceLaunched`, `v1.StageEnded`, `v2.StageEnded`, `v1.MoveAnswered` and `v1.LiveControlAnswered`, and the check names nothing
+- **WHEN** the test `the_logs_searches_are_held_to_the_definition` checks the names that the profile's tests search the event log for as read, with `v1.PlaceLaunched` passed over, since those tests commit version 3's launch
+- **THEN** the names searched are `v3.PlaceLaunched`, `v1.StageEnded`, `v2.StageEnded`, `v1.MoveAnswered` and `v1.LiveControlAnswered`, and the check names nothing
+
+### Requirement: The profile opens each store speaking every version of the pinned set
+
+The profile SHALL open each drive's store, flume host's and a test's alike, speaking every version that flume-events gives, with one check and one list of makers. Its `speaks` SHALL answer those versions (`flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds`).
+
+#### Scenario: A store as it opens
+
+- **WHEN** the test `the_drive_store_profile_passes_the_drive_store_scenarios` opens a store of `local` through `profiles::drive_store`
+- **THEN** it speaks versions 1 to 9 and not 10, and takes a `v3.PlaceLaunched`, a `v4.Delivery`, a `v5.LaunchDeclined` and a `v8.StageStarted`
+
+### Requirement: The store takes each event of the pinned set
+
+The profile SHALL register every event that flume-events names with its store, so a store meets no event of its own pinned set as unknown. An event that changes no table of flume's SHALL be taken and SHALL write no table: `v6.ReadingTaken`, `v7.LaunchOffered`, `v9.MoveSigned` and version 9's four events of a delivery among them.
+
+#### Scenario: Each event registered
+
+- **WHEN** the unit test `the_store_registers_each_event_of_the_definition` compares the events that the store's schema holds with the names that flume-events gives
+- **THEN** they are the same
+
+#### Scenario: Events that change no table
+
+- **WHEN** the test `the_tables_give_what_the_events_mean` commits the examples of those seven events to a store of `local`
+- **THEN** the store takes each, and gives the places, offers and moves it gave before them
+
+### Requirement: The tables take a place of the older forms through its next acts
+
+The profile's tables SHALL give the fold's place after each later event of a place whose launch is `v1.PlaceLaunched` and whose first run is `v1.StageStarted`: that run's end, a change of priority, a wait for room, the next run as `v8.StageStarted`, and the place's end.
+
+#### Scenario: A place of the older forms through its next acts
+
+- **WHEN** the test `a_place_of_the_older_forms_takes_its_next_acts` commits those events one by one to a store of `local`
+- **THEN** after each the tables give the fold's place, and at the end the place holds no launch stream, the priority changed, one wait ended, runs 1 and 2 of its stage, and its end

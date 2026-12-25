@@ -985,6 +985,34 @@ fn lease_of_v3(lease: &flume_events::v3::Lease) -> (SqlValue, SqlValue) {
     }
 }
 
+/// The row of a run's start, of either version.
+fn stage_started(
+    run_id: &str,
+    place: &str,
+    stage: &str,
+    run: i64,
+    started_at: &str,
+) -> SqlStatement {
+    statement(
+        r#"insert into "stage_starts" ("run_id", "place", "stage", "run", "started_at")
+           select ?, ?, ?, ?, ? where exists (select 1 from "places" where "id" = ?)
+             and ? = 1 + (select count(*) from "stage_starts"
+                          where "place" = ? and "stage" = ?)
+           on conflict do nothing"#,
+        vec![
+            text(run_id),
+            text(place),
+            text(stage),
+            number(run),
+            text(started_at),
+            text(place),
+            number(run),
+            text(place),
+            text(stage),
+        ],
+    )
+}
+
 /// The row that an end of a run takes, from either version's `StageEnded`.
 /// The end takes its row only where it is one past the run's last end and
 /// its run stands. Any other end changes nothing.
@@ -1006,28 +1034,17 @@ fn stage_ended(run_id: &str, end: i64, outcome: SqlValue, ended_at: &str) -> Sql
     )
 }
 
-/// flume's store as the cloud speaks it: the versions that flume writes,
-/// 1, 2, 4 and 5 and not 3, each one that the cloud speaks, the generated
-/// check of an event against its version, and the field of each event that
-/// names its maker, all as flume-events gives them. weir-resident's commit
-/// holds each event to it before LiveStore takes any, so a delivery and a
-/// host's decline are taken and an event of version 3, which flume does not
-/// write, is refused on the host
+/// flume's store as each store opens: every version of the pinned schema,
+/// the generated check of an event against its version, and the field of
+/// each event that names its maker, all as flume-events gives them.
+/// weir-resident's commit holds each event to it before LiveStore takes
+/// any, so an event that the cloud would refuse is refused on the host
 /// (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds,
 /// a-refused-push-waits-on-its-copy-and-is-shown).
 pub const SPOKEN: weir_resident::check::Spoken = weir_resident::check::Spoken {
-    versions: flume_events::SPOKEN,
+    versions: flume_events::VERSIONS,
     check: flume_events::check,
     makers: flume_events::MAKERS,
-};
-
-/// flume's store speaking every version of its schema, 1 to 5, with the
-/// check and the makers of [`SPOKEN`]. A test opens a store with it, so the
-/// events of version 3, which flume does not write, run over the profile
-/// (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
-pub const EVERY_VERSION: weir_resident::check::Spoken = weir_resident::check::Spoken {
-    versions: flume_events::VERSIONS,
-    ..SPOKEN
 };
 
 /// The name of a live control's ask, which the profile reads from the
@@ -1066,19 +1083,17 @@ const OFFER_EVENTS: [&str; 3] = [
 ];
 
 /// The schema of flume's store, as LiveStore keeps it. The schema holds
-/// the generated events of each version, with version 2's `StageEnded`,
-/// version 3's launch, change of priority and wait for room, and version
-/// 4's delivery, hand-over, confirm and known name, and version 5's
-/// decline, beside version 1's events. It also holds the tables and the
-/// materializer of each event. Each materializer writes what
-/// `Places::apply` gives for its event; a delivery's events and a decline
-/// write no table, the store's log alone holding them
+/// every event that flume-events names, since LiveStore skips an event it
+/// does not know. It also holds the tables and the materializer of each
+/// event. Each materializer writes what `Places::apply` gives for its
+/// event. A delivery's events and a decline write no table, the store's log
+/// alone holding them, and neither does an event that flume does nothing of
 /// (each-event-of-a-place-holds-its-own-facts). It is given unbuilt, as
 /// weir-resident's opening takes it, so that weir adds the table that names
 /// the build filling the store's tables
 /// (a-copy-names-its-build-by-the-default-of-an-empty-build-table).
 pub fn schema() -> SchemaBuilder {
-    use flume_events::{v1, v2, v3, v4, v5};
+    use flume_events::{v1, v2, v3, v4, v5, v6, v7, v8, v9};
     Schema::builder()
         .table(places_table())
         .table(room_waits_table())
@@ -1200,25 +1215,24 @@ pub fn schema() -> SchemaBuilder {
         })
         // A run of a place that stands takes its row only where it is one
         // past the stage's last run. Its id must also name no run held. Any
-        // other run changes nothing.
+        // other run changes nothing. A start of version 8 does the same: what
+        // it runs is in the store's log alone.
         .materialize::<v1::StageStarted, _>(|e, _| -> Made {
-            Ok(vec![statement(
-                r#"insert into "stage_starts" ("run_id", "place", "stage", "run", "started_at")
-                   select ?, ?, ?, ?, ? where exists (select 1 from "places" where "id" = ?)
-                     and ? = 1 + (select count(*) from "stage_starts"
-                                  where "place" = ? and "stage" = ?)
-                   on conflict do nothing"#,
-                vec![
-                    text(&e.run_id),
-                    text(&e.place),
-                    text(&e.stage),
-                    number(e.run),
-                    text(&e.started_at),
-                    text(&e.place),
-                    number(e.run),
-                    text(&e.place),
-                    text(&e.stage),
-                ],
+            Ok(vec![stage_started(
+                &e.run_id,
+                &e.place,
+                &e.stage,
+                e.run,
+                &e.started_at,
+            )])
+        })
+        .materialize::<v8::StageStarted, _>(|e, _| -> Made {
+            Ok(vec![stage_started(
+                &e.run_id,
+                &e.place,
+                &e.stage,
+                e.run,
+                &e.started_at,
             )])
         })
         // An end of a run that stands takes its row where it is one past the
@@ -1390,6 +1404,16 @@ pub fn schema() -> SchemaBuilder {
         // A host's decline is read from the store's log, and makes no row
         // of any table.
         .materialize::<v5::LaunchDeclined, _>(|_, _| -> Made { Ok(vec![]) })
+        // flume does nothing of an account's reading, an offer of version 7,
+        // a delivery's events in version 9 or a member's signed claim of a
+        // move, and knows each, so that the store takes it.
+        .materialize::<v6::ReadingTaken, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<v7::LaunchOffered, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<v9::Delivery, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<v9::Handover, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<v9::Confirmation, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<v9::Known, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<v9::MoveSigned, _>(|_, _| -> Made { Ok(vec![]) })
         // A lease's first take in the store's order takes its row, and a
         // later take of the same lease changes nothing. A rebase applies
         // the log again in the order the cloud fixed, so the row names the
@@ -1768,7 +1792,8 @@ mod tests {
     /// drive-store-profile's "The profile's selections held to the
     /// definition": a live control's ask and its answer, a delivery's four
     /// events, and a launch's offer, a take and a decline, and the check of
-    /// each as read answers nothing
+    /// each as read, with version 7's offer and version 9's delivery events
+    /// passed over, answers nothing
     /// (a-reader-names-each-event-by-its-stores-generated-definition).
     #[test]
     fn the_profiles_selections_are_held_to_the_definition() {
@@ -1782,14 +1807,47 @@ mod tests {
             OFFER_EVENTS,
             ["v1.LaunchOffered", "v1.LeaseTaken", "v5.LaunchDeclined"]
         );
-        let selections: [&[&str]; 4] = [&[ASKED], &[ANSWERED], &DELIVERY_EVENTS, &OFFER_EVENTS];
-        for read in selections {
+        // flume takes no offer of version 7 yet, whose parameters no launch
+        // of flume's holds, and planning offers it none.
+        let offers = [name_of::<flume_events::v7::LaunchOffered>()];
+        // flume makes and reads a delivery's events in version 4 alone, so
+        // no store of its own holds one of version 9.
+        let deliveries = [
+            name_of::<flume_events::v9::Delivery>(),
+            name_of::<flume_events::v9::Handover>(),
+            name_of::<flume_events::v9::Confirmation>(),
+            name_of::<flume_events::v9::Known>(),
+        ];
+        let selections: [(&[&str], &[&str]); 4] = [
+            (&[ASKED], &[]),
+            (&[ANSWERED], &[]),
+            (&DELIVERY_EVENTS, &deliveries),
+            (&OFFER_EVENTS, &offers),
+        ];
+        for (read, passed_over) in selections {
             assert_eq!(
-                flume_events::unclassed(read, &[]),
+                flume_events::unclassed(read, passed_over),
                 Vec::<&str>::new(),
                 "{read:?}"
             );
         }
+    }
+
+    /// drive-store-profile's "Each event registered": the events that the
+    /// store's schema holds are those that flume-events names, so none of
+    /// the pinned set is unknown to the store.
+    #[test]
+    fn the_store_registers_each_event_of_the_definition() {
+        let schema = schema().build();
+        let mut registered: Vec<&str> = schema
+            .events()
+            .iter()
+            .map(|event| event.name.as_str())
+            .collect();
+        registered.sort_unstable();
+        let mut named = flume_events::NAMES.to_vec();
+        named.sort_unstable();
+        assert_eq!(registered, named);
     }
 
     /// Each part of weir-resident's health, built as weir's plain data, read
@@ -1843,8 +1901,8 @@ mod tests {
                 branch: format!("fix/p{n}"),
                 base: "main".into(),
                 launched_at: "2026-11-30T09:15:00Z".into(),
-                stream: None,
-                priority: None,
+                stream: Some(flume_seams::DEFAULT_STREAM.into()),
+                priority: Some(0),
             },
         )
     }
@@ -1854,7 +1912,7 @@ mod tests {
     /// five as for one, and a commit after the read is in the next.
     #[test]
     fn some_places_are_read_in_the_queries_of_one() {
-        use flume_conformance::seams::drive::{run, runs_of};
+        use flume_conformance::seams::drive::{launch_of, run, runs_of};
         use weir_resident::kit::{self, Setup};
         kit::run(Setup::default(), |kit| async move {
             let folders = weir_resident::store::Folders {
@@ -1875,7 +1933,7 @@ mod tests {
                             commit: None,
                             ended_at: "2026-11-30T09:55:00Z".into(),
                         });
-                        events.push(place.launched_event());
+                        events.push(launch_of(&place));
                         events.push(place.ended_event().expect("its end"));
                     }
                     let mut standing: Vec<PlaceFacts> = (50..55).map(numbered).collect();
@@ -1890,7 +1948,7 @@ mod tests {
                         &["delivered"],
                     );
                     for place in &standing {
-                        events.push(place.launched_event());
+                        events.push(launch_of(place));
                         events.extend(runs_of(place));
                     }
                     drive.commit(&events).expect("the commit");

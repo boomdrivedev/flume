@@ -1618,12 +1618,12 @@ The drive store seam SHALL give its store's sync, read with no call to the netwo
 
 ### Requirement: The drive store says which versions it speaks
 
-The drive store seam SHALL say whether its store's commit takes events of a version of flume's store. A store SHALL speak each version that flume-events lists as spoken by the cloud, and no other, unless a test opens it speaking more. The seam SHALL name no tool (`flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds`).
+The drive store seam SHALL say whether its store's commit takes events of a version of flume's store. A store SHALL speak each version that flume-events gives, and no other, unless a test opens it speaking fewer. The seam SHALL name no tool (`flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds`).
 
 #### Scenario: A store as the cloud speaks it
 
-- **WHEN** the drive store scenario `a store speaks the versions it was opened with` asks the store as the harness opens it, and then a store the harness opens speaking every version of the schema, whether each speaks versions 1, 2, 3, 4 and 5, and commits a `v4.Delivery` and a `v5.LaunchDeclined` to the first
-- **THEN** the first speaks versions 1, 2, 4 and 5 and not 3, takes the delivery and the decline, gives the delivery among its delivery events after 0, and the second speaks all five
+- **WHEN** the drive store scenario `a store speaks the versions it was opened with` asks the store as the harness opens it which versions it speaks, and commits to it a `v4.Delivery`, a `v5.LaunchDeclined`, a `v3.PlaceLaunched` and a `v8.StageStarted` of that place
+- **THEN** it speaks each version flume-events gives and not the next, takes all four, gives the delivery among its delivery events after 0, and gives the one place, with its stream, its priority and its run
 
 ### Requirement: A start holds since when its agent was read unread
 

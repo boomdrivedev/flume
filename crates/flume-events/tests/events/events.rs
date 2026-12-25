@@ -1,9 +1,9 @@
 //! Each event reads back from its name and its arguments, and a name that
 //! is no event's is refused, named.
 
+use crate::pinned;
 use flume_events::{name_of, unclassed, v1, v3, v5, Event, Failure, Refused, NAMES};
 use serde_json::Value;
-use std::path::PathBuf;
 
 /// drive-store-schema's "The names of three types": each type gives the
 /// name that weir's generator writes for it, among the definition's names
@@ -52,9 +52,12 @@ fn examples() -> Vec<(String, Value)> {
     found
 }
 
-/// Each example of each event of version `version`, with the event's name.
+/// Each example of each event of version `version` of the pinned copy, with
+/// the event's name.
 fn examples_of(version: u32) -> Vec<(String, Value)> {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("schema/v{version}"));
+    let dir = pinned::pinned()
+        .unwrap_or_else(|why| panic!("{why}"))
+        .join(format!("v{version}"));
     let mut found = vec![];
     for entry in std::fs::read_dir(&dir).expect("a version's folder") {
         let name = entry
@@ -85,7 +88,13 @@ fn each_event_reads_back_from_its_name_and_its_json() {
     let mut every: Vec<&str> = Event::NAMES.to_vec();
     every.sort_unstable();
     assert_eq!(names, every, "an example of every event");
-    for name in ["v2.StageEnded", "v3.PlaceLaunched", "v3.RoomWaitBegan"] {
+    for name in [
+        "v2.StageEnded",
+        "v3.PlaceLaunched",
+        "v3.RoomWaitBegan",
+        "v8.StageStarted",
+        "v9.MoveSigned",
+    ] {
         assert!(names.contains(&name), "{names:?}");
     }
     for (name, json) in examples {
@@ -210,6 +219,19 @@ fn a_runs_end_names_no_place() {
             "ended_at": "2026-11-30T09:40:00Z",
         }),
     );
+    let newest = read(
+        "v8.StageStarted",
+        serde_json::json!({
+            "run_id": run,
+            "place": "0af7651916cd43dd8448eb211c80319c",
+            "lease": null,
+            "stage": "code",
+            "run": 1,
+            "started_at": "2026-11-30T09:20:00Z",
+            "runs": "agent",
+        }),
+    );
     assert_eq!(started.place(), Some("0af7651916cd43dd8448eb211c80319c"));
+    assert_eq!(newest.place(), started.place());
     assert_eq!(ended.place(), None);
 }

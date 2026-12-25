@@ -61,17 +61,17 @@ Where the store holds a stage's wait open, the write that leaves the stage waiti
 
 #### Scenario: A wait that ends in a start
 
-- **WHEN** over the fakes, on a host of one agent whose fake drive store speaks versions 1, 2 and 3, a second fix's code stage waits for room, and the first fix lands
+- **WHEN** over the fakes, on a host of one agent, a second fix's code stage waits for room, and the first fix lands
 - **THEN** the fake drive store's log holds the commits of the second fix's `StageStarted` and of `RoomWaitEnded` of its code stage before the fake store's write of the start, and the store gives the stage's one wait ended
 
 #### Scenario: A stage that waits again
 
-- **WHEN** over the fakes, on a full host whose fake drive store speaks versions 1, 2 and 3, a code stage waits for room and starts, another place takes the room, and a retry of the code stage waits again
+- **WHEN** over the fakes, on a full host, a code stage waits for room and starts, another place takes the room, and a retry of the code stage waits again
 - **THEN** the store gives the stage two waits, the first ended at the start's time, the second open, begun at the retry's time
 
 #### Scenario: A wait that ends with its place
 
-- **WHEN** over the fakes, on a full host whose fake drive store speaks versions 1, 2 and 3, a caller drops a fix whose code stage waits for room
+- **WHEN** over the fakes, on a full host, a caller drops a fix whose code stage waits for room
 - **THEN** the store gives the place ended `dropped` and the stage's wait ended
 
 ## MODIFIED Requirements
@@ -156,6 +156,38 @@ For each place the store holds, flume host SHALL commit `QuestionAsked` once for
 
 - **WHEN** the core's unit test `the_lead_makes_nothing_for_a_place_the_store_lacks` gives the lead a held place whose id the store holds no launch of
 - **THEN** the lead makes no event for it
+
+### Requirement: A start the store refuses waits for the next settle
+
+Where the store refuses a start's `StageStarted`, flume SHALL write no start and open nothing, SHALL answer the store's words, and SHALL write the stage waiting to start with its words kept, whichever act started it. The next settle SHALL start the stage (`an-act-is-done-only-after-its-event-is-committed`).
+
+#### Scenario: A start the store refuses
+
+- **WHEN** a retry starts a fix's code stage, which its kind has wait for its caller, over the fakes while the fake drive store refuses each commit of `StageStarted`, and then a settle runs once the store takes commits again
+- **THEN** the retry answers the store's words, the fake terminal opens nothing, and the code stage waits to start; after the settle the fake terminal has opened its agent and the store holds the code stage's run 1
+
+#### Scenario: A start the store refuses, whichever act started it
+
+- **WHEN** over the fakes, while the fake drive store refuses each commit of `StageStarted`, a fix launches, a fix's failed submission starts its fix round, an end wakes a standing role, and a statechart kind launches its one session, and then a settle of each place runs once the store takes commits again
+- **THEN** after each refusal the stage waits to start, current, with nothing opened; after the settle its agent has opened and the store holds its run, and the fix round's agent holds the merge queue's words
+
+### Requirement: A start whose wait the store refuses too starts at the next settle
+
+Where the store refuses a start's `StageStarted` and then the begin of the stage's wait, flume SHALL write no wait and open nothing, and SHALL answer the store's words, whichever act started the stage. The next settle SHALL start the stage (`a-wait-for-room-begins-and-ends-in-the-store-with-the-write-that-makes-or-ends-it`).
+
+#### Scenario: A start whose wait the store refuses too
+
+- **WHEN** over the fakes, while the fake drive store refuses each commit of `StageStarted` and of `RoomWaitBegan`, a retry starts a fix's code stage that its kind has wait for its caller, a fix's failed submission starts its fix round, and a statechart kind launches its one session, and then a settle of each place runs once the store takes commits again
+- **THEN** after each refusal nothing opened, the stage stands not reached and the store holds no wait of it, and the retry answers the store's words; after the settle its agent has opened and the store holds its run, and the fix round's agent holds the merge queue's words
+
+### Requirement: A stage that stands not reached is read as it stands
+
+While a live place's current stage stands not reached, flume SHALL read it as neither a run nor a wait, and SHALL take each act on the place as it takes it on a stage not started.
+
+#### Scenario: Each reader of a stage that stands not reached
+
+- **WHEN** a place's current stage stands not reached since the store refused its start and its wait
+- **THEN** status and the line give the stage `not reached` and no wait on the caller, a settle of the places with something pending starts it, a retry starts it, a drop ends the place, a stop, a hibernate and a resume are refused, the place does not stall, and the room's count holds no agent and no wait of it
 
 ## REMOVED Requirements
 

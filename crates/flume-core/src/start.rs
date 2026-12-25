@@ -138,7 +138,8 @@ pub(crate) enum Start {
     Unanswered(String),
     /// flume's store refused the start's run, with its words: no start is
     /// written and nothing opened, and the stage waits to start again at
-    /// the next settle, its words kept
+    /// the next settle, its words kept. Where the store refused the wait
+    /// too, no wait is written, and the next settle starts the stage
     /// (an-act-is-done-only-after-its-event-is-committed).
     Unrecorded(String),
     /// The place's lease is past its expiry by the host's clock, with the
@@ -283,11 +284,25 @@ pub(crate) fn holding(held: &HeldState, index: usize) -> Option<(usize, String)>
 /// Takes the stage out of its wait for room, its words and its carry
 /// gone with it, so the write that does so ends the wait in flume's store
 /// (a-wait-for-room-begins-and-ends-in-the-store-with-the-write-that-makes-or-ends-it).
-/// A stage that does not wait is left as it stands.
+/// So is what a stage not reached kept of a wait that the store refused
+/// ([`Engine::wait_or_due`]). Any other stage is left as it stands.
 pub(crate) fn end_wait(stage: &mut StageHeld) {
-    if stage.state == StageState::WaitingForRoom {
+    if matches!(
+        stage.state,
+        StageState::WaitingForRoom | StageState::NotReached
+    ) {
         stage.state = StageState::NotReached;
         stage.room = None;
+    }
+}
+
+/// The words that a settle starts a stage not reached with: those of the
+/// wait that the store refused, where the stage kept it
+/// ([`Engine::wait_or_due`]), else what a retry gave that no agent read.
+pub(crate) fn due_words(stage: &StageHeld) -> Option<String> {
+    match &stage.room {
+        Some(room) => room.words.clone(),
+        None => crate::acts::untaken_words(stage),
     }
 }
 
@@ -1012,7 +1027,7 @@ impl Engine {
             }
             _ => None,
         };
-        let claimed = self.update(id, |held| {
+        let claimed = self.update_or_why(id, |held| {
             if let Admit::Waiting(_) = admit {
                 if held.phase != Phase::Live
                     || held.stages[index].state != StageState::WaitingForRoom
@@ -1454,7 +1469,17 @@ impl Engine {
                 own: resolution.own_keys(),
             }))))
         });
-        let claimed = claimed.unwrap_or(Err(Start::NoPlace));
+        let claimed = match claimed {
+            Ok(claimed) => claimed.unwrap_or(Err(Start::NoPlace)),
+            // The store refused the events of the claim's write, a wait for
+            // room's among them, so nothing of it is written.
+            Err(why) => {
+                self.leave_due(id, index);
+                Err(Start::Unrecorded(format!(
+                    "{why}; the stage starts again at the next settle"
+                )))
+            }
+        };
         if let Err(Start::Unrecorded(why)) = &claimed {
             self.log(&format!(
                 "the start of {id}'s stage {stage_name} was not made: {why}"
@@ -1466,6 +1491,72 @@ impl Engine {
             }
         }
         claimed
+    }
+
+    /// Makes the write `decide`, which leaves the stage at `index` waiting
+    /// for room with what its start is to carry. Where flume's store
+    /// refuses the begin of that wait, the stage is written not reached
+    /// instead, with the same `room`: no wait of it begins in the store,
+    /// and its start, this act's or a later settle's, still carries what
+    /// the wait held and still waits beside an agent left in its pane
+    /// (a-wait-for-room-begins-and-ends-in-the-store-with-the-write-that-makes-or-ends-it,
+    /// flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    pub(crate) fn wait_or_due(
+        &self,
+        id: &PlaceId,
+        index: usize,
+        mut decide: impl FnMut(&mut HeldState) -> Step<()>,
+    ) {
+        if self.update_or_why(id, &mut decide).is_ok() {
+            return;
+        }
+        self.update(id, |held| {
+            let step = decide(held);
+            let stage = &mut held.stages[index];
+            if stage.state == StageState::WaitingForRoom {
+                stage.state = StageState::NotReached;
+            }
+            step
+        });
+    }
+
+    /// Leaves the stage at `index`, whose start and whose wait for room
+    /// flume's store both refused, not reached and current, with no wait
+    /// written, so the next settle starts it, whichever act started it
+    /// (an-act-is-done-only-after-its-event-is-committed,
+    /// a-wait-for-room-begins-and-ends-in-the-store-with-the-write-that-makes-or-ends-it).
+    /// What the stage's `room` holds, it keeps ([`Engine::wait_or_due`]).
+    /// A stage that waits already is left waiting, and a launch's first
+    /// stage as the launch left it, which a settle starts too
+    /// (a-settle-starts-a-live-places-first-stage-that-its-launch-did-not-start).
+    fn leave_due(&self, id: &PlaceId, index: usize) {
+        self.update(id, |held| {
+            let state = held.stages[index].state;
+            let first = held.current.is_none() && state == StageState::NotReached;
+            if held.phase != Phase::Live
+                || state == StageState::WaitingForRoom
+                || first
+                || holding(held, index).is_some()
+            {
+                return Step::Keep(());
+            }
+            held.stages[index].state = StageState::NotReached;
+            held.current = Some(index);
+            Step::Write(())
+        });
+    }
+
+    /// Starts the stage at `index` and answers whether its state changed: a
+    /// start that flume's store refused whole, or one whose place is past
+    /// its lease's expiry, leaves the stage as it stood for the next settle.
+    pub(crate) fn start_due(&self, id: &PlaceId, index: usize, words: Option<String>) -> bool {
+        let state = || {
+            let read = self.store.read(id)?;
+            read.state.stages.get(index).map(|stage| stage.state)
+        };
+        let before = state();
+        self.start_stage(id, index, words);
+        state() != before
     }
 
     /// Claims a command stage's run

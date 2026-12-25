@@ -214,7 +214,6 @@ fn a_decision_records_no_default_branch(_: &()) -> Outcome {
     let main = world.git.branch_head(REPOSITORY, "main").ok_or("main")?;
     world.git.set_origin(REPOSITORY, "main", &main);
     world.git.default_unrecorded(REPOSITORY);
-    world.offers_drive().speak(VERSIONS);
     shared(&world, "full", Some(0), &[]);
     let mut offer = Offer::new("launch-full", 1, world.host.now() + 60 * 60);
     offer.base = None;
@@ -292,7 +291,7 @@ fn a_lack_the_takes_launch_finds_ends_refused(_: &()) -> Outcome {
     ensure_eq!(
         outcomes,
         vec![
-            ("v1.PlaceLaunched".to_string(), serde_json::Value::Null),
+            ("v3.PlaceLaunched".to_string(), serde_json::Value::Null),
             ("v1.PlaceEnded".to_string(), serde_json::json!("refused")),
         ],
         "the place's events"

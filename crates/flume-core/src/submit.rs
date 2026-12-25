@@ -1995,8 +1995,10 @@ fn fix_round(held: &mut HeldState, limit: u32, cause: &str, words: &str) -> Opti
     held.stages[target].counts = None;
     for stage in held.stages.iter_mut().skip(target) {
         stage.state = StageState::NotReached;
+        stage.room = None;
         stage.made_from = None;
     }
+    held.current = Some(target);
     Some(target)
 }
 

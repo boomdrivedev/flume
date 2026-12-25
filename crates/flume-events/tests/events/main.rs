@@ -5,6 +5,12 @@
 //! sets of a process to the child that it starts. A test that must own its
 //! whole process is a program of its own, which says why at its head.
 
+// The example's check, whole: the tests read the pinned copy through it, and
+// call some of it.
+#[allow(dead_code)]
+#[path = "../../examples/schema-generated/check.rs"]
+mod pinned;
+
 mod events;
 mod examples;
 mod generated;
