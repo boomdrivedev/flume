@@ -666,6 +666,52 @@ The end of a landing place that held no change SHALL be recorded once, keyed `ov
 - **WHEN** the place is settled again after the end was recorded
 - **THEN** no second end is recorded and nothing more is committed to the store
 
+### Requirement: An earlier submission's end is an end of its own
+
+An end of an earlier submission SHALL be recorded and delivered to the place's recipients as any submission's, keyed by its own number, marked as an earlier one's, its message saying that a later submission was made. An end already recorded SHALL not be recorded again (`flume-confirms-an-outcome-only-once-it-acted-on-it`).
+
+#### Scenario: The message of an earlier submission's failure
+
+- **WHEN** the unit test `an_earlier_submissions_end_says_a_later_one_was_made` gives the message of submission 2's failure while submission 3 is open
+- **THEN** its words say that the earlier submission 2 failed and that submission 3 was made since, with the key `submission/2/failed`
+
+#### Scenario: Recorded once
+
+- **WHEN** the unit test `an_earlier_submissions_end_is_recorded_once` records a place's update that holds submission 1's withdrawal, then another that holds it still
+- **THEN** the place's ends hold it once
+
+#### Scenario: A wait on the submission waits on the last one
+
+- **WHEN** the unit test `a_wait_on_the_submission_passes_an_earlier_ones_end` asks what answers a wait on the submission of a place with submission 1 failed and submission 2 open
+- **THEN** nothing answers it yet
+
+### Requirement: The message of a held branch says that the work goes on waiting
+
+The words of a held branch's end SHALL name the branch, the check and the file, and say that nobody's work is blamed, that this work stays in the merge queue, and what ends the hold. They SHALL ask nothing of the reader and SHALL name no repository (`a-key-the-tree-does-not-bear-out-holds-the-branch`).
+
+#### Scenario: The words
+
+- **WHEN** the unit test `a_held_branch_is_told_in_plain_words` words the end of a hold of `main` on `root:format` and `src/lib.rs`
+- **THEN** they are "still waits in the merge queue: main is held, because the check root:format read src/lib.rs, and the tested files do not hold it as the check read it. Nobody's work is blamed. This work goes on by itself once a change of main ends the hold", and the message's command is `flume status <place>`
+
+### Requirement: A held branch's end is owed to the place's recipients
+
+The end of a held branch SHALL be a delivery to each of the place's recipients, under the key `branch-held/<branch>/<since>`, committed with the write that records it and owed until each confirms it, as any end is (`each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it`, `an-ends-delivery-is-committed-with-the-write-that-records-the-end`).
+
+#### Scenario: Two recipients
+
+- **WHEN** the engine scenario "branch held: whoever launched the work is told once, and the work goes on waiting" holds the base of a fix launched for `ops` and `boomdrive`
+- **THEN** the store of the fix's drive holds one delivery under that key for both, `ops`'s confirm of the key delivers it to `ops`, and `boomdrive` is still owed it
+
+### Requirement: A held branch's end answers no wait on the submission
+
+A wait on a place's submission SHALL go on past the end of a held branch and answer the submission's own end (`a-key-the-tree-does-not-bear-out-holds-the-branch`).
+
+#### Scenario: A wait during a hold
+
+- **WHEN** the unit test `a_wait_on_the_submission_passes_a_held_branch` reads the newest end of the submission of a place that holds a held branch's end, first alone and then with submission 1 landed
+- **THEN** the first finds none, and the second finds the landing
+
 ### Requirement: One notice tells a recipient of all that waits
 
 At its next wait a recipient with no storage of its own SHALL be sent one notice for every delivery that names it and that it has not read, claimed for it by nothing, but the end of a caller's drop or done, keyed `over/dropped` or `over/done`. While a notice stands over any of them, the next SHALL wait as `message-delivery` gives (43, 214; `each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it`, `a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch`).

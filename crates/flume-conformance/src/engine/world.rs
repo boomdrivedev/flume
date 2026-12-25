@@ -1019,7 +1019,11 @@ impl World {
             vec![kind(
                 kind_name,
                 false,
-                vec![stage("work", deliverable, "{{brief}}")],
+                vec![stage(
+                    "work",
+                    deliverable,
+                    "{{brief}}{{#words}}\n\n{{words}}{{/words}}",
+                )],
             )],
         );
         launched(

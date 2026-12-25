@@ -561,7 +561,7 @@ impl Kept {
             start.unread_since = None;
             start.own_work_since = None;
         }
-        stage.state = StageState::Begun;
+        stage.begun();
         stage.end = None;
         let on = HoldOn::Stage { stage: name };
         held.holds.retain(|hold| hold.on != on);

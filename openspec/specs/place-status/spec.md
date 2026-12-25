@@ -1220,6 +1220,20 @@ Where the merge queue does not answer within a status answer's bound, status SHA
 - **WHEN** the unit test `a_part_last_read_is_printed_with_its_age` prints a place whose `last_read` is 60 seconds old
 - **THEN** the lines say that the merge queue's part is as last read 60 seconds ago, with the words saying why
 
+### Requirement: Status shows the hold that a submission waits on
+
+Where the merge queue's record gives a hold that keeps the place's submission waiting, status SHALL give it with the submission, `branch_hold` with its check, file and since when in the JSON form, and one line naming the branch, the check and the file in the person's form. The place's state SHALL stay `submitted` (`a-key-the-tree-does-not-bear-out-holds-the-branch`).
+
+#### Scenario: The JSON form
+
+- **WHEN** the engine scenario "branch held: status shows the hold while it stands" reads the status of a fix whose base is held, and again once the hold ended
+- **THEN** the first gives the submission with the hold's check, file and since when and the place's line `submitted`, and the second gives no hold
+
+#### Scenario: The person's form
+
+- **WHEN** the unit test `a_submissions_line_names_the_hold_it_waits_on` prints a submission held on `root:format` and `src/lib.rs` on `main`, and one with no hold
+- **THEN** the first has a line naming `main`, `root:format` and `src/lib.rs`, and the second has none
+
 ### Requirement: Status gives each message at a place's agent's address
 
 With a place, status SHALL give its agent's address and each message there in the order recorded: its key, first line, sender and time, whether waiting, noticed or confirmed and since when, its last notice's time, when and by what it was read, whether expired, and what a waiting one waits on, the next settle from its agent's hibernation begun to its exit recorded. The person's form SHALL give the same (`a-message-reaches-its-agent-or-waits-and-never-answers-its-question`).

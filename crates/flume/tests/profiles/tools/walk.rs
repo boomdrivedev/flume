@@ -791,23 +791,46 @@ impl Walk {
             .unwrap_or_default()
     }
 
-    /// Where sluice holds submission `id`'s delivery: its `delivery` as
-    /// `sluice status <id> --json` gives it.
-    pub fn delivery(&self, id: &Value) -> Value {
-        let id = id.to_string();
+    /// The delivery of the outcome under `key` in sluice's store, as `sluice
+    /// outcomes --json` gives it, which `sluice status` gives no more once
+    /// the branch is submitted anew.
+    pub fn stored_delivery(&self, key: &str) -> Value {
         let output = self
             .command("sluice", &self.repository.dir)
-            .args(["status", id.as_str(), "--json"])
+            .args(["outcomes", "--json"])
             .output()
             .expect("sluice runs");
-        let status: Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|_| {
+        let stored: Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|_| {
             panic!(
-                "sluice status {id}: {}{}",
+                "sluice outcomes: {}{}",
                 String::from_utf8_lossy(&output.stdout),
                 String::from_utf8_lossy(&output.stderr)
             )
         });
-        status["delivery"].clone()
+        stored["outcomes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|outcome| outcome["delivery"].clone())
+            .find(|delivery| delivery["key"] == key)
+            .unwrap_or_else(|| panic!("sluice's store holds no {key}: {stored}"))
+    }
+
+    /// Each ask of sluice host to confirm the outcome under `key`, as its
+    /// log holds it. sluice takes a second confirm of an outcome as the
+    /// first, so only the asks tell the two apart.
+    pub fn confirms(&self, key: &str) -> Vec<String> {
+        let log = self.home.join("state/sluice/host/log");
+        std::fs::read_to_string(&log)
+            .unwrap_or_else(|e| panic!("sluice host's log at {}: {e}", log.display()))
+            .lines()
+            .filter(|line| {
+                line.split_once(": change ")
+                    .and_then(|(_, ask)| serde_json::from_str::<Value>(ask).ok())
+                    .is_some_and(|ask| ask["ask"] == "confirm" && ask["keys"][0] == key)
+            })
+            .map(str::to_string)
+            .collect()
     }
 }
 

@@ -240,12 +240,7 @@ pub(crate) fn waits_of(held: &HeldState) -> Vec<WaitRead> {
             });
         }
     }
-    let submission = &held.submission;
-    if submission.made()
-        && !submission.due
-        && submission.verdict.is_none()
-        && !submission.landing_refused
-    {
+    if held.submission.in_merge_queue() {
         waits.push(WaitRead {
             on: WaitParty::MergeQueue,
             for_move: "landing".into(),
@@ -830,6 +825,8 @@ pub(crate) mod tests {
                 counts: None,
                 session: None,
                 round: None,
+                sent_back: None,
+                untaken: None,
             }],
             current: Some(0),
             submission: SubmissionHeld::default(),
@@ -1176,6 +1173,32 @@ pub(crate) mod tests {
         assert_eq!(
             (back.waits[0].on, back.waits[0].since),
             (WaitParty::MergeQueue, 3000)
+        );
+    }
+
+    /// telemetry's "The wait passes to the caller".
+    #[test]
+    fn a_wait_on_the_merge_queue_ends_where_it_holds_nothing() {
+        let mut ids = counted();
+        let mut submitted = held();
+        write(None, &mut submitted, 100, &mut ids);
+        let mut queued = running(submitted.clone(), StageState::Delivered, 1, 100);
+        queued.submission.submits = 1;
+        write(Some(&submitted), &mut queued, 1000, &mut ids);
+        let mut unheld = queued.clone();
+        unheld.submission.waiting = Some("the merge queue holds nothing of its submission".into());
+        unheld = waiting(unheld, Waits::Submission, 2000);
+        let signals = write(Some(&queued), &mut unheld, 2000, &mut ids);
+        assert_eq!(
+            named(&signals),
+            ["span wait on merge-queue", "wait.ended", "wait.begun"]
+        );
+        let (_, from, to, _) = span_named(&signals, "wait on merge-queue");
+        assert_eq!((from, to), (1000, 2000));
+        assert_eq!(unheld.waits.len(), 1, "the caller's wait alone");
+        assert_eq!(
+            (unheld.waits[0].on, unheld.waits[0].since),
+            (WaitParty::Caller, 2000)
         );
     }
 

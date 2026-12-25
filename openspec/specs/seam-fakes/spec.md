@@ -900,6 +900,42 @@ A test SHALL be able to have the fake terminal's next open or run answer unanswe
 - **WHEN** the test `the_fake_terminal_scripts_an_open_with_no_answer` opens three agents unanswered, brings up for the first its place with no program, for the second its agent working, and for the third answers that nothing runs
 - **THEN** each open answers unanswered, each state reads unknown and each watch out of reach before its script; after it the first reads stopped with its watch hearing no exit, the second working, and the third's watch hears it gone
 
+### Requirement: The fake merge queue keeps each submission's priority and head
+
+The fake merge queue SHALL log each submit and each take with the priority it was given, and its records SHALL give each entry's priority and head. A submit of a live entry's head at another priority SHALL make a new entry and withdraw that one, as sluice does (`a-submission-carries-its-places-priority`).
+
+#### Scenario: Another priority at the same head
+
+- **WHEN** the test `the_fake_merge_queue_keeps_each_priority` submits a branch at 5, again at 5, and again at 9
+- **THEN** the second gives the entry back, the third makes a new one and withdraws the first, and the log holds each priority
+
+### Requirement: The fake merge queue scripts how an entry ends
+
+The fake merge queue SHALL let a test decide an entry by its id, take an entry off its records, decide the open entry between the read before a submit and the submit's answer, lose a submit's answer after it made the entry, and make its read by an id fail (`flume-confirms-an-outcome-only-once-it-acted-on-it`).
+
+#### Scenario: Each scripted
+
+- **WHEN** the test `the_fake_merge_queue_scripts_how_an_entry_ends` scripts each in turn and reads the records
+- **THEN** each read gives what was scripted, and the lost answer is a refusal whose entry the records hold
+
+### Requirement: The fake merge queue scripts a request's state
+
+The fake merge queue SHALL answer the read of a request as a test sets it, open, closed, gone, a draft or unreadable, and log each read (`a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes`).
+
+#### Scenario: Each state
+
+- **WHEN** the test `the_fake_merge_queue_scripts_a_requests_state` sets each state and reads the request
+- **THEN** the open one is held, the closed, the gone and the draft are not held with words naming which, the last could not be read, and the log holds five reads
+
+### Requirement: The fake merge queue holds a branch
+
+The fake merge queue SHALL let a test hold a branch on a check and a file since a time, naming the entries that it keeps, and end that hold. While it stands, those entries SHALL wait through every round, their records SHALL give the hold, and the inbox of each place that submitted one from its worktree SHALL give one notice until it is confirmed. An entry by name or of a request SHALL have no notice (`a-key-the-tree-does-not-bear-out-holds-the-branch`).
+
+#### Scenario: Held and let go
+
+- **WHEN** the test `the_fake_merge_queue_holds_a_branch` holds `main` with a worktree's entry and one by name, runs a round, ends the hold and runs another
+- **THEN** both wait through the first round with the hold on their records, only the worktree's inbox gives a notice, and after the hold ends no inbox gives it, no record has a hold and the second round moves them
+
 ### Requirement: The fake agent scripts its channel
 
 The fake agent SHALL script whether its program gives a channel and, for each agent, that the channel is not reached and why. It SHALL keep each line posted to an agent, log each `post <identity> <line>`, and pass the agent seam's notice scenario (`a-fake-is-proved-by-its-seams-suite-alone`).

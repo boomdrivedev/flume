@@ -203,6 +203,11 @@ impl Engine {
                 stage: name.clone(),
             };
             held.holds.retain(|hold| hold.on != on);
+            // Kept until an agent has read it, as any retry's words are.
+            held.stages[index].untaken = Some(Untaken {
+                question: Some(question.clone()),
+                words: Some(words.to_string()),
+            });
             true
         };
         match self.resume_stage(

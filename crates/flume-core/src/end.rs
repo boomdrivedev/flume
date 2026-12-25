@@ -681,6 +681,7 @@ impl Engine {
             start.first_quiet = None;
             start.past_limit = false;
             stage.state = state;
+            stage.untaken = None;
             if state == StageState::Repeating {
                 stage.end = None;
                 return Step::Write(true);

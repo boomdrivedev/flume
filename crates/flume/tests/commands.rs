@@ -182,7 +182,7 @@ impl Agent for StandInAgent {
 struct StandInQueue;
 
 impl MergeQueue for StandInQueue {
-    fn submit(&self, _place: &PlaceRef, _head: &SubmitHead) -> Submitted {
+    fn submit(&self, _place: &PlaceRef, _head: &SubmitHead, _priority: i64) -> Submitted {
         Submitted::Refused {
             reason: "the stand-in queue takes nothing".into(),
         }
@@ -269,12 +269,15 @@ impl HoldingQueue {
             target: "main".into(),
             state: SubmissionState::Waiting,
             request: None,
+            head: None,
+            priority: None,
+            branch_hold: None,
         }
     }
 }
 
 impl MergeQueue for HoldingQueue {
-    fn submit(&self, place: &PlaceRef, _head: &SubmitHead) -> Submitted {
+    fn submit(&self, place: &PlaceRef, _head: &SubmitHead, _priority: i64) -> Submitted {
         Self::record(&format!("submit {}", place.branch));
         Submitted::Submitted {
             submission: Self::submission(&place.branch),
@@ -774,7 +777,7 @@ fn kinds_file(host: &Host, lands: bool) -> String {
     std::fs::create_dir_all(dir.join("prompts")).expect("the kinds' folder");
     std::fs::write(
         dir.join("prompts/work.md"),
-        "Do the work of the {{kind}} {{name}} in {{place}}. To stop short: {{needs}}\n",
+        "Do the work of the {{kind}} {{name}} in {{place}}. {{#words}}You are started again with these words: {{words}} {{/words}}To stop short: {{needs}}\n",
     )
     .expect("the prompt");
     let stage = |kind: &str, name: &str| {
@@ -4660,4 +4663,47 @@ fn a_leased_command_with_another_secret_runs_nothing() {
     assert!(ran.text.contains("secret"), "{}", ran.text);
     assert!(!lease_beside(&env_file).exists(), "a lease was written");
     assert!(!made.exists(), "the command ran");
+}
+
+/// caller-acts' "A refused retry's exit": a fix's submission, on hold since
+/// its launch, retried over a merge queue that refuses each submit
+/// (flume-confirms-an-outcome-only-once-it-acted-on-it).
+#[test]
+fn a_refused_retry_of_a_submission_exits_as_a_refusal() {
+    let host = Host::new("retry-refused");
+    let repository = repository("retry-refused", Some(STAND_IN_QUEUE));
+    let kinds = kinds_file(&host, true);
+    let launched = host.stand_in(
+        &repository.dir,
+        &[
+            "launch",
+            "--kind",
+            "fix",
+            "--name",
+            "one",
+            "--kinds",
+            &kinds,
+            "--hold-submission",
+            "--json",
+        ],
+        &[],
+    );
+    assert_eq!(launched.code, 0, "{}", launched.text);
+    let place = host.place_of(&repository, "fix--one");
+    commit_in(&place, "code.txt");
+    let settles = host.flume_host_settles_of(&place);
+    host.end_agent(&place, "code", 1);
+    host.until_flume_host_settled(
+        &place,
+        settles,
+        || held_of(&host, &place)["submission"]["due"] == json!(true),
+        Duration::from_secs(30),
+    );
+    let retried = host.stand_in(&repository.dir, &["retry", &place, "--submission"], &[]);
+    assert_eq!(retried.code, 1, "{}", retried.text);
+    assert!(
+        retried.text.contains("the stand-in queue takes nothing"),
+        "{}",
+        retried.text
+    );
 }

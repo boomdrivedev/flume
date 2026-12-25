@@ -341,6 +341,11 @@ fn held() -> HeldState {
             name: "code".into(),
             state: StageState::Begun,
             starts: 2,
+            sent_back: Some("the checks failed".into()),
+            untaken: Some(Untaken {
+                question: Some("which design?".into()),
+                words: Some("the second".into()),
+            }),
             refused_part: Some("words".into()),
             refused_setting: Some("the program nothing-here, from host-kind".into()),
             end: Some(StageEnd {
@@ -561,6 +566,8 @@ fn held() -> HeldState {
             }],
             landing_refused: false,
             cut_off: true,
+            earlier: vec![],
+            request_read: Some(125),
         },
         failures: vec!["the agent did not end".into()],
         priority: -3,
@@ -753,6 +760,7 @@ fn ends() -> Vec<EndHeld> {
                     place_removed: false,
                     branch_removed: false,
                 },
+                earlier: false,
             },
             read_at: 180,
             delivery_recorded: true,
@@ -4155,7 +4163,11 @@ fn every_ends_key_round_trips() {
         answered,
         end: Box::default(),
     };
-    let submission = |verdict| EndOf::Submission { submit: 2, verdict };
+    let submission = |verdict| EndOf::Submission {
+        submit: 2,
+        verdict,
+        earlier: false,
+    };
     let ends = [
         (
             stage(StageState::EndedShort, None, 0),
@@ -4422,6 +4434,11 @@ fn a_key_in_another_form_is_refused() {
         "outlives//1",
         "outlives/construct/one",
         "outlives/construct/01",
+        "branch-held/main",
+        "branch-held//1",
+        "branch-held/main/one",
+        "branch-held/main/01",
+        "branch_held/main/1",
         "over/landed",
         "over/",
         "over/Dropped",
@@ -5289,6 +5306,7 @@ fn whom_each_end_is_pending_for() {
                 place_removed: false,
                 branch_removed: false,
             },
+            earlier: false,
         }),
         end(EndOf::Over {
             over: Over::Dropped,
@@ -6383,6 +6401,39 @@ fn a_stages_recorded_wait_round_trips() {
     );
 }
 
+/// stage-runs' "Round trips, and an older document": the words a stage was
+/// sent back with, and what a retry gave it that no agent has read
+/// (a-retry-runs-the-stage-it-names-afresh-with-its-words).
+#[test]
+fn a_stages_kept_words_round_trip() {
+    let whole = held().stages[0].clone();
+    assert!(whole.sent_back.is_some() && whole.untaken.is_some());
+    round_trips(whole.clone());
+    let question = Untaken {
+        question: Some("which design?".into()),
+        words: None,
+    };
+    assert_eq!(
+        serde_json::to_value(&question).unwrap(),
+        serde_json::json!({ "question": "which design?" }),
+        "a question alone"
+    );
+    let mut json = serde_json::to_value(whole).unwrap();
+    for field in ["sent_back", "untaken"] {
+        json.as_object_mut().unwrap().remove(field);
+    }
+    let before: StageHeld = serde_json::from_value(json).unwrap();
+    assert_eq!(
+        (&before.sent_back, &before.untaken),
+        (&None, &None),
+        "a stage held before"
+    );
+    let none = serde_json::to_value(before).unwrap();
+    for field in ["sent_back", "untaken"] {
+        assert!(none.get(field).is_none(), "{field} written with none");
+    }
+}
+
 #[test]
 fn a_submission_and_its_outcomes() {
     for state in [
@@ -6414,6 +6465,9 @@ fn a_submission_and_its_outcomes() {
                     target: "main".into(),
                     state: state.clone(),
                     request,
+                    head: None,
+                    priority: None,
+                    branch_hold: None,
                 },
             });
         }
@@ -6447,6 +6501,41 @@ fn a_submission_and_its_outcomes() {
         },
     ] {
         round_trips(verdict);
+    }
+}
+
+/// seam-contracts' "With a hold and without".
+#[test]
+fn a_submissions_branch_hold_round_trips() {
+    let held = Submission {
+        state: SubmissionState::Waiting,
+        branch_hold: Some(a_branch_hold()),
+        ..a_submission()
+    };
+    round_trips(held.clone());
+    round_trips(a_submission());
+    assert_eq!(
+        serde_json::to_value(&held).unwrap()["branch_hold"],
+        serde_json::json!({
+            "check": "root:format",
+            "file": "src/lib.rs",
+            "since": 1793288141
+        })
+    );
+    let written = serde_json::to_value(a_submission()).unwrap();
+    assert!(written.get("branch_hold").is_none(), "{written}");
+    let before: Submission = serde_json::from_value(serde_json::json!({
+        "id": "7", "branch": "fix/one", "target": "main", "state": "under_test"
+    }))
+    .unwrap();
+    assert_eq!(before, a_submission(), "one written before the field");
+}
+
+fn a_branch_hold() -> BranchHold {
+    BranchHold {
+        check: "root:format".into(),
+        file: "src/lib.rs".into(),
+        since: 1793288141,
     }
 }
 
@@ -6531,6 +6620,9 @@ fn a_submission() -> Submission {
         target: "main".into(),
         state: SubmissionState::UnderTest,
         request: None,
+        head: None,
+        priority: None,
+        branch_hold: None,
     }
 }
 
@@ -8254,6 +8346,68 @@ fn an_unread_report_reads_back() {
     round_trips(held);
 }
 
+/// The seam-contracts spec's scenario "A held branch's end", with a held
+/// document that holds one and an older document that holds none.
+#[test]
+fn a_held_branchs_end_reads_back() {
+    let end = EndOf::BranchHeld {
+        branch: "train/spring".into(),
+        check: "root:format".into(),
+        file: "src/lib.rs".into(),
+        since: 1793288141,
+    };
+    round_trips(end.clone());
+    assert_eq!(
+        serde_json::to_value(&end).expect("as JSON"),
+        serde_json::json!({
+            "of": "branch_held",
+            "branch": "train/spring",
+            "check": "root:format",
+            "file": "src/lib.rs",
+            "since": 1793288141
+        })
+    );
+    assert_eq!(end.key(), "branch held train/spring 1793288141");
+    let key = end.end_key();
+    assert_eq!(key.to_string(), "branch-held/train/spring/1793288141");
+    assert_eq!(
+        "branch-held/train/spring/1793288141".parse::<EndKey>(),
+        Ok(EndKey::BranchHeld {
+            branch: "train/spring".into(),
+            since: 1793288141
+        })
+    );
+    round_trips(key);
+    round_trips(SubmissionOutcome::BranchHeld {
+        branch: "main".into(),
+        hold: a_branch_hold(),
+    });
+
+    let older = held();
+    let told = EndHeld {
+        of: end,
+        read_at: 1793288200,
+        delivery_recorded: true,
+        answer: None,
+        claim: None,
+    };
+    assert!(told.noticed(), "a notice carries it");
+    assert_eq!(
+        told.recipients(&["ops".into(), "east/ops".into()]),
+        vec!["ops".to_string(), "east/ops".to_string()],
+        "owed to each of the place's recipients"
+    );
+    let mut newer = older.clone();
+    newer.ends.push(told);
+    round_trips(newer.clone());
+    let written = serde_json::to_string(&older).expect("written");
+    assert!(!written.contains("branch_held"), "{written}");
+    let read: HeldState = serde_json::from_str(&written).expect("read back");
+    assert_eq!(read, older, "an older document reads as it was written");
+    newer.ends.pop();
+    assert_eq!(newer, read, "the end alone is what the newer one adds");
+}
+
 /// The seam-contracts spec's scenario "A task of own work".
 #[test]
 fn an_own_task_reads_back() {
@@ -8903,6 +9057,50 @@ fn a_start_whose_open_went_unanswered_round_trips() {
         serde_json::json!("the terminal did not answer its open within 10 seconds")
     );
     assert_eq!(serde_json::from_value::<StartHeld>(written).unwrap(), start);
+}
+
+/// seam-contracts' "Round trips, and an older document".
+#[test]
+fn an_earlier_submission_round_trips() {
+    let mut state = held();
+    state.submission.earlier = vec![
+        EarlierSubmission {
+            submit: 1,
+            id: "5".into(),
+            replaced: true,
+            verdict: None,
+        },
+        EarlierSubmission {
+            submit: 2,
+            id: "6".into(),
+            replaced: false,
+            verdict: Some(Verdict::Withdrawn),
+        },
+    ];
+    let end = EndOf::Submission {
+        submit: 2,
+        verdict: Verdict::Withdrawn,
+        earlier: true,
+    };
+    round_trips(state.clone());
+    round_trips(end.clone());
+
+    let mut older = serde_json::to_value(&state).unwrap();
+    for field in ["earlier", "request_read"] {
+        older["submission"].as_object_mut().unwrap().remove(field);
+    }
+    let read: HeldState = serde_json::from_value(older).unwrap();
+    assert_eq!(read.submission.earlier, vec![]);
+    assert_eq!(read.submission.request_read, None);
+    let none = serde_json::to_value(&read).unwrap();
+    assert!(none["submission"].get("earlier").is_none(), "{none}");
+
+    let mut older = serde_json::to_value(&end).unwrap();
+    older.as_object_mut().unwrap().remove("earlier");
+    let read: EndOf = serde_json::from_value(older.clone()).unwrap();
+    assert!(matches!(read, EndOf::Submission { earlier: false, .. }));
+    assert_eq!(serde_json::to_value(&read).unwrap(), older);
+    assert_eq!(read.key(), end.key(), "the key is the same either way");
 }
 
 /// The base's revision that a conflicting submission was tested against,

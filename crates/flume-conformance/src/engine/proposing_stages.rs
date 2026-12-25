@@ -855,7 +855,7 @@ fn an_accept_of_a_landing_kinds_last_stage(_: &()) -> Outcome {
     );
     ensure_eq!(
         world.queue.log.of("submit"),
-        vec![format!("submit paper/cache {head} main")],
+        vec![format!("submit paper/cache {head} main at 0")],
         "the place's submission"
     );
     Ok(())

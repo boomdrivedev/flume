@@ -768,8 +768,9 @@ fn waits_on(held: &HeldState, recipient: &str) -> Option<WaitingPlace> {
 
 /// The key of the newest end of what a wait waits on: of the stage's
 /// current start since the last answer it took in its session, or of the
-/// place's current submission, or that the place ended with nothing left
-/// to submit; none where it has none yet, refused where
+/// place's current submission, an earlier one's and a held branch's never
+/// answering it, or that the place ended with nothing left to submit; none where it has
+/// none yet, refused where
 /// the place has no such stage or its kind does not land.
 fn newest(held: &HeldState, of: &WaitFor) -> Result<Option<String>, String> {
     let place = &held.place.id;
@@ -803,7 +804,9 @@ fn newest(held: &HeldState, of: &WaitFor) -> Result<Option<String>, String> {
             }
             let submit = held.submission.submits;
             ends.iter().rev().find(|end| match &end.of {
-                EndOf::Submission { submit: n, .. } => *n == submit,
+                EndOf::Submission {
+                    submit: n, earlier, ..
+                } => !earlier && *n == submit,
                 EndOf::Nothing { .. } => true,
                 _ => false,
             })
@@ -943,5 +946,76 @@ mod tests {
             "{words}"
         );
         assert!(!words.contains("asking"), "{words}");
+    }
+
+    /// end-delivery's "A wait during a hold".
+    #[test]
+    fn a_wait_on_the_submission_passes_a_held_branch() {
+        let mut held = crate::telemetry::tests::held();
+        held.place.kind.lands = true;
+        held.submission.submits = 1;
+        let end = |of| EndHeld {
+            of,
+            read_at: 100,
+            delivery_recorded: false,
+            answer: None,
+            claim: None,
+        };
+        held.ends = vec![end(EndOf::BranchHeld {
+            branch: "main".into(),
+            check: "root:format".into(),
+            file: "src/lib.rs".into(),
+            since: 90,
+        })];
+        assert_eq!(newest(&held, &WaitFor::Submission), Ok(None));
+        held.ends.push(end(EndOf::Submission {
+            submit: 1,
+            verdict: Verdict::Landed {
+                commit: Revision::new("c9"),
+                place_removed: false,
+                branch_removed: false,
+            },
+            earlier: false,
+        }));
+        held.ends.rotate_left(1);
+        assert_eq!(
+            newest(&held, &WaitFor::Submission),
+            Ok(Some("submission 1 landed".into())),
+            "the landing, though the held branch's end was read after it"
+        );
+    }
+
+    /// end-delivery's "A wait on the submission waits on the last one".
+    #[test]
+    fn a_wait_on_the_submission_passes_an_earlier_ones_end() {
+        let mut held = crate::telemetry::tests::held();
+        held.place.kind.lands = true;
+        // The end is told by the write that claims the next submit, whose
+        // count still names the earlier one.
+        let failed = |earlier| EndHeld {
+            of: EndOf::Submission {
+                submit: 1,
+                verdict: Verdict::Failed {
+                    words: "test x failed".into(),
+                },
+                earlier,
+            },
+            read_at: 100,
+            delivery_recorded: false,
+            answer: None,
+            claim: None,
+        };
+        held.ends = vec![failed(true)];
+        for submits in [1, 2] {
+            held.submission.submits = submits;
+            assert_eq!(newest(&held, &WaitFor::Submission), Ok(None), "{submits}");
+        }
+        held.submission.submits = 1;
+        held.ends = vec![failed(false)];
+        assert_eq!(
+            newest(&held, &WaitFor::Submission),
+            Ok(Some("submission 1 failed".into())),
+            "the last one's own end"
+        );
     }
 }

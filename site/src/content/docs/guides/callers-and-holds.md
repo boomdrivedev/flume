@@ -82,6 +82,7 @@ happens:
 | `submission failed` | the merge queue's checks failed, or the work conflicts with its base, with the merge queue's words and any contested files |
 | `submission withdrawn` | the submission left the merge queue without landing |
 | `submission refused` | the merge queue refused the submission |
+| `earlier submission <n> <outcome>, submission <n+1> made since` | a submission before the place's last one landed, failed, conflicted or was withdrawn, and moves the place no more |
 | `stalled: <move>` | the place waited on its caller under no hold's words past its bound |
 | `dropped`, `done` | the place was dropped, or declared done; sent as no notice, it waits for each recipient that is no role's address ([the end of a place's work](#the-end-of-a-places-work)) |
 | `nothing was left to do` | the place held no change against its base, so flume submitted nothing and its work is over as `done`; its words name the base, its revision and the last commit of the place's branch |
@@ -195,6 +196,8 @@ $ flume wait fix--the-parser-reads-tabs --submission --recipient me --confirm
   over.
 - Otherwise the wait follows the host's state until an end comes, or
   until `--timeout` passes, as `<n>`, `<n>s`, `<n>m` or `<n>h`.
+- A wait on the submission goes on while the merge queue holds the
+  branch, since the submission has not ended.
 
 It exits `0` for a stage delivered or finished or a submission landed,
 `2` for any other end, and `3` for still waiting when the timeout
@@ -332,6 +335,19 @@ Only a retry naming the stage or the submission ends a hold:
 flume retry chore--tidy-the-readme --stage code
 flume retry change--csv-export --submission
 ```
+
+In a place of a statechart kind, a hold on a stage's path, as
+`stages.test`, holds every run of the stage. A retry of the path starts
+each. A retry of one held run, as `stages.test#1/1`, starts that run and
+ends the hold on its stage too, so the stage's next entry runs with no
+retry. The other held runs of the same entry stay held, each by its own
+name with the same words, until a retry names it. A hold put on the path
+once the run had started kept nothing of it, and stands. A retry of the
+path with `--words` gives them to each run it starts.
+
+A stage on hold that a submission's failure or found work sends the
+place back to stays on hold. It keeps those words, and the retry that
+names it gives them to its agent.
 
 flume watches nothing for a hold's event and ends none itself. The
 words are yours to make good: they can name a review, a release or
@@ -621,6 +637,37 @@ The question: Which README, the root's or the parser's?
 The answer: The root's README.
 ```
 
+A fresh agent's words are, in this order, each where there is one:
+
+1. the words the stage was sent back with: a failed or conflicting
+   submission's, or the work a later stage found
+2. flume's own, where flume starts the agent itself
+3. the question the stage's last agent stopped with
+4. your `--words`
+
+The stage keeps the words it was sent back with through every start,
+wait, hold and repetition, until it is sent back again or an earlier
+stage is retried. It is sent back past its kind's bound too, so your
+retry of it there gives the newest failure's. It keeps your words and
+the question until an agent has read them. Where a start never began, a
+retry with no words gives the same ones again, and one with other words
+replaces yours. An agent kept open gets the question and your answer
+alone.
+
+Words that no agent would read are refused, and the retry changes
+nothing:
+
+| A retry with `--words` of | is refused, since |
+|---|---|
+| the submission | a submission runs no agent |
+| a stage whose prompt has no `{{words}}` | its fresh agent would read none |
+| a command stage | a command takes no prompt |
+| a statechart stage's path, with no run of it on hold | no run is there to read them |
+
+Where readiness fails again, a retry with words is refused with the step
+that failed. Your words are kept, and the next retry with none gives
+them.
+
 A retry ends the place's agent first; `--force` ends one that is not
 quiet. A retry never ends an agent whose stage has started or begun:
 it is refused, forced or not, naming the agent, and
@@ -631,8 +678,8 @@ restarts a stage that ended.
 
 A place runs one stage at a time, and a stage that waits for room is
 that one run. A retry of a stage that waits for room ends that wait,
-and its fresh run starts, or waits again at the back of the queue with
-your words alone. The earlier wait's words go nowhere. A start that
+and its fresh run starts, or waits again at the back of the queue. Of
+the words your retries gave it, it has the last alone. A start that
 would run beside the place's one run is refused, naming that run. A
 statechart kind's stage runs its sessions side by side as its join
 says, and each session is a run of its own.
@@ -707,6 +754,7 @@ inbox gives and status give:
 | an agent flume could not read past its stage's working limit, reported once for its start | `unread/<stage>/<start>`, as `unread/code/1` |
 | an agent waiting on its own work past its stage's working limit, counted from the wait, reported once for its start | `own-work/<stage>/<start>`, as `own-work/code/1` |
 | an agent that outlives its start, closed never begun, past its stage's working limit, reported once for its start | `outlives/<stage>/<start>`, as `outlives/code/1` |
+| a held branch's, reported once for each hold of the merge queue's that keeps the place's submission or take waiting | `branch-held/<branch>/<since>`, as `branch-held/main/1793288141` |
 | a stall's | `stall/<since>`, as `stall/1793288141` |
 
 A stop-short's key names its start, so a fresh agent that asks again
