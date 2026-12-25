@@ -154,9 +154,9 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: s99_one_declaration_two_streams,
         },
         Scenario {
-            name: "role waking: a run of east/planner an earlier flume made as turn--planner is found by its role, no run launched for the next end, which is delivered into its pane",
+            name: "role waking: a run of east/planner made as turn--planner while its entry named it planner is found by its role once the entry names no name, no run launched for the next end, which is delivered into its pane",
             cites: &["132", "3", "193"],
-            run: a_run_an_earlier_flume_named,
+            run: a_run_under_its_entrys_earlier_name,
         },
         Scenario {
             name: "role waking: an end for east/planner whose run's agent waits in its session before its start took its prompt is typed into its pane never, and goes in that prompt, recorded handed to the address once the prompt is received and sent by no settle again, a role's run's first prompt carrying its batch",
@@ -679,14 +679,10 @@ fn two_settles_at_once(_: &()) -> Outcome {
         *ran.lock().unwrap_or_else(|poisoned| poisoned.into_inner()),
         "the other settle did not run"
     );
-    ensure!(
-        world
-            .store
-            .log
-            .calls()
-            .iter()
-            .any(|call| call == &format!("write {} at new moved", planner_id())),
-        "the second launch was not refused at its create"
+    ensure_eq!(
+        world.history.log.count("valid_branch"),
+        2,
+        "the launches that came to their create"
     );
     ensure_eq!(runs(&world), vec![planner_id()], "the runs made");
     let opened = World::identity("turn", "east-planner", "plan", 1);
@@ -1437,12 +1433,11 @@ fn s99_one_declaration_two_streams(_: &()) -> Outcome {
     Ok(())
 }
 
-/// A run an earlier flume named: a run of the planner made as
-/// `turn--planner`, as an earlier flume named every run by its role alone,
-/// its role the address, is found by its role once the entry names no name,
-/// and the next end for the address goes into its pane with no run
-/// launched.
-fn a_run_an_earlier_flume_named(_: &()) -> Outcome {
+/// A run under its entry's earlier name: a run of the planner made as
+/// `turn--planner` while the role's entry named it `planner` is found by its
+/// role, which is read before any name, once the entry names no name. The
+/// next end for the address goes into its pane with no run launched.
+fn a_run_under_its_entrys_earlier_name(_: &()) -> Outcome {
     let world = World::new();
     world.keep_watch();
     configure_turn(

@@ -42,10 +42,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
 fn a_refused_write_is_decided_again(_: &()) -> Outcome {
     let world = World::new();
     let id = World::id("fix", "one");
-    ensure!(
-        world.engine.create(&sample_held(&id, REPOSITORY)).is_ok(),
-        "the first write was refused"
-    );
+    world.engine.create(&sample_held(&id, REPOSITORY))?;
     let other = world.engine();
     let other_id = id.clone();
     world.store.before_next_write(move || {
@@ -110,10 +107,7 @@ fn a_second_first_write(_: &()) -> Outcome {
     let world = World::new();
     let id = World::id("fix", "one");
     let mut held = sample_held(&id, REPOSITORY);
-    ensure!(
-        world.engine.create(&held).is_ok(),
-        "the first write was refused"
-    );
+    world.engine.create(&held)?;
     held.place.mark = Some("second".into());
     ensure!(
         world.engine.create(&held).is_err(),

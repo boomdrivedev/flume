@@ -520,6 +520,17 @@ impl HostRecords for LiveStoreDrive {
         .collect()
     }
 
+    fn registered_at(&self, path: &str) -> Result<Option<String>, String> {
+        rows(
+            &self.tables()?,
+            REGISTERED_AT,
+            &[text(path), text(PLACED), text(PLACED), text(UNPLACED)],
+        )?
+        .first()
+        .map(|row| needed(row, "place"))
+        .transpose()
+    }
+
     fn records_of(&self, place: &str) -> Result<Vec<flume_events::host::Event>, String> {
         place_events(&self.tables()?, place)?
             .into_iter()
@@ -963,8 +974,9 @@ type Made = Result<Vec<SqlStatement>, MaterializeError>;
 
 /// Every event of a place, whole and in the store's order: what a place's
 /// state is built from. A row also holds the id of the run, the question or
-/// the move that its event makes, null for any other event, so an event
-/// that gives that id alone finds its place
+/// the move that its event makes, or the path that it registers its place
+/// at, null for any other event, so an event or an ask that gives that alone
+/// finds its place
 /// (each-place-is-a-state-machine-built-from-its-events).
 fn place_events_table() -> Table {
     Table::new("place_events")
@@ -1010,7 +1022,8 @@ fn own<E: livestore_schema::Event + serde::Serialize>(event: &E) -> Made {
 }
 
 /// The row that keeps `event` whole among those of `place`, with `id`, the
-/// id of the run, the question or the move that the event makes.
+/// id of the run, the question or the move that the event makes, or the path
+/// that it registers.
 fn kept_making<E: livestore_schema::Event + serde::Serialize>(
     place: &str,
     id: &str,
@@ -1328,6 +1341,15 @@ const REGISTERED: &str = r#"select "place" from "place_events" as "last"
                         where "later"."place" = "last"."place" and "later"."n" > "last"."n"
                           and "later"."name" in (?, ?))
      order by "place""#;
+
+/// The place whose last registration, which no unregistration follows, is at
+/// a path.
+const REGISTERED_AT: &str = r#"select "place" from "place_events" as "last"
+     where "makes" = ? and "name" = ?
+       and not exists (select 1 from "place_events" as "later"
+                        where "later"."place" = "last"."place" and "later"."n" > "last"."n"
+                          and "later"."name" in (?, ?))
+     limit 1"#;
 
 /// The version that places are decided in.
 const DECIDED: u32 = 10;
@@ -1710,7 +1732,7 @@ pub fn host_schema() -> SchemaBuilder {
         .materialize::<host::NotesLaunchOwed, _>(|e, _| own(&e))
         .materialize::<host::NotesRead, _>(|e, _| own(&e))
         .materialize::<host::OriginAdded, _>(|e, _| own(&e))
-        .materialize::<host::PlaceRegistered, _>(|e, _| kept(&e.place, &e))
+        .materialize::<host::PlaceRegistered, _>(|e, _| kept_making(&e.place, &e.path, &e))
         .materialize::<host::PlaceUnregistered, _>(|e, _| kept(&e.place, &e))
         .materialize::<host::ProcessTrackingEnded, _>(|e, _| kept(&e.place, &e))
         .materialize::<host::ProcessTrackingStarted, _>(|e, _| kept(&e.place, &e))

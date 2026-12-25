@@ -262,8 +262,8 @@ fn waiting_for_a_retry_then_stalled(_: &()) -> Outcome {
     ensure_eq!(held.state.as_str(), "waiting for a retry", "the state");
     ensure_eq!(
         held.full.as_str(),
-        "change--parser · change@3 · code · waiting for a retry",
-        "the line"
+        "change--parser · change@3 · construct · run 1 · tasks 0/1 · waiting for a retry",
+        "the line, which names the stage it most recently started"
     );
     world.host.advance(STALL_AFTER);
     world.settle(&id);

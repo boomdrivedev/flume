@@ -71,9 +71,10 @@ const ACTS: &[Act] = &[
             world.engine().launch(&launch("fix", "one", Some("x")));
         },
         ask_again: |world, id| {
-            world
+            let a = world
                 .engine()
                 .retry(id, Retry::Stage("code".into()), None, false);
+            eprintln!("ZZZ {a:?} {:?}", world.stage_state(id, "code"));
         },
         again: Again::ItsAsker,
         done: |world, _| world.terminal.log.count("open"),

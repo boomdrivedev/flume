@@ -1,47 +1,20 @@
 //! Statecharts, rounds, batches and standing roles.
 
 use crate::atoms;
-use crate::chart::{failure_words, unstarted};
+use crate::chart::failure_words;
 use crate::machine::asks::runs::run_ended;
 use crate::machine::decide::{family, Decides, Step};
 use crate::round::waits_on_round;
 use flume_seams::*;
 
 family!(
-    Charts: SessionStopped,
-    ChartTicked,
+    Charts:     ChartTicked,
     ChartFailed,
     NoRoundOfItsOwn,
     RoundNoted,
     RoleMade,
     CheckoutsMoved,
 );
-
-/// The session `name` at `index`, whose stage no longer works, is never
-/// started: it reads stopped, while no start of it is made.
-#[derive(Clone, Debug)]
-pub(crate) struct SessionStopped {
-    pub index: usize,
-    pub name: String,
-}
-
-impl Decides for SessionStopped {
-    /// Whether it was stopped now.
-    type Told = bool;
-
-    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<bool> {
-        let Some(stage) = held
-            .stages
-            .get_mut(self.index)
-            .filter(|stage| stage.name == self.name && unstarted(stage.state))
-        else {
-            return Step::Keep(false);
-        };
-        stage.state = StageState::Stopped;
-        stage.room = None;
-        Step::Write(true)
-    }
-}
 
 /// The family's engine ticked the place's statechart: its next state is
 /// held, with each effect that the tick planned performed. Each stage's
@@ -249,6 +222,7 @@ impl Decides for ChartTicked {
                 });
             }
         }
+        crate::chart::stop_unstarted(held);
         Step::Write(Some(started))
     }
 }

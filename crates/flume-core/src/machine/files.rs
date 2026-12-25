@@ -82,6 +82,10 @@ pub struct StartFile {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct EntryBefore {
     pub before: Option<String>,
+    /// The entry that the request of the submission before it was taken in
+    /// as, where no event names it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own: Option<String>,
 }
 
 /// The file of an `ActEnded` of an `open_agent` whose command passed its

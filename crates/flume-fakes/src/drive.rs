@@ -664,6 +664,28 @@ impl HostRecords for FakeDriveStore {
         Ok(standing.into_iter().collect())
     }
 
+    fn registered_at(&self, path: &str) -> Result<Option<String>, String> {
+        self.log.push(format!("registered_at {path}"));
+        let state = lock(&self.state);
+        if let Some(reason) = &state.unreadable {
+            return Err(reason.clone());
+        }
+        let mut standing = BTreeMap::new();
+        for event in &state.records {
+            match event {
+                host::Event::PlaceRegistered(of) => {
+                    standing.insert(of.place.to_string(), of.path.to_string());
+                }
+                host::Event::PlaceUnregistered(of) => {
+                    standing.remove(&*of.place.0);
+                }
+                _ => {}
+            }
+        }
+        let mut each = standing.into_iter();
+        Ok(each.find(|(_, at)| at == path).map(|(id, _)| id))
+    }
+
     fn records_of(&self, place: &str) -> Result<Vec<host::Event>, String> {
         self.log.push(format!("records_of {place}"));
         let state = lock(&self.state);

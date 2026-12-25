@@ -1887,7 +1887,7 @@ fn acting_calls(world: &World) -> (usize, usize, usize, usize) {
     (
         world.terminal.log.count("open"),
         world.terminal.log.count("send"),
-        world.store.log.count("write") + world.store.log.count("remove"),
+        world.store.events(),
         world.queue.log.count("submit"),
     )
 }
@@ -2111,7 +2111,7 @@ fn one_reading_of_the_places(_: &()) -> Outcome {
     }))?;
     let one = World::id("fix", "one");
     let read_once = |asked: Option<&PlaceId>| -> Result<Vec<PlaceStatus>, String> {
-        world.store.log.clear();
+        world.drives.host().log.clear();
         world.drive.log.clear();
         let given = places(world.engine.status(asked))?;
         ensure_eq!(
@@ -2119,8 +2119,8 @@ fn one_reading_of_the_places(_: &()) -> Outcome {
                 world.drives.host().log.count("registered"),
                 world.drive.log.count("places_of")
             ),
-            (1, 1),
-            format!("the readings of every place, and of the drive's, asked {asked:?}")
+            (1, 0),
+            format!("the readings of every place, and of the drive's facts, asked {asked:?}")
         );
         Ok(given)
     };

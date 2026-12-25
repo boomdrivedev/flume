@@ -188,7 +188,7 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
             branch: "fix/one".into(),
             base: "main".into(),
             base_revision: flume_fakes::commit(1),
-            base_from: None,
+            base_from: Some(BaseFrom::Origin),
             location: id.0.clone(),
             binding: Binding::default(),
             brief: Some("mend it".into()),

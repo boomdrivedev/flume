@@ -16,6 +16,18 @@ pub const REPOSITORY: &str = "/repository";
 /// (a-launch-carries-its-callers-settings-holds-recipients-and-mark).
 pub const CALLER: &str = "caller";
 
+/// The end `of` as read at `read_at`, its delivery not recorded yet, with no
+/// answer: what the events that make an end leave of it.
+pub fn end_read(of: EndOf, read_at: Seconds) -> EndHeld {
+    EndHeld {
+        of,
+        read_at,
+        delivery_recorded: false,
+        answer: None,
+        claim: None,
+    }
+}
+
 /// Every fake, the resolver over them, and an engine for one command.
 pub struct World {
     pub git: Arc<FakeGit>,
@@ -998,7 +1010,8 @@ impl World {
 
     /// Has the first stage of a place of flume's own kind `named`, launched
     /// into `repository`, stand unstarted until a retry names it: the
-    /// readiness fails, and the kind starts no stage in an unready place.
+    /// readiness fails, and the kind starts no stage in an unready place. The
+    /// retry starts it once [`World::stands_ready`] mended the readiness.
     pub fn stands_unready(&self, repository: &str, named: &str) {
         self.place
             .set_readiness(repository, &[("install", false, "no network")]);
@@ -1011,6 +1024,12 @@ impl World {
             })
             .collect();
         self.kinds.set_own(own);
+    }
+
+    /// Has the readiness of `repository`'s places pass.
+    pub fn stands_ready(&self, repository: &str) {
+        self.place
+            .set_readiness(repository, &[("install", true, "")]);
     }
 
     /// A one-stage kind of the repository's, `name`, delivering

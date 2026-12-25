@@ -414,31 +414,38 @@ impl Joined {
         let host = self.drives.host_records();
         let mut places = vec![];
         for id in host.registered()? {
-            let records = host.records_of(&id)?;
-            let named = records.iter().rev().find_map(|record| match record {
-                host_store::Event::PlaceRegistered(of) => {
-                    Some((of.drive.to_string(), PlaceId::new(of.path.to_string())))
-                }
-                _ => None,
-            });
-            if let Some((drive, place)) = named {
-                places.push(Registered {
-                    id,
-                    drive,
-                    place,
-                    records,
-                });
-            }
+            places.extend(self.registered_as(&id)?);
         }
         places.sort_by(|one, other| one.place.cmp(&other.place));
         Ok(places)
     }
 
+    /// The place whose id is `id`, where this computer registers it. Or why
+    /// its own store cannot be read.
+    fn registered_as(&self, id: &str) -> Result<Option<Registered>, String> {
+        let records = self.drives.host_records().records_of(id)?;
+        let last = records.iter().rev().find_map(|record| match record {
+            host_store::Event::PlaceRegistered(of) => {
+                Some(Some((of.drive.to_string(), PlaceId::new(of.path.to_string()))))
+            }
+            host_store::Event::PlaceUnregistered(_) => Some(None),
+            _ => None,
+        });
+        Ok(last.flatten().map(|(drive, place)| Registered {
+            id: id.to_string(),
+            drive,
+            place,
+            records,
+        }))
+    }
+
     /// The place at `place` that this computer registers. Or why its own
     /// store cannot be read.
     fn find(&self, place: &PlaceId) -> Result<Option<Registered>, String> {
-        let mut places = self.registered()?.into_iter();
-        Ok(places.find(|registered| registered.place == *place))
+        match self.drives.host_records().registered_at(&place.0)? {
+            Some(id) => self.registered_as(&id),
+            None => Ok(None),
+        }
     }
 
     /// The state of `of` from its events as the stores hold them now. None
@@ -493,7 +500,11 @@ impl Joined {
     /// The state of every place of this computer, in order of the places;
     /// none of a drive whose store cannot be read.
     pub fn read_every(&self) -> Vec<Read> {
-        let registered = self.registered().unwrap_or_default();
+        self.read_each(&self.registered().unwrap_or_default())
+    }
+
+    /// The state of each of `registered`, every place of this computer.
+    fn read_each(&self, registered: &[Registered]) -> Vec<Read> {
         self.kept
             .lock()
             .retain(|id, _| registered.iter().any(|of| of.id == *id));
@@ -512,10 +523,11 @@ impl Joined {
     /// Every place's held state, and each drive that holds one, a drive
     /// whose store cannot be read among them.
     pub(crate) fn every_place(&self) -> EveryPlace {
+        let registered = self.registered().unwrap_or_default();
         EveryPlace {
-            drives: self.drives(),
+            drives: registered.iter().map(|of| of.drive.clone()).collect(),
             held: self
-                .read_every()
+                .read_each(&registered)
                 .into_iter()
                 .map(|read| read.state)
                 .collect(),
@@ -574,10 +586,11 @@ impl Joined {
     /// (a-launch-makes-one-place-whole-or-leaves-nothing). A place whose
     /// drive's store cannot be read stands.
     pub fn let_go_left(&self, only: Option<&PlaceId>, writes: &Writes) -> Result<(), String> {
-        for of in self.registered()? {
-            if only.is_some_and(|only| of.place != *only) {
-                continue;
-            }
+        let places = match only {
+            Some(place) => self.find(place)?.into_iter().collect(),
+            None => self.registered()?,
+        };
+        for of in places {
             let Ok(events) = self.drives.store(&of.drive).events_of(&of.id) else {
                 continue;
             };
@@ -642,8 +655,8 @@ impl Joined {
 
     /// [`Joined::at`] of the place `id`, by its id in the stores.
     pub(crate) fn at_id(&self, id: &str) -> Result<Option<At>, String> {
-        match self.registered()?.iter().find(|of| of.id == id) {
-            Some(of) => self.at_of(of),
+        match self.registered_as(id)? {
+            Some(of) => self.at_of(&of),
             None => Ok(None),
         }
     }
@@ -699,11 +712,7 @@ impl Joined {
             return;
         }
         let kept = self.kept.lock().get(id).cloned();
-        let of = self
-            .registered()
-            .unwrap_or_default()
-            .into_iter()
-            .find(|of| of.id == id);
+        let of = self.registered_as(id).unwrap_or_default();
         let (Some(kept), Some(of)) = (kept, of) else {
             return;
         };

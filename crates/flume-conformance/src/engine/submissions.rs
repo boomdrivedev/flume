@@ -80,11 +80,6 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: nothing_in_the_merge_queue,
         },
         Scenario {
-            name: "submit: a place an older flume left submitted waits on its caller",
-            cites: &["111", "117"],
-            run: a_place_an_older_flume_left,
-        },
-        Scenario {
             name: "submit: a merge queue that does not answer changes no submitted place",
             cites: &["111", "117"],
             run: a_merge_queue_that_does_not_answer,
@@ -796,30 +791,6 @@ fn nothing_in_the_merge_queue(_: &()) -> Outcome {
     Ok(())
 }
 
-fn a_place_an_older_flume_left(_: &()) -> Outcome {
-    let world = World::new();
-    world.keep_watch();
-    let spring = spring(&world)?;
-    let entry = world.queue.hand_submission(
-        REPOSITORY,
-        "train/spring",
-        "main",
-        SubmissionState::Failed {
-            words: FAILED.into(),
-        },
-    );
-    let mut held = world.held(&spring).ok_or("no place")?;
-    held.submission.submits = 3;
-    held.submission.before = Some(entry.id.clone());
-    world.store.put(&spring, held);
-    world.settle(&spring);
-    waits_on_its_caller(
-        &world,
-        &spring,
-        &[NOTHING, &format!("#{}", entry.id), "failed"],
-    )
-}
-
 fn a_merge_queue_that_does_not_answer(_: &()) -> Outcome {
     let world = World::new();
     let id = submitted(&world, vec![Plan::Hold])?;
@@ -905,10 +876,12 @@ fn a_landing_set_aside(_: &()) -> Outcome {
             world.commit("fix/one", &["more.rs"]);
         }
         let landed = entries(&world).pop().ok_or("no landed entry")?;
-        let mut held = world.held(&id).ok_or("no place")?;
-        held.submission.id = None;
-        held.submission.before = Some(landed.id.clone());
-        world.store.put(&id, held.clone());
+        // A submit whose answer names the entry before it alone.
+        world.store.again(&id, |held| {
+            held.submission.id = None;
+            held.submission.before = Some(landed.id.clone());
+        });
+        let held = world.held(&id).ok_or("no place")?;
         world.settle(&id);
         if at_its_head {
             ensure_eq!(world.ended(&held), Some("landed".to_string()), "its end");

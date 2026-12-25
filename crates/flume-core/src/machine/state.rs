@@ -868,6 +868,13 @@ impl PlaceState {
                         chart.over = over;
                     }
                 }
+                let were: Vec<_> = self.held.stages.iter().map(|of| of.state).collect();
+                crate::chart::stop_unstarted(&mut self.held);
+                for (stage, was) in self.held.stages.iter_mut().zip(were) {
+                    if stage.state != was {
+                        stage.since = Some(at(&of.at));
+                    }
+                }
                 at(&of.at)
             }
             DecisionAnswered(of) => {
@@ -887,6 +894,9 @@ impl PlaceState {
             V10RoomWaitEnded(of) => {
                 if let Some(index) = self.stage_at(&of.stage) {
                     let stage = &mut self.held.stages[index];
+                    if stage.state == StageState::WaitingForRoom {
+                        put(stage, StageState::NotReached, at(&of.at));
+                    }
                     stage.room = None;
                     stage.wait_recorded = None;
                 }
@@ -1018,6 +1028,9 @@ impl PlaceState {
                 at(&of.at)
             }
             StageStopped(of) => {
+                if let Some(start) = self.start_of(&of.run_id) {
+                    start.hibernated = None;
+                }
                 self.stand(&of.run_id, StageState::Stopped, at(&of.at));
                 at(&of.at)
             }
@@ -1051,6 +1064,12 @@ impl PlaceState {
                 // names no stage adds none.
                 if let Some(stage) = &of.stage.0 {
                     let why = same(&of.why).unwrap_or(MoveWhy::Spent);
+                    // It says so of a start that goes on from an earlier
+                    // agent's conversation, and of no other.
+                    let goes_on = self.stage_at(stage).is_some_and(|index| {
+                        let start = self.held.stages[index].start.as_ref();
+                        start.is_some_and(|start| start.conversation.is_some())
+                    });
                     self.held.moves.push(AccountMove {
                         on: MoveOn::Stage {
                             stage: stage.clone(),
@@ -1059,7 +1078,7 @@ impl PlaceState {
                         to: of.to.to_string(),
                         why,
                         at: at(&of.at),
-                        carried: (why == MoveWhy::Spent).then_some(*of.carried),
+                        carried: goes_on.then_some(*of.carried),
                         window: of.window.0.clone(),
                         until: at_of(&of.until_at.0),
                     });
@@ -1113,12 +1132,12 @@ impl PlaceState {
             RetryRequested(of) => {
                 let words = text_of(files, &of.words);
                 if let Some(index) = of.stage.0.as_deref().and_then(|name| self.stage_at(name)) {
+                    let were: Vec<_> = self.held.stages.iter().map(|of| of.state).collect();
                     for at in 0..self.held.stages.len() {
                         if self.held.chart.is_none() || at == index {
                             self.wait_over(at);
                         }
                     }
-                    let were: Vec<_> = self.held.stages.iter().map(|of| of.state).collect();
                     crate::acts::retry_due(&mut self.held, index, words);
                     for (stage, was) in self.held.stages.iter_mut().zip(were) {
                         if stage.state != was {
@@ -1467,6 +1486,9 @@ impl PlaceState {
             // Its `PromptSent` says the rest.
             ("hand_words", _) if prompt => {}
             ("submit", _) => {
+                let entry = read::<EntryBefore>(files, given).unwrap_or_default();
+                let submission = &mut self.held.submission;
+                submission.id = submission.id.take().or(entry.own);
                 self.submission_replaced();
                 let submission = &mut self.held.submission;
                 submission.submitting = true;
@@ -1479,9 +1501,7 @@ impl PlaceState {
                 submission.waiting = None;
                 submission.waiting_since = None;
                 submission.landing_refused = false;
-                if let Some(EntryBefore { before: Some(id) }) = read(files, given) {
-                    submission.before = Some(id);
-                }
+                submission.before = entry.before.or(submission.before.take());
             }
             ("take_base", _) => {
                 let take = &mut self.held.take;
@@ -1495,9 +1515,8 @@ impl PlaceState {
                 take.held = None;
                 take.fix_waits = false;
                 take.failed_at = None;
-                if let Some(EntryBefore { before: Some(id) }) = read(files, given) {
-                    take.before = Some(id);
-                }
+                let entry = read::<EntryBefore>(files, given).unwrap_or_default();
+                take.before = entry.before.or(take.before.take());
             }
             ("remove_place", _) => {
                 if let Phase::Over { kept, .. } = &mut self.held.phase {

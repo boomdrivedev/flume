@@ -1706,6 +1706,7 @@ fn clear_calls(world: &World) {
         &world.queue.log,
         &world.resolver.log,
         &world.store.log,
+        &world.drives.host().log,
     ] {
         log.clear();
     }
@@ -1727,7 +1728,10 @@ fn a_wait_under_a_watch(_: &()) -> Outcome {
         Vec::<String>::new(),
         "calls but the store's"
     );
-    ensure!(world.store.log.count("read") > 0, "the store was not read");
+    ensure!(
+        world.drives.host().log.count("records_of") > 0,
+        "the store was not read"
+    );
     ensure_eq!(
         world.stage_state(&id, "code"),
         Some(StageState::Begun),
@@ -3046,7 +3050,7 @@ fn a_done(_: &()) -> Outcome {
     );
     ensure_eq!(
         collected(&world.engine().inbox("boomdrive", None, true))?,
-        vec!["notes--one done".to_string()],
+        vec!["notes--one done: its caller said that it is done".to_string()],
         "what boomdrive collected"
     );
     world.engine().settle(None);
@@ -4632,7 +4636,10 @@ fn a_kept_document_not_written(_: &()) -> Outcome {
     let id = fix_for_ops(&world, "one")?;
     deliver_fix(&world, &id);
     let kept = PlaceId::new(format!("{}@{}", id.0, world.host.now()));
-    world.store.refuse_next_write_of(&kept);
+    let tidied = "v10.PlaceTidied";
+    world
+        .drive
+        .refuse_holding(tidied, Some("refused by the test"));
     world.settle(&id);
     ensure!(
         matches!(
@@ -4645,7 +4652,7 @@ fn a_kept_document_not_written(_: &()) -> Outcome {
     ensure_eq!(
         logged(&world, "the place "),
         vec![format!(
-            "the place {id} was not removed: the document {kept} kept for its ends pending for ops could not be written"
+            "the place {id} was not removed: refused by the test"
         )],
         "the log"
     );
@@ -4664,6 +4671,7 @@ fn a_kept_document_not_written(_: &()) -> Outcome {
             .collect::<Vec<_>>(),
         "status's ends while the place's own document stays"
     );
+    world.drive.refuse_holding(tidied, None);
     world.settle(&id);
     ensure!(
         world.held(&id).is_none(),

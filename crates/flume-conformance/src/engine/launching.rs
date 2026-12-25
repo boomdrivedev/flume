@@ -415,6 +415,7 @@ fn the_drive_after_a_restart(_: &()) -> Outcome {
     world.host.set_attached_drives(&[]);
     world.terminal.comes_up(AgentState::Unknown);
     let id = World::id("fix", "one");
+    world.stands_ready(REPOSITORY);
     let answer = world.engine().retry(&id, Retry::Current, None, false);
     ensure!(answer.refusal().is_none(), "the retry: {answer:?}");
     ensure_eq!(
@@ -588,6 +589,7 @@ fn a_place_held_with_no_address(_: &()) -> Outcome {
     world
         .git
         .set_origin_url(REPOSITORY, "git@github.com:acme/acme.git");
+    world.stands_ready(REPOSITORY);
     if let Some(reason) = world
         .engine
         .retry(&id, Retry::Stage("code".into()), None, false)

@@ -2081,21 +2081,20 @@ fn submitted_in_conflict(world: &World, findings: u32) -> Result<PlaceId, String
 /// going quiet settle it together: the second runs whole just
 /// before the first's first write, which then reads again.
 fn two_settles_at_once(world: &World, id: &PlaceId) -> Outcome {
-    let other = world.engine();
-    let at = id.clone();
+    let (other, store, at) = (world.engine(), world.store.clone(), id.clone());
+    let met = Arc::new(Mutex::new(None));
+    let seen = met.clone();
     world.store.before_next_write(move || {
+        let version = || store.versioned(&at).map(|read| read.version);
+        let before = version();
         let _ = other.settle(Some(&at));
+        *seen.lock().unwrap() = Some((before, version()));
     });
-    world.store.log.clear();
     world.settle(id);
+    let met = met.lock().unwrap().ok_or("the first settle wrote nothing")?;
     ensure!(
-        world
-            .store
-            .log
-            .calls()
-            .iter()
-            .any(|call| call.ends_with("moved")),
-        "the two settles did not meet at one write"
+        met.0 != met.1,
+        "the second settle wrote nothing beside the first's write: {met:?}"
     );
     Ok(())
 }

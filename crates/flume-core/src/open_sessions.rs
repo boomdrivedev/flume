@@ -518,8 +518,7 @@ impl Kept {
         }) else {
             return false;
         };
-        end.answer = Some(answer);
-        end.claim = None;
+        crate::machine::asks::requests::answered(end, &answer);
         let stage = &mut held.stages[self.index];
         if let Some(start) = stage.start.as_mut() {
             start.answered += 1;

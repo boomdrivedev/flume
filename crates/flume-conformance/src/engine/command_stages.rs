@@ -1376,7 +1376,7 @@ fn refused_whole(world: &World, kind: Kind) -> Result<String, String> {
 /// opened and no command run.
 fn nothing_made(world: &World) -> Outcome {
     ensure_eq!(world.place.log.count("make"), 0, "places made");
-    ensure_eq!(world.store.log.count("write"), 0, "held states written");
+    ensure_eq!(world.store.events(), 0, "events written");
     ensure!(world.store.places().is_empty(), "held state was left");
     ensure_eq!(world.terminal.log.count("open"), 0, "agents opened");
     ensure_eq!(world.terminal.log.count("run"), 0, "commands run");

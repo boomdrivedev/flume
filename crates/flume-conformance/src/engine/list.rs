@@ -139,8 +139,8 @@ fn line_of(places: &[Listed], repository: &str, name: &str) -> Result<String, St
 }
 
 /// A copy of `from`'s held state written as the place `<kind>--<name>`
-/// of `repository`, where the fake place would make it, as a store holds
-/// a host's documents.
+/// of `repository`, where the fake place would make it, its starts and
+/// their holds under the copy's own identity.
 fn copied(world: &World, from: &PlaceId, repository: &str, name: &str) -> Result<PlaceId, String> {
     let mut held = world.held(from).ok_or("no place to copy")?;
     held.place.repository = repository.into();
@@ -148,14 +148,50 @@ fn copied(world: &World, from: &PlaceId, repository: &str, name: &str) -> Result
     held.place.branch = format!("{}/{name}", held.place.kind.branch_prefix);
     held.place.location = place_location(repository, &held.place.short());
     held.place.id = PlaceId::new(held.place.location.clone());
+    let short = held.place.short();
+    let starts = held.stages.iter_mut().filter_map(|of| of.start.as_mut());
+    let starts = starts.map(|start| &mut start.identity);
+    let holds = held.start_holds.iter_mut().map(|hold| &mut hold.identity);
+    for identity in starts.chain(holds) {
+        identity.repository = flume_core::repository_id(&format!("{repository}/.git"));
+        identity.place.clone_from(&short);
+    }
     let id = held.place.id.clone();
     world.seed(&id, held);
     Ok(id)
 }
 
-/// The place's held state set to `phase`, as the core would leave it.
+/// The place's held state set to `phase`, its work over, as the core would
+/// leave it: with the end that the work came to, and no hold of a start once
+/// it is tidied.
 fn phased(world: &World, id: &PlaceId, phase: Phase) -> Outcome {
     let mut held = world.held(id).ok_or("no place")?;
+    let (over, read_at) = match &phase {
+        Phase::Over { over, .. } => (over, world.host.now()),
+        Phase::Gone { over, at } => (over, at.ok_or("no time at which the place went")?),
+        Phase::Tidied { over, at, .. } => (over, *at),
+        other => return Err(format!("the work of the place is not over: {other:?}")),
+    };
+    let of = match over {
+        Over::Landed { commit } => EndOf::Submission {
+            submit: held.submission.submits,
+            verdict: Verdict::Landed {
+                commit: commit.clone(),
+                place_removed: false,
+                branch_removed: false,
+            },
+            earlier: false,
+        },
+        over => EndOf::Over {
+            over: over.clone(),
+            words: None,
+            head: None,
+        },
+    };
+    held.ends.push(end_read(of, read_at));
+    if matches!(phase, Phase::Tidied { .. }) {
+        held.start_holds.clear();
+    }
     held.phase = phase;
     world.seed(id, held);
     Ok(())
@@ -487,7 +523,7 @@ fn landed_and_dropped_places_left_out_unless_every_place_is_asked(_: &()) -> Out
             "going",
             Phase::Gone {
                 over: landed(),
-                at: None,
+                at: Some(world.host.now()),
             },
         ),
         (
@@ -914,9 +950,16 @@ fn every_long_word_left_to_status(_: &()) -> Outcome {
     world.seed(&unready, state);
     let failed = begun_fix(&world, "failed")?;
     let mut state = world.held(&failed).ok_or("no fix")?;
-    state.submission.verdict = Some(Verdict::Failed {
+    let verdict = Verdict::Failed {
         words: "check failed".into(),
-    });
+    };
+    let of = EndOf::Submission {
+        submit: state.submission.submits,
+        verdict: verdict.clone(),
+        earlier: false,
+    };
+    state.submission.verdict = Some(verdict);
+    state.ends.push(end_read(of, world.host.now()));
     world.seed(&failed, state);
     let worded = begun_fix(&world, "worded")?;
     world

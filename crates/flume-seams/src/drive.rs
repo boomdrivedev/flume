@@ -164,6 +164,9 @@ pub trait HostRecords: Send + Sync {
     /// The id of each place that this computer holds, in order.
     fn registered(&self) -> Result<Vec<String>, String>;
 
+    /// The id of the place that this computer holds at `path`.
+    fn registered_at(&self, path: &str) -> Result<Option<String>, String>;
+
     /// Every event of the place whose id is `place`, in the store's order.
     fn records_of(&self, place: &str) -> Result<Vec<flume_events::host::Event>, String>;
 
@@ -180,6 +183,10 @@ pub struct NoHostRecords(pub String);
 
 impl HostRecords for NoHostRecords {
     fn registered(&self) -> Result<Vec<String>, String> {
+        Err(self.0.clone())
+    }
+
+    fn registered_at(&self, _: &str) -> Result<Option<String>, String> {
         Err(self.0.clone())
     }
 

@@ -83,6 +83,13 @@ impl Kept {
         self.versioned(place).map(|read| read.state)
     }
 
+    /// How many events the stores hold, of every drive and of the computer.
+    pub fn events(&self) -> usize {
+        let stores = self.drives.open_stores().into_iter();
+        let drives: usize = stores.map(|(_, store)| store.events().len()).sum();
+        drives + self.drives.host().records().len()
+    }
+
     /// Every place with its version, in order of the places.
     pub fn every_versioned(&self) -> Vec<Versioned> {
         let every = self.joined().read_every().into_iter();

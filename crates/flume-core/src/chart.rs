@@ -16,7 +16,7 @@
 //! holds is planned no more, so a settle repeated performs nothing twice
 //! (flume-runs-a-statechart-kind-on-the-familys-engine-and-decides-no-transition).
 
-use crate::machine::asks::charts::{ChartFailed, ChartTicked, SessionStopped};
+use crate::machine::asks::charts::{ChartFailed, ChartTicked};
 use crate::machine::asks::runs::StartEnds;
 use crate::{atoms, Engine};
 use flume_seams::*;
@@ -108,18 +108,9 @@ impl Engine {
     pub(crate) fn end_left(&self, id: &PlaceId, held: &HeldState, index: usize) -> bool {
         let stage = &held.stages[index];
         let Some(start) = stage.start.clone().filter(|start| !start.exited()) else {
-            if !unstarted(stage.state) {
-                return false;
-            }
-            return self
-                .ask(
-                    id,
-                    SessionStopped {
-                        index,
-                        name: stage.name.clone(),
-                    },
-                )
-                .unwrap_or(false);
+            // One that never started was stopped by the tick that ended its
+            // stage.
+            return false;
         };
         // A command's run whose open went unanswered closed its stage
         // already: what it left is ended once found, and its exit is its
@@ -539,6 +530,18 @@ pub(crate) fn unstarted(state: StageState) -> bool {
             | StageState::WaitingForRoom
             | StageState::WaitingOnReadiness
     )
+}
+
+/// Stops each session that never started and whose stage no longer works, so
+/// nothing of it starts after its stage ended.
+pub(crate) fn stop_unstarted(held: &mut HeldState) {
+    for index in 0..held.stages.len() {
+        if unstarted(held.stages[index].state) && !works(held, index) {
+            let stage = &mut held.stages[index];
+            stage.state = StageState::Stopped;
+            stage.room = None;
+        }
+    }
 }
 
 /// The session `n` of the stage at `path` for its entry `entry`: its

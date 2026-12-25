@@ -324,7 +324,7 @@ pub(crate) struct RetryTaken {
 impl Decides for RetryTaken {
     type Told = ();
 
-    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
+    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<()> {
         take_move(held, self.made.as_ref());
         held.asks.push(CallerAsk::Retry {
             stage: self.stage,
@@ -336,6 +336,8 @@ impl Decides for RetryTaken {
             if let Some(wait) = &self.wait {
                 let stage = &mut held.stages[index];
                 stage.state = StageState::WaitingForRoom;
+                // Each retry's wait is one of its own.
+                stage.since = Some(now);
                 stage.room = Some(wait.clone());
             }
         }

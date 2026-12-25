@@ -9,6 +9,7 @@
 use super::files::{EntryBefore, Hibernates, ResumeFile, Sending, StartFile};
 use super::state::OpenWait;
 use super::turn::{Given, Start, Turn, Wait};
+use crate::submit::fix_round_of;
 use flume_events::v10;
 use flume_seams::*;
 
@@ -301,7 +302,8 @@ fn ended_runs(turn: &mut Turn, next: &HeldState, index: usize) {
     });
     if let Some((_, end)) = answered {
         if let Some(answer) = &end.answer {
-            let ask = start.asked.clone().filter(|_| answer.session.is_some());
+            let given = answer.session.is_some() || start.asked != held.asked;
+            let ask = start.asked.clone().filter(|_| given);
             turn.answer_taken(index, &end.of, answer, ask);
         }
     }
@@ -364,6 +366,15 @@ fn answers_over(turn: &mut Turn, next: &HeldState) {
         let EndOf::Stage { stage, start, .. } = &end.of else {
             continue;
         };
+        // A later stop-short of the run has a hand of its own.
+        let later = next.ends.iter().any(|other| {
+            let of = &other.of;
+            other.claim.is_some()
+                && matches!(of, EndOf::Stage { stage: s, start: n, .. } if s == stage && n == start)
+        });
+        if later {
+            continue;
+        }
         let index = next.stages.iter().position(|held| held.name == *stage);
         let run_id = index.and_then(|index| turn.run_id(index, *start).map(str::to_string));
         let act = run_id.and_then(|run_id| turn.open_given(&run_id, "hand_words"));
@@ -577,6 +588,23 @@ fn run_goes_on(turn: &mut Turn, index: usize, was: &StartHeld, start: &StartHeld
     }
 }
 
+/// The end of each earlier submission that `next` tells and that no event
+/// says yet.
+fn earlier_told(turn: &mut Turn, next: &HeldState) {
+    for end in &next.ends {
+        if let EndOf::Submission {
+            submit,
+            verdict,
+            earlier: true,
+        } = &end.of
+        {
+            if !turn.ends.iter().any(|held| held.same(&end.of)) {
+                turn.submission_ended(*submit, verdict, None, &[]);
+            }
+        }
+    }
+}
+
 /// The end of each earlier submission that `next` holds as open no more: as
 /// it was decided or told, or let go of, where a later submission took its
 /// place and that alone ended it.
@@ -603,24 +631,11 @@ fn earlier_ended(turn: &mut Turn, next: &HeldState) {
         };
         over.extend(verdict.map(|verdict| (was.submit, verdict)));
     }
-    // One that had no entry yet, whose end alone names it.
-    for end in &next.ends {
-        if let EndOf::Submission {
-            submit,
-            verdict,
-            earlier: true,
-        } = &end.of
-        {
-            let known = over.iter().any(|(of, _)| of == submit)
-                || turn.ends.iter().any(|held| held.same(&end.of));
-            if !known {
-                over.push((*submit, verdict.clone()));
-            }
-        }
-    }
     for (submit, verdict) in over {
         turn.submission_ended(submit, &verdict, None, &[]);
     }
+    // One that had no entry yet, whose end alone names it.
+    earlier_told(turn, next);
 }
 
 /// What came of the place's submission and its take, before the stage that
@@ -649,6 +664,8 @@ fn outcomes(turn: &mut Turn, next: &HeldState) {
             || (held.verdict.is_some() && ours.verdict.is_none() && ours.submits == held.submits);
         if moved {
             let act = turn.act_started(v10::ActKind::Submit, None, SUBMITS);
+            // The end of the one that it takes the place of was read first.
+            earlier_told(turn, next);
             turn.submission_queued(
                 &act,
                 ours.submits,
@@ -671,7 +688,10 @@ fn outcomes(turn: &mut Turn, next: &HeldState) {
     {
         turn.submission_ended(ours.submits, verdict, ours.onto.as_ref(), &contested);
     }
-    earlier_ended(turn, next);
+    // Where a submit begins, what it takes the place of ends after that.
+    if !(ours.submitting && !turn.submission.submitting) {
+        earlier_ended(turn, next);
+    }
     let take = &next.take;
     if take.takes > turn.take.takes || (take.id != turn.take.id && take.id.is_some()) {
         let act = turn.act_of("take_base", None, v10::ActKind::TakeBase, TAKES);
@@ -723,9 +743,13 @@ fn sent_back(turn: &mut Turn, next: &HeldState) {
                 .get(*index)
                 .is_some_and(|was| was.sent_back != stage.sent_back)
     });
-    if back.is_none() && count == turn.submission.send_backs {
+    let again = count != turn.submission.send_backs;
+    if back.is_none() && !again {
         return;
     }
+    // Sent back once more with the words that the stage has already.
+    let target = fix_round_of(next).filter(|_| again);
+    let back = back.or_else(|| target.map(|index| (index, &next.stages[index])));
     let source = match turn.submission.verdict {
         Some(Verdict::Failed { .. } | Verdict::Conflict { .. }) => v10::SentBackSource::Submission,
         _ => v10::SentBackSource::FoundWork,
@@ -743,8 +767,12 @@ fn acts(turn: &mut Turn, next: &HeldState) {
         turn.submission_asked();
     }
     if ours.submitting && !turn.submission.submitting {
+        let submits = turn.submission.submits;
+        let unnamed = turn.submission.id.is_none();
+        let taken_in = ours.earlier.iter().find(|one| one.submit == submits);
         let given = EntryBefore {
             before: ours.before.clone(),
+            own: taken_in.filter(|_| unnamed).map(|one| one.id.clone()),
         };
         turn.act_given(v10::ActKind::Submit, None, SUBMITS, Some(&given));
         // The submission that this one takes the place of may have ended.
@@ -753,6 +781,7 @@ fn acts(turn: &mut Turn, next: &HeldState) {
     if next.take.asking && !turn.take.asking {
         let given = EntryBefore {
             before: next.take.before.clone(),
+            own: None,
         };
         turn.act_given(v10::ActKind::TakeBase, None, TAKES, Some(&given));
     }

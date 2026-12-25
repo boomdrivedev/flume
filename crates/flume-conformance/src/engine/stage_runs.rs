@@ -267,7 +267,7 @@ fn the_prompt_rendered(_: &()) -> Outcome {
     launched(&world.engine.launch(&launch("fix", "one", Some(brief))))?;
     let calls = (
         world.terminal.log.calls().len(),
-        world.store.log.count("write"),
+        world.store.events(),
         world.agent.log.count("command"),
     );
     let text = match world.engine.prompt(&World::id("fix", "one"), "code") {
@@ -285,7 +285,7 @@ fn the_prompt_rendered(_: &()) -> Outcome {
     ensure_eq!(
         (
             world.terminal.log.calls().len(),
-            world.store.log.count("write"),
+            world.store.events(),
             world.agent.log.count("command"),
         ),
         calls,
@@ -2526,10 +2526,26 @@ fn a_hibernating_code_stage(_: &()) -> Outcome {
     Ok(())
 }
 
+/// The place as `change` leaves it, by the events of one write.
+fn rewritten(world: &World, id: &PlaceId, change: impl FnOnce(&mut HeldState)) -> Outcome {
+    let read = world
+        .store
+        .versioned(id)
+        .ok_or("the place holds no state")?;
+    let mut next = read.state;
+    change(&mut next);
+    let written = world.store.write(id, Some(read.version), Some(&next));
+    ensure!(
+        matches!(written, Written::Written { .. }),
+        "the place was not written: {written:?}"
+    );
+    Ok(())
+}
+
 /// stage-runs' "A second run beside the place's one": a place of two
 /// stages, `a` then `b`, left with `b` waiting for room beside its current
-/// `a`, as a flume before the rule could leave one. Once room frees, `a`
-/// starts alone; `b`'s start is refused, its wait ended and its words gone
+/// `a`. Once room frees, `a` starts alone; `b`'s start is refused, its wait
+/// ended and its words gone
 /// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
 fn a_second_wait_beside_the_places_run(_: &()) -> Outcome {
     let world = World::new();
@@ -2553,15 +2569,40 @@ fn a_second_wait_beside_the_places_run(_: &()) -> Outcome {
         Some(StageState::WaitingForRoom),
         "a on a full host"
     );
-    let mut held = world.held(&id).ok_or("the place holds no state")?;
-    held.stages[1].state = StageState::WaitingForRoom;
-    // Ahead of a in the queue, so its start is asked first.
-    held.stages[1].room = Some(RoomWait {
-        order: 0,
-        words: Some("Stale words.".into()),
-        ..RoomWait::default()
-    });
-    world.seed(&id, held);
+    // b's wait for room begins, then a's again, so a is the place's current
+    // stage and both wait.
+    let now = world.host.now();
+    rewritten(&world, &id, |held| {
+        held.current = Some(1);
+        let b = &mut held.stages[1];
+        b.state = StageState::WaitingForRoom;
+        b.since = Some(now);
+        b.wait_recorded = Some(now);
+        // Ahead of a in the queue, so its start is asked first.
+        b.room = Some(RoomWait {
+            order: 0,
+            words: Some("Stale words.".into()),
+            ..RoomWait::default()
+        });
+    })?;
+    rewritten(&world, &id, |held| {
+        held.current = Some(0);
+        if let Some(room) = &mut held.stages[0].room {
+            room.order += 1;
+        }
+    })?;
+    let held = world.held(&id).ok_or("the place holds no state")?;
+    ensure_eq!(
+        (
+            held.current,
+            held.stages
+                .iter()
+                .map(|stage| (stage.state, stage.room.is_some()))
+                .collect::<Vec<_>>()
+        ),
+        (Some(0), vec![(StageState::WaitingForRoom, true); 2]),
+        "a the current stage, and both waiting for room"
+    );
     world.host.set_bound(None);
     world.settle(&id);
     world.settle(&id);

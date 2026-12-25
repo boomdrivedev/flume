@@ -164,7 +164,8 @@
 //! asked for or of every place.
 //!
 //! `{"ask":"registered"}` gives `{"registered":[...]}`, the id of each place
-//! that flume's store of the host holds, `{"ask":"records-of","place":<id>}`
+//! that flume's store of the host holds, or of the one at the `path` that
+//! the ask names, `{"ask":"records-of","place":<id>}`
 //! gives `{"records":[...]}`, that store's events of one place, each
 //! `{"name","args"}`, `{"ask":"own-records","after":<n>}` gives
 //! `{"records":[...]}`, that store's events of no place that are numbered
@@ -295,9 +296,13 @@ pub enum Ask {
     Commit { drive: String, events: Vec<Event> },
     /// Each drive whose store is open, then the connection closes.
     Drives,
-    /// The id of each place that flume's store of the host holds. Then the
-    /// connection closes.
-    Registered,
+    /// The id of each place that flume's store of the host holds, or of the
+    /// one at `path`. Then the connection closes.
+    Registered {
+        /// The path of the one place asked of, none for every place.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
+    },
     /// The events of the place whose id is `place` in flume's store of the
     /// host, in the store's order. Then the connection closes.
     RecordsOf { place: String },
@@ -623,6 +628,19 @@ impl SocketRecords {
     }
 }
 
+impl SocketRecords {
+    /// The id of each place that flume host holds, or of the one at `path`.
+    fn ids(&self, path: Option<String>) -> Result<Vec<String>, String> {
+        self.read(&Ask::Registered { path }, "registered")?
+            .into_iter()
+            .map(|id| match id {
+                Value::String(id) => Ok(id),
+                _ => Err("flume host gave a place's id that is no text".into()),
+            })
+            .collect()
+    }
+}
+
 /// The event of flume's store of the host that `line` holds.
 fn record_in(mut line: Value) -> Result<flume_events::host::Event, String> {
     let args = line["args"].take();
@@ -632,13 +650,11 @@ fn record_in(mut line: Value) -> Result<flume_events::host::Event, String> {
 
 impl HostRecords for SocketRecords {
     fn registered(&self) -> Result<Vec<String>, String> {
-        self.read(&Ask::Registered, "registered")?
-            .into_iter()
-            .map(|id| match id {
-                Value::String(id) => Ok(id),
-                _ => Err("flume host gave a place's id that is no text".into()),
-            })
-            .collect()
+        self.ids(None)
+    }
+
+    fn registered_at(&self, path: &str) -> Result<Option<String>, String> {
+        Ok(self.ids(Some(path.to_string()))?.pop())
     }
 
     fn records_of(&self, place: &str) -> Result<Vec<flume_events::host::Event>, String> {
@@ -1394,7 +1410,10 @@ pub trait Drives: Send + Sync + 'static {
     /// The id of each place that flume's store of the host holds, or the
     /// words that say why the store cannot be read. One that holds no such
     /// store refuses.
-    fn registered(&self) -> impl Future<Output = Result<Vec<String>, String>> + Send {
+    fn registered(
+        &self,
+        _path: Option<String>,
+    ) -> impl Future<Output = Result<Vec<String>, String>> + Send {
         async { Err("this flume host gives no records of its own store".into()) }
     }
     /// The events of the place with the id `place` in flume's store of the
@@ -1569,9 +1588,13 @@ impl CoreReads {
 }
 
 impl Drives for CoreReads {
-    async fn registered(&self) -> Result<Vec<String>, String> {
+    async fn registered(&self, path: Option<String>) -> Result<Vec<String>, String> {
         let records = self.opened.host_records();
-        crate::resident::core(&self.tasks, move || records.registered()).await?
+        let ids = move || match path {
+            Some(path) => Ok(records.registered_at(&path)?.into_iter().collect()),
+            None => records.registered(),
+        };
+        crate::resident::core(&self.tasks, ids).await?
     }
 
     async fn records_of(&self, place: String) -> Result<Vec<flume_events::host::Event>, String> {
@@ -2126,7 +2149,7 @@ async fn connection<R: Reads + Settles + Drives>(
             Ok(committed) => send(&mut writer, &json!({ "committed": committed })).await,
             Err(words) => send(&mut writer, &json!({ "error": words })).await,
         },
-        Ask::Registered => match reads.registered().await {
+        Ask::Registered { path } => match reads.registered(path).await {
             Ok(ids) => send(&mut writer, &json!({ "registered": ids })).await,
             Err(words) => send(&mut writer, &json!({ "error": words })).await,
         },

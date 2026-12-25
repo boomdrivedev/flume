@@ -22,7 +22,7 @@
 //! bound
 //! (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
 
-use super::agent_settings::{beside_the_agents, env_of};
+use super::agent_settings::{beside_the_agents, env_in};
 use super::carried_conversations::{lost_with_host, retry_talk, talk, talking};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
@@ -1099,8 +1099,11 @@ fn no_pool_anywhere(_: &()) -> Outcome {
             .terminal
             .opened(&World::identity("fix", name, "code", 1))
             .ok_or("code was not opened")?;
-        let given = beside_the_agents(&command);
-        ensure!(given.is_empty(), "{name}'s agent was given {given:?}");
+        ensure_eq!(
+            beside_the_agents(&command),
+            env_in(&world, place, &[])?,
+            "what {name}'s agent was given beside the login environment"
+        );
         let agent = world.status(place)?.agent.ok_or("no agent")?;
         ensure!(
             agent.settings.env.is_empty()
@@ -1140,7 +1143,7 @@ fn no_pool_and_a_drive_variable(_: &()) -> Outcome {
         .ok_or("code was not opened")?;
     ensure_eq!(
         beside_the_agents(&command),
-        env_of(&[("TOOL_DRIVE", "drv-a")]),
+        env_in(&world, &id, &[("TOOL_DRIVE", "drv-a")])?,
         "code's environment beside the login environment"
     );
     let agent = world.status(&id)?.agent.ok_or("no agent")?;
@@ -1899,18 +1902,23 @@ pub fn window(name: &str, used: u32, resets_at: Option<Seconds>) -> UsageWindow 
 
 /// The agent a reading the suite writes was taken from, a fix's code
 /// agent, by its identity.
-pub const READER: &str = "flume:r:fix--reader:code:1";
+pub const READER: &str = "flume:01a1ad24216e:fix--reader:code:1";
 
 /// The session of [`READER`] a reading the suite writes came from.
 pub const READER_SESSION: &str = "s-1";
 
-/// The place of [`READER`], its code begun.
+/// The place of [`READER`], its code begun. It names no trace and no
+/// token, so the store gives it those of its own path, which no place that
+/// a scenario launches has.
 fn reader() -> HeldState {
     static READING: OnceLock<HeldState> = OnceLock::new();
     let begun = || {
         let world = World::new();
         let id = begun_fix(&world, "reader").expect("the reader's fix");
-        world.held(&id).expect("the reader's place")
+        let mut held = world.held(&id).expect("the reader's place");
+        held.trace = None;
+        held.place.token = None;
+        held
     };
     READING.get_or_init(begun).clone()
 }
@@ -1947,8 +1955,9 @@ pub fn reads_in(
     });
     let held = reader();
     let id = held.place.id.clone();
-    let trace = held.trace.clone().expect("the reader's trace").trace;
     store.put(&id, held);
+    let trace = store.held(&id).and_then(|held| held.trace);
+    let trace = trace.expect("the reader's trace").trace;
     let written = store.write_host(
         &key,
         read.map(|read| read.version),
@@ -4686,6 +4695,7 @@ fn flumes_default_and_a_pool(_: &()) -> Outcome {
         }],
     );
     stream_on(&world, "pooled", Some("work"), 0);
+    world.stands_ready(REPOSITORY);
     let answer = world
         .engine()
         .retry(&second, Retry::Stage("code".into()), None, false);
