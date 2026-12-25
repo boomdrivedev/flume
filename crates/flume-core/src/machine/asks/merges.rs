@@ -25,14 +25,12 @@ family!(
     TakenIn,
     SubmissionClaimed,
     MadeBeforeTheEnd,
-    AsksCutOff,
     StaysOpen,
     SubmitAnswered,
     VerdictGiven,
     WorkFound,
     WorkOver,
     TakeClaimed,
-    TakeBefore,
     TakeAnswered,
     TakeRead,
     CutOffTakeRefused,
@@ -446,40 +444,6 @@ impl Decides for MadeBeforeTheEnd {
     }
 }
 
-/// Whether the live place's state says that a submit or a take of it is
-/// being asked, and not yet that flume host's end cut it off.
-pub(crate) fn asks_left(held: &HeldState) -> bool {
-    held.phase == Phase::Live
-        && (held.submission.submitting || (held.take.asking && !held.take.cut_off))
-}
-
-/// Flume host's last run ended before the merge queue answered the submit
-/// or the take that the place says is being asked: each is cut off, and a
-/// submit is due again
-/// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
-#[derive(Clone, Debug)]
-pub(crate) struct AsksCutOff;
-
-impl Decides for AsksCutOff {
-    type Told = ();
-
-    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
-        if !asks_left(held) {
-            return Step::Keep(());
-        }
-        let ours = &mut held.submission;
-        if ours.submitting {
-            ours.submitting = false;
-            ours.cut_off = true;
-            ours.due = true;
-        }
-        if held.take.asking {
-            held.take.cut_off = true;
-        }
-        Step::Write(())
-    }
-}
-
 /// A submit is counted, and the place's submission stays `open`, the entry
 /// that the base's records hold open for its branch.
 #[derive(Clone, Debug)]
@@ -821,7 +785,12 @@ impl Decides for WorkOver {
 /// merge queue is asked
 /// (a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask).
 #[derive(Clone, Debug)]
-pub(crate) struct TakeClaimed;
+pub(crate) struct TakeClaimed {
+    /// The place's take as the newest take of its branch was read.
+    pub was: Option<String>,
+    /// That newest take, which is never the claimed take's own entry.
+    pub before: Option<String>,
+}
 
 /// What the claim of a take found.
 #[derive(Clone, Debug)]
@@ -829,6 +798,8 @@ pub(crate) enum TakeClaim {
     /// The take is claimed, its merge queue to be called with the place's
     /// priority as the claim read it.
     Claimed(i64),
+    /// Another take was made since the newest was read.
+    Moved,
     /// A take is open, which the ask answers.
     Open,
     /// The ask is refused, with why.
@@ -846,10 +817,16 @@ impl Decides for TakeClaimed {
             return Step::Keep(TakeClaim::Refused(why));
         }
         let take = &mut held.take;
+        if take.id != self.was {
+            return Step::Keep(TakeClaim::Moved);
+        }
         take.asking = true;
         take.cut_off = false;
         if let Some(previous) = take.id.take() {
             take.before = Some(previous);
+        }
+        if self.before.is_some() {
+            take.before.clone_from(&self.before);
         }
         take.request = None;
         take.verdict = None;
@@ -857,25 +834,6 @@ impl Decides for TakeClaimed {
         take.fix_waits = false;
         take.failed_at = None;
         Step::Write(TakeClaim::Claimed(held.priority))
-    }
-}
-
-/// The newest take of the base into the branch, read before the claimed
-/// take is asked, is `before`, which is never the claimed take's own entry.
-#[derive(Clone, Debug)]
-pub(crate) struct TakeBefore {
-    pub before: String,
-}
-
-impl Decides for TakeBefore {
-    type Told = ();
-
-    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
-        if !held.take.asking {
-            return Step::Keep(());
-        }
-        held.take.before = Some(self.before.clone());
-        Step::Write(())
     }
 }
 

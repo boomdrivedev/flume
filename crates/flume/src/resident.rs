@@ -2239,6 +2239,15 @@ pub async fn serves<Q: Subscribes>(
     // closed in its slot with its words. The first run of the lead says
     // them as it opens the store again.
     keeps.open().await;
+    // What a cut left of a place between the two stores goes before any ask
+    // is served (a-launch-makes-one-place-whole-or-leaves-nothing).
+    let cores = opened.cores(build.clone());
+    if let Err(words) = core(tasks, move || cores().map(|core| core.let_go_left()))
+        .await
+        .and_then(|done| done)
+    {
+        say(&format!("what a cut left of places was not looked for: {words}"));
+    }
     // The repositories that a client gave each drive, as flume host kept
     // them before it stopped. The server of the socket gets them and takes
     // the asks that change them. Each socket to the cloud gets them too.

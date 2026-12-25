@@ -93,6 +93,15 @@ impl Standing {
         })
     }
 
+    /// Ends `act`, which an earlier run of flume host began and nobody saw
+    /// end, or leaves it to the place's settle: that looks for an answer's
+    /// words in the agent, and for the exit of an agent that is closed, and
+    /// ends these two itself.
+    pub(crate) fn left(&self, act: &OpenAct, cause: &str, words: &str) -> Option<Changed> {
+        let settled = matches!(act.kind.as_str(), "hand_words" | "close_agent");
+        (!(settled && act.given)).then(|| self.act_ended(cause, &act.id, ActResult::Failed, words))
+    }
+
     /// Ends the act `id`, which nobody of this run told the end of, with
     /// `result` and `words`. Its state is then what the next settle of the
     /// place reads the truth of
@@ -276,27 +285,23 @@ impl Decide for Places {
             }
             Message::Unfinished(act) => Ok(Decision::new().retry(act.clone())),
             Message::Ended { act, end } => {
-                let open = standing
-                    .at
-                    .state()
-                    .acts
-                    .iter()
-                    .any(|open| open.id == act.id());
-                if !open {
+                let mut acts = standing.at.state().acts.iter();
+                let Some(open) = acts.find(|open| open.id == act.id()) else {
                     return Ok(Decision::new());
-                }
-                let (result, words) = match end {
-                    End::Done(ActCame::Recorded) => return Ok(Decision::new()),
-                    End::Done(ActCame::NotKnown(words)) | End::Unknown(words) => {
-                        (ActResult::Failed, words.clone())
-                    }
-                    End::Panicked(words) => (ActResult::Failed, words.clone()),
-                    End::TimedOut { after, .. } => (
-                        ActResult::TimedOut,
-                        format!("it took more than {} s", after.as_secs()),
-                    ),
                 };
-                let changed = standing.act_ended(act.id(), act.id(), result, &words);
+                let changed = match end {
+                    End::Done(ActCame::Recorded) => None,
+                    End::Done(ActCame::NotKnown(words))
+                    | End::Unknown(words)
+                    | End::Panicked(words) => standing.left(open, act.id(), words),
+                    End::TimedOut { after, .. } => {
+                        let words = format!("it took more than {} s", after.as_secs());
+                        Some(standing.act_ended(act.id(), act.id(), ActResult::TimedOut, &words))
+                    }
+                };
+                let Some(changed) = changed else {
+                    return Ok(Decision::new());
+                };
                 Ok(self.writes(id, act.id(), standing, changed, vec![]))
             }
             Message::Stored(_) | Message::News => Ok(Decision::new()),

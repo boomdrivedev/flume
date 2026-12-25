@@ -1526,7 +1526,6 @@ fn store_and_status(walk: &Walk) -> (DrivePlaces, DrivePlaces) {
     use flume_conformance::engine::drive_store::{
         agreeing, agreeing_with, facts_of_status, status_agreeing_with,
     };
-    use flume_core::drive::held_places;
     let store = |walk: &Walk| -> DrivePlaces {
         let document = walk.flume(&["store"]);
         let stores = document["stores"]
@@ -1559,19 +1558,7 @@ fn store_and_status(walk: &Walk) -> (DrivePlaces, DrivePlaces) {
         let flume_core::Answer::Status { places, .. } = answer else {
             panic!("status answered otherwise: {answer:?}");
         };
-        let read: Vec<_> = places
-            .iter()
-            .filter_map(|place| Some((&place.phase, facts_of_status(place)?)))
-            .collect();
-        let drives: std::collections::BTreeMap<String, String> = read
-            .iter()
-            .map(|(_, (drive, facts))| (facts.id.clone(), drive.clone()))
-            .collect();
-        let given_read: DrivePlaces =
-            held_places(read.into_iter().map(|(phase, (_, facts))| (phase, facts)))
-                .into_values()
-                .map(|facts| (drives[&facts.id].clone(), facts))
-                .collect();
+        let given_read: DrivePlaces = places.iter().filter_map(facts_of_status).collect();
         let mut given: DrivePlaces = given_read
             .iter()
             .map(|(drive, held)| {

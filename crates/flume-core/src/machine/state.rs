@@ -9,7 +9,9 @@
 //! material's text. On another computer it gives none, and the state then
 //! holds what the events themselves say.
 
-use super::files::{Declaration, KindFile, ResumeFile, SettingsFile, StartFile};
+use super::files::{
+    Declaration, EntryBefore, Hibernates, KindFile, ResumeFile, SettingsFile, StartFile,
+};
 use flume_events::{host, v1, v10, Event};
 use flume_seams::*;
 use serde::de::DeserializeOwned;
@@ -49,6 +51,9 @@ pub struct OpenAct {
     pub limit: Seconds,
     pub cause: String,
     pub at: Seconds,
+    /// Whether its event names a file of what it was given, by which a
+    /// settle after a restart carries it on.
+    pub given: bool,
 }
 
 /// A wait of the place that has not ended.
@@ -447,8 +452,13 @@ impl PlaceState {
     fn launched(drive: &str, of: &v10::PlaceLaunched, files: Files) -> PlaceState {
         let from = Some(of.kind_file.to_string());
         let kind = read::<KindFile>(files, &from);
-        let settings: SettingsFile =
-            read(files, &Some(of.settings_file.to_string())).unwrap_or_default();
+        // Where this computer has no file of its settings, as for a place of
+        // another, the event's own fields say what they can.
+        let settings = read(files, &Some(of.settings_file.to_string()));
+        let settings = settings.unwrap_or_else(|| SettingsFile {
+            recipients_from: Some(recipients_from(&of.recipients_source)),
+            ..SettingsFile::default()
+        });
         let (kind, kind_from) = match kind {
             Some(file) => (file.kind, file.from),
             None => (unread_kind(of), None),
@@ -486,11 +496,7 @@ impl PlaceState {
                 repository_settings: settings.repository_settings,
                 repository_agents: settings.repository_agents,
                 recipients: of.recipients.iter().map(|to| to.to_string()).collect(),
-                recipients_from: Some(
-                    settings
-                        .recipients_from
-                        .unwrap_or_else(|| recipients_from(&of.recipients_source)),
-                ),
+                recipients_from: settings.recipients_from,
                 stream: StreamHeld {
                     name: of.stream.to_string(),
                     from: same(&of.stream_source).unwrap_or(StreamFrom::Default),
@@ -688,7 +694,7 @@ impl PlaceState {
     fn facts_of(&mut self, event: &Event, files: Files) -> Option<Seconds> {
         use Event::*;
         Some(match event {
-            ActStarted(of) => self.act_started(of),
+            ActStarted(of) => self.act_started(of, files),
             ActEnded(of) => self.act_ended(of, files),
             ReadinessStepFinished(of) => {
                 let words = of.output_file.as_deref().and_then(|file| files.file(file));
@@ -1063,12 +1069,11 @@ impl PlaceState {
                 let closed = flume_seams::SessionClosed {
                     at: at(&of.at),
                     by: same(&of.by).unwrap_or(ClosedBy::Time),
-                    ended_at: None,
+                    ended_at: of.hibernated_by.is_some().then_some(at(&of.at)),
                     left_in_pane: false,
                 };
                 if let Some(end) = self.end_of(&of.run_id) {
-                    end.open_until = None;
-                    end.closed = Some(closed);
+                    end.closed.get_or_insert(closed).ended_at = closed.ended_at;
                 }
                 if let Some(why) = of.hibernated_by.as_deref().and_then(word) {
                     self.hibernates(&of.run_id, at(&of.at), why);
@@ -1425,7 +1430,8 @@ impl PlaceState {
             .unwrap_or_default()
     }
 
-    fn act_started(&mut self, of: &v10::ActStarted) -> Seconds {
+    fn act_started(&mut self, of: &v10::ActStarted, files: Files) -> Seconds {
+        let given = &of.given_file.0;
         let kind = spelled(&of.kind);
         match (kind.as_str(), of.run_id.0.as_deref()) {
             ("submit", _) => {
@@ -1441,6 +1447,9 @@ impl PlaceState {
                 submission.waiting = None;
                 submission.waiting_since = None;
                 submission.landing_refused = false;
+                if let Some(EntryBefore { before: Some(id) }) = read(files, given) {
+                    submission.before = Some(id);
+                }
             }
             ("take_base", _) => {
                 let take = &mut self.held.take;
@@ -1454,6 +1463,9 @@ impl PlaceState {
                 take.held = None;
                 take.fix_waits = false;
                 take.failed_at = None;
+                if let Some(EntryBefore { before: Some(id) }) = read(files, given) {
+                    take.before = Some(id);
+                }
             }
             ("remove_place", _) => {
                 if let Phase::Over { kept, .. } = &mut self.held.phase {
@@ -1463,6 +1475,23 @@ impl PlaceState {
             ("create_place", _) => {
                 self.held.phase = Phase::Making {
                     by: of.act.to_string(),
+                }
+            }
+            ("hand_words", Some(run_id)) if given.is_some() => {
+                // Whether its words were sent since is known in memory
+                // alone, so a restart reads them as sent, and looks for them
+                // in the agent before the answer is taken again.
+                let claim = read::<AnswerClaim>(files, given).map(|claim| AnswerClaim {
+                    sent: claim.handed.then_some(at(&of.at)),
+                    ..claim
+                });
+                if let Some(end) = self.stopped_short(run_id) {
+                    end.claim = claim;
+                }
+            }
+            ("close_agent", Some(run_id)) if given.is_some() => {
+                if let Some(Hibernates { why }) = read(files, given) {
+                    self.hibernation_claimed(run_id, at(&of.at), why);
                 }
             }
             ("hand_words", Some(run_id)) => {
@@ -1487,6 +1516,7 @@ impl PlaceState {
             limit: u64::try_from(*of.limit_seconds).unwrap_or_default(),
             cause: of.cause.to_string(),
             at: at(&of.at),
+            given: given.is_some(),
         });
         at(&of.at)
     }
@@ -1510,6 +1540,16 @@ impl PlaceState {
             }
             ("take_base", _) if done => self.held.take.asking = false,
             ("take_base", _) => self.held.take.cut_off = true,
+            ("hand_words", Some(run_id)) if act.given => {
+                if let Some(end) = self.stopped_short(run_id) {
+                    end.claim = None;
+                }
+            }
+            ("close_agent", Some(run_id)) if act.given => {
+                if !done {
+                    self.hibernation_let_go(run_id);
+                }
+            }
             ("hand_words", Some(run_id)) => {
                 if let Some(start) = self.start_of(run_id) {
                     start.handing = None;
@@ -1678,12 +1718,15 @@ impl PlaceState {
         match on.as_str() {
             "round" => {
                 if let Some(index) = of.stage.0.as_deref().and_then(|name| self.stage_at(name)) {
-                    self.held.stages[index].round = Some(RoundHeld {
+                    // A stage that waits again keeps what its last round took.
+                    let stage = &mut self.held.stages[index];
+                    let taken = stage.round.as_ref().and_then(|round| round.taken);
+                    stage.round = Some(RoundHeld {
                         began: u64::try_from(of.round_from.unwrap_or_default()).unwrap_or_default(),
                         since,
                         waiting: vec![],
                         unread: None,
-                        taken: None,
+                        taken,
                     });
                 }
             }
@@ -2179,13 +2222,63 @@ impl PlaceState {
 
     fn hibernates(&mut self, run_id: &str, since: Seconds, why: HibernatedBy) {
         if let Some(start) = self.start_of(run_id) {
+            let account = start.account.as_ref().map(|account| account.name.clone());
+            start.hibernated.get_or_insert(HibernationHeld {
+                since,
+                why,
+                account,
+            });
+            start.first_quiet = None;
+        }
+    }
+
+    /// The agent of `run_id` is being closed, for its stage to hibernate.
+    fn hibernation_claimed(&mut self, run_id: &str, since: Seconds, why: HibernatedBy) {
+        if let Some(start) = self.start_of(run_id) {
             start.hibernated = Some(HibernationHeld {
                 since,
                 why,
                 account: start.account.as_ref().map(|account| account.name.clone()),
             });
-            start.first_quiet = None;
         }
+        let stage = self.running(run_id);
+        if let Some(end) = stage
+            .filter(|stage| stage.state == StageState::EndedShort)
+            .and_then(|stage| stage.end.as_mut())
+        {
+            end.closed.get_or_insert(flume_seams::SessionClosed {
+                at: since,
+                by: ClosedBy::Hibernated,
+                ended_at: None,
+                left_in_pane: false,
+            });
+        }
+    }
+
+    /// The agent of `run_id` refused its close, so nothing hibernates.
+    fn hibernation_let_go(&mut self, run_id: &str) {
+        if let Some(start) = self.start_of(run_id) {
+            start.hibernated = None;
+        }
+        if let Some(end) = self.end_of(run_id) {
+            if end.closed.is_some_and(|of| of.by == ClosedBy::Hibernated) {
+                end.closed = None;
+            }
+        }
+    }
+
+    /// The newest stop-short of `run_id` that has no answer.
+    fn stopped_short(&mut self, run_id: &str) -> Option<&mut EndHeld> {
+        let run = self.runs.get(run_id).copied()?;
+        let name = self.held.stages[run.stage].name.clone();
+        self.held.ends.iter_mut().rev().find(|end| {
+            end.answer.is_none()
+                && matches!(
+                    &end.of,
+                    EndOf::Stage { stage, start, state: StageState::EndedShort, .. }
+                        if *stage == name && *start == run.n
+                )
+        })
     }
 
     fn answer_received(&mut self, of: &v10::AnswerReceived, files: Files) -> Seconds {

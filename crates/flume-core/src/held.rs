@@ -110,9 +110,40 @@ impl Engine {
         }
     }
 
+    /// Ends each act that an earlier run of flume host began and did not see
+    /// end ([`Standing::left`]), as the queues of flume host's places do where
+    /// they open, for an engine that has none. A submit is then due again,
+    /// and the place's next settle goes on from the merge queue's records, as
+    /// a take's does
+    /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    pub fn end_acts_left(&self) {
+        for read in self.store.read_every() {
+            let place = &read.state.place.id;
+            let acts = match self.stands_now(place) {
+                Ok(Some(standing)) => standing.at.state().acts.clone(),
+                Ok(None) | Err(_) => continue,
+            };
+            for act in acts {
+                let ended = self.stands_now(place).and_then(|standing| {
+                    let Some(standing) = standing else {
+                        return Ok(());
+                    };
+                    let words = "flume host ended before it did";
+                    match standing.left(&act, &self.new_id(32), words) {
+                        Some(changed) => self.store.write(&standing.at, changed, vec![]).map(drop),
+                        None => Ok(()),
+                    }
+                });
+                if let Err(why) = ended {
+                    self.log(&format!("the act {} of {place} was not ended: {why}", act.kind));
+                }
+            }
+        }
+    }
+
     /// Lets go of what a cut left between the stores
     /// ([`crate::joined::Joined::let_go_left`]), at flume host's start.
-    pub(crate) fn let_go_left(&self) {
+    pub fn let_go_left(&self) {
         if let Err(why) = self.store.let_go_left(None, &self.writes(vec![])) {
             self.log(&format!(
                 "what a cut left of places was not let go of: {why}"

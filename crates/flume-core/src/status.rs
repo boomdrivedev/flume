@@ -1525,9 +1525,9 @@ mod tests {
             .expect("the fix kind");
         let check = Stage {
             name: "check".into(),
-            policy: Policy::Manual,
             ..fix.stages[0].clone()
         };
+        fix.stages[0].policy = Policy::Manual;
         fix.stages.push(check);
         world.kinds.set_kinds(REPOSITORY, kinds);
         let id = world.launch("one");

@@ -38,7 +38,7 @@
 use crate::base::base_place;
 use crate::fixes::FixPlaces;
 use crate::machine::asks::merges::{
-    CutOffTakeRefused, GoneTakeRefused, TakeAnswered, TakeBefore, TakeClaim, TakeClaimed, TakeRead,
+    CutOffTakeRefused, GoneTakeRefused, TakeAnswered, TakeClaim, TakeClaimed, TakeRead,
     WaitedFix,
 };
 use crate::{Answer, Engine};
@@ -89,35 +89,39 @@ impl Engine {
                 "the base place {place}'s repository binds no merge queue, so it takes nothing in"
             ));
         };
-        let claimed = self.ask(place, TakeClaimed);
-        let priority = match claimed {
-            Some(TakeClaim::Claimed(priority)) => priority,
-            Some(TakeClaim::Open) => return self.acted(Act::Take, place),
-            Some(TakeClaim::Refused(why)) => return Answer::refused(why),
-            None => {
-                return Answer::refused(format!(
-                    "the base place {place}'s take could not be written"
-                ))
-            }
-        };
         let record = &held.place;
         let (repository, branch, base) = (&record.repository, &record.branch, &record.base);
-        // The newest take of the base into the branch now is never this
-        // take, whose entry is the one the take makes. It is written before
-        // the take is asked, so a settle after an end of flume host in the
-        // ask tells the take's entry from it.
-        let before = match queue.read_taken(repository, branch, base).read {
-            SubmissionRead::Found { submission } => Some(submission.id),
-            SubmissionRead::None | SubmissionRead::CouldNotRead { .. } => None,
-        };
-        if let Some(before) = &before {
-            self.ask(
+        let mut was = held.take.id.clone();
+        let (before, priority) = loop {
+            // The newest take of the base into the branch now is never this
+            // take, whose entry is the one the take makes. The claim holds
+            // it, so a settle after an end of flume host in the ask tells
+            // the take's entry from it.
+            let before = match queue.read_taken(repository, branch, base).read {
+                SubmissionRead::Found { submission } => Some(submission.id),
+                SubmissionRead::None | SubmissionRead::CouldNotRead { .. } => None,
+            };
+            let claimed = self.ask(
                 place,
-                TakeBefore {
+                TakeClaimed {
+                    was: was.clone(),
                     before: before.clone(),
                 },
             );
-        }
+            match claimed {
+                Some(TakeClaim::Claimed(priority)) => break (before, priority),
+                Some(TakeClaim::Moved) => {
+                    was = self.store.read(place).and_then(|read| read.state.take.id.clone());
+                }
+                Some(TakeClaim::Open) => return self.acted(Act::Take, place),
+                Some(TakeClaim::Refused(why)) => return Answer::refused(why),
+                None => {
+                    return Answer::refused(format!(
+                        "the base place {place}'s take could not be written"
+                    ))
+                }
+            }
+        };
         let revision = self.revision_of(repository, base, queue.as_ref(), HeadFor::Take);
         let asked = self.host.now();
         let answer = match &revision {

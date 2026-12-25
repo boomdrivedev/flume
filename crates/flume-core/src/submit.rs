@@ -71,7 +71,7 @@
 
 use crate::base::{base_place, submission_open, waits_after_refusal, waits_unheld};
 use crate::machine::asks::merges::{
-    asks_left, After, AsksCutOff, BackInQueue, BranchHoldRead, EarlierEnded, InboxRead,
+    After, BackInQueue, BranchHoldRead, EarlierEnded, InboxRead,
     InboxUnread, LandingHeld, MadeBeforeTheEnd, NewerFollowed, NothingHeld, OverWith,
     ReadAfterRefusal, RequestReadAgain, StaysOpen, SubmissionClaimed, SubmitAnswered, TakenIn,
     UnheldEnded, VerdictGiven, WorkFound, WorkOver,
@@ -1100,24 +1100,6 @@ impl Engine {
             .unwrap_or(false)
     }
 
-    /// Marks each submit and each take that a place's held state says is
-    /// being asked as cut off: flume host alone asks them
-    /// (a-worktree-names-its-one-submitter), so, read as it starts and
-    /// before it answers its socket, each is its last run's, which ended
-    /// before the merge queue answered. A submit is due again, and the
-    /// place's next settle goes on from the merge queue's records, as a
-    /// take's does. It reads held state alone and asks the merge queue
-    /// nothing, each place marked in one write
-    /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
-    pub fn mark_cut_off(&self) {
-        for read in self.store.read_every() {
-            if !asks_left(&read.state) {
-                continue;
-            }
-            self.ask(&read.state.place.id, AsksCutOff);
-        }
-    }
-
     /// The submit counted, in one write, with the place's submission kept
     /// as `open`, the entry the base's records hold for its branch, open:
     /// its id, its request or the place's before the submit, and the
@@ -1717,20 +1699,20 @@ mod tests {
                 for stage in &mut held.stages {
                     crate::telemetry::tests::delivered(stage);
                 }
-                if chart {
-                    held.chart = Some(
-                        serde_json::from_value(serde_json::json!({
-                            "state": { "regions": { "main": "passed" }, "entered_at": { "main": 1 } },
-                            "template": "",
-                            "over": true,
-                        }))
-                        .expect("a chart that is over"),
-                    );
-                }
                 held.submission.due = true;
                 Step::Write(())
             });
-            let held = world.store.held(&id).expect("the place");
+            let mut held = world.store.held(&id).expect("the place");
+            if chart {
+                held.chart = Some(
+                    serde_json::from_value(serde_json::json!({
+                        "state": { "regions": { "main": "passed" }, "entered_at": { "main": 1 } },
+                        "template": "",
+                        "over": true,
+                    }))
+                    .expect("a chart that is over"),
+                );
+            }
             assert!(engine.due(&held, &*world.queue), "{id} is submitted");
             let submission = world.store.held(&id).expect("the place").submission;
             assert_eq!((submission.submits, submission.due), (1, false), "{id}");
@@ -1779,7 +1761,7 @@ mod tests {
         world.queue.log.clear();
         let reads = world.queue.bounds().len();
 
-        world.engine().mark_cut_off();
+        world.engine().end_acts_left();
 
         let ours = world.store.held(&fix).expect("the fix").submission;
         assert_eq!(

@@ -223,6 +223,9 @@ fn a_place(id: &str) -> PlaceFacts {
 
 const PLACE: &str = "0af7651916cd43dd8448eb211c80319c";
 
+/// A place that version 10's events launch and end.
+const DECIDED_PLACE: &str = "7c1d9be2a4f04c6fb0e35d28916a7f43";
+
 /// A delivery event of version 4 holding `event`.
 fn delivery_event(event: weir_delivery::Event) -> Event {
     event_of_delivery(&event).expect("a delivery's event")
@@ -316,9 +319,10 @@ fn the_profile_reads_its_delivery_events_after_a_number() {
 /// "Read again after an opening": a store of `local`
 /// gives the launch and end events of every writer after a number,
 /// each with its number in the store's settled order, the numbers rising,
-/// and no delivery; read after the end's number, the second place's launch
-/// alone; and once shut and opened again, the same three with the same
-/// numbers (a-reader-keeps-its-own-position).
+/// and no delivery; read after the first end's number, the second place's
+/// launch and then the launch and the end of a place of version 10, which
+/// the store gives with both; and once shut and opened again, the same five
+/// with the same numbers (a-reader-keeps-its-own-position).
 #[test]
 fn the_profile_reads_its_launch_and_end_events_after_a_number() {
     kit::run(Setup::default(), |kit| async move {
@@ -348,14 +352,21 @@ fn the_profile_reads_its_launch_and_end_events_after_a_number() {
             place.ended_event().expect("its end"),
             launch_of(&second),
         ];
-        let events = vec![
-            launches[0].clone(),
-            delivery_event(delivery.into()),
-            launches[1].clone(),
-            launches[2].clone(),
-        ];
+        // A place of version 10, by its launch and its end as the schema's
+        // examples give them.
+        let of_version_ten = |event: &str| {
+            let mut example = examples_in(10, event).remove(0);
+            example["place"] = DECIDED_PLACE.into();
+            Event::read(&format!("v10.{event}"), example).expect("an event of version 10")
+        };
+        let launches: Vec<Event> = launches
+            .into_iter()
+            .chain([of_version_ten("PlaceLaunched"), of_version_ten("PlaceEnded")])
+            .collect();
+        let mut events = launches.clone();
+        events.insert(1, delivery_event(delivery.into()));
         let drive = opened.drive.clone();
-        let (first, after) = kit
+        let (first, after, decided) = kit
             .tasks()
             .core(move |_| {
                 for event in &events {
@@ -365,7 +376,8 @@ fn the_profile_reads_its_launch_and_end_events_after_a_number() {
                 }
                 let first = drive.launches(0).expect("read after 0");
                 let after = drive.launches(first[1].number).expect("read after the end");
-                (first, after)
+                let decided = drive.place(DECIDED_PLACE).expect("the place's read");
+                (first, after, decided)
             })
             .await;
         let read: Vec<Event> = first
@@ -373,6 +385,9 @@ fn the_profile_reads_its_launch_and_end_events_after_a_number() {
             .map(|numbered| numbered.event.clone())
             .collect();
         assert_eq!(read, launches, "read after 0");
+        let decided = decided.expect("the store holds the place of version 10");
+        assert_eq!(Some(decided.launch), launches[3].launch(), "its launch");
+        assert_eq!(decided.ended, launches[4].end(), "its end");
         assert!(
             first.windows(2).all(|pair| pair[0].number < pair[1].number),
             "{first:?}"

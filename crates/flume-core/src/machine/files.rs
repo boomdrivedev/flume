@@ -68,6 +68,21 @@ pub struct StartFile {
     pub carried: bool,
 }
 
+/// `ActStarted.given_file` of a `submit` and of a `take_base`: the newest
+/// entry of the branch before the merge queue is asked, so a restart tells
+/// the entry that the act makes from it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct EntryBefore {
+    pub before: Option<String>,
+}
+
+/// `ActStarted.given_file` of a `close_agent` that hibernates its stage: who
+/// asked for it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Hibernates {
+    pub why: HibernatedBy,
+}
+
 /// `StageResumed.start_file`: the start that the resume makes, which goes on
 /// with the run's own number, head, group, answers and asks.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

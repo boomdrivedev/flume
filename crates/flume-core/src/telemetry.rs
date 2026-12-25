@@ -1718,6 +1718,14 @@ pub(crate) mod tests {
         // sends its signals, and the one refused for its version sends
         // none and, reading again, finds nothing more to send
         // (every-act-of-flume-is-safe-to-repeat).
+        let stuck = |held: &mut HeldState| {
+            let stage = &mut held.stages[0];
+            stage.state = StageState::Stuck;
+            stage.end = Some(StageEnd::default());
+            if let Some(start) = &mut stage.start {
+                start.first_quiet = Some(1_000_000);
+            }
+        };
         let world = World::new();
         let id = world.launch("one");
         world.telemetry.clear();
@@ -1725,16 +1733,14 @@ pub(crate) mod tests {
         let (place, racing) = (id.clone(), world.engine());
         world.store.before_next_write(move || {
             racing.update(&place, |held| {
-                held.stages[0].state = StageState::Stuck;
-                held.stages[0].end = Some(StageEnd::default());
+                stuck(held);
                 Step::Write(())
             });
         });
         let mut decided = 0;
         engine.update(&id, |held| {
             decided += 1;
-            held.stages[0].state = StageState::Stuck;
-            held.stages[0].end = Some(StageEnd::default());
+            stuck(held);
             Step::Write(())
         });
         assert_eq!(decided, 2, "read again after the refused write");
@@ -1747,14 +1753,16 @@ pub(crate) mod tests {
 
         world.telemetry.clear();
         world.store.refuse_next_write_of(&id);
-        let mut decided = 0;
-        engine.update(&id, |held| {
-            decided += 1;
-            held.priority = 9;
-            held.stages[0].state = StageState::Lost;
-            Step::Write(())
-        });
-        assert_eq!(decided, 2);
+        let lost = || {
+            engine.update(&id, |held| {
+                held.priority = 9;
+                held.stages[0].state = StageState::Lost;
+                Step::Write(())
+            })
+        };
+        assert!(lost().is_none(), "the store refused it");
+        assert_eq!(world.telemetry.events(), Vec::<String>::new());
+        assert!(lost().is_some());
         assert_eq!(
             world.telemetry.events(),
             ["end", "wait.begun"],
@@ -2029,17 +2037,17 @@ pub(crate) mod tests {
         let read_once = |by: &str| {
             assert_eq!(
                 (
-                    world.store.log.count("read_every"),
+                    world.drives.host().log.count("registered"),
                     world.drive.log.count("places_of"),
                     world.drive.log.count("places"),
                 ),
                 (1, 1, 0),
                 "the readings of the places by {by}"
             );
-            world.store.log.clear();
+            world.drives.host().log.clear();
             world.drive.log.clear();
         };
-        world.store.log.clear();
+        world.drives.host().log.clear();
         world.drive.log.clear();
         world.telemetry.clear();
         engine.read_host();
@@ -2093,13 +2101,16 @@ pub(crate) mod tests {
             waits.place.name = name.into();
             waits.place.stream.name = "work".into();
             waits.stages[0].state = StageState::EndedShort;
-            waits.stages[0].start = Some(start(1, world.host.now()));
+            let mut begun = start(1, world.host.now());
+            begun.identity.place = format!("fix--{name}");
+            waits.stages[0].start = Some(begun);
             waits.stages[0].starts = 1;
             waits.stages[0].end = Some(StageEnd {
                 words: Some("which way?".into()),
                 needs: Some(StopKind::NeedsAnswer),
                 ..StageEnd::default()
             });
+            crate::held::record_ends(&mut waits, world.host.now());
             world.store.put(&waits.place.id.clone(), waits);
         }
         world.telemetry.clear();

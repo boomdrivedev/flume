@@ -16,6 +16,7 @@ pub mod mode;
 pub mod own;
 pub mod per_program;
 pub mod profiles;
+pub mod messages;
 pub mod resident;
 pub mod served;
 pub mod shell;

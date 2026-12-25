@@ -6,10 +6,10 @@
 //! (each-event-of-a-place-holds-its-own-facts,
 //! each-place-is-a-state-machine-built-from-its-events).
 
-use super::files::{ResumeFile, StartFile};
+use super::files::{EntryBefore, Hibernates, ResumeFile, StartFile};
 use super::state::OpenWait;
 use super::turn::{Given, Start, Turn, Wait};
-use flume_events::{host, v10};
+use flume_events::v10;
 use flume_seams::*;
 
 /// How long each act of the place may run, by its kind.
@@ -32,11 +32,15 @@ pub fn write(turn: &mut Turn, next: &HeldState) -> Result<(), String> {
     for index in 0..next.stages.len() {
         ended_runs(turn, next, index);
     }
+    claims(turn, next);
     outcomes(turn, next);
     sent_back(turn, next);
     acts(turn, next);
     for index in 0..next.stages.len() {
         stage(turn, next, index);
+    }
+    for index in 0..next.stages.len() {
+        closed(turn, next, index);
     }
     reported(turn, next);
     beside(turn, next);
@@ -279,6 +283,12 @@ fn ended_runs(turn: &mut Turn, next: &HeldState, index: usize) {
         return;
     }
     run_goes_on(turn, index, held, start);
+    // An agent that is closed for its stage to hibernate.
+    let claimed = held.hibernated.is_none() && stage.state != StageState::Hibernating;
+    if let Some(of) = start.hibernated.as_ref().filter(|_| claimed) {
+        let given = Hibernates { why: of.why };
+        turn.act_given(v10::ActKind::CloseAgent, Some(index), CLOSES, Some(&given));
+    }
     let named = stage.name.clone();
     let answered = next.ends.iter().enumerate().rev().find(|(at, end)| {
         let was = turn.ends.get(*at);
@@ -293,6 +303,63 @@ fn ended_runs(turn: &mut Turn, next: &HeldState, index: usize) {
         }
     }
     stands(turn, index, stage);
+}
+
+/// The takes of an answer to a stop-short: each is the hand of its words,
+/// which ends with the answer or with none.
+fn claims(turn: &mut Turn, next: &HeldState) {
+    for (at, end) in next.ends.iter().enumerate() {
+        let EndOf::Stage { stage, start, .. } = &end.of else {
+            continue;
+        };
+        let Some(index) = next.stages.iter().position(|held| held.name == *stage) else {
+            continue;
+        };
+        let Some(run_id) = turn.run_id(index, *start).map(str::to_string) else {
+            continue;
+        };
+        let was = turn.ends.get(at).and_then(|end| end.claim.clone());
+        let stands = match (&was, &end.claim) {
+            (Some(was), Some(claim)) => crate::answer_takes::same_take(was, claim),
+            _ => false,
+        };
+        let answered = end.answer.is_some();
+        let short = matches!(&end.of, EndOf::Stage { state: StageState::EndedShort, .. });
+        if stands || !short {
+            continue;
+        }
+        let ended = was.is_some() || answered;
+        if let Some(act) = turn.open_given(&run_id, "hand_words").filter(|_| ended) {
+            let result = match answered {
+                true => v10::ActResult::Done,
+                false => v10::ActResult::Failed,
+            };
+            turn.act_ended(&act, result, None);
+        }
+        if let Some(claim) = &end.claim {
+            turn.act_given(v10::ActKind::HandWords, Some(index), HANDS, Some(claim));
+        }
+    }
+}
+
+/// The close of an agent for its stage to hibernate, once it is over.
+fn closed(turn: &mut Turn, next: &HeldState, index: usize) {
+    let stage = &next.stages[index];
+    let Some(run_id) = turn.current_run(index).map(str::to_string) else {
+        return;
+    };
+    let Some(act) = turn.open_given(&run_id, "close_agent") else {
+        return;
+    };
+    let hibernated = stage.start.as_ref().is_some_and(|of| of.hibernated.is_some());
+    let end = stage.end.as_ref().and_then(|end| end.closed);
+    let over = stage.state != StageState::EndedShort && !stage.state.running()
+        || end.is_some_and(|closed| closed.ended_at.is_some());
+    if !hibernated {
+        turn.act_ended(&act, v10::ActResult::Failed, None);
+    } else if over {
+        turn.act_ended(&act, v10::ActResult::Done, None);
+    }
 }
 
 /// The state that the run `stage` came to, where it is not the turn's.
@@ -581,10 +648,16 @@ fn acts(turn: &mut Turn, next: &HeldState) {
                 turn.submission_ended(earlier.submit, verdict, None, &[]);
             }
         }
-        turn.act_started(v10::ActKind::Submit, None, SUBMITS);
+        let given = EntryBefore {
+            before: ours.before.clone(),
+        };
+        turn.act_given(v10::ActKind::Submit, None, SUBMITS, Some(&given));
     }
     if next.take.asking && !turn.take.asking {
-        turn.act_started(v10::ActKind::TakeBase, None, TAKES);
+        let given = EntryBefore {
+            before: next.take.before.clone(),
+        };
+        turn.act_given(v10::ActKind::TakeBase, None, TAKES, Some(&given));
     }
     if let Some(words) = &ours.waiting {
         if ours.landing_refused && !turn.submission.landing_refused {
@@ -750,7 +823,11 @@ fn session(turn: &mut Turn, index: usize, stage: &StageHeld) {
     if let Some(since) = end.idle_since.filter(|_| was.idle_since != end.idle_since) {
         turn.session_idled(index, since);
     }
-    if was.closed.is_none() {
+    // The close that hibernates a stage is said once its agent ended.
+    let over = |of: &Option<flume_seams::SessionClosed>| {
+        of.is_some_and(|of| of.by != ClosedBy::Hibernated || of.ended_at.is_some())
+    };
+    if !over(&was.closed) && over(&end.closed) {
         if let Some(closed) = &end.closed {
             let why = stage
                 .start
@@ -1134,7 +1211,13 @@ fn rounds(turn: &mut Turn, next: &HeldState) {
             continue;
         };
         let began = was.as_ref().is_some_and(|was| was.began == round.began);
-        let id = match id.filter(|_| began) {
+        let before = was.as_ref().and_then(|was| was.taken);
+        if let Some(id) = id.as_ref().filter(|_| !began) {
+            turn.wait_ended(id, before);
+        }
+        let stood = id.filter(|_| began);
+        let again = stood.is_none() && began;
+        let id = match stood {
             Some(id) => id,
             None => turn.wait(Wait {
                 on: "round",
@@ -1160,7 +1243,8 @@ fn rounds(turn: &mut Turn, next: &HeldState) {
                 .collect();
             turn.wait_changed(&id, round.unread.as_deref(), Some(on.len()), &on);
         }
-        if round.taken.is_some() {
+        // What the last round took ends no wait on this one.
+        if round.taken.is_some() && (again || round.taken != before) {
             turn.wait_ended(&id, round.taken);
         }
     }
@@ -1208,9 +1292,6 @@ pub fn unsaid(held: &HeldState, told: &mut HeldState) {
     submission.passed_over.clone_from(&ours.passed_over);
     if (ours.submits, &ours.id) == (submission.submits, &submission.id) {
         submission.request_read = ours.request_read;
-        if ours.submitting && submission.submitting {
-            submission.before.clone_from(&ours.before);
-        }
         for one in &mut submission.earlier {
             if let Some(ours) = ours.earlier.iter().find(|ours| ours.id == one.id) {
                 one.replaced = ours.replaced;
@@ -1235,8 +1316,8 @@ pub fn unsaid(held: &HeldState, told: &mut HeldState) {
     for (end, told) in held.ends.iter().zip(&mut told.ends) {
         if end.same(&told.of) {
             told.delivery_recorded = end.delivery_recorded;
-            if told.answer.is_none() {
-                told.claim.clone_from(&end.claim);
+            if let (Some(claim), Some(told)) = (&end.claim, &mut told.claim) {
+                told.sent = claim.sent;
             }
         }
     }

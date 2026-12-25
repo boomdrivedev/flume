@@ -816,7 +816,20 @@ impl<'a> Turn<'a> {
     /// stage at `index`.
     pub fn open(&self, index: usize, named: &str) -> Option<String> {
         let run_id = self.state.current_run(index)?;
-        let act = self.state.open_act(named, Some(run_id))?;
+        let mut acts = self.state.acts.iter();
+        let act = acts.find(|act| {
+            act.kind == named && !act.given && act.run_id.as_deref() == Some(run_id)
+        })?;
+        Some(act.id.clone())
+    }
+
+    /// [`Turn::open`] of an act that was given something, of the run
+    /// `run_id`.
+    pub fn open_given(&self, run_id: &str, named: &str) -> Option<String> {
+        let mut acts = self.state.acts.iter();
+        let act = acts.find(|act| {
+            act.kind == named && act.given && act.run_id.as_deref() == Some(run_id)
+        })?;
         Some(act.id.clone())
     }
 

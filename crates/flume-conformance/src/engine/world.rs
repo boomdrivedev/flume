@@ -273,12 +273,13 @@ impl World {
 
     /// flume host starts again after a stop that ended a call at a gate of
     /// the fake merge queue's: the gates are gone, and what the last run
-    /// left unanswered is marked, as flume host's start marks it
+    /// left unanswered ends as not known, as it does where flume host opens
+    /// its queues
     /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
     pub fn restart_after_a_halt(&self) {
         self.restart();
         self.queue.hold_none();
-        self.engine().mark_cut_off();
+        self.engine().end_acts_left();
     }
 
     /// Puts `held` at `place` as acts would have left it, by the events that

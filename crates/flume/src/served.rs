@@ -153,6 +153,22 @@
 //! a flume host of protocol 5 or later
 //! (each-command-of-flume-asks-flume-host).
 //!
+//! `{"ask":"left","place":<path>}` says that a hook or a run's wrapper left
+//! a message in the place's folder ([`crate::messages`]). flume host answers
+//! `{"taken":true}` at once, closes the connection and takes the place's
+//! messages in. It takes them in too before a settle that a client asks for,
+//! and before it answers a `status` or a `subscribe`, those of the place
+//! asked for or of every place.
+//!
+//! `{"ask":"registered"}` gives `{"registered":[...]}`, the id of each place
+//! that flume's store of the host holds, `{"ask":"records-of","place":<id>}`
+//! gives `{"records":[...]}`, that store's events of one place, each
+//! `{"name","args"}`, and `{"ask":"events-of","drive":...,"place":<id>}`
+//! gives `{"events":[...]}`, those of the drive's store. A process that
+//! relays a place's terminal or opens the person's windows builds the
+//! place's state from them. No ask writes to the store of the host's
+//! records, since flume host alone does.
+//!
 //! flume host reads `place`, `places`, `places-of`, `unanswered`,
 //! `deliveries` and `launches` from the open store, with no run of the lead.
 //! The lead is the task that brings flume's stores into line. An ask of one
@@ -180,7 +196,7 @@ use crate::line::{Bounds, Lines, Until};
 use crate::resident::LeadAsk;
 use crate::resident::{Say, GATHER};
 use flume_core::{Answer, Engine};
-use flume_seams::{DriveStore, DriveStores, Event, NotMade, PlaceFacts, PlaceId};
+use flume_seams::{DriveStore, DriveStores, Event, HostRecords, NotMade, PlaceFacts, PlaceId};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -288,6 +304,20 @@ pub enum Ask {
     Commit { drive: String, events: Vec<Event> },
     /// Each drive whose store is open, then the connection closes.
     Drives,
+    /// The id of each place that flume's store of the host holds. Then the
+    /// connection closes.
+    Registered,
+    /// The events of the place whose id is `place` in flume's store of the
+    /// host, in the store's order. Then the connection closes.
+    RecordsOf { place: String },
+    /// The events of the place whose id is `place` in the store of the drive
+    /// that its state is built from, in the store's order. Then the
+    /// connection closes.
+    EventsOf { drive: String, place: String },
+    /// A message was left in the folder of `place`. One `taken` line, then
+    /// the connection closes and flume host takes the place's messages in
+    /// ([`crate::messages`]).
+    Left { place: String },
     /// The delivery events of the store of the drive after the number
     /// `after`, read from the open store. Then the connection closes.
     Deliveries { drive: String, after: u64 },
@@ -564,6 +594,13 @@ impl DriveStores for SocketDrives {
             .clone()
     }
 
+    /// flume's store of the host, read through flume host's socket.
+    fn host_records(&self) -> Arc<dyn HostRecords> {
+        Arc::new(SocketRecords {
+            socket: self.socket.clone(),
+        })
+    }
+
     fn drives(&self) -> Result<Vec<String>, String> {
         let socket = self.socket.as_ref().map_err(Clone::clone)?;
         let answer = ask_at(socket, Some(&Ask::Drives))?;
@@ -572,9 +609,72 @@ impl DriveStores for SocketDrives {
     }
 }
 
+/// The computer's own records over flume host's socket: read alone, since
+/// flume host alone writes them
+/// (a-hosts-own-bookkeeping-stays-apart-from-every-drive). Where no flume
+/// host answers, each read is refused with the words that say why.
+struct SocketRecords {
+    socket: Result<PathBuf, String>,
+}
+
+impl SocketRecords {
+    /// What flume host's answer to `ask` holds under `part`.
+    fn read(&self, ask: &Ask, part: &str) -> Result<Vec<Value>, String> {
+        let mut answer = ask_at(self.socket.as_ref().map_err(Clone::clone)?, Some(ask))?;
+        match answer.get_mut(part).map(Value::take) {
+            Some(Value::Array(lines)) => Ok(lines),
+            _ => Err(format!("flume host's answer holds no {part}")),
+        }
+    }
+}
+
+impl HostRecords for SocketRecords {
+    fn registered(&self) -> Result<Vec<String>, String> {
+        self.read(&Ask::Registered, "registered")?
+            .into_iter()
+            .map(|id| match id {
+                Value::String(id) => Ok(id),
+                _ => Err("flume host gave a place's id that is no text".into()),
+            })
+            .collect()
+    }
+
+    fn records_of(&self, place: &str) -> Result<Vec<flume_events::host::Event>, String> {
+        let ask = Ask::RecordsOf {
+            place: place.to_string(),
+        };
+        self.read(&ask, "records")?
+            .into_iter()
+            .map(|mut line| {
+                let args = line["args"].take();
+                let name = line["name"].as_str().unwrap_or_default();
+                flume_events::host::Event::read(name, args).map_err(|refused| {
+                    format!("flume host's record of the place {place} does not read: {refused}")
+                })
+            })
+            .collect()
+    }
+
+    fn record(&self, _: &[flume_events::host::Event]) -> Result<(), String> {
+        Err("flume host alone writes this computer's own store, and takes no record over its socket".into())
+    }
+}
+
 impl DriveStore for SocketDrive {
     fn id(&self) -> &str {
         &self.id
+    }
+
+    /// The events of the place `place`, which flume host reads from its open
+    /// store.
+    fn events_of(&self, place: &str) -> Result<Vec<Event>, String> {
+        let mut answer = self.ask(&Ask::EventsOf {
+            drive: self.drive.clone(),
+            place: place.to_string(),
+        })?;
+        serde_json::from_value(answer["events"].take()).map_err(|error| {
+            format!("flume host's events of the place {place} are not flume's: {error}")
+        })
     }
 
     fn places(&self) -> Result<Vec<PlaceFacts>, String> {
@@ -919,6 +1019,31 @@ pub fn settle(settling: &Settling) -> Result<(), String> {
     socket().and_then(|socket| settle_at(&socket, settling))
 }
 
+/// How long in all one who left a message waits on flume host to hear of it.
+/// An agent waits on its hook, and a message that flume host did not hear of
+/// is taken in at its next look
+/// (each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up).
+const LEFT_WITHIN: Duration = Duration::from_secs(5);
+
+/// Tells the flume host on `socket` that a message was left in the folder of
+/// `place`, and waits for none of it to be taken in. Where flume host does
+/// not answer, it gives the words that say why; the message stands.
+pub fn left_at(socket: &Path, place: &str) -> Result<(), String> {
+    let bounds = Bounds {
+        until: Some(Until::new(std::time::Instant::now() + LEFT_WITHIN)),
+        ..Bounds::each(LEFT_WITHIN)
+    };
+    let ask = Ask::Left {
+        place: place.to_string(),
+    };
+    asked_within(socket, Some(&ask), bounds).map(drop)
+}
+
+/// Tells this host's flume host, as [`left_at`] does.
+pub fn left(place: &str) -> Result<(), String> {
+    socket().and_then(|socket| left_at(&socket, place))
+}
+
 /// Reaches the flume host on `socket`. It sends the hello, reads the answer
 /// and closes the connection, and asks nothing. Where nothing answers, it
 /// refuses with the words that [`status_at`] gives, which name the socket
@@ -1136,6 +1261,13 @@ pub trait Reads: Send + Sync + 'static {
     fn stamp(&self) -> impl Future<Output = u64> + Send {
         async { 0 }
     }
+    /// Takes in each message that stands in the folder of `place`, or of
+    /// every place where it is none ([`crate::messages`]). One that holds no
+    /// place's folder takes in none.
+    fn take_in(&self, place: Option<&str>) -> impl Future<Output = ()> + Send {
+        let _ = place;
+        async {}
+    }
 }
 
 /// How flume host settles the place that a client asks it to settle.
@@ -1226,6 +1358,37 @@ pub trait Drives: Send + Sync + 'static {
     /// Each drive whose store is open, in order of its id, or the words that
     /// say why the drives cannot be read.
     fn drives(&self) -> impl Future<Output = Result<Vec<String>, String>> + Send;
+    /// The id of each place that flume's store of the host holds, or the
+    /// words that say why the store cannot be read. One that holds no such
+    /// store refuses.
+    fn registered(&self) -> impl Future<Output = Result<Vec<String>, String>> + Send {
+        async { Err("this flume host gives no records of its own store".into()) }
+    }
+    /// The events of the place with the id `place` in flume's store of the
+    /// host, or the words that say why the store cannot be read.
+    fn records_of(
+        &self,
+        place: String,
+    ) -> impl Future<Output = Result<Vec<flume_events::host::Event>, String>> + Send {
+        async move {
+            Err(format!(
+                "this flume host gives no records of the place {place}"
+            ))
+        }
+    }
+    /// The events of the place with the id `place` in the store of `drive`,
+    /// or the words that say why the store cannot be read.
+    fn events_of(
+        &self,
+        drive: String,
+        place: String,
+    ) -> impl Future<Output = Result<Vec<Event>, String>> + Send {
+        async move {
+            Err(format!(
+                "this flume host gives no events of the place {place} of {drive}"
+            ))
+        }
+    }
     /// The delivery events of the open store of `drive` after `after`, or
     /// the words that say why the store cannot be read
     /// (a-reader-keeps-its-own-position).
@@ -1361,6 +1524,21 @@ impl CoreReads {
 }
 
 impl Drives for CoreReads {
+    async fn registered(&self) -> Result<Vec<String>, String> {
+        let records = self.opened.host_records();
+        crate::resident::core(&self.tasks, move || records.registered()).await?
+    }
+
+    async fn records_of(&self, place: String) -> Result<Vec<flume_events::host::Event>, String> {
+        let records = self.opened.host_records();
+        crate::resident::core(&self.tasks, move || records.records_of(&place)).await?
+    }
+
+    async fn events_of(&self, drive: String, place: String) -> Result<Vec<Event>, String> {
+        let drive = self.store_of(&drive).await?;
+        crate::resident::core(&self.tasks, move || drive.events_of(&place)).await?
+    }
+
     async fn document(&self) -> Result<String, String> {
         let asks = &self.store;
         let (answer, answered) = tokio::sync::oneshot::channel();
@@ -1432,6 +1610,19 @@ impl Drives for CoreReads {
 }
 
 impl Reads for CoreReads {
+    async fn take_in(&self, place: Option<&str>) {
+        let (build, say) = (self.build.clone(), self.say.clone());
+        let place = place.map(PlaceId::new);
+        // A core that cannot be built leaves each message for the next look,
+        // and the ask that follows says why.
+        let _ = crate::resident::core(&self.tasks, move || {
+            if let Ok(core) = build() {
+                crate::messages::take_in_every(&core, place.as_ref(), &say);
+            }
+        })
+        .await;
+    }
+
     async fn read(&self, asked: &Asked) -> String {
         let build = self.build.clone();
         let asked = asked.clone();
@@ -1838,10 +2029,20 @@ async fn connection<R: Reads + Settles + Drives>(
         Ask::Settle(settling) => {
             send(&mut writer, &json!({ "taken": true })).await?;
             drop(writer);
+            reads.take_in(Some(&settling.place)).await;
             settle_asked(reads, &settling, &stop).await;
             Ok(())
         }
+        Ask::Left { place } => {
+            send(&mut writer, &json!({ "taken": true })).await?;
+            drop(writer);
+            reads.take_in(Some(&place)).await;
+            Ok(())
+        }
         Ask::Status(asked) => {
+            // The status is read after each message that stands now is taken
+            // in, so it holds what they say.
+            reads.take_in(asked.place.as_deref()).await;
             let document = kept.status(reads, &asked, &changed).await;
             send(&mut writer, &document_line(&document)).await
         }
@@ -1867,6 +2068,24 @@ async fn connection<R: Reads + Settles + Drives>(
         },
         Ask::Commit { drive, events } => match reads.commit(&drive, events).await {
             Ok(committed) => send(&mut writer, &json!({ "committed": committed })).await,
+            Err(words) => send(&mut writer, &json!({ "error": words })).await,
+        },
+        Ask::Registered => match reads.registered().await {
+            Ok(ids) => send(&mut writer, &json!({ "registered": ids })).await,
+            Err(words) => send(&mut writer, &json!({ "error": words })).await,
+        },
+        Ask::RecordsOf { place } => match reads.records_of(place).await {
+            Ok(records) => {
+                let lines: Vec<Value> = records
+                    .iter()
+                    .map(|record| json!({ "name": record.name(), "args": record.args() }))
+                    .collect();
+                send(&mut writer, &json!({ "records": lines })).await
+            }
+            Err(words) => send(&mut writer, &json!({ "error": words })).await,
+        },
+        Ask::EventsOf { drive, place } => match reads.events_of(drive, place).await {
+            Ok(events) => send(&mut writer, &json!({ "events": events })).await,
             Err(words) => send(&mut writer, &json!({ "error": words })).await,
         },
         Ask::Drives => match reads.drives().await {
@@ -1907,6 +2126,7 @@ async fn connection<R: Reads + Settles + Drives>(
             }
         }
         Ask::Subscribe(asked) => {
+            reads.take_in(asked.place.as_deref()).await;
             changed.borrow_and_update();
             let mut last = kept.status(reads, &asked, &changed).await;
             send(&mut writer, &document_line(&last)).await?;
@@ -1926,6 +2146,7 @@ async fn connection<R: Reads + Settles + Drives>(
                             _ = stop.cancelled() => return Ok(()),
                             _ = sleep(GATHER) => {}
                         }
+                        reads.take_in(asked.place.as_deref()).await;
                         changed.borrow_and_update();
                         let now = kept.status(reads, &asked, &changed).await;
                         if now != last {

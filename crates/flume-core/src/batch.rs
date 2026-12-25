@@ -801,11 +801,13 @@ impl Engine {
 /// version moved.
 const TRIES: usize = 8;
 
-/// The times of a recipient's notices, a document of the host's own
+/// The times of a recipient's notices, which this process keeps in its
+/// memory alone, as [`crate::machine::computer::Documents`] holds them: no
+/// store has an event of them, so after a restart one notice may come twice
 /// (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
 impl Engine {
-    /// The times of `recipient`'s notices as the host's document holds
-    /// them; none where it holds none.
+    /// The times of `recipient`'s notices as this process keeps them; none
+    /// where it keeps none.
     pub(crate) fn notice_times(&self, recipient: &str) -> Option<NoticeTimes> {
         match self.store.read_host(&notices_key(recipient))?.document {
             HostDocument::Notices(times) => Some(times),
@@ -890,7 +892,7 @@ impl Engine {
     }
 }
 
-/// The host's document of the times of `recipient`'s notices.
+/// The key of the times of `recipient`'s notices.
 fn notices_key(recipient: &str) -> HostKey {
     HostKey::Notices {
         recipient: recipient.to_string(),

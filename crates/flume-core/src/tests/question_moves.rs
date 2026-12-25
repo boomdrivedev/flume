@@ -30,7 +30,7 @@ fn make(world: &World, id: &str, made: &str) {
         question,
         r#move: made.into(),
         words: None,
-        by: "ada@example.com".into(),
+        by: "member-7f3a".into(),
         made_at: "2026-11-30T09:30:00Z".into(),
         answer: None,
     };

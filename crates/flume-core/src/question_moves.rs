@@ -172,21 +172,34 @@ impl Engine {
     /// (a-document-flume-cannot-read-is-never-taken-as-absent-or-written-over).
     pub(crate) fn held_here(&self, drive: &str, id: &str) -> Result<Option<SharedState>, String> {
         let unread = |why: String| format!("the place {id} cannot be read on this host: {why}");
-        let records = self.drives.host_records().records_of(id).map_err(unread)?;
-        let registered = records.iter().rev().find_map(|record| match record {
+        let mut before = None;
+        loop {
+            let Some(place) = self.registered_at(drive, id).map_err(unread)? else {
+                return Ok(None);
+            };
+            if let Some(read) = self.store.read_or_why(&place).map_err(unread)? {
+                return Ok(Some(read.state));
+            }
+            // Another task's tidy can move the place between the two reads,
+            // so it is read again where its path is another now.
+            if before.as_ref() == Some(&place) {
+                return Ok(None);
+            }
+            before = Some(place);
+        }
+    }
+
+    /// The path at which this computer registers the place `id` of the
+    /// drive `drive`, or why its own store cannot be read.
+    fn registered_at(&self, drive: &str, id: &str) -> Result<Option<PlaceId>, String> {
+        let records = self.drives.host_records().records_of(id)?;
+        let newest = records.iter().rev().find_map(|record| match record {
             host_store::Event::PlaceRegistered(of) => Some(Some(of)),
             host_store::Event::PlaceUnregistered(_) => Some(None),
             _ => None,
         });
-        let Some(Some(of)) = registered else {
-            return Ok(None);
-        };
-        if of.drive.as_str() != drive {
-            return Ok(None);
-        }
-        let place = PlaceId::new(of.path.to_string());
-        let read = self.store.read_or_why(&place).map_err(unread)?;
-        Ok(read.map(|read| read.state))
+        let here = newest.flatten().filter(|of| of.drive.as_str() == drive);
+        Ok(here.map(|of| PlaceId::new(of.path.to_string())))
     }
 
     /// Settles the place `id` of the drive `drive`, whose move or live
@@ -304,8 +317,9 @@ impl Engine {
     }
 
     /// What flume host makes of the move `made` on the place `stored` of the
-    /// drive `of`: a move that the place's own state records taken is done, with the record's words, and a claim its act never took,
-    /// which changed nothing, is let go of and the move read again.
+    /// drive `of`: a move that the place's own state records taken is done,
+    /// with the record's words, and a claim its act never took, which
+    /// changed nothing, is let go of and the move read again.
     /// Otherwise its place, its question, its words and the moves its
     /// question takes now are read in turn, and the act its own command
     /// runs is done only where each allows it. The record that act writes
