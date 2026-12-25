@@ -77,6 +77,13 @@
 //!   place.
 //! - `{"ask":"places","drive":<id>}`: flume host answers `{"places": [...]}`,
 //!   every place of that drive's store.
+//! - `{"ask":"places-of","drive":<id>,"places":[<id>, ...]}`: flume host
+//!   answers `{"places": [...]}`, those of that drive's store that the ids
+//!   name, in order of id, and none for an id that it does not hold. It
+//!   reads those places alone.
+//! - `{"ask":"unanswered","drive":<id>}`: flume host answers
+//!   `{"moves": [...]}`, each move of that drive's store with no answer, in
+//!   order of its id.
 //! - `{"ask":"commit","drive":<id>,"events":[...]}`: flume host commits the
 //!   events through that drive's store in one batch. Each event is written
 //!   whole as `{"name": "v<N>.<Name>", "args": {...}}`. An event can be of
@@ -128,10 +135,11 @@
 //! its hello, as the merge queue's check of which process serves the
 //! socket does, asked nothing, and flume host says nothing of it.
 //!
-//! flume host reads `place`, `places`, `deliveries` and `launches` from the
-//! open store, with no run of the lead. The lead is the task that brings flume's stores into line. A
-//! `place`, `places` or `commit` ask must name its drive, and flume host
-//! does not read a line that names none. Where the drive's store is not
+//! flume host reads `place`, `places`, `places-of`, `unanswered`,
+//! `deliveries` and `launches` from the open store, with no run of the lead.
+//! The lead is the task that brings flume's stores into line. An ask of one
+//! drive's store must name its drive, and flume host does not read a line
+//! that names none. Where the drive's store is not
 //! open, flume host opens it if flume host serves the drive. Otherwise it
 //! answers an `error` that names the drive
 //! (flume-host-serves-each-drive-an-attachment-or-a-held-place-names).
@@ -191,6 +199,9 @@ pub const USER_SCRATCH: &str = "FLUME_USER_SCRATCH";
 /// one answer alone, and an older flume host passes the field over and
 /// sends no `waiting` line, so the protocol stays at 4
 /// (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
+/// The `places-of` and `unanswered` asks came after it too. An older flume
+/// host refuses each as a line it cannot read, and the client then asks it
+/// `places`.
 pub const PROTOCOL: u32 = 4;
 
 /// How long each side waits for the other's hello or ask. A client also
@@ -206,6 +217,14 @@ pub const LINE_EVERY: Duration = Duration::from_secs(10);
 
 /// flume host as the words of its client's refusals name it.
 const PEER: &str = "flume host";
+
+/// The words that begin flume host's refusal of a line that it cannot read.
+/// A client knows by them an older flume host that has no such ask
+/// ([`unknown`]), so they stay as they are.
+const UNREAD: &str = "flume host cannot read the line";
+
+/// The words that begin a client's refusal where flume host refused its ask.
+const REFUSED: &str = "flume host refused the ask";
 
 /// What a client asks after its hello.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -227,6 +246,15 @@ pub enum Ask {
     /// Every place of the store of the drive, read with no run of the lead.
     /// Then the connection closes.
     Places { drive: String },
+    /// Those places of the store of the drive that the ids `places` name,
+    /// read alone, with no run of the lead. Then the connection closes.
+    PlacesOf {
+        drive: String,
+        places: BTreeSet<String>,
+    },
+    /// Each move of the store of the drive with no answer, read with no run
+    /// of the lead. Then the connection closes.
+    Unanswered { drive: String },
     /// flume host commits the events through the store of the drive in one
     /// batch, and answers how many the store took. Then the connection closes.
     Commit { drive: String, events: Vec<Event> },
@@ -412,9 +440,10 @@ pub fn socket_of(state: &Path) -> Result<PathBuf, String> {
 
 /// The drive store seam over flume host's socket. Every process of flume's
 /// except flume host reaches flume's store of a drive, `flume_<drive>`,
-/// through it. A `places` ask reads every place of the store, and a `place`
-/// ask reads one place. Neither ask runs the lead. A `commit` ask commits
-/// events. Each ask names the drive
+/// through it. A `places` ask reads every place of the store, a `places-of`
+/// ask those of some ids, a `place` ask one place, and an `unanswered` ask
+/// the moves with no answer. None of them runs the lead. A `commit` ask
+/// commits events. Each ask names the drive
 /// (reads-go-through-the-resident, each-command-of-flume-asks-flume-host).
 /// A store's live controls are read through flume host's `read` ask, in
 /// the stores' document. A store's sync is read there too, and no store of
@@ -440,6 +469,31 @@ impl SocketDrive {
     fn ask(&self, ask: &Ask) -> Result<Value, String> {
         ask_at(self.socket.as_ref().map_err(Clone::clone)?, Some(ask))
     }
+
+    /// The answer to `ask`, whose name on the wire is `name`; none where
+    /// flume host is of an older version and does not know the ask. Any
+    /// other refusal is given as it is.
+    fn ask_if_known(&self, ask: &Ask, name: &str) -> Result<Option<Value>, String> {
+        match self.ask(ask) {
+            Ok(answer) => Ok(Some(answer)),
+            Err(words) if unknown(&words, name) => Ok(None),
+            Err(words) => Err(words),
+        }
+    }
+}
+
+/// Whether `words`, a client's refusal, say that flume host does not know
+/// the ask `name`: that it could not read the line, for a name that is none
+/// of its asks.
+fn unknown(words: &str, name: &str) -> bool {
+    words.starts_with(&format!("{REFUSED}: {UNREAD} "))
+        && words.contains(&format!("unknown variant `{name}`"))
+}
+
+/// The places that a line of flume host's holds under `places`.
+fn places_in(answer: &Value) -> Result<Vec<PlaceFacts>, String> {
+    serde_json::from_value(answer["places"].clone())
+        .map_err(|error| format!("flume host's places, {answer}, are not flume's: {error}"))
 }
 
 /// The stores of the host's drives over flume host's socket. Each store is a
@@ -490,16 +544,22 @@ impl DriveStore for SocketDrive {
     }
 
     fn places(&self) -> Result<Vec<PlaceFacts>, String> {
-        let answer = self.ask(&Ask::Places {
+        places_in(&self.ask(&Ask::Places {
             drive: self.drive.clone(),
-        })?;
-        serde_json::from_value(answer["places"].clone())
-            .map_err(|error| format!("flume host's places, {answer}, are not flume's: {error}"))
+        })?)
     }
 
-    /// Those of flume host's answer of every place that `ids` names: the
-    /// socket has no ask for some of a store's places.
+    /// The places that `ids` name, which flume host reads alone. An older
+    /// flume host that does not know the ask is asked for every place, and
+    /// those that `ids` name are taken from its answer.
     fn places_of(&self, ids: &BTreeSet<String>) -> Result<Vec<PlaceFacts>, String> {
+        let ask = Ask::PlacesOf {
+            drive: self.drive.clone(),
+            places: ids.clone(),
+        };
+        if let Some(answer) = self.ask_if_known(&ask, "places-of")? {
+            return places_in(&answer);
+        }
         let mut places = self.places()?;
         places.retain(|place| ids.contains(&place.id));
         Ok(places)
@@ -517,8 +577,18 @@ impl DriveStore for SocketDrive {
             .map_err(|error| format!("flume host's place, {place}, is not flume's: {error}"))
     }
 
-    /// Each move with no answer, from flume host's read of every place.
+    /// Each move with no answer, which flume host reads alone. An older
+    /// flume host that does not know the ask is asked for every place, and
+    /// the moves are taken from its answer.
     fn unanswered(&self) -> Result<Vec<flume_seams::MoveFacts>, String> {
+        let ask = Ask::Unanswered {
+            drive: self.drive.clone(),
+        };
+        if let Some(answer) = self.ask_if_known(&ask, "unanswered")? {
+            return serde_json::from_value(answer["moves"].clone()).map_err(|error| {
+                format!("flume host's moves, {answer}, are not flume's: {error}")
+            });
+        }
         Ok(flume_seams::unanswered_of(&self.places()?))
     }
 
@@ -906,9 +976,7 @@ fn lines_within(socket: &Path, ask: Option<&Ask>, bounds: Bounds) -> Result<Valu
         let words = words
             .as_str()
             .map_or_else(|| words.to_string(), str::to_string);
-        return Err(NotMade::Refused(format!(
-            "flume host refused the ask: {words}"
-        )));
+        return Err(NotMade::Refused(format!("{REFUSED}: {words}")));
     }
     Ok(answer)
 }
@@ -965,7 +1033,7 @@ pub trait Settles: Send + Sync + 'static {
 }
 
 /// How flume host answers the asks of its stores: `read`, `place`, `places`,
-/// `commit` and `drives`. It answers through the lead of flume's stores of
+/// `places-of`, `unanswered`, `commit` and `drives`. It answers through the lead of flume's stores of
 /// its drives, and through each open store.
 pub trait Drives: Send + Sync + 'static {
     /// Brings flume's stores into line, then gives the JSON of their document,
@@ -976,6 +1044,21 @@ pub trait Drives: Send + Sync + 'static {
     /// Every place of the store of `drive`, read from the open store with no run
     /// of the lead. Where it gives none, it gives the words that say why.
     fn places(&self, drive: &str) -> impl Future<Output = Result<Vec<PlaceFacts>, String>> + Send;
+    /// Those places of the store of `drive` that `ids` name, read alone from
+    /// the open store with no run of the lead, or the words that say why the
+    /// store cannot be read.
+    fn places_of(
+        &self,
+        drive: &str,
+        ids: BTreeSet<String>,
+    ) -> impl Future<Output = Result<Vec<PlaceFacts>, String>> + Send;
+    /// Each move of the store of `drive` with no answer, read from the open
+    /// store with no run of the lead, or the words that say why the store
+    /// cannot be read.
+    fn unanswered(
+        &self,
+        drive: &str,
+    ) -> impl Future<Output = Result<Vec<flume_seams::MoveFacts>, String>> + Send;
     /// The place with the id `id` in the store of `drive`, read from the open
     /// store with no run of the lead. It is none where the store does not hold
     /// the place. Where the read fails, it gives the words that say why.
@@ -1041,8 +1124,8 @@ fn claims_answer(claims: &dyn flume_seams::Claims, ask: ClaimsAsk) -> Result<Val
 /// (a-residents-core-stays-synchronous-behind-a-tokio-edge). A `read` ask
 /// goes to the task that leads flume's stores. So does the opening of a
 /// drive's store that an ask names and flume host does not hold open. A
-/// `place`, `places` or `commit` ask gets its answer on [`Tasks::core`],
-/// from flume host's open store of its drive.
+/// read or a commit of one drive's store gets its answer on
+/// [`Tasks::core`], from flume host's open store of that drive.
 pub struct CoreReads {
     build: crate::commands::Build,
     tasks: Tasks,
@@ -1124,6 +1207,20 @@ impl Drives for CoreReads {
     async fn places(&self, drive: &str) -> Result<Vec<PlaceFacts>, String> {
         let drive = self.store_of(drive).await?;
         crate::resident::core(&self.tasks, move || drive.places()).await?
+    }
+
+    async fn places_of(
+        &self,
+        drive: &str,
+        ids: BTreeSet<String>,
+    ) -> Result<Vec<PlaceFacts>, String> {
+        let drive = self.store_of(drive).await?;
+        crate::resident::core(&self.tasks, move || drive.places_of(&ids)).await?
+    }
+
+    async fn unanswered(&self, drive: &str) -> Result<Vec<flume_seams::MoveFacts>, String> {
+        let drive = self.store_of(drive).await?;
+        crate::resident::core(&self.tasks, move || drive.unanswered()).await?
     }
 
     async fn place(&self, drive: &str, id: &str) -> Result<Option<PlaceFacts>, String> {
@@ -1524,7 +1621,7 @@ async fn connection<R: Reads + Settles + Drives>(
     let ask = match serde_json::from_str::<Ask>(&line) {
         Ok(ask) => ask,
         Err(error) => {
-            let words = format!("flume host cannot read the line {line}: {error}");
+            let words = format!("{UNREAD} {line}: {error}");
             send(&mut writer, &json!({ "error": words })).await?;
             return Err(words);
         }
@@ -1546,6 +1643,14 @@ async fn connection<R: Reads + Settles + Drives>(
         },
         Ask::Places { drive } => match reads.places(&drive).await {
             Ok(places) => send(&mut writer, &json!({ "places": places })).await,
+            Err(words) => send(&mut writer, &json!({ "error": words })).await,
+        },
+        Ask::PlacesOf { drive, places } => match reads.places_of(&drive, places).await {
+            Ok(places) => send(&mut writer, &json!({ "places": places })).await,
+            Err(words) => send(&mut writer, &json!({ "error": words })).await,
+        },
+        Ask::Unanswered { drive } => match reads.unanswered(&drive).await {
+            Ok(moves) => send(&mut writer, &json!({ "moves": moves })).await,
             Err(words) => send(&mut writer, &json!({ "error": words })).await,
         },
         Ask::Read => match reads.document().await {
@@ -1859,6 +1964,18 @@ mod tests {
             self.open(drive)?.places()
         }
 
+        async fn places_of(
+            &self,
+            drive: &str,
+            ids: BTreeSet<String>,
+        ) -> Result<Vec<PlaceFacts>, String> {
+            self.open(drive)?.places_of(&ids)
+        }
+
+        async fn unanswered(&self, drive: &str) -> Result<Vec<flume_seams::MoveFacts>, String> {
+            self.open(drive)?.unanswered()
+        }
+
         async fn place(&self, drive: &str, id: &str) -> Result<Option<PlaceFacts>, String> {
             self.open(drive)?.place(id)
         }
@@ -2075,6 +2192,8 @@ mod tests {
         );
         for unnamed in [
             r#"{"ask":"places"}"#,
+            r#"{"ask":"places-of","places":["p"]}"#,
+            r#"{"ask":"unanswered"}"#,
             r#"{"ask":"place","place":"p"}"#,
             r#"{"ask":"commit","events":[]}"#,
         ] {
@@ -3243,8 +3362,9 @@ mod tests {
         });
     }
 
-    /// A command reads those of a store's places that it names through the
-    /// socket's one ask of every place.
+    /// A command reads those of a store's places that it names, through the
+    /// socket's ask for the places of some ids, and gets what the store
+    /// gives. The store reads no other place for it.
     #[test]
     fn the_socket_drive_reads_the_places_of_some_ids() {
         kit::run(Setup::default(), |kit| async move {
@@ -3267,8 +3387,218 @@ mod tests {
             assert_eq!(read, Ok(vec![held[1].clone()]));
             assert_eq!(read, direct);
             assert_eq!(none, Ok(vec![]));
-            assert_eq!(local.log.count("places"), 2, "{:?}", local.log.calls());
+            assert_eq!(local.log.count("places"), 0, "{:?}", local.log.calls());
+            assert_eq!(local.log.count("places_of"), 3, "{:?}", local.log.calls());
         });
+    }
+
+    const THREE: &str = "7c1e5b0a92d34f6e8b1d2c3a4f5e6d70";
+
+    /// The places of some ids through the socket are what the store gives:
+    /// for two of its three places, for an id that no place has beside one
+    /// that a place has, and for no id. A store that cannot be read is
+    /// refused with its words, and flume host is asked for every place
+    /// neither time.
+    #[test]
+    fn the_places_of_some_ids_through_the_socket_are_the_stores() {
+        kit::run(Setup::default(), |kit| async move {
+            let held = [
+                a_place(ONE, "fix/one"),
+                a_place(TWO, "fix/two"),
+                a_place(THREE, "fix/three"),
+            ];
+            let (served, local) = over_a_store(&kit, &held);
+            let drives = SocketDrives::new(Ok(served.socket.clone()));
+            let store = local.clone();
+            let refused = kit
+                .tasks()
+                .core(move || {
+                    let drive = drives.store("local");
+                    let nowhere = "f".repeat(32);
+                    for (ids, given) in [
+                        (vec![THREE, ONE], vec![&held[0], &held[2]]),
+                        (vec![TWO, &nowhere], vec![&held[1]]),
+                        (vec![], vec![]),
+                    ] {
+                        let ids: BTreeSet<String> = ids.into_iter().map(String::from).collect();
+                        let read = drive.places_of(&ids);
+                        assert_eq!(read, store.places_of(&ids), "{ids:?}");
+                        assert_eq!(read, Ok(given.into_iter().cloned().collect()), "{ids:?}");
+                    }
+                    store.unreadable(Some("the store is shut"));
+                    drive.places_of(&BTreeSet::from([ONE.to_string()]))
+                })
+                .await
+                .expect_err("a store that cannot be read gave places");
+            assert!(refused.contains("the store is shut"), "{refused}");
+            assert_eq!(local.log.count("places"), 0, "{:?}", local.log.calls());
+        });
+    }
+
+    /// A move on a question of the place `ONE`, with no answer.
+    fn a_move(id: &str) -> flume_seams::MoveFacts {
+        flume_seams::MoveFacts {
+            id: id.into(),
+            place: ONE.into(),
+            question: "019ad3a4-5b00-7a3c-9e21-4f0d6b7c8a91".into(),
+            r#move: "retry".into(),
+            words: Some("again".into()),
+            by: "member-7f3a".into(),
+            made_at: "2026-11-30T09:30:00Z".into(),
+            answer: None,
+        }
+    }
+
+    /// The moves with no answer through the socket are what the store
+    /// gives, the answered one not among them, and flume host reads no
+    /// place for them.
+    #[test]
+    fn the_unanswered_moves_through_the_socket_are_the_stores() {
+        kit::run(Setup::default(), |kit| async move {
+            let place = a_place(ONE, "fix/one");
+            let (served, local) = over_a_store(&kit, std::slice::from_ref(&place));
+            let open = a_move("019ad3b0-1a00-7b11-8c22-3d44e55f6071");
+            let done = a_move("019ad3b0-1a00-7b11-8c22-3d44e55f6072");
+            let answer = flume_seams::MoveAnswerFacts {
+                done: true,
+                words: None,
+                host: None,
+                at: "2026-11-30T09:30:02Z".into(),
+            };
+            local.seed(&[
+                place.made_event(&open),
+                place.made_event(&done),
+                place.move_answered_event(&done.id, &answer),
+            ]);
+            let drives = SocketDrives::new(Ok(served.socket.clone()));
+            let store = local.clone();
+            let (read, direct) = kit
+                .tasks()
+                .core(move || (drives.store("local").unanswered(), store.unanswered()))
+                .await;
+            assert_eq!(read, Ok(vec![open]));
+            assert_eq!(read, direct);
+            assert_eq!(local.log.count("places"), 0, "{:?}", local.log.calls());
+        });
+    }
+
+    /// The places of `ids` that a command reads of `served`'s store of
+    /// `local`, with the bytes that flume host sent for them, counted by a
+    /// relay between the two.
+    async fn read_with_its_bytes(
+        kit: &kit::Kit,
+        served: &Served,
+        ids: &[&str],
+    ) -> (Vec<PlaceFacts>, u64) {
+        let socket = kit.state().join("relay.sock");
+        let _ = std::fs::remove_file(&socket);
+        let listener = UnixListener::bind(&socket).expect("the relay's socket");
+        let relayed = async {
+            let (client, _) = listener.accept().await.expect("a client");
+            let host = UnixStream::connect(&served.socket)
+                .await
+                .expect("connected");
+            let ((mut asks, mut to_client), (mut answers, mut to_host)) =
+                (client.into_split(), host.into_split());
+            tokio::select! {
+                sent = tokio::io::copy(&mut answers, &mut to_client) => sent.expect("the answer"),
+                _ = async {
+                    let _ = tokio::io::copy(&mut asks, &mut to_host).await;
+                    std::future::pending::<()>().await
+                } => unreachable!("the asks' side never ends first"),
+            }
+        };
+        let ids: BTreeSet<String> = ids.iter().map(|id| id.to_string()).collect();
+        let drives = SocketDrives::new(Ok(socket.clone()));
+        let read = kit
+            .tasks()
+            .core(move || drives.store("local").places_of(&ids));
+        let (bytes, read) = tokio::join!(relayed, read);
+        (read.expect("the places"), bytes)
+    }
+
+    /// The answer for one place holds that place alone: over a store that
+    /// holds 200 more places, each ended, flume host sends as many bytes
+    /// for it as over a store that holds no other.
+    #[test]
+    fn the_answer_for_one_place_does_not_grow_with_the_ended_ones() {
+        kit::run(Setup::default(), |kit| async move {
+            let one = a_place(ONE, "fix/one");
+            let (served, local) = over_a_store(&kit, std::slice::from_ref(&one));
+            let (alone, bytes) = read_with_its_bytes(&kit, &served, &[ONE]).await;
+            for n in 0..200 {
+                let mut place = a_place(&format!("{n:032x}"), &format!("fix/ended-{n}"));
+                place.ended = Some(flume_seams::EndedFacts {
+                    outcome: "landed".into(),
+                    commit: Some("c".repeat(40)),
+                    ended_at: "2026-11-30T10:00:00Z".into(),
+                });
+                local.seed(&[
+                    place.launched_event(),
+                    place.ended_event().expect("the place's end"),
+                ]);
+            }
+            let (among, bytes_among) = read_with_its_bytes(&kit, &served, &[ONE]).await;
+            assert_eq!((&alone, &among), (&vec![one.clone()], &vec![one]));
+            assert_eq!(bytes_among, bytes, "the bytes among 200 ended places");
+        });
+    }
+
+    /// A flume host of an older version knows neither the ask for the
+    /// places of some ids nor the one for the moves with no answer, and
+    /// refuses each as a line it cannot read. The client then asks it for
+    /// every place, and its answers are right.
+    #[test]
+    fn a_host_that_knows_neither_ask_still_gets_the_client_its_answer() {
+        use std::io::{BufRead as _, Write as _};
+        /// The one ask of an older flume host's that the stand-in answers.
+        #[derive(Deserialize)]
+        #[serde(tag = "ask", rename_all = "kebab-case")]
+        enum Older {
+            Places { drive: String },
+        }
+        let dir = scratch("older");
+        let socket = dir.join("host.sock");
+        let listener =
+            std::os::unix::net::UnixListener::bind(&socket).expect("the stand-in's socket");
+        let mut one = a_place(ONE, "fix/one");
+        one.moves = vec![a_move("019ad3b0-1a00-7b11-8c22-3d44e55f6071")];
+        let held = [one, a_place(TWO, "fix/two")];
+        let places = json!({ "places": held });
+        let host = std::thread::spawn(move || {
+            let mut asked = vec![];
+            loop {
+                let (mut stream, _) = listener.accept().expect("a connection");
+                let mut lines = std::io::BufReader::new(stream.try_clone().unwrap()).lines();
+                // A connection with no hello ends the stand-in.
+                let Some(Ok(_)) = lines.next() else {
+                    return asked;
+                };
+                writeln!(stream, "{}", json!({ "version": "1.0.0" })).unwrap();
+                let line = lines.next().unwrap().unwrap();
+                let answer = match serde_json::from_str::<Older>(&line) {
+                    Ok(Older::Places { drive }) => {
+                        assert_eq!(drive, "local");
+                        places.clone()
+                    }
+                    Err(error) => json!({
+                        "error": format!("flume host cannot read the line {line}: {error}")
+                    }),
+                };
+                writeln!(stream, "{answer}").unwrap();
+                let ask: Value = serde_json::from_str(&line).unwrap();
+                asked.push(ask["ask"].as_str().unwrap().to_string());
+            }
+        });
+        let drive = SocketDrive::new(Ok(socket.clone()), "local");
+        let ids = BTreeSet::from([TWO.to_string(), "f".repeat(32)]);
+        let read = (drive.places_of(&ids), drive.unanswered());
+        drop(std::os::unix::net::UnixStream::connect(&socket).expect("the stand-in"));
+        let asked = host.join().expect("the stand-in");
+        assert_eq!(read.0, Ok(vec![held[1].clone()]));
+        assert_eq!(read.1, Ok(held[0].moves.clone()));
+        assert_eq!(asked, ["places-of", "places", "unanswered", "places"]);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// A `drives` ask gives each drive whose store is open. flume host serves

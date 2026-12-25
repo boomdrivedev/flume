@@ -501,9 +501,10 @@ sluice's record, and nothing else of the queue:
 
 - Once an entry lands, the fix takes the revision of `main` that holds
   it, as the host's copy holds it. Its brief names the entry and that
-  revision. Where the branch holds that revision already, as after
-  sluice's own take of the landing, no fix runs, and the base place
-  waits on you to retry its submission.
+  revision. Where the branch already holds the landing of each named
+  entry that landed, as after sluice's own take, no fix runs, however
+  far `main` has moved since. The base place then waits on you to retry
+  its submission, with words naming each landing by its commit.
 - Once every entry has left the queue and none landed, the base place
   waits on you to retry its submission, with words naming each entry.
   flume submits nothing on its own. A forecast's wait just ends, and the

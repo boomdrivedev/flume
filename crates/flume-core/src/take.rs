@@ -453,7 +453,7 @@ impl Engine {
                 let Some(onto) = onto.as_ref().or(revision) else {
                     return FixWhen::Now;
                 };
-                match self.branch_holds(place, queue, onto) {
+                match self.branch_holds(place, queue, std::slice::from_ref(onto)) {
                     Some(true) => FixWhen::Over,
                     Some(false) => FixWhen::Now,
                     None => FixWhen::Waits { failed_at: None },
@@ -484,7 +484,7 @@ impl Engine {
         let (id, place, waits) = (&was.place.id, &was.place, &was.take);
         let over = match (&waits.verdict, &waits.revision, &waits.failed_at) {
             (Some(Verdict::Conflict { .. }), Some(onto), _) => {
-                self.branch_holds(place, queue, onto)
+                self.branch_holds(place, queue, std::slice::from_ref(onto))
             }
             (Some(Verdict::Failed { .. }), _, Some(at)) => self
                 .base_place_launched_on(place, queue)
