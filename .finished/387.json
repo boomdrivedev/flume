@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 387,
+  "branch": "bolt/flumes-tests-link-once-for-each-crate",
+  "head": "1cc8cb7ff55baf5c2f60bf2fc3f229252cdc8833",
+  "from": {
+    "agent": "chore/flumes-tests-are-one-program-for-each-crate",
+    "worktree": "chore/flumes-tests-are-one-program-for-each-crate",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/chore--flumes-tests-are-one-program-for-each-crate",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-25T18:39:14Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "e3ff4b97da555e0c4d46dbfc7c8931126bbe4530",
+    "on": "fdd20892e17e2194dbae41cce2db2f80f16733ad",
+    "submissions": [
+      387
+    ]
+  },
+  "result": "passed",
+  "landed_as": "ee47b2ea50e9a8ad1784b93e478127b1f4861b49",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 249000,
+  "span": "00-f01d16aa4ad9b600b0f4167dc7596466-f407403549532eb4-01"
+}

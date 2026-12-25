@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/flumes-tests-link-once-for-each-crate",
+  "log": "sluice/log@1",
+  "base": "ee47b2ea50e9a8ad1784b93e478127b1f4861b49",
+  "verified": true,
+  "covered_by": {
+    "at": "ee47b2ea50e9a8ad1784b93e478127b1f4861b49",
+    "result": "passed",
+    "ran": 6,
+    "replayed": 44
+  },
+  "window": 4,
+  "next_place": 3,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "ee47b2ea50e9a8ad1784b93e478127b1f4861b49",
+  "made_from": "main",
+  "kept": "2026-12-25T18:43:41Z",
+  "pool_starts": {
+    "forge": [
+      4
+    ]
+  }
+}
