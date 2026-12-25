@@ -1705,7 +1705,7 @@ fn a_fixs_store_agrees_with_status_as_it_lands() {
         .collect();
     assert_eq!(
         runs,
-        vec![(1, vec!["short"]), (2, vec!["delivered"])],
+        vec![(1, vec!["ended-short"]), (2, vec!["delivered"])],
         "{landed:?}"
     );
 }
