@@ -1,0 +1,30 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 389,
+  "branch": "bolt/flume-writes-the-stable-sets-versions",
+  "head": "a736ed6a5eb692e38388e70c61b9d953571f6a00",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-25T18:53:06Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 3,
+  "state": "conflict",
+  "conflict": {
+    "paths": [
+      "crates/flume-events/examples/schema-generated/check.rs",
+      "crates/flume-events/tests/events/generated.rs",
+      "crates/flume-host-socket/tests/host_socket/schema.rs"
+    ],
+    "with": []
+  },
+  "span": "00-38c12cf1bf26127916dd7f419e1a74a8-514a1eae6c517756-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-25T18:53:25Z"
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 390,
+  "branch": "bolt/flume-writes-the-stable-sets-versions",
+  "head": "992bae75af605072b0eeaaff7c4efeac9fef1f6f",
+  "from": {
+    "agent": "fix/flume-writes-the-stable-sets-versions-1",
+    "worktree": "fix/flume-writes-the-stable-sets-versions-1",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/fix--flume-writes-the-stable-sets-versions-1",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-25T20:31:49Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "70303fac4d322b017cda2d6157623fa9786b3971",
+    "on": "f35ae8c58629190bd6f8e08c5659d666cbdd8376",
+    "submissions": [
+      390
+    ]
+  },
+  "result": "passed",
+  "landed_as": "234966e4084048e5c25135555725538a442087a1",
+  "drive": "local",
+  "under_test_ms": 276000,
+  "runs_with_no_outcome": 1,
+  "span": "00-a5ee19964ab1d01582e096377bd596bd-1767994ed6f60aa0-01"
+}

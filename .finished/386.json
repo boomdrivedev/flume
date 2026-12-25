@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 386,
+  "branch": "bolt/flume-writes-the-stable-sets-versions",
+  "head": "1e6794d37f49eb66d9b7869cdcef9a2865f8bcdf",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-25T16:35:51Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 2,
+  "state": "landed",
+  "tested": {
+    "combination": "0a4ac07f281d30c3117b531ac17049b4404f210e",
+    "on": "0b965db317dd1c96a01e3340fcd31f82e9ee6ab0",
+    "submissions": [
+      386
+    ]
+  },
+  "result": "passed",
+  "landed_as": "f35ae8c58629190bd6f8e08c5659d666cbdd8376",
+  "under_test_ms": 439000,
+  "runs_with_no_outcome": 1,
+  "span": "00-f0d428c5b4ff2aa2325462ae108a7776-ebf4b6ffcd65b976-01"
+}
