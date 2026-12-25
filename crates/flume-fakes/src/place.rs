@@ -357,15 +357,26 @@ impl Place for FakePlace {
         Removed::Removed
     }
 
-    fn remove_branch(&self, repository: &str, branch: &str, base: &str) -> BranchRemoved {
+    fn remove_branch(
+        &self,
+        repository: &str,
+        branch: &str,
+        base: &str,
+        ended_at: Option<&Revision>,
+    ) -> BranchRemoved {
         self.log
             .push(format!("remove_branch {repository} {branch} {base}"));
         if !self.git.branch_exists(repository, branch) {
             return BranchRemoved::Gone;
         }
-        let commits = self.git.lacking(repository, branch, base);
-        if !commits.is_empty() {
-            return BranchRemoved::Kept { commits };
+        // A branch at the commit its work ended at goes unjudged.
+        let ended = ended_at
+            .is_some_and(|at| self.git.branch_head(repository, branch).as_ref() == Some(at));
+        if !ended {
+            let commits = self.git.lacking(repository, branch, base);
+            if !commits.is_empty() {
+                return BranchRemoved::Kept { commits };
+            }
         }
         self.git.delete_branch(repository, branch);
         BranchRemoved::Removed

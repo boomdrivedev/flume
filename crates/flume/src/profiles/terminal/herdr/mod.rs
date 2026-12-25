@@ -39,9 +39,12 @@
 //! Whatever agent start answers, the folder-trust question is read off the
 //! pane's screen and answered yes with the keys the command names, the
 //! focus moved to the yes choice and confirmed only there, read again until
-//! it is gone; a start held at any other question is held with the screen,
-//! and one herdr never sees ready, with no trust question on its screen, is
-//! not come up with the screen
+//! it is gone, where it is one of the forms the command names and names the
+//! place or its repository; a start held at any other question is held with
+//! why and the screen, a question that stands still while herdr has not
+//! answered agent start read within [`ASKED_AFTER`], and one herdr never
+//! sees ready, with no question on its screen, is not come up with the
+//! screen
 //! (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place). The
 //! program in the pane's foreground must be the one the settings name, or
 //! the start is closed and refused naming what ran
@@ -217,7 +220,8 @@ mod late;
 mod watch;
 
 use super::common::{
-    asks, base_label, digest, focused, program_process, quoted, read_json, write_json, Running,
+    asked, base_label, digest, held_at, program_process, quoted, read_json, write_json, Asked,
+    Running,
 };
 use super::unanswered::{NoAnswer, Silence};
 use crate::host::process::program_path;
@@ -225,7 +229,7 @@ use flume_seams::{
     AgentCommand, AgentState, AgentsIn, Attached, Closed, Clues, Exit, FolderTrust, Heard,
     Identity, Key, KeyName, NamedAgent, OpenIn, Opened, PlaceRef, ProgramProcess, Relay,
     RelayScreen, Sent, SentWatching, SessionRuns, Shown, ShownAt, StatusAsk, StatusReading,
-    Terminal, TerminalTidy, ToSession, Typed, View, ViewCommand, Wake, Watch,
+    Terminal, TerminalTidy, ToSession, TrustAnswer, Typed, View, ViewCommand, Wake, Watch,
 };
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -313,6 +317,12 @@ const TRUST_DRAW: Duration = Duration::from_secs(3);
 /// the screen before it is sent again, as one sent before the program
 /// read its keys is lost.
 const TRUST_REDRAW: Duration = Duration::from_secs(2);
+
+/// How long herdr is given to answer agent start before the screen is read
+/// for a question that keeps it from answering: past the six seconds herdr
+/// 0.9.5 takes at a dialog it knows, and far within the minute a person is
+/// to be told of one.
+const ASKED_AFTER: Duration = Duration::from_secs(15);
 
 /// How far past the timeout it passes a call that states one is bounded.
 const PAST_TIMEOUT: Duration = Duration::from_secs(10);
@@ -1709,15 +1719,15 @@ impl Herdr {
         )
     }
 
-    /// The pane's visible lines once they show the folder-trust question,
-    /// or once the program has drawn and its screen holds still without
-    /// it, so neither a dialog half drawn nor one not yet drawn is taken
-    /// for what the screen shows; for up to [`TRUST_SETTLE`] or the
+    /// The pane's visible lines once they show the folder-trust question
+    /// flume answers, or once the program has drawn and its screen holds
+    /// still without it, so neither a dialog half drawn nor one not yet
+    /// drawn is taken for what the screen shows; for up to [`TRUST_SETTLE`] or the
     /// settle the profile was given. herdr may call the program ready
     /// before it draws anything, so a screen still as it was at the first
     /// read is settled only after [`TRUST_DRAW`] or the draw the profile
     /// was given; where herdr said the program is held at a question,
-    /// `blocked`, the question is waited for until the bound, as it may be
+    /// `blocked`, a question is waited for until the bound, as it may be
     /// drawn late.
     fn settled(&self, pane: &Pane, trust: &FolderTrust, blocked: bool) -> String {
         let began = Instant::now();
@@ -1725,12 +1735,15 @@ impl Herdr {
         let first = self.visible(pane);
         let mut last = first.clone();
         let mut still = Instant::now();
-        while !asks(&last, trust) && Instant::now() < deadline && !self.silent() {
+        while !matches!(asked(&last, trust), Asked::Trust { .. })
+            && Instant::now() < deadline
+            && !self.silent()
+        {
             std::thread::sleep(TRUST_BEAT);
             let screen = self.visible(pane);
             if screen != last {
                 still = Instant::now();
-            } else if !blocked
+            } else if (!blocked || asked(&last, trust) != Asked::Nothing)
                 && still.elapsed() >= TRUST_STILL
                 && (screen != first || began.elapsed() >= self.trust_draw)
             {
@@ -1748,18 +1761,21 @@ impl Herdr {
     /// question is gone. Nothing is ever confirmed on another choice, so
     /// "No, exit" is never answered. Where the question is not on the
     /// screen once it holds still, or by [`TRUST_SETTLE`] where herdr said
-    /// the program is `blocked`, it was not asked
+    /// the program is `blocked`, it was not asked, and any other question
+    /// there is sent no key
     /// (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place).
     fn trust(&self, pane: &Pane, trust: &FolderTrust, blocked: bool) -> Trusted {
         let deadline = Instant::now() + TRUST_WAIT;
         let mut screen = self.settled(pane, trust, blocked);
-        if !asks(&screen, trust) {
-            return Trusted::NotAsked(screen);
+        match asked(&screen, trust) {
+            Asked::Trust { .. } => {}
+            Asked::Other { why } => return Trusted::Other(held_at(&why, &screen)),
+            Asked::Nothing => return Trusted::NotAsked(screen),
         }
         // The screen a key was last sent at, and when.
         let mut sent: Option<(String, Instant)> = None;
         loop {
-            let Some(focused) = focused(&screen, trust) else {
+            let Asked::Trust { focused } = asked(&screen, trust) else {
                 return Trusted::Answered;
             };
             if Instant::now() >= deadline || self.silent() {
@@ -1781,6 +1797,54 @@ impl Herdr {
             }
             std::thread::sleep(TRUST_BEAT);
             screen = self.visible(pane);
+        }
+    }
+
+    /// herdr's answer to agent start, `args`, within `bound`; or, where a
+    /// question stands still on the pane's screen [`ASKED_AFTER`] on with
+    /// no answer, as before a dialog herdr does not know, its own
+    /// `timeout`, read then rather than at the bound. The call is left to
+    /// end by itself, since herdr only waits in it.
+    fn agent_start(
+        &self,
+        pane: &Pane,
+        args: &[&str],
+        bound: Duration,
+        trust: Option<&FolderTrust>,
+    ) -> Call {
+        let Some(trust) = trust else {
+            return self.call(&pane.socket, args, bound);
+        };
+        let (answers, answer) = std::sync::mpsc::channel();
+        let (herdr, socket) = (self.clone(), pane.socket.clone());
+        let args: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
+        std::thread::spawn(move || {
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            let _ = answers.send(herdr.call(&socket, &args, bound));
+        });
+        let mut wait = ASKED_AFTER;
+        let mut last = None;
+        loop {
+            match answer.recv_timeout(wait) {
+                Ok(answer) => return answer,
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                    return Call::Unanswered("the call of agent start ended with no answer".into())
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            }
+            wait = TRUST_STILL;
+            if self.silent() {
+                continue;
+            }
+            let screen = self.visible(pane);
+            let asks = asked(&screen, trust) != Asked::Nothing;
+            if asks && last.as_ref() == Some(&screen) {
+                return Call::Refused {
+                    code: "timeout".into(),
+                    words: "a question stands on the pane's screen".into(),
+                };
+            }
+            last = Some(screen);
         }
     }
 
@@ -2521,6 +2585,9 @@ impl HerdrRelay {
 enum Trusted {
     /// The screen held still without the question.
     NotAsked(String),
+    /// The screen shows a question flume does not answer: why, and the
+    /// screen.
+    Other(String),
     /// The question was answered yes and is gone from the screen.
     Answered,
     /// The question still stands, with the screen.
@@ -2687,7 +2754,7 @@ impl Terminal for Herdr {
             trust: command
                 .folder_trust
                 .clone()
-                .filter(|trust| !trust.question.is_empty()),
+                .filter(|trust| !trust.forms.is_empty()),
             ran: false,
             program: Some(program.clone()),
             pid: None,
@@ -2745,6 +2812,10 @@ impl Terminal for Herdr {
             words.push(&program_word);
         }
         words.extend(command.args.iter().map(String::as_str));
+        let trust = command
+            .folder_trust
+            .as_ref()
+            .filter(|trust| !trust.forms.is_empty());
         let started = loop {
             let left = deadline
                 .saturating_duration_since(Instant::now())
@@ -2763,7 +2834,7 @@ impl Terminal for Herdr {
                 "--",
             ];
             args.extend(&words);
-            match self.call(&pane.socket, &args, left + PAST_TIMEOUT) {
+            match self.agent_start(&pane, &args, left + PAST_TIMEOUT, trust) {
                 Call::Refused { code, .. }
                     if code == NOT_YET_TAKEN && Instant::now() + TAKEN_BEAT < deadline =>
                 {
@@ -2775,11 +2846,10 @@ impl Terminal for Herdr {
         // herdr's answer is one signal and the screen another: the trust
         // question is read off the screen and answered whatever herdr
         // answered, since herdr may read the dialog ready, blocked or
-        // neither, and may answer before it is drawn.
-        let trust = command
-            .folder_trust
-            .as_ref()
-            .filter(|trust| !trust.question.is_empty());
+        // neither, and may answer before it is drawn. Any other question
+        // on the screen of a program herdr reads ready is the first settle's
+        // to name, so a screen that only looks like one never costs an
+        // opened agent its record.
         match started {
             Call::Answered(_) => {
                 if let Some(trust) = trust {
@@ -2796,9 +2866,9 @@ impl Terminal for Herdr {
                 };
                 match self.trust(&pane, trust, true) {
                     Trusted::Answered => {}
-                    Trusted::NotAsked(screen) | Trusted::Unanswered(screen) => {
-                        return Opened::Held { screen }
-                    }
+                    Trusted::NotAsked(screen)
+                    | Trusted::Other(screen)
+                    | Trusted::Unanswered(screen) => return Opened::Held { screen },
                 }
                 let wait = TRUST_WAIT.as_millis().to_string();
                 let waited = self.call(
@@ -2829,7 +2899,9 @@ impl Terminal for Herdr {
                 let answered = trust.map(|trust| self.trust(&pane, trust, false));
                 match answered {
                     Some(Trusted::Answered) => {}
-                    Some(Trusted::Unanswered(screen)) => return Opened::Held { screen },
+                    Some(Trusted::Other(screen) | Trusted::Unanswered(screen)) => {
+                        return Opened::Held { screen }
+                    }
                     Some(Trusted::NotAsked(_)) | None => {
                         return Opened::NotComeUp {
                             screen: self.visible(&pane),
@@ -3171,19 +3243,36 @@ impl Terminal for Herdr {
     }
 
     /// The folder-trust question the open was given, answered from the
-    /// pane's screen as open answers it, where the screen shows it now
+    /// pane's screen as open answers it, where the screen shows it now, or
+    /// any other question the screen holds still at
     /// (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place).
-    fn answer_trust(&self, agent: &Identity) -> bool {
+    fn answer_trust(&self, agent: &Identity) -> TrustAnswer {
         let Some(trust) = self.kept(agent).and_then(|kept| kept.trust) else {
-            return false;
+            return TrustAnswer::NotAsked;
         };
         let Found::At(pane) = self.found(agent) else {
-            return false;
+            return TrustAnswer::NotAsked;
         };
-        if !asks(&self.visible(&pane), &trust) {
-            return false;
+        let screen = self.visible(&pane);
+        match asked(&screen, &trust) {
+            Asked::Nothing => return TrustAnswer::NotAsked,
+            // A dialog still being drawn is read at the next settle.
+            Asked::Other { why } => {
+                std::thread::sleep(TRUST_STILL);
+                return match self.visible(&pane) == screen {
+                    true => TrustAnswer::Held {
+                        screen: held_at(&why, &screen),
+                    },
+                    false => TrustAnswer::NotAsked,
+                };
+            }
+            Asked::Trust { .. } => {}
         }
-        matches!(self.trust(&pane, &trust, false), Trusted::Answered)
+        match self.trust(&pane, &trust, false) {
+            Trusted::Answered => TrustAnswer::Answered,
+            Trusted::NotAsked(_) => TrustAnswer::NotAsked,
+            Trusted::Other(screen) | Trusted::Unanswered(screen) => TrustAnswer::Held { screen },
+        }
     }
 
     fn close(&self, agent: &Identity) -> Closed {

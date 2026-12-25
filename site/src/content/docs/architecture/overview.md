@@ -45,7 +45,7 @@ plugin of one, and flume runs no process of its own between commands.
 
 | Seam | What the core asks of it | Profiles |
 |---|---|---|
-| **the place** | make a worktree on a branch from a revision; make it ready; read it; remove it, and its branch only when the base holds its commits | `git-worktree`: plain `git worktree`, made ready and torn down by the steps the merge queue's profile gives it |
+| **the place** | make a worktree on a branch from a revision; make it ready; read it; remove it, and its branch only when the base holds its commits, or when the branch stands at the commit where its work ended with nothing left to do | `git-worktree`: plain `git worktree`, made ready and torn down by the steps the merge queue's profile gives it |
 | **the kinds** | the kinds a repository declares at a revision, a launch's file declares, and flume's own; the repository's binding of its tools | the kind format, read from `.config/flume.toml`, a launch's `--kinds` file and the binary |
 | **the change** | a change's facts at a revision: written, its tasks ticked, archived | `openspec`: OpenSpec's files, read with git |
 | **the agent** | the command that starts an agent; whether it started, received a prompt, is asking, has work of its own running, ended; its last words; the way it stops short | `claude`: Claude Code with flume's plugin, read through its hooks' records and its transcript |
@@ -113,7 +113,9 @@ its own.
 - **It answers no question that widens what an agent may do.** It
   answers only whether the agent may work in the place's folder.
 - **It removes nothing it did not make,** never a place holding work,
-  and never a branch holding commits its base lacks.
+  and never a branch holding commits its base lacks, save that of a
+  place that ended with nothing left to do, which goes where nothing was
+  committed to it since.
 - **It leaves no process of an agent running.** When flume ends a
   stage's agent, every process the agent started ends with it, at any
   depth and in any session it made, and a place goes only once none is

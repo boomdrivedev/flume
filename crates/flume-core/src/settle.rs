@@ -1005,7 +1005,7 @@ impl Engine {
         self.forget_worktree(&place.id);
         bound
             .place
-            .remove_branch(&place.repository, &place.branch, &place.base);
+            .remove_branch(&place.repository, &place.branch, &place.base, None);
         self.remove_held(&place.id)
     }
 }

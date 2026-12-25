@@ -147,6 +147,11 @@ pub fn scenarios<H: PlaceHarness>() -> Vec<Scenario<H>> {
             run: remove_branch_judges_by_change::<H>,
         },
         Scenario {
+            name: "place: remove-branch removes a branch holding a change its base lacks at the commit its work ended at, and keeps one whose head moved past it, naming its commits",
+            cites: &["82", "67"],
+            run: remove_branch_at_the_commit_ended_at::<H>,
+        },
+        Scenario {
             name: "place: a standing role's checkouts are made under the location, each detached at its revision on no branch",
             cites: &["78", "80", "193"],
             run: checkouts_made_under_the_location::<H>,
@@ -187,7 +192,7 @@ fn take_up_at_the_head<H: PlaceHarness>(harness: &H) -> Outcome {
         matches!(
             harness
                 .seam()
-                .remove_branch(repository, branch, &place.base),
+                .remove_branch(repository, branch, &place.base, None),
             BranchRemoved::Kept { .. }
         ),
         "the branch was not kept"
@@ -617,7 +622,7 @@ fn remove_branch_judges_by_change<H: PlaceHarness>(harness: &H) -> Outcome {
     ensure_eq!(harness.seam().remove(&place), Removed::Removed, "remove");
     match harness
         .seam()
-        .remove_branch(&place.repository, &place.branch, &place.base)
+        .remove_branch(&place.repository, &place.branch, &place.base, None)
     {
         BranchRemoved::Kept { commits } => {
             ensure!(
@@ -639,7 +644,7 @@ fn remove_branch_judges_by_change<H: PlaceHarness>(harness: &H) -> Outcome {
     ensure_eq!(
         harness
             .seam()
-            .remove_branch(&place.repository, &place.branch, &place.base),
+            .remove_branch(&place.repository, &place.branch, &place.base, None),
         BranchRemoved::Removed,
         "a branch whose change its base holds"
     );
@@ -651,9 +656,56 @@ fn remove_branch_judges_by_change<H: PlaceHarness>(harness: &H) -> Outcome {
     ensure_eq!(
         harness
             .seam()
-            .remove_branch(&place.repository, &place.branch, &place.base),
+            .remove_branch(&place.repository, &place.branch, &place.base, None),
         BranchRemoved::Gone,
         "a branch removed already"
+    );
+    Ok(())
+}
+
+/// seam-contracts' "Remove-branch over each place profile": one branch at
+/// the commit its work ended at, and one with a commit past it
+/// (the-place-seam-makes-and-removes-a-worktree-all-or-nothing).
+fn remove_branch_at_the_commit_ended_at<H: PlaceHarness>(harness: &H) -> Outcome {
+    let (ended, _) = made(harness, "ended")?;
+    let at = harness.commit(&ended);
+    ensure_eq!(harness.seam().remove(&ended), Removed::Removed, "remove");
+    for (then, expected) in [
+        ("at its commit", BranchRemoved::Removed),
+        ("removed already", BranchRemoved::Gone),
+    ] {
+        ensure_eq!(
+            harness
+                .seam()
+                .remove_branch(&ended.repository, &ended.branch, &ended.base, Some(&at)),
+            expected,
+            format!("a branch {then}")
+        );
+        ensure_eq!(
+            harness.head(&ended.repository, &ended.branch),
+            None,
+            format!("the head of a branch {then}")
+        );
+    }
+    let (moved, _) = made(harness, "moved")?;
+    let at = harness.commit(&moved);
+    let past = harness.commit(&moved);
+    ensure!(past != at, "the second commit is the first");
+    ensure_eq!(harness.seam().remove(&moved), Removed::Removed, "remove");
+    match harness
+        .seam()
+        .remove_branch(&moved.repository, &moved.branch, &moved.base, Some(&at))
+    {
+        BranchRemoved::Kept { commits } => ensure!(
+            commits.contains(&past),
+            "kept naming {commits:?}, not {past}"
+        ),
+        other => return Err(format!("a branch that moved past the commit: {other:?}")),
+    }
+    ensure_eq!(
+        harness.head(&moved.repository, &moved.branch),
+        Some(past),
+        "the head of the branch kept"
     );
     Ok(())
 }

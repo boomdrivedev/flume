@@ -325,7 +325,7 @@ impl Terminal for Handed {
         self.fake.screen(agent)
     }
 
-    fn answer_trust(&self, agent: &Identity) -> bool {
+    fn answer_trust(&self, agent: &Identity) -> TrustAnswer {
         self.fake.answer_trust(agent)
     }
 

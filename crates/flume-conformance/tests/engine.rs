@@ -156,6 +156,19 @@ fn a_launcher_reads_that_nothing_was_left_to_do() {
     );
 }
 
+/// tidying's scenarios of a branch that stays: one that moved past the
+/// commit its work ended at, one whose end recorded no commit, and a
+/// dropped place's
+/// (a-branch-goes-only-when-its-base-holds-each-change-of-it).
+#[test]
+fn a_branch_of_ended_work_goes_only_at_the_commit_compared() {
+    pass_all(
+        "a branch of ended work",
+        &engine::nothing_left::kept_after_the_end(),
+        || (),
+    );
+}
+
 /// seam-fakes' "A world's stores": a world that opens no store holds the
 /// store of `local` alone among its drives, the fake a scenario of one
 /// store reads, beside the fake store of the host, `flume_host`, which is

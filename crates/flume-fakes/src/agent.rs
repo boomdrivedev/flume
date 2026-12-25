@@ -2,8 +2,8 @@ use crate::{lock, FakeTerminal, Log};
 use flume_seams::{
     no_effort, no_model, Agent, AgentCommand, Carry, FolderTrust, Guarded, Identity, Live,
     LiveProcess, Mode, ModeBegan, ModeEntry, OwnTask, Part, Parts, PerProgram, PlaceRef, Posted,
-    Reading, Received, Reserved, Seconds, Secret, Settings, Spent, Unsettled, UsageWindow, Windows,
-    NO_CHANNEL, NO_OWN, READS_NO_SESSION,
+    Reading, Received, Reserved, Seconds, Secret, Settings, Spent, TrustForm, Unsettled,
+    UsageWindow, Windows, NO_CHANNEL, NO_OWN, READS_NO_SESSION,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
@@ -798,7 +798,12 @@ impl Agent for FakeAgent {
             env,
             prompt_args: vec![prompt.to_string()],
             folder_trust: Some(FolderTrust {
-                question: "Yes, I trust this folder".into(),
+                forms: vec![TrustForm {
+                    title: "Trust this folder?".into(),
+                    choice: "Yes, I trust this folder".into(),
+                    ..TrustForm::default()
+                }],
+                folders: vec![place.location.clone()],
                 focus: ">".into(),
                 next: "down".into(),
                 confirm: "enter".into(),

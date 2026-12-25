@@ -13,8 +13,8 @@ The place profile SHALL make a place by `git worktree add -b
 <prefix>/<name> <location> <revision>` at the location it gives the
 place with no hook run, read it in flume's own process with no git
 process, remove it by the teardown it was handed and `git worktree
-remove` with no force, and remove its branch by `git branch -D` only
-when `git cherry` against the base names no commit the base lacks; every
+remove` with no force, and judge its branch by `git cherry` against the
+base, removing it by `git branch -D` where that names no commit; every
 operation all or nothing (78 to 83, C.1;
 `flumes-reads-start-no-git-process`).
 
@@ -223,3 +223,17 @@ the branch left at its head (78, 83;
 
 - **WHEN** the test `a_kept_branch_is_taken_up_at_its_head` makes a place over a scratch repository, commits a file in it, removes the place, has remove-branch keep its branch, and then asks take-up at the branch's head and, at another location, at the head's parent
 - **THEN** the first take-up gives a worktree on the branch at its head holding the file, with nothing uncommitted, and the second is refused naming the branch's head, the branch still at that head and nothing at the second location (78, 83)
+
+### Requirement: A branch at the commit its work ended at goes with no judgement
+
+Where the place profile's remove-branch is given a commit and the branch's head, read in flume's own process, is that commit, the profile SHALL remove the branch by `git branch -D` and run no `git cherry`. A branch that git refuses to delete, such as one that a worktree has checked out, SHALL be kept (`a-branch-goes-only-when-its-base-holds-each-change-of-it`, `flumes-reads-start-no-git-process`).
+
+#### Scenario: The branch made again from the commit
+
+- **WHEN** the test `a_branch_of_ended_work_is_made_again_from_its_commit` removes a place whose branch holds a commit that its base lacks, has remove-branch remove the branch at that commit, and then runs `git branch` with the branch's name and that commit
+- **THEN** the branch is gone after remove-branch, and the branch made again stands at that commit and holds its file
+
+#### Scenario: A branch checked out elsewhere
+
+- **WHEN** the test `a_branch_of_ended_work_checked_out_elsewhere_is_kept` removes a place, checks its branch out in another worktree, and asks remove-branch at the branch's head
+- **THEN** the branch is kept, and stands at its head
