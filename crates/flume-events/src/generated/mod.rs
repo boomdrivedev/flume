@@ -1,12 +1,16 @@
-// Written by `weir schema gen` from versions 1, 2, 3, 4 and 5 of the store's schema. Do not edit it by hand.
+// Written by `weir schema gen` from versions 1, 2, 3, 4, 5, 6, 7, 8 and 9 of the store's schema. Do not edit it by hand.
 #![allow(dead_code, missing_docs, clippy::all, clippy::pedantic, clippy::nursery)]
 pub mod v1;
 pub mod v2;
 pub mod v3;
 pub mod v4;
 pub mod v5;
+pub mod v6;
+pub mod v7;
+pub mod v8;
+pub mod v9;
 /// The number of each version of the schema, in order.
-pub const VERSIONS: &[u32] = &[1, 2, 3, 4, 5];
+pub const VERSIONS: &[u32] = &[1, 2, 3, 4, 5, 6, 7, 8, 9];
 /// The name `v<N>.<Name>` of each event or body, by version and
 /// then by name.
 pub const NAMES: &[&str] = &[
@@ -36,6 +40,14 @@ pub const NAMES: &[&str] = &[
     "v4.Handover",
     "v4.Known",
     "v5.LaunchDeclined",
+    "v6.ReadingTaken",
+    "v7.LaunchOffered",
+    "v8.StageStarted",
+    "v9.Confirmation",
+    "v9.Delivery",
+    "v9.Handover",
+    "v9.Known",
+    "v9.MoveSigned",
 ];
 /// The text of each version's files.
 const SCHEMA: &[::weir_instance::Version<'static>] = &[
@@ -44,6 +56,10 @@ const SCHEMA: &[::weir_instance::Version<'static>] = &[
     v3::SCHEMA,
     v4::SCHEMA,
     v5::SCHEMA,
+    v6::SCHEMA,
+    v7::SCHEMA,
+    v8::SCHEMA,
+    v9::SCHEMA,
 ];
 /// Holds `args` to the file of `name`, `v<N>.<Name>`, as weir's one
 /// check does: every limit and format of the file, with the
@@ -84,6 +100,14 @@ pub enum Event {
     Handover(v4::Handover),
     Known(v4::Known),
     LaunchDeclined(v5::LaunchDeclined),
+    ReadingTaken(v6::ReadingTaken),
+    V7LaunchOffered(v7::LaunchOffered),
+    V8StageStarted(v8::StageStarted),
+    V9Confirmation(v9::Confirmation),
+    V9Delivery(v9::Delivery),
+    V9Handover(v9::Handover),
+    V9Known(v9::Known),
+    MoveSigned(v9::MoveSigned),
 }
 impl ::std::convert::From<v1::LaunchOffered> for Event {
     fn from(event: v1::LaunchOffered) -> Self {
@@ -215,6 +239,46 @@ impl ::std::convert::From<v5::LaunchDeclined> for Event {
         Event::LaunchDeclined(event)
     }
 }
+impl ::std::convert::From<v6::ReadingTaken> for Event {
+    fn from(event: v6::ReadingTaken) -> Self {
+        Event::ReadingTaken(event)
+    }
+}
+impl ::std::convert::From<v7::LaunchOffered> for Event {
+    fn from(event: v7::LaunchOffered) -> Self {
+        Event::V7LaunchOffered(event)
+    }
+}
+impl ::std::convert::From<v8::StageStarted> for Event {
+    fn from(event: v8::StageStarted) -> Self {
+        Event::V8StageStarted(event)
+    }
+}
+impl ::std::convert::From<v9::Confirmation> for Event {
+    fn from(event: v9::Confirmation) -> Self {
+        Event::V9Confirmation(event)
+    }
+}
+impl ::std::convert::From<v9::Delivery> for Event {
+    fn from(event: v9::Delivery) -> Self {
+        Event::V9Delivery(event)
+    }
+}
+impl ::std::convert::From<v9::Handover> for Event {
+    fn from(event: v9::Handover) -> Self {
+        Event::V9Handover(event)
+    }
+}
+impl ::std::convert::From<v9::Known> for Event {
+    fn from(event: v9::Known) -> Self {
+        Event::V9Known(event)
+    }
+}
+impl ::std::convert::From<v9::MoveSigned> for Event {
+    fn from(event: v9::MoveSigned) -> Self {
+        Event::MoveSigned(event)
+    }
+}
 impl Event {
     /// The name `v<N>.<Name>` of each event, by version and then by
     /// name.
@@ -248,6 +312,14 @@ impl Event {
             Event::Handover(_) => "v4.Handover",
             Event::Known(_) => "v4.Known",
             Event::LaunchDeclined(_) => "v5.LaunchDeclined",
+            Event::ReadingTaken(_) => "v6.ReadingTaken",
+            Event::V7LaunchOffered(_) => "v7.LaunchOffered",
+            Event::V8StageStarted(_) => "v8.StageStarted",
+            Event::V9Confirmation(_) => "v9.Confirmation",
+            Event::V9Delivery(_) => "v9.Delivery",
+            Event::V9Handover(_) => "v9.Handover",
+            Event::V9Known(_) => "v9.Known",
+            Event::MoveSigned(_) => "v9.MoveSigned",
         }
     }
     /// The number of the event's version.
@@ -279,6 +351,14 @@ impl Event {
             Event::Handover(_) => 4,
             Event::Known(_) => 4,
             Event::LaunchDeclined(_) => 5,
+            Event::ReadingTaken(_) => 6,
+            Event::V7LaunchOffered(_) => 7,
+            Event::V8StageStarted(_) => 8,
+            Event::V9Confirmation(_) => 9,
+            Event::V9Delivery(_) => 9,
+            Event::V9Handover(_) => 9,
+            Event::V9Known(_) => 9,
+            Event::MoveSigned(_) => 9,
         }
     }
     /// The event's arguments, the JSON its type writes: null where
@@ -311,6 +391,14 @@ impl Event {
             Event::Handover(event) => ::serde_json::to_value(event),
             Event::Known(event) => ::serde_json::to_value(event),
             Event::LaunchDeclined(event) => ::serde_json::to_value(event),
+            Event::ReadingTaken(event) => ::serde_json::to_value(event),
+            Event::V7LaunchOffered(event) => ::serde_json::to_value(event),
+            Event::V8StageStarted(event) => ::serde_json::to_value(event),
+            Event::V9Confirmation(event) => ::serde_json::to_value(event),
+            Event::V9Delivery(event) => ::serde_json::to_value(event),
+            Event::V9Handover(event) => ::serde_json::to_value(event),
+            Event::V9Known(event) => ::serde_json::to_value(event),
+            Event::MoveSigned(event) => ::serde_json::to_value(event),
         };
         written.unwrap_or(::serde_json::Value::Null)
     }
@@ -452,6 +540,44 @@ impl Event {
                     .map(Event::LaunchDeclined)
                     .map_err(|_| unread())
             }
+            "v6.ReadingTaken" => {
+                ::serde_json::from_value(args)
+                    .map(Event::ReadingTaken)
+                    .map_err(|_| unread())
+            }
+            "v7.LaunchOffered" => {
+                ::serde_json::from_value(args)
+                    .map(Event::V7LaunchOffered)
+                    .map_err(|_| unread())
+            }
+            "v8.StageStarted" => {
+                ::serde_json::from_value(args)
+                    .map(Event::V8StageStarted)
+                    .map_err(|_| unread())
+            }
+            "v9.Confirmation" => {
+                ::serde_json::from_value(args)
+                    .map(Event::V9Confirmation)
+                    .map_err(|_| unread())
+            }
+            "v9.Delivery" => {
+                ::serde_json::from_value(args)
+                    .map(Event::V9Delivery)
+                    .map_err(|_| unread())
+            }
+            "v9.Handover" => {
+                ::serde_json::from_value(args)
+                    .map(Event::V9Handover)
+                    .map_err(|_| unread())
+            }
+            "v9.Known" => {
+                ::serde_json::from_value(args).map(Event::V9Known).map_err(|_| unread())
+            }
+            "v9.MoveSigned" => {
+                ::serde_json::from_value(args)
+                    .map(Event::MoveSigned)
+                    .map_err(|_| unread())
+            }
             _ => {
                 Err(::weir_instance::Refused::Unknown {
                     name: name.to_string(),
@@ -545,6 +671,30 @@ impl Event {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
                 Event::LaunchDeclined(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::ReadingTaken(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::V7LaunchOffered(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::V8StageStarted(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::V9Confirmation(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::V9Delivery(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::V9Handover(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::V9Known(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::MoveSigned(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
             },

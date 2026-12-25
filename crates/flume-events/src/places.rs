@@ -12,7 +12,7 @@
 //! fold of the asks and their answers, and the guard of a commit's answers
 //! (a-live-control-is-the-clouds-on-every-host).
 
-use crate::{v1, v2, v3, Event};
+use crate::{v1, v2, v3, v8, Event};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -71,7 +71,12 @@ pub struct StageFacts {
     pub runs: Vec<RunFacts>,
 }
 
-/// A run of a stage, as `StageStarted` gives it. It holds the run's id, its
+/// What a run of a stage runs, as `v8.StageStarted` says it: its agent, or
+/// its kind's command. The place's facts do not hold it, since nothing of
+/// flume reads it back.
+pub use crate::v8::StageStartedRuns as Runs;
+
+/// A run of a stage, as `StageStarted` of either version gives it. It holds the run's id, its
 /// number within the stage from 1, and the time when flume took its start.
 /// It holds each end of the run in order of number.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -294,32 +299,27 @@ impl PlaceFacts {
 /// The events that state a place's facts. Each method builds the event of
 /// one fact of the place as it stands now. The fold of that event gives the
 /// same fact back. Each event is of version 1, except a failed run's end,
-/// which is of version 2, and a launch with its stream and priority, a
-/// change of priority and a wait for room's begin and end, which are of
-/// version 3.
+/// which is of version 2, a launch, a change of priority and a wait for
+/// room's begin and end, which are of version 3, and a run's start, which is
+/// of version 8
+/// (version-three-of-flumes-store-holds-each-places-stream-priority-and-waits).
 impl PlaceFacts {
-    /// `PlaceLaunched` of the place's launch and lease. A launch that holds
-    /// a stream and a priority takes `v3.PlaceLaunched`, because only
-    /// version 3 holds them. A launch that holds neither takes
-    /// `v1.PlaceLaunched`.
-    pub fn launched_event(&self) -> Event {
+    /// `v3.PlaceLaunched` of the place's launch and lease. It is none when
+    /// the launch holds no stream or no priority, as one that the store
+    /// holds in version 1.
+    pub fn launched_event(&self) -> Option<Event> {
         let launch = &self.launch;
-        let mut fields = json!({
+        let (stream, priority) = (launch.stream.as_ref()?, launch.priority?);
+        Some(self.event::<v3::PlaceLaunched>(json!({
             "name": launch.name,
             "kind": launch.kind,
             "repository": launch.repository,
             "branch": launch.branch,
             "base": launch.base,
             "launched_at": launch.launched_at,
-        });
-        match (&launch.stream, launch.priority) {
-            (Some(stream), Some(priority)) => {
-                fields["stream"] = json!(stream);
-                fields["priority"] = json!(priority);
-                self.event::<v3::PlaceLaunched>(fields)
-            }
-            _ => self.event::<v1::PlaceLaunched>(fields),
-        }
+            "stream": stream,
+            "priority": priority,
+        })))
     }
 
     /// `PlacePriorityChanged` of the place to `priority`, which flume took
@@ -360,13 +360,15 @@ impl PlaceFacts {
         })))
     }
 
-    /// `StageStarted` of `run`, a run of the place's stage `stage`.
-    pub fn started_event(&self, stage: &str, run: &RunFacts) -> Event {
-        self.event::<v1::StageStarted>(json!({
+    /// `v8.StageStarted` of `run`, a run of the place's stage `stage` which
+    /// runs `runs`.
+    pub fn started_event(&self, stage: &str, run: &RunFacts, runs: Runs) -> Event {
+        self.event::<v8::StageStarted>(json!({
             "run_id": run.run_id,
             "stage": stage,
             "run": run.run,
             "started_at": run.started_at,
+            "runs": runs,
         }))
     }
 
@@ -662,8 +664,9 @@ impl Places {
     ///
     /// The error names the place, the stage and run, the run, the question
     /// or the move. Every other event passes, a delivery's event of
-    /// version 4, a host's decline of version 5 and the live controls among
-    /// them, since [`Controls::admit`] guards a control's answers. A move's
+    /// version 4 or 9, a host's decline of version 5, an account's reading of
+    /// version 6, an offer of version 7, a member's signed claim of a move
+    /// and the live controls among them, since [`Controls::admit`] guards a control's answers. A move's
     /// done answer alone, of the live controls, changes a place.
     pub fn admit(events: &[Event], held: &[PlaceFacts]) -> Result<Vec<Event>, String> {
         let mut working = Places::holding(held);
@@ -704,7 +707,11 @@ impl Places {
                         ));
                     }
                 }
-                Event::StageStarted(started) if working.started_again(started)? => continue,
+                Event::StageStarted(_) | Event::V8StageStarted(_)
+                    if working.started_again(&run_start_of(event).expect("a run's start"))? =>
+                {
+                    continue
+                }
                 Event::StageEnded(_) | Event::V2StageEnded(_)
                     if working.ended_again(&run_end_of(event).expect("a run's end"))? =>
                 {
@@ -817,8 +824,8 @@ impl Places {
     /// held, or its number is not one past the stage's last. It also
     /// refuses `started` when another run holds its id. The error says
     /// which.
-    fn started_again(&self, started: &v1::StageStarted) -> Result<bool, String> {
-        let (id, stage, run) = (started.place.as_str(), &started.stage, started.run);
+    fn started_again(&self, started: &RunStart<'_>) -> Result<bool, String> {
+        let (id, stage, run) = (started.place, started.stage, started.run);
         let Some(place) = self.get(id) else {
             return Err(format!(
                 "the place {id} is not launched in flume's store, so its stage {stage} cannot start run {run}"
@@ -836,10 +843,10 @@ impl Places {
                 "the place {id}'s stage {stage} holds {last} runs, so it cannot start run {run}"
             ));
         }
-        if self.runs.contains_key(started.run_id.as_str()) {
+        if self.runs.contains_key(started.run_id) {
             return Err(format!(
                 "the place {id}'s stage {stage} cannot start run {run} as {}, the id of another run",
-                *started.run_id
+                started.run_id
             ));
         }
         Ok(false)
@@ -931,7 +938,7 @@ impl Places {
     /// - The first `PlaceLaunched` of a place makes the place, and the
     ///   store keeps it.
     /// - The first `PlaceEnded` of a place that exists sets its end.
-    /// - `StageStarted` of a place that exists pushes its run, and makes a
+    /// - `StageStarted` of either version, of a place that exists, pushes its run, and makes a
     ///   new stage. The run's number must be one past the stage's last, and
     ///   its id must name no run held.
     /// - `StageEnded` of either version pushes its end to the run that its
@@ -970,7 +977,10 @@ impl Places {
     /// does a delivery's event of
     /// version 4, which names no place
     /// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it),
-    /// nor a host's decline of version 5, which names a launch alone.
+    /// nor a host's decline of version 5, which names a launch alone, nor
+    /// any event of versions 6, 7 and 9: a member's signed claim of a move,
+    /// `v9.MoveSigned`, names its place, and flume does the move from its
+    /// `v1.MoveMade`.
     /// A place launches once and ends once, so a second launch or end
     /// changes nothing.
     pub fn apply(&mut self, event: &Event) {
@@ -1038,24 +1048,25 @@ impl Places {
                     wait.ended_at = Some(ended.ended_at.0.clone());
                 }
             }
-            Event::StageStarted(started) => {
-                let run_id = started.run_id.as_str();
+            Event::StageStarted(_) | Event::V8StageStarted(_) => {
+                let started = run_start_of(event).expect("a run's start");
+                let run_id = started.run_id;
                 if self.runs.contains_key(run_id) {
                     return;
                 }
-                let Some(place) = self.places.get_mut(started.place.as_str()) else {
+                let Some(place) = self.places.get_mut(started.place) else {
                     return;
                 };
                 let at = match place
                     .stages
-                    .binary_search_by(|held| held.name.cmp(&started.stage))
+                    .binary_search_by(|held| held.name.as_str().cmp(started.stage))
                 {
                     Ok(at) => at,
                     Err(at) if started.run == 1 => {
                         place.stages.insert(
                             at,
                             StageFacts {
-                                name: started.stage.clone(),
+                                name: started.stage.to_string(),
                                 runs: vec![],
                             },
                         );
@@ -1069,12 +1080,12 @@ impl Places {
                     stage.runs.push(RunFacts {
                         run_id: run_id.to_string(),
                         run: started.run,
-                        started_at: started.started_at.0.clone(),
+                        started_at: started.started_at.to_string(),
                         ends: vec![],
                     });
                     self.runs.insert(
                         run_id.to_string(),
-                        (place.id.clone(), started.stage.clone()),
+                        (place.id.clone(), started.stage.to_string()),
                     );
                 }
             }
@@ -1185,7 +1196,14 @@ impl Places {
             | Event::Handover(_)
             | Event::Confirmation(_)
             | Event::Known(_)
-            | Event::LaunchDeclined(_) => {}
+            | Event::LaunchDeclined(_)
+            | Event::ReadingTaken(_)
+            | Event::V7LaunchOffered(_)
+            | Event::V9Delivery(_)
+            | Event::V9Handover(_)
+            | Event::V9Confirmation(_)
+            | Event::V9Known(_)
+            | Event::MoveSigned(_) => {}
             Event::MoveMade(made) => {
                 let Some(place) = self.places.get_mut(made.place.as_str()) else {
                     return;
@@ -1499,6 +1517,38 @@ impl Controls {
 /// The outcome of a run's end that only version 2 holds: a run of a command
 /// stage that failed.
 const FAILED: &str = "failed";
+
+/// The start of a run, as `StageStarted` of either version gives it.
+struct RunStart<'a> {
+    run_id: &'a str,
+    place: &'a str,
+    stage: &'a str,
+    run: i64,
+    started_at: &'a str,
+}
+
+/// The start of a run that `event` gives, when `event` is `StageStarted` of
+/// version 1 or 8. A store's log holds each start of the version it was
+/// made in, so a stage's runs count on across the two.
+fn run_start_of(event: &Event) -> Option<RunStart<'_>> {
+    match event {
+        Event::StageStarted(started) => Some(RunStart {
+            run_id: &started.run_id,
+            place: &started.place,
+            stage: &started.stage,
+            run: started.run,
+            started_at: &started.started_at,
+        }),
+        Event::V8StageStarted(started) => Some(RunStart {
+            run_id: &started.run_id,
+            place: &started.place,
+            stage: &started.stage,
+            run: started.run,
+            started_at: &started.started_at,
+        }),
+        _ => None,
+    }
+}
 
 /// The end of a run, as `StageEnded` of either version gives it.
 struct RunEnd<'a> {
