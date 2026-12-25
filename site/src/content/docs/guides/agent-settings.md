@@ -1445,8 +1445,8 @@ of it is used and when it resets. Claude Code reports its windows to its
 plugins as each response comes back, and in every session flume starts,
 flume's plugin passes each report to `flume hook usage` ([Claude
 Code](/guides/claude-code/#the-plugin-flume-hands-its-agents)). flume keeps it as the reading
-of the account that session runs under, in the account's own document
-beside its spent time ([state](/reference/state/#the-hosts-own-documents)),
+of the account that session runs under, in its own store of the host
+beside the account's spent time ([state](/reference/state/#what-flume-host-keeps-of-the-host)),
 with when flume took it and from which agent's session. Where your host
 reads its accounts itself, an account may name that reading too ([the
 host's reading](#the-hosts-reading)); otherwise it names nothing for
@@ -1468,7 +1468,7 @@ accounts = [
 - A reading is **fresh** for fifteen minutes from when flume took it, by
   the host's clock. A window whose reset has passed reads as nothing
   used.
-- A report taken no later than the reading the document holds changes
+- A report taken no later than the reading flume holds changes
   nothing, so two sessions on one account never turn its reading back.
 - flume fetches nothing, asks no agent program or its maker what an
   account has left, and reads no account's sign-in. The one file of
@@ -1539,7 +1539,7 @@ The file is one JSON object, which your host writes whole:
 - flume takes the host's reading as the account's reading where its
   `read_at` is later than the reading the account's sessions reported,
   and the session's reading otherwise. It writes nothing of the file,
-  and keeps nothing of it in the account's document.
+  and keeps nothing of it in the account's record.
 - The older of the two still holds the account past its threshold
   ([a threshold](#a-threshold)) until the newer gives a window that
   resets within an hour of the same reset, under the threshold. So a
@@ -1717,8 +1717,8 @@ year's. Under some hosts' ICU the date and the time are joined by a
 comma, as in `resets Dec 22, 7am (America/New_York)`, and flume reads
 that too. A limit on a budget names its plan limit's reset, `your
 weekly limit resets Nov 8 at 12am (America/New_York)`. Each is read in
-the zone the words name. The record is a document of the host's own, so
-every flume process on the host skips the account until then: no start
+the zone the words name. The record stands in flume's store of the host, so
+every start on the host skips the account until then: no start
 takes it sooner, an hour on or a day on.
 
 A limit can reset before the time its words name, as when you reset a
@@ -1881,12 +1881,6 @@ goes to another account than the stage's last start ran under, because
 that account is spent, past its threshold or at its bound, records the
 stage's move, and status says that the agents after it start without
 the earlier account's cache.
-
-A place that an earlier version started gives what that version
-recorded, as written: its stream from `intent`, an agent's account
-`from the affinity for <program>`, and each move of its intent, `the
-intent moved for <program>`. Nothing reads an `intents/` folder that an
-earlier version wrote ([state](/reference/state/#the-hosts-own-documents)).
 
 ## The start check
 

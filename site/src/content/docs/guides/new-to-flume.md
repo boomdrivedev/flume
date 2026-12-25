@@ -91,8 +91,8 @@ Every launch is taken, and none is refused for want of room. A host
 with no bound has no queue. The [configuration reference](/reference/configuration/)
 lists the setting.
 
-flume runs no process of its own between commands. A **settle** moves
-places on: it reads each stage's deliverable, starts the next stage,
+One process, `flume host`, runs flume's work on a host, and each command
+asks it. A **settle** moves places on: it reads each stage's deliverable, starts the next stage,
 submits, reads the merge queue's outcome, delivers ends and tidies.
 Under herdr, flume's plugin runs `flume settle` whenever an agent
 changes state; without it, each command of flume's that acts settles

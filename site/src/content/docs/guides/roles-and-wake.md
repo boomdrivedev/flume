@@ -127,8 +127,7 @@ launch would be:
   name. It has no recipient of its own.
 
 Since one address makes one place, at most one run of an address stands
-at a time. A run an earlier flume named by its role alone is found by
-its role.
+at a time.
 
 A role's run lands nothing. Once its last stage delivers, the settle
 that reads it declares the run done, with no caller's word, and tidies

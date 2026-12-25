@@ -40,9 +40,7 @@ repository, so the repository's status, its formatters and its other
 tools never see one: `$XDG_DATA_HOME/flume/places/<id>/<kind>--<name>`,
 by default `~/.local/share/flume/places/<id>/`, where `<id>` is the
 repository's, the same id its agents' identities carry. `flume status`
-names each place's location. A place an earlier flume made at
-`<repository>/places/<kind>--<name>` stays there until it is tidied,
-and is named by its kind and name as before.
+names each place's location.
 
 A repository binds the place tool in its `.config/flume.toml`:
 
@@ -351,8 +349,7 @@ watch hears its exit:
   watches that process alone with the operating system's exit notice:
   kqueue on macOS and a pidfd on Linux. A process of the same id that
   started at another time, or the program run again in the pane, is
-  never watched. Where the agent's record keeps no process, as one an
-  earlier release wrote, the watch hears herdr's `pane.exited` and
+  never watched. Where the agent's record keeps no process, the watch hears herdr's `pane.exited` and
   `pane.closed` for its pane instead, by one subscription to each
   server's socket, and reads no process.
 - **Rex** reads the block's `process` once, then runs `rex wait` on the

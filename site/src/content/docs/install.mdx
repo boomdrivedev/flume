@@ -191,8 +191,10 @@ terminal = "herdr"
 ```
 
 flume keeps its state under `$XDG_STATE_HOME/flume`,
-`~/.local/state/flume` by default: one document per place, gone when the
-place is tidied. Nothing of flume's is written into a repository.
+`~/.local/state/flume` by default: the events of each place in flume's
+stores, under `stores/`, and a folder for each place, under `places/`,
+gone when the place is tidied. `flume host` alone writes them, and
+nobody edits them by hand ([state](/reference/state/)). Nothing of flume's is written into a repository.
 
 ## Ending an agent's processes
 

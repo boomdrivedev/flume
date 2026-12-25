@@ -1,7 +1,8 @@
 # flume
 
 One launch, carried into one worktree of its own at
-`<repository>/places/<kind>--<name>`, on `<prefix>/<name>` cut from the
+`$XDG_DATA_HOME/flume/places/<id>/<kind>--<name>`, `<id>` its
+repository's, on `<prefix>/<name>` cut from the
 base, and worked through its kind's stages. Each stage is a fresh agent
 whose prompt is confirmed against its transcript; once its deliverable
 exists and its agent is quiet, the next stage starts. The place is

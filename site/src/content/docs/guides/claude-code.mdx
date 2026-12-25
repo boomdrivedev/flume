@@ -58,7 +58,7 @@ conversation ([a conversation carried](#a-conversation-carried)).
 holding the agent's instructions as given, since herdr starts no
 program whose arguments hold a newline.
 
-in the place, with the agent's environment and five variables of
+in the place, with the agent's environment and these variables of
 flume's:
 
 | Variable | What it holds |
@@ -67,6 +67,8 @@ flume's:
 | `FLUME_SECRET` | a secret of this start, which every ack must carry |
 | `FLUME_PLACE` | the place's location |
 | `FLUME_STAGE` | the stage's name |
+| `FLUME_BRANCH` | the place's branch, where the place has one |
+| `FLUME_RECIPIENT` | the address of the place's agent, where it has one, by which its commands of flume's act |
 | `FLUME_RECORD` | the file of this start's record, which the agent compares itself with before it acks |
 
 The plugin's hooks name the binary that wrote it by its absolute path,
@@ -124,12 +126,17 @@ own](#a-session-of-your-own)).
 
 flume writes the start's record to the file that `FLUME_RECORD` names
 before it opens the agent. Both acks compare the agent with that file
-and need no answer from flume host. So an ack is written also where
-flume host is slow or away, and flume host reads it at its next look at
-the place. A hook that finds that the agent began otherwise writes what
-differed, then waits at most five seconds for flume host to take the
-settle. An agent that an earlier flume started has no `FLUME_RECORD`,
-and its acks ask flume host for the record.
+and need no answer from flume host. What a hook has to say, an ack, a
+mark, a failed turn, a refusal or a usage report, it leaves as a message
+in the place's own folder, and then tells flume host. So it is kept also
+where flume host is slow or away, and flume host takes it in at its next
+look at the place ([the messages of the
+hooks](/reference/state/#the-messages-of-the-hooks)). A hook that finds
+that the agent began otherwise leaves what differed, then waits at most
+five seconds for flume host to take the settle. No hook opens a store.
+What a hook needs of a place's state, the stop check, the status line,
+the refresh a refused call to a remote names and what waits on a session
+of your own, flume host answers.
 
 A subagent's hooks take no ack, and the guard refuses its commands as
 its agent's.
@@ -265,7 +272,7 @@ shows while the agent sits idle. It pins the line the hook prints as the plugin'
 status line, and removes it where the hook prints nothing. The clock
 runs in Claude Code's own process and ends with the session.
 
-**What it reads.** The hook reads the place's held state, the change at
+**What it reads.** flume host answers the hook from the place's state, the change at
 the place's head and the agent's own record, and nothing else. It calls
 no terminal and no merge queue, settles nothing, writes nothing and
 starts nothing. So `submitted` can stand for up to a settle after the
@@ -288,9 +295,9 @@ writes, so a release that changes it fails flume's own checks first.
 Claude Code hands its plugins the usage windows each response reports:
 how much of the account's 5-hour and 7-day windows is used, and when
 each resets. In every session flume starts, the plugin's module passes
-each report whose windows moved to `flume hook usage`, which keeps it
-beside the start's record and has flume take it as the reading of the
-account the start runs under ([an account's
+each report whose windows moved to `flume hook usage`, which leaves it
+for flume host. flume host keeps it beside the start's record and takes
+it as the reading of the account the start runs under ([an account's
 reading](/guides/agent-settings/#an-accounts-reading)). A
 `most-left` pool chooses by those readings, and a pool's threshold
 holds an account at its limit, or near it where the pool states less,
@@ -306,11 +313,11 @@ the next report is passed as it comes.
 **What the hook keeps.** The hook reads each window's `kind`,
 `percentUsed` and `resetsAt` as the pinned release gives them, a use
 past 100 read as 100. A report with a window in no such form keeps
-nothing. It records the report with the time it took it, and flume
-writes it into the account's document beside its spent time, with the
+nothing. It leaves the report with the time it took it, and flume host
+records it as the account's reading, beside its spent time, with the
 agent's identity and its session. A report taken no later than the
 reading kept changes nothing. A start under no pool keeps the report
-beside its record and writes no account's document. The hook prints
+beside its record and gives no account a reading. The hook prints
 nothing and always exits 0. In a session flume did not start it reads
 nothing and writes nothing.
 
@@ -506,9 +513,9 @@ the marketplace, add it at the new tag, then
   in the repository, and reports the place, its branch, and whether its
   first stage started, waits for room or waits for you. It passes `--base`
   only when you name a base other than the default branch.
-- **The `flume` MCP server** runs `flume mcp` and serves four tools:
+- **The `flume` MCP server** runs `flume mcp` and serves six tools:
   `status`, which answers as `flume status --json` does and settles
-  nothing; and `message`, `launch` and `wake`, each run as the command
+  nothing; and `message`, `launch`, `wake`, `hibernate` and `resume`, each run as the command
   line runs the same words, every default, check and refusal the
   command's, its answer the command's JSON. A launch takes no file over
   MCP: its brief is text. Run from a role's run, a launch naming no

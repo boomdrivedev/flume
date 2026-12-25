@@ -72,7 +72,8 @@ error. `flume wait` has exits of its own.
 the host's `flume host` on its socket before it acts. Where none
 answers, it is refused before it acts, naming the socket and the host's
 service manager, which runs flume host, and it writes nothing and
-starts nothing. `flume host` itself, `flume status`, `flume store` and
+starts nothing. flume host runs the command and commits what it
+changes; the command's own process opens no store. `flume host` itself, `flume status`, `flume store` and
 a command's help reach nothing more than they ask.
 
 **Settling first.** Every command that acts, `launch`, `message`,
@@ -111,6 +112,7 @@ flume launch --kind <kind> --name <name> [--brief <text> | --brief-file <file>] 
 | `--intent <name>` | The intent the place serves, by name, which status gives. It chooses no stream and no account: each start takes its conversation's account, else the pool's strategy's pick. Where none is named, the repository and base name the intent. |
 | `--drive <id>` | The drive whose store holds the place, by its id. The place takes it where an attachment of the host names it, and the host's own drive, `local`, otherwise, as where none is named. Fixed at the launch: status gives it as the place's `drive`. |
 | `--take-up <head>` | The head of the branch that the launch's kind and name give, which the launch takes up, whoever made it: a commit's full id, the branch's head now, as the refusal of a launch over a branch that stands names it. The place is a worktree on that branch at that head, holding the work the branch holds, and no branch is cut; it runs its kind from the first stage ([`flume tidy`](#flume-tidy)). |
+| `--id <id>` | An id of the caller's own for this launch: 1 to 64 letters, digits, `_` and `-`. The launch starts once for its id ([a launch asked again](#a-launch-asked-again)). |
 
 The answer is the place's status. A launch is refused whole, leaving
 nothing it made, when:
@@ -160,7 +162,10 @@ nothing it made, when:
 - it would take its stream's answerer, and two roles stand behind the
   stream, naming both;
 - it names a role's address that no source declares, or two declare,
-  and no role stands behind its stream to take its questions.
+  and no role stands behind its stream to take its questions;
+- it gives an `--id` that is not 1 to 64 letters, digits, `_` and `-`,
+  or gives one on an attached drive, whose launches have their offers'
+  ids, or where a store that may hold the id cannot be read.
 
 ```console
 $ flume launch --kind deploy --name x --brief x
@@ -184,6 +189,29 @@ launched ~/.local/share/flume/places/f5f5e14159a8/fix--one
 
 Every launch that is not refused is taken: one that finds the host at
 its bound waits for room, and the answer says so.
+
+### A launch asked again
+
+A launch with an `--id` starts once for its id, so a caller that got no
+answer asks again with the same words. Asked again, flume starts nothing
+and answers with the place that the id has, though it ended:
+
+```text
+the launch try-1 started already, at 2026-12-12T09:15:00Z, as the place 0af7651916cd43dd8448eb211c80319c of the drive local; nothing was started
+```
+
+Under that line come its kind, name and base, how it ended, what differs
+in this ask, and the place's status while this host holds it. With
+`--json` the answer is `{"already_launched":{…}}`: `launch_id`; `place`,
+the place's id in flume's store; `drive`; `launch` and `end`, as
+[`flume launches`](#flume-launches) gives them, `end` null while the work
+goes on; `status`, null where this host holds the place no more;
+`mismatched_fields`, each of `repository`, `kind`, `name`, `base` and
+`brief` in which the ask differs; and `brief_compared`, `false` where the
+place is held no more, so its brief could not be compared.
+
+A refusal before anything is made leaves the id free. After any end the
+id is spent, and a new try takes a new id.
 
 ## `flume status`
 
@@ -220,7 +248,9 @@ the socket it asked. Each place gives:
   the multiplexer and the session it opened in, each move between
   accounts, and each start that began without its settings;
 - its priority, recipients and ends, and what flume could not
-  read.
+  read, among it each message of a hook, in the place's own folder, that
+  does not read or that still waits
+  ([the messages of the hooks](/reference/state/#the-messages-of-the-hooks)).
 
 What the merge queue holds is read at each ask, within 10 seconds for
 the whole answer. Where the merge queue gives no answer by then, a place,
@@ -292,7 +322,7 @@ lacks for flume's plugin there, such as herdr's key for the popup, in
 words you can act on.
 
 **`--line`** gives each place's one line and nothing else, reading only
-what a line holds: the place's held state, the change at its head and
+what a line holds: the place's state, the change at its head and
 its agent's own record. It calls no terminal and no merge queue. Each
 line holds the place, its kind and version, its current stage with a
 repeating stage's group, how many times that stage started, a change's
@@ -376,8 +406,8 @@ stage. Then come the parts that hold:
   holding work`, `kept holding a lock` or `kept holding work and a
   lock`; `kept while its agent runs`; `kept while its session runs`,
   while a process runs its conversation; or `kept unread`. A place removed
-  whose branch and document are still to go reads `being tidied`, and a
-  tidied place's document kept for an end pending reads `tidied`. A
+  whose branch and record are still to go reads `being tidied`, and a
+  tidied place kept for an end pending reads `tidied`. A
   place that landed or was dropped shows these only under `--all`; a
   place its caller declared done shows them always.
 
@@ -427,7 +457,7 @@ streams
   default · session flume · runs
 ```
 
-The list reads each place's held state, and a live agent's asking mark
+The list reads each place's state, and a live agent's asking mark
 from its own record, and asks each stream's multiplexer once whether
 each of its sessions runs, all of them in one reading. It reads no worktree, head, deliverable, change or
 submission, asks no merge queue, and starts no session. None of a
@@ -916,7 +946,7 @@ first 10 hex digits of the SHA-1 of flume's state folder. Each line is
 one JSON object. A client says `{"hello":"<client>/<version>"}`, and
 flume's own hello adds its `revision` and `build`. flume host answers
 with its `version`, empty where its package names none, its `revision`
-and `build`, as `flume --version` names them, its `protocol`, `4`, its
+and `build`, as `flume --version` names them, its `protocol`, `5`, its
 `pid` and `since`, and the client then asks one thing:
 
 - `{"ask":"status"}`: one `{"document": …}` line, the answer
@@ -933,7 +963,7 @@ host serves and its store of the host, which every process of flume's
 but flume host reaches through these asks. An ask that names `host` in
 the place of a drive reaches the store of the host:
 
-- `{"ask":"read"}`: flume host brings each store into line, answers one
+- `{"ask":"read"}`: flume host opens each store that is not open, answers one
   `{"document": {"stores": [{"store": …, "drive": …, "places": […], "controls": […], "sync": {…}}, …], "closed": [{"store": …, "drive": …, "why": …}, …], "host": {"store": "flume_host", "sync": {…}}}}`
   line, each open store of a drive in order of its drive's id with its
   live controls and its `sync` read at the ask, as [`flume store`](#flume-store) gives it, each store
@@ -947,9 +977,8 @@ the place of a drive reaches the store of the host:
   store of that drive with no run of the lead, as `{"places": […]}`;
 - `{"ask":"places-of","drive":<id>,"places":[<id>, …]}`: the facts of
   those places alone, in order of id, as `{"places": […]}`, with none for
-  an id that the store does not hold. A command that reads the places of
-  its documents asks this, so its answer does not grow with the places
-  that ended;
+  an id that the store does not hold, so the answer does not grow with
+  the places that ended;
 - `{"ask":"unanswered","drive":<id>}`: each move of the store of that
   drive with no answer, in order of its id, as `{"moves": […]}`;
 - `{"ask":"commit","drive":<id>,"events":[…]}`, each event written whole
@@ -960,9 +989,54 @@ the place of a drive reaches the store of the host:
   `{"committed": <n>}`, how many events the store took. A launch or an
   end the store holds already takes nothing;
 - `{"ask":"drives"}`: one `{"drives": [<id>, …]}` line, each drive whose
-  store is open, in order of its id.
+  store is open, in order of its id;
+- `{"ask":"registered"}`: the id of each place that stands on this host,
+  as `{"registered": [<id>, …]}`, from the store of the host;
+- `{"ask":"records-of","place":<id>}`: that place's events in the store of
+  the host, as `{"records": [{"name": …, "args": {…}}, …]}`;
+- `{"ask":"own-records","after":<n>}`: the events of no place that the
+  store of the host holds past the number, as
+  `{"records": [{"number": <n>, "name": …, "args": {…}}, …]}`;
+- `{"ask":"events-of","drive":<id>,"place":<id>}`: that place's events in
+  the store of that drive, in order, as `{"events": [{"name": …, "args": {…}}, …]}`.
+  With `records-of` it gives all that a place's state is built from;
+- `{"ask":"deliveries","drive":<id>,"after":<n>}`: each delivery event
+  that this host's copy of the store committed past the number, as
+  `{"deliveries": [{"number": <n>, "writer": <client id>, "name": "v4.<Name>", "args": {…}}, …], "settled": <n>}`.
+  `writer` is the store's client that wrote the event. `settled` is the
+  number up to which the order is settled: an event past it waits for the
+  cloud, and its number can still rise;
+- `{"ask":"launches","drive":<id>,"after":<n>}`: each launch and end of
+  the store's settled order past the number, of every writer, as
+  `{"launches": [{"number": <n>, "name": …, "args": {…}}, …]}`.
 
-A `place`, a `places`, a `places-of`, an `unanswered` and a `commit` ask
+No ask writes the store of the host's records: flume host alone does.
+
+Three asks act on places:
+
+- `{"ask":"settle","place":<location>}`: flume host settles the place, at
+  once, or once its agent is quiet where the ask carries
+  `"on_quiet":true`. It answers `{"taken":true}` before it does;
+- `{"ask":"left","place":<location>}`: a hook or a command's run left a
+  message in the place's own folder. flume host answers `{"taken":true}`
+  at once and takes the place's messages in. It takes them in too before
+  a `settle`, and before it answers a `status` or a `subscribe`;
+- `{"ask":"command","id":<uuid>,"args":[…],"env":{…},"folder":<path>,"files":{…}}`:
+  flume host runs one command of flume's for the process that asks, with
+  the words after the program's name, the variables and the folder of that
+  process, and the text of each file that only it can open. It sends
+  `{"waiting": <words>}` lines until the command ends, then
+  `{"out": <line>}` and `{"err": <line>}` for what it says, and
+  `{"exit": <code>}`, or one `{"error": <words>}` where it ran none. One
+  `id` runs once: asked again, it gets the first answer. A client that
+  leaves stops nothing but a `flume wait`.
+
+The `claims` ask holds the hand-overs in flight, in flume host's memory
+alone, and the `submitter` ask makes one act of a place's submitter, a
+claim, a submit, a take or a release. Both are for flume's own processes.
+
+A `place`, a `places`, a `places-of`, an `unanswered`, an `events-of`, a
+`deliveries`, a `launches` and a `commit` ask
 each require their drive: a line that names none is not read, and its answer is
 `{"error": <words>}`. Where the drive's store is not open, flume host
 reads the host's attachments and its places again, and opens the store
@@ -993,10 +1067,11 @@ until the next ask.
 
 flume host leads flume's store of each drive it serves, `flume_<drive>`:
 the host's own drive, `local`, each drive that an attachment of the host
-names, and each drive that a place it holds names, but never a drive
+names, and each drive that a place registered on the host names, but never a drive
 named `host`; beside them it keeps its store of the host, `flume_host`,
 which belongs to no drive, reads no `host.toml` and never syncs, and
-holds each message to an agent's address, a role's or a place's
+holds which places stand on the host, each message to an agent's address,
+a role's or a place's, and what flume host keeps of the host itself
 ([flume's stores](/reference/state/)). Each place's
 events go to the store of its drive. flume host opens every store at
 its start, before it binds its socket, its store of the host first.
@@ -1011,13 +1086,14 @@ give it another file or another backend: a drive that no file names
 any more stops syncing, and a drive that a file names once flume host
 runs starts, with no restart. Each core it builds reads and commits
 through them.
-It brings each place's stages, questions and ends into line with its
-held state in the store of its drive, one run at a time, each store in
-order of its drive's id. It runs at once, after each settle, after each
-change of flume's state folder, and at each `read` ask. A run commits
-the events of each place on its own. A commit a store refuses is one
-line on flume host's standard error, naming the store and the place;
-the run goes on with the next place, and the next run tries again.
+Each run of the lead opens the stores that are not open, and does the
+members' moves and the live controls that no answer stands for, one run
+at a time, each store in order of its drive's id. It runs at once, after
+each settle, after each commit, after each change of flume's state
+folder, and when the sync brings a move or a control. A place's own
+events are committed by the act that makes them, and never by the lead.
+What a store refuses is one line on flume host's standard error, and the
+next run tries again.
 
 flume host holds a socket to the cloud of each account the host is
 attached to, one for each account's `host.toml`, and dials out for it.
@@ -1365,8 +1441,8 @@ each place the store holds, each live control the store holds with each
 host's answer of it, in the store's settled order, and the store's sync,
 or, for a store that is not open, why; and, apart from them under
 `host`, its store of the host's id, `flume_host`, and its sync, which
-is always none. flume host brings each store
-into line before it reads it, and does no member's move and no live
+is always none. flume host opens each store that is not open
+before it reads them, and does no member's move and no live
 control for the read. It answers only after each run that a change heard
 before the read calls for, and that run does the members' moves and the
 live controls. With or without `--json`, it prints
@@ -1376,7 +1452,7 @@ the document:
 {"stores": [{"store": "flume_local", "drive": "local", "places": [{"id": "0af7…", "launch": {"name": "parser", "kind": "flume/fix@2", "repository": "madswan/atlas", "branch": "fix/parser", "base": "main", "launched_at": "…"}, "ended": {"outcome": "landed", "commit": "3213e81e", "ended_at": "…"}, "stages": […], "questions": […], "moves": […]}], "controls": [{"id": "ctl-0001", "act": {"act": "pause", "stream": "work"}, "at": "…", "answers": [{"done": true, "words": "the stream work is paused for the drive local's places on this host: …", "host": null, "at": "…"}]}], "sync": {"backend": "none"}}], "closed": [], "host": {"store": "flume_host", "sync": {"backend": "none"}}}
 ```
 
-A host that is not attached serves `local` alone, so its document holds
+A host that is not attached serves `local` alone, so the document printed holds
 one store, `flume_local`, beside its store of the host, which is never
 among `stores`. A store that is not open is in `closed`, with
 its id, its drive and why, and the open stores answer as ever:
@@ -1416,7 +1492,7 @@ Each place's `id` is its id in the store, the `store_id` that
 and base, and when it was launched. Its `ended` gives why its work
 ended, `landed`, `dropped`, `done` or `refused`, the commit that landed,
 and when flume read or took it, and is `null` while its work goes on.
-The store keeps a place once its document goes. The command
+The store keeps a place once it is tidied. The command
 builds no core and opens no store. Where no flume host answers on its socket, it is
 refused, naming the socket and the host's service manager.
 
@@ -1476,8 +1552,9 @@ its words, each handed to it by the inbox. A hand-over delivers
 nothing: an end the inbox gives stays owed, and the next inbox gives it
 again, until the recipient confirms it or a later delivery, by
 `--confirm` as the inbox gives it, or by [`flume
-confirm`](#flume-confirm) naming its delivery's key or a later one's. A
-recipient holds one position in each store. `--confirm` moves its
+confirm`](#flume-confirm) naming its delivery's key or a later one's. The
+inbox gives an end from the commit that records it, with the cloud away
+too. A recipient holds one position in each store. `--confirm` moves its
 position in each store to the last of the unbroken run of deliveries it
 gave there from that position, never past a delivery owed to the
 recipient that it did not give, as an end of another place is when the
@@ -1496,8 +1573,9 @@ names, in the store of the drive `--drive` names: under `read_after`,
 its `drive`, and every delivery of that store naming the recipient whose
 number lies past the one given, in order, each with its `drive`,
 `number`, `key` and `message`, and an end whole while a record of its
-place stands; and `last`, the number of the store's last event read,
-for the reader to save with the drive as its position with what it did
+place stands. It reads the settled order alone, so an end that waits for
+the cloud to confirm it is not given until the cloud does. `last` is the
+number up to which it read, for the reader to save with the drive as its position with what it did
 with them. It records no hand-over, moves no position and confirms
 nothing. `--drive` may be left out on a host that serves one drive;
 where the host serves more, an `--after` naming none is refused, naming
@@ -1538,9 +1616,13 @@ them.
 Each launch and end comes with its `number` in the store, its `place`,
 the place's id there, and either `launch`, with its `name`, `kind`,
 `repository`, `branch`, `base`, `launched_at`, `stream` and
-`priority`, the last two null for a launch that holds neither, or
-`end`, with its `outcome`, its `commit`, null where nothing landed, and
-`ended_at`. A launch or an end of this host's own that waits for the
+`priority`, the last two null for a launch that holds neither, and
+`launch_id`, the id its caller gave it, or its offer's under a lease; or
+`end`, with its `outcome`, its `commit`, null where nothing landed,
+`ended_at`, the same `launch_id`, `reason`, why it ended, and `head`, the
+commit at the head of the branch that flume keeps, which a new launch
+goes on from by `--take-up`. `launch_id`, `reason` and `head` are each
+left out where there is none. A launch or an end of this host's own that waits for the
 cloud to confirm it is not read until the cloud confirms it, so a
 position never passes one that the cloud puts before it.
 
@@ -1552,8 +1634,8 @@ read of a store that cannot be read is refused, saying why.
 
 ```console
 $ flume launches --after 0
-3 launched 0af7651916cd43dd8448eb211c80319c fix/one from main
-9 ended 0af7651916cd43dd8448eb211c80319c dropped, no commit
+3 launched 0af7651916cd43dd8448eb211c80319c fix/one from main (launch try-1)
+9 ended 0af7651916cd43dd8448eb211c80319c dropped, no commit, its branch kept at 5598233e9f0c2b3a5598233e9f0c2b3a5598233e (launch try-1)
 the last number of the store of local: 9; save it with local as the reader's position
 ```
 
@@ -1573,8 +1655,9 @@ the last number of the store of local: 9; save it with local as the reader's pos
           "branch": "fix/one",
           "base": "main",
           "launched_at": "2026-12-12T09:15:00Z",
-          "stream": null,
-          "priority": null
+          "stream": "default",
+          "priority": 0,
+          "launch_id": "try-1"
         }
       },
       {
@@ -1583,7 +1666,9 @@ the last number of the store of local: 9; save it with local as the reader's pos
         "end": {
           "outcome": "dropped",
           "commit": null,
-          "ended_at": "2026-12-12T10:15:00Z"
+          "ended_at": "2026-12-12T10:15:00Z",
+          "launch_id": "try-1",
+          "head": "5598233e9f0c2b3a5598233e9f0c2b3a5598233e"
         }
       }
     ],
@@ -1888,7 +1973,7 @@ an optional place, answers as `flume status --json` does and settles
 nothing. `message`, with `target`, `words` and `answers`;
 `launch`, with `kind`, `name`, `brief` and the command's other
 switches by their long names, `base`, `recipient`, `mark`, `priority`, `stall_after`, `agent`, `stream`,
-`intent`, `drive` and `take_up`, a list where the switch is given again
+`intent`, `drive`, `take_up` and `id`, a list where the switch is given again
 and again;
 `wake`, with `address`; `hibernate`, with `place` and `force`; and
 `resume`, with `place`: each call is run as the command line runs the
@@ -1936,14 +2021,14 @@ collects for the session
 | Command | |
 |---|---|
 | `flume needs [--found] [--to <role or address>] <words>` | The stage ends short with the words: it needs an answer. `--found` says it found work a stage before its own must do again instead. `--to` names the role the words are for, one the stage's prompt lists: a role alone, `<role>`, is the place's own stream's, and an address, `<stream>/<role>`, any stream's. The end goes to that role alone, in place of the place's recipients; a name the prompt did not list is refused, naming those it did, and the stage goes on ([asking a role](/guides/callers-and-waits/#asking-a-role)). Where its multiplexer can type into a running agent, the agent is kept open for the answer, but for found work that starts the kind's fix round ([the agent kept open](/guides/callers-and-waits/#the-agent-kept-open)). |
-| `flume ack started --session <id> --transcript <path> --plugin-version <v> [--source <how>]` | The agent started under its identity and secret, in a session with a transcript. `--source` says how the session began, `startup` where none is given. flume takes it only where the agent runs the program its start recorded and every variable of the record matches. Otherwise it refuses, naming each variable that differed and whether the program did, and starts a settle of the place. It reads the start's record from the file `FLUME_RECORD` names and needs no answer from flume host; where the variable is unset, it asks flume host for the record. |
+| `flume ack started --session <id> --transcript <path> --plugin-version <v> [--source <how>]` | The agent started under its identity and secret, in a session with a transcript. `--source` says how the session began, `startup` where none is given. flume takes it only where the agent runs the program its start recorded and every variable of the record matches. Otherwise it refuses, naming each variable that differed and whether the program did, and starts a settle of the place. It reads the start's record from the file `FLUME_RECORD` names, is refused where the variable is unset, and leaves the ack as a message in the place's own folder, so it needs no answer from flume host. |
 | `flume ack received --digest <hex> [--mode <mode>]` | The agent received a prompt, by the SHA-256 digest of its text with paste tags taken off and whitespace collapsed. At the start's first prompt, where its start passed a mode, flume takes it only where `--mode` names that mode as the program names it. Otherwise it refuses, naming the mode asked and the one given, records the start begun without its settings and starts a settle of the place. A later prompt compares no mode. It reads the start's record where `flume ack started` does. |
 | `flume ack launched -- <program> [<argument>…]` | flume's launcher, of a command stage's run and of an agent whose program has no profile of its own, which a terminal runs in the program's place under the start's `FLUME_AGENT` and `FLUME_SECRET`. It finds the program as a command does, a path as given or the first file of that name on `PATH` that is not flume itself, and compares the start with its environment, each variable of the start's record and the program, found the same way. It writes its word once, in `ran/<identity>/launched.json` of the place's own folder: when, whether the start matched, each variable that differed, by its name alone, whether the program differed, and `pid`, its own process. Where the start matched, it becomes the program in that same process, its arguments whole: a command with `FLUME_AGENT` and `FLUME_SECRET` unset, so it runs as its own process and cannot speak as its start; an agent with both kept, so it can stop short through flume, its start taken once the terminal reads its program running in that process and waiting. Otherwise it runs nothing, an agent's place is settled through flume host, and it exits `125`, saying how the start began otherwise. A second launcher under one start, as one a person runs by hand in the pane, writes nothing, runs nothing and exits `125`, naming the process the first became; with no live start under its identity and secret, it writes nothing and runs nothing. |
 | `flume ack leased -- <command> [<argument>…]` | The lease of a start the printed command printed, which each line it prints runs first, before the hold's and the launcher's words. One whose secret is not its start's is refused, running nothing. Otherwise it writes the start's lease, `printed/<identity>.lease` in the place's own folder, runs its command as its one child, renews the lease every twenty seconds for sixty while the child runs, and at the child's exit writes the lease ended with its code, 128 and the signal for a child a signal ended, asks flume host to settle the place, and exits with that code. A lease whose holder is itself ended lapses once its time passes, and the start is read exited ([how flume hears an agent's exit](/guides/places-and-herdr/#how-flume-hears-an-agents-exit)). |
-| `flume ack exited <code>` | The command of a command stage's run exited with `<code>`: it records `{"exit": <code>}` in `ran/<identity>/exit.json` of the place's own folder and asks flume host to settle the place, as an agent's quiet does. One whose secret is not its start's is refused, and writes nothing. |
+| `flume ack exited <code>` | The command of a command stage's run exited with `<code>`: it leaves the code as a message in the place's own folder and asks flume host to settle the place, as an agent's quiet does. flume host takes the message in and records `{"exit": <code>}` in `ran/<identity>/exit.json`. One whose secret is not its start's is refused, and writes nothing. |
 | `flume hook <event>` | What the hook for the event does with the input on standard input: `session-start`, `user-prompt-submit`, `pre-tool-use`, `permission-request`, `post-tool-use`, `stop`, `stop-failure` or `session-end`. Any other event does nothing. It always exits `0`. |
 | `flume hook status-line` | Prints the line of the place `FLUME_PLACE` names, as `flume status <place> --line` gives it, ending `· this session is not its agent` where `FLUME_AGENT` is not the current stage's live start. It needs `FLUME_PLACE` and `FLUME_AGENT` alone, and reads no standard input. It prints nothing where they are missing or the place cannot be read, writes nothing, settles nothing and always exits `0`. |
-| `flume hook usage` | Keeps the usage windows its standard input reports, `{"rateLimits": […]}` as Claude Code gives them, beside the start's record with the time it ran, and has flume take them as the reading of the account the start `FLUME_AGENT` names runs under, with `FLUME_SECRET`. A report with a window in no form it reads keeps nothing, and one taken no later than the reading kept changes nothing. It reads and writes nothing without `FLUME_AGENT` and `FLUME_SECRET`, prints nothing and always exits `0` ([the account's usage windows](/guides/claude-code/#the-accounts-usage-windows)). |
+| `flume hook usage` | Leaves the usage windows its standard input reports, `{"rateLimits": […]}` as Claude Code gives them, as a message in the place's own folder with the time it ran. flume host keeps them beside the start's record and takes them as the reading of the account the start `FLUME_AGENT` names runs under, with `FLUME_SECRET`. A report with a window in no form it reads keeps nothing, and one taken no later than the reading kept changes nothing. It reads and writes nothing without `FLUME_AGENT` and `FLUME_SECRET`, prints nothing and always exits `0` ([the account's usage windows](/guides/claude-code/#the-accounts-usage-windows)). |
 
 flume's Claude Code plugin runs `flume hook` for every event, and its
 module runs `flume hook status-line` to pin the place's line and
@@ -1951,8 +2036,10 @@ module runs `flume hook status-line` to pin the place's line and
 [the Claude Code plugin](/guides/claude-code/#what-each-hook-does)
 says what each does.
 
-A hook that needs flume's core reaches flume host first, as every
-command does. Where none answers, the hook acts on nothing and writes
-nothing. It says the refusal once on its standard error, naming the
+A hook leaves what it says as a message in the place's own folder,
+whether or not flume host answers
+([the messages of the hooks](/reference/state/#the-messages-of-the-hooks)).
+What it needs of a place's state it asks flume host for, and where none
+answers it goes without. It says that once on its standard error, naming the
 socket and the host's service manager. It still gives its answer and
 exits `0`, so it never holds up the agent.

@@ -810,8 +810,9 @@ start with its environment, as an agent's started ack does, and then
 becomes the command with `FLUME_AGENT` and `FLUME_SECRET` unset, so no
 process of flume's runs it. The command's output goes to the pane and
 to `ran/<identity>/output.log` in the place's own folder, whole. Once
-the command ends, `flume ack exited` records its exit in
-`ran/<identity>/exit.json` and asks flume host to settle the place.
+the command ends, `flume ack exited` leaves its exit as a message in the
+place's own folder and asks flume host to settle the place, and flume
+host records it in `ran/<identity>/exit.json`.
 
 The command, and each process it starts, reads `FLUME_PLACE`, the
 place's location, `FLUME_STAGE`, its stage, and `FLUME_PLACE_ID`, the
