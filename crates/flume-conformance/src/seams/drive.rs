@@ -708,7 +708,7 @@ fn a_move_and_its_answer<H: DriveStoreHarness>(harness: &H) -> Outcome {
     let asked = question(
         "stage/code/1/ended-short",
         QUESTION,
-        &["answer", "retry", "hold", "drop"],
+        &["answer", "retry", "drop"],
     );
     held.questions = vec![asked.clone()];
     let made = answer_move(MOVE);

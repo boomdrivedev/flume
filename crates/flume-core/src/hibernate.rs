@@ -136,8 +136,7 @@ impl Engine {
     /// one write that puts the stage waiting to resume its session with
     /// the question then the answer as its words, recorded on the
     /// stop-short with `act`, who gave it, its key and when, the start's
-    /// count of answers raised, its last ask moved to the answer's and
-    /// each hold on the stage ended.
+    /// count of answers raised and its last ask moved to the answer's.
     pub(crate) fn answer_hibernated(
         &self,
         place: &PlaceId,
@@ -159,7 +158,6 @@ impl Engine {
             .as_ref()
             .and_then(|end| end.words.clone())
             .unwrap_or_default();
-        let name = stage.name.clone();
         let taking = Taking {
             words,
             act,
@@ -199,10 +197,6 @@ impl Engine {
                 start.answered += 1;
                 start.asked = Some(ask.clone());
             }
-            let on = HoldOn::Stage {
-                stage: name.clone(),
-            };
-            held.holds.retain(|hold| hold.on != on);
             // Kept until an agent has read it, as any retry's words are.
             held.stages[index].untaken = Some(Untaken {
                 question: Some(question.clone()),

@@ -51,10 +51,17 @@ fn not_done(words: String) -> Outcome {
     }
 }
 
-/// Why a move's words do not fit it: `answer` and `hold` take words, and
-/// `retry` and `drop` take none; none where they fit.
+/// Why a move cannot be made whatever its question takes: a `hold`, since
+/// work has no hold (each-wait-names-whom-or-what-it-waits-on), or words that
+/// do not fit it. `answer` takes words, and `retry` and `drop` take none.
 fn unfit(made: &MoveFacts) -> Option<String> {
-    let takes_words = matches!(made.r#move.as_str(), "answer" | "hold");
+    if made.r#move == "hold" {
+        return Some(format!(
+            "work has no hold, so the move {} is not done: answer the question, retry it or drop the place",
+            made.id
+        ));
+    }
+    let takes_words = made.r#move == "answer";
     match (takes_words, made.words.is_some()) {
         (true, false) => Some(format!(
             "a move {} takes words, and the move {} gives none",
@@ -110,7 +117,7 @@ fn claim(held: &mut HeldState, made: Option<&MemberMove>, taken: bool) -> Result
 }
 
 /// Claims and takes the member's move `made` in the act's one write that
-/// changes the place, as the answer to a decision and a hold make it.
+/// changes the place, as the answer to a decision makes it.
 pub(crate) fn record_move(held: &mut HeldState, made: Option<&MemberMove>) -> Result<(), String> {
     claim(held, made, true)
 }
@@ -465,8 +472,7 @@ impl Engine {
     /// question `asked` of `held`, claimed as `claim`, given by the move's
     /// member: an answer to a stop-short as `flume retry --words
     /// --answers`, an answer to a decision as `flume answer`, a retry of
-    /// the waiting move's stage or submission as `flume retry`, a hold of
-    /// the waiting move as `flume hold --waiting`, and a drop as `flume
+    /// the waiting move's stage or submission as `flume retry`, and a drop as `flume
     /// drop`, unforced.
     fn act_of_move(
         &self,
@@ -519,14 +525,6 @@ impl Engine {
                     },
                 )
             }
-            "hold" => self.hold_made(
-                place,
-                HoldOn::Waiting,
-                &words,
-                None,
-                Some(&made.by),
-                Some(claim),
-            ),
             "drop" => self.drop_made(place, false, Some(claim)),
             other => Answer::refused(format!("flume takes no move {other}")),
         }

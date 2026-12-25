@@ -2371,30 +2371,29 @@ fn s109_a_submitted_chore_with_no_agent_lands_by_a_watchs_settles_alone() {
 
 /// place-submitter's "A script's submit refused, flume host's taken":
 /// with flume host and the pinned sluice host running, a fix launched in a
-/// scratch repository with its submission held is claimed by flume host at
-/// its launch; a script run in its worktree, whose words no guard reads,
+/// scratch repository is claimed by flume host at its launch; while its
+/// agent works, a script run in its worktree, whose words no guard reads,
 /// runs `sluice submit main --no-wait`, which sluice refuses, exiting 7
 /// and saying that only flume host's socket submits `fix/one`, and queues
-/// nothing; the fix's retried submission, which flume host makes, is
-/// queued and lands (a-worktree-names-its-one-submitter).
+/// nothing; the fix's submission, which flume host makes once code
+/// delivers, is queued and lands (a-worktree-names-its-one-submitter).
 #[test]
 fn a_place_is_submitted_only_by_flume_host() {
     let walk = Walk::new("only-flume-host");
-    let place = walk.launch(
-        "fix",
-        "one",
-        &["--brief", "fix the parser", "--hold-submission"],
-    );
-    walk.agent(
+    let place = walk.launch("fix", "one", &["--brief", "fix the parser"]);
+    let (committed, tried) = (walk.signal("committed"), walk.signal("tried"));
+    let agent = walk.start_agent(
         &place,
         json!([
             { "write": { "path": "parser.rs", "text": "fn parse() {}\n" } },
             { "bash": "git add -A && git commit --quiet -m 'fix the parser'" },
+            { "bash": format!("touch '{}'", committed.display()) },
+            { "wait_for": tried },
         ]),
     );
-    walk.until(&place, "its code delivered and its agent ended", |status| {
-        stage(status, "code")["state"] == "delivered" && status["agent"].is_null()
-    });
+    while !committed.exists() {
+        std::thread::sleep(Duration::from_millis(100));
+    }
     let listed = walk
         .command("sluice", Path::new(&place))
         .args(["protect", "--list", "--json"])
@@ -2427,7 +2426,9 @@ fn a_place_is_submitted_only_by_flume_host() {
         Vec::<Value>::new(),
         "queued by the script"
     );
-    walk.flume(&["retry", &place, "--submission"]);
+    fs::write(&tried, "").expect("the stand-in let go");
+    let ran = finish(agent);
+    assert_eq!(ran.code, 0, "the stand-in: {}", ran.out);
     walk.until(&place, "landed and tidied", Value::is_null);
     let submissions = walk.submissions();
     assert_eq!(submissions.len(), 1, "{submissions:?}");

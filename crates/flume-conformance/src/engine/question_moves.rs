@@ -7,7 +7,6 @@
 //! each-wait-of-a-place-on-its-caller-is-one-question). Each scenario
 //! cites the clauses of the waits it holds.
 
-use super::caller_waits::stall_and_settle;
 use super::drive_store::{agreeing_with, facts_of_status, status_agreeing_with};
 use super::settling::{fix_begun, write_change};
 use super::world::{launch, launched, World};
@@ -18,27 +17,27 @@ use flume_seams::*;
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
         Scenario {
-            name: "question moves: a stop-short the place waits on takes answer, retry, hold and drop",
+            name: "question moves: a stop-short the place waits on takes answer, retry and drop",
             cites: &["42", "130"],
             run: a_stop_short_waited_on,
         },
         Scenario {
-            name: "question moves: a statechart decision the place waits on takes answer, hold and drop",
+            name: "question moves: a statechart decision the place waits on takes answer and drop",
             cites: &["176", "130"],
             run: a_decision,
         },
         Scenario {
-            name: "question moves: a lost agent's question takes retry, hold and drop",
+            name: "question moves: a lost agent's question takes retry and drop",
             cites: &["45", "130"],
             run: a_lost_agent,
         },
         Scenario {
-            name: "question moves: a stage held at the launch takes retry and drop",
+            name: "question moves: a stage its kind has wait takes retry and drop",
             cites: &["47", "130"],
-            run: a_stage_on_hold,
+            run: a_stage_its_kind_has_wait,
         },
         Scenario {
-            name: "question moves: the delivered last stage of a kind that does not land takes hold and drop",
+            name: "question moves: the delivered last stage of a kind that does not land takes drop",
             cites: &["114", "130"],
             run: a_kind_that_does_not_land_delivered,
         },
@@ -53,7 +52,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_move_its_question_takes_no_longer,
         },
         Scenario {
-            name: "question moves: a retry with words and a hold with none are answered not done, naming the move and what it takes, and nothing is started or held",
+            name: "question moves: a retry with words and an answer with none are answered not done, naming the move, and nothing is started",
             cites: &["45", "47", "49"],
             run: words_a_move_does_not_take,
         },
@@ -88,14 +87,9 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_members_retry_of_a_lost_stage,
         },
         Scenario {
-            name: "question moves: a member's hold holds the waiting move with its words, the place is not stalled, and it is answered done",
-            cites: &["47", "130"],
+            name: "question moves: a member's hold is answered not done, with the words that work has no hold, and the question takes retry and drop as before",
+            cites: &["49", "130"],
             run: a_members_hold,
-        },
-        Scenario {
-            name: "question moves: flume hold on the waiting move with words of more than 8,000 characters is refused, naming the bound, and one of 8,000 reaches the store's question whole",
-            cites: &["47", "130"],
-            run: a_holds_words_bounded,
         },
         Scenario {
             name: "question moves: a member's drop ends the place dropped in the store, and is answered done",
@@ -375,7 +369,7 @@ fn a_stop_short_waited_on(_: &()) -> Outcome {
     let id = fix_asking(&world, "one")?;
     ensure_eq!(
         question(&world, &id, &asking_key().to_string())?.moves,
-        words(&["answer", "retry", "hold", "drop"]),
+        words(&["answer", "retry", "drop"]),
         "the stop-short's moves"
     );
     Ok(())
@@ -387,7 +381,7 @@ fn a_decision(_: &()) -> Outcome {
     keep(&world)?;
     ensure_eq!(
         question(&world, &id, "main#1")?.moves,
-        words(&["answer", "hold", "drop"]),
+        words(&["answer", "drop"]),
         "the decision's moves"
     );
     Ok(())
@@ -398,20 +392,20 @@ fn a_lost_agent(_: &()) -> Outcome {
     let id = fix_lost(&world, "one")?;
     ensure_eq!(
         question(&world, &id, "wait/lost/code/")?.moves,
-        words(&["retry", "hold", "drop"]),
+        words(&["retry", "drop"]),
         "the lost wait's moves"
     );
     Ok(())
 }
 
-fn a_stage_on_hold(_: &()) -> Outcome {
+fn a_stage_its_kind_has_wait(_: &()) -> Outcome {
     let world = World::new();
-    let mut launch = launch("change", "plan", Some("plan it"));
-    launch.hold = vec!["code".into()];
-    launch
-        .hold_words
-        .insert("code".into(), "waiting on the schema card".into());
-    launched(&world.engine.launch(&launch))?;
+    world.has_wait("change", &["code"]);
+    launched(
+        &world
+            .engine
+            .launch(&launch("change", "plan", Some("plan it"))),
+    )?;
     let id = World::id("change", "plan");
     world.settle(&id);
     write_change(&world, "plan");
@@ -419,9 +413,9 @@ fn a_stage_on_hold(_: &()) -> Outcome {
     world.settle(&id);
     keep(&world)?;
     ensure_eq!(
-        question(&world, &id, "wait/on_hold/code/")?.moves,
+        question(&world, &id, "wait/kind_waits/code/")?.moves,
         words(&["retry", "drop"]),
-        "the hold's moves"
+        "the wait's moves"
     );
     Ok(())
 }
@@ -439,7 +433,7 @@ fn a_kind_that_does_not_land_delivered(_: &()) -> Outcome {
     keep(&world)?;
     ensure_eq!(
         question(&world, &id, "wait/delivered/")?.moves,
-        words(&["hold", "drop"]),
+        words(&["drop"]),
         "the moves of the wait on done"
     );
     Ok(())
@@ -495,17 +489,15 @@ fn words_a_move_does_not_take(_: &()) -> Outcome {
     let id = fix_lost(&world, "one")?;
     let opened = world.terminal.log.count("open");
     let retry = make_on(&world, &id, "wait/lost/code/", "retry", Some("now"), 1)?;
-    let hold = make_on(&world, &id, "wait/lost/code/", "hold", None, 2)?;
+    let answer = make_on(&world, &id, "wait/lost/code/", "answer", None, 2)?;
     answer_moves(&world)?;
     answered_not_done(&world, &retry, &["retry", "takes no words"])?;
-    answered_not_done(&world, &hold, &["hold", "takes words"])?;
+    answered_not_done(&world, &answer, &["answer"])?;
     ensure_eq!(
         world.terminal.log.count("open"),
         opened,
         "agents opened by the moves"
     );
-    let held = world.held(&id).ok_or("the place is gone")?;
-    ensure!(held.holds.is_empty(), "a hold was put: {:?}", held.holds);
     Ok(())
 }
 
@@ -554,7 +546,7 @@ fn a_place_this_host_does_not_hold(_: &()) -> Outcome {
         words: Some("lost".into()),
         addressee: None,
         asked_at: "2026-11-30T09:20:00Z".into(),
-        moves: words(&["retry", "hold", "drop"]),
+        moves: words(&["retry", "drop"]),
         hold: None,
         answer: None,
     };
@@ -662,69 +654,12 @@ fn a_members_hold(_: &()) -> Outcome {
         1,
     )?;
     answer_moves(&world)?;
-    answered_done(&world, &made)?;
-    let held = world.held(&id).ok_or("the place is gone")?;
-    let hold = held
-        .holds
-        .iter()
-        .find(|hold| hold.on == HoldOn::Waiting)
-        .ok_or("no hold on the waiting move")?;
-    ensure_eq!(
-        (hold.words.as_deref(), hold.by.as_deref()),
-        (Some("on the person's desk"), Some(MEMBER)),
-        "the hold's words and who held it"
-    );
-    // The store's question holds the hold, with who held it, and takes no
-    // hold while it stands; status and the store agree.
+    answered_not_done(&world, &made, &["work has no hold"])?;
     let asked = question(&world, &id, "wait/lost/code/")?;
     ensure_eq!(
-        (
-            asked.hold.as_ref().map(|hold| hold.words.as_str()),
-            asked.hold.as_ref().and_then(|hold| hold.by.as_deref()),
-            asked.moves,
-        ),
-        (
-            Some("on the person's desk"),
-            Some(MEMBER),
-            vec!["retry".to_string(), "drop".to_string()]
-        ),
-        "the store's question of the held wait"
-    );
-    agreeing_with_status(&world, &id)?;
-    stall_and_settle(&world, &id);
-    ensure!(!world.status(&id)?.stalled, "the held place stalled");
-    Ok(())
-}
-
-fn a_holds_words_bounded(_: &()) -> Outcome {
-    let world = World::new();
-    let id = fix_lost(&world, "one")?;
-    let long = "w".repeat(8001);
-    let refused = world
-        .engine
-        .hold(&id, HoldOn::Waiting, &long, None, Some("east/ops"));
-    let refusal = refused.refusal().ok_or("the long hold was taken")?;
-    ensure!(
-        refusal.contains("8000") && refusal.contains("8001"),
-        "the refusal: {refusal}"
-    );
-    ensure!(
-        world
-            .held(&id)
-            .is_some_and(|held| held.holds.iter().all(|hold| hold.on != HoldOn::Waiting)),
-        "a hold stands on the waiting move"
-    );
-    let whole = "w".repeat(8000);
-    let taken = world
-        .engine
-        .hold(&id, HoldOn::Waiting, &whole, None, Some("east/ops"));
-    ensure!(taken.refusal().is_none(), "flume hold: {taken:?}");
-    keep(&world)?;
-    let asked = question(&world, &id, "wait/lost/code/")?;
-    ensure_eq!(
-        asked.hold.map(|hold| hold.words),
-        Some(whole),
-        "the store's hold of the question"
+        (asked.hold, asked.moves),
+        (None, words(&["retry", "drop"])),
+        "the store's question once the hold was answered"
     );
     agreeing_with_status(&world, &id)
 }
@@ -1043,7 +978,7 @@ fn an_answer_the_terminal_does_not_hand(_: &()) -> Outcome {
     let asked = question(&world, &id, &key)?;
     ensure_eq!(
         (asked.answer, asked.moves),
-        (None, words(&["answer", "retry", "hold", "drop"])),
+        (None, words(&["answer", "retry", "drop"])),
         "the store's question, its answer and its moves"
     );
     agreeing_with_status(&world, &id)
@@ -1161,7 +1096,7 @@ fn a_move_changes_its_own_place(_: &()) -> Outcome {
     );
     ensure_eq!(
         question(&world, &other, "wait/lost/code/")?.moves,
-        words(&["retry", "hold", "drop"]),
+        words(&["retry", "drop"]),
         "the other place's question, which the lead brings into line"
     );
     Ok(())

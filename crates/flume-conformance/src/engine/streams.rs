@@ -99,7 +99,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_streams_count_lists_its_starts,
         },
         Scenario {
-            name: "streams: three fixes whose code ended short for quiet, one let go at its time and held, one stopped while kept open and held, and one let go and dropped, hold no start in their stream's list; a stop of each held one finds no live agent, and the stream counts its one live fix alone",
+            name: "streams: three fixes whose code ended short for quiet, one let go at its time, one stopped while kept open, and one let go and dropped, hold no start in their stream's list; a stop of each that stands finds no live agent, and the stream counts its one live fix alone",
             cites: &["43", "56", "70"],
             run: quiet_ends_hold_nothing,
         },
@@ -149,7 +149,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_scripted_title,
         },
         Scenario {
-            name: "streams: A held stage and a waiting one in one stream: work, bounded at one and running one, gives a fix whose code waits for room in its queue, short of its room at its bound of one, and a fix launched with --hold code in its waiting_on_caller, on hold with its words and since when, and personal gives neither",
+            name: "streams: A stage that waits on its caller and one that waits for room: work, bounded at one and running one, gives a fix whose code waits for room in its queue, short of its room at its bound of one, and a chore whose kind has code wait in its waiting_on_caller, on its caller with since when, and personal gives neither",
             cites: &["56", "143"],
             run: a_streams_stages_on_their_callers,
         },
@@ -924,10 +924,6 @@ fn quiet_ends_hold_nothing(_: &()) -> Outcome {
     for id in &quiet {
         ensure!(!live(&world, id), "{id}'s agent is still live");
     }
-    for id in &quiet[..2] {
-        let held = world.engine.hold(id, HoldOn::Waiting, "wait", None, None);
-        ensure!(held.refusal().is_none(), "the hold of {id}: {held:?}");
-    }
     let dropped = world.engine.drop_place(&quiet[2], false);
     ensure!(
         dropped.refusal().is_none(),
@@ -1425,29 +1421,21 @@ fn a_streams_stages_on_their_callers(_: &()) -> Outcome {
         }),
     );
     world.host.set_stream("personal", Some(Stream::default()));
-    let in_work = |name: &str, hold: bool| -> Result<PlaceId, String> {
+    world.has_wait("chore", &["code"]);
+    let in_work = |kind: &str, name: &str| -> Result<PlaceId, String> {
         launched(&world.engine.launch(&Launch {
             stream: Some("work".into()),
-            hold: if hold { vec!["code".into()] } else { vec![] },
-            hold_words: if hold {
-                std::collections::BTreeMap::from([(
-                    "code".to_string(),
-                    "read the plan first".to_string(),
-                )])
-            } else {
-                std::collections::BTreeMap::new()
-            },
-            ..launch("fix", name, Some("x"))
+            ..launch(kind, name, Some("x"))
         }))?;
-        let id = World::id("fix", name);
+        let id = World::id(kind, name);
         world.settle(&id);
         Ok(id)
     };
-    let running = in_work("running", false)?;
+    let running = in_work("fix", "running")?;
     let since = world.host.now();
-    let held = in_work("held", true)?;
+    let held = in_work("chore", "asks")?;
     world.host.advance(30);
-    let waiting = in_work("waiting", false)?;
+    let waiting = in_work("fix", "waiting")?;
     ensure!(
         world
             .stage_state(&running, "code")
@@ -1459,8 +1447,11 @@ fn a_streams_stages_on_their_callers(_: &()) -> Outcome {
             world.stage_state(&held, "code"),
             world.stage_state(&waiting, "code")
         ),
-        (Some(StageState::OnHold), Some(StageState::WaitingForRoom)),
-        "the held fix's code and the waiting one's"
+        (
+            Some(StageState::WaitingOnCaller),
+            Some(StageState::WaitingForRoom)
+        ),
+        "the chore's code and the waiting one's"
     );
     let work = stream_status(&world, "work")?;
     ensure_eq!(
@@ -1484,8 +1475,8 @@ fn a_streams_stages_on_their_callers(_: &()) -> Outcome {
             stage: "code".into(),
             label: None,
             priority: 0,
-            waits: StageWait::Hold {
-                words: Some("read the plan first".into()),
+            waits: StageWait::Caller {
+                words: Some("its kind has code wait for its caller".into()),
                 since: Some(since),
             },
         }],

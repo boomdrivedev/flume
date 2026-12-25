@@ -69,7 +69,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_agent_the_terminal_restores_after_its_own_restart,
         },
         Scenario {
-            name: "restart: every retry of a talk beside the agent left in its pane waits while it stands, a second and one after a hold among them, never begun or lost",
+            name: "restart: every retry of a talk beside the agent left in its pane waits while it stands, a second among them, never begun or lost",
             cites: &["31", "49", "77"],
             run: every_retry_beside_a_left_agent,
         },
@@ -719,17 +719,6 @@ fn every_retry_beside_a_left_agent(_: &()) -> Outcome {
             begun.then(|| (talk(1), CarryCause::Lost)),
             format!("what talk, begun {begun}, waits to carry after a second retry")
         );
-        taken(&world.engine().hold(
-            &id,
-            HoldOn::Stage {
-                stage: "talk".into(),
-            },
-            "not yet",
-            None,
-            None,
-        ))?;
-        retry_talk(&world, &id, None, false)?;
-        waits("a hold's retry")?;
         world.terminal.kill(&talk(1));
         world.settle(&id);
         ensure_eq!(

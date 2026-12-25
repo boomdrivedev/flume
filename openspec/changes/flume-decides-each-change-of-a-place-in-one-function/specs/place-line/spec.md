@@ -43,7 +43,7 @@ The state SHALL be the first of: being made; landed, dropped or done; stalled; h
 
 #### Scenario: Hibernated waiting on its answer
 
-- **WHEN** a place's code agent, kept open for its answer, hibernated at the end of its time
+- **WHEN** a place's code agent, kept open for its answer, hibernated at the end of its time, and the place's stall bound has not passed
 - **THEN** its line's state is `waiting on an answer` (42, 212)
 
 #### Scenario: An agent flume cannot read

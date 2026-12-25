@@ -731,13 +731,8 @@ fn the_place_launched_for_a_send(_: &()) -> Outcome {
         "the new place's kind's version, repository, base, stream, priority, recipients and drive"
     );
     ensure!(
-        place.hold.is_empty()
-            && !place.hold_submission
-            && place.hold_words.is_empty()
-            && place.settings.is_empty()
-            && place.mark.is_none()
-            && place.params.is_none(),
-        "the new place holds a setting, hold, mark or parameters of its own: {place:?}"
+        place.settings.is_empty() && place.mark.is_none() && place.params.is_none(),
+        "the new place holds a setting, mark or parameters of its own: {place:?}"
     );
     ensure_eq!(
         place.notes_of,

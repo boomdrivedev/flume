@@ -93,21 +93,18 @@ fn dropped(world: &World, id: &PlaceId) -> Result<Tidied, String> {
     }
 }
 
-/// A launch of the fix named `name` with its stage held, so it never
-/// delivers or lands.
-fn held_fix(name: &str) -> Launch {
-    Launch {
-        hold: vec!["code".into()],
-        ..launch("fix", name, Some("x"))
-    }
+/// A launch of the fix named `name`.
+fn fix(name: &str) -> Launch {
+    launch("fix", name, Some("x"))
 }
 
-/// A fix named `name` launched with its stage held, a commit made on its
-/// branch, and the fix dropped and tidied, its branch kept: the place and
-/// the branch's head.
+/// A fix named `name`, whose kind has code wait for its caller so that it
+/// delivers nothing, launched, a commit made on its branch, and the fix
+/// dropped and tidied, its branch kept: the place and the branch's head.
 fn kept(world: &World, name: &str) -> Result<(PlaceId, Revision), String> {
     let id = World::id("fix", name);
-    launched(&world.engine.launch(&held_fix(name)))?;
+    world.has_wait("fix", &["code"]);
+    launched(&world.engine.launch(&fix(name)))?;
     world.settle(&id);
     let branch = format!("fix/{name}");
     let head = world.commit(&branch, &["fixed.rs"]);
@@ -160,7 +157,7 @@ fn a_removed_branch_takes_its_record_with_it(_: &()) -> Outcome {
     let (id, _) = kept(&world, "one")?;
     ensure!(record(&world, "fix/one").is_some(), "no record of fix/one");
     world.git.delete_branch(REPOSITORY, "fix/one");
-    launched(&world.engine.launch(&held_fix("one")))?;
+    launched(&world.engine.launch(&fix("one")))?;
     world.settle(&id);
     let tidy = dropped(&world, &id)?;
     ensure_eq!(tidy.removed, vec![id.clone()], "the places removed");
@@ -173,12 +170,11 @@ fn a_removed_branch_takes_its_record_with_it(_: &()) -> Outcome {
     Ok(())
 }
 
-/// A launch of the fix named `name`, its stage held, naming `head` to take
-/// up.
+/// A launch of the fix named `name`, naming `head` to take up.
 fn taking_up(name: &str, head: &Revision) -> Launch {
     Launch {
         take_up: Some(head.clone()),
-        ..held_fix(name)
+        ..fix(name)
     }
 }
 
@@ -210,6 +206,7 @@ fn nothing_made(
 fn a_kept_branch_taken_up_at_its_head(_: &()) -> Outcome {
     let world = World::new();
     let (id, head) = kept(&world, "one")?;
+    world.has_wait("fix", &[]);
     let place = launched(&world.engine.launch(&Launch {
         take_up: Some(head.clone()),
         ..launch("fix", "one", Some("x"))
@@ -271,7 +268,7 @@ fn no_head_named(_: &()) -> Outcome {
     let world = World::new();
     let (id, head) = kept(&world, "one")?;
     let before = record(&world, "fix/one");
-    let reason = refused(&world.engine.launch(&held_fix("one")))?;
+    let reason = refused(&world.engine.launch(&fix("one")))?;
     ensure!(
         reason.contains("fix/one") && reason.contains(&head.0),
         "the refusal names not the branch and its head: {reason}"
@@ -306,7 +303,7 @@ fn a_branch_flume_did_not_keep(_: &()) -> Outcome {
         "the refusal names not the branch flume did not keep: {reason}"
     );
     nothing_made(&world, &id, 0, "fix/one", &head, &None)?;
-    let reason = refused(&world.engine.launch(&held_fix("one")))?;
+    let reason = refused(&world.engine.launch(&fix("one")))?;
     ensure_eq!(
         reason,
         "the branch fix/one already exists",

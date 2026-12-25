@@ -249,11 +249,6 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: the_answerers_waiting_places,
         },
         Scenario {
-            name: "end delivery: the inbox gives a held question with the hold's words, since when and its bound, and the next inbox gives it the same",
-            cites: &["43", "130"],
-            run: a_held_question_in_the_inbox,
-        },
-        Scenario {
             name: "end delivery: a stop-short's notice is one line naming ops, the place, its brief's first line cut at 60 characters, construct needing an answer, and flume inbox as ops, its key and its confirm in what the inbox gives",
             cites: &["43", "S94", "95"],
             run: a_stop_shorts_notice,
@@ -1071,7 +1066,12 @@ fn an_end_handed_on_once_its_recipient_waits(_: &()) -> Outcome {
     world.terminal.add_session("ops", AgentState::Asking);
     let mut fix = launch("fix", "one", Some("mend it"));
     fix.recipients = vec!["ops".into()];
-    fix.hold_submission = true;
+    // A fix of a kind that does not land waits on its caller once code
+    // delivered, so its end alone is pending.
+    let code = stage("code", Some(Deliverable::Commits), "{{brief}}");
+    world
+        .kinds
+        .set_kinds(REPOSITORY, vec![kind("fix", false, vec![code])]);
     launched(&world.engine.launch(&fix))?;
     let id = World::id("fix", "one");
     world.settle(&id);
@@ -1154,7 +1154,7 @@ fn a_watch_reads_the_deliveries_once(_: &()) -> Outcome {
     for name in names {
         let mut fix = launch("fix", name, Some("mend it"));
         fix.recipients = vec!["ops".into()];
-        fix.hold_submission = true;
+        world.queue.plan_submits(vec![Plan::Hold]);
         launched(&world.engine().launch(&fix))?;
         let id = World::id("fix", name);
         world.settle(&id);
@@ -2532,7 +2532,6 @@ fn a_question_collected_then_a_restart(_: &()) -> Outcome {
         ),
         "the stop-short"
     );
-    ensure!(place.hold.is_none(), "a hold given: {:?}", place.hold);
     ensure!(
         waiting(&world.engine().inbox("planner", None, true))?.is_empty(),
         "another recipient's inbox gives the place"
@@ -2601,44 +2600,6 @@ fn the_answerers_waiting_places(_: &()) -> Outcome {
         Some(construct_short()),
         "the stop-short's key"
     );
-    Ok(())
-}
-
-fn a_held_question_in_the_inbox(_: &()) -> Outcome {
-    let world = World::new();
-    east_and_west(&world);
-    answerer_behind(&world, "east");
-    let (id, _) = asks_in_east(&world, &["east/planner"], None)?;
-    world.host.advance(60);
-    let held_at = world.host.now();
-    let words = "east-planner has it";
-    let answer = world
-        .engine
-        .hold(&id, HoldOn::Waiting, words, Some(60 * 60), None);
-    ensure!(
-        answer.refusal().is_none(),
-        "the hold was refused: {answer:?}"
-    );
-    let due = Some(Hold {
-        on: HoldOn::Waiting,
-        words: Some(words.into()),
-        since: held_at,
-        bound: Some(60 * 60),
-        lapsed: None,
-        by: None,
-    });
-    for read in ["the first", "the next"] {
-        let waits = waiting(&world.engine.inbox("east/planner", None, true))?;
-        let place = waits
-            .iter()
-            .find(|place| place.place == id)
-            .ok_or(format!("{read} inbox gives no waiting place: {waits:?}"))?;
-        ensure_eq!(
-            place.hold.clone(),
-            due.clone(),
-            "the hold {read} inbox gives"
-        );
-    }
     Ok(())
 }
 
@@ -2776,7 +2737,6 @@ fn a_restarted_sessions_words(_: &()) -> Outcome {
         format!("Its agent is kept open for the answer until {until}."),
         "- answer it, naming its key: flume retry change--plan --stage construct --answers stage/construct/1/ended-short --words \"<answer>\"".to_string(),
         "  or, while its agent is kept open: flume message change--plan --answers stage/construct/1/ended-short \"<answer>\"".to_string(),
-        "- hold the move with your words, saying who has it: flume hold change--plan \"<words>\" --waiting --for <time>".to_string(),
         "- leave it: once it stalls, the answerer behind its stream has it.".to_string(),
     ] {
         ensure!(words.contains(&said), "{said:?} not in the words:\n{words}");

@@ -7,7 +7,7 @@
 
 use super::account_pools::{begun_fix, fill_first_at_homes, home, stops_at_limit, UNREACHED};
 use super::base_places::spring_mended;
-use super::settling::{archive, change_at_verify, deliver_fix, fix_begun};
+use super::settling::{change_at_verify, deliver_fix, fix_begun};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{Answer, Retry, KEEP_OPEN};
@@ -25,11 +25,6 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "fix round: a finding's words outlive a start that never began",
             cites: &["117", "42"],
             run: a_findings_words_outlive_a_start,
-        },
-        Scenario {
-            name: "fix round: a hold keeps the words of a send-back",
-            cites: &["117", "50", "175"],
-            run: a_hold_keeps_the_words,
         },
         Scenario {
             name: "fix round: flume's own fresh start keeps the words of a send-back",
@@ -220,44 +215,6 @@ fn a_findings_words_outlive_a_start(_: &()) -> Outcome {
     in_order(&prompt_of(&world, &id, 1, 3)?, &[findings])
 }
 
-fn a_hold_keeps_the_words(_: &()) -> Outcome {
-    let world = World::new();
-    let id = change_at_verify(&world, "plan")?;
-    world.queue.plan_submits(vec![Plan::Hold, Plan::Hold]);
-    archive(&world, "plan");
-    world.settle(&id);
-    ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
-    let on = HoldOn::Stage {
-        stage: "code".into(),
-    };
-    let answer = world
-        .engine
-        .hold(&id, on.clone(), "Wait for the review.", None, None);
-    ensure!(answer.refusal().is_none(), "the hold: {answer:?}");
-    world
-        .queue
-        .decide(REPOSITORY, "change/plan", Plan::Fail(FAILED.into()));
-    let opened = world.terminal.log.count("open");
-    world.settle(&id);
-    world.settle(&id);
-    ensure_eq!(
-        (
-            world.stage_state(&id, "code"),
-            world.terminal.log.count("open")
-        ),
-        (Some(StageState::OnHold), opened),
-        "code, sent back under its hold, and the agents opened"
-    );
-    ensure!(
-        world
-            .held(&id)
-            .is_some_and(|held| held.holds.iter().any(|hold| hold.on == on)),
-        "the hold does not stand"
-    );
-    retried(&world, &id, "code", None)?;
-    in_order(&prompt_of(&world, &id, 1, 2)?, &[FAILED])
-}
-
 fn flumes_own_start_keeps_the_words(_: &()) -> Outcome {
     let world = World::new();
     fill_first_at_homes(&world);
@@ -429,8 +386,10 @@ fn an_agent_kept_open_takes_the_answer(_: &()) -> Outcome {
 
 fn words_for_the_submission(_: &()) -> Outcome {
     let world = World::new();
-    let mut fix = launch("fix", "one", Some("mend it"));
-    fix.hold_submission = true;
+    let fix = launch("fix", "one", Some("mend it"));
+    world
+        .queue
+        .plan_submits(vec![Plan::Refuse("the queue is closed".into())]);
     launched(&world.engine.launch(&fix))?;
     let id = World::id("fix", "one");
     world.settle(&id);
@@ -450,12 +409,10 @@ fn words_for_the_submission(_: &()) -> Outcome {
         );
     }
     ensure!(
-        world
-            .held(&id)
-            .is_some_and(|held| held.submission_hold().is_some()),
-        "the submission's hold does not stand"
+        world.held(&id).is_some_and(|held| held.waiting.is_some()),
+        "the place no longer waits on its caller"
     );
-    ensure_eq!(world.queue.log.count("submit"), 0, "submissions");
+    ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
     Ok(())
 }
 

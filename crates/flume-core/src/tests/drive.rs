@@ -552,7 +552,7 @@ fn a_lost_waits_question_is_keyed_by_its_wait() {
     let on = WaitingOn {
         act: Act::Retry,
         stage: None,
-        why: Waits::OnHold,
+        why: Waits::Submission,
         since: Some(SINCE),
         words: None,
         open_until: None,
@@ -560,7 +560,7 @@ fn a_lost_waits_question_is_keyed_by_its_wait() {
     };
     assert_eq!(
         wait_key(&on).as_deref(),
-        Some("wait/on_hold/submission/1764494400")
+        Some("wait/submission/submission/1764494400")
     );
     // A wait flume has not read the time of asks nothing.
     assert_eq!(wait_key(&WaitingOn { since: None, ..on }), None);
@@ -573,23 +573,26 @@ fn a_lost_waits_question_is_keyed_by_its_wait() {
 }
 
 #[test]
-fn a_holds_question_says_its_words() {
-    let mut document = waiting(Waits::OnHold, Some("waiting on the schema card"));
-    document.stages[0].state = StageState::OnHold;
+fn the_question_of_a_stage_that_its_kind_has_wait_says_so() {
+    let mut document = waiting(
+        Waits::KindWaits,
+        Some("its kind has code wait for its caller"),
+    );
+    document.stages[0].state = StageState::WaitingOnCaller;
     let asked = questions(&document);
     assert_eq!(asked.len(), 1, "{asked:?}");
-    assert_eq!(asked[0].key, "wait/on_hold/code/1764494400");
+    assert_eq!(asked[0].key, "wait/kind_waits/code/1764494400");
     assert_eq!(
         asked[0].words.as_deref(),
-        Some("held: waiting on the schema card")
+        Some("waiting for a retry: its kind has code wait for its caller")
     );
     // Words past the schema's bound are cut at it.
-    let long = waiting(Waits::OnHold, Some(&"w".repeat(9000)));
+    let long = waiting(Waits::Unready, Some(&"w".repeat(9000)));
     let words = questions(&long)[0].words.clone().expect("its words");
     assert_eq!(words.chars().count(), 8000);
-    assert!(words.starts_with("held: w"), "{words}");
+    assert!(words.starts_with("not ready: w"), "{words}");
     // The line gives the reason the same word.
-    assert_eq!(crate::wait_word(Waits::OnHold), "held");
+    assert_eq!(crate::wait_word(Waits::KindWaits), "waiting for a retry");
 }
 
 /// The milliseconds a UUID version 7 holds.
@@ -697,7 +700,7 @@ fn a_stop_short_waited_on_takes_every_move() {
         moves(&document),
         vec![(
             "stage/code/1/ended-short".to_string(),
-            words(&["answer", "retry", "hold", "drop"])
+            words(&["answer", "retry", "drop"])
         )],
         "the stop-short is the wait's question, and the wait asks none of its own"
     );
@@ -708,179 +711,31 @@ fn a_stop_short_waited_on_takes_every_move() {
 }
 
 #[test]
-fn a_lost_waits_question_takes_retry_hold_and_drop() {
+fn a_lost_waits_question_takes_retry_and_drop() {
     let mut document = waiting(Waits::Lost, None);
     document.stages[0].state = StageState::Lost;
     assert_eq!(
         moves(&document),
         vec![(
             "wait/lost/code/1764494400".to_string(),
-            words(&["retry", "hold", "drop"])
+            words(&["retry", "drop"])
         )]
     );
     // A dialog, and a delivered last stage of a kind that does not land,
-    // take a hold and a drop.
+    // take a drop alone.
     for (act, why) in [(Act::Answer, Waits::Dialog), (Act::Done, Waits::Delivered)] {
         let mut document = waiting(why, None);
         let on = &mut document.waiting.as_mut().expect("its wait").on;
         on.act = act;
-        assert_eq!(moves(&document)[0].1, words(&["hold", "drop"]), "{why:?}");
+        assert_eq!(moves(&document)[0].1, words(&["drop"]), "{why:?}");
     }
 }
 
 #[test]
-fn a_holds_question_takes_retry_and_drop() {
-    let mut document = waiting(Waits::OnHold, Some("waiting on the schema card"));
-    document.stages[0].state = StageState::OnHold;
+fn a_kinds_wait_takes_retry_and_drop() {
+    let mut document = waiting(Waits::KindWaits, None);
+    document.stages[0].state = StageState::WaitingOnCaller;
     assert_eq!(moves(&document)[0].1, words(&["retry", "drop"]));
-}
-
-/// A hold on the waiting move of `document`, with `words`, put by
-/// `member-7f3a` at `SINCE + 60`, lapsed at `lapsed`.
-fn waiting_hold(document: &mut HeldState, words: &str, lapsed: Option<Seconds>) {
-    document.holds.push(Hold {
-        on: HoldOn::Waiting,
-        words: Some(words.into()),
-        since: SINCE + 60,
-        bound: lapsed.map(|_| 60),
-        lapsed,
-        by: Some("member-7f3a".into()),
-    });
-}
-
-#[test]
-fn a_held_waits_question_holds_its_hold_and_takes_no_hold() {
-    let mut document = waiting(Waits::Lost, None);
-    document.stages[0].state = StageState::Lost;
-    waiting_hold(&mut document, "on the person's desk", None);
-    let asked = questions(&document);
-    assert_eq!(asked.len(), 1, "{asked:?}");
-    assert_eq!(asked[0].moves, words(&["retry", "drop"]));
-    assert_eq!(
-        asked[0].words.as_deref(),
-        Some("lost"),
-        "the wait's own words"
-    );
-    assert_eq!(
-        asked[0].hold,
-        Some(HoldFacts {
-            words: "on the person's desk".into(),
-            by: Some("member-7f3a".into()),
-            at: rfc3339_of(SINCE + 60),
-            ended: None,
-        })
-    );
-    // A dialog held takes a drop alone.
-    let mut dialog = waiting(Waits::Dialog, None);
-    dialog.waiting.as_mut().expect("its wait").on.act = Act::Answer;
-    waiting_hold(&mut dialog, "east-planner has it", None);
-    assert_eq!(moves(&dialog)[0].1, words(&["drop"]));
-    // The stop-short the place waits on holds the hold, and takes no hold.
-    let mut stopped = stopped_short();
-    waiting_hold(&mut stopped, "east-planner has it", None);
-    let asked = questions(&stopped);
-    assert_eq!(asked[0].moves, words(&["answer", "retry", "drop"]));
-    assert_eq!(
-        asked[0].hold.as_ref().map(|hold| hold.words.as_str()),
-        Some("east-planner has it")
-    );
-    // A hold that lapsed stands no more: the question takes a hold again,
-    // and keeps the last hold put on it.
-    let mut lapsed = waiting(Waits::Lost, None);
-    lapsed.stages[0].state = StageState::Lost;
-    waiting_hold(&mut lapsed, "for an hour", Some(SINCE + 120));
-    let asked = questions(&lapsed);
-    assert_eq!(asked[0].moves, words(&["retry", "hold", "drop"]));
-    assert_eq!(
-        asked[0].hold.as_ref().map(|hold| hold.words.as_str()),
-        Some("for an hour")
-    );
-}
-
-#[test]
-fn a_hold_on_a_question_is_an_event_of_its_own() {
-    let mut document = waiting(Waits::Lost, None);
-    document.stages[0].state = StageState::Lost;
-    let store = flume_fakes::FakeDriveStore::default();
-    store.seed(&[launched_of(&document, store.speaks(WAITS)).expect("a launch")]);
-    let first = asked_of(&bring_into_line(&store, &document));
-    let (_, id, _, _) = first[0].clone();
-    // A hold on the wait: its hold, by the question's id, and the moves
-    // without a hold; the question is not asked again.
-    waiting_hold(&mut document, "on the person's desk", None);
-    let held = bring_into_line(&store, &document);
-    assert!(
-        matches!(
-            held.as_slice(),
-            [Event::QuestionHeld(hold), Event::QuestionMovesChanged(_)]
-                if hold.question.0 == id && hold.words == "on the person's desk"
-                    && hold.by.as_deref() == Some("member-7f3a")
-        ),
-        "{held:?}"
-    );
-    assert_eq!(
-        changed_of(&held),
-        vec![(id.clone(), words(&["retry", "drop"]))]
-    );
-    assert_eq!(bring_into_line(&store, &document), vec![]);
-    let place = store.place(ONE).expect("the store").expect("the place");
-    assert_eq!(
-        place.questions[0]
-            .hold
-            .as_ref()
-            .map(|hold| hold.words.as_str()),
-        Some("on the person's desk")
-    );
-    // The hold lapses at its bound: its end, at the lapse, and the moves
-    // with a hold again; the question keeps the hold's words.
-    document.holds[0].lapsed = Some(SINCE + 120);
-    let lapsed = bring_into_line(&store, &document);
-    assert!(
-        matches!(
-            lapsed.as_slice(),
-            [Event::QuestionHoldEnded(ended), Event::QuestionMovesChanged(_)]
-                if ended.question.0 == id && ended.at.0 == rfc3339_of(SINCE + 120)
-        ),
-        "{lapsed:?}"
-    );
-    assert_eq!(bring_into_line(&store, &document), vec![]);
-    let hold = store
-        .place(ONE)
-        .expect("the store")
-        .expect("the place")
-        .questions[0]
-        .hold
-        .clone()
-        .expect("its hold");
-    assert_eq!(
-        (hold.words.as_str(), hold.ended),
-        ("on the person's desk", Some(rfc3339_of(SINCE + 120)))
-    );
-    // A later hold stands; an act that ends it, as a retry does, ends it in
-    // the store at the run that reads it.
-    document.holds[0] = Hold {
-        since: SINCE + 180,
-        lapsed: None,
-        bound: None,
-        words: Some("on the planner's desk".into()),
-        ..document.holds[0].clone()
-    };
-    let later = bring_into_line(&store, &document);
-    assert!(
-        matches!(later.as_slice(), [Event::QuestionHeld(hold), Event::QuestionMovesChanged(_)]
-            if hold.words == "on the planner's desk"),
-        "{later:?}"
-    );
-    document.holds.clear();
-    let gone = bring_into_line(&store, &document);
-    assert!(
-        matches!(
-            gone.as_slice(),
-            [Event::QuestionHoldEnded(ended), Event::QuestionMovesChanged(_)]
-                if ended.question.0 == id && ended.at.0 == AT
-        ),
-        "{gone:?}"
-    );
 }
 
 #[test]
@@ -1051,7 +906,7 @@ fn a_questions_id_is_kept_as_its_moves_change() {
     assert_eq!(asked.len(), 1, "{first:?}");
     let (_, id, at, takes) = asked[0].clone();
     assert_eq!(millis_of(&id), SINCE * 1000, "the end's reading");
-    assert_eq!(takes, words(&["answer", "retry", "hold", "drop"]));
+    assert_eq!(takes, words(&["answer", "retry", "drop"]));
 
     // The stop-short answered, a fresh agent carrying the answer: the
     // question is answered by its id, and then takes no move; it is not

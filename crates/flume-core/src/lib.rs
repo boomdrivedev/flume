@@ -710,9 +710,6 @@ mod tests {
             every_stage: Settings::default(),
             repository_settings: KindSettings::default(),
             repository_agents: Settings::default(),
-            hold: vec![],
-            hold_submission: false,
-            hold_words: BTreeMap::new(),
             recipients: vec![],
             recipients_from: None,
             stream: flume_seams::StreamHeld {

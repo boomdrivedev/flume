@@ -555,7 +555,7 @@ impl Engine {
     }
 
     /// Reads the move that a live place waits on its caller for, and
-    /// records it stalled once its bound has passed under no hold's words
+    /// records it stalled once its bound has passed
     /// (a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes).
     /// A base place's wait is read now, from the live places on its branch.
     fn stall(&self, id: &PlaceId) {
@@ -801,8 +801,8 @@ impl Engine {
     /// Starts a live place's first stage that never started, as its launch
     /// would have: its launch's start wrote nothing, because flume's store
     /// refused the start's run or its wait for room, so no stage is current
-    /// and the first stands not reached. A hold that names it, or its
-    /// waiting on its caller, holds it instead. So the settle after the
+    /// and the first stands not reached. Where its kind has it wait for its
+    /// caller, it waits instead. So the settle after the
     /// store takes commits again reads the start, or the wait, again
     /// (a-settle-starts-a-live-places-first-stage-that-its-launch-did-not-start,
     /// flume-confirms-an-outcome-only-once-it-acted-on-it,
@@ -828,8 +828,8 @@ impl Engine {
                 return Step::Keep(None);
             }
             let declared = held.declared(0);
-            if held.hold_on(&declared.name).is_some() || declared.waits {
-                held.stages[0].state = StageState::OnHold;
+            if declared.waits {
+                held.stages[0].state = StageState::WaitingOnCaller;
                 return Step::Write(Some(false));
             }
             Step::Keep(Some(true))
@@ -848,8 +848,7 @@ impl Engine {
     /// unless it waits on its caller's word
     /// (a-delivered-stage-ends-once-its-agent-is-quiet-and-the-next-stage-follows).
     /// After a repetition delivered its group with a task still unticked,
-    /// starts the same stage again, waiting for room like any start,
-    /// unless a hold names it
+    /// starts the same stage again, waiting for room like any start
     /// (a-repeating-stage-works-one-task-group-at-a-time). The update reads
     /// the current stage again, and nothing starts unless it still stands
     /// delivered, finished or repeating there. A settle beside this one may
@@ -873,10 +872,6 @@ impl Engine {
                 return Step::Keep(None);
             }
             if ended.state == StageState::Repeating {
-                if held.hold_on(&ended.name).is_some() {
-                    held.stages[index].state = StageState::OnHold;
-                    return Step::Write(None);
-                }
                 return Step::Keep(Some(index));
             }
             let next = index + 1;
@@ -884,8 +879,8 @@ impl Engine {
                 return Step::Keep(None);
             }
             let declared = held.declared(next);
-            if held.hold_on(&declared.name).is_some() || declared.waits {
-                held.stages[next].state = StageState::OnHold;
+            if declared.waits {
+                held.stages[next].state = StageState::WaitingOnCaller;
                 return Step::Write(None);
             }
             Step::Keep(Some(next))

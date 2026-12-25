@@ -80,8 +80,7 @@ pub(crate) enum Pending {
     /// the wait it holds is not the one its branch's places give now.
     Base,
     /// A time it waits on has come: the move it waits on its caller for
-    /// waited its stall's bound, a hold on that move passed its bound, or
-    /// a stall an earlier flume recorded has its answerer unread.
+    /// waited its stall's bound, or a stall an earlier flume recorded has its answerer unread.
     Time,
     /// An end of it waits to be handed on by its place's settle: an end
     /// with recipients whose delivery the host's deliveries do not hold
@@ -135,7 +134,7 @@ pub(crate) fn pending(
     if submission_in_flight(held)
         || !submission.earlier.is_empty()
         || submission.cut_off
-        || (submission.due && held.submission_hold().is_none() && held.live_start().is_none())
+        || (submission.due && held.live_start().is_none())
     {
         return Some(Pending::Submission);
     }
@@ -266,7 +265,7 @@ fn kept_open_unclosed(held: &HeldState) -> bool {
 
 /// Whether a time the place waits on has come at `now`, as the settle's
 /// reading of the stall reads it: the move it waits on its caller for,
-/// read again at the clock, recorded stalled, a hold on that move lapsed,
+/// read again at the clock, recorded stalled,
 /// or a stall an earlier flume recorded read for its answerer; a base
 /// place's move read with `on_branch` places on its branch. Read on a
 /// copy, so nothing is written and no answerer is asked.
@@ -274,7 +273,7 @@ fn time_come(held: &HeldState, now: Seconds, on_branch: Option<usize>) -> bool {
     let mut next = held.clone();
     read_stall(&mut next, now, on_branch, &|_| None);
     let stalled = |held: &HeldState| held.waiting.as_ref().is_some_and(|waiting| waiting.stalled);
-    next.ends != held.ends || next.holds != held.holds || stalled(&next) != stalled(held)
+    next.ends != held.ends || stalled(&next) != stalled(held)
 }
 
 /// Whether a change in `held`'s merge queue can move it: a live place

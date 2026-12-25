@@ -449,13 +449,18 @@ impl Engine {
                 ))
             })?,
         };
+        if offered.hold_submission {
+            return Err(Lack::Kind.of(
+                "the offer asks for its submission to be held, and work has no hold: name the work that comes first, or the promotion policy manual"
+                    .into(),
+            ));
+        }
         Ok(Launch {
             repository: folder,
             kind: offered.kind.clone(),
             name: offered.name.clone(),
             base,
             brief: (!offered.brief.is_empty()).then(|| offered.brief.clone()),
-            hold_submission: offered.hold_submission,
             priority: offered.priority,
             priority_from: PriorityFrom::Offer,
             stream: offered.stream.clone(),

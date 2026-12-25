@@ -538,9 +538,9 @@ impl Engine {
 /// The words a session flume did not start is given at its start, as its
 /// added context, from the inbox it ran there: each end the inbox
 /// collected, and each place that waits on the session with the
-/// question, its key, its agent kept open and until when, and the three
+/// question, its key, its agent kept open and until when, and the two
 /// ways on: answer it with the key, by a retry or, while its agent is kept
-/// open, a message; hold the move with words; or leave it to the answerer
+/// open, a message; or leave it to the answerer
 /// behind its stream at its stall; and, beside those, each delivery it
 /// could not hand over and each store it could not read. None where the
 /// inbox gives nothing, a store unread or not, as where flume does not
@@ -626,7 +626,7 @@ pub fn unread_lines(
 
 /// One waiting place in [`session_words`]: what it waits on and since
 /// when, the question by its key, its agent kept open or let go, its hold,
-/// and the three ways on.
+/// and the ways on.
 fn waiting_words(place: &WaitingPlace) -> Vec<String> {
     let short = format!("{}--{}", place.kind, place.name);
     let on = &place.waiting_on;
@@ -675,17 +675,6 @@ fn waiting_words(place: &WaitingPlace) -> Vec<String> {
             closed.at
         ));
     }
-    if let Some(hold) = &place.hold {
-        let bound = hold
-            .bound
-            .map(|bound| format!(" for {bound} seconds"))
-            .unwrap_or_default();
-        lines.push(format!(
-            "The move is on hold since {}{bound}: {}",
-            hold.since,
-            hold.words.as_deref().unwrap_or("(no words)")
-        ));
-    }
     lines.push("Ways on:".into());
     let answers = place
         .stop_short
@@ -717,9 +706,6 @@ fn waiting_words(place: &WaitingPlace) -> Vec<String> {
             lines.push(format!("- make the move: flume retry {short} --submission"));
         }
     }
-    lines.push(format!(
-        "- hold the move with your words, saying who has it: flume hold {short} \"<words>\" --waiting --for <time>"
-    ));
     lines.push("- leave it: once it stalls, the answerer behind its stream has it.".into());
     lines
 }
@@ -742,7 +728,7 @@ fn waits_on(held: &HeldState, recipient: &str) -> Option<WaitingPlace> {
         .and_then(|stop_short| stop_short.addressee.as_deref())
         == Some(recipient);
     // A stall of this move, not of one the place made before it: its
-    // since is the move's, or a lapsed hold's after it.
+    // since is the move's.
     let answered = held.ends.iter().any(|end| {
         matches!(
             &end.of,
@@ -762,7 +748,6 @@ fn waits_on(held: &HeldState, recipient: &str) -> Option<WaitingPlace> {
         brief: place.brief_line().map(str::to_string),
         waiting_on: on.clone(),
         stop_short,
-        hold: held.waiting_hold().cloned(),
     })
 }
 
@@ -932,7 +917,6 @@ mod tests {
                     key: "stage/construct/1/ended-short".parse().unwrap(),
                     addressee: Some("east/ops".into()),
                 }),
-                hold: None,
             }],
             messages: vec![],
             left_owed: vec![],

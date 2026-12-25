@@ -25,9 +25,9 @@ use std::collections::BTreeMap;
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
         Scenario {
-            name: "list: a fix whose code agent works and a change whose construct is on hold give `change--two · construct · held · waits on its caller` and `fix--one · code · working` under their repository",
+            name: "list: a fix whose code agent works and a change whose kind has construct wait give `change--two · construct · waiting for a retry · waits on its caller` and `fix--one · code · working` under their repository",
             cites: &["47", "56", "130", "200"],
-            run: a_working_fix_and_a_construct_on_hold,
+            run: a_working_fix_and_a_construct_that_waits,
         },
         Scenario {
             name: "list: a change@2 place at its code stage's second group names its stage with no group, run or tasks, and a place being made names no stage",
@@ -85,7 +85,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: s108_the_list_of_fifty_places,
         },
         Scenario {
-            name: "list: no stop-short's, hold's, readiness step's, failed submission's or agent's last words are in the list's JSON, and status gives each",
+            name: "list: no stop-short's, readiness step's, failed submission's or agent's last words are in the list's JSON, and status gives each",
             cites: &["12", "42", "47", "112", "200"],
             run: every_long_word_left_to_status,
         },
@@ -232,19 +232,21 @@ fn submitted(world: &World, name: &str) -> Result<PlaceId, String> {
     Ok(id)
 }
 
-fn a_working_fix_and_a_construct_on_hold(_: &()) -> Outcome {
+fn a_working_fix_and_a_construct_that_waits(_: &()) -> Outcome {
     let world = World::new();
     begun_fix(&world, "one")?;
-    launched(&world.engine.launch(&Launch {
-        hold: vec!["construct".into()],
-        ..launch("change", "two", Some("plan it"))
-    }))?;
+    world.has_wait("change", &["construct"]);
+    launched(
+        &world
+            .engine
+            .launch(&launch("change", "two", Some("plan it"))),
+    )?;
     world.settle(&World::id("change", "two"));
     let (places, _) = list(&world)?;
     ensure_eq!(
         lines(&places),
         vec![
-            "change--two · construct · held · waits on its caller".to_string(),
+            "change--two · construct · waiting for a retry · waits on its caller".to_string(),
             "fix--one · code · working".to_string(),
         ],
         "the places' lines"
@@ -757,11 +759,9 @@ fn s108_the_list_of_fifty_places(_: &()) -> Outcome {
     world
         .agent
         .set_asking(&World::identity("fix", "ask", "code", 1), Reading::Yes);
-    launched(&world.engine.launch(&Launch {
-        hold: vec!["code".into()],
-        ..launch("fix", "held", Some("x"))
-    }))?;
-    world.settle(&World::id("fix", "held"));
+    world.has_wait("chore", &["code"]);
+    launched(&world.engine.launch(&launch("chore", "waits", Some("x"))))?;
+    world.settle(&World::id("chore", "waits"));
     world.host.set_bound(Some(1));
     waiting_for_room(&world, "room")?;
     let repositories = [REPOSITORY, "/r/boats", "/r/docks"];
@@ -813,7 +813,10 @@ fn s108_the_list_of_fifty_places(_: &()) -> Outcome {
         ),
         ("fix--work", "fix--work · code · working"),
         ("fix--ask", "fix--ask · code · asking"),
-        ("fix--held", "fix--held · code · held · waits on its caller"),
+        (
+            "chore--waits",
+            "chore--waits · code · waiting for a retry · waits on its caller",
+        ),
         (
             "fix--room",
             "fix--room · code · waiting for room · waits on the host",
@@ -894,13 +897,6 @@ fn s108_the_list_of_fifty_places(_: &()) -> Outcome {
 fn every_long_word_left_to_status(_: &()) -> Outcome {
     let world = World::new();
     let (asked, _) = construct_asks(&world, "plan", &[], None)?;
-    launched(&world.engine.launch(&Launch {
-        hold: vec!["code".into()],
-        hold_words: [("code".to_string(), "after review".to_string())].into(),
-        ..launch("fix", "held", Some("x"))
-    }))?;
-    let held = World::id("fix", "held");
-    world.settle(&held);
     let unready = world.begun("notes", Some(Deliverable::Commits), "unready")?;
     let mut state = world.held(&unready).ok_or("no notes place")?;
     state.readiness.steps.push(ReadyStep {
@@ -922,7 +918,6 @@ fn every_long_word_left_to_status(_: &()) -> Outcome {
     let json = world.engine().list(false).to_json();
     let words = [
         (&asked, "Which design does the brief mean?"),
-        (&held, "after review"),
         (&unready, "no toolchain"),
         (&failed, "check failed"),
         (&worded, "done for now"),

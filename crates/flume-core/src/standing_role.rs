@@ -184,9 +184,9 @@ impl Engine {
             return Err(self.refuse_launch(id, reason));
         }
         let first = &held.place.kind.stages[0];
-        if held.hold_on(&first.name).is_some() || first.waits {
+        if first.waits {
             self.update(id, |held| {
-                held.stages[0].state = StageState::OnHold;
+                held.stages[0].state = StageState::WaitingOnCaller;
                 Step::Write(())
             });
         } else {

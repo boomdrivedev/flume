@@ -61,7 +61,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_repeating_stages_repetitions,
         },
         Scenario {
-            name: "telemetry: a place waiting on its caller under no hold's words past its bound stalls, its stall a record under its wait and its wait's span naming that it stalled",
+            name: "telemetry: a place waiting on its caller past its bound stalls, its stall a record under its wait and its wait's span naming that it stalled",
             cites: &["217", "130"],
             run: a_wait_that_stalls,
         },
@@ -79,11 +79,6 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "telemetry: a stage running an hour has its start's record under its span, the span not yet handed on",
             cites: &["217"],
             run: a_stage_running_now,
-        },
-        Scenario {
-            name: "telemetry: a caller's hold on the submission goes as a record under the place's span naming the move held, and no record holds the hold's words",
-            cites: &["217", "218", "47"],
-            run: a_hold_put,
         },
         Scenario {
             name: "telemetry: a line of flume's log goes as a warning in flume's own words",
@@ -731,32 +726,6 @@ fn a_stage_running_now(_: &()) -> Outcome {
         spans_named(&world, "code").is_empty(),
         "the start's span went while it runs"
     );
-    Ok(())
-}
-
-fn a_hold_put(_: &()) -> Outcome {
-    let world = World::new();
-    let id = fix_begun(&world, "one")?;
-    let trace = trace_of(&world, &id)?;
-    let words = format!("until the {PHRASE} is signed off");
-    let answer = world
-        .engine
-        .hold(&id, HoldOn::Submission, &words, None, None);
-    ensure!(answer.refusal().is_none(), "the hold: {answer:?}");
-    let held = records(&world, "hold");
-    ensure_eq!(held.len(), 1, "the hold's records");
-    ensure_eq!(&held[0].0, &trace.span, "under the place's span");
-    ensure_eq!(
-        at(&held[0].1, keys::WAIT_MOVE),
-        Some(&text("submission")),
-        "the move held"
-    );
-    for signal in world.telemetry.signals() {
-        ensure!(
-            !format!("{signal:?}").contains("heron"),
-            "a signal holds the hold's words: {signal:?}"
-        );
-    }
     Ok(())
 }
 

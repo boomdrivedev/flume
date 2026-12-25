@@ -563,8 +563,6 @@ impl Kept {
         }
         stage.begun();
         stage.end = None;
-        let on = HoldOn::Stage { stage: name };
-        held.holds.retain(|hold| hold.on != on);
         true
     }
 }

@@ -32,7 +32,7 @@ pub(crate) const SEPARATOR: &str = " · ";
 /// (each-wait-of-a-place-on-its-caller-is-one-question).
 pub fn wait_word(why: Waits) -> &'static str {
     match why {
-        Waits::OnHold => "held",
+        Waits::KindWaits => "waiting for a retry",
         Waits::Answer => "waiting on an answer",
         Waits::Dialog => "asking",
         Waits::Lost => "lost",
@@ -347,7 +347,7 @@ pub(crate) fn state_words(
     if crate::answer_takes::answer_take(held).is_some() {
         return "answer being taken".into();
     }
-    // A hibernating stage, after a stall and before a hold: its agent is
+    // A hibernating stage, after a stall: its agent is
     // ended and its session kept for a resume
     // (a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume).
     // One that hibernates by the person's round says so
@@ -447,9 +447,6 @@ mod tests {
             every_stage: Settings::default(),
             repository_settings: KindSettings::default(),
             repository_agents: Settings::default(),
-            hold: vec![],
-            hold_submission: false,
-            hold_words: BTreeMap::new(),
             recipients: vec![],
             recipients_from: None,
             stream: StreamHeld {

@@ -804,18 +804,15 @@ impl Engine {
         matches!(queue.step(repository, base), Stepped::Stepped)
     }
 
-    /// A due submission is made unless held, with no agent of the place
-    /// live; one that flume host's end cut off goes on whatever holds it,
-    /// since it was asked before. A request the merge queue holds for the place, not yet taken
+    /// A due submission is made with no agent of the place live, and one
+    /// that flume host's end cut off goes on: it waits on nothing else
+    /// (each-wait-names-whom-or-what-it-waits-on). A request the merge queue holds for the place, not yet taken
     /// in, is open and undecided, its base driven one round as an open
     /// submission's is, so an intake there takes it in.
     fn due(&self, held: &HeldState, queue: &dyn MergeQueue) -> bool {
         let ours = &held.submission;
         let place = &held.place;
-        if ours.due
-            && (ours.cut_off || held.submission_hold().is_none())
-            && held.live_start().is_none()
-        {
+        if ours.due && held.live_start().is_none() {
             return self.submit(&place.id, false).is_ok();
         }
         if ours.request.is_some() && ours.id.is_none() && ours.verdict.is_none() {
@@ -1970,9 +1967,7 @@ pub(crate) fn fix_round_of(held: &HeldState) -> Option<usize> {
 /// keeps `words`, which each fresh agent of it gets, past the bound too, so
 /// a caller's retry of it has the newest; every later stage's are cleared,
 /// and what a retry gave any of them that no agent read. The stage to
-/// start; none past the bound, or where a hold names the stage, which then
-/// waits on its caller's retry
-/// (a-stage-or-submission-on-hold-runs-only-on-a-retry-that-names-it).
+/// start; none past the bound.
 fn fix_round(held: &mut HeldState, limit: u32, cause: &str, words: &str) -> Option<usize> {
     let allowed = held
         .place
@@ -2001,11 +1996,6 @@ fn fix_round(held: &mut HeldState, limit: u32, cause: &str, words: &str) -> Opti
     for stage in held.stages.iter_mut().skip(target) {
         stage.state = StageState::NotReached;
         stage.made_from = None;
-    }
-    if held.hold_on(&held.stages[target].name).is_some() {
-        held.stages[target].state = StageState::OnHold;
-        held.current = Some(target);
-        return None;
     }
     Some(target)
 }
@@ -2061,6 +2051,66 @@ mod tests {
     use crate::Answer;
     use flume_seams::Host;
 
+    /// A due submission of a kind with stages, of a base place and of a
+    /// statechart kind is made at once: it waits on the merge queue, its
+    /// policy or a question, and on nothing a caller put beside them
+    /// (each-wait-names-whom-or-what-it-waits-on).
+    #[test]
+    fn a_due_submission_is_made_with_nothing_to_keep_it_back() {
+        let world = World::new();
+        let KindsRead::Read { mut kinds, .. } =
+            world.kinds.read_kinds(REPOSITORY, &Revision::new("any"))
+        else {
+            panic!("the world's kinds");
+        };
+        kinds.push(Kind {
+            name: "train".into(),
+            branch_prefix: "train".into(),
+            stages: vec![],
+            ..kinds[0].clone()
+        });
+        world.kinds.set_kinds(REPOSITORY, kinds);
+        let staged = world.launch("one");
+        let charted = world.launch("two");
+        let answer = world.engine().launch(&Launch {
+            repository: REPOSITORY.into(),
+            kind: "train".into(),
+            name: "spring".into(),
+            base: "main".into(),
+            ..Launch::default()
+        });
+        let Answer::Launched { place: train, .. } = answer else {
+            panic!("the base place's launch answered {answer:?}");
+        };
+        let engine = world.engine();
+        for (id, chart) in [(staged, false), (charted, true), (train.place, false)] {
+            let branch = world.store.held(&id).expect("the place").place.branch;
+            world.git.commit(REPOSITORY, &branch, &["mend.rs"]);
+            engine.update(&id, |held| {
+                for stage in &mut held.stages {
+                    stage.state = StageState::Delivered;
+                    stage.start = None;
+                }
+                if chart {
+                    held.chart = Some(
+                        serde_json::from_value(serde_json::json!({
+                            "state": { "regions": { "main": "passed" }, "entered_at": { "main": 1 } },
+                            "template": "",
+                            "over": true,
+                        }))
+                        .expect("a chart that is over"),
+                    );
+                }
+                held.submission.due = true;
+                Step::Write(())
+            });
+            let held = world.store.held(&id).expect("the place");
+            assert!(engine.due(&held, &*world.queue), "{id} is submitted");
+            let submission = world.store.held(&id).expect("the place").submission;
+            assert_eq!((submission.submits, submission.due), (1, false), "{id}");
+        }
+    }
+
     /// settling's "A submit left at a stop".
     #[test]
     fn the_start_marks_each_ask_its_last_run_left() {
@@ -2093,15 +2143,6 @@ mod tests {
         let engine = world.engine();
         engine.update(&fix, |held| {
             held.submission.submitting = true;
-            // Held since: the ask was made before.
-            held.holds.push(Hold {
-                on: HoldOn::Submission,
-                words: None,
-                since: 0,
-                bound: None,
-                lapsed: None,
-                by: None,
-            });
             Step::Write(())
         });
         engine.update(&train, |held| {

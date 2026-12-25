@@ -141,19 +141,15 @@ fn moving_in(text: &str, transitions: &[&str], limit: Option<u32>) -> Kind {
     )
 }
 
-/// The place `a` of `kind`, launched with its submission on hold, so it
-/// stands once its run is over.
-fn held_back(world: &World, kind: Kind) -> Result<PlaceId, String> {
+/// The place `a` of `kind`, launched, its branch one commit past its base
+/// and the merge queue keeping its submission open, so it stands once its
+/// run is over.
+fn stands_once_over(world: &World, kind: Kind) -> Result<PlaceId, String> {
     world.kinds.set_kinds(REPOSITORY, vec![kind]);
     launched(&world.engine.launch(&update_launch("a", Some(PARAMS))))?;
     let id = World::id("update", "a");
-    let answer = world
-        .engine
-        .hold(&id, HoldOn::Submission, "until the review", None, None);
-    ensure!(
-        answer.refusal().is_none(),
-        "the hold was refused: {answer:?}"
-    );
+    world.commit("update/a", &["moved.txt"]);
+    world.queue.plan_submits(vec![Plan::Hold]);
     Ok(id)
 }
 
@@ -217,7 +213,7 @@ fn waits_for_the_move(world: &World, id: &PlaceId, session: &str) -> Outcome {
 /// statechart-kinds' "A guard reads an exit".
 fn a_guard_reads_an_exit(_: &()) -> Outcome {
     let world = World::new();
-    let id = held_back(&world, moving(&[PASSED, NOTHING], None))?;
+    let id = stands_once_over(&world, moving(&[PASSED, NOTHING], None))?;
     ran_to(&world, &id, 1, 4);
     ensure_eq!(at(&world, &id, "main"), Some("passed".into()), "the place");
     ensure_eq!(world.terminal.log.count("open"), 0, "agents opened");
@@ -232,7 +228,7 @@ fn a_guard_reads_an_exit(_: &()) -> Outcome {
 /// statechart-kinds' "An exit no guard names".
 fn an_exit_no_guard_names(_: &()) -> Outcome {
     let world = World::new();
-    let id = held_back(&world, moving(&[PASSED, NOTHING, FAILED], None))?;
+    let id = stands_once_over(&world, moving(&[PASSED, NOTHING, FAILED], None))?;
     ran_to(&world, &id, 1, 2);
     ensure_eq!(
         the_move(&world, "a", 1)?.state,
@@ -245,7 +241,7 @@ fn an_exit_no_guard_names(_: &()) -> Outcome {
 /// statechart-kinds' "The exit is read before the failure".
 fn the_exit_is_read_before_the_failure(_: &()) -> Outcome {
     let world = World::new();
-    let id = held_back(&world, moving(&[PASSED, FAILED, NOTHING], None))?;
+    let id = stands_once_over(&world, moving(&[PASSED, FAILED, NOTHING], None))?;
     ran_to(&world, &id, 1, 4);
     ensure_eq!(at(&world, &id, "main"), Some("passed".into()), "the place");
     ensure_eq!(world.terminal.log.count("open"), 0, "agents opened");
@@ -256,7 +252,7 @@ fn the_exit_is_read_before_the_failure(_: &()) -> Outcome {
 /// statechart-kinds' "A kind that does not read the exit".
 fn a_kind_that_does_not_read_the_exit(_: &()) -> Outcome {
     let world = World::new();
-    let id = held_back(&world, moving(&[PASSED, FAILED], None))?;
+    let id = stands_once_over(&world, moving(&[PASSED, FAILED], None))?;
     ran_to(&world, &id, 1, 4);
     fixes_the_exit(&world, &id, 4)
 }
@@ -264,7 +260,7 @@ fn a_kind_that_does_not_read_the_exit(_: &()) -> Outcome {
 /// statechart-kinds' "A start that differed".
 fn a_start_that_differed(_: &()) -> Outcome {
     let world = World::new();
-    let id = held_back(&world, moving(&[PASSED, NOTHING, FAILED], None))?;
+    let id = stands_once_over(&world, moving(&[PASSED, NOTHING, FAILED], None))?;
     launcher_says(&world, "a", 1, 1, false);
     exits(&world, "a", 1, 1, 4);
     settles(&world, &id, 3);
@@ -276,7 +272,7 @@ fn a_start_that_differed(_: &()) -> Outcome {
 /// command-stages' "An exit sent to an agent".
 fn an_exit_sent_to_an_agent(_: &()) -> Outcome {
     let world = World::new();
-    let id = held_back(&world, moving(&[PASSED, EXIT_TO_FIX], None))?;
+    let id = stands_once_over(&world, moving(&[PASSED, EXIT_TO_FIX], None))?;
     ran_to(&world, &id, 1, 2);
     fixes_the_exit(&world, &id, 2)
 }
@@ -290,7 +286,7 @@ fn past_the_bound_by_its_exit(_: &()) -> Outcome {
         &format!("transitions = [{PASSED}]"),
         r#"transitions = [{ when = { final = "passed" }, to = "move" }]"#,
     );
-    let id = held_back(&world, kind)?;
+    let id = stands_once_over(&world, kind)?;
     ran_to(&world, &id, 1, 2);
     fixes_the_exit(&world, &id, 2)?;
     world.commit("update/a", &["fixed.rs"]);
@@ -308,7 +304,7 @@ fn past_the_bound_by_its_exit(_: &()) -> Outcome {
 /// command-stages' "An exit that nothing takes".
 fn an_exit_that_nothing_takes(_: &()) -> Outcome {
     let world = World::new();
-    let id = held_back(&world, moving(&[PASSED, EXIT_TO_FIX], None))?;
+    let id = stands_once_over(&world, moving(&[PASSED, EXIT_TO_FIX], None))?;
     launcher_says(&world, "a", 1, 1, true);
     exits(&world, "a", 1, 1, 5);
     world.settle(&id);
@@ -322,7 +318,7 @@ fn a_guard_that_joins_the_exit_and_the_failure(_: &()) -> Outcome {
     let world = World::new();
     let both =
         r#"{ when = { all = [{ ev = "stage.exit", is = 2 }, { final = "failed" }] }, to = "fix" }"#;
-    let id = held_back(&world, moving(&[PASSED, both], Some(1)))?;
+    let id = stands_once_over(&world, moving(&[PASSED, both], Some(1)))?;
     ran_to(&world, &id, 1, 2);
     fixes_the_exit(&world, &id, 2)
 }
@@ -484,11 +480,6 @@ pub fn not_submitted() -> Vec<Scenario<()>> {
             run: the_bases_own_change_taken_in,
         },
         Scenario {
-            name: "nothing left: a place that changed nothing, its submission on hold, is not over before its caller's retry of the submission, and is over as done after it with nothing submitted",
-            cites: &["66", "113"],
-            run: a_submission_on_hold,
-        },
-        Scenario {
             name: "nothing left: a place whose head's files git's history cannot give is submitted",
             cites: &["66", "113"],
             run: files_that_cannot_be_compared,
@@ -641,26 +632,6 @@ fn the_bases_own_change_taken_in(_: &()) -> Outcome {
     ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
     ensure!(tidied(&world).is_empty(), "the place is over");
     Ok(())
-}
-
-/// settling's "A submission on hold".
-fn a_submission_on_hold(_: &()) -> Outcome {
-    let world = World::new();
-    let id = held_back(&world, moving(&[PASSED, NOTHING], None))?;
-    ran_to(&world, &id, 1, 4);
-    let held = world
-        .held(&id)
-        .ok_or("the place is gone before the retry")?;
-    ensure_eq!(held.phase, Phase::Live, "the place before the retry");
-    let answer = world
-        .engine
-        .retry(&id, flume_core::Retry::Submission, None, false);
-    ensure!(
-        answer.refusal().is_none(),
-        "the retry was refused: {answer:?}"
-    );
-    settles(&world, &id, 2);
-    over_with_nothing(&world, &id, 0)
 }
 
 /// settling's "Files that cannot be compared".

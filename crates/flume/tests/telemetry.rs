@@ -264,7 +264,7 @@ impl Host {
             &kinds,
             "[kinds.fix]\nversion = 1\nbranch = \"fix\"\nstarts_unready = true\nlands = false\n\n\
              [[kinds.fix.stages]]\nname = \"code\"\nprompt = \"prompts/work.md\"\n\
-             deliverables = [\"commits\"]\nagents = [{}]\n",
+             deliverables = [\"commits\"]\nagents = [{}]\nwait = true\n",
         )
         .expect("the declaration");
         let repository = Repository::new(label);
@@ -365,11 +365,10 @@ impl Host {
         command
     }
 
-    /// Launches `fix--one`, its stage held with words holding [`PHRASE`],
-    /// so the place waits on its caller from its launch.
+    /// Launches `fix--one`, whose kind has its stage wait for its caller,
+    /// so the place waits on it from its launch.
     fn launch(&self, env: &[(&str, &str)]) -> Ran {
         let brief = format!("mend {PHRASE} under /home/someone/notes");
-        let hold = format!("code=until {PHRASE} is read");
         let ran = self.flume(
             &[
                 "launch",
@@ -381,8 +380,6 @@ impl Host {
                 &self.kinds,
                 "--brief",
                 &brief,
-                "--hold",
-                &hold,
                 "--json",
             ],
             env,
@@ -391,9 +388,8 @@ impl Host {
         ran
     }
 
-    /// Retries the held stage with words holding [`PHRASE`] and a path:
-    /// the hold and the place's wait on its caller end, and its stage
-    /// starts.
+    /// Retries the waiting stage with words holding [`PHRASE`] and a path:
+    /// the place's wait on its caller ends, and its stage starts.
     fn retry(&self, place: &str, env: &[(&str, &str)]) -> Ran {
         let words = format!("{PHRASE}, as /home/someone/notes says");
         let ran = self.flume(
@@ -514,7 +510,7 @@ fn a_callers_collector_is_never_flumes() {
     // OpenTelemetry's variables name it or a proxy variable does
     // (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says). The
     // agent is given the place's facts and its start's context. No request
-    // holds the brief's, the hold's or the retry's words, or a path
+    // holds the brief's or the retry's words, or a path
     // (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
     let host = Host::new("telemetry-caller");
     let ours = Collector::new(Answers::Takes);

@@ -1,7 +1,7 @@
 //! The engine's scenarios over the fakes.
 
 use flume_conformance::engine;
-use flume_conformance::scenario::pass_all;
+use flume_conformance::scenario::{pass_all, Scenario};
 
 #[test]
 fn the_engine_passes_its_scenarios() {
@@ -91,9 +91,54 @@ fn flume_host_gives_each_launch_and_end_past_a_number() {
 /// A launch that takes up the branch flume kept for its repository, kind
 /// and name, and the tidy that records it, run alone as the drive store's
 /// scenarios are (one-live-place-for-each-repository-kind-and-name).
+mod kept_branches {
+    use super::*;
+
+    #[test]
+    fn a_launch_takes_up_the_branch_flume_kept() {
+        pass_all("kept branches", &engine::kept_branches::scenarios(), || ());
+    }
+}
+
+/// The scenarios of `all` that `words` names, one at least.
+fn named(all: Vec<Scenario<()>>, words: &str) -> Vec<Scenario<()>> {
+    let named: Vec<_> = all
+        .into_iter()
+        .filter(|scenario| scenario.name.contains(words))
+        .collect();
+    assert!(!named.is_empty(), "no scenario names {words:?}");
+    named
+}
+
+/// What a place waits on its caller for, run by its name for a place at
+/// work (each-wait-names-whom-or-what-it-waits-on).
+mod caller_waits {
+    use super::*;
+
+    #[test]
+    fn a_place_waits_on_its_caller() {
+        pass_all("caller waits", &engine::caller_waits::scenarios(), || ());
+    }
+
+    #[test]
+    fn a_stage_its_kind_has_wait_waits_on_its_caller() {
+        let waits = named(
+            engine::caller_waits::scenarios(),
+            "a stage its kind has wait starts nothing",
+        );
+        pass_all("caller waits", &waits, || ());
+    }
+}
+
+/// A retry of a statechart kind's stage by its path, run by its name for a
+/// place at work (each-wait-names-whom-or-what-it-waits-on).
 #[test]
-fn a_launch_takes_up_the_branch_flume_kept() {
-    pass_all("kept branches", &engine::kept_branches::scenarios(), || ());
+fn a_retry_of_a_stages_path_names_its_runs() {
+    let retried = named(
+        engine::statechart_runs::scenarios(),
+        "statechart: a retry of an agent stage's path is refused naming its runs",
+    );
+    pass_all("a retry by a path", &retried, || ());
 }
 
 /// A command stage after a conflict, run alone as the drive store's

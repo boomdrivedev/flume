@@ -6,7 +6,7 @@ use super::carried_conversations::{by_hand, retry_talk, talk, talking};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{Act, Answer, Answering, Retry, ANSWER_BOUND, KEEP_OPEN};
-use flume_fakes::FAKE_MACHINE;
+use flume_fakes::{Plan, FAKE_MACHINE};
 use flume_seams::*;
 use std::sync::{Arc, Mutex};
 
@@ -68,7 +68,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: s26_done_on_a_fix,
         },
         Scenario {
-            name: "drop: a fix whose branch holds a commit its base lacks is removed, its branch kept and named",
+            name: "drop: a fix whose code stopped short and whose branch holds a commit its base lacks is removed when dropped, its branch kept and named",
             cites: &["S9", "52", "64", "66", "67", "16", "I4"],
             run: s9_a_drop_that_keeps_the_branch,
         },
@@ -85,7 +85,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
         Scenario {
             name: "retry: naming the submission submits the head and starts no agent",
             cites: &["S7", "49", "47", "70"],
-            run: s7_the_held_submission_released,
+            run: s7_a_refused_submission_retried,
         },
         Scenario {
             name: "finish: refused unforced while the agent works, then ends it and counts delivered",
@@ -213,7 +213,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_answer_with_no_key,
         },
         Scenario {
-            name: "S93: a change launched in east from no session, its recipient east/operator, asks ops; the run of east/ops is woken, collects the question with its key, holds the waiting move and answers by the key within the hour, construct carrying on in its session; a second answer by the key is refused naming ops's and when, and east/operator is woken for none of it",
+            name: "S93: a change launched in east from no session, its recipient east/operator, asks ops; the run of east/ops is woken, collects the question with its key and answers by the key before the place stalls, construct carrying on in its session; a second answer by the key is refused naming ops's and when, and east/operator is woken for none of it",
             cites: &["S93", "7", "28", "41", "42", "43", "49", "130", "132", "193", "198"],
             run: s93_a_question_for_ops_answered_once,
         },
@@ -422,10 +422,19 @@ fn s26_done_on_a_fix(_: &()) -> Outcome {
 fn s9_a_drop_that_keeps_the_branch(_: &()) -> Outcome {
     let world = World::new();
     let id = World::id("fix", "one");
-    let mut fix = launch("fix", "one", Some("x"));
-    fix.hold_submission = true;
+    let fix = launch("fix", "one", Some("x"));
     launched(&world.engine.launch(&fix))?;
     world.settle(&id);
+    let start = world
+        .held(&id)
+        .and_then(|held| held.stages[0].start.clone())
+        .ok_or("the code stage has no start")?;
+    taken(&world.engine.needs(
+        &start.identity.to_string(),
+        &start.secret.0,
+        "Which parser?",
+        StopKind::NeedsAnswer,
+    ))?;
     let commit = world.commit("fix/one", &["fix.rs"]);
     let answer = world.engine.drop_place(&id, false);
     let tidy = match &answer {
@@ -525,22 +534,20 @@ fn a_message_past_its_bound(_: &()) -> Outcome {
     Ok(())
 }
 
-fn s7_the_held_submission_released(_: &()) -> Outcome {
+fn s7_a_refused_submission_retried(_: &()) -> Outcome {
     let world = World::new();
-    let mut fix = launch("fix", "one", Some("x"));
-    fix.hold_submission = true;
+    world
+        .queue
+        .plan_submits(vec![Plan::Refuse("the queue is closed".into())]);
+    let fix = launch("fix", "one", Some("x"));
     launched(&world.engine.launch(&fix))?;
     let id = World::id("fix", "one");
     world.settle(&id);
     world.commit("fix/one", &["fix.rs"]);
     world.settle(&id);
-    ensure_eq!(
-        world.queue.log.count("submit"),
-        0,
-        "a held submission was made"
-    );
+    ensure_eq!(world.queue.log.count("submit"), 1, "the refused submission");
     taken(&world.engine.retry(&id, Retry::Submission, None, false))?;
-    ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
+    ensure_eq!(world.queue.log.count("submit"), 2, "submissions");
     ensure_eq!(world.terminal.log.count("open"), 1, "agents opened");
     Ok(())
 }
@@ -1812,14 +1819,7 @@ fn s93_a_question_for_ops_answered_once(_: &()) -> Outcome {
         vec![(id.clone(), construct_key(0), Some(ASKED.to_string()))],
         "what the run of east/ops collected: the place, the key and the question"
     );
-    taken(&world.engine.hold(
-        &id,
-        HoldOn::Waiting,
-        "east/ops reads the deployed settings",
-        Some(60 * 60),
-        None,
-    ))?;
-    world.host.advance(20 * 60);
+    world.host.advance(4 * 60);
     let by = world
         .engine
         .recipient(Some(&ops))?

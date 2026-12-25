@@ -117,8 +117,8 @@ fn no_branch_moved_but_its_own(_: &()) -> Outcome {
     let world = World::new();
     let base = world.git.branch_head(REPOSITORY, "main").ok_or("main")?;
     let id = World::id("fix", "one");
-    let mut fix = launch("fix", "one", Some("x"));
-    fix.hold_submission = true;
+    let fix = launch("fix", "one", Some("x"));
+    world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
     launched(&world.engine.launch(&fix))?;
     ensure_eq!(
         world.git.branch_head(REPOSITORY, "fix/one"),
@@ -138,14 +138,11 @@ fn no_branch_moved_but_its_own(_: &()) -> Outcome {
         Some(work.clone()),
         "the place's branch, as its agent left it"
     );
-    ensure_eq!(world.queue.log.count("submit"), 0, "submissions while held");
-    let answer = world
-        .engine
-        .retry(&id, flume_core::Retry::Submission, None, false);
-    ensure!(
-        answer.refusal().is_none(),
-        "the retry was refused: {answer:?}"
-    );
+    ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
+    world
+        .queue
+        .decide(REPOSITORY, "fix/one", flume_fakes::Plan::Land);
+    world.settle(&id);
     ensure!(
         world.git.branch_head(REPOSITORY, "main") != Some(base),
         "the merge queue did not land"

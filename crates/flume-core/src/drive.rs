@@ -271,11 +271,11 @@ pub fn decision_questions(
     questions
 }
 
-/// The most characters that a question's words and a hold's words hold.
+/// The most characters that a question's words hold.
 /// The schema sets this limit.
 pub(crate) const WORDS: usize = 8000;
 
-/// A wait's reason as status's JSON writes it: `lost`, `on_hold` and the
+/// A wait's reason as status's JSON writes it: `lost`, `kind_waits` and the
 /// others.
 fn why_word(why: Waits) -> String {
     match serde_json::to_value(why) {
@@ -340,46 +340,19 @@ pub fn wait_question(place: &str, on: &WaitingOn) -> Option<HeldQuestion> {
 ///   place waits on, or a standing decision.
 /// - `retry` when the question is the move that the place waits on,
 ///   `waited`, and that move is a retry.
-/// - `hold` when the question is the move that the place waits on, unless
-///   that move is a stage or submission on hold. It also needs `holding`
-///   false: no hold on that move stands.
-/// - `drop` when the question takes any other move, or a hold stands on
-///   it.
-pub fn moves_now(
-    open: bool,
-    answerable: bool,
-    waited: Option<&WaitingOn>,
-    holding: bool,
-) -> Vec<String> {
+/// - `drop` when the question is the move that the place waits on, or
+///   takes any other move.
+pub fn moves_now(open: bool, answerable: bool, waited: Option<&WaitingOn>) -> Vec<String> {
     if !open {
         return vec![];
     }
     let retry = waited.is_some_and(|on| on.act == Act::Retry);
-    let hold = waited.is_some_and(|on| on.why != Waits::OnHold) && !holding;
-    let drop = answerable || retry || hold || (waited.is_some() && holding);
-    [
-        ("answer", answerable),
-        ("retry", retry),
-        ("hold", hold),
-        ("drop", drop),
-    ]
-    .into_iter()
-    .filter(|(_, takes)| *takes)
-    .map(|(word, _)| word.to_string())
-    .collect()
-}
-
-/// The hold on the move that a place waits on, in the form that the store
-/// holds a question's hold. It has the hold's words, who put it and when.
-/// When the hold's bound passed, it also has when the hold lapsed. It is
-/// none for a hold with no words.
-pub fn hold_facts(hold: &Hold) -> Option<HoldFacts> {
-    Some(HoldFacts {
-        words: hold.words.clone().filter(|words| !words.is_empty())?,
-        by: hold.by.clone(),
-        at: rfc3339_of(hold.since),
-        ended: hold.lapsed.map(rfc3339_of),
-    })
+    let drop = answerable || waited.is_some();
+    [("answer", answerable), ("retry", retry), ("drop", drop)]
+        .into_iter()
+        .filter(|(_, takes)| *takes)
+        .map(|(word, _)| word.to_string())
+        .collect()
 }
 
 /// A question's id: a UUID version 7 (a-rail-item-is-ordered-by-its-questions-time-ordered-id).
@@ -394,16 +367,15 @@ pub fn question_id_of(place: &str, key: &str, at: Seconds) -> String {
 /// Each question of a place, as its held state gives them
 /// (each-wait-of-a-place-on-its-caller-is-one-question). `place` is the
 /// place's id in flume's store, and `launched` is the time of its launch.
-/// Each question has what it is, its id, its time, the moves that it takes
-/// now and the hold on it. The questions are:
+/// Each question has what it is, its id, its time and the moves that it takes
+/// now. The questions are:
 ///
 /// - Each stop-short that needs an answer, by its end's key.
 /// - Each decision of a statechart place, by its id.
 /// - The move that the place waits on its caller for, by its wait's key,
 ///   when that move is neither of the others.
 ///
-/// A stall is the question of its wait. The hold on the waiting move is the
-/// hold of the question that the place waits on.
+/// A stall is the question of its wait.
 pub fn questions_of(held: &HeldState, place: &str, launched: Seconds) -> Vec<HeldQuestion> {
     let live = held.phase == Phase::Live;
     let waiting = held
@@ -414,14 +386,6 @@ pub fn questions_of(held: &HeldState, place: &str, launched: Seconds) -> Vec<Hel
     let waited_end = waiting
         .filter(|on| on.why == Waits::Answer)
         .and_then(|_| crate::acts::waited_key(held));
-    // The hold on the waiting move belongs to that move's question. It is
-    // the last hold put, with whether it stands.
-    let hold = held
-        .holds
-        .iter()
-        .find(|hold| hold.on == HoldOn::Waiting)
-        .and_then(hold_facts);
-    let holding = held.waiting_hold().is_some();
     let mut questions = vec![];
     let mut waits_asked = false;
     for end in &held.ends {
@@ -433,10 +397,7 @@ pub fn questions_of(held: &HeldState, place: &str, launched: Seconds) -> Vec<Hel
         // wait, even when it has an answer. Then it takes no move.
         let waited = live && waited_end.as_ref() == Some(&end.of.end_key());
         waits_asked |= waited;
-        question.facts.moves = moves_now(open, waited, waiting.filter(|_| waited), holding);
-        if waited {
-            question.facts.hold.clone_from(&hold);
-        }
+        question.facts.moves = moves_now(open, waited, waiting.filter(|_| waited));
         questions.push(question);
     }
     if let Some(chart) = &held.chart {
@@ -452,17 +413,13 @@ pub fn questions_of(held: &HeldState, place: &str, launched: Seconds) -> Vec<Hel
                 on.why == Waits::Decision && on.stage.as_deref() == Some(region.as_str())
             });
             waits_asked |= waited.is_some();
-            question.facts.moves = moves_now(open, open, waited, holding);
-            if waited.is_some() {
-                question.facts.hold.clone_from(&hold);
-            }
+            question.facts.moves = moves_now(open, open, waited);
             questions.push(question);
         }
     }
     if let Some(on) = waiting.filter(|_| !waits_asked) {
         if let Some(mut question) = wait_question(place, on) {
-            question.facts.moves = moves_now(true, false, Some(on), holding);
-            question.facts.hold = hold;
+            question.facts.moves = moves_now(true, false, Some(on));
             questions.push(question);
         }
     }
@@ -777,25 +734,6 @@ pub fn facts_between(from: &PlaceFacts, to: &PlaceFacts, at: &str) -> Vec<Event>
         } else {
             events.push(to.asked_event(&question));
         }
-        let mut stored_hold = held.and_then(|held| held.hold.clone());
-        if let Some(hold) = &question.hold {
-            if stored_hold
-                .as_ref()
-                .is_none_or(|stored| !stored.same_put(hold))
-            {
-                events.extend(to.held_event(&question));
-                stored_hold = Some(HoldFacts {
-                    ended: None,
-                    ..hold.clone()
-                });
-            }
-        }
-        let stands =
-            |hold: &Option<HoldFacts>| hold.as_ref().is_some_and(|hold| hold.ended.is_none());
-        if stands(&stored_hold) && !stands(&question.hold) {
-            let ended = question.hold.as_ref().and_then(|hold| hold.ended.clone());
-            events.push(to.hold_ended_event(&question, ended.as_deref().unwrap_or(at)));
-        }
         if held.is_none_or(|held| held.answer.is_none()) {
             events.extend(to.answered_event(&question));
         }
@@ -810,9 +748,6 @@ pub fn facts_between(from: &PlaceFacts, to: &PlaceFacts, at: &str) -> Vec<Event>
         let gone = !to.questions.iter().any(|question| question.key == held.key);
         if !gone {
             continue;
-        }
-        if held.hold.as_ref().is_some_and(|hold| hold.ended.is_none()) {
-            events.push(to.hold_ended_event(held, at));
         }
         if !held.moves.is_empty() {
             let mut closed = held.clone();

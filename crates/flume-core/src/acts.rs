@@ -1,4 +1,4 @@
-//! The caller's acts on a place after its launch: retry, hold, stop,
+//! The caller's acts on a place after its launch: retry, stop,
 //! drop, done, finish and message; and the prompt a stage would be sent.
 //! Each act ends an agent only through the terminal's close, and only
 //! when the agent is quiet or the caller forced it. It answers an end that
@@ -11,7 +11,6 @@ use crate::accounts::{Choice, Programs};
 use crate::answer_takes::{mark_sent, same_take, take_words};
 use crate::base::base_place;
 use crate::ends::tidied_in;
-use crate::held::refresh_waiting;
 use crate::hibernate::{hibernated_waiting, hibernating};
 use crate::joined::SharedState;
 use crate::launch::and_list;
@@ -540,16 +539,10 @@ impl Engine {
                 // A command stage by its path: its newest session, its run
                 // run again.
                 None if latest_run(&held, name).is_some() => latest_run(&held, name),
-                // A statechart kind's stage by its path: its hold ended and
-                // each of its sessions it held started.
+                // A statechart kind's stage by its path: its runs are
+                // retried each by its own name.
                 None if crate::chart::is_chart_stage(&held, name) => {
-                    return self.retry_chart_stage(
-                        place,
-                        name,
-                        words,
-                        force,
-                        answering.made.as_ref(),
-                    );
+                    return Answer::refused(crate::chart::names_its_runs(&held, name));
                 }
                 None => return Answer::refused(format!("the place {place} has no stage {name}")),
             },
@@ -716,11 +709,6 @@ impl Engine {
                     }
                 }
             }
-            match index {
-                Some(index) => end_holds(held, index),
-                None => held.holds.retain(|hold| hold.on != HoldOn::Submission),
-            }
-            held.holds.retain(|hold| hold.on != HoldOn::Waiting);
             // The retry replaces the run that holds the place: a wait for
             // room ends in this write, before the fresh run starts or
             // waits again, its words and its carry gone with it, so the
@@ -862,164 +850,6 @@ impl Engine {
         match came_to(start, place, &held.stages[index].name) {
             Ok(()) => self.acted(Act::Retry, place),
             Err(reason) => Answer::refused(reason),
-        }
-    }
-
-    /// Puts the place's stage, or its submission, on hold with the
-    /// caller's words. It is taken for a stage not started since the
-    /// place's current stage began, one waiting for room taken out of the
-    /// queue; for a repeating stage whose repetition runs, as a hold on its
-    /// next repetition, the running one going on; or for a submission not
-    /// made. It is refused, naming why, for any other stage started, a
-    /// submission made and undecided, a hold already put, or a place whose
-    /// work is over. Only a retry that names it ends it
-    /// (a-stage-or-submission-on-hold-runs-only-on-a-retry-that-names-it).
-    ///
-    /// Or holds the move the place waits on its caller for, with the
-    /// caller's words and the `bound` it holds for, none holding until the
-    /// move is made. A later hold on the move replaces the words, the
-    /// bound and since when. The place is not stalled while the hold
-    /// holds, and the move made, a retry or a drop ends it. It is refused
-    /// on a place that waits on no move of its caller's. A bound is the
-    /// waiting move's alone. The hold records who put it, `by`
-    /// (a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes).
-    pub fn hold(
-        &self,
-        place: &PlaceId,
-        on: HoldOn,
-        words: &str,
-        bound: Option<Seconds>,
-        by: Option<&str>,
-    ) -> Answer {
-        self.hold_made(place, on, words, bound, by, None)
-    }
-
-    /// A hold, as [`Engine::hold`] puts one, that runs the member's move
-    /// `made`: taken only while its question takes it, read in the write
-    /// that puts the hold, and recorded done in that write
-    /// (flume-host-does-a-members-move-once-while-its-question-takes-it).
-    pub(crate) fn hold_made(
-        &self,
-        place: &PlaceId,
-        on: HoldOn,
-        words: &str,
-        bound: Option<Seconds>,
-        by: Option<&str>,
-        made: Option<&MemberMove>,
-    ) -> Answer {
-        self.settle_attended();
-        let now = self.host.now();
-        let refused = self.update(place, |held| {
-            if held.phase != Phase::Live {
-                return Step::Keep(Some(format!("the work of the place {place} is over")));
-            }
-            if let Err(why) = record_move(held, made) {
-                return Step::Keep(Some(why));
-            }
-            if on == HoldOn::Waiting {
-                let on_branch = self.on_branch_count(held);
-                return hold_waiting(held, on_branch, place, (words, by), bound, now);
-            }
-            if bound.is_some() {
-                return Step::Keep(Some(
-                    "a bound is given only to a hold on the move the place waits on".into(),
-                ));
-            }
-            let index = match &on {
-                HoldOn::Stage { stage } => {
-                    match held.stages.iter().position(|held| &held.name == stage) {
-                        Some(index) => Some(index),
-                        // A statechart kind's stage by its path holds each of
-                        // its sessions not yet started.
-                        None if crate::chart::is_chart_stage(held, stage) => None,
-                        None => {
-                            return Step::Keep(Some(format!(
-                                "the place {place} has no stage {stage}"
-                            )))
-                        }
-                    }
-                }
-                HoldOn::Submission if !held.place.kind.lands => {
-                    return Step::Keep(Some(format!(
-                        "the place {place}'s kind does not land, so it has no submission"
-                    )))
-                }
-                HoldOn::Submission | HoldOn::Waiting => None,
-            };
-            if let Some(hold) = held.holds.iter().find(|hold| hold.on == on) {
-                let what = match &on {
-                    HoldOn::Stage { stage } => format!("the stage {stage}"),
-                    HoldOn::Submission => "the submission".into(),
-                    HoldOn::Waiting => "the move it waits on".into(),
-                };
-                return Step::Keep(Some(format!(
-                    "{what} of the place {place} is on hold already, since {}",
-                    hold.since
-                )));
-            }
-            match index {
-                Some(index) => {
-                    let repeats = held.declared(index).repeats;
-                    let stage = &mut held.stages[index];
-                    let unstarted = matches!(
-                        stage.state,
-                        StageState::NotReached
-                            | StageState::OnHold
-                            | StageState::WaitingForRoom
-                            | StageState::WaitingOnReadiness
-                    );
-                    let next_repetition = repeats
-                        && (stage.state.running() || stage.state == StageState::Repeating);
-                    let current = held.current == Some(index) || held.chart.is_some();
-                    if current && !unstarted && !next_repetition {
-                        return Step::Keep(Some(format!(
-                            "the stage {} of the place {place} has started; a hold is put on a stage not started, or on a repeating stage's next repetition while one runs",
-                            stage.name
-                        )));
-                    }
-                    if stage.state == StageState::WaitingForRoom {
-                        stage.state = StageState::OnHold;
-                        stage.room = None;
-                    }
-                }
-                None if matches!(on, HoldOn::Stage { .. }) => {
-                    let HoldOn::Stage { stage: path } = &on else {
-                        unreachable!("matched above");
-                    };
-                    for stage in held.stages.iter_mut().filter(|stage| {
-                        stage.state == StageState::WaitingForRoom
-                            && stage
-                                .session
-                                .as_ref()
-                                .is_some_and(|session| &session.stage == path)
-                    }) {
-                        stage.state = StageState::OnHold;
-                        stage.room = None;
-                    }
-                }
-                None => {
-                    let submission = &held.submission;
-                    if submission.submits > 0 && submission.verdict.is_none() {
-                        return Step::Keep(Some(format!(
-                            "the submission of the place {place} is made and not yet decided"
-                        )));
-                    }
-                }
-            }
-            held.holds.push(Hold {
-                on: on.clone(),
-                words: Some(words.to_string()),
-                since: now,
-                bound: None,
-                lapsed: None,
-                by: by.map(str::to_string),
-            });
-            Step::Write(None)
-        });
-        match refused {
-            None => Answer::refused(format!("no place {place} stands on this host")),
-            Some(Some(reason)) => Answer::refused(reason),
-            Some(None) => self.acted(Act::Hold, place),
         }
     }
 
@@ -2140,7 +1970,7 @@ fn carries_lost(stage: &StageHeld) -> bool {
 /// Whether an agent the terminal brought back was left for a person in the
 /// pane of the last start of `stage`, a conversation's that carries no lost
 /// conversation: closed never begun, or not started again since, waiting
-/// for room after an earlier retry, on hold, or reached no more. The
+/// for room after an earlier retry, or reached no more. The
 /// stage's end keeps it until its next start is made, so every retry before
 /// that waits while the agent stands, not the first alone.
 fn left_beside(stage: &StageHeld) -> bool {
@@ -2149,7 +1979,7 @@ fn left_beside(stage: &StageHeld) -> bool {
         StageState::NeverBegun
             | StageState::WaitingForRoom
             | StageState::WaitingOnReadiness
-            | StageState::OnHold
+            | StageState::WaitingOnCaller
             | StageState::NotReached
     ) && !carries_lost(stage)
         && stage.end.as_ref().is_some_and(|end| {
@@ -2185,48 +2015,6 @@ fn only(tidy: Tidied, place: &PlaceId) -> Tidied {
     }
 }
 
-/// Holds the move the place waits on its caller for with `words`, put by
-/// `by`, for `bound` where given, in place of any hold on it before, lapsed
-/// or not, the place no longer stalled; refused, naming the place, where it
-/// waits on no move of its caller's, and naming the bound, where its words
-/// hold more characters than a question's hold holds in flume's store
-/// (each-wait-of-a-place-on-its-caller-is-one-question).
-fn hold_waiting(
-    held: &mut HeldState,
-    on_branch: Option<usize>,
-    place: &PlaceId,
-    (words, by): (&str, Option<&str>),
-    bound: Option<Seconds>,
-    now: Seconds,
-) -> Step<Option<String>> {
-    let count = words.chars().count();
-    if count > crate::drive::WORDS {
-        return Step::Keep(Some(format!(
-            "a hold's words hold at most {} characters, and these hold {count}",
-            crate::drive::WORDS
-        )));
-    }
-    if waiting_on(held, on_branch).is_none() {
-        return Step::Keep(Some(format!(
-            "the place {place} waits on no move of its caller's"
-        )));
-    }
-    refresh_waiting(held, now, on_branch);
-    held.holds.retain(|hold| hold.on != HoldOn::Waiting);
-    held.holds.push(Hold {
-        on: HoldOn::Waiting,
-        words: Some(words.to_string()),
-        since: now,
-        bound,
-        lapsed: None,
-        by: by.map(str::to_string),
-    });
-    if let Some(waiting) = &mut held.waiting {
-        waiting.stalled = false;
-    }
-    Step::Write(None)
-}
-
 /// The statechart stage, by its path, and its entry, whose session is the
 /// stage at `index`; none for a simple kind's stage.
 pub(crate) fn entry_at(held: &HeldState, index: usize) -> Option<(String, u32)> {
@@ -2234,40 +2022,6 @@ pub(crate) fn entry_at(held: &HeldState, index: usize) -> Option<(String, u32)> 
         .session
         .as_ref()
         .map(|session| (session.stage.clone(), session.entry))
-}
-
-/// Ends each hold that kept the stage at `index`, in the write of the retry
-/// that starts it: the hold on its name, and, where it is a statechart
-/// kind's run on hold, the hold on its stage's path, so no later entry of
-/// the stage waits on it. Each other run of the entry that only the path's
-/// hold kept stays on hold by its own name, with that hold's words, since
-/// and maker, which a retry naming it ends. A hold on the path that kept
-/// nothing of the run stands
-/// (a-stage-or-submission-on-hold-runs-only-on-a-retry-that-names-it).
-fn end_holds(held: &mut HeldState, index: usize) {
-    let name = held.stages[index].name.clone();
-    let entry = entry_at(held, index).filter(|_| held.stages[index].state == StageState::OnHold);
-    if let Some((path, _)) = &entry {
-        let kept_it = |hold: &Hold| matches!(&hold.on, HoldOn::Stage { stage } if stage == path);
-        if let Some(at) = held.holds.iter().position(kept_it) {
-            let hold = held.holds.remove(at);
-            let others: Vec<String> = (0..held.stages.len())
-                .filter(|&other| {
-                    other != index
-                        && held.stages[other].state == StageState::OnHold
-                        && entry_at(held, other) == entry
-                        && held.hold_on(&held.stages[other].name).is_none()
-                })
-                .map(|other| held.stages[other].name.clone())
-                .collect();
-            held.holds.extend(others.into_iter().map(|stage| Hold {
-                on: HoldOn::Stage { stage },
-                ..hold.clone()
-            }));
-        }
-    }
-    held.holds
-        .retain(|hold| !matches!(&hold.on, HoldOn::Stage { stage } if *stage == name));
 }
 
 /// Whether the stage at `index` is a command stage's session.
@@ -2303,8 +2057,8 @@ impl Engine {
     /// command takes no prompt
     /// (a-caller-stops-or-retries-a-command-with-no-force). Otherwise a run
     /// that works is ended with no force, and each agent of the place, as
-    /// a stop ends one, one not quiet only when forced; the hold on the
-    /// session or its stage is ended, and the session's next start runs
+    /// a stop ends one, one not quiet only when forced; and the session's
+    /// next start runs
     /// its command again from the place's head, committing its own
     /// `StageStarted`
     /// (a-retry-runs-the-stage-it-names-afresh-with-its-words).
@@ -2336,8 +2090,6 @@ impl Engine {
         }
         self.update(place, |held| {
             take_move(held, answering.made.as_ref());
-            end_holds(held, index);
-            held.holds.retain(|hold| hold.on != HoldOn::Waiting);
             Step::Write(())
         });
         match self.start_stage(place, index, None) {

@@ -38,7 +38,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
         Scenario {
             name: "settle: a delivered stage whose next waits on its caller starts nothing more",
             cites: &["S7", "47", "70", "17", "I6"],
-            run: s7_two_held_places,
+            run: s7_two_waiting_places,
         },
         Scenario {
             name: "settle: with no caller keeping watch, a killed agent is read only when a command acts, which settles the places where something is pending first, the killed stage's among them",
@@ -76,7 +76,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: no_terminal_keeps_watch,
         },
         Scenario {
-            name: "settle: a watch's settle asks the merge queue, the terminal and the agent program nothing of a fix waiting on an answer whose agent ended, a chore whose submission its launch held or a fix whose code was read lost, reads the fix whose agent runs, and leaves the status of each waiting place as it was",
+            name: "settle: a watch's settle asks the merge queue, the terminal and the agent program nothing of a fix waiting on an answer whose agent ended, a chore that waits on one too or a fix whose code was read lost, reads the fix whose agent runs, and leaves the status of each waiting place as it was",
             cites: &["42", "45", "47", "225"],
             run: places_with_nothing_pending,
         },
@@ -86,14 +86,9 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_unwatched_drop,
         },
         Scenario {
-            name: "settle: a fix waiting on an answer under no hold's words is read by no watch's settle four minutes on, and the watch's settle six minutes on records its stall and delivers it to the fix's recipients",
+            name: "settle: a fix waiting on an answer is read by no watch's settle four minutes on, and the watch's settle six minutes on records its stall and delivers it to the fix's recipients",
             cites: &["130", "225"],
             run: a_stalls_time_comes,
-        },
-        Scenario {
-            name: "settle: a fix whose waiting move is held for ten minutes is read by no watch's settle nine minutes on, and the watch's settle eleven minutes on lapses the hold and records the fix stalled",
-            cites: &["130", "225"],
-            run: a_holds_bound_passes,
         },
         Scenario {
             name: "settle: S109, under a caller's watch a submitted chore with no agent is settled at each of the caller's settles, each stepping its base once, and once it lands the next delivers the landing and tidies it",
@@ -151,14 +146,14 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: s19_a_failure_then_a_landing,
         },
         Scenario {
-            name: "submit: a held submission's place landed by hand is over and never submitted",
-            cites: &["S30", "63", "47", "111"],
+            name: "submit: a place landed by hand before its last stage ended is over and never submitted",
+            cites: &["S30", "63", "111"],
             run: s30_a_landing_before_flume_submits,
         },
         Scenario {
-            name: "submit: a held submission's chore landed by a hand is read by no settle of a caller's watch, and a settle naming no place and stating no bound reads its work over and tidies it, never submitting it",
+            name: "submit: a chore that stopped short, landed by a hand, is read by no settle of a caller's watch, and a settle naming no place and stating no bound reads its work over and tidies it, never submitting it",
             cites: &["S30", "63", "225"],
-            run: a_held_submission_landed_by_a_hand,
+            run: a_waiting_place_landed_by_a_hand,
         },
         Scenario {
             name: "submit: after a restart a landing is collected by the next settle, never submitted anew",
@@ -191,8 +186,8 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_inbox_asked_only_while_open,
         },
         Scenario {
-            name: "submit: a branch the merge queue cannot read is passed over, named in status with its words, and a place's submission released on its base is still found, followed and landed",
-            cites: &["99", "133", "111", "124", "47", "49", "56", "58", "63"],
+            name: "submit: a branch the merge queue cannot read is passed over, named in status with its words, and a place's submission on its base is still found, followed and landed",
+            cites: &["99", "133", "111", "124", "56", "58", "63"],
             run: a_branch_passed_over,
         },
         Scenario {
@@ -241,7 +236,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_base_places_held_submission,
         },
         Scenario {
-            name: "submit: a fix whose landing is held stalls once five minutes pass under no hold's words, its recipient delivered once that it stalls on a retry of code",
+            name: "submit: a fix whose landing is held stalls once five minutes pass, its recipient delivered once that it stalls on a retry of code",
             cites: &["130", "112", "43"],
             run: a_held_landing_stalls,
         },
@@ -440,13 +435,12 @@ fn the_record_read_in_the_places_folder(_: &()) -> Outcome {
     Ok(())
 }
 
-fn s7_two_held_places(_: &()) -> Outcome {
+fn s7_two_waiting_places(_: &()) -> Outcome {
     let world = World::new();
+    world.has_wait("change", &["code", "verify"]);
     let mut ids = vec![];
     for name in ["one", "two"] {
         let mut held = launch("change", name, Some("plan it"));
-        held.hold = vec!["code".into(), "verify".into()];
-        held.hold_submission = true;
         held.mark = Some("team-a".into());
         launched(&world.engine.launch(&held))?;
         let id = World::id("change", name);
@@ -460,7 +454,7 @@ fn s7_two_held_places(_: &()) -> Outcome {
         );
         ensure_eq!(
             world.stage_state(&id, "code"),
-            Some(StageState::OnHold),
+            Some(StageState::WaitingOnCaller),
             "code"
         );
         ids.push(id);
@@ -481,14 +475,14 @@ fn s7_two_held_places(_: &()) -> Outcome {
     );
     ensure_eq!(
         world.stage_state(&ids[1], "code"),
-        Some(StageState::OnHold),
+        Some(StageState::WaitingOnCaller),
         "the second's"
     );
     world.tick("change/one", "one", 1, 1);
     world.settle(&ids[0]);
     ensure_eq!(
         world.stage_state(&ids[0], "verify"),
-        Some(StageState::OnHold),
+        Some(StageState::WaitingOnCaller),
         "the first place's verify once its code delivered"
     );
     let opened = world.terminal.log.count("open");
@@ -814,9 +808,12 @@ fn s1_a_fix_lands(_: &()) -> Outcome {
 
 fn s8_another_places_landing(_: &()) -> Outcome {
     let world = World::new();
-    let mut held = launch("change", "one", Some("plan it"));
-    held.hold = vec!["code".into()];
-    launched(&world.engine.launch(&held))?;
+    world.has_wait("change", &["code"]);
+    launched(
+        &world
+            .engine
+            .launch(&launch("change", "one", Some("plan it"))),
+    )?;
     let id = World::id("change", "one");
     world.settle(&id);
     write_change(&world, "one");
@@ -833,7 +830,7 @@ fn s8_another_places_landing(_: &()) -> Outcome {
     ensure_eq!(held.phase, Phase::Live, "the place");
     ensure_eq!(
         world.stage_state(&id, "code"),
-        Some(StageState::OnHold),
+        Some(StageState::WaitingOnCaller),
         "code"
     );
     Ok(())
@@ -885,23 +882,10 @@ fn s19_a_failure_then_a_landing(_: &()) -> Outcome {
 
 fn s30_a_landing_before_flume_submits(_: &()) -> Outcome {
     let world = World::new();
-    let mut fix = launch("fix", "one", Some("x"));
-    fix.hold_submission = true;
-    launched(&world.engine.launch(&fix))?;
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
     let id = World::id("fix", "one");
     world.settle(&id);
     world.commit("fix/one", &["fix.rs"]);
-    world.settle(&id);
-    ensure_eq!(
-        world.stage_state(&id, "code"),
-        Some(StageState::Delivered),
-        "code"
-    );
-    ensure_eq!(
-        world.queue.log.count("submit"),
-        0,
-        "a held submission was made"
-    );
     world.queue.hand_landing(REPOSITORY, "fix/one", "main");
     world.settle(&id);
     ensure_eq!(world.queue.log.count("submit"), 0, "submissions flume made");
@@ -909,28 +893,17 @@ fn s30_a_landing_before_flume_submits(_: &()) -> Outcome {
     Ok(())
 }
 
-/// A held submission landed by a hand: a chore's launch held its
-/// submission, a hand lands the chore's branch through the fake merge
-/// queue, and a caller keeps watch. The watch's settles ask the merge
-/// queue nothing of the chore. A settle naming no place and stating no
-/// bound reads its work over and tidies it, never making the held
-/// submission. The chore's caller's pane waits, so its ends are handed to
-/// it by notice.
-fn a_held_submission_landed_by_a_hand(_: &()) -> Outcome {
+/// A waiting place landed by a hand: a chore stopped short needing an
+/// answer, a hand lands the chore's branch through the fake merge queue,
+/// and a caller keeps watch. The watch's settles ask the merge queue
+/// nothing of the chore. A settle naming no place and stating no bound
+/// reads its work over and tidies it, submitting nothing. The chore's
+/// caller's pane waits, so its ends are handed to it by notice.
+fn a_waiting_place_landed_by_a_hand(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session(CALLER, AgentState::Waiting);
-    let id = World::id("chore", "one");
-    let mut chore = launch("chore", "one", Some("bump it"));
-    chore.hold_submission = true;
-    launched(&world.engine.launch(&chore))?;
-    world.settle(&id);
+    let id = waiting_on_an_answer(&world, "chore", "one")?;
     world.commit("chore/one", &["chore.rs"]);
-    world.settle(&id);
-    ensure_eq!(
-        world.stage_state(&id, "code"),
-        Some(StageState::Delivered),
-        "the chore's code"
-    );
     world.queue.hand_landing(REPOSITORY, "chore/one", "main");
     world.queue.log.clear();
     for _ in 0..2 {
@@ -1255,22 +1228,15 @@ const REFUSED: &str =
 
 fn a_branch_passed_over(_: &()) -> Outcome {
     let world = World::new();
-    let mut fix = launch("fix", "one", Some("x"));
-    fix.hold_submission = true;
+    let fix = launch("fix", "one", Some("x"));
     launched(&world.engine.launch(&fix))?;
     let id = World::id("fix", "one");
     world.settle(&id);
     world.commit("fix/one", &["fix.rs"]);
-    world.settle(&id);
     let other = "bolt/a-run-compiles-through-a-shared-cache";
     world.queue.refuse_branch(REPOSITORY, other, REFUSED);
     world.queue.plan_submits(vec![Plan::Hold]);
-    let released = world
-        .engine
-        .retry(&id, flume_core::Retry::Submission, None, false);
-    if let Some(reason) = released.refusal() {
-        return Err(format!("the submission's retry was refused: {reason}"));
-    }
+    world.settle(&id);
     world.settle(&id);
     ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
     let status = world.status(&id)?;
@@ -1716,23 +1682,27 @@ fn no_terminal_keeps_watch(_: &()) -> Outcome {
     Ok(())
 }
 
-/// A fix launched as `name` whose code stage stopped short needing an
-/// answer, its agent kept open for no time and ended, so it waits only on
-/// its caller's answer.
+/// The fix `name` waiting on an answer, its agent ended.
 fn fix_waiting_on_an_answer(world: &World, name: &str) -> Result<PlaceId, String> {
-    let id = World::id("fix", name);
+    waiting_on_an_answer(world, "fix", name)
+}
+
+/// The place `name` of the one-stage kind `kind`, launched and settled,
+/// its code ended short needing an answer and its agent ended.
+fn waiting_on_an_answer(world: &World, kind: &str, name: &str) -> Result<PlaceId, String> {
+    let id = World::id(kind, name);
     launched(&world.engine.launch(&Launch {
         every_stage: Settings {
             keep_open: Some("0".into()),
             ..Settings::default()
         },
-        ..launch("fix", name, Some("x"))
+        ..launch(kind, name, Some("x"))
     }))?;
     world.settle(&id);
     let start = world
         .held(&id)
         .and_then(|held| held.stages[0].start.clone())
-        .ok_or("no start of the fix's code")?;
+        .ok_or("no start of the place's code")?;
     let answer = world.engine.needs(
         &start.identity.to_string(),
         &start.secret.0,
@@ -1744,9 +1714,9 @@ fn fix_waiting_on_an_answer(world: &World, name: &str) -> Result<PlaceId, String
     ensure_eq!(
         world.stage_state(&id, "code"),
         Some(StageState::EndedShort),
-        "the fix's code"
+        "the place's code"
     );
-    ensure!(no_agent_live(world, &id), "an agent of the fix is live");
+    ensure!(no_agent_live(world, &id), "an agent of the place is live");
     Ok(id)
 }
 
@@ -1768,7 +1738,7 @@ pub fn clear_seams(world: &World) {
 }
 
 /// Places with nothing pending: a fix waiting on an answer whose agent has
-/// ended, a chore whose launch held its submission, a fix whose code
+/// ended, a chore that waits on one too, a fix whose code
 /// stage was read lost and a fix whose code agent runs. A caller's settle
 /// with a bound asks the fake merge queue, terminal and agent program
 /// nothing of the first three, by their names, branches or identities. It
@@ -1780,18 +1750,7 @@ fn places_with_nothing_pending(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session(CALLER, AgentState::Waiting);
     let one = fix_waiting_on_an_answer(&world, "one")?;
-    let two = World::id("chore", "two");
-    let mut chore = launch("chore", "two", Some("bump it"));
-    chore.hold_submission = true;
-    launched(&world.engine.launch(&chore))?;
-    world.settle(&two);
-    world.commit("chore/two", &["chore.rs"]);
-    world.settle(&two);
-    ensure_eq!(
-        world.stage_state(&two, "code"),
-        Some(StageState::Delivered),
-        "the chore's code"
-    );
+    let two = waiting_on_an_answer(&world, "chore", "two")?;
     let three = fix_begun(&world, "three")?;
     world
         .terminal
@@ -1891,7 +1850,7 @@ fn stalls_of(world: &World, id: &PlaceId) -> Vec<EndHeld> {
 }
 
 /// A stall's time comes: a fix waits on an answer whose agent has ended,
-/// under no hold's words. A caller settles with a bound of one minute four
+///. A caller settles with a bound of one minute four
 /// minutes after the fix began to wait, and again six minutes after. The
 /// first settle reads nothing of the fix, and the second records its
 /// stall and delivers it to the fix's recipients
@@ -1922,57 +1881,6 @@ fn a_stalls_time_comes(_: &()) -> Outcome {
             .any(|notice| notice.contains("stalled")),
         "the stall was not delivered to the fix's recipient: {:?}",
         world.terminal.notices(CALLER)
-    );
-    Ok(())
-}
-
-/// A hold's bound passes: a fix's waiting move is held for ten minutes. A
-/// caller settles with a bound of one minute nine minutes after the hold,
-/// and again eleven minutes after. The first settle reads nothing of the
-/// fix, and the second lapses the hold and records the fix stalled.
-fn a_holds_bound_passes(_: &()) -> Outcome {
-    let world = World::new();
-    world.terminal.add_session(CALLER, AgentState::Waiting);
-    let id = fix_waiting_on_an_answer(&world, "one")?;
-    let held = world.engine.hold(
-        &id,
-        HoldOn::Waiting,
-        "on the user's card",
-        Some(10 * 60),
-        None,
-    );
-    ensure!(held.refusal().is_none(), "the hold was refused: {held:?}");
-    world.host.advance(9 * 60);
-    clear_seams(&world);
-    world.engine.settle_every(60);
-    ensure!(
-        !names_fix(&seams_asked(&world), "one"),
-        "the settle nine minutes on asked of the fix: {:?}",
-        seams_asked(&world)
-    );
-    ensure!(
-        world
-            .held(&id)
-            .is_some_and(|held| held.waiting_hold().is_some()),
-        "the hold lapsed nine minutes on"
-    );
-    world.host.advance(2 * 60);
-    let lapsed_at = world.host.now();
-    world.engine.settle_every(60);
-    let after = world.held(&id).ok_or("the fix is gone")?;
-    ensure!(
-        after
-            .holds
-            .iter()
-            .any(|hold| hold.on == HoldOn::Waiting && hold.lapsed == Some(lapsed_at)),
-        "the hold did not lapse eleven minutes on: {:?}",
-        after.holds
-    );
-    ensure!(world.status(&id)?.stalled, "status does not say stalled");
-    ensure_eq!(
-        stalls_of(&world, &id).len(),
-        1,
-        "the stalls eleven minutes on"
     );
     Ok(())
 }

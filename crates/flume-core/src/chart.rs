@@ -17,7 +17,7 @@
 //! (flume-runs-a-statechart-kind-on-the-familys-engine-and-decides-no-transition).
 
 use crate::start::Start;
-use crate::{atoms, Act, Answer, Engine, Step};
+use crate::{atoms, Engine, Step};
 use flume_seams::*;
 use std::collections::BTreeMap;
 use toml::Value;
@@ -111,7 +111,7 @@ impl Engine {
             matches!(
                 state,
                 StageState::NotReached
-                    | StageState::OnHold
+                    | StageState::WaitingOnCaller
                     | StageState::WaitingForRoom
                     | StageState::WaitingOnReadiness
             )
@@ -518,8 +518,8 @@ impl Engine {
                 // never to a command's run, which takes no prompt. A stage
                 // entered again with no newer words, its last entry not
                 // passed, keeps that entry's: the work it was sent back for
-                // is not done. Each session holds them, one on hold or
-                // unready too, and each fresh agent of it gets them
+                // is not done. Each session holds them, an unready one
+                // too, and each fresh agent of it gets them
                 // (a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound).
                 let agents = sessions.iter().any(|session| session.command.is_empty());
                 let passed = next
@@ -544,24 +544,17 @@ impl Engine {
                     })
                     .flatten();
                 for session in sessions {
-                    // A hold naming the stage's path, or the session, holds
-                    // it until a retry names either.
                     let name = session.name();
-                    let on_hold = held.holds.iter().any(|hold| {
-                        matches!(&hold.on, HoldOn::Stage { stage } if *stage == *path || *stage == name)
-                    });
                     // A place whose readiness failed starts no session, as a
                     // simple kind's first stage waits on it.
                     let unready =
                         held.readiness.failed().is_some() && !held.place.kind.starts_unready;
-                    if !on_hold && !unready {
+                    if !unready {
                         started.push(held.stages.len());
                     }
                     held.stages.push(StageHeld {
                         name,
-                        state: if on_hold {
-                            StageState::OnHold
-                        } else if unready {
+                        state: if unready {
                             StageState::WaitingOnReadiness
                         } else {
                             StageState::NotReached
@@ -717,135 +710,6 @@ impl Engine {
             .collect()
     }
 
-    /// A retry naming a statechart place's stage by its path: each agent
-    /// that runs in the place but the sessions of the stage's entry ended
-    /// first, as a stop ends one, one not quiet only when `force`d, so the
-    /// place runs the agents of one stage entry at a time
-    /// (a-retry-runs-the-stage-it-names-afresh-with-its-words); then the
-    /// hold on it ended, and each of its sessions it held, but those held
-    /// by their own names, started; refused, naming its sessions, where no
-    /// hold names it
-    /// (a-stage-or-submission-on-hold-runs-only-on-a-retry-that-names-it).
-    /// The retry's `words` go to each session it starts, after that
-    /// session's own question; words are refused, the hold standing, where
-    /// the hold alone keeps no session to read them. Where a start is
-    /// refused, the answer names its session and why, and the others run.
-    /// The member's move `made` the retry runs, claimed before, is taken in
-    /// the write that ends the hold.
-    pub(crate) fn retry_chart_stage(
-        &self,
-        place: &PlaceId,
-        path: &str,
-        words: Option<String>,
-        force: bool,
-        made: Option<&crate::MemberMove>,
-    ) -> Answer {
-        let on = HoldOn::Stage {
-            stage: path.to_string(),
-        };
-        let read = self.store.read(place).map(|read| read.state);
-        if let Some(held) = read
-            .as_ref()
-            .filter(|held| words.is_some() && held.holds.iter().any(|hold| hold.on == on))
-        {
-            let kept = kept_by(held, path);
-            let why = if kept.is_empty() {
-                Some(format!(
-                    "no run of the stage {path} of the place {place} is there to read the words: retry it with none, or name the run"
-                ))
-            } else {
-                kept.into_iter()
-                    .find_map(|index| crate::acts::takes_no_words(held, index))
-            };
-            if let Some(why) = why {
-                return Answer::refused(why);
-            }
-        }
-        let entry = read.and_then(|held| {
-            held.holds
-                .iter()
-                .any(|hold| hold.on == on)
-                .then(|| {
-                    held.chart
-                        .as_ref()?
-                        .stages
-                        .get(path)
-                        .map(|stage| stage.entry)
-                })
-                .flatten()
-        });
-        if entry.is_some() {
-            let keeps = |held: &HeldState, at: usize| {
-                crate::acts::entry_at(held, at)
-                    .is_some_and(|(stage, at_entry)| stage == path && Some(at_entry) == entry)
-            };
-            if let Err(reason) = self.end_each_agent(
-                place,
-                keeps,
-                force,
-                "a retry ends each agent of the place before it runs its stage, as a stop does: ask again forced to end it",
-            ) {
-                return Answer::refused(reason);
-            }
-        }
-        let held_sessions = self.update(place, |held| {
-            if !held.holds.iter().any(|hold| hold.on == on) {
-                return Step::Keep(None);
-            }
-            crate::question_moves::take_move(held, made);
-            held.holds.retain(|hold| hold.on != on);
-            let sessions: Vec<(usize, String, Option<String>)> = kept_by(held, path)
-                .into_iter()
-                .map(|index| {
-                    let stage = &mut held.stages[index];
-                    stage.untaken = crate::acts::untaken_after(stage, words.clone());
-                    (index, stage.name.clone(), crate::acts::untaken_words(stage))
-                })
-                .collect();
-            Step::Write(Some(sessions))
-        });
-        let Some(Some(sessions)) = held_sessions else {
-            let names = self
-                .store
-                .read(place)
-                .map(|read| {
-                    read.state
-                        .stages
-                        .iter()
-                        .filter(|stage| {
-                            stage
-                                .session
-                                .as_ref()
-                                .is_some_and(|session| session.stage == path)
-                        })
-                        .map(|stage| stage.name.clone())
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default();
-            return Answer::refused(format!(
-                "the stage {path} of the place {place} is not on hold; a retry names one of its sessions{}",
-                if names.is_empty() {
-                    ", and it has none yet".to_string()
-                } else {
-                    format!(": {}", names.join(", "))
-                }
-            ));
-        };
-        let mut refused = vec![];
-        for (index, name, words) in sessions {
-            let start = self.start_stage(place, index, words);
-            if let Err(why) = crate::acts::came_to(start, place, &name) {
-                refused.push(format!("{name} did not start: {why}"));
-            }
-        }
-        self.settle_place(place);
-        if refused.is_empty() {
-            self.acted(Act::Retry, place)
-        } else {
-            Answer::refused(refused.join("; "))
-        }
-    }
-
     /// A tick that could not be made, recorded once among the place's
     /// failures.
     fn chart_failed(&self, id: &PlaceId, failure: String) {
@@ -857,22 +721,6 @@ impl Engine {
             Step::Write(())
         });
     }
-}
-
-/// The sessions on hold of the stage at `path` that no hold of their own
-/// name keeps, by their index: those a hold on the path alone keeps.
-fn kept_by(held: &HeldState, path: &str) -> Vec<usize> {
-    (0..held.stages.len())
-        .filter(|&index| {
-            let stage = &held.stages[index];
-            stage.state == StageState::OnHold
-                && held.hold_on(&stage.name).is_none()
-                && stage
-                    .session
-                    .as_ref()
-                    .is_some_and(|session| session.stage == path)
-        })
-        .collect()
 }
 
 /// The session `n` of the stage at `path` for its entry `entry`: its
@@ -1002,6 +850,33 @@ pub(crate) fn is_chart_stage(held: &HeldState, name: &str) -> bool {
         .statechart
         .as_ref()
         .is_some_and(|statechart| statechart.stages.contains_key(name))
+}
+
+/// Why a retry of the place `held` that names its stage by the path `path`
+/// is refused: a retry names one run of the stage, and this names them, or
+/// says that there is none yet
+/// (a-retry-runs-the-stage-it-names-afresh-with-its-words).
+pub(crate) fn names_its_runs(held: &HeldState, path: &str) -> String {
+    let runs: Vec<&str> = held
+        .stages
+        .iter()
+        .filter(|stage| {
+            stage
+                .session
+                .as_ref()
+                .is_some_and(|session| session.stage == path)
+        })
+        .map(|stage| stage.name.as_str())
+        .collect();
+    let runs = if runs.is_empty() {
+        ", and it has none yet".to_string()
+    } else {
+        format!(": {}", runs.join(", "))
+    };
+    format!(
+        "a retry of the stage {path} of the place {} names one of its runs{runs}",
+        held.place.id
+    )
 }
 
 /// The stage template's region under the stage at `path`.

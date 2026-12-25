@@ -190,9 +190,6 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
             every_stage: Settings::default(),
             repository_settings: KindSettings::default(),
             repository_agents: Settings::default(),
-            hold: vec![],
-            hold_submission: false,
-            hold_words: BTreeMap::new(),
             recipients: vec![],
             recipients_from: None,
             stream: StreamHeld {
@@ -218,7 +215,6 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
         unsettled: vec![],
         uncarried: vec![],
         terminals: vec![],
-        holds: vec![],
         waiting: None,
         stall_after: STALL_AFTER,
         phase: Phase::Live,

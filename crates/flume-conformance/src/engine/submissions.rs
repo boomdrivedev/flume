@@ -1054,8 +1054,7 @@ fn a_retry_the_merge_queue_refuses(_: &()) -> Outcome {
 fn a_retry_with_no_answer(_: &()) -> Outcome {
     let world = World::over_a_submitter();
     let submitter = world.submitter.clone().ok_or("the world's submitter")?;
-    let mut fix = launch("fix", "one", Some("mend it"));
-    fix.hold_submission = true;
+    let fix = launch("fix", "one", Some("mend it"));
     launched(&world.engine.launch(&fix))?;
     let id = World::id("fix", "one");
     world.settle(&id);

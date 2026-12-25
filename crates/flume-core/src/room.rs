@@ -71,7 +71,7 @@ pub(crate) struct Queue {
     /// host's configuration declares it.
     pub pools: BTreeMap<String, PoolRoom>,
     pub waiting: Vec<Waiting>,
-    /// Each stage of a live place that waits on its caller's word, on hold
+    /// Each stage of a live place that waits on its caller's word, as its kind says
     /// or on its place's failed readiness, with its stream, from the same
     /// read of every place, the earliest first.
     pub on_caller: Vec<(String, CallerWait)>,

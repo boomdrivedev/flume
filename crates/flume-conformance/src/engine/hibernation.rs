@@ -669,7 +669,16 @@ fn two_settles_at_once(_: &()) -> Outcome {
 /// The patch place `name` whose code stopped short needing an answer at
 /// the time given, settled, its agent kept open.
 pub(super) fn patch_asking(world: &World, name: &str) -> Result<(PlaceId, Seconds), String> {
-    let id = world.patching(name)?;
+    patch_asking_unstalled(world, name, None)
+}
+
+/// The same, the place stalled only `stall_after` where it is given.
+pub(super) fn patch_asking_unstalled(
+    world: &World,
+    name: &str,
+    stall_after: Option<Seconds>,
+) -> Result<(PlaceId, Seconds), String> {
+    let id = world.patching_unstalled(name, stall_after)?;
     let at = stops_short(
         world,
         &id,

@@ -8,8 +8,7 @@
 //! open for an answer, one time for every program,
 //! `[<stage>.]programs.<program>.settings.<key>=<value>` one of a
 //! program's own settings and `[<stage>.]programs.<program>.file=<path>`
-//! its settings file, read now, and each `--hold <stage>=<words>` a stage
-//! on hold with its words. Nothing is resolved or refused here but words
+//! its settings file, read now. Nothing is resolved or refused here but words
 //! that name no setting, an entry that names no program, a mode none of
 //! flume's four, a mode, a model or an effort given both as one value and
 //! as a table, a `keep_open` that is no time or is given
@@ -315,22 +314,6 @@ fn both_per_program(
         "{} and --agent {given} give {whose} {name} both as one {one} and as a table of programs: a {name} is one {one} for every program or one table of programs, never both",
         words.join(", ")
     )
-}
-
-/// A stage on hold, `<stage>=<words>` or `<stage>` alone, with its words
-/// where it gives some
-/// (a-launch-carries-its-callers-settings-holds-recipients-and-mark).
-pub fn hold(given: &str) -> Result<(String, Option<String>), String> {
-    let (stage, words) = match given.split_once('=') {
-        Some((stage, words)) => (stage, Some(words.to_string())),
-        None => (given, None),
-    };
-    if stage.is_empty() {
-        return Err(format!(
-            "--hold {given} names no stage: it is <stage>=<words>"
-        ));
-    }
-    Ok((stage.to_string(), words.filter(|words| !words.is_empty())))
 }
 
 #[cfg(test)]
@@ -893,15 +876,5 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
-    }
-
-    #[test]
-    fn a_hold_with_its_words_or_none() {
-        assert_eq!(
-            hold("verify=after review").unwrap(),
-            ("verify".into(), Some("after review".into()))
-        );
-        assert_eq!(hold("code").unwrap(), ("code".into(), None));
-        assert!(hold("=words").is_err());
     }
 }

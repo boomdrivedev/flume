@@ -268,9 +268,8 @@ pub fn scenarios() -> Vec<Scenario<()>> {
 fn the_prompt_rendered(_: &()) -> Outcome {
     let world = World::new();
     let brief = "Bump the pin to 2.4.1.\n\nKeep the lockfile — exactly as it stands.";
-    let mut held = launch("fix", "one", Some(brief));
-    held.hold = vec!["code".into()];
-    launched(&world.engine.launch(&held))?;
+    world.has_wait("fix", &["code"]);
+    launched(&world.engine.launch(&launch("fix", "one", Some(brief))))?;
     let calls = (
         world.terminal.log.calls().len(),
         world.store.log.count("write"),
@@ -1522,9 +1521,12 @@ fn a_change_written_with_a_tracked_file_changed(_: &()) -> Outcome {
 
 fn a_delivered_stages_retry_starts_afresh(_: &()) -> Outcome {
     let world = World::new();
-    let mut held = launch("change", "plan", Some("plan it"));
-    held.hold = vec!["code".into()];
-    launched(&world.engine.launch(&held))?;
+    world.has_wait("change", &["code"]);
+    launched(
+        &world
+            .engine
+            .launch(&launch("change", "plan", Some("plan it"))),
+    )?;
     let id = World::id("change", "plan");
     world.settle(&id);
     write_change(&world, "plan");
@@ -2425,8 +2427,8 @@ fn stop_words(world: &World, identity: &Identity) -> Option<String> {
 fn s24_sent_back(_: &()) -> Outcome {
     let world = World::new();
     let id = World::id("fix", "one");
-    let mut fix = launch("fix", "one", Some("x"));
-    fix.hold_submission = true;
+    let fix = launch("fix", "one", Some("x"));
+    world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
     launched(&world.engine.launch(&fix))?;
     world.settle(&id);
     let code = World::identity("fix", "one", "code", 1);

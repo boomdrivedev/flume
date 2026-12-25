@@ -10,8 +10,8 @@ use crate::status::waiting_on;
 use crate::telemetry::{signals_between, Tracing};
 use crate::Engine;
 use flume_seams::{
-    Act, EndHeld, EndOf, HeldState, HoldOn, Over, Phase, PlaceId, Seconds, Signal, StageState,
-    StartHeld, StopShortWaited, Verdict, Versioned, Waiting, WaitingOn, Waits, Written,
+    Act, EndHeld, EndOf, HeldState, Over, Phase, PlaceId, Seconds, Signal, StageState, StartHeld,
+    StopShortWaited, Verdict, Versioned, Waiting, WaitingOn, Waits, Written,
 };
 
 /// What an act decided to do with a place's held state.
@@ -605,20 +605,9 @@ fn record_ends(next: &mut HeldState, now: Seconds) -> std::ops::Range<usize> {
 /// It reads the held state alone. For a base place, `on_branch` gives the
 /// count of the live places on its branch. A move read for the first time
 /// keeps since when it began. The same move keeps its since and whether it
-/// stalled. When the place waits on no move, the wait clears. When the
-/// place waits on another move or none, the hold on the earlier move ends,
-/// because the move was made.
+/// stalled. When the place waits on no move, the wait clears.
 pub(crate) fn refresh_waiting(next: &mut HeldState, now: Seconds, on_branch: Option<usize>) {
-    let was = next.waiting.clone();
     next.waiting = waiting_read(next, on_branch, Some(now));
-    let moved = match (&was, &next.waiting) {
-        (Some(was), Some(now)) => !was.on.same_move(&now.on),
-        (Some(_), None) => true,
-        (None, _) => false,
-    };
-    if moved {
-        next.holds.retain(|hold| hold.on != HoldOn::Waiting);
-    }
 }
 
 /// Whether the wait that the base place `held` holds is not the one that
@@ -669,7 +658,7 @@ fn waiting_read(
 }
 
 /// Reads whether the place is stalled. A place stalls when it waited on
-/// its caller, with no hold's words, for its bound
+/// its caller for its bound
 /// (a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes).
 /// It records the stall as an end once, with the stop-short that the
 /// place waits on. The stall goes to each recipient, to the role that the
@@ -707,20 +696,8 @@ pub(crate) fn read_stall(
     let Some(waiting) = &next.waiting else {
         return;
     };
-    if waiting.on.why == Waits::OnHold && waiting.on.words.is_some() {
-        return;
-    }
-    let mut since = waiting.on.since.unwrap_or(now);
-    let mut lapsed = None;
-    if let Some(hold) = next.waiting_hold() {
-        match hold.bound {
-            Some(bound) if now.saturating_sub(hold.since) >= bound => {
-                lapsed = Some(hold.words.clone().unwrap_or_default());
-                since = now;
-            }
-            _ => return,
-        }
-    } else if waiting.stalled {
+    let since = waiting.on.since.unwrap_or(now);
+    if waiting.stalled {
         read_earlier_stall(next, since, answerer);
         return;
     } else if now.saturating_sub(since) < next.stall_after {
@@ -729,13 +706,6 @@ pub(crate) fn read_stall(
     let words = waiting.on.move_words();
     let stop_short = stop_short_waited(next, &waiting.on);
     let answerer = answerer(next);
-    if lapsed.is_some() {
-        for hold in &mut next.holds {
-            if hold.on == HoldOn::Waiting && hold.lapsed.is_none() {
-                hold.lapsed = Some(now);
-            }
-        }
-    }
     if let Some(waiting) = &mut next.waiting {
         waiting.stalled = true;
     }
@@ -745,7 +715,6 @@ pub(crate) fn read_stall(
         answerer,
         stop_short: stop_short.map(Box::new),
         answerer_read: true,
-        lapsed,
     };
     if !next.ends.iter().any(|end| end.same(&of)) {
         next.ends.push(EndHeld {

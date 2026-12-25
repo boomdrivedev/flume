@@ -139,11 +139,6 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: each_personas_own_report,
         },
         Scenario {
-            name: "statechart: a launch's hold naming a stage's path holds each of its sessions, the place waiting on a retry, and a retry naming the path starts them",
-            cites: &["47", "130", "175"],
-            run: a_hold_on_a_stages_path,
-        },
-        Scenario {
             name: "statechart: a kind whose build delivers and whose test passes, its top region reaching passed, is submitted through the merge queue once, as after a last stage's delivery",
             cites: &["111", "176", "S76"],
             run: persona_passes_and_is_submitted,
@@ -1925,50 +1920,6 @@ fn each_personas_own_report(_: &()) -> Outcome {
         Some((StageState::Begun, true)),
         "the session for personas/b.md"
     );
-    Ok(())
-}
-
-fn a_hold_on_a_stages_path(_: &()) -> Outcome {
-    let world = World::new();
-    world.kinds.set_kinds(REPOSITORY, vec![listed_sessions(2)]);
-    let mut held = launch("one", "a", None);
-    held.hold = vec!["main.work".into()];
-    held.hold_words =
-        BTreeMap::from([("main.work".to_string(), "Wait for the review.".to_string())]);
-    launched(&world.engine.launch(&held))?;
-    let id = World::id("one", "a");
-    ensure_eq!(world.terminal.log.count("open"), 0, "agents opened");
-    for n in 1..=2 {
-        ensure_eq!(
-            session(&world, &id, &format!("main.work#1/{n}")),
-            Some((StageState::OnHold, false)),
-            format!("session {n}")
-        );
-    }
-    let waiting = world
-        .status(&id)?
-        .waiting_on
-        .ok_or("the place waits on nobody")?;
-    ensure_eq!(
-        (waiting.act, waiting.why, waiting.words.as_deref()),
-        (Act::Retry, Waits::OnHold, Some("Wait for the review.")),
-        "the move the place waits on"
-    );
-    let mut refused_launch = launch("one", "b", None);
-    refused_launch.hold = vec!["main.nowhere".into()];
-    let reason = refused(&world.engine.launch(&refused_launch))?;
-    ensure!(
-        reason.contains("main.nowhere") && reason.contains("main.work"),
-        "the refusal names not the hold and the stages: {reason}"
-    );
-    let answer = world
-        .engine
-        .retry(&id, Retry::Stage("main.work".into()), None, false);
-    ensure!(
-        answer.refusal().is_none(),
-        "the retry was refused: {answer:?}"
-    );
-    ensure_eq!(world.terminal.log.count("open"), 2, "agents opened");
     Ok(())
 }
 

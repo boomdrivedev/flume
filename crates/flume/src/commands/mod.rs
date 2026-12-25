@@ -14,9 +14,7 @@ pub mod relay;
 use crate::git::ChildCall;
 use clap::{Args, CommandFactory, Parser, Subcommand};
 use flume_core::{Answer, Answering, Engine, KindsLock, LockOf, Retry, WaitFor};
-use flume_seams::{
-    read_span, AgentState, EndKey, HoldOn, Launch, PlaceId, Reading, Revision, StopKind,
-};
+use flume_seams::{read_span, AgentState, EndKey, Launch, PlaceId, Reading, Revision, StopKind};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -91,7 +89,7 @@ enum HostCommand {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Make one place and start, hold or queue its first stage.
+    /// Make one place and start or queue its first stage.
     Launch(Box<LaunchArgs>),
     /// Every fact of a place, or of every place, and of the host.
     Status {
@@ -218,39 +216,6 @@ enum Command {
         /// it took or the move the place waits on now.
         #[arg(long, value_name = "KEY")]
         answers: Option<String>,
-    },
-    /// Put the place's next stage, or its submission, on hold with words
-    /// saying what for, which only a retry naming it ends; or, with
-    /// `--waiting`, hold the move the place waits on its caller for, with
-    /// words saying who makes it and how, which a later hold on the move
-    /// replaces and which ends once the place waits on another move or
-    /// none.
-    Hold {
-        place: String,
-        /// The stage held: one not started since the current stage began.
-        #[arg(
-            long,
-            conflicts_with_all = ["submission", "waiting"],
-            required_unless_present_any = ["submission", "waiting"]
-        )]
-        stage: Option<String>,
-        /// Hold the place's submission, not yet made.
-        #[arg(long, conflicts_with = "waiting")]
-        submission: bool,
-        /// Hold the move the place waits on its caller for: while the
-        /// hold holds, the place is not stalled, so its stall reaches no
-        /// one.
-        #[arg(long)]
-        waiting: bool,
-        /// How long a hold on the waiting move holds, as `<n>`, `<n>s`,
-        /// `<n>m` or `<n>h`: once it passes, the hold lapses and the place
-        /// stalls at once; with none, it holds until the move is made. A
-        /// hold on a stage or the submission takes none.
-        #[arg(long = "for", value_name = "TIME")]
-        bound: Option<String>,
-        /// What the hold waits for, or who makes the move and how, the
-        /// caller's to make good.
-        words: String,
     },
     /// Remove what is over.
     Tidy { place: Option<String> },
@@ -643,11 +608,6 @@ struct LaunchArgs {
     /// A declaration of kinds the launch carries.
     #[arg(long, value_name = "FILE")]
     kinds: Option<PathBuf>,
-    /// A stage on hold, with its words.
-    #[arg(long, value_name = "STAGE=WORDS")]
-    hold: Vec<String>,
-    #[arg(long)]
-    hold_submission: bool,
     /// A recipient of the place's ends: a terminal's session by its name,
     /// or a role's address, `<stream>/<role>`, of any stream, whose run is
     /// woken for them. A name no pane holds is sent no notice: its ends,
@@ -666,8 +626,8 @@ struct LaunchArgs {
     mark: Option<String>,
     #[arg(long, allow_negative_numbers = true)]
     priority: Option<i64>,
-    /// How long the place may wait on its caller under no hold's words
-    /// before it is stalled, as `<n>`, `<n>s`, `<n>m` or `<n>h`; five
+    /// How long the place may wait on its caller before it is
+    /// stalled, as `<n>`, `<n>s`, `<n>m` or `<n>h`; five
     /// minutes where none is given.
     #[arg(long, value_name = "TIME")]
     stall_after: Option<String>,
@@ -1231,27 +1191,6 @@ fn act(
             let answering = answering(&core, env, key);
             core.retry_answering(&place, target, words.clone(), *force, &answering)
         }
-        Command::Hold {
-            place,
-            stage,
-            submission: _,
-            waiting,
-            bound,
-            words,
-        } => {
-            let place = named(place)?;
-            let on = match (stage, waiting) {
-                (Some(stage), _) => HoldOn::Stage {
-                    stage: stage.clone(),
-                },
-                (None, true) => HoldOn::Waiting,
-                (None, false) => HoldOn::Submission,
-            };
-            let bound = bound.as_deref().map(read_span).transpose()?;
-            let core = build()?;
-            let by = recipient_of(&core, env, &None).ok();
-            core.hold(&place, on, words, bound, by.as_deref())
-        }
         Command::Tidy { place } => {
             let place = maybe(place)?;
             build()?.tidy(place.as_ref())
@@ -1701,15 +1640,6 @@ fn launch_at(
     for given in &args.agent {
         launch::agent(given, &working, &mut every_stage, &mut settings)?;
     }
-    let mut hold = vec![];
-    let mut hold_words = BTreeMap::new();
-    for given in &args.hold {
-        let (stage, words) = launch::hold(given)?;
-        if let Some(words) = words {
-            hold_words.insert(stage.clone(), words);
-        }
-        hold.push(stage);
-    }
     Ok(Launch {
         params,
         repository,
@@ -1720,10 +1650,7 @@ fn launch_at(
         declaration,
         settings,
         every_stage,
-        hold,
-        hold_submission: args.hold_submission,
         mark: args.mark.clone(),
-        hold_words,
         priority: args.priority.unwrap_or(0),
         recipients: args.recipient.clone(),
         stall_after: args.stall_after.as_deref().map(read_span).transpose()?,

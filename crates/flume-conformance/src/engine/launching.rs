@@ -8,7 +8,7 @@ use super::agent_settings::{to_code, to_verify};
 use super::selected::V1_STAGE_STARTED;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::{Act, Retry, WaitingOn, Waits};
+use flume_core::{Act, Retry, Waits};
 use flume_fakes::{Log, QUEUE_REMOTE};
 use flume_seams::*;
 
@@ -20,9 +20,9 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_fix_launched,
         },
         Scenario {
-            name: "launch: the first stage on hold starts no agent, and reads on hold with its words",
+            name: "launch: a first stage its kind has wait starts no agent, and the place waits on its caller to retry it",
             cites: &["7", "47", "130", "I6"],
-            run: the_first_stage_on_hold,
+            run: a_first_stage_its_kind_has_wait,
         },
         Scenario {
             name: "launch: recipients named, from the caller's environment, or the launching session, fixed at the launch",
@@ -270,7 +270,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_place_held_with_no_address,
         },
         Scenario {
-            name: "launch: a launch naming a role's address and a name no pane holds keeps both as its recipients, from the launch, as they were after a hold and a retry",
+            name: "launch: a launch naming a role's address and a name no pane holds keeps both as its recipients, from the launch, as they were after a refused submission and its retry",
             cites: &["7", "8"],
             run: a_role_and_a_reader_beside_it,
         },
@@ -405,14 +405,13 @@ fn no_drive_named(_: &()) -> Outcome {
     Ok(())
 }
 
-/// launching's "The drive after a restart": the code stage held at the
-/// launch, the attachments then naming no drive, and the stage started by
+/// launching's "The drive after a restart": the code stage waiting
+/// for its caller, the attachments then naming no drive, and the stage started by
 /// a core built afresh.
 fn the_drive_after_a_restart(_: &()) -> Outcome {
     let world = attached_to(&["drv-a"]);
-    let mut held = naming("one", Some("drv-a"));
-    held.hold = vec!["code".into()];
-    launched(&world.engine.launch(&held))?;
+    world.has_wait("fix", &["code"]);
+    launched(&world.engine.launch(&naming("one", Some("drv-a"))))?;
     world.host.set_attached_drives(&[]);
     world.terminal.comes_up(AgentState::Unknown);
     let id = World::id("fix", "one");
@@ -575,9 +574,8 @@ fn a_place_held_with_no_address(_: &()) -> Outcome {
     world
         .host
         .set_settings(Some("acme/acme"), "chore", every_stage_model("haiku"));
-    let mut held = launch("chore", "one", Some("x"));
-    held.hold = vec!["code".into()];
-    launched(&world.engine.launch(&held))?;
+    world.has_wait("chore", &["code"]);
+    launched(&world.engine.launch(&launch("chore", "one", Some("x"))))?;
     let id = World::id("chore", "one");
     ensure_eq!(
         world.held(&id).ok_or("no place")?.place.address,
@@ -996,33 +994,27 @@ fn a_fix_launched(_: &()) -> Outcome {
     Ok(())
 }
 
-fn the_first_stage_on_hold(_: &()) -> Outcome {
+fn a_first_stage_its_kind_has_wait(_: &()) -> Outcome {
     let world = World::new();
-    let mut held = launch("fix", "held", Some("x"));
-    let words = "until the release branch is cut";
-    held.hold = vec!["code".into()];
-    held.hold_words = [("code".to_string(), words.to_string())].into();
+    world.has_wait("fix", &["code"]);
     let now = world.host.now();
-    let place = launched(&world.engine.launch(&held))?;
-    ensure_eq!(place.stages[0].state, StageState::OnHold, "the code stage");
+    let place = launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    ensure_eq!(
+        place.stages[0].state,
+        StageState::WaitingOnCaller,
+        "the code stage"
+    );
     ensure_eq!(world.place.log.count("ready"), 1, "readiness");
     ensure_eq!(world.terminal.log.count("open"), 0, "agents opened");
+    let waiting = place.waiting_on.ok_or("the place waits on nobody")?;
     ensure_eq!(
-        place.hold_words.get("code").map(String::as_str),
-        Some(words),
-        "the hold's words status gives"
-    );
-    ensure_eq!(
-        place.waiting_on,
-        Some(WaitingOn {
-            act: Act::Retry,
-            stage: Some("code".into()),
-            why: Waits::OnHold,
-            since: Some(now),
-            words: Some(words.into()),
-            open_until: None,
-            closed: None,
-        }),
+        (
+            waiting.act,
+            waiting.stage.as_deref(),
+            waiting.why,
+            waiting.since
+        ),
+        (Act::Retry, Some("code"), Waits::KindWaits, Some(now)),
         "the move the place waits on"
     );
     Ok(())
@@ -1977,11 +1969,14 @@ fn a_carried_address(_: &()) -> Outcome {
 
 /// A role's address and a reader beside it: the recipients
 /// `madswan/planner` and `boomdrive`, a name no pane holds, each from the
-/// launch and as they were after a hold and a retry
+/// launch and as they were after a refused submission and its retry
 /// (a-launch-fixes-what-its-place-runs).
 fn a_role_and_a_reader_beside_it(_: &()) -> Outcome {
     let world = World::new();
-    world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
+    world.queue.plan_submits(vec![
+        flume_fakes::Plan::Refuse("the queue is closed".into()),
+        flume_fakes::Plan::Hold,
+    ]);
     declares(&world, "acme", "madswan/planner", false);
     let named = fix_in("madswan", "one", &["madswan/planner", "boomdrive"]);
     launched(&world.engine.launch(&named))?;
@@ -1996,19 +1991,15 @@ fn a_role_and_a_reader_beside_it(_: &()) -> Outcome {
         "the place's recipients and where they came from"
     );
     world.settle(&id);
-    let held = world
-        .engine
-        .hold(&id, HoldOn::Submission, "until the review", None, None);
-    ensure!(held.refusal().is_none(), "the hold: {held:?}");
     super::settling::deliver_fix(&world, &id);
     world.settle(&id);
     let retried = world.engine.retry(&id, Retry::Submission, None, false);
     ensure!(retried.refusal().is_none(), "the retry: {retried:?}");
-    ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
+    ensure_eq!(world.queue.log.count("submit"), 2, "submissions");
     ensure_eq!(
         recipients_of(&world, "one")?,
         both,
-        "the place's recipients after a hold and a retry"
+        "the place's recipients after a refused submission and its retry"
     );
     Ok(())
 }

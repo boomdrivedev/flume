@@ -103,7 +103,7 @@ fn attached() -> World {
 }
 
 /// A fix `name` launched for `recipients` in the drive `drive`, where one
-/// is named, its submission held, and begun.
+/// is named, and begun; the merge queue keeps its submission open.
 fn fix(
     world: &World,
     name: &str,
@@ -113,9 +113,9 @@ fn fix(
     let launch = Launch {
         drive: drive.map(str::to_string),
         recipients: recipients.iter().map(|name| name.to_string()).collect(),
-        hold_submission: true,
         ..launch("fix", name, Some("mend it"))
     };
+    world.queue.plan_submits(vec![Plan::Hold]);
     launched(&world.engine().launch(&launch))?;
     let id = World::id("fix", name);
     world.settle(&id);

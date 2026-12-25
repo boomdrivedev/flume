@@ -3822,23 +3822,26 @@ mod tests {
         });
     }
 
-    /// A world whose fix `fix/one` delivered its code with its submission
-    /// held, and the fix's id.
-    fn a_held_fix() -> (
+    /// A world whose fix `fix/one` delivered its code, its first submit
+    /// refused by the merge queue, so that it waits on its caller's retry,
+    /// and the fix's id.
+    fn a_fix_to_submit() -> (
         Arc<flume_conformance::engine::world::World>,
         flume_seams::PlaceId,
     ) {
         use flume_conformance::engine::world::{launch, World};
         let world = Arc::new(World::new());
-        let mut fix = launch("fix", "one", Some("mend it"));
-        fix.hold_submission = true;
-        let launched = world.engine.launch(&fix);
+        world
+            .queue
+            .plan_submits(vec![flume_fakes::Plan::Refuse("busy".into())]);
+        let launched = world.engine.launch(&launch("fix", "one", Some("mend it")));
         assert!(launched.refusal().is_none(), "{launched:?}");
         let id = World::id("fix", "one");
         world.settle(&id);
         world.commit("fix/one", &["fix.rs"]);
         world.settle(&id);
-        assert_eq!(world.queue.log.count("submit"), 0, "a held submission made");
+        assert_eq!(world.queue.log.count("submit"), 1, "the refused submit");
+        world.queue.log.clear();
         (world, id)
     }
 
@@ -3892,7 +3895,7 @@ mod tests {
     #[test]
     fn a_submitter_ask_is_made_in_flume_hosts_engine() {
         kit::run(Setup::default(), |kit| async move {
-            let (world, id) = a_held_fix();
+            let (world, id) = a_fix_to_submit();
             let socket = kit.state().join("host.sock");
             serving_world(&world, &socket, kit.tasks().scope());
             let submit =
@@ -3940,7 +3943,7 @@ mod tests {
     fn a_commands_retry_is_submitted_by_flume_host() {
         use flume_conformance::engine::world::REPOSITORY;
         kit::run(Setup::default(), |kit| async move {
-            let (world, id) = a_held_fix();
+            let (world, id) = a_fix_to_submit();
             let socket = kit.state().join("host.sock");
             serving_world(&world, &socket, kit.tasks().scope());
             let own = Arc::new(flume_fakes::FakeMergeQueue::new(world.git.clone()));
@@ -3985,7 +3988,7 @@ mod tests {
     #[test]
     fn a_refused_submit_is_answered_with_its_words() {
         kit::run(Setup::default(), |kit| async move {
-            let (world, id) = a_held_fix();
+            let (world, id) = a_fix_to_submit();
             let words = "the queue is closed";
             world
                 .queue

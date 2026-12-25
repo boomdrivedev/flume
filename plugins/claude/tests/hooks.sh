@@ -467,7 +467,7 @@ code=$?
 words=$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext // empty')
 for said in "fix--five (fix the reader)" "waits on a retry of code" "Which file holds the log?" \
   "flume retry fix--five --stage code --answers stage/code/1/ended-short" \
-  "flume hold fix--five" "leave it"; do
+  "leave it"; do
   case $words in
   *"$said"*) ;;
   *) fail "SessionStart in the restarted pane does not give '$said': $out" ;;

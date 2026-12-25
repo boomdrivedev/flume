@@ -21,7 +21,7 @@ pub enum Answer {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         repositories: Vec<crate::RepositoryStatus>,
     },
-    /// A launch's place, once its first stage is started, on hold or
+    /// A launch's place, once its first stage is started or
     /// waiting (a-launch-answers-without-waiting-on-an-agent).
     Launched { place: PlaceStatus },
     /// The exact prompt a stage would be sent.
@@ -569,14 +569,12 @@ pub struct PlaceStatus {
     /// a place launched before flume kept it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recipients_from: Option<RecipientsFrom>,
-    /// The words of each hold the launch put, by stage name.
-    pub hold_words: BTreeMap<String, String>,
     /// The move the place waits on its caller for, and since when; none
     /// where it waits on nobody
     /// (a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes).
     pub waiting_on: Option<WaitingOn>,
-    /// The place waited on its caller under no hold's words past its
-    /// bound, read so by a settle
+    /// The place waited on its caller past its bound, read so by a
+    /// settle
     /// (a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes).
     #[serde(default)]
     pub stalled: bool,
@@ -591,10 +589,6 @@ pub struct PlaceStatus {
     /// and since when it waits; none where no stage waits so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waits_on_session: Option<SessionWait>,
-    /// Each hold on a stage or the submission, with its words and since
-    /// when.
-    #[serde(default)]
-    pub holds: Vec<Hold>,
     /// The place's priority, its caller's.
     #[serde(default)]
     pub priority: i64,
@@ -1348,10 +1342,6 @@ pub struct WaitingPlace {
     /// where the move answers none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stop_short: Option<StopShortWaited>,
-    /// The hold on the move, with its words, since when and its bound,
-    /// while it holds; none where none does.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub hold: Option<Hold>,
 }
 
 /// The role a stop-short named, in the words status gives it: handed to
@@ -1991,7 +1981,7 @@ pub struct StreamStatus {
     #[serde(default)]
     pub controls: Vec<StreamControls>,
     /// Each stage of its live places that waits to start on its caller's
-    /// word, on hold or on its place's failed readiness, the earliest
+    /// word, as its kind says or on its place's failed readiness, the earliest
     /// first; read as none where a status holds none. Its `queue` keeps
     /// the stages waiting for room alone, the order they would start in
     /// (status-gives-each-fact-of-each-place-with-where-it-came-from).
@@ -2366,8 +2356,8 @@ pub struct StageStatus {
     pub waits: Option<StageWait>,
 }
 
-/// The one reason that holds a stage that waits to start, tagged `on`: a
-/// hold, which waits on its caller's word, with the hold's words; its
+/// The one reason that holds a stage that waits to start, tagged `on`: its
+/// caller, whose retry its kind has it wait for, with words that say so; its
 /// place's readiness, which failed and waits on its caller's retry, with
 /// the step that failed and its words, as `waiting_on` words it; or the
 /// host, with the reason its entry in the host's queue gives, the same as
@@ -2378,7 +2368,7 @@ pub struct StageStatus {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "on", rename_all = "snake_case")]
 pub enum StageWait {
-    Hold {
+    Caller {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         words: Option<String>,
         since: Option<Seconds>,
@@ -2398,7 +2388,7 @@ impl StageWait {
     /// Since when the stage waits.
     pub fn since(&self) -> Option<Seconds> {
         match self {
-            StageWait::Hold { since, .. }
+            StageWait::Caller { since, .. }
             | StageWait::Readiness { since, .. }
             | StageWait::Host { since, .. } => *since,
         }
@@ -2722,8 +2712,6 @@ pub struct SubmissionStatus {
     pub verdict: Option<Verdict>,
     /// Why the place waits for its caller.
     pub waiting: Option<String>,
-    /// The submission is on hold.
-    pub held: bool,
 }
 
 /// What a tidy removed and kept, a kept branch named once

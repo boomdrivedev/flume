@@ -105,12 +105,7 @@ impl World {
         kinds.set_own(
             flumes_own()
                 .into_iter()
-                .filter(|kind| {
-                    !matches!(
-                        (kind.name.as_str(), kind.version),
-                        ("change", 4..=13) | ("chore", 2) | ("fix", 2)
-                    )
-                })
+                .filter(|kind| !newest(kind))
                 .collect(),
         );
         kinds.set_binding(
@@ -664,6 +659,15 @@ impl World {
     }
 }
 
+/// Whether `kind` is one of flume's newest versions, which a bare world
+/// lacks.
+fn newest(kind: &Kind) -> bool {
+    matches!(
+        (kind.name.as_str(), kind.version),
+        ("change", 4..=13) | ("chore", 2) | ("fix", 2)
+    )
+}
+
 /// A stage of a repository's or a launch's kind.
 pub fn stage(name: &str, deliverable: Option<Deliverable>, prompt: &str) -> Stage {
     Stage {
@@ -993,17 +997,47 @@ impl World {
     /// The patch place `name`, of the kind whose code hibernates,
     /// launched and settled once, its code begun.
     pub fn patching(&self, name: &str) -> Result<PlaceId, String> {
+        self.patching_unstalled(name, None)
+    }
+
+    /// The same, the place stalled only `stall_after` where it is given.
+    pub fn patching_unstalled(
+        &self,
+        name: &str,
+        stall_after: Option<Seconds>,
+    ) -> Result<PlaceId, String> {
         self.kinds.set_kinds(
             REPOSITORY,
             vec![research_that_hibernates(), patch_that_hibernates()],
         );
         let id = World::id("patch", name);
-        launched(&self.engine.launch(&launch("patch", name, Some("mend it"))))?;
+        launched(&self.engine.launch(&Launch {
+            stall_after,
+            ..launch("patch", name, Some("mend it"))
+        }))?;
         self.settle(&id);
         match self.stage_state(&id, "code") {
             Some(StageState::Begun) => Ok(id),
             other => Err(format!("code did not begin: {other:?}")),
         }
+    }
+
+    /// Has each stage of `stages` of flume's own kind `named`, at each
+    /// version the world holds, wait for its caller's retry.
+    pub fn has_wait(&self, named: &str, stages: &[&str]) {
+        let own = flumes_own()
+            .into_iter()
+            .filter(|kind| !newest(kind))
+            .map(|mut kind| {
+                if kind.name == named {
+                    for stage in &mut kind.stages {
+                        stage.waits |= stages.contains(&stage.name.as_str());
+                    }
+                }
+                kind
+            })
+            .collect();
+        self.kinds.set_own(own);
     }
 
     /// A one-stage kind of the repository's, `name`, delivering

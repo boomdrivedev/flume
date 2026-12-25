@@ -308,9 +308,6 @@ fn held() -> HeldState {
             every_stage: settings(),
             repository_settings: kind_settings(),
             repository_agents: every_kind(),
-            hold: vec!["review".into()],
-            hold_submission: true,
-            hold_words: BTreeMap::from([("review".into(), "until the design is ruled".into())]),
             recipients: vec!["operator".into(), "role:planner".into()],
             recipients_from: Some(RecipientsFrom::Launch),
             stream: StreamHeld {
@@ -582,7 +579,6 @@ fn held() -> HeldState {
             "madswan/ops".to_string(),
             "the host's configuration names no role for madswan/ops".to_string(),
         )]),
-        holds: holds_put(),
         moves: vec![
             AccountMove {
                 on: MoveOn::Stage {
@@ -629,9 +625,9 @@ fn held() -> HeldState {
             on: WaitingOn {
                 act: Act::Retry,
                 stage: Some("review".into()),
-                why: Waits::OnHold,
+                why: Waits::KindWaits,
                 since: Some(140),
-                words: Some("until the design is ruled".into()),
+                words: Some("its kind has review wait for its caller".into()),
                 open_until: None,
                 closed: None,
             },
@@ -681,37 +677,6 @@ fn unsettled() -> Unsettled {
         }),
         process: false,
     }
-}
-
-fn holds_put() -> Vec<Hold> {
-    vec![
-        Hold {
-            on: HoldOn::Stage {
-                stage: "review".into(),
-            },
-            words: Some("until the design is ruled".into()),
-            since: 10,
-            bound: None,
-            lapsed: None,
-            by: None,
-        },
-        Hold {
-            on: HoldOn::Submission,
-            words: None,
-            since: 10,
-            bound: None,
-            lapsed: None,
-            by: None,
-        },
-        Hold {
-            on: HoldOn::Waiting,
-            words: Some("passed to east/design".into()),
-            since: 40,
-            bound: Some(3600),
-            lapsed: Some(3640),
-            by: None,
-        },
-    ]
 }
 
 fn ends() -> Vec<EndHeld> {
@@ -779,7 +744,6 @@ fn ends() -> Vec<EndHeld> {
                     addressee: Some("west/ops".into()),
                 })),
                 answerer_read: true,
-                lapsed: Some("east-planner has it".into()),
             },
             read_at: 490,
             delivery_recorded: false,
@@ -827,10 +791,7 @@ fn a_launch() {
         declaration: Some("kinds.toml".into()),
         settings: BTreeMap::from([("code".into(), settings())]),
         every_stage: settings(),
-        hold: vec!["review".into()],
-        hold_submission: true,
         mark: Some("team-a".into()),
-        hold_words: BTreeMap::from([("review".into(), "until the design is ruled".into())]),
         priority: 5,
         recipients: vec!["operator".into()],
         stall_after: Some(30 * 60),
@@ -1136,12 +1097,8 @@ fn an_intent_by_its_name_or_its_repository_and_base() {
 }
 
 #[test]
-fn holds_the_waiting_move_and_the_stall_bound() {
+fn the_waiting_move_and_the_stall_bound() {
     let held = held();
-    for hold in held.holds.clone() {
-        round_trips(hold.on.clone());
-        round_trips(hold);
-    }
     round_trips(held.waiting.clone().unwrap());
     for act in [
         Act::Retry,
@@ -1152,14 +1109,13 @@ fn holds_the_waiting_move_and_the_stall_bound() {
         Act::Message,
         Act::Needs,
         Act::Priority,
-        Act::Hold,
         Act::Answer,
         Act::Decide,
     ] {
         round_trips(act);
     }
     for why in [
-        Waits::OnHold,
+        Waits::KindWaits,
         Waits::Answer,
         Waits::Lost,
         Waits::NeverBegun,
@@ -1177,28 +1133,12 @@ fn holds_the_waiting_move_and_the_stall_bound() {
     ] {
         round_trips(why);
     }
-    let value = serde_json::to_value(&held.holds).unwrap();
-    assert_eq!(
-        value,
-        serde_json::json!([
-            {"on": "stage", "stage": "review", "words": "until the design is ruled", "since": 10},
-            {"on": "submission", "since": 10},
-            {"on": "waiting", "words": "passed to east/design", "since": 40, "bound": 3600, "lapsed": 3640},
-        ])
-    );
-    assert_eq!(held.hold_on("review"), Some(&held.holds[0]));
-    assert_eq!(held.hold_on("code"), None);
-    assert_eq!(held.submission_hold(), Some(&held.holds[1]));
-    assert_eq!(held.waiting_hold(), None, "a lapsed hold holds nothing");
-    let mut holding = held.clone();
-    holding.holds[2].lapsed = None;
-    assert_eq!(holding.waiting_hold(), Some(&holding.holds[2]));
     let mut value = serde_json::to_value(&held).unwrap();
-    for field in ["holds", "waiting", "stall_after"] {
+    for field in ["waiting", "stall_after"] {
         value.as_object_mut().unwrap().remove(field);
     }
     let before: HeldState = serde_json::from_value(value).unwrap();
-    assert!(before.holds.is_empty() && before.waiting.is_none());
+    assert!(before.waiting.is_none());
     assert_eq!(
         before.stall_after, STALL_AFTER,
         "five minutes where none is set"
@@ -4229,7 +4169,6 @@ fn every_ends_key_round_trips() {
                 answerer: None,
                 stop_short: None,
                 answerer_read: true,
-                lapsed: None,
             },
             "stall/3700",
         ),
@@ -4287,7 +4226,7 @@ fn every_ends_key_round_trips() {
     // Every state a stage's key may name reads back.
     for state in [
         StageState::NotReached,
-        StageState::OnHold,
+        StageState::WaitingOnCaller,
         StageState::WaitingOnReadiness,
         StageState::WaitingForRoom,
         StageState::Refused,
@@ -5484,7 +5423,6 @@ fn a_stalls_answerer_beside_the_places_recipients() {
             answerer: None,
             stop_short: None,
             answerer_read: false,
-            lapsed: None,
         }
     );
     assert_eq!(
@@ -6938,7 +6876,7 @@ fn agent_and_stage_states() {
     }
     for state in [
         StageState::NotReached,
-        StageState::OnHold,
+        StageState::WaitingOnCaller,
         StageState::WaitingOnReadiness,
         StageState::WaitingForRoom,
         StageState::Refused,
@@ -8191,7 +8129,6 @@ fn a_held_state_with_its_trace_and_waits() {
             for_move: "asking".into(),
             stage: Some("code".into()),
             since: 150,
-            held: false,
             stalled: false,
         },
         WaitHeld {
@@ -8200,7 +8137,6 @@ fn a_held_state_with_its_trace_and_waits() {
             for_move: "landing".into(),
             stage: None,
             since: 160,
-            held: true,
             stalled: true,
         },
     ];
@@ -8213,7 +8149,6 @@ fn a_held_state_with_its_trace_and_waits() {
             "on": "merge-queue",
             "move": "landing",
             "since": 160,
-            "held": true,
             "stalled": true,
         })
     );

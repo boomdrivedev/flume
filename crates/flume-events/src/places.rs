@@ -414,27 +414,6 @@ impl PlaceFacts {
         })))
     }
 
-    /// `QuestionHeld` of the hold of `question`, by the question's id. It is
-    /// none when the question has no hold.
-    pub fn held_event(&self, question: &QuestionFacts) -> Option<Event> {
-        let hold = question.hold.as_ref()?;
-        Some(self.event::<v1::QuestionHeld>(json!({
-            "question": question.id,
-            "words": hold.words,
-            "by": hold.by,
-            "at": hold.at,
-        })))
-    }
-
-    /// `QuestionHoldEnded` of `question`, by the question's id. It says
-    /// that the hold stopped, as flume read at `at`.
-    pub fn hold_ended_event(&self, question: &QuestionFacts, at: &str) -> Event {
-        self.event::<v1::QuestionHoldEnded>(json!({
-            "question": question.id,
-            "at": at,
-        }))
-    }
-
     /// `QuestionWordsChanged` of `question`, by the question's id. It gives
     /// the words now, read at `at`. It is none when the question has no
     /// words.

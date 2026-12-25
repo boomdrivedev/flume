@@ -1049,16 +1049,6 @@ impl Engine {
                 )));
             }
         }
-        if let Some(charts) = &chart {
-            let paths = stage_paths(&charts.chart);
-            if let Some(stage) = launch.hold.iter().find(|stage| !paths.contains(stage)) {
-                return Err(kind_lacks(format!(
-                    "the launch holds the stage {stage}, which the kind {} does not hold: its stages are {} (47, 175)",
-                    from.identity,
-                    and_list(paths.clone())
-                )));
-            }
-        }
         let chart = match &chart {
             Some(charts) => {
                 let unstarted = |refusal: weir_engine::Refusal| {
@@ -1214,9 +1204,6 @@ impl Engine {
                 every_stage,
                 repository_settings,
                 repository_agents,
-                hold: launch.hold.clone(),
-                hold_submission: launch.hold_submission,
-                hold_words: launch.hold_words.clone(),
                 recipients,
                 recipients_from,
                 stream,
@@ -1275,7 +1262,6 @@ impl Engine {
             unsettled: vec![],
             uncarried: vec![],
             terminals: vec![],
-            holds: launch_holds(launch, self.host.now()),
             waiting: None,
             stall_after: launch.stall_after.unwrap_or(STALL_AFTER),
             fixes: vec![],
@@ -1571,7 +1557,7 @@ impl Engine {
     /// launch: `readiness` written, then, for a statechart place, the place
     /// live and settled once, its first tick starting its first stage; for
     /// any other, its first stage started unless that readiness failed and
-    /// the kind waits on it, or a hold or the stage's own wait holds it,
+    /// the kind waits on it, or the kind has the stage wait for its caller,
     /// and the place live. It gives the place's held state.
     fn conclude_ready(&self, id: &PlaceId, readiness: Readiness) -> Result<HeldState, String> {
         let held = self
@@ -1599,17 +1585,17 @@ impl Engine {
                 .ok_or_else(|| format!("the place {id} was removed while it was launched"));
         }
         let first = &kind.stages[0];
-        let holds = held.hold_on(&first.name).is_some() || first.waits;
+        let waits = first.waits;
         self.update(&id, |held| {
             held.readiness = readiness.clone();
             if failed && !kind.starts_unready {
                 held.stages[0].state = StageState::WaitingOnReadiness;
-            } else if holds {
-                held.stages[0].state = StageState::OnHold;
+            } else if waits {
+                held.stages[0].state = StageState::WaitingOnCaller;
             }
             Step::Write(())
         });
-        if !(failed && !kind.starts_unready) && !holds {
+        if !(failed && !kind.starts_unready) && !waits {
             self.start_stage(&id, 0, None);
         }
         self.update(&id, |held| {
@@ -1936,37 +1922,6 @@ fn sha256(text: &str) -> String {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()
-}
-
-/// The holds that a launch puts, each stage's with its words, and the
-/// submission's, each since the launch
-/// (a-stage-or-submission-on-hold-runs-only-on-a-retry-that-names-it).
-fn launch_holds(launch: &Launch, now: Seconds) -> Vec<Hold> {
-    let mut holds: Vec<Hold> = launch
-        .hold
-        .iter()
-        .map(|stage| Hold {
-            on: HoldOn::Stage {
-                stage: stage.clone(),
-            },
-            words: launch.hold_words.get(stage).cloned(),
-            since: now,
-            bound: None,
-            lapsed: None,
-            by: None,
-        })
-        .collect();
-    if launch.hold_submission {
-        holds.push(Hold {
-            on: HoldOn::Submission,
-            words: None,
-            since: now,
-            bound: None,
-            lapsed: None,
-            by: None,
-        });
-    }
-    holds
 }
 
 /// A launch's kind resolved: the kind, the declaration it came from, the

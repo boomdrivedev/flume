@@ -892,7 +892,6 @@ mod tests {
             (keys::STAGE.into(), text("code")),
             (keys::WAIT_ON.into(), text("caller")),
             (keys::WAIT_MOVE.into(), text("answer")),
-            (keys::WAIT_HELD.into(), Value::Flag(false)),
             (keys::WAIT_STALLED.into(), Value::Flag(true)),
         ]);
         let mut stall = place();

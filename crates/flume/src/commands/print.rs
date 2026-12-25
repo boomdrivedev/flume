@@ -15,12 +15,12 @@ use flume_core::{
 use flume_seams::{
     AccountFrom, Act, AgentState, AnswerHeld, BaseFrom, BindingHeld, CarryCause, ClosedBy,
     ConfigLayer, ConfigValue, Contester, ControlMark, Conversation, EndOf, FixEnded, Forecast,
-    Given, HeldFrom, Hold, HoldOn, HostConfiguration, HostWatch, IntentKey, Kept, KindFrom,
-    LabelHeld, Layer, LiveProcess, LocalLayer, Made, NamedBy, NamedSession, Observation, Phase,
-    PlaceRead, PoolFrom, PriorityFrom, PriorityHeld, ProfileHeld, Readiness, Reading,
-    RecipientsFrom, Seconds, SelectorMatch, SessionFrom, SessionHeld, StopKind, StreamAnswerer,
-    StreamFrom, StreamHeld, SubmissionRead, UncarriedStart, UnsettledStart, WaitingOn, Waits,
-    LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
+    Given, HeldFrom, HostConfiguration, HostWatch, IntentKey, Kept, KindFrom, LabelHeld, Layer,
+    LiveProcess, LocalLayer, Made, NamedBy, NamedSession, Observation, Phase, PlaceRead, PoolFrom,
+    PriorityFrom, PriorityHeld, ProfileHeld, Readiness, Reading, RecipientsFrom, Seconds,
+    SelectorMatch, SessionFrom, SessionHeld, StopKind, StreamAnswerer, StreamFrom, StreamHeld,
+    SubmissionRead, UncarriedStart, UnsettledStart, WaitingOn, Waits, LAUNCH_SOURCE, OWN_SOURCE,
+    REPO_SOURCE,
 };
 use serde_json::{json, Value};
 
@@ -647,9 +647,6 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
     if let Some(wait) = &place.waits_on_session {
         lines.push(session_wait_line(wait));
     }
-    for hold in &place.holds {
-        lines.push(hold_line(hold));
-    }
     if let Some(role) = &place.role {
         lines.push(format!("  the run of {role}"));
     }
@@ -1193,47 +1190,17 @@ fn waiting_place_lines(recipient: &str, place: &WaitingPlace) -> Vec<String> {
         lines.push(line);
     }
     lines.extend(kept_open_line(&place.waiting_on));
-    lines.extend(place.hold.as_ref().map(hold_line));
     lines
 }
 
-/// A hold's line: what it holds, since when and its words; for the move
-/// the place waits on, the bound it holds for and when it lapsed. A
-/// lapsed hold holds nothing.
-fn hold_line(hold: &Hold) -> String {
-    let what = match &hold.on {
-        HoldOn::Stage { stage } => stage.as_str(),
-        HoldOn::Submission => "the submission",
-        HoldOn::Waiting => "the move it waits on",
-    };
-    let mut line = format!("  {what} on hold since {}", hold.since);
-    if let Some(bound) = hold.bound {
-        line.push_str(&format!(", for {bound} seconds"));
-    }
-    if let Some(lapsed) = hold.lapsed {
-        line.push_str(&format!(", lapsed at {lapsed}"));
-    }
-    if let Some(words) = &hold.words {
-        line.push_str(&format!(": {words}"));
-    }
-    line
-}
-
-/// What a stall carries beside the move, for its line: the words of the
-/// hold whose lapse stalled it, and the stop-short the place waits on,
-/// whether it needs an answer or found work, the role it named and its
+/// What a stall carries beside the move, for its line: the stop-short
+/// the place waits on, whether it needs an answer or found work, the role it named and its
 /// words; nothing for any other end.
 fn stall_words(of: &EndOf) -> String {
-    let EndOf::Stall {
-        stop_short, lapsed, ..
-    } = of
-    else {
+    let EndOf::Stall { stop_short, .. } = of else {
         return String::new();
     };
     let mut words = String::new();
-    if let Some(lapsed) = lapsed {
-        words.push_str(&format!(", its hold lapsed: {lapsed}"));
-    }
     if let Some(stop_short) = stop_short {
         let needs = match stop_short.needs {
             Some(StopKind::FoundWork) => "found work",
@@ -2238,7 +2205,7 @@ fn priority_from_words(from: &PriorityHeld) -> String {
 }
 
 /// The one reason that holds a stage that waits to start, as a person
-/// reads it: a hold, with its words; its place's readiness, with the step
+/// reads it: its caller's retry, as its kind says; its place's readiness, with the step
 /// that failed; or the host's, as its entry in the queue words it
 /// (status-gives-each-fact-of-each-place-with-where-it-came-from).
 fn wait_words(waits: &StageWait) -> String {
@@ -2247,7 +2214,7 @@ fn wait_words(waits: &StageWait) -> String {
         None => head.to_string(),
     };
     match waits {
-        StageWait::Hold { words, .. } => with("a hold, on its caller's word", words),
+        StageWait::Caller { .. } => "its caller's retry, as its kind says".into(),
         StageWait::Readiness { words, .. } => with("its readiness, on its caller's retry", words),
         StageWait::Host { wants, .. } => wants.words(),
     }
@@ -6455,7 +6422,6 @@ mod tests {
                 send_backs: 0,
                 verdict: None,
                 waiting: None,
-                held: false,
             }),
             ..a_place()
         };
@@ -6515,12 +6481,10 @@ mod tests {
             failures: vec![],
             recipients: vec![],
             recipients_from: None,
-            hold_words: BTreeMap::new(),
             waiting_on: None,
             stalled: false,
             answer_take: None,
             waits_on_session: None,
-            holds: vec![],
             priority: 0,
             priority_from: PriorityHeld::default(),
             stream: StreamHeld {
@@ -7156,14 +7120,6 @@ mod tests {
                     key: "stage/construct/1/ended-short".parse().unwrap(),
                     addressee: Some("east/ops".into()),
                 }),
-                hold: Some(Hold {
-                    on: HoldOn::Waiting,
-                    words: Some("east-planner has it".into()),
-                    since: 160,
-                    bound: Some(3600),
-                    lapsed: None,
-                    by: None,
-                }),
             }],
             messages: vec![],
             left_owed: vec![],
@@ -7178,7 +7134,6 @@ mod tests {
                 "  waits on its caller to retry construct (answer) since 100: Which design does the brief mean?",
                 "  its stop-short stage/construct/1/ended-short needs an answer, asking east/ops",
                 "    its agent kept open for the answer until 3700: retry with --words, or message it",
-                "  the move it waits on on hold since 160, for 3600 seconds: east-planner has it",
             ]
             .join("\n")
         );
@@ -7247,7 +7202,6 @@ mod tests {
                     key: "stage/construct/1/ended-short".parse().unwrap(),
                     addressee: Some("east/ops".into()),
                 }),
-                hold: None,
             }],
             messages: vec![],
             left_owed: vec![],
@@ -7768,56 +7722,8 @@ mod tests {
     }
 
     #[test]
-    fn a_hold_on_the_waiting_move_and_its_lapse() {
-        // A hold on the move the place waits on, with its words, since when
-        // and its bound, and, once lapsed, when it lapsed; in the person's
-        // form, and in the JSON form as fields.
-        let holding = Hold {
-            on: HoldOn::Waiting,
-            words: Some("east-planner has it".into()),
-            since: 100,
-            bound: Some(3600),
-            lapsed: None,
-            by: None,
-        };
-        let lapsed = Hold {
-            lapsed: Some(3700),
-            ..holding.clone()
-        };
-        let place = PlaceStatus {
-            holds: vec![holding.clone()],
-            ..a_place()
-        };
-        assert!(place_lines(&place).contains(
-            &"  the move it waits on on hold since 100, for 3600 seconds: east-planner has it"
-                .to_string()
-        ));
-        assert_eq!(
-            hold_line(&lapsed),
-            "  the move it waits on on hold since 100, for 3600 seconds, lapsed at 3700: east-planner has it"
-        );
-        assert_eq!(
-            hold_line(&Hold {
-                bound: None,
-                ..holding.clone()
-            }),
-            "  the move it waits on on hold since 100: east-planner has it"
-        );
-        let json = serde_json::to_value(PlaceStatus {
-            holds: vec![lapsed],
-            ..a_place()
-        })
-        .expect("status as JSON");
-        assert_eq!(
-            json["holds"],
-            json!([{"on": "waiting", "words": "east-planner has it", "since": 100, "bound": 3600, "lapsed": 3700}])
-        );
-    }
-
-    #[test]
-    fn a_stall_with_its_stop_short_and_lapsed_hold() {
-        // A stall's line names the hold whose lapse stalled it and the
-        // stop-short the place waits on, with the role it named and its
+    fn a_stall_with_its_stop_short() {
+        // A stall's line names the stop-short the place waits on, with the role it named and its
         // words; in the JSON form as fields.
         let stall = EndStatus {
             end: EndHeld {
@@ -7832,7 +7738,6 @@ mod tests {
                         addressee: Some("west/design".into()),
                     })),
                     answerer_read: true,
-                    lapsed: Some("on the user's card".into()),
                 },
                 read_at: 3700,
                 delivery_recorded: false,
@@ -7856,12 +7761,11 @@ mod tests {
             ..a_place()
         };
         assert!(place_lines(&place).contains(
-            &"  ended stall/3700: stalled: a retry of construct, its hold lapsed: on the user's card; its stop-short needs an answer, asking west/design, saying: Which design does the brief mean?; pending for east/planner"
+            &"  ended stall/3700: stalled: a retry of construct; its stop-short needs an answer, asking west/design, saying: Which design does the brief mean?; pending for east/planner"
                 .to_string()
         ), "{:?}", place_lines(&place));
         let json = serde_json::to_value(&stall).expect("the end as JSON");
         assert_eq!(json["answerer"], json!("east/operator"));
-        assert_eq!(json["lapsed"], json!("on the user's card"));
         assert_eq!(
             json["stop_short"],
             json!({
@@ -7908,7 +7812,6 @@ mod tests {
                         addressee: None,
                     })),
                     answerer_read: true,
-                    lapsed: None,
                 },
                 read_at: 3700,
                 delivery_recorded: false,
@@ -8129,7 +8032,6 @@ mod tests {
                         addressee: Some("east/ops".into()),
                     })),
                     answerer_read: true,
-                    lapsed: None,
                 },
                 read_at: 3700,
                 delivery_recorded: false,
@@ -8599,7 +8501,7 @@ mod tests {
     }
 
     /// place-status's "A stage's reason in the person's form": a code stage
-    /// on hold gives its hold's words after `waits:`, and one waiting its
+    /// that its kind has wait gives its caller's retry after `waits:`, and one waiting its
     /// turn how many stages ahead of it can start.
     #[test]
     fn a_stages_waits_in_the_persons_form() {
@@ -8622,9 +8524,9 @@ mod tests {
         };
         let held = PlaceStatus {
             stages: vec![code(
-                StageState::OnHold,
-                StageWait::Hold {
-                    words: Some("read the plan first".into()),
+                StageState::WaitingOnCaller,
+                StageWait::Caller {
+                    words: Some("its kind has code wait for its caller".into()),
                     since: Some(60),
                 },
             )],
@@ -8643,7 +8545,7 @@ mod tests {
         for (place, line) in [
             (
                 &held,
-                "  stage code: on_hold, started 0 times\n    waits: a hold, on its caller's word: read the plan first",
+                "  stage code: waiting_on_caller, started 0 times\n    waits: its caller's retry, as its kind says",
             ),
             (
                 &turn,
@@ -8656,7 +8558,7 @@ mod tests {
     }
 
     /// streams' "A stream's waiting stages in the person's form": under the
-    /// stream, its queue's stage and then its stage on hold, each with
+    /// stream, its queue's stage and then its stage that waits on its caller, each with
     /// `waits:` and its reason.
     #[test]
     fn a_streams_waiting_stages_in_the_persons_form() {
@@ -8677,8 +8579,8 @@ mod tests {
             stage: "code".into(),
             label: Some("operation".into()),
             priority: 2,
-            waits: StageWait::Hold {
-                words: Some("read the plan first".into()),
+            waits: StageWait::Caller {
+                words: Some("its kind has code wait for its caller".into()),
                 since: Some(60),
             },
         };
@@ -8734,7 +8636,7 @@ mod tests {
             lines[4..6],
             [
                 "    waiting for room: /r/places/fix--two's code in work, priority 0, waits: room, the stream work at its bound of 1".to_string(),
-                "    waiting on its caller: /r/places/fix--one's code in work as operation, priority 2, waits: a hold, on its caller's word: read the plan first".to_string(),
+                "    waiting on its caller: /r/places/fix--one's code in work as operation, priority 2, waits: its caller's retry, as its kind says".to_string(),
             ],
             "{lines:?}"
         );
@@ -9447,15 +9349,15 @@ mod tests {
         let held = WaitingOn {
             act: flume_seams::Act::Retry,
             stage: Some("code".into()),
-            why: Waits::OnHold,
+            why: Waits::KindWaits,
             since: Some(54_000),
-            words: Some("Wait until the release is cut.".into()),
+            words: Some("its kind has code wait for its caller".into()),
             open_until: None,
             closed: None,
         };
         assert_eq!(
             waiting_line(&held, false),
-            "  waits on its caller to retry code (on_hold) since 54000: Wait until the release is cut."
+            "  waits on its caller to retry code (kind_waits) since 54000: its kind has code wait for its caller"
         );
         let unready = WaitingOn {
             stage: Some("construct".into()),
@@ -9687,7 +9589,7 @@ mod tests {
 
     #[test]
     fn a_word_as_the_json_spells_it() {
-        assert_eq!(word(json!("on_hold")), "on_hold");
+        assert_eq!(word(json!("not_ready")), "not_ready");
         assert_eq!(word(json!({"live": {}})), "live");
         assert_eq!(
             word(json!({"over": {"over": "done"}})),

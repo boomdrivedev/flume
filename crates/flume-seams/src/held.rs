@@ -54,21 +54,12 @@ pub struct HeldState {
     /// other place.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,
-    /// Each hold on a stage or the submission, the launch's and those put
-    /// after it, with its words and since when, a retry naming its stage
-    /// or the submission ending it and nothing else; and the hold on the
-    /// move the place waits on, with its words, since when and its bound,
-    /// ended by the move made, a retry or a drop, and lapsed at its bound
-    /// (a-stage-or-submission-on-hold-runs-only-on-a-retry-that-names-it).
-    #[serde(default)]
-    pub holds: Vec<Hold>,
     /// The move the place waits on its caller for, since when, and
     /// whether a settle read it stalled. None when it waits on nobody
     /// (a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting: Option<Waiting>,
-    /// How long the place waits on its caller under no hold's words
-    /// before it is stalled: the launch's bound, five minutes when it
+    /// How long the place waits on its caller before it is stalled: the launch's bound, five minutes when it
     /// sets none.
     #[serde(default = "stall_after")]
     pub stall_after: Seconds,
@@ -479,8 +470,8 @@ impl WaitParty {
 
 /// One open wait of a place: its span, whom it waits on, for which move,
 /// on which stage, none when it is on the submission or the place,
-/// since the write that first read it, and whether a hold stood over it
-/// or it stalled while it was open.
+/// since the write that first read it, and whether it stalled while it was
+/// open.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WaitHeld {
     pub span: String,
@@ -490,8 +481,6 @@ pub struct WaitHeld {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stage: Option<String>,
     pub since: Seconds,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub held: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stalled: bool,
 }
@@ -629,8 +618,7 @@ pub struct UncarriedStart {
     pub words: String,
 }
 
-/// How long a place waits on its caller under no hold's words before it
-/// is stalled, when its launch sets no bound
+/// How long a place waits on its caller before it is stalled, when its launch sets no bound
 /// (a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes).
 pub const STALL_AFTER: Seconds = 5 * 60;
 
@@ -666,63 +654,6 @@ impl HeldState {
         }
         pending
     }
-
-    /// The hold on the stage `name`, if it is held.
-    pub fn hold_on(&self, name: &str) -> Option<&Hold> {
-        self.holds
-            .iter()
-            .find(|hold| matches!(&hold.on, HoldOn::Stage { stage } if stage == name))
-    }
-
-    /// The hold on the submission, if it is held.
-    pub fn submission_hold(&self) -> Option<&Hold> {
-        self.holds.iter().find(|hold| hold.on == HoldOn::Submission)
-    }
-
-    /// The hold on the move the place waits on, if it is held and has not
-    /// lapsed.
-    pub fn waiting_hold(&self) -> Option<&Hold> {
-        self.holds
-            .iter()
-            .find(|hold| hold.on == HoldOn::Waiting && hold.lapsed.is_none())
-    }
-}
-
-/// A hold on a stage, the submission or the move the place waits on, with
-/// its caller's words and since when, and, on the waiting move, its bound
-/// and when it lapsed.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Hold {
-    #[serde(flatten)]
-    pub on: HoldOn,
-    /// What the hold waits for, in its caller's words. It is the caller's
-    /// to make good, since flume watches no event for it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub words: Option<String>,
-    pub since: Seconds,
-    /// For a hold on the waiting move, how long it holds from its since,
-    /// none when it holds until the move is made.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bound: Option<Seconds>,
-    /// When the settle that read its bound passed lapsed it, after which it
-    /// holds nothing and the place stalls again.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub lapsed: Option<Seconds>,
-    /// Who put the hold: the member whose move put it, or the recipient
-    /// that `flume hold` acts as; none where no recipient is read
-    /// (flume-host-does-a-members-move-once-while-its-question-takes-it).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub by: Option<String>,
-}
-
-/// What a hold holds: a stage, the submission, or the move the place
-/// waits on its caller for.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "on", rename_all = "snake_case")]
-pub enum HoldOn {
-    Stage { stage: String },
-    Submission,
-    Waiting,
 }
 
 /// The move a place waits on its caller for, as the settle last read it,
@@ -736,7 +667,7 @@ pub struct Waiting {
 }
 
 /// The move a place waits on its caller for, why, since when, and the
-/// words that go with it: a hold's, the question, or the merge queue's
+/// words that go with it: the question, or the merge queue's
 /// (a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WaitingOn {
@@ -795,7 +726,6 @@ pub enum Act {
     Message,
     Needs,
     Priority,
-    Hold,
     /// A person's answer, in the agent's terminal, to a dialog its
     /// program shows before it takes its prompt: what a place waits on
     /// for a dialog, never an act a caller asks of flume.
@@ -816,8 +746,9 @@ pub enum Act {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Waits {
-    /// A stage, or the submission, on hold.
-    OnHold,
+    /// A stage that its kind has wait for its caller
+    /// (each-wait-names-whom-or-what-it-waits-on).
+    KindWaits,
     /// A stage ended short needing an answer, or having found work that
     /// sends the place back to no fix round before it.
     Answer,
@@ -1320,8 +1251,7 @@ pub enum EndOf {
         earlier: bool,
     },
     Stall {
-        /// Since when the place waited on its caller under no hold's
-        /// words: since the move, or since the hold on it lapsed.
+        /// Since when the place waited on its caller for the move.
         since: Seconds,
         /// The move it waits on.
         waiting: String,
@@ -1342,13 +1272,9 @@ pub enum EndOf {
         /// Whether the flume that recorded it read the answerer and the
         /// stop-short: false only for a stall an earlier flume recorded,
         /// which the first settle that reads it, while the place still
-        /// waits on its caller under no hold's words, reads them for.
+        /// waits on its caller, reads them for.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         answerer_read: bool,
-        /// The words of the hold on the waiting move whose bound passed,
-        /// stalling the place again. None for a stall under no hold.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        lapsed: Option<String>,
     },
     /// A start whose agent a settle read neither quiet nor working,
     /// asking or waiting on work of its own, a part of it unread, past its
@@ -1958,11 +1884,6 @@ pub struct PlaceRecord {
     /// written before.
     #[serde(default)]
     pub repository_agents: Settings,
-    pub hold: Vec<String>,
-    pub hold_submission: bool,
-    /// The words of each hold the launch put, by stage name.
-    #[serde(default)]
-    pub hold_words: BTreeMap<String, String>,
     /// The recipients of the place's ends, as the launch fixed them.
     #[serde(default)]
     pub recipients: Vec<String>,
@@ -2497,7 +2418,8 @@ pub enum Kept {
 #[serde(rename_all = "snake_case")]
 pub enum StageState {
     NotReached,
-    OnHold,
+    /// Due to start, waiting on its caller, as its kind says.
+    WaitingOnCaller,
     WaitingOnReadiness,
     /// Due to start, waiting for room on the host.
     WaitingForRoom,
@@ -2531,7 +2453,7 @@ pub enum StageState {
 impl StageState {
     const ALL: [StageState; 18] = [
         StageState::NotReached,
-        StageState::OnHold,
+        StageState::WaitingOnCaller,
         StageState::WaitingOnReadiness,
         StageState::WaitingForRoom,
         StageState::Refused,
@@ -2555,7 +2477,7 @@ impl StageState {
     pub fn word(self) -> &'static str {
         match self {
             StageState::NotReached => "not-reached",
-            StageState::OnHold => "on-hold",
+            StageState::WaitingOnCaller => "waiting-on-caller",
             StageState::WaitingOnReadiness => "waiting-on-readiness",
             StageState::WaitingForRoom => "waiting-for-room",
             StageState::Refused => "refused",

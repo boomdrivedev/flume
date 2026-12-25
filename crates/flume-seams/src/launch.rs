@@ -25,16 +25,7 @@ pub struct Launch {
     /// first (an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order).
     #[serde(default)]
     pub every_stage: Settings,
-    /// The stages that the launch puts on hold
-    /// (a-stage-or-submission-on-hold-runs-only-on-a-retry-that-names-it).
-    pub hold: Vec<String>,
-    pub hold_submission: bool,
     pub mark: Option<String>,
-    /// The words of each hold, by stage name. The words say why the stage
-    /// waits on its caller
-    /// (a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes).
-    #[serde(default)]
-    pub hold_words: BTreeMap<String, String>,
     /// The place's priority. A higher priority runs first. It is zero when
     /// the caller gives none.
     #[serde(default)]
@@ -42,8 +33,7 @@ pub struct Launch {
     /// The recipients of the place's ends.
     #[serde(default)]
     pub recipients: Vec<String>,
-    /// How long the place can wait on its caller with no hold's words before
-    /// it is stalled. It is five minutes when the caller gives none
+    /// How long the place can wait on its caller before it is stalled. It is five minutes when the caller gives none
     /// (a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stall_after: Option<Seconds>,

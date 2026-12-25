@@ -956,11 +956,11 @@ fn a_watch_over_a_scratch_repository() {
 }
 
 #[test]
-fn a_hold_after_the_launch_and_a_stall_bound() {
-    // `flume hold` with its words, refused naming why; a launch's stall
-    // bound kept on the place.
-    let host = Host::new("hold");
-    let repository = repository("hold", None);
+fn a_launchs_stall_bound() {
+    // A launch's stall bound kept on the place, and one in a wrong form
+    // refused.
+    let host = Host::new("stall-bound");
+    let repository = repository("stall-bound", None);
     let kinds = kinds_file(&host, false);
     let launched = host.stand_in(
         &repository.dir,
@@ -981,55 +981,6 @@ fn a_hold_after_the_launch_and_a_stall_bound() {
     assert_eq!(launched.code, 0, "{}", launched.text);
     let place = host.place_of(&repository, "change--one");
     assert_eq!(held_of(&host, &place)["stall_after"], 30 * 60);
-    let held = answered(
-        &host.flume(
-            &repository.dir,
-            &[
-                "hold",
-                "change--one",
-                "--stage",
-                "code",
-                "waiting on the schema card",
-                "--json",
-            ],
-            &[],
-        ),
-        0,
-    );
-    let hold = &held["acted"]["status"]["holds"][0];
-    assert_eq!(held["acted"]["act"], "hold", "{held}");
-    assert_eq!(hold["on"], "stage", "{held}");
-    assert_eq!(hold["stage"], "code", "{held}");
-    assert_eq!(hold["words"], "waiting on the schema card", "{held}");
-    let running = answered(
-        &host.flume(
-            &repository.dir,
-            &["hold", "change--one", "--stage", "construct", "x", "--json"],
-            &[],
-        ),
-        1,
-    );
-    let reason = running["refused"]["refusal"]["reason"].to_string();
-    assert!(reason.contains("construct"), "{reason}");
-    let submission = answered(
-        &host.flume(
-            &repository.dir,
-            &["hold", "change--one", "--submission", "x", "--json"],
-            &[],
-        ),
-        1,
-    );
-    let reason = submission["refused"]["refusal"]["reason"].to_string();
-    assert!(reason.contains("does not land"), "{reason}");
-    let neither = host.flume(&repository.dir, &["hold", "change--one", "x"], &[]);
-    assert_eq!(neither.code, 2, "{}", neither.text);
-    let person = host.flume(&repository.dir, &["status", "change--one"], &[]);
-    assert!(
-        person.text.contains("code on hold since ")
-            && person.text.contains(": waiting on the schema card"),
-        "{}",
-        person.text
-    );
     let no_time = host.stand_in(
         &repository.dir,
         &[
@@ -3396,17 +3347,12 @@ fn a_launch_with_no_flume_host_is_refused_before_it_acts() {
     });
 }
 
-#[test]
-fn a_members_answer_moves_a_stop_short_through_flume_host() {
-    // End to end, a member's answer that flume's store holds reaches the
-    // stop-short it answers through flume host alone, with no command of
-    // flume's asked
-    // (flume-host-does-a-members-move-once-while-its-question-takes-it,
-    // a-members-move-on-a-places-question-is-an-event-in-flumes-store).
-    let host = Host::new("member-moves");
-    let repository = repository("member-moves", None);
+/// A fix `one` launched under flume host, whose code stopped short with a
+/// question and whose agent ended: its place, the store as `flume store`
+/// gives it, and the question of the stop-short in it.
+fn a_fix_asking(host: &Host, repository: &Repository) -> (String, Value, Value) {
     let dir = &repository.dir;
-    let kinds = kinds_file(&host, false);
+    let kinds = kinds_file(host, false);
     let launched = host.stand_in(
         dir,
         &[
@@ -3415,8 +3361,8 @@ fn a_members_answer_moves_a_stop_short_through_flume_host() {
         &[],
     );
     assert_eq!(launched.code, 0, "{}", launched.text);
-    let place = host.place_of(&repository, "fix--one");
-    let held = held_of(&host, &place);
+    let place = host.place_of(repository, "fix--one");
+    let held = held_of(host, &place);
     let start: StartHeld =
         serde_json::from_value(held["stages"][0]["start"].clone()).expect("code's start");
     let needs = host.stand_in(
@@ -3444,6 +3390,22 @@ fn a_members_answer_moves_a_stop_short_through_flume_host() {
         .iter()
         .find(|question| question["key"] == key)
         .unwrap_or_else(|| panic!("the store holds no question {key}: {stored}"));
+    let question = question.clone();
+    (place, stored, question)
+}
+
+#[test]
+fn a_members_answer_moves_a_stop_short_through_flume_host() {
+    // End to end, a member's answer that flume's store holds reaches the
+    // stop-short it answers through flume host alone, with no command of
+    // flume's asked
+    // (flume-host-does-a-members-move-once-while-its-question-takes-it,
+    // a-members-move-on-a-places-question-is-an-event-in-flumes-store).
+    let host = Host::new("member-moves");
+    let repository = repository("member-moves", None);
+    let dir = &repository.dir;
+    let (place, stored, question) = a_fix_asking(&host, &repository);
+    let key = "stage/code/1/ended-short";
     assert!(
         question["moves"]
             .as_array()
@@ -3509,6 +3471,60 @@ fn a_members_answer_moves_a_stop_short_through_flume_host() {
     assert!(
         waiting.is_null() || waiting["why"] != "answer",
         "the place still waits on an answer: {waiting}"
+    );
+}
+
+#[test]
+fn a_members_hold_is_answered_not_done() {
+    // Work has no hold, so no question offers the move, and a member's
+    // `hold` in flume's store is answered not done by flume host, with words
+    // that say so, the question as it was (each-wait-names-whom-or-what-it-waits-on).
+    let host = Host::new("member-holds");
+    let repository = repository("member-holds", None);
+    let dir = &repository.dir;
+    let (place, stored, question) = a_fix_asking(&host, &repository);
+    assert_eq!(question["moves"], json!(["answer", "retry", "drop"]));
+    let made = Event::read(
+        "v1.MoveMade",
+        json!({
+            "id": "019ad3b0-1a00-7b11-8c22-3d44e55f6072",
+            "place": stored["places"][0]["id"],
+            "lease": null,
+            "question": question["id"],
+            "move": "hold",
+            "words": "It is on the person's desk.",
+            "by": "member-7f3a",
+            "made_at": "2026-11-30T09:30:00Z",
+        }),
+    )
+    .expect("a member's move");
+    host.drives()
+        .store("local")
+        .commit(&[made])
+        .expect("flume host takes the move");
+    let answered = local_store(&host.flume(dir, &["store", "--json"], &[]).json());
+    let place_now = &answered["places"][0];
+    let answer = &place_now["moves"][0]["answer"];
+    assert_eq!(answer["done"], json!(false), "{answered}");
+    assert!(
+        answer["words"]
+            .as_str()
+            .is_some_and(|words| words.contains("work has no hold")),
+        "{answered}"
+    );
+    let now = place_now["questions"]
+        .as_array()
+        .and_then(|questions| questions.iter().find(|now| now["id"] == question["id"]))
+        .cloned()
+        .expect("the question");
+    assert_eq!(now, question, "the question once the hold was answered");
+    let status = host.flume(dir, &["status", &place, "--json"], &[]);
+    assert_eq!(status.code, 0, "{}", status.text);
+    assert_eq!(
+        status.json()["status"]["places"][0]["waiting_on"]["why"],
+        "answer",
+        "{}",
+        status.text
     );
 }
 
@@ -4665,8 +4681,9 @@ fn a_leased_command_with_another_secret_runs_nothing() {
     assert!(!made.exists(), "the command ran");
 }
 
-/// caller-acts' "A refused retry's exit": a fix's submission, on hold since
-/// its launch, retried over a merge queue that refuses each submit
+/// caller-acts' "A refused retry's exit": a fix's submission, which
+/// its merge queue refused, retried over a merge queue that refuses each
+/// submit
 /// (flume-confirms-an-outcome-only-once-it-acted-on-it).
 #[test]
 fn a_refused_retry_of_a_submission_exits_as_a_refusal() {
@@ -4676,15 +4693,7 @@ fn a_refused_retry_of_a_submission_exits_as_a_refusal() {
     let launched = host.stand_in(
         &repository.dir,
         &[
-            "launch",
-            "--kind",
-            "fix",
-            "--name",
-            "one",
-            "--kinds",
-            &kinds,
-            "--hold-submission",
-            "--json",
+            "launch", "--kind", "fix", "--name", "one", "--kinds", &kinds, "--json",
         ],
         &[],
     );
@@ -4696,7 +4705,7 @@ fn a_refused_retry_of_a_submission_exits_as_a_refusal() {
     host.until_flume_host_settled(
         &place,
         settles,
-        || held_of(&host, &place)["submission"]["due"] == json!(true),
+        || !held_of(&host, &place)["submission"]["waiting"].is_null(),
         Duration::from_secs(30),
     );
     let retried = host.stand_in(&repository.dir, &["retry", &place, "--submission"], &[]);

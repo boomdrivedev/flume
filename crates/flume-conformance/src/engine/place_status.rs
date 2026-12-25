@@ -516,9 +516,9 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_repository_that_binds_no_merge_queue,
         },
         Scenario {
-            name: "status: A stage held at the launch: a fix launched with --hold code and the words read the plan first gives code's waits on hold, with those words and since when code was held, and no other stage a waits",
+            name: "status: A stage that its kind has wait: a change whose kind has code wait for its caller gives code's waits on caller, with since when construct delivered, and no other stage a waits",
             cites: &["56", "130"],
-            run: a_held_stage_waits_on_its_hold,
+            run: a_stage_its_kind_has_wait_waits_on_its_caller,
         },
         Scenario {
             name: "status: A failed readiness: a change whose readiness step toolchain fails with no devenv gives its first stage's waits on readiness, with toolchain: no devenv and since when the stage waited",
@@ -2539,7 +2539,7 @@ fn two_programs_of_one_place(_: &()) -> Outcome {
     let world = World::new();
     two_programs(&world, None);
     spent(&world, "work", "agent-1", world.host.now() + 3600);
-    let id = of_the_surfaces(&world, "two", "a", None)?;
+    let id = of_the_surfaces(&world, "two", "a")?;
     code_delivered(&world, &id, "a")?;
     let code = world
         .held(&id)
@@ -2598,7 +2598,7 @@ fn an_intent_that_moved_for_one_program(_: &()) -> Outcome {
     let world = World::new();
     two_programs(&world, None);
     spent(&world, "work", "agent-1", world.host.now() + 3600);
-    let id = of_the_surfaces(&world, "two", "b", None)?;
+    let id = of_the_surfaces(&world, "two", "b")?;
     code_delivered(&world, &id, "b")?;
     let at = world.host.now();
     let moved = serde_json::json!({
@@ -4980,7 +4980,7 @@ fn a_review_on_the_accounts_program(_: &()) -> Outcome {
             vec![stage("review", Some(Deliverable::Commits), "{{brief}}")],
         )],
     );
-    let id = of_the_surfaces(&world, "look", "a", None)?;
+    let id = of_the_surfaces(&world, "look", "a")?;
     let status = world.status(&id)?;
     let json = serde_json::to_value(&status).map_err(|error| error.to_string())?;
     ensure_eq!(
@@ -5012,30 +5012,26 @@ fn stages_waiting(status: &PlaceStatus) -> Vec<(String, StageWait)> {
         .collect()
 }
 
-fn a_held_stage_waits_on_its_hold(_: &()) -> Outcome {
+fn a_stage_its_kind_has_wait_waits_on_its_caller(_: &()) -> Outcome {
     let world = World::new();
+    world.has_wait("change", &["code"]);
+    launched(&world.engine.launch(&launch("change", "plan", Some("x"))))?;
+    let id = World::id("change", "plan");
+    world.settle(&id);
+    super::settling::write_change(&world, "plan");
     let since = world.host.now();
-    launched(&world.engine.launch(&Launch {
-        hold: vec!["code".into()],
-        hold_words: std::collections::BTreeMap::from([(
-            "code".to_string(),
-            "read the plan first".to_string(),
-        )]),
-        ..launch("fix", "one", Some("x"))
-    }))?;
-    let id = World::id("fix", "one");
     world.settle(&id);
     ensure_eq!(
         world.stage_state(&id, "code"),
-        Some(StageState::OnHold),
+        Some(StageState::WaitingOnCaller),
         "code"
     );
     ensure_eq!(
         stages_waiting(&world.status(&id)?),
         vec![(
             "code".to_string(),
-            StageWait::Hold {
-                words: Some("read the plan first".into()),
+            StageWait::Caller {
+                words: Some("its kind has code wait for its caller".into()),
                 since: Some(since),
             }
         )],
