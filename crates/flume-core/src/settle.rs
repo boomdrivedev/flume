@@ -824,7 +824,7 @@ impl Engine {
         if !due(held) {
             return false;
         }
-        let words = crate::acts::untaken_words(&held.stages[index]);
+        let words = crate::start::due_words(&held.stages[index]);
         let starts = self.update(id, |held| {
             if !due(held) {
                 return Step::Keep(None);
@@ -833,6 +833,7 @@ impl Engine {
             let waits = current.is_none() && declared.waits;
             if held.hold_on(&declared.name).is_some() || waits {
                 held.stages[index].state = StageState::OnHold;
+                held.stages[index].room = None;
                 return Step::Write(Some(false));
             }
             Step::Keep(Some(true))

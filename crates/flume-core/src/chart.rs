@@ -86,7 +86,7 @@ impl Engine {
             _ => false,
         };
         if goes_on && starts {
-            return self.start_due(id, index, crate::acts::untaken_words(stage));
+            return self.start_due(id, index, crate::start::due_words(stage));
         }
         if goes_on
             && !command

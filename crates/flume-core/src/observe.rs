@@ -413,7 +413,7 @@ impl Engine {
         let in_pane = stage.end.as_ref().is_some_and(|end| end.left_in_pane);
         let left = match stage.state {
             StageState::Lost | StageState::NeverBegun => in_pane,
-            StageState::WaitingForRoom => stage
+            StageState::WaitingForRoom | StageState::NotReached => stage
                 .room
                 .as_ref()
                 .and_then(|room| room.left.as_ref())

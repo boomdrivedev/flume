@@ -284,11 +284,25 @@ pub(crate) fn holding(held: &HeldState, index: usize) -> Option<(usize, String)>
 /// Takes the stage out of its wait for room, its words and its carry
 /// gone with it, so the write that does so ends the wait in flume's store
 /// (a-wait-for-room-begins-and-ends-in-the-store-with-the-write-that-makes-or-ends-it).
-/// A stage that does not wait is left as it stands.
+/// So is what a stage not reached kept of a wait that the store refused
+/// ([`Engine::wait_or_due`]). Any other stage is left as it stands.
 pub(crate) fn end_wait(stage: &mut StageHeld) {
-    if stage.state == StageState::WaitingForRoom {
+    if matches!(
+        stage.state,
+        StageState::WaitingForRoom | StageState::NotReached
+    ) {
         stage.state = StageState::NotReached;
         stage.room = None;
+    }
+}
+
+/// The words that a settle starts a stage not reached with: those of the
+/// wait that the store refused, where the stage kept it
+/// ([`Engine::wait_or_due`]), else what a retry gave that no agent read.
+pub(crate) fn due_words(stage: &StageHeld) -> Option<String> {
+    match &stage.room {
+        Some(room) => room.words.clone(),
+        None => crate::acts::untaken_words(stage),
     }
 }
 
@@ -1479,11 +1493,39 @@ impl Engine {
         claimed
     }
 
+    /// Makes the write `decide`, which leaves the stage at `index` waiting
+    /// for room with what its start is to carry. Where flume's store
+    /// refuses the begin of that wait, the stage is written not reached
+    /// instead, with the same `room`: no wait of it begins in the store,
+    /// and its start, this act's or a later settle's, still carries what
+    /// the wait held and still waits beside an agent left in its pane
+    /// (a-wait-for-room-begins-and-ends-in-the-store-with-the-write-that-makes-or-ends-it,
+    /// flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    pub(crate) fn wait_or_due(
+        &self,
+        id: &PlaceId,
+        index: usize,
+        mut decide: impl FnMut(&mut HeldState) -> Step<()>,
+    ) {
+        if self.update_or_why(id, &mut decide).is_ok() {
+            return;
+        }
+        self.update(id, |held| {
+            let step = decide(held);
+            let stage = &mut held.stages[index];
+            if stage.state == StageState::WaitingForRoom {
+                stage.state = StageState::NotReached;
+            }
+            step
+        });
+    }
+
     /// Leaves the stage at `index`, whose start and whose wait for room
     /// flume's store both refused, not reached and current, with no wait
     /// written, so the next settle starts it, whichever act started it
     /// (an-act-is-done-only-after-its-event-is-committed,
     /// a-wait-for-room-begins-and-ends-in-the-store-with-the-write-that-makes-or-ends-it).
+    /// What the stage's `room` holds, it keeps ([`Engine::wait_or_due`]).
     /// A stage that waits already is left waiting, and a launch's first
     /// stage as the launch left it, which a settle starts too
     /// (a-settle-starts-a-live-places-first-stage-that-its-launch-did-not-start).
