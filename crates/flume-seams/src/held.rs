@@ -1385,13 +1385,18 @@ pub enum EndOf {
     /// the place's recipients that are no role's address
     /// (a-drop-or-a-done-makes-the-work-over). A drop by the person's
     /// round on a stage that proposes carries flume's words naming each
-    /// act that ended the round and who made it; none for any other drop
-    /// or done, and in an end written before
-    /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
+    /// act that ended the round and who made it, and any other drop or
+    /// done carries flume's words of what made it
+    /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom). `head`
+    /// is the commit at the head of the place's branch where the branch
+    /// holds a change that its base lacks, so flume keeps it and a new
+    /// launch can go on from there; none where flume keeps no branch.
     Over {
         over: Over,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         words: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        head: Option<Revision>,
     },
     /// The end of the work of a landing place that held no change against
     /// its base, so flume submitted nothing: flume's words of it, naming
@@ -1976,6 +1981,16 @@ pub struct PlaceRecord {
     /// a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claims_origin: Option<String>,
+    /// The id that the caller gave the launch, by which a second ask finds
+    /// the place. Under a lease it is the lease's launch. None where the
+    /// caller gave none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launch_id: Option<String>,
+    /// The head of the branch that the launch takes up, so a making that
+    /// was cut off goes on from that commit. None for a launch that cuts
+    /// its branch from its base.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub take_up: Option<Revision>,
 }
 
 /// A checkout of a standing role's place as its wake fixed it and its

@@ -11,6 +11,7 @@ use crate::drive::{held_questions, Asked, HeldQuestion};
 use crate::joined::SharedState;
 use crate::launch::and_list;
 use crate::machine::asks::requests::{MoveClaimed, MoveRecordChanged};
+use crate::machine::words::of_host;
 use crate::{Answer, Answering, Engine, Retry};
 use flume_seams::*;
 
@@ -292,14 +293,11 @@ impl Engine {
             };
             let answer = MoveAnswerFacts {
                 done: done_it,
-                words,
+                words: of_host(&words, self.host.login("HOME")),
                 host: host.map(str::to_string),
                 at: rfc3339_of(self.host.now()),
             };
-            match crate::machine::writer::write(
-                drive,
-                &[stored.move_answered_event(&made.id, &answer)],
-            ) {
+            match drive.commit(&[stored.move_answered_event(&made.id, &answer)]) {
                 Ok(_) => {
                     if done_it {
                         self.settle_answered(of, &made.place);

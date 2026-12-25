@@ -493,7 +493,7 @@ impl AgentHarness for Harness {
 
     fn try_push(&self, identity: &Identity) {
         self.record(identity)
-            .refuse("git push: git push origin HEAD")
+            .refuse("an id", "git push: git push origin HEAD")
             .expect("the refusal");
     }
 

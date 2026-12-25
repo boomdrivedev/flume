@@ -57,6 +57,7 @@ fn place(id: &str, branch: &str) -> PlaceFacts {
             launched_at: "2026-11-30T09:15:00Z".into(),
             stream: Some("work".into()),
             priority: Some(5),
+            launch_id: None,
         },
     )
 }
@@ -74,6 +75,9 @@ fn ended(mut place: PlaceFacts, outcome: &str, at: &str) -> PlaceFacts {
         outcome: outcome.into(),
         commit: None,
         ended_at: at.into(),
+        launch_id: None,
+        reason: None,
+        head: None,
     });
     place
 }

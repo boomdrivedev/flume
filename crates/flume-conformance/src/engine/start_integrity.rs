@@ -141,9 +141,9 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_resumes_record_file,
         },
         Scenario {
-            name: "start integrity: a start through the launcher and a command's run have no record file",
+            name: "start integrity: a start through the launcher and a command's run have a record file each",
             cites: &["161", "35"],
-            run: no_record_file_through_the_launcher,
+            run: a_record_file_through_the_launcher,
         },
     ]
 }
@@ -1260,10 +1260,11 @@ fn a_resumes_record_file(_: &()) -> Outcome {
 }
 
 /// start-integrity's "A start through the launcher".
-fn no_record_file_through_the_launcher(_: &()) -> Outcome {
+fn a_record_file_through_the_launcher(_: &()) -> Outcome {
     let world = World::new();
     let (id, who) = through_the_launcher(&world, "one", None)?;
-    has_no_record_file(&world, &id, &who, &opened(&world, &who)?)?;
+    let (record, _) = record_file(&world, &id, &who, &opened(&world, &who)?)?;
+    ensure!(!record.env.is_empty(), "{who}'s record names no variable");
     let world = World::new();
     let id = launched_update(&world, "a")?;
     let who = World::identity("update", "a", "main.move#1/1", 1);
@@ -1271,23 +1272,7 @@ fn no_record_file_through_the_launcher(_: &()) -> Outcome {
         .terminal
         .ran(&who)
         .ok_or("the terminal ran no command")?;
-    has_no_record_file(&world, &id, &who, &command)
-}
-
-fn has_no_record_file(
-    world: &World,
-    id: &PlaceId,
-    who: &Identity,
-    command: &AgentCommand,
-) -> Outcome {
-    let path = record_path(&world.store.folder(id), who);
-    ensure!(
-        !command.env.contains_key(RECORD_VARIABLE),
-        "{who}'s command names a record file"
-    );
-    ensure!(
-        !command.files.contains_key(&path) && world.store.file(&path).is_none(),
-        "{who} has a record file"
-    );
+    let (record, _) = record_file(&world, &id, &who, &command)?;
+    ensure!(!record.env.is_empty(), "{who}'s record names no variable");
     Ok(())
 }

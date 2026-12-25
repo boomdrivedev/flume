@@ -376,6 +376,7 @@ fn launch_event(
         repository_settings: place.repository_settings.clone(),
         repository_agents: place.repository_agents.clone(),
         recipients_from: place.recipients_from.clone(),
+        selector: place.stream.selector.clone(),
         intent: Some(place.intent.clone()),
         fixes_as: place.fixes_as.clone(),
         of_place: place
@@ -387,6 +388,7 @@ fn launch_event(
         before: next.submission.before.clone(),
         kind_from: place.kind_from.clone(),
         base_from: place.base_from,
+        take_up: place.take_up.clone(),
     };
     let (intent, intent_digest) = match &place.intent {
         IntentKey::Launch { name, digest } => (name, digest),
@@ -445,7 +447,7 @@ fn launch_event(
             source: name(from.map_or(place.kind.name.as_str(), |from| &from.source)).into(),
         },
         lands: place.kind.lands.into(),
-        launch: lease.map(|lease| lease.launch.clone()).into(),
+        launch: place.launch_id.clone().into(),
         lease: lease
             .map(|lease| v10::LeaseOrNoneInner {
                 launch: lease.launch.clone().into(),
@@ -499,7 +501,12 @@ fn launch_event(
             .as_ref()
             .map(|of| v10::SelectorOrNoneInner {
                 kind: of.kind.clone().into(),
-                repository: of.repository.clone().into(),
+                // The settings' file holds the folder that it names.
+                repository: of
+                    .repository
+                    .as_ref()
+                    .map(|path| place.address.clone().unwrap_or_else(|| name(path)))
+                    .into(),
             })
             .into(),
         stream_source: enumed(&place.stream.from),
@@ -817,9 +824,8 @@ impl<'a> Turn<'a> {
     pub fn open(&self, index: usize, named: &str) -> Option<String> {
         let run_id = self.state.current_run(index)?;
         let mut acts = self.state.acts.iter();
-        let act = acts.find(|act| {
-            act.kind == named && !act.given && act.run_id.as_deref() == Some(run_id)
-        })?;
+        let act = acts
+            .find(|act| act.kind == named && !act.given && act.run_id.as_deref() == Some(run_id))?;
         Some(act.id.clone())
     }
 
@@ -827,9 +833,8 @@ impl<'a> Turn<'a> {
     /// `run_id`.
     pub fn open_given(&self, run_id: &str, named: &str) -> Option<String> {
         let mut acts = self.state.acts.iter();
-        let act = acts.find(|act| {
-            act.kind == named && act.given && act.run_id.as_deref() == Some(run_id)
-        })?;
+        let act = acts
+            .find(|act| act.kind == named && act.given && act.run_id.as_deref() == Some(run_id))?;
         Some(act.id.clone())
     }
 
@@ -910,7 +915,7 @@ impl<'a> Turn<'a> {
         head: Option<&Revision>,
     ) {
         let words = self.text_or(words);
-        let launch = self.state.lease.as_ref().map(|lease| lease.launch.clone());
+        let launch = self.state.held.place.launch_id.clone();
         drive!(
             self,
             PlaceEnded {

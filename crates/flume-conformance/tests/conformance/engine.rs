@@ -274,3 +274,45 @@ fn today_answers_each_request_as_the_table_says() {
         differences.join("\n")
     );
 }
+
+/// Every scenario again, on a clock that moves one second at each reading.
+/// What a scenario comes to is not asked here, since most name their times:
+/// the events of each write give the place as the write left it, so no fact
+/// of a place is read from the clock beside its events
+/// (each-place-is-a-state-machine-built-from-its-events).
+#[test]
+fn a_moving_clock_leaves_each_change_said_by_its_events() {
+    let mut every = engine::scenarios();
+    every.extend(engine::drive_store::scenarios());
+    every.extend(engine::submitters::scenarios());
+    every.extend(engine::proposing_stages::scenarios());
+    every.extend(engine::live_controls::scenarios());
+    every.extend(engine::agent_processes::scenarios());
+    every.extend(engine::sent_notes::scenarios());
+    let mut unsaid = vec![];
+    for scenario in &every {
+        flume_fakes::unsaid_changes();
+        let ran = std::panic::catch_unwind(|| {
+            flume_fakes::with_a_clock_that_moves(|| (scenario.run)(&())).err()
+        });
+        let words = match ran {
+            Ok(failure) => failure,
+            Err(panic) => panic
+                .downcast_ref::<String>()
+                .cloned()
+                .or_else(|| panic.downcast_ref::<&str>().map(|words| words.to_string())),
+        };
+        let told = words.filter(|words| {
+            words.contains("no event says") || words.contains("alone do not give its state")
+        });
+        for line in flume_fakes::unsaid_changes().into_iter().chain(told) {
+            unsaid.push(format!("  {}: {line}", scenario.name));
+        }
+    }
+    assert!(
+        unsaid.is_empty(),
+        "{} changes are said by no event on a clock that moves:\n{}",
+        unsaid.len(),
+        unsaid.join("\n")
+    );
+}

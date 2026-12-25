@@ -51,16 +51,34 @@ pub struct LaunchFacts {
     /// version 1, and read as none from facts that lack it.
     #[serde(default)]
     pub priority: Option<i64>,
+    /// The id that the caller gave the launch, by which it finds the place
+    /// and its end. Under a lease it is the lease's launch. It is none
+    /// where the caller gave none, and left out then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launch_id: Option<String>,
 }
 
 /// A place's end, as `PlaceEnded` gives it. It holds the outcome, the commit
 /// that landed, and `ended_at`, the time when flume read or took the end.
+/// Only an end of version 10 gives a reason and a head.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EndedFacts {
     /// `landed`, `dropped`, `done` or `refused`.
     pub outcome: String,
     pub commit: Option<String>,
     pub ended_at: String,
+    /// The id of the launch that ended, as [`LaunchFacts::launch_id`]
+    /// gives it, so an end is read by its launch with no other event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launch_id: Option<String>,
+    /// Why the place ended, in flume's own words. None where the outcome
+    /// says all.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// The commit at the head of the branch that flume keeps, from which a
+    /// new launch can go on. None where flume keeps none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head: Option<String>,
 }
 
 /// A stage of a place, with each of its runs in order of number. The
@@ -1781,6 +1799,7 @@ fn launch_of(launched: &v1::PlaceLaunched) -> LaunchFacts {
         launched_at: launched.launched_at.0.clone(),
         stream: None,
         priority: None,
+        launch_id: launched.lease.as_ref().map(|lease| lease.launch.0.clone()),
     }
 }
 
@@ -1794,6 +1813,7 @@ fn launch_of_v3(launched: &v3::PlaceLaunched) -> LaunchFacts {
         launched_at: launched.launched_at.0.clone(),
         stream: Some(launched.stream.clone()),
         priority: Some(launched.priority),
+        launch_id: launched.lease.as_ref().map(|lease| lease.launch.0.clone()),
     }
 }
 
@@ -1802,6 +1822,9 @@ fn ended_of(ended: &v1::PlaceEnded) -> EndedFacts {
         outcome: word(&ended.outcome),
         commit: ended.commit.clone(),
         ended_at: ended.ended_at.0.clone(),
+        launch_id: ended.lease.as_ref().map(|lease| lease.launch.0.clone()),
+        reason: None,
+        head: None,
     }
 }
 
@@ -1815,6 +1838,7 @@ fn launch_of_v10(launched: &v10::PlaceLaunched) -> LaunchFacts {
         launched_at: launched.at.0.clone(),
         stream: Some(launched.stream.to_string()),
         priority: Some(*launched.priority),
+        launch_id: launched.launch.0.clone(),
     }
 }
 
@@ -1823,5 +1847,8 @@ fn ended_of_v10(ended: &v10::PlaceEnded) -> EndedFacts {
         outcome: word(&ended.outcome),
         commit: ended.commit.0.clone(),
         ended_at: ended.at.0.clone(),
+        launch_id: ended.launch.0.clone(),
+        reason: ended.words.as_ref().map(|of| of.words.to_string()),
+        head: ended.head.0.clone(),
     }
 }

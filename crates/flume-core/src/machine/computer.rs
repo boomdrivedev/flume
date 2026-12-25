@@ -79,7 +79,10 @@ pub fn document(
     file: Files,
 ) -> Result<Option<(u64, HostDocument)>, String> {
     let (mut count, mut document) = (0, None);
-    for event in events.iter().filter(|event| key_of(event).as_ref() == Some(key)) {
+    for event in events
+        .iter()
+        .filter(|event| key_of(event).as_ref() == Some(key))
+    {
         take(&mut document, event, file)?;
         count += 1;
     }
@@ -204,21 +207,41 @@ fn take(document: &mut Option<HostDocument>, event: &Event, file: Files) -> Resu
         }
         Event::StreamPaused(of) => {
             let controls = part!(document, Controls);
-            did(controls, StreamAct::Pause, &of.drive, &of.stream, &of.control, &of.at);
+            did(
+                controls,
+                StreamAct::Pause,
+                &of.drive,
+                &of.stream,
+                &of.control,
+                &of.at,
+            );
         }
         Event::StreamDrained(of) => {
             let controls = part!(document, Controls);
-            did(controls, StreamAct::Drain, &of.drive, &of.stream, &of.control, &of.at);
+            did(
+                controls,
+                StreamAct::Drain,
+                &of.drive,
+                &of.stream,
+                &of.control,
+                &of.at,
+            );
         }
         Event::StreamResumed(of) => {
             let controls = part!(document, Controls);
-            did(controls, StreamAct::Resume, &of.drive, &of.stream, &of.control, &of.at);
+            did(
+                controls,
+                StreamAct::Resume,
+                &of.drive,
+                &of.stream,
+                &of.control,
+                &of.at,
+            );
         }
         Event::BranchKept(of) => {
             *document = Some(HostDocument::Kept(KeptBranch {
                 kind: of.kind.0.clone(),
                 name: of.name.0.clone(),
-                place: PlaceId::new(""),
                 head: Revision::new(of.head.0.clone()),
                 kept_at: at(&of.at),
             }));
@@ -309,7 +332,10 @@ fn act_in(words: &str) -> Option<(StreamAct, &str)> {
         (" drains for the drive ", StreamAct::Drain),
         (" drains already for the drive ", StreamAct::Drain),
         (" is resumed for the drive ", StreamAct::Resume),
-        (" was neither paused nor draining for the drive ", StreamAct::Resume),
+        (
+            " was neither paused nor draining for the drive ",
+            StreamAct::Resume,
+        ),
     ]
     .into_iter()
     .find_map(|(says, act)| Some((act, rest.split_once(says)?.0)))
@@ -324,6 +350,9 @@ pub struct Given {
     /// The program of the start that reported an account's reading, where
     /// the change can hold a new one.
     pub program: Option<String>,
+    /// What no event may name of this computer: the home folder of its
+    /// user, and each live start's secret.
+    pub known: Known,
 }
 
 /// What makes a change: the texts to keep as files, each before the events
@@ -351,6 +380,7 @@ pub fn changes(
         next,
         given,
         file,
+        whole: whole_words(said, was),
         changes: Changes::default(),
     };
     match (key, next) {
@@ -392,6 +422,8 @@ struct Change<'a> {
     next: Option<&'a HostDocument>,
     given: &'a Given,
     file: Files<'a>,
+    /// Words as an event holds them, each with the whole that they are of.
+    whole: Vec<(String, String)>,
     changes: Changes,
 }
 
@@ -400,8 +432,20 @@ impl Change<'_> {
     /// next one.
     fn known(&self) -> Option<HostDocument> {
         let mut known = self.told.clone();
-        unsaid(self.next, &mut known);
+        let of = |held: &str, whole: &str| {
+            let mut pairs = self.whole.iter();
+            pairs.any(|(cleaned, said)| (&**cleaned, &**said) == (held, whole))
+                || clean(whole, &self.given.known).words == held
+        };
+        unsaid(self.next, &mut known, &of);
         known
+    }
+
+    /// `words` as an event of the computer's own store holds them.
+    fn fit(&mut self, words: &str) -> String {
+        let held = clean(words, &self.given.known).words;
+        self.whole.push((held.clone(), words.to_string()));
+        held
     }
 
     /// Adds `event`, held to its schema.
@@ -444,11 +488,15 @@ impl Change<'_> {
                 reset_read: (!spent.unread).into(),
                 until_at: rfc3339_of(spent.until).into(),
                 window: spent.window.clone().into(),
-                words: spent.words.as_deref().map(fit).into(),
+                words: spent.words.as_deref().map(|of| self.fit(of)).into(),
             };
             self.write(event.into())?;
         }
-        if let Some(reading) = next.reading.as_ref().filter(|_| told.reading != next.reading) {
+        if let Some(reading) = next
+            .reading
+            .as_ref()
+            .filter(|_| told.reading != next.reading)
+        {
             let program = self.given.program.clone().ok_or_else(|| {
                 format!(
                     "no start of this computer is {}, so nothing says which program reported the reading of the account {pool}/{account}",
@@ -503,7 +551,10 @@ impl Change<'_> {
             Some(HostDocument::Watch(told)) => told.ended,
             _ => None,
         };
-        if let Some(ended) = next.ended.filter(|_| next.by.is_none() && told != next.ended) {
+        if let Some(ended) = next
+            .ended
+            .filter(|_| next.by.is_none() && told != next.ended)
+        {
             let event = v1::WatchFinished {
                 at: rfc3339_of(ended).into(),
                 cause: self.cause(),
@@ -553,7 +604,11 @@ impl Change<'_> {
                 self.write(event.into())?;
             }
             let refused = stands.and_then(|owed| owed.refused.as_ref());
-            if let Some(words) = launch.refused.as_ref().filter(|words| refused != Some(*words)) {
+            if let Some(words) = launch
+                .refused
+                .as_ref()
+                .filter(|words| refused != Some(*words))
+            {
                 self.launch_ended(drive, launch, Some(words))?;
             }
         }
@@ -567,7 +622,7 @@ impl Change<'_> {
                 drive: drive.to_string().into(),
                 position: read.position.map(whole).into(),
                 profile: profile.clone().into(),
-                unread_words: read.unread.as_deref().map(fit).into(),
+                unread_words: read.unread.as_deref().map(|of| self.fit(of)).into(),
             };
             self.write(event.into())?;
         }
@@ -614,7 +669,7 @@ impl Change<'_> {
             entry: whole(launch.entry).into(),
             name: launch.name.clone().into(),
             origin: launch.origin.clone().into(),
-            refused_words: refused.map(|words| fit(words)).into(),
+            refused_words: refused.map(|words| self.fit(words)).into(),
         };
         self.write(event.into())
     }
@@ -631,7 +686,11 @@ impl Change<'_> {
             let mut marks = marks.flat_map(|marks| [&marks.paused, &marks.draining]);
             marks.find_map(|mark| mark.as_ref().filter(|mark| mark.control == id))
         };
-        for done in next.done.iter().filter(|done| told.done_of(&done.id).is_none()) {
+        for done in next
+            .done
+            .iter()
+            .filter(|done| told.done_of(&done.id).is_none())
+        {
             if let Some((act, stream)) = act_in(&done.words) {
                 let at = mark_of(&done.id).map_or(self.given.now, |mark| mark.at);
                 self.control(act, drive, stream, &done.id, at)?;
@@ -670,9 +729,30 @@ impl Change<'_> {
         let control = control.to_string().into();
         let (drive, stream) = (drive.to_string().into(), stream.to_string().into());
         let event: Event = match act {
-            StreamAct::Pause => v1::StreamPaused { at, cause, control, drive, stream }.into(),
-            StreamAct::Drain => v1::StreamDrained { at, cause, control, drive, stream }.into(),
-            StreamAct::Resume => v1::StreamResumed { at, cause, control, drive, stream }.into(),
+            StreamAct::Pause => v1::StreamPaused {
+                at,
+                cause,
+                control,
+                drive,
+                stream,
+            }
+            .into(),
+            StreamAct::Drain => v1::StreamDrained {
+                at,
+                cause,
+                control,
+                drive,
+                stream,
+            }
+            .into(),
+            StreamAct::Resume => v1::StreamResumed {
+                at,
+                cause,
+                control,
+                drive,
+                stream,
+            }
+            .into(),
         };
         self.write(event)
     }
@@ -707,9 +787,22 @@ impl Change<'_> {
 /// - the process of a watch that names one, and its settles' times, since a
 ///   flume host that starts begins a watch of its own;
 /// - that the record of a live control was let go of, which the drive's
-///   store says again by the control's answer;
-/// - the path of the place that a kept branch was of, which nothing reads.
-pub fn unsaid(next: Option<&HostDocument>, told: &mut Option<HostDocument>) {
+///   store says again by the control's answer.
+///
+/// `of` tells whether its first words, an event's, are what an event holds
+/// of its second.
+fn unsaid(
+    next: Option<&HostDocument>,
+    told: &mut Option<HostDocument>,
+    of: &dyn Fn(&str, &str) -> bool,
+) {
+    let words = |next: Option<&String>, told: &mut Option<String>| {
+        if let (Some(next), Some(told)) = (next, told) {
+            if of(told, next) {
+                told.clone_from(next);
+            }
+        }
+    };
     let Some(next) = next else {
         if matches!(told, Some(HostDocument::Controls(controls)) if controls.streams.is_empty()) {
             *told = None;
@@ -751,31 +844,58 @@ pub fn unsaid(next: Option<&HostDocument>, told: &mut Option<HostDocument>) {
             }
             for told in &mut told.launches {
                 let mut launches = next.launches.iter();
-                let next = launches
-                    .find(|next| (next.entry, &next.origin) == (told.entry, &told.origin));
-                words(next.and_then(|next| next.refused.as_ref()), &mut told.refused);
+                let next =
+                    launches.find(|next| (next.entry, &next.origin) == (told.entry, &told.origin));
+                words(
+                    next.and_then(|next| next.refused.as_ref()),
+                    &mut told.refused,
+                );
             }
         }
         (HostDocument::Controls(next), Some(HostDocument::Controls(told))) => {
             told.done.retain(|done| next.done_of(&done.id).is_some());
         }
-        (HostDocument::Kept(next), Some(HostDocument::Kept(told))) => {
-            told.place.clone_from(&next.place);
-        }
         _ => {}
     }
 }
 
-/// Copies `next` to `told` where `told` is what an event holds of it.
-fn words(next: Option<&String>, told: &mut Option<String>) {
-    if next.is_some() && next.map(|words| fit(words)) == *told {
-        *told = next.cloned();
+/// Each words of `said` that an event holds, with those of `was` that stand
+/// in their place whole. What the computer knows can differ since the event
+/// was written, so the whole is not cleaned again to find it.
+fn whole_words(
+    said: Option<&HostDocument>,
+    was: Option<&HostDocument>,
+) -> Vec<(String, String)> {
+    let mut whole = vec![];
+    let mut add = |said: &Option<String>, was: &Option<String>| {
+        if let (Some(said), Some(was)) = (said, was) {
+            whole.push((said.clone(), was.clone()));
+        }
+    };
+    match (said, was) {
+        (Some(HostDocument::Account(said)), Some(HostDocument::Account(was))) => {
+            if let (Some(said), Some(was)) = (&said.spent, &was.spent) {
+                add(&said.words, &was.words);
+            }
+        }
+        (Some(HostDocument::Notes(said)), Some(HostDocument::Notes(was))) => {
+            for (profile, said) in &said.reads {
+                if let Some(was) = was.reads.get(profile) {
+                    add(&said.unread, &was.unread);
+                }
+            }
+            for said in &said.launches {
+                let mut launches = was.launches.iter();
+                if let Some(was) =
+                    launches.find(|was| (was.entry, &was.origin) == (said.entry, &said.origin))
+                {
+                    add(&said.refused, &was.refused);
+                }
+            }
+        }
+        _ => {}
     }
-}
-
-/// `words` as an event of the computer's own store holds them.
-fn fit(words: &str) -> String {
-    clean(words, &Known::default()).words
+    whole
 }
 
 /// The path of each fact in which `told` is not `next`.
@@ -801,10 +921,16 @@ fn differ(path: &str, told: &serde_json::Value, next: &serde_json::Value, found:
     match (told, next) {
         (told, next) if told == next => {}
         (Object(told), Object(next)) => {
-            let keys: std::collections::BTreeSet<&String> = told.keys().chain(next.keys()).collect();
+            let keys: std::collections::BTreeSet<&String> =
+                told.keys().chain(next.keys()).collect();
             for key in keys {
                 let (told, next) = (told.get(key), next.get(key));
-                differ(&under(key), told.unwrap_or(&Null), next.unwrap_or(&Null), found);
+                differ(
+                    &under(key),
+                    told.unwrap_or(&Null),
+                    next.unwrap_or(&Null),
+                    found,
+                );
             }
         }
         (Array(told), Array(next)) if told.len() == next.len() => {

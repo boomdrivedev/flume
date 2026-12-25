@@ -507,6 +507,10 @@ pub struct PlaceStatus {
     /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claims_origin: Option<String>,
+    /// The id that the caller gave the launch, or that of the offer it came
+    /// from; none where the caller gave none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launch_id: Option<String>,
     pub kind: String,
     pub version: u32,
     pub declared: Declared,
@@ -1817,6 +1821,13 @@ pub enum RoomWanted {
         drive: String,
         control: String,
     },
+    /// The live controls of its place's drive, which this host could not
+    /// read, so whether one paused the stream is not known, with why
+    /// (a-document-flume-cannot-read-is-never-taken-as-absent-or-written-over).
+    ControlsUnread {
+        drive: String,
+        why: String,
+    },
     /// Its conversation: each process that live last read running it, or
     /// what live could not read, naming a variable and never a path
     /// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
@@ -1871,6 +1882,9 @@ impl RoomWanted {
                 control,
             } => format!(
                 "a pause, the live control {control} paused the stream {stream} for the drive {drive}'s places"
+            ),
+            RoomWanted::ControlsUnread { drive, why } => format!(
+                "the live controls of the drive {drive}, which flume cannot read: {why}"
             ),
             RoomWanted::Stream { stream, bound } => {
                 format!("room, the stream {stream} at its bound of {bound}")

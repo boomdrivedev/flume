@@ -9,7 +9,9 @@
 //! otherwise. flume's materializers make the store's tables from the
 //! events. The table `place_events` keeps each event of a place whole, and
 //! a place is read as the fold of its events there, by [`Places::of`]
-//! (each-place-is-a-state-machine-built-from-its-events). weir-resident
+//! (each-place-is-a-state-machine-built-from-its-events). The table
+//! `own_events` of the computer's own store keeps each event of no place
+//! whole (a-hosts-own-bookkeeping-stays-apart-from-every-drive). weir-resident
 //! keeps the store's folder, its one leader's lock, its client id and its
 //! end
 //! (a-tool-opens-its-store-for-a-drive-through-weir-resident).
@@ -60,6 +62,7 @@
 //! whole log, the host's own unconfirmed answers among them
 //! (flume-host-does-each-live-control-and-each-host-answers-it).
 
+use flume_core::machine::words::LiveSecrets;
 use flume_events::name_of;
 use flume_seams::{
     CloudSync, ControlFacts, Controls, DriveStore, Event, HostRecords, MoveAnswerFacts, MoveFacts,
@@ -73,9 +76,10 @@ use livestore_schema::{
 };
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use tokio::runtime::Handle;
 use tokio_util::sync::CancellationToken;
+use weir_resident::check::{Fault, Fields, OwnCheck};
 use weir_resident::health::SyncHealth;
 use weir_resident::store::OpenStore;
 use weir_resident::wait::Watch;
@@ -533,6 +537,27 @@ impl HostRecords for LiveStoreDrive {
             .collect()
     }
 
+    fn own_records(&self, after: u64) -> Result<Vec<(u64, flume_events::host::Event)>, String> {
+        let after = i64::try_from(after).unwrap_or(i64::MAX);
+        rows(
+            &self.store()?,
+            r#"select "n", "name", "args" from "own_events" where "n" > ? order by "n""#,
+            &[number(after)],
+        )?
+        .iter()
+        .map(|row| {
+            let n = row
+                .get("n")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| format!("flume's store holds a row with no n: {row:?}"))?;
+            let (name, args) = event_in(row)?;
+            let event = flume_events::host::Event::read(&name, args)
+                .map_err(|refused| format!("flume's store {} holds {refused}", self.open.id()))?;
+            Ok((n, event))
+        })
+        .collect()
+    }
+
     fn record(&self, events: &[flume_events::host::Event]) -> Result<(), String> {
         if events.is_empty() {
             return Ok(());
@@ -956,7 +981,18 @@ fn place_events_table() -> Table {
         .index("events_by_what_they_make", &["makes"])
 }
 
-/// The JSON text of `event`'s arguments, as `place_events` keeps it.
+/// Every event of the computer's own store that is of no place, whole and in
+/// the store's order: what an account, the watch, the notes and the live
+/// controls of a drive, a kept branch and a drive's repositories are built
+/// from (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
+fn own_events_table() -> Table {
+    Table::new("own_events")
+        .column(Column::integer("n").primary_key())
+        .column(Column::text("name"))
+        .column(Column::text("args"))
+}
+
+/// The JSON text of `event`'s arguments, as its table keeps it.
 fn args_of<E: serde::Serialize>(event: &E) -> Result<String, MaterializeError> {
     serde_json::to_string(event).map_err(|error| MaterializeError::Other(error.to_string()))
 }
@@ -966,6 +1002,14 @@ fn kept<E: livestore_schema::Event + serde::Serialize>(place: &str, event: &E) -
     Ok(vec![statement(
         r#"insert into "place_events" ("place", "name", "args") values (?, ?, ?)"#,
         vec![text(place), text(E::NAME), text(&args_of(event)?)],
+    )])
+}
+
+/// The row that keeps `event` whole among those of no place.
+fn own<E: livestore_schema::Event + serde::Serialize>(event: &E) -> Made {
+    Ok(vec![statement(
+        r#"insert into "own_events" ("name", "args") values (?, ?)"#,
+        vec![text(E::NAME), text(&args_of(event)?)],
     )])
 }
 
@@ -1007,11 +1051,15 @@ pub const SPOKEN: weir_resident::check::Spoken = weir_resident::check::Spoken {
 };
 
 /// What one store of flume's holds: its schema, its events with their check,
-/// and the versions of a drive's events among them.
+/// what the fields of its events hold, and the versions of a drive's events
+/// among them.
 #[derive(Clone, Copy)]
 pub struct Holds {
     pub schema: fn() -> SchemaBuilder,
     pub spoken: weir_resident::check::Spoken,
+    /// The fields that may hold a path of the computer and those that hold an
+    /// identifier, with no folder and no check of flume's own.
+    pub fields: fn() -> Fields,
     pub versions: &'static [u32],
 }
 
@@ -1019,6 +1067,7 @@ pub struct Holds {
 pub const DRIVE: Holds = Holds {
     schema,
     spoken: SPOKEN,
+    fields: drive_fields,
     versions: flume_events::VERSIONS,
 };
 
@@ -1027,6 +1076,7 @@ pub const DRIVE: Holds = Holds {
 pub const HOST: Holds = Holds {
     schema: host_schema,
     spoken: HOST_SPOKEN,
+    fields: host_fields,
     versions: &[flume_events::DELIVERIES],
 };
 
@@ -1063,6 +1113,212 @@ fn host_check(name: &str, args: &Value) -> Result<(), flume_events::Refused> {
         return flume_events::check(name, args);
     }
     flume_events::host::check(name, args)
+}
+
+// ---- what the fields of an event hold ----
+
+/// A field of an event as weir's check names one: the event, and the JSON
+/// Pointer of the field, in which `*` stands for each item of a list.
+type Field = (&'static str, &'static str);
+
+/// The definitions, among those that the events of both stores share, whose
+/// text is an id, a revision, a fingerprint or a key. One that a schema names
+/// with `_or_none` behind it is the same, or null.
+const IDENTIFIERS: [&str; 18] = [
+    "act_id",
+    "cause_id",
+    "control_id",
+    "end_key",
+    "entry_id",
+    "file",
+    "key",
+    "launch_id",
+    "move_id",
+    "place_id",
+    "planned_work_id",
+    "question_id",
+    "question_key",
+    "revision",
+    "run_id",
+    "token",
+    "transition_id",
+    "wait_id",
+];
+
+/// The names of the fields that hold such a text under no such definition.
+const IDENTIFIER_FIELDS: [&str; 9] = [
+    "answer_id",
+    "commit",
+    "head",
+    "id",
+    "key",
+    "launch",
+    "question",
+    "request",
+    "session",
+];
+
+/// The definition of a path of this computer, which the schema of its own
+/// store alone has.
+const HOST_PATH: &str = "host_path";
+
+/// A delivery's message. In the computer's own store it is the words of who
+/// sent it to a role of this computer, byte for byte, a path among them.
+const MESSAGE: Field = (name_of::<flume_events::v4::Delivery>(), "/message");
+
+/// What the fields of a drive's events hold. None may hold a path of the
+/// computer, since the store syncs.
+fn drive_fields() -> Fields {
+    static HELD: LazyLock<Vec<Field>> = LazyLock::new(|| identifiers(flume_events::NAMES));
+    Fields {
+        identifiers: &HELD,
+        ..Fields::default()
+    }
+}
+
+/// What the fields of the events of the computer's own store hold.
+fn host_fields() -> Fields {
+    static HELD: LazyLock<Vec<Field>> = LazyLock::new(|| identifiers(&HOST_EVENTS));
+    static PATHS: LazyLock<Vec<Field>> = LazyLock::new(|| {
+        let mut paths = fields_of(&HOST_EVENTS, &|definition| definition == HOST_PATH, &[]);
+        paths.push(MESSAGE);
+        paths
+    });
+    Fields {
+        paths: &PATHS,
+        identifiers: &HELD,
+        ..Fields::default()
+    }
+}
+
+/// Each field of the events `names` that holds an id, a revision, a
+/// fingerprint or a key.
+fn identifiers(names: &[&'static str]) -> Vec<Field> {
+    let is = |definition: &str| {
+        IDENTIFIERS.contains(&definition.strip_suffix("_or_none").unwrap_or(definition))
+    };
+    fields_of(names, &is, &IDENTIFIER_FIELDS)
+}
+
+/// Each field of the events `names`, by the schemas that they are generated
+/// from, whose definition `is` takes, or that is a text of a name in
+/// `called`.
+fn fields_of(names: &[&'static str], is: &dyn Fn(&str) -> bool, called: &[&str]) -> Vec<Field> {
+    use flume_events::{host, v1, v10, v2, v3, v4, v5, v6, v7, v8, v9};
+    let drive = [
+        v1::SCHEMA,
+        v2::SCHEMA,
+        v3::SCHEMA,
+        v4::SCHEMA,
+        v5::SCHEMA,
+        v6::SCHEMA,
+        v7::SCHEMA,
+        v8::SCHEMA,
+        v9::SCHEMA,
+        v10::SCHEMA,
+    ];
+    let read = |text: &str| serde_json::from_str::<Value>(text).expect("a schema is JSON");
+    let mut fields = vec![];
+    for (own, versions) in [(false, &drive[..]), (true, &[host::v1::SCHEMA][..])] {
+        for version in versions {
+            let shared = version.shared.map(read).unwrap_or_default();
+            for (event, file) in version.files {
+                let of = format!("v{}.{event}", version.number);
+                let held = |name: &&&str| **name == of;
+                // The two stores' schemas have no event of one name.
+                let known = own == flume_events::host::NAMES.contains(&of.as_str());
+                let Some(name) = names.iter().find(held).filter(|_| known) else {
+                    continue;
+                };
+                let mut found = BTreeSet::new();
+                let mut reading = Reading {
+                    shared: &shared["$defs"],
+                    is,
+                    called,
+                    found: &mut found,
+                };
+                reading.read(&read(file), "");
+                fields.extend(found.into_iter().map(|at| (*name, &*at.leak())));
+            }
+        }
+    }
+    fields
+}
+
+/// The reading of one event's schema for the fields that [`fields_of`]
+/// gives.
+struct Reading<'a> {
+    /// The definitions that the version's events share.
+    shared: &'a Value,
+    is: &'a dyn Fn(&str) -> bool,
+    called: &'a [&'a str],
+    found: &'a mut BTreeSet<String>,
+}
+
+impl Reading<'_> {
+    /// Reads `schema`, that of the field `at`.
+    fn read(&mut self, schema: &Value, at: &str) {
+        if let Some(named) = schema["$ref"].as_str() {
+            let definition = named.rsplit('/').next().unwrap_or(named);
+            if (self.is)(definition) {
+                self.found.insert(at.to_string());
+            } else {
+                let shared = self.shared;
+                self.read(&shared[definition], at);
+            }
+            return;
+        }
+        let types = &schema["type"];
+        let text = types == "string"
+            || types
+                .as_array()
+                .is_some_and(|types| types.iter().any(|one| one == "string"));
+        let name = at.rsplit('/').next().unwrap_or_default();
+        if text && self.called.contains(&name) {
+            self.found.insert(at.to_string());
+        }
+        for (part, property) in schema["properties"].as_object().into_iter().flatten() {
+            self.read(property, &format!("{at}/{part}"));
+        }
+        if schema["items"].is_object() {
+            self.read(&schema["items"], &format!("{at}/*"));
+        }
+        for ways in ["anyOf", "oneOf", "allOf"] {
+            for way in schema[ways].as_array().into_iter().flatten() {
+                self.read(way, at);
+            }
+        }
+    }
+}
+
+/// flume's own check of an event, which weir asks after its own: no text and
+/// no key of it holds the secret of a live start, which has no form that
+/// weir's patterns could know.
+pub struct LiveStarts(pub Arc<LiveSecrets>);
+
+impl OwnCheck for LiveStarts {
+    fn check(&self, _: &str, args: &Value) -> Result<(), Fault> {
+        match self.within(args) {
+            true => Err(Fault {
+                field: "",
+                why: "holds, itself or in a field within it, the secret of a live start",
+            }),
+            false => Ok(()),
+        }
+    }
+}
+
+impl LiveStarts {
+    fn within(&self, value: &Value) -> bool {
+        match value {
+            Value::String(text) => self.0.any_in(text),
+            Value::Array(items) => items.iter().any(|item| self.within(item)),
+            Value::Object(fields) => fields
+                .iter()
+                .any(|(key, value)| self.0.any_in(key) || self.within(value)),
+            _ => false,
+        }
+    }
 }
 
 /// The name of a place's registration on this computer, and of its end.
@@ -1427,43 +1683,44 @@ pub fn host_schema() -> SchemaBuilder {
     use flume_events::{host::v1 as host, v4};
     Schema::builder()
         .table(place_events_table())
+        .table(own_events_table())
         .materialize::<v4::Delivery, _>(|_, _| -> Made { Ok(vec![]) })
         .materialize::<v4::Handover, _>(|_, _| -> Made { Ok(vec![]) })
         .materialize::<v4::Confirmation, _>(|_, _| -> Made { Ok(vec![]) })
         .materialize::<v4::Known, _>(|_, _| -> Made { Ok(vec![]) })
-        .materialize::<host::AccountRead, _>(|_, _| -> Made { Ok(vec![]) })
-        .materialize::<host::AccountSpent, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<host::AccountRead, _>(|e, _| own(&e))
+        .materialize::<host::AccountSpent, _>(|e, _| own(&e))
         .materialize::<host::AgentLeft, _>(|e, _| kept(&e.place, &e))
         .materialize::<host::AgentRead, _>(|e, _| kept(&e.place, &e))
         .materialize::<host::AgentRecordFound, _>(|e, _| kept(&e.place, &e))
         .materialize::<host::AgentRegistered, _>(|e, _| kept(&e.place, &e))
-        .materialize::<host::BranchKept, _>(|_, _| -> Made { Ok(vec![]) })
-        .materialize::<host::BranchReleased, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<host::BranchKept, _>(|e, _| own(&e))
+        .materialize::<host::BranchReleased, _>(|e, _| own(&e))
         .materialize::<host::CheckoutRegistered, _>(|e, _| kept(&e.place, &e))
         .materialize::<host::CluesShown, _>(|e, _| kept(&e.place, &e))
         .materialize::<host::ConversationProcessesRead, _>(|e, _| kept(&e.place, &e))
         .materialize::<host::EntryPassedOver, _>(|e, _| kept(&e.place, &e))
-        .materialize::<host::NotesLaunchEnded, _>(|_, _| -> Made { Ok(vec![]) })
-        .materialize::<host::NotesLaunchOwed, _>(|_, _| -> Made { Ok(vec![]) })
-        .materialize::<host::NotesRead, _>(|_, _| -> Made { Ok(vec![]) })
-        .materialize::<host::OriginAdded, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<host::NotesLaunchEnded, _>(|e, _| own(&e))
+        .materialize::<host::NotesLaunchOwed, _>(|e, _| own(&e))
+        .materialize::<host::NotesRead, _>(|e, _| own(&e))
+        .materialize::<host::OriginAdded, _>(|e, _| own(&e))
         .materialize::<host::PlaceRegistered, _>(|e, _| kept(&e.place, &e))
         .materialize::<host::PlaceUnregistered, _>(|e, _| kept(&e.place, &e))
         .materialize::<host::ProcessTrackingEnded, _>(|e, _| kept(&e.place, &e))
         .materialize::<host::ProcessTrackingStarted, _>(|e, _| kept(&e.place, &e))
-        .materialize::<host::RepositoriesChanged, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<host::RepositoriesChanged, _>(|e, _| own(&e))
         .materialize::<host::ScreenRead, _>(|e, _| kept(&e.place, &e))
         .materialize::<host::SessionNamed, _>(|e, _| kept(&e.place, &e))
         .materialize::<host::StageOrdered, _>(|e, _| kept(&e.place, &e))
-        .materialize::<host::StreamDrained, _>(|_, _| -> Made { Ok(vec![]) })
-        .materialize::<host::StreamPaused, _>(|_, _| -> Made { Ok(vec![]) })
-        .materialize::<host::StreamResumed, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<host::StreamDrained, _>(|e, _| own(&e))
+        .materialize::<host::StreamPaused, _>(|e, _| own(&e))
+        .materialize::<host::StreamResumed, _>(|e, _| own(&e))
         .materialize::<host::SubmissionUnread, _>(|e, _| kept(&e.place, &e))
-        .materialize::<host::TerminalRecordChanged, _>(|_, _| -> Made { Ok(vec![]) })
-        .materialize::<host::TerminalRecordRemoved, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<host::TerminalRecordChanged, _>(|e, _| own(&e))
+        .materialize::<host::TerminalRecordRemoved, _>(|e, _| own(&e))
         .materialize::<host::TerminalUsed, _>(|e, _| kept(&e.place, &e))
-        .materialize::<host::WatchFinished, _>(|_, _| -> Made { Ok(vec![]) })
-        .materialize::<host::WatchStarted, _>(|_, _| -> Made { Ok(vec![]) })
+        .materialize::<host::WatchFinished, _>(|e, _| own(&e))
+        .materialize::<host::WatchStarted, _>(|e, _| own(&e))
 }
 
 // ---- the places and the moves, read from the tables ----
@@ -1482,8 +1739,8 @@ fn needed(row: &Map<String, Value>, name: &str) -> Result<String, String> {
     field(row, name).ok_or_else(|| format!("flume's store holds a row with no {name}: {row:?}"))
 }
 
-/// The event that a row of `place_events` keeps, its name with its
-/// arguments.
+/// The event that a row of `place_events` or `own_events` keeps, its name
+/// with its arguments.
 fn event_in(row: &Map<String, Value>) -> Result<(String, Value), String> {
     let args = serde_json::from_str(&needed(row, "args")?)
         .map_err(|error| format!("flume's store holds an event that is no JSON: {error}"))?;
@@ -1693,6 +1950,110 @@ mod tests {
         );
     }
 
+    /// What the fields of each store's events hold is read from the schemas
+    /// that the events are generated from: each definition and each name of
+    /// an identifier is one of a field, every path is of the computer's own
+    /// store, and a drive's store, which syncs, names none.
+    #[test]
+    fn the_fields_are_read_from_the_schemas() {
+        let (drive, host) = (drive_fields(), host_fields());
+        assert!(drive.paths.is_empty(), "{:?}", drive.paths);
+        assert_eq!(
+            host.paths,
+            [
+                ("v1.AgentRecordFound", "/record_path"),
+                ("v1.BranchKept", "/repository_path"),
+                ("v1.BranchReleased", "/repository_path"),
+                ("v1.CheckoutRegistered", "/folder_path"),
+                ("v1.CheckoutRegistered", "/repository_path"),
+                ("v1.OriginAdded", "/path"),
+                ("v1.OriginAdded", "/repository_path"),
+                ("v1.PlaceRegistered", "/location_path"),
+                ("v1.PlaceRegistered", "/path"),
+                ("v1.PlaceRegistered", "/repository_path"),
+                ("v4.Delivery", "/message"),
+            ]
+        );
+        for field in [
+            ("v1.LeaseTaken", "/launch"),
+            ("v4.Delivery", "/key"),
+            ("v8.StageStarted", "/lease/launch"),
+            ("v10.PlaceLaunched", "/token"),
+            ("v10.StageStarted", "/lease/launch"),
+            ("v10.WaitBegan", "/entries/*/id"),
+        ] {
+            assert!(drive.identifiers.contains(&field), "{field:?}");
+        }
+        let secret_file = ("v1.AgentRegistered", "/secret_file");
+        assert!(host.identifiers.contains(&secret_file));
+        assert!(!host.identifiers.contains(&("v4.Known", "/reader")));
+        let names: Vec<&str> = [flume_events::NAMES, &HOST_EVENTS].concat();
+        for one in IDENTIFIERS {
+            let is = |definition: &str| definition == one || definition == format!("{one}_or_none");
+            assert!(!fields_of(&names, &is, &[]).is_empty(), "{one}");
+        }
+        for one in IDENTIFIER_FIELDS {
+            assert!(!fields_of(&names, &|_| false, &[one]).is_empty(), "{one}");
+        }
+    }
+
+    /// Each store's check, as it opens: a message to a role keeps its path in
+    /// the computer's own store alone, a long id is no secret, and a token,
+    /// a path and a live start's secret are refused, each by its field and
+    /// never by its value.
+    #[test]
+    fn each_store_refuses_a_secret_and_a_path() {
+        let token = ["ghp_", "0123456789abcdefghijABCDEFGHIJ012345"].concat();
+        let launch = ["lnch_01HXAbCdEfGhIjKlMn", "OpQrStUvWxYz0123456789"].concat();
+        let own = "start-secret-7f3a";
+        let live = Arc::new(LiveSecrets::default());
+        live.hold("one", vec![own.to_string()]);
+        let said = |holds: Holds, name: &str, args: &Value| {
+            let mut fields = (holds.fields)();
+            fields.own = Some(Arc::new(LiveStarts(live.clone())));
+            weir_resident::check::check(&holds.spoken, &fields, None, "client", None, name, args)
+                .map_err(|unfit| unfit.to_string())
+        };
+        let message = |words: &str| {
+            serde_json::json!({
+                "format": "weir-delivery/3",
+                "key": "message/east/planner/0f1e2d3c",
+                "readers": ["east/planner"],
+                "message": words,
+                "recorded_at": "2026-12-25T00:00:00Z",
+                "expires_at": "2026-12-26T00:00:00Z",
+            })
+        };
+        let decline = |words: &str| {
+            serde_json::json!({
+                "launch": launch,
+                "lease": 1,
+                "host": "east",
+                "lack": "room",
+                "words": words,
+                "at": "2026-12-25T00:00:00Z",
+            })
+        };
+        let (delivery, declined) = ("v4.Delivery", "v5.LaunchDeclined");
+        let path = "read /etc/hosts";
+        assert_eq!(said(HOST, delivery, &message(path)), Ok(()));
+        assert_eq!(said(DRIVE, declined, &decline("no room")), Ok(()));
+        for (holds, name, args, field) in [
+            (DRIVE, delivery, message(path), "`/message`"),
+            (DRIVE, declined, decline(path), "`/words`"),
+            (DRIVE, declined, decline(&token), "`/words`"),
+            (HOST, delivery, message(&token), "`/message`"),
+            (HOST, delivery, message(&format!("I am {own}")), "a live start"),
+            (DRIVE, declined, decline(own), "a live start"),
+        ] {
+            let refused = said(holds, name, &args).expect_err(field);
+            assert!(refused.contains(field), "{refused}");
+            for held in ["hosts", token.as_str(), own] {
+                assert!(!refused.contains(held), "{refused}");
+            }
+        }
+    }
+
     /// Each part of weir-resident's health, built as weir's plain data, read
     /// as the profile reads it.
     #[test]
@@ -1765,7 +2126,13 @@ mod tests {
                 state: kit.state().to_path_buf(),
             };
             let drive =
-                crate::profiles::drive_store(&folders, flume_seams::LOCAL_DRIVE, None, kit.tasks())
+                crate::profiles::drive_store(
+                    &folders,
+                    flume_seams::LOCAL_DRIVE,
+                    None,
+                    kit.tasks(),
+                    Arc::default(),
+                )
                     .await
                     .expect("the store opens");
             kit.tasks()

@@ -27,6 +27,7 @@ mod store;
 mod submitter;
 mod telemetry;
 mod terminal;
+mod terminal_records;
 mod window;
 
 pub use agent::FakeAgent;
@@ -37,7 +38,10 @@ pub use drive::{every_version_but, FakeDriveStore, FakeDriveStores};
 pub use fetcher::FakeFetcher;
 pub use gate::Gate;
 pub use git::{commit, FakeGit, FakeHistory};
-pub use host::{source_file, FakeHost, FAKE_MACHINE, HOST_LOCK, LAUNCHER, SOURCES};
+pub use host::{
+    source_file, unsaid_changes, with_a_clock_that_moves, FakeHost, FAKE_MACHINE, HOST_LOCK,
+    LAUNCHER, SOURCES,
+};
 pub use inbox::FakeInbox;
 pub use kinds::{kind_identity, package_dir, packaged, FakeKinds};
 pub use log::Log;
@@ -50,6 +54,7 @@ pub use store::FakeStore;
 pub use submitter::FakeSubmitter;
 pub use telemetry::FakeTelemetry;
 pub use terminal::{FakeTerminal, FAKE_LOST};
+pub use terminal_records::FakeTerminalRecords;
 pub use window::FakeWindow;
 
 use std::sync::{Mutex, MutexGuard};

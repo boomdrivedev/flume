@@ -25,6 +25,8 @@
 //! store holds this host's answer of its control.
 
 use crate::machine::asks::requests::MoveToStream;
+use crate::machine::computer::{control_words, StreamAct};
+use crate::machine::words::of_host;
 use crate::{Engine, Step};
 use flume_seams::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -87,25 +89,26 @@ pub(crate) fn recorded<'a>(held: &'a HeldState, id: &str) -> Option<&'a ControlD
 }
 
 impl Engine {
-    /// The live controls of `drive` on this host, none read as empty.
-    pub(crate) fn drive_controls(&self, drive: &str) -> DriveControls {
-        match self
-            .store
-            .read_host(&controls_key(drive))
-            .map(|read| read.document)
-        {
+    /// The live controls of `drive` on this host, none read as empty. Or why
+    /// they cannot be read, which never reads as a stream neither paused nor
+    /// draining
+    /// (a-document-flume-cannot-read-is-never-taken-as-absent-or-written-over).
+    pub(crate) fn drive_controls(&self, drive: &str) -> Result<DriveControls, String> {
+        let read = self.store.read_host_or_why(&controls_key(drive))?;
+        Ok(match read.map(|read| read.document) {
             Some(HostDocument::Controls(controls)) => controls,
             _ => DriveControls::default(),
-        }
+        })
     }
 
     /// The live controls on this host of the host's own drive, each drive
     /// it is attached to and each drive of a place of `held`, by the
-    /// drive's id: those whose document holds a mark or a record.
+    /// drive's id: those whose document holds a mark or a record; and why
+    /// those of a drive cannot be read, by its id.
     pub(crate) fn controls_on_host<'a>(
         &self,
         held: impl IntoIterator<Item = &'a HeldState>,
-    ) -> BTreeMap<String, DriveControls> {
+    ) -> (BTreeMap<String, DriveControls>, BTreeMap<String, String>) {
         let mut drives: BTreeSet<String> = BTreeSet::from([crate::drive::LOCAL_DRIVE.to_string()]);
         drives.extend(
             self.host
@@ -117,53 +120,65 @@ impl Engine {
             held.into_iter()
                 .map(|held| crate::drive::drive_of(&held.place).to_string()),
         );
-        drives
-            .into_iter()
-            .map(|drive| {
-                let controls = self.drive_controls(&drive);
-                (drive, controls)
-            })
-            .filter(|(_, controls)| *controls != DriveControls::default())
-            .collect()
+        let (mut read, mut unread) = (BTreeMap::new(), BTreeMap::new());
+        for drive in drives {
+            match self.drive_controls(&drive) {
+                Ok(controls) if controls == DriveControls::default() => {}
+                Ok(controls) => {
+                    read.insert(drive, controls);
+                }
+                Err(why) => {
+                    unread.insert(drive, why);
+                }
+            }
+        }
+        (read, unread)
     }
 
     /// Reads `drive`'s controls, none read as empty, lets `decide` change
     /// them, and writes them whole by compare-and-set at the version read,
     /// reading them again where it moved; a document left with neither mark
-    /// nor record is removed. None where it moved each time.
+    /// nor record is removed. Or why they are not written, which flume's log
+    /// says too.
     fn update_controls<T>(
         &self,
         drive: &str,
         mut decide: impl FnMut(&mut DriveControls) -> Step<T>,
-    ) -> Option<T> {
+    ) -> Result<T, String> {
         let key = controls_key(drive);
+        let unwritten = |why: String| {
+            let words = format!("the live controls of the drive {drive} were not written: {why}");
+            self.log(&words);
+            Err(words)
+        };
         for _ in 0..TRIES {
-            let read = self.store.read_host(&key);
+            let read = match self.store.read_host_or_why(&key) {
+                Ok(read) => read,
+                Err(why) => return unwritten(why),
+            };
             let at = read.as_ref().map(|read| read.version);
             let mut controls = match read.map(|read| read.document) {
                 Some(HostDocument::Controls(controls)) => controls,
                 _ => DriveControls::default(),
             };
             match decide(&mut controls) {
-                Step::Keep(answer) => return Some(answer),
+                Step::Keep(answer) => return Ok(answer),
                 Step::Write(answer) => {
                     controls.streams.retain(|_, marks| !marks.is_empty());
                     let next = (controls != DriveControls::default())
                         .then_some(HostDocument::Controls(controls));
                     if at.is_none() && next.is_none() {
-                        return Some(answer);
+                        return Ok(answer);
                     }
-                    if let Written::Written { .. } = self.store.write_host(&key, at, next.as_ref())
-                    {
-                        return Some(answer);
+                    match self.store.write_host_or_why(&key, at, next.as_ref()) {
+                        Ok(Written::Written { .. }) => return Ok(answer),
+                        Ok(Written::Moved) => {}
+                        Err(why) => return unwritten(why),
                     }
                 }
             }
         }
-        self.log(&format!(
-            "the live controls of the drive {drive} were not written: their version moved {TRIES} times"
-        ));
-        None
+        unwritten(format!("their version moved {TRIES} times"))
     }
 
     /// Does each live control that flume's store of the drive `of` holds
@@ -227,11 +242,11 @@ impl Engine {
             };
             let answer = ControlAnswerFacts {
                 done: done_it,
-                words: Some(words),
+                words: Some(of_host(&words, self.host.login("HOME"))),
                 host: host.map(str::to_string),
                 at: rfc3339_of(self.host.now()),
             };
-            match crate::machine::writer::write(drive, &[control.answered_event(&answer)]) {
+            match drive.commit(&[control.answered_event(&answer)]) {
                 Ok(_) => {
                     if done_it {
                         let answered = BTreeSet::from([control.id.as_str()]);
@@ -254,21 +269,17 @@ impl Engine {
 
     /// Lets go of each record of a stream's live control in `answered`,
     /// whose answer by this host the store holds, in the controls of the
-    /// drive `of`.
+    /// drive `of`. A record that stays is let go of by the next run, and
+    /// flume's log says why it was not.
     fn let_go_answered(&self, of: &str, answered: &BTreeSet<&str>) {
-        let held_any = self
-            .drive_controls(of)
-            .done
-            .iter()
-            .any(|done| answered.contains(done.id.as_str()));
-        if held_any {
-            self.update_controls(of, |controls| {
-                controls
-                    .done
-                    .retain(|done| !answered.contains(done.id.as_str()));
-                Step::Write(())
-            });
-        }
+        let is_answered = |done: &ControlDone| answered.contains(done.id.as_str());
+        let _ = self.update_controls(of, |controls| {
+            if !controls.done.iter().any(is_answered) {
+                return Step::Keep(());
+            }
+            controls.done.retain(|done| !is_answered(done));
+            Step::Write(())
+        });
     }
 
     /// What flume host makes of `control`, a control of a stream of the
@@ -286,6 +297,11 @@ impl Engine {
             return not_done(format!("the live control {} names no stream", control.id));
         };
         let act = control.act.word();
+        let does = match &control.act {
+            ControlActFacts::Pause { .. } => StreamAct::Pause,
+            ControlActFacts::Drain { .. } => StreamAct::Drain,
+            _ => StreamAct::Resume,
+        };
         let runs = self.host_streams().contains_key(stream);
         let now = self.host.now();
         let written = self.update_controls(of, |controls| {
@@ -302,52 +318,25 @@ impl Engine {
                 control: control.id.clone(),
                 at: now,
             };
-            let words = match &control.act {
-                ControlActFacts::Pause { .. } => match &marks.paused {
-                    Some(paused) => format!(
-                        "the stream {stream} was paused already for the drive {of}'s places on this host, by the live control {} at {}, so nothing changed",
-                        paused.control,
-                        rfc3339_of(paused.at)
-                    ),
-                    None => {
-                        marks.paused = Some(mark());
-                        format!(
-                            "the stream {stream} is paused for the drive {of}'s places on this host: none of their agents starts in it until it is resumed, and those running run on"
-                        )
-                    }
-                },
-                ControlActFacts::Drain { .. } => match &marks.draining {
-                    Some(draining) => format!(
-                        "the stream {stream} drains already for the drive {of}'s places on this host, by the live control {} at {}, so nothing changed",
-                        draining.control,
-                        rfc3339_of(draining.at)
-                    ),
-                    None => {
-                        marks.draining = Some(mark());
-                        format!(
-                            "the stream {stream} drains for the drive {of}'s places on this host: it takes no new place of the drive, and those in it run on to their end"
-                        )
-                    }
-                },
-                _ if marks.is_empty() => format!(
-                    "the stream {stream} was neither paused nor draining for the drive {of}'s places on this host, so nothing changed"
-                ),
-                _ => {
-                    *marks = StreamMarks::default();
-                    format!(
-                        "the stream {stream} is resumed for the drive {of}'s places on this host: it is neither paused nor draining"
-                    )
+            let words = control_words(does, of, stream, marks);
+            match does {
+                StreamAct::Pause => {
+                    marks.paused.get_or_insert_with(mark);
                 }
-            };
+                StreamAct::Drain => {
+                    marks.draining.get_or_insert_with(mark);
+                }
+                StreamAct::Resume => *marks = StreamMarks::default(),
+            }
             controls.done.push(ControlDone {
                 id: control.id.clone(),
                 words: words.clone(),
             });
             Step::Write(done(words))
         });
-        written.unwrap_or_else(|| {
+        written.unwrap_or_else(|why| {
             Outcome::Unread(format!(
-                "the live controls of the drive {of} were not written: their version moved, so the live control {} waits for the next run",
+                "{why}, so the live control {} waits for the next run",
                 control.id
             ))
         })
@@ -418,8 +407,12 @@ impl Engine {
         match acted {
             Ok(words) => done(words),
             // An act that could not read its place says that no work stands
-            // there, which a place that stands unread is no answer to.
-            Err(why) => match self.held_here(of, place) {
+            // there, which a place that stands unread is no answer to, and
+            // neither are live controls that cannot be read.
+            Err(why) => match self
+                .held_here(of, place)
+                .and_then(|_| self.drive_controls(of))
+            {
                 Ok(_) => not_done(why),
                 Err(why) => unread(why),
             },

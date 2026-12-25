@@ -81,7 +81,12 @@ fn a_store_that_cannot_be_read_gives_no_place_and_names_its_drive() {
     stores.put(&state.place.id.clone(), state.clone());
     assert_eq!(stores.places(), vec![state.place.id.clone()]);
     drives.local().unreadable(Some("shut"));
-    let joined = Joined::new(stores.files.clone(), drives, Arc::new(|_, _| None));
+    let joined = Joined::new(
+        stores.files.clone(),
+        drives,
+        Arc::new(|_, _| None),
+        Arc::new(|| (0, "test".into(), None)),
+    );
     let every = joined.every_place();
     assert!(every.held.is_empty());
     assert_eq!(every.drives.len(), 1);

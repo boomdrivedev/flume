@@ -425,6 +425,9 @@ fn ended_of_phase(phase: &Phase) -> Option<EndedFacts> {
         outcome: over.word().to_string(),
         commit,
         ended_at: String::new(),
+        launch_id: None,
+        reason: None,
+        head: None,
     })
 }
 
@@ -454,10 +457,14 @@ pub fn facts_of_status(status: &PlaceStatus) -> Option<(String, PlaceFacts)> {
         launched_at: String::new(),
         stream: None,
         priority: None,
+        launch_id: status.launch_id.clone(),
     };
     let mut facts = PlaceFacts::launched(id, None, launch);
     facts.stream = Some(status.stream.name.clone());
-    facts.ended = ended_of_phase(&status.phase);
+    facts.ended = ended_of_phase(&status.phase).map(|ended| EndedFacts {
+        launch_id: status.launch_id.clone(),
+        ..ended
+    });
     facts.priority = Some(status.priority);
     if matches!(status.phase, Phase::Making { .. } | Phase::Live) {
         facts.waits = status
@@ -574,7 +581,8 @@ pub fn facts_of_status(status: &PlaceStatus) -> Option<(String, PlaceFacts)> {
 }
 
 /// The facts of a place that status and the store hold alike: every fact
-/// but its times, its runs' ids, its launch's stream and priority, and its
+/// but its times, its runs' ids, its launch's stream and priority, its
+/// end's reason and head, which status gives in its ends, and its
 /// questions' ids and moves, which status does not give; no question of a
 /// wait that takes no move; no wait for room that ended, which status gives no more; and no member's
 /// move, which is the store's alone. A question's stage and words are
@@ -603,6 +611,8 @@ pub fn agreeing(facts: &PlaceFacts) -> PlaceFacts {
     }
     if let Some(ended) = &mut facts.ended {
         ended.ended_at.clear();
+        ended.reason = None;
+        ended.head = None;
     }
     for run in facts.stages.iter_mut().flat_map(|stage| &mut stage.runs) {
         run.run_id.clear();
@@ -1749,11 +1759,23 @@ fn refuse_whole(world: &World, words: Option<&str>) {
 /// refused, settled while it still refuses: not reached, nothing opened
 /// since `opens`, and no wait of it open in the store.
 fn stands_due(world: &World, id: &PlaceId, stage: &str, opens: usize) -> Outcome {
+    stands_as(world, id, stage, StageState::NotReached, opens)
+}
+
+/// [`stands_due`], of a stage that no request of its caller moved, so that it
+/// stands as it did, in `state`.
+fn stands_as(
+    world: &World,
+    id: &PlaceId,
+    stage: &str,
+    state: StageState,
+    opens: usize,
+) -> Outcome {
     world.settle(id);
     ensure_eq!(world.terminal.log.count("open"), opens, "the agents opened");
     ensure_eq!(
         world.stage_state(id, stage),
-        Some(StageState::NotReached),
+        Some(state),
         format!("{stage} once its start and its wait were refused")
     );
     let waits = one_place(&world.drive)?.waits;
@@ -1765,10 +1787,11 @@ fn stands_due(world: &World, id: &PlaceId, stage: &str, opens: usize) -> Outcome
 }
 
 /// drive-stores' "A lost conversation's retry the store refuses whole": two
-/// retries of a lost talk, the first with words, are each refused, and the
-/// settle once the store takes them again carries the lost start's
-/// conversation on with the first's words
-/// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+/// retries of a lost talk, the first with words, are each refused and leave
+/// the talk lost, and the retry asked again once the store takes it carries
+/// the lost start's conversation on with its words
+/// (an-act-is-done-only-after-its-event-is-committed,
+/// flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
 fn a_lost_conversations_retry_the_store_refuses(_: &()) -> Outcome {
     let world = World::new();
     fill_first_at_homes(&world);
@@ -1785,10 +1808,17 @@ fn a_lost_conversations_retry_the_store_refuses(_: &()) -> Outcome {
             .retry(&id, retry, given.map(str::to_string), false);
         let reason = refused(&answer)?;
         ensure!(reason.contains(FULL), "the retry's refusal: {reason}");
-        stands_due(&world, &id, "talk", opens)?;
+        stands_as(&world, &id, "talk", StageState::Lost, opens)?;
     }
     refuse_whole(&world, None);
     world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "talk"),
+        Some(StageState::Lost),
+        "talk, which no retry stands of"
+    );
+    let retry = Retry::Stage("talk".into());
+    launched_again(&world.engine().retry(&id, retry, Some(words.into()), false))?;
     let start = start_of(&world, &id, "talk")?;
     ensure_eq!(start.n, 2, "talk's start once the store takes commits");
     carries_lost(&world, &start, "work-1")?;
@@ -1808,7 +1838,7 @@ fn a_lost_conversations_retry_the_store_refuses(_: &()) -> Outcome {
 /// drive-stores' "A retry beside an agent left in its pane that the store
 /// refuses whole": no agent opens beside the one left, for a talk closed
 /// never begun and for a lost one, status still gives the one left, and
-/// talk starts once it exits
+/// the retry asked again once the store takes it starts talk once it exits
 /// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
 fn a_retry_beside_a_left_agent_the_store_refuses(_: &()) -> Outcome {
     for begun in [false, true] {
@@ -1829,7 +1859,11 @@ fn a_retry_beside_a_left_agent_the_store_refuses(_: &()) -> Outcome {
         let retry = Retry::Stage("talk".into());
         let reason = refused(&world.engine().retry(&id, retry, None, false))?;
         ensure!(reason.contains(FULL), "the retry's refusal: {reason}");
-        stands_due(&world, &id, "talk", 0)?;
+        let stood = match begun {
+            true => StageState::Lost,
+            false => StageState::NeverBegun,
+        };
+        stands_as(&world, &id, "talk", stood, 0)?;
         if !begun {
             ensure!(
                 world
@@ -1840,6 +1874,9 @@ fn a_retry_beside_a_left_agent_the_store_refuses(_: &()) -> Outcome {
             );
         }
         refuse_whole(&world, None);
+        world
+            .engine()
+            .retry(&id, Retry::Stage("talk".into()), None, false);
         world.settle(&id);
         ensure_eq!(
             (
@@ -1873,7 +1910,7 @@ fn a_start_after_an_ended_agent_the_store_refuses(_: &()) -> Outcome {
         refuse_whole(world, Some(FULL));
         let opens = world.terminal.log.count("open");
         world.settle(id);
-        stands_due(world, id, "code", opens)?;
+        stands_as(world, id, "code", StageState::Begun, opens)?;
         refuse_whole(world, None);
         world.settle(id);
         let start = start_of(world, id, "code")?;
@@ -2072,8 +2109,8 @@ fn each_reader_of_a_stage_not_reached(_: &()) -> Outcome {
 const FULL: &str = "the store's disk is full";
 
 /// The stage `stage` of the place `id` once flume's store refused its
-/// start: nothing opened since `opens`, no live start, and the stage
-/// waiting to start, current, so the next settle starts it.
+/// start: nothing opened since `opens`, no live start, and the stage not
+/// reached, with no other current, so the next settle starts it.
 fn waits_to_start(world: &World, id: &PlaceId, stage: &str, opens: usize) -> Outcome {
     ensure_eq!(world.terminal.log.count("open"), opens, "the agents opened");
     let held = world.held(id).ok_or("the place holds no state")?;
@@ -2085,14 +2122,18 @@ fn waits_to_start(world: &World, id: &PlaceId, stage: &str, opens: usize) -> Out
     let waiting = &held.stages[index];
     ensure_eq!(
         waiting.state,
-        StageState::WaitingForRoom,
+        StageState::NotReached,
         format!("{stage} once its start was refused")
     );
     ensure!(
         waiting.start.as_ref().is_none_or(|start| start.exited()),
         "{stage} holds a live start"
     );
-    ensure_eq!(held.current, Some(index), "the current stage");
+    ensure!(
+        held.current.is_none_or(|current| current == index),
+        "the current stage is {:?}",
+        held.current
+    );
     Ok(())
 }
 

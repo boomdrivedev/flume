@@ -193,6 +193,10 @@ impl Place for LaxPlace {
             .remove_branch(repository, branch, base, ended_at)
     }
 
+    fn unmerged_head(&self, repository: &str, branch: &str, base: &str) -> Option<Revision> {
+        self.0.place.unmerged_head(repository, branch, base)
+    }
+
     fn make_checkouts(&self, location: &str, checkouts: &[Checkout]) -> MakeOutcome {
         self.0.place.make_checkouts(location, checkouts)
     }

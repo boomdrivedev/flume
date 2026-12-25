@@ -133,13 +133,12 @@ fn kept(world: &World, name: &str) -> Result<(PlaceId, Revision), String> {
 fn a_kept_branch_recorded(_: &()) -> Outcome {
     let world = World::new();
     world.host.advance(60);
-    let (id, head) = kept(&world, "one")?;
+    let (_, head) = kept(&world, "one")?;
     ensure_eq!(
         record(&world, "fix/one"),
         Some(KeptBranch {
             kind: "fix".into(),
             name: "one".into(),
-            place: id,
             head,
             kept_at: world.host.now(),
         }),
@@ -356,7 +355,6 @@ fn a_kept_branch_of_another_name(_: &()) -> Outcome {
     let chore = KeptBranch {
         kind: "chore".into(),
         name: "one".into(),
-        place: World::id("chore", "one"),
         head: head.clone(),
         kept_at: world.host.now(),
     };

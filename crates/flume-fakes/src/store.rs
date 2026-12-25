@@ -1,21 +1,11 @@
 use crate::{lock, Log};
-use flume_seams::{HostDocument, HostKey, HostVersioned, PlaceId, Store, Written};
+use flume_seams::{PlaceId, Store};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-type Interleaved = Box<dyn FnOnce() + Send>;
-
-/// The store seam: the files of each place's folder, and the host's own
-/// documents in memory beside them.
+/// The store seam: the files of each place's folder in memory.
 pub struct FakeStore {
     state: Mutex<StoreState>,
-    /// Acts run once, just before the next write of a host's document is
-    /// decided.
-    before_host_write: Mutex<Vec<Interleaved>>,
-    /// Whether every write of a host's document is refused, as a store
-    /// whose version moves at each write would refuse it.
-    refuses_host_writes: Mutex<bool>,
-    refuses_next_host_writes: Mutex<usize>,
     root: String,
     pub log: Log,
 }
@@ -28,9 +18,6 @@ struct StoreState {
     /// text and its mode, which go with the folder
     /// (a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it).
     files: BTreeMap<PlaceId, BTreeMap<String, (String, u32)>>,
-    /// The host's own documents, by key.
-    host: BTreeMap<HostKey, HostVersioned>,
-    next: u64,
 }
 
 impl Default for FakeStore {
@@ -44,30 +31,9 @@ impl FakeStore {
     pub fn at(root: &str) -> FakeStore {
         FakeStore {
             state: Mutex::default(),
-            before_host_write: Mutex::default(),
-            refuses_host_writes: Mutex::default(),
-            refuses_next_host_writes: Mutex::default(),
             root: root.into(),
             log: Log::default(),
         }
-    }
-
-    /// Every write of a host's document refused from now while `refuses`,
-    /// as moved, and taken again once it is false.
-    pub fn refuse_host_writes(&self, refuses: bool) {
-        *lock(&self.refuses_host_writes) = refuses;
-    }
-
-    /// The next `count` writes of a host's document refused, as moved, and
-    /// those after them taken.
-    pub fn refuse_next_host_writes(&self, count: usize) {
-        *lock(&self.refuses_next_host_writes) = count;
-    }
-
-    /// `act` runs once, just before the next write of a host's document is
-    /// decided.
-    pub fn before_next_host_write(&self, act: impl FnOnce() + Send + 'static) {
-        lock(&self.before_host_write).push(Box::new(act));
     }
 
     /// A line written to the place's `made.jsonl`, as a stage's run
@@ -108,18 +74,12 @@ impl FakeStore {
 }
 
 impl FakeStore {
-    /// Every document the store holds as it stands, past the log, each
-    /// as its text: the host's documents written as JSON, each line of what a place made and each file
-    /// written into a place's folder, for a scenario that reads what
-    /// was kept.
+    /// Every text the store holds as it stands, past the log: each line of
+    /// what a place made and each file written into a place's folder, for a
+    /// scenario that reads what was kept.
     pub fn every_text(&self) -> Vec<String> {
         let state = lock(&self.state);
-        let mut texts: Vec<String> = state
-            .host
-            .values()
-            .map(|versioned| serde_json::to_string(&versioned.document).unwrap_or_default())
-            .collect();
-        texts.extend(state.made.values().flatten().cloned());
+        let mut texts: Vec<String> = state.made.values().flatten().cloned().collect();
         texts.extend(
             state
                 .files
@@ -127,25 +87,6 @@ impl FakeStore {
                 .flat_map(|files| files.values().map(|(text, _)| text.clone())),
         );
         texts
-    }
-
-    /// The host's document under `key` as it stands, past the log.
-    pub fn host_document(&self, key: &HostKey) -> Option<HostDocument> {
-        lock(&self.state)
-            .host
-            .get(key)
-            .map(|versioned| versioned.document.clone())
-    }
-
-    /// The host's document under `key` set as it stands, past every
-    /// check, for a scenario that needs it so.
-    pub fn put_host(&self, key: &HostKey, document: HostDocument) {
-        let mut state = lock(&self.state);
-        state.next += 1;
-        let version = state.next;
-        state
-            .host
-            .insert(key.clone(), HostVersioned { version, document });
     }
 }
 
@@ -234,64 +175,5 @@ impl Store for FakeStore {
             .files
             .get(place)
             .is_some_and(|files| files.contains_key(path))
-    }
-
-    fn read_host(&self, key: &HostKey) -> Option<HostVersioned> {
-        self.log.push(format!("read_host {key}"));
-        lock(&self.state).host.get(key).cloned()
-    }
-
-    fn host_version(&self, key: &HostKey) -> Option<u64> {
-        self.log.push(format!("host_version {key}"));
-        lock(&self.state).host.get(key).map(|read| read.version)
-    }
-
-    fn write_host(&self, key: &HostKey, at: Option<u64>, next: Option<&HostDocument>) -> Written {
-        let hooks: Vec<Interleaved> = std::mem::take(&mut *lock(&self.before_host_write));
-        for hook in hooks {
-            hook();
-        }
-        let mut state = lock(&self.state);
-        let current = state.host.get(key).map(|versioned| versioned.version);
-        let counted = {
-            let mut left = lock(&self.refuses_next_host_writes);
-            let refused = *left > 0;
-            *left = left.saturating_sub(1);
-            refused
-        };
-        if counted || *lock(&self.refuses_host_writes) {
-            let at_text = at.map_or("new".to_string(), |version| version.to_string());
-            self.log
-                .push(format!("write_host {key} at {at_text} refused"));
-            return Written::Moved;
-        }
-        let what = if next.is_some() {
-            "write_host"
-        } else {
-            "remove_host"
-        };
-        let at_text = at.map_or("new".to_string(), |version| version.to_string());
-        if current != at {
-            self.log.push(format!("{what} {key} at {at_text} moved"));
-            return Written::Moved;
-        }
-        self.log.push(format!("{what} {key} at {at_text}"));
-        state.next += 1;
-        let version = state.next;
-        match next {
-            Some(document) => {
-                state.host.insert(
-                    key.clone(),
-                    HostVersioned {
-                        version,
-                        document: document.clone(),
-                    },
-                );
-            }
-            None => {
-                state.host.remove(key);
-            }
-        }
-        Written::Written { version }
     }
 }

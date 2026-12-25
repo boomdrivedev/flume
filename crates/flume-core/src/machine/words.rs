@@ -1,21 +1,18 @@
 //! Words that come from a person, an agent or a tool, made fit for an
-//! event: no host path and no secret is in them. One pattern finds both,
-//! for the words that are cleaned and for the writer's check of each event,
-//! so cleaned words always pass the writer
+//! event: no path of the computer and no secret is in them. weir's one set
+//! of patterns finds both, for the words that are cleaned here and for the
+//! check that a store makes of each event before it takes one, so cleaned
+//! words always pass that check
 //! (each-event-of-a-place-holds-its-own-facts).
 
-use crate::credential_in;
+use std::collections::BTreeMap;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use weir_words::{Folder, Held};
 
 /// The most characters of words an event holds.
 pub const MOST: usize = 8000;
 
-/// What stands for a place's folder, its clone's and the home folder, and
-/// is followed by the rest of the path.
-const PLACE: &str = "<place>";
-const REPOSITORY: &str = "<repository>";
-const HOME: &str = "<home>";
-/// What stands for any other host path, and for a secret.
-const PATH: &str = "<path>";
+/// What stands for a secret in cleaned words.
 const SECRET: &str = "<secret>";
 
 /// The folders of a place that its words can name, and the secrets that
@@ -40,23 +37,26 @@ pub struct Cleaned {
     pub differs: bool,
 }
 
-/// `words` with each host path and each secret replaced, and cut at
-/// [`MOST`] characters.
+/// `words` with each path of the computer and each secret replaced, and cut
+/// at [`MOST`] characters. No beginning of what weir cleaned holds a path or
+/// a secret, so the cut words pass a store's check too.
 pub fn clean(words: &str, known: &Known) -> Cleaned {
-    let mut clean = without_paths(&without_secrets(words, known), known);
-    // What a replacement joined can itself be shaped as one. Each round
-    // takes at least one more out, and words that none can clean go whole.
-    for _ in 0..4 {
-        if !holds_secret(&clean, known) && path_in(&clean).is_none() {
-            break;
-        }
-        clean = without_paths(&without_secrets(&clean, known), known);
-    }
+    let folders: Vec<(&str, Folder)> = [
+        (&known.place, Folder::Place),
+        (&known.repository, Folder::Repository),
+        (&known.home, Folder::Home),
+    ]
+    .into_iter()
+    .filter_map(|(folder, stands)| Some((folder.as_deref()?, stands)))
+    .collect();
+    let secrets: Vec<&str> = known.secrets.iter().map(String::as_str).collect();
+    let known = weir_words::Known {
+        folders: &folders,
+        secrets: &secrets,
+    };
+    let mut clean = weir_words::clean(words, &known).words;
     if let Some((end, _)) = clean.char_indices().nth(MOST) {
         clean.truncate(end);
-    }
-    if holds_secret(&clean, known) || path_in(&clean).is_some() {
-        clean = SECRET.to_string();
     }
     Cleaned {
         differs: clean != words,
@@ -64,179 +64,124 @@ pub fn clean(words: &str, known: &Known) -> Cleaned {
     }
 }
 
+/// `words` of flume's own that are of no one place, made fit for an event of
+/// a drive's store, `home` the home folder of the host's user.
+pub(crate) fn of_host(words: &str, home: Option<String>) -> String {
+    let known = Known {
+        home,
+        ..Known::default()
+    };
+    clean(words, &known).words
+}
+
 /// Whether `words` hold one of `known`'s secrets, or a value shaped as a
 /// credential.
 pub fn holds_secret(words: &str, known: &Known) -> bool {
-    secret_in(words, known).is_some()
+    named_secret(words, known).is_some() || shaped_as_secret(words)
 }
 
 /// Where `words` first hold one of `known`'s secrets, or a value shaped as a
-/// credential.
+/// credential: for one of a shape, the words around it that weir cleans as
+/// one, less what weir keeps of them.
 pub fn secret_in(words: &str, known: &Known) -> Option<(usize, usize)> {
-    secrets(known)
-        .find_map(|secret| Some((words.find(secret)?, secret.len())))
-        .map(|(at, length)| (at, at + length))
-        .or_else(|| credential_in(words))
+    named_secret(words, known).or_else(|| shaped_secret(words))
 }
 
-/// Whether `words` are or hold a host path: an absolute one, one from `~`,
-/// or a `file:` address.
-pub fn holds_path(words: &str) -> bool {
-    path_in(words).is_some()
-}
-
-fn secrets(known: &Known) -> impl Iterator<Item = &str> {
+fn named_secret(words: &str, known: &Known) -> Option<(usize, usize)> {
     known
         .secrets
         .iter()
-        .map(String::as_str)
         .filter(|secret| !secret.is_empty())
+        .find_map(|secret| Some((words.find(secret.as_str())?, secret.len())))
+        .map(|(at, length)| (at, at + length))
 }
 
-fn without_secrets(words: &str, known: &Known) -> String {
-    let mut clean = words.to_string();
-    while let Some((from, to)) = secret_in(&clean, known) {
-        clean.replace_range(from..to, SECRET);
+/// Whether `words` hold a value that weir finds to be a secret by its form.
+fn shaped_as_secret(words: &str) -> bool {
+    weir_words::holds(words, Held::Secret) || weir_words::holds(words, Held::MixedRun)
+}
+
+/// Where `words` first hold a value shaped as a credential. A form of one
+/// that stands in words up to a white space stands in any longer part of
+/// them, so each edge is searched for by halves.
+fn shaped_secret(words: &str) -> Option<(usize, usize)> {
+    let (starts, ends) = edges(words);
+    let shaped = |start: usize, end: usize| shaped_as_secret(&words[start..end]);
+    let first = ends.partition_point(|end| !shaped(0, *end));
+    let end = *ends.get(first)?;
+    let last = starts.partition_point(|start| *start < end && shaped(*start, end));
+    let start = *starts.get(last.checked_sub(1)?)?;
+    // A private key goes on over the words that weir cleans with it.
+    let cleaned = |end: usize| weir_words::clean(&words[start..end], &weir_words::Known::default());
+    let whole = cleaned(end).words;
+    let held = ends[first..].partition_point(|end| cleaned(*end).words == whole);
+    let end = ends[first + held.max(1) - 1];
+    // What stands beside the secret in its own word is no part of it.
+    let said = &words[start..end];
+    let (before, after) = whole.split_once(SECRET).unwrap_or_default();
+    match said
+        .strip_prefix(before)
+        .and_then(|rest| rest.strip_suffix(after))
+    {
+        Some(secret) => Some((start + before.len(), start + before.len() + secret.len())),
+        None => Some((start, end)),
     }
-    clean
 }
 
-fn without_paths(words: &str, known: &Known) -> String {
-    // The longest folder first, since one can stand in another.
-    let mut folders: Vec<(&str, &str)> = [
-        (&known.place, PLACE),
-        (&known.repository, REPOSITORY),
-        (&known.home, HOME),
-    ]
-    .into_iter()
-    .filter_map(|(folder, stands)| Some((folder.as_deref()?.trim_end_matches('/'), stands)))
-    .filter(|(folder, _)| folder.len() > 1)
-    .collect();
-    folders.sort_by_key(|(folder, _)| std::cmp::Reverse(folder.len()));
+/// Where each word of `words` starts, and where each ends.
+fn edges(words: &str) -> (Vec<usize>, Vec<usize>) {
+    let (mut starts, mut ends) = (vec![], vec![]);
+    let mut apart = true;
+    for (at, c) in words.char_indices() {
+        match (apart, c.is_whitespace()) {
+            (true, false) => starts.push(at),
+            (false, true) => ends.push(at),
+            _ => {}
+        }
+        apart = c.is_whitespace();
+    }
+    if !apart {
+        ends.push(words.len());
+    }
+    (starts, ends)
+}
 
-    let mut out = String::with_capacity(words.len());
-    let mut from = 0;
-    while let Some((start, end)) = path_from(words, from) {
-        out.push_str(&words[from..start]);
-        let path = &words[start..];
-        let known = folders.iter().find(|(folder, _)| {
-            path.strip_prefix(folder)
-                .is_some_and(|rest| rest.is_empty() || rest.starts_with('/') || ends_a_path(rest))
-        });
-        from = match known {
-            Some((folder, stands)) => {
-                out.push_str(stands);
-                start + folder.len()
-            }
-            None if path.starts_with("~/") => {
-                out.push_str(HOME);
-                start + 1
-            }
-            None => {
-                out.push_str(PATH);
-                end
-            }
-        };
-        // The rest of a known folder's path stays, and is no path itself.
-        if from < end {
-            out.push_str(&words[from..end]);
-            from = end;
+/// The secrets of the starts of this computer's places, by the place's id in
+/// the stores: flume host's one memory of them, which each store it opens
+/// asks before it takes an event. It is filled before the write that makes a
+/// start, and lets go of a place's as its starts end. No secret is printed
+/// from it.
+#[derive(Default)]
+pub struct LiveSecrets(Mutex<BTreeMap<String, Vec<String>>>);
+
+impl LiveSecrets {
+    fn held(&self) -> MutexGuard<'_, BTreeMap<String, Vec<String>>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Holds `secrets`, all that the starts of the place `id` have now, in
+    /// place of those it held of it.
+    pub fn hold(&self, id: &str, mut secrets: Vec<String>) {
+        secrets.retain(|secret| !secret.is_empty());
+        if secrets.is_empty() {
+            self.held().remove(id);
+        } else {
+            self.held().insert(id.to_string(), secrets);
         }
     }
-    out.push_str(&words[from..]);
-    out
-}
 
-/// The first host path of `words`, where it starts and ends.
-fn path_in(words: &str) -> Option<(usize, usize)> {
-    path_from(words, 0)
-}
-
-/// The first host path of `words` at `from` or after it. What stands for a
-/// folder is part of none.
-fn path_from(words: &str, from: usize) -> Option<(usize, usize)> {
-    words[from..]
-        .char_indices()
-        .map(|(at, _)| from + at)
-        .find(|at| starts_a_path(words, *at))
-        .map(|start| {
-            // The colon of a `file:` address is part of it.
-            let opening = if words[start..].starts_with(['/', '~']) {
-                1
-            } else {
-                5
-            };
-            let end = words[start..]
-                .char_indices()
-                .skip(opening)
-                .find(|(at, _)| ends_a_path(&words[start + at..]))
-                .map_or(words.len(), |(at, _)| start + at);
-            (start, end)
-        })
-}
-
-/// Whether `rest` opens with what no path goes on past.
-fn ends_a_path(rest: &str) -> bool {
-    rest.starts_with(|c: char| {
-        c.is_whitespace()
-            || c.is_control()
-            || matches!(
-                c,
-                '"' | '\''
-                    | '`'
-                    | ','
-                    | ';'
-                    | ':'
-                    | '('
-                    | ')'
-                    | '['
-                    | ']'
-                    | '{'
-                    | '}'
-                    | '<'
-                    | '>'
-                    | '|'
-            )
-    })
-}
-
-/// Whether a host path starts at `at` of `words`: an absolute one, whose
-/// `/` opens a word and is followed by a name, one from `~` or from
-/// `~<user>`, or a `file:` address.
-fn starts_a_path(words: &str, at: usize) -> bool {
-    let (before, rest) = words.split_at(at);
-    let opens_a_word = before.chars().next_back().is_none_or(|c| {
-        !(c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | '~' | '/' | '*' | '%' | '@' | '$'))
-    });
-    if !opens_a_word {
-        return false;
+    /// Each secret held.
+    pub(crate) fn every(&self) -> Vec<String> {
+        self.held().values().flatten().cloned().collect()
     }
-    let named = |rest: &str| {
-        rest.trim_start_matches('/')
-            .starts_with(|c: char| !c.is_whitespace() && !ends_a_path(&c.to_string()))
-    };
-    if let Some(rest) = rest.strip_prefix('/') {
-        let stands = [PLACE, REPOSITORY, HOME]
-            .iter()
-            .any(|stands| before.ends_with(stands));
-        let of_a_url = rest.starts_with('/')
-            && before
-                .strip_suffix(':')
-                .is_some_and(|scheme| scheme.ends_with(|c: char| c.is_ascii_alphanumeric()));
-        return !stands && !of_a_url && named(rest);
+
+    /// Whether `words` hold one of the secrets, whatever stands beside it.
+    pub fn any_in(&self, words: &str) -> bool {
+        self.held()
+            .values()
+            .flatten()
+            .any(|secret| words.contains(secret.as_str()))
     }
-    if let Some(rest) = rest.strip_prefix('~') {
-        let user = rest.find('/').map(|slash| &rest[..slash]);
-        return user.is_some_and(|user| {
-            user.is_empty()
-                || user.starts_with(|c: char| c.is_ascii_alphabetic())
-                    && user
-                        .chars()
-                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
-        });
-    }
-    rest.get(..6)
-        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("file:/"))
 }
 
 #[cfg(test)]

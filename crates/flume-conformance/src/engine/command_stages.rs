@@ -1088,7 +1088,7 @@ fn one_run_no_agent(_: &()) -> Outcome {
     ensure_eq!(
         command.files.get(script),
         Some(&text),
-        "the command's one file"
+        "the script among the command's files"
     );
     for word in [
         flume_fakes::LAUNCHER.to_string(),
@@ -1108,6 +1108,7 @@ fn one_run_no_agent(_: &()) -> Outcome {
             "FLUME_AGENT",
             "FLUME_PLACE",
             "FLUME_PLACE_ID",
+            "FLUME_RECORD",
             "FLUME_SECRET",
             "FLUME_STAGE"
         ],

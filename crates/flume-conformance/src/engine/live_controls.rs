@@ -1465,6 +1465,7 @@ fn elsewhere(world: &World, place: &str, stream: &str, ended: bool) -> Outcome {
             launched_at: "2026-12-11T08:00:00Z".into(),
             stream: Some(stream.to_string()),
             priority: Some(0),
+            launch_id: None,
         },
     );
     let mut events: Vec<Event> = facts.launched_event().into_iter().collect();
@@ -1473,6 +1474,9 @@ fn elsewhere(world: &World, place: &str, stream: &str, ended: bool) -> Outcome {
             outcome: "dropped".into(),
             commit: None,
             ended_at: "2026-12-11T08:30:00Z".into(),
+            launch_id: None,
+            reason: None,
+            head: None,
         });
         events.extend(facts.ended_event());
     }

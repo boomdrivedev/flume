@@ -132,9 +132,8 @@ impl Engine {
         {
             let _room = self.host.room();
             let order = self.queue().next_order();
-            self.wait_or_due(
+            self.ask(
                 id,
-                index,
                 WaitsAgain {
                     identity: identity.clone(),
                     limit_over: true,

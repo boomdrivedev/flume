@@ -402,6 +402,14 @@ impl Place for FakePlace {
         BranchRemoved::Removed
     }
 
+    fn unmerged_head(&self, repository: &str, branch: &str, base: &str) -> Option<Revision> {
+        self.log
+            .push(format!("unmerged_head {repository} {branch} {base}"));
+        let head = self.git.branch_head(repository, branch)?;
+        let lacking = self.git.lacking(repository, branch, base);
+        (!lacking.is_empty()).then_some(head)
+    }
+
     fn make_checkouts(&self, location: &str, checkouts: &[Checkout]) -> MakeOutcome {
         let each: Vec<String> = checkouts
             .iter()

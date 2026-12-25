@@ -1,6 +1,6 @@
 //! What becomes of a place's making, its stages, their starts and agents.
 
-mod ends;
+pub(crate) mod ends;
 mod starts;
 
 pub(crate) use ends::*;
@@ -15,7 +15,7 @@ family!(
     // A place's making.
     ReadyAndLive, PlaceReadied, PlaceLive,
     // A stage's start.
-    StageClaimed, RunClaimed, WaitDue, LeftDue, NextStage,
+    StageClaimed, RunClaimed, NextStage,
     // What its open came to.
     OpeningEnded, AgentOpened, RunOpened, DialogHeld, DialogKept, OpenUnanswered, NotOpened,
     // Its prompt.

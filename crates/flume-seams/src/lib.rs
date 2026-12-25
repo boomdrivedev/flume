@@ -32,6 +32,7 @@ mod store;
 mod submitter;
 pub mod telemetry;
 mod terminal;
+mod terminal_records;
 mod window;
 
 pub use agent::*;
@@ -57,6 +58,7 @@ pub use telemetry::{
     Attributes, HostReading, PlacesStanding, Sends, Signal, StreamAgents, Telemetry,
 };
 pub use terminal::*;
+pub use terminal_records::*;
 pub use window::*;
 
 use serde::{Deserialize, Serialize};

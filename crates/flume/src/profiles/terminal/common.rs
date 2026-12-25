@@ -3,18 +3,19 @@
 //! the program a terminal runs checked over the host's process table, the
 //! label of the part that holds a repository's places on one base, the digest an
 //! identity's records are named by, a word quoted for a POSIX shell, the
-//! JSON records a profile keeps in the host's state, and what a watch on an
+//! JSON records a profile keeps in the computer's own store, and what a watch on an
 //! agent's exit heard for good. It is no profile
 //! and names no tool (code-outside-a-profile-names-no-tool); each profile
 //! calls it, and no profile calls another for it
 //! (a-profile-implements-its-seams-interface-and-nothing-of-the-core).
 
 use crate::host::process::{executable, parent, wrapped};
-use flume_seams::{FolderTrust, Heard, PlaceRef, TrustForm, Wake, Watch};
+use flume_seams::{FolderTrust, Heard, PlaceRef, TerminalRecords, TrustForm, Wake, Watch};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// What a screen asks before a start's agent has said it started.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -266,47 +267,63 @@ pub fn quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
 
-/// The JSON record at `path`; none where it is missing or not JSON.
+/// The JSON file at `path`, which another program writes; none where it is
+/// missing or not JSON.
 pub fn read_json(path: &Path) -> Option<Value> {
-    #[cfg(test)]
-    reads::note(path);
     serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
 }
 
-/// `value` written as the record at `path`, its folder made first; the
-/// words naming the path where it cannot be.
-pub fn write_json(path: &Path, value: &Value) -> Result<(), String> {
-    path.parent()
-        .map_or(Ok(()), fs::create_dir_all)
-        .and_then(|()| fs::write(path, value.to_string()))
-        .map_err(|error| format!("{}: {error}", path.display()))
+/// The records a profile keeps, told apart in no debug print.
+#[derive(Clone)]
+pub struct Records(pub Arc<dyn TerminalRecords>);
+
+impl std::fmt::Debug for Records {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Records")
+    }
 }
 
-/// Each read of a record, counted by its file, for a test that holds how
-/// often one is read.
-#[cfg(test)]
-pub mod reads {
-    use std::collections::BTreeMap;
-    use std::path::{Path, PathBuf};
-    use std::sync::{Mutex, PoisonError};
+impl std::ops::Deref for Records {
+    type Target = dyn TerminalRecords;
 
-    static READS: Mutex<BTreeMap<PathBuf, usize>> = Mutex::new(BTreeMap::new());
-
-    pub fn note(path: &Path) {
-        let mut reads = READS.lock().unwrap_or_else(PoisonError::into_inner);
-        *reads.entry(path.to_path_buf()).or_default() += 1;
+    fn deref(&self) -> &Self::Target {
+        &*self.0
     }
+}
 
-    /// Each file under `folder` read since this was last asked of it, with
-    /// how often.
-    pub fn taken(folder: &Path) -> BTreeMap<PathBuf, usize> {
-        let mut reads = READS.lock().unwrap_or_else(PoisonError::into_inner);
-        let (under, others) = std::mem::take(&mut *reads)
-            .into_iter()
-            .partition(|(path, _)| path.starts_with(folder));
-        *reads = others;
-        under
-    }
+/// The JSON record under `key` of a profile's `records`; none where none
+/// stands. Or why it cannot be read
+/// (a-document-flume-cannot-read-is-never-taken-as-absent-or-written-over).
+pub fn read_record(records: &dyn TerminalRecords, key: &str) -> Result<Option<Value>, String> {
+    let text = records.get(key)?;
+    text.map(|text| record_in(key, &text)).transpose()
+}
+
+/// Each JSON record of a profile's `records` whose key starts with
+/// `prefix`, with its key, in the order in which they were last written. Or
+/// why they cannot be read.
+pub fn every_record(
+    records: &dyn TerminalRecords,
+    prefix: &str,
+) -> Result<Vec<(String, Value)>, String> {
+    let texts = records.every(prefix)?.into_iter();
+    texts
+        .map(|(key, text)| record_in(&key, &text).map(|record| (key, record)))
+        .collect()
+}
+
+/// `value` kept as the record under `key` of a profile's `records`; or why
+/// it is not.
+pub fn write_record(
+    records: &dyn TerminalRecords,
+    key: &str,
+    value: &Value,
+) -> Result<(), String> {
+    records.put(key, &value.to_string())
+}
+
+fn record_in(key: &str, text: &str) -> Result<Value, String> {
+    serde_json::from_str(text).map_err(|error| format!("the terminal's record {key}: {error}"))
 }
 
 /// What one watch on an agent's exit heard for good, and the wake it
@@ -535,24 +552,28 @@ mod tests {
 
     #[test]
     fn a_record_is_written_and_read_back() {
-        let scratch =
-            std::env::temp_dir().join(format!("flume-common-json-{}", std::process::id()));
-        let path = scratch.join("agents/one.json");
-        assert_eq!(read_json(&path), None);
-        write_json(&path, &json!({"block": "b1", "socket": "/s"})).expect("written");
+        let records = flume_fakes::FakeTerminalRecords::default();
+        assert_eq!(read_record(&records, "agent/one"), Ok(None));
+        let record = json!({"block": "b1", "socket": "/s"});
+        write_record(&records, "agent/one", &record).expect("written");
+        assert_eq!(read_record(&records, "agent/one"), Ok(Some(record.clone())));
         assert_eq!(
-            read_json(&path),
-            Some(json!({"block": "b1", "socket": "/s"}))
+            every_record(&records, "agent/"),
+            Ok(vec![("agent/one".to_string(), record)])
         );
-        fs::write(&path, "not json").expect("overwritten");
-        assert_eq!(read_json(&path), None);
-        let blocked = scratch.join("file");
-        fs::write(&blocked, "").expect("a file");
-        let refused = write_json(&blocked.join("under"), &json!({}));
-        assert!(
-            refused.is_err_and(|words| words.contains(&blocked.display().to_string())),
-            "a record under a file was written"
-        );
-        let _ = fs::remove_dir_all(&scratch);
+        records.put("agent/two", "not json").expect("a text");
+        for said in [
+            read_record(&records, "agent/two").map(|_| ()),
+            every_record(&records, "agent/").map(|_| ()),
+        ] {
+            let said = said.expect_err("a record that is no JSON");
+            assert!(said.contains("agent/two"), "{said}");
+        }
+        records.unwritable(Some("the store is full"));
+        let refused = write_record(&records, "agent/one", &json!({}));
+        assert_eq!(refused, Err("the store is full".into()));
+        records.unreadable(Some("the store is shut"));
+        let unread = read_record(&records, "agent/one");
+        assert_eq!(unread, Err("the store is shut".into()));
     }
 }

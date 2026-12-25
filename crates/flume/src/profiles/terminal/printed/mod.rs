@@ -29,7 +29,8 @@
 //! kept as a mark in the place's own folder. The command's environment is
 //! kept beside the mark in a file the host's user alone may read, which
 //! the line names, so no value of it, a secret's or a token's, is
-//! printed. A command stage's run is printed as an agent's command is, its
+//! printed. The place's own folder of each start is a record of the
+//! computer's own store, so a watch armed after a restart finds the lease. A command stage's run is printed as an agent's command is, its
 //! program and its script each quoted, for a person to run in the place,
 //! and its state is unknown as an agent's is, so an unread run fails
 //! nothing.
@@ -37,8 +38,8 @@
 use crate::shell;
 use flume_seams::{
     AgentCommand, AgentState, Attached, Closed, Clues, Exit, Heard, Identity, OpenIn, Opened,
-    PlaceRef, Relay, Sent, SessionRuns, Shown, ShownAt, Terminal, TerminalTidy, ToSession, View,
-    Wake, Watch,
+    PlaceRef, Relay, Sent, SessionRuns, Shown, ShownAt, Terminal, TerminalRecords, TerminalTidy,
+    ToSession, View, Wake, Watch,
 };
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
@@ -74,12 +75,12 @@ pub type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
 
 /// The terminal that prints each agent's command for a person to run: led
 /// by flume's binary `flume`'s `ack leased` where it names one, and keeping
-/// the place's own folder of each start it printed under `records` where it
-/// names one, and in its memory, so its watch finds the start's lease.
+/// the place's own folder of each start it printed in its `records`, or in
+/// its memory where it is given none, so its watch finds the start's lease.
 #[derive(Clone)]
 pub struct Printed {
     flume: Option<PathBuf>,
-    records: Option<PathBuf>,
+    records: Option<Arc<dyn TerminalRecords>>,
     clock: Clock,
     printed: Arc<Mutex<BTreeMap<String, String>>>,
 }
@@ -99,19 +100,18 @@ impl std::fmt::Debug for Printed {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Printed")
             .field("flume", &self.flume)
-            .field("records", &self.records)
             .finish_non_exhaustive()
     }
 }
 
 impl Printed {
     /// The profile whose lines lead with `flume ack leased --`, `flume`
-    /// the host's launcher, keeping the folder of each start it printed
-    /// under `records`, flume's `<state>/terminal/printed`.
-    pub fn new(flume: impl Into<PathBuf>, records: impl Into<PathBuf>) -> Printed {
+    /// the host's launcher, keeping the folder of each start it printed in
+    /// `records`.
+    pub fn new(flume: impl Into<PathBuf>, records: Arc<dyn TerminalRecords>) -> Printed {
         Printed {
             flume: Some(flume.into()),
-            records: Some(records.into()),
+            records: Some(records),
             ..Printed::default()
         }
     }
@@ -121,48 +121,46 @@ impl Printed {
         Printed { clock, ..self }
     }
 
-    /// Where the folder of the start under `identity` is kept.
-    fn folder_record(&self, identity: &Identity) -> Option<PathBuf> {
-        self.records.as_ref().map(|records| {
-            records.join(format!(
-                "{}.json",
-                super::common::digest(&identity.to_string())
-            ))
-        })
-    }
-
-    /// Keeps the place's own `folder` of the start under `identity`.
-    fn keep_folder(&self, identity: &Identity, folder: &str) {
+    /// Keeps the place's own `folder` of the start under `identity`, or
+    /// says why it is not kept.
+    fn keep_folder(&self, identity: &Identity, folder: &str) -> Result<(), String> {
+        if let Some(records) = &self.records {
+            let record = serde_json::json!({ "identity": identity, "folder": folder });
+            return super::common::write_record(&**records, &agent_key(identity), &record);
+        }
         self.printed
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(identity.to_string(), folder.to_string());
-        if let Some(record) = self.folder_record(identity) {
-            let _ = super::common::write_json(&record, &serde_json::json!({ "folder": folder }));
-        }
+        Ok(())
     }
 
     /// The place's own folder of the start under `identity`, where it
-    /// printed it; none where it never did.
-    fn folder_of(&self, identity: &Identity) -> Option<String> {
-        let kept = self
+    /// printed it; none where it never did. Or why its record cannot be
+    /// read.
+    fn folder_of(&self, identity: &Identity) -> Result<Option<String>, String> {
+        if let Some(records) = &self.records {
+            let record = super::common::read_record(&**records, &agent_key(identity))?;
+            let folder = record.as_ref().and_then(|record| record["folder"].as_str());
+            return Ok(folder.map(str::to_string));
+        }
+        let printed = self
             .printed
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(&identity.to_string())
-            .cloned();
-        kept.or_else(|| {
-            let record = super::common::read_json(&self.folder_record(identity)?)?;
-            record.get("folder")?.as_str().map(str::to_string)
-        })
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Ok(printed.get(&identity.to_string()).cloned())
     }
 
     /// The watch on the lease of the start under `identity`.
     fn lease_watch(&self, identity: &Identity, wake: Wake) -> Box<dyn Watch> {
-        let Some(folder) = self.folder_of(identity) else {
-            return Box::new(super::common::FixedWatch(Heard::Exited {
-                exit: Exit::Gone,
-            }));
+        let folder = match self.folder_of(identity) {
+            Ok(Some(folder)) => folder,
+            Ok(None) => {
+                return Box::new(super::common::FixedWatch(Heard::Exited {
+                    exit: Exit::Gone,
+                }))
+            }
+            Err(why) => return Box::new(super::common::FixedWatch(Heard::Lost { why })),
         };
         if !mark(&folder, identity).exists() {
             return Box::new(super::common::FixedWatch(Heard::Exited {
@@ -175,6 +173,11 @@ impl Printed {
             wake,
         ))
     }
+}
+
+/// The key of the record of the start under `identity`.
+fn agent_key(identity: &Identity) -> String {
+    format!("agent/{}", super::common::digest(&identity.to_string()))
 }
 
 /// What a printed start's lease says by `now`: no sender before its first
@@ -521,6 +524,11 @@ impl Printed {
         let env = environment(folder, identity);
         let printed = line_leased(place, command, &env, self.flume.as_deref());
         let mark = mark(folder, identity);
+        // Kept before the mark, so a start that is marked is one whose
+        // lease a watch finds.
+        if let Err(reason) = self.keep_folder(identity, folder) {
+            return Opened::Refused { reason };
+        }
         let made = mark
             .parent()
             .map_or(Ok(()), fs::create_dir_all)
@@ -531,13 +539,10 @@ impl Printed {
             })
             .and_then(|()| write_new(&env, &environment_text(command), true));
         match made {
-            Ok(()) => {
-                self.keep_folder(identity, folder);
-                Opened::Opened {
-                    carried,
-                    printed: Some(printed),
-                }
-            }
+            Ok(()) => Opened::Opened {
+                carried,
+                printed: Some(printed),
+            },
             Err(error) if error.kind() == ErrorKind::AlreadyExists => Opened::Refused {
                 reason: format!("a command was printed for {identity} already"),
             },

@@ -668,6 +668,23 @@ impl Decides for StageIdled {
     }
 }
 
+/// The newest end of the run `n` of `stage`, as `ends` owes it.
+pub(crate) fn owed_end<'a>(
+    ends: &'a mut [EndHeld],
+    stage: &str,
+    n: u32,
+) -> Option<&'a mut StageEnd> {
+    ends.iter_mut().rev().find_map(|held| match &mut held.of {
+        EndOf::Stage {
+            stage: of,
+            start,
+            end,
+            ..
+        } if of == stage && *start == n => Some(&mut **end),
+        _ => None,
+    })
+}
+
 /// What the terminal brought back in the pane of the never-begun
 /// conversation under `identity` is left there for a person. It answers
 /// whether this said so first
@@ -688,13 +705,16 @@ impl Decides for LeftInPane {
         if stage.state != StageState::NeverBegun {
             return Step::Keep(false);
         }
+        let start = self.identity.start;
+        let name = stage.name.clone();
         match stage.end.as_mut() {
-            Some(end) if !end.left_in_pane => {
-                end.left_in_pane = true;
-                Step::Write(true)
-            }
-            _ => Step::Keep(false),
+            Some(end) if !end.left_in_pane => end.left_in_pane = true,
+            _ => return Step::Keep(false),
         }
+        if let Some(end) = owed_end(&mut held.ends, &name, start) {
+            end.left_in_pane = true;
+        }
+        Step::Write(true)
     }
 }
 
@@ -739,23 +759,52 @@ impl Decides for EndedQuiet {
 /// done with no caller's word. A role's run whose kind lands is submitted as
 /// any place's. It answers whether this ended it.
 #[derive(Clone, Debug)]
-pub(crate) struct RoleRunOver;
+pub(crate) struct RoleRunOver {
+    /// The head of the branch that flume keeps of the run.
+    pub head: Option<Revision>,
+}
+
+/// The words of the end of a role's run that is over by itself.
+pub(crate) const RUN_OVER: &str = "the role's run is over: its last stage ended";
+
+/// The end of a role's run that is over by itself, at `now`, with `head`,
+/// that of the branch that flume keeps of it.
+pub(crate) fn run_ended(head: Option<Revision>, now: Seconds) -> EndHeld {
+    EndHeld {
+        of: EndOf::Over {
+            over: Over::Done,
+            words: Some(RUN_OVER.into()),
+            head,
+        },
+        read_at: now,
+        delivery_recorded: false,
+        answer: None,
+        claim: None,
+    }
+}
+
+/// Whether `held` is a live role's run whose last stage delivered or
+/// finished, its agent ended, and whose kind does not land.
+pub(crate) fn role_run_over(held: &HeldState) -> bool {
+    let last = held.stages.len().checked_sub(1);
+    let delivered = last
+        .filter(|last| held.current == Some(*last))
+        .is_some_and(|last| {
+            let stage = &held.stages[last];
+            matches!(stage.state, StageState::Delivered | StageState::Finished)
+                && !stage.start.as_ref().is_some_and(|start| !start.exited())
+        });
+    delivered && held.role.is_some() && !held.place.kind.lands && held.phase == Phase::Live
+}
 
 impl Decides for RoleRunOver {
     type Told = bool;
 
-    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<bool> {
-        let last = held.stages.len().checked_sub(1);
-        let delivered = last
-            .filter(|last| held.current == Some(*last))
-            .is_some_and(|last| {
-                let stage = &held.stages[last];
-                matches!(stage.state, StageState::Delivered | StageState::Finished)
-                    && !stage.start.as_ref().is_some_and(|start| !start.exited())
-            });
-        if held.role.is_none() || held.place.kind.lands || held.phase != Phase::Live || !delivered {
+    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<bool> {
+        if !role_run_over(held) {
             return Step::Keep(false);
         }
+        held.ends.push(run_ended(self.head.clone(), now));
         held.phase = Phase::Over {
             over: Over::Done,
             kept: None,

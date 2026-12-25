@@ -9,8 +9,10 @@ use crate::common::{resident, Scratch};
 use flume::commands::{self, asked, asked::Caller, Build, Outcome};
 use flume::host::repositories::Repositories;
 use flume::resident::Opened;
-use flume::served::{self, CoreReads};
+use flume::served::{self, CoreReads, SocketDrives};
 use flume_conformance::engine::world::{launch, World};
+use flume_core::drive::LOCAL_DRIVE;
+use flume_seams::{DriveStore, DriveStores, HostRecords};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
@@ -19,21 +21,21 @@ use weir_resident::kit::{self, Kit, Setup};
 /// flume host serving commands over cores of `build` on a socket in the
 /// kit's state folder, which it gives.
 fn serving(kit: &Kit, build: Build) -> PathBuf {
+    serving_over(kit, build, Arc::new(Opened::default()))
+}
+
+/// flume host as [`serving`] serves it, over the stores that `opened` holds.
+fn serving_over(kit: &Kit, build: Build, opened: Arc<Opened>) -> PathBuf {
     let socket = kit.state().join("host.sock");
     let listener = served::bind(&socket).expect("the socket");
     let (changed, following) = tokio::sync::watch::channel(0);
-    let (holder, _) = Repositories::over(kit.state());
+    let (holder, _) = Repositories::over(opened.host_records());
     let (store_asks, _) = tokio::sync::mpsc::unbounded_channel();
     let tasks = kit.tasks().scope();
     let calls = flume::git::ChildCall::of(Arc::new(kit::Scripted::default()));
     let reads = Arc::new(
-        CoreReads::with_store(
-            build.clone(),
-            tasks.clone(),
-            store_asks,
-            Arc::new(Opened::default()),
-        )
-        .commanding(build, calls),
+        CoreReads::with_store(build.clone(), tasks.clone(), store_asks, opened)
+            .commanding(build, calls),
     );
     let serving = tasks.clone();
     tasks.spawn(move |_| async move {
@@ -80,7 +82,8 @@ fn a_fix() -> (Arc<World>, String) {
 }
 
 /// each-command-of-flume-asks-flume-host's "No flume host", by flume's own
-/// binary on a host of the test's own: each command that acts is refused,
+/// binary on a host of the test's own: each command that acts on a place or
+/// reads the places is refused,
 /// exiting 1 and naming the socket, and writes nothing in flume's folders.
 #[test]
 fn a_command_with_no_flume_host_is_refused_and_writes_nothing() {
@@ -95,7 +98,10 @@ fn a_command_with_no_flume_host_is_refused_and_writes_nothing() {
     };
     let socket = served::socket_from(var).expect("the socket's path");
     let place = scratch.path("fix--one").display().to_string();
-    let every: [&[&str]; 8] = [
+    let every: [&[&str]; 11] = [
+        &["list"],
+        &["prompt", &place, "code"],
+        &["launches"],
         &["drop", &place, "--force"],
         &["message", &place, "go on"],
         &["retry", &place],
@@ -220,5 +226,63 @@ fn a_commands_variables_are_its_callers() {
         for variables in read.iter() {
             assert_eq!(*variables, (Some("ops".to_string()), None, None));
         }
+    });
+}
+
+/// Another process reads the host's own store through flume host: the places
+/// that it registers, one place's events there and in its drive's store, as
+/// the open stores give them. It records nothing there, and where no flume
+/// host answers each read is refused with the socket's name, never empty.
+#[test]
+fn the_hosts_records_are_read_through_flume_host_alone() {
+    kit::run(Setup::default(), |kit| async move {
+        let (world, _) = a_fix();
+        let opened = Arc::new(Opened::default());
+        opened.fill_host(world.drives.host());
+        opened.fill(LOCAL_DRIVE, Ok(world.drives.store(LOCAL_DRIVE)));
+        let hosted = world.clone();
+        let build: Build = Arc::new(move || Ok(hosted.engine()));
+        let socket = serving_over(&kit, build, opened);
+        let nowhere = kit.state().join("nowhere.sock");
+        kit.tasks()
+            .core(move |_| {
+                let (host, drive) = (world.drives.host(), world.drives.store(LOCAL_DRIVE));
+                let read = SocketDrives::new(Ok(socket));
+                let records = read.host_records();
+                let ids = records.registered().expect("the places");
+                assert_eq!(ids.len(), 1, "{ids:?}");
+                assert_eq!(Ok(&ids), host.registered().as_ref());
+                let events = |of: Vec<flume_events::host::Event>| -> Vec<_> {
+                    of.iter().map(|one| (one.name(), one.args())).collect()
+                };
+                let held = events(records.records_of(&ids[0]).expect("the place's records"));
+                assert!(!held.is_empty(), "no record of the place");
+                assert_eq!(held, events(host.records_of(&ids[0]).expect("its records")));
+                let of_drive = |store: Arc<dyn DriveStore>| -> Vec<_> {
+                    let events = store.events_of(&ids[0]).expect("the place's events");
+                    events.iter().map(|one| (one.name(), one.args())).collect()
+                };
+                let told = of_drive(read.store(LOCAL_DRIVE));
+                assert!(!told.is_empty(), "no event of the place");
+                assert_eq!(told, of_drive(drive));
+                assert!(records.record(&[]).is_err(), "a record was taken");
+
+                let away = SocketDrives::new(Ok(nowhere.clone()));
+                let named = |why: String| {
+                    assert!(why.contains(&nowhere.display().to_string()), "{why}");
+                };
+                named(away.host_records().registered().expect_err("the places"));
+                named(
+                    away.host_records()
+                        .records_of(&ids[0])
+                        .expect_err("records"),
+                );
+                named(
+                    away.store(LOCAL_DRIVE)
+                        .events_of(&ids[0])
+                        .expect_err("events"),
+                );
+            })
+            .await;
     });
 }

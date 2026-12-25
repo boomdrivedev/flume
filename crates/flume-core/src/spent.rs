@@ -79,7 +79,10 @@ impl Engine {
         };
         for _ in 0..TRIES {
             let now = self.host.now();
-            let read = self.store.read_host(&key);
+            let read = match self.store.read_host_or_why(&key) {
+                Ok(read) => read,
+                Err(why) => return self.log(&format!("{key} was not recorded spent: {why}")),
+            };
             let document = account_document(read.as_ref());
             let marked = document.spent.as_ref().filter(|spent| spent.until > now);
             let standing = marked.map(|spent| spent.until);
@@ -115,10 +118,15 @@ impl Engine {
                 reading: document.reading,
             });
             let at = read.map(|read| read.version);
-            if let Written::Written { .. } = self.store.write_host(&key, at, Some(&next)) {
-                return;
+            match self.store.write_host_or_why(&key, at, Some(&next)) {
+                Ok(Written::Written { .. }) => return,
+                Ok(Written::Moved) => {}
+                Err(why) => return self.log(&format!("{key} was not recorded spent: {why}")),
             }
         }
+        self.log(&format!(
+            "{key} was not recorded spent: its version moved {TRIES} times"
+        ));
     }
 
     /// The reset that the readings of `account`, whose document is
@@ -159,15 +167,16 @@ impl Engine {
 
     /// Whether the host's documents hold the account `account` spent now,
     /// as a settle of any flume process on the host recorded it, and no
-    /// reading of it, as the queue reads one, ended the pause.
-    pub(crate) fn spent_now(&self, account: &AccountHeld) -> bool {
+    /// reading of it, as the queue reads one, ended the pause. Or why the
+    /// account's document cannot be read, which says neither.
+    pub(crate) fn spent_now(&self, account: &AccountHeld) -> Result<bool, String> {
         let key = HostKey::Account {
             pool: account.pool.clone(),
             account: account.name.clone(),
         };
-        let document = account_document(self.store.read_host(&key).as_ref());
+        let document = account_document(self.store.read_host_or_why(&key)?.as_ref());
         let Some(spent) = document.spent else {
-            return false;
+            return Ok(false);
         };
         let reading = match self.declared(account) {
             Some(declared) => self.account_reading(&declared, document.reading).reading,
@@ -175,7 +184,7 @@ impl Engine {
                 .reading
                 .map_or_else(|| Reading::None(String::new()), Reading::Taken),
         };
-        spent_until(&spent, &reading, self.host.now()).is_some()
+        Ok(spent_until(&spent, &reading, self.host.now()).is_some())
     }
 
     /// Reads the live start `start` of the stage at `index` as spent, and
@@ -229,9 +238,8 @@ impl Engine {
         {
             let _room = self.host.room();
             let order = self.queue().next_order();
-            self.wait_or_due(
+            self.ask(
                 id,
-                index,
                 WaitsAgain {
                     identity: identity.clone(),
                     limit_over: true,

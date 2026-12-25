@@ -7,11 +7,12 @@
 //! a-hosts-own-bookkeeping-stays-apart-from-every-drive).
 
 use crate::machine::changes;
+use crate::machine::computer::{self, Documents};
 use crate::machine::materials::{self, Material};
 use crate::machine::state::PlaceState;
 use crate::machine::state::Reads;
 use crate::machine::turn::{Given, Turn};
-use crate::machine::words::Known;
+use crate::machine::words::{Known, LiveSecrets};
 use flume_events::v10;
 use flume_seams::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,13 +24,19 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 pub type Standing =
     Arc<dyn Fn(&Kind, &ChartHeld) -> Option<(Vec<DecisionHeld>, bool)> + Send + Sync>;
 
-/// The places of this computer, read from the stores of `drives`, with the
-/// folders that `store` keeps for them.
+/// Gives the time now, a new id of what causes a change, and the home folder
+/// of the host's user.
+pub type Clock = Arc<dyn Fn() -> (Seconds, String, Option<String>) + Send + Sync>;
+
+/// The places of this computer and its own documents, read from the stores
+/// of `drives`, with the folders that `store` keeps for them.
 pub struct Joined {
     store: Arc<dyn Store>,
     drives: Arc<dyn DriveStores>,
     kept: Arc<HeldStates>,
     standing: Standing,
+    /// When and by what each change of the computer's documents is made.
+    clock: Clock,
 }
 
 /// A held state as a read gives it, shared with every other reader of it.
@@ -102,6 +109,12 @@ pub struct HeldStates {
     turns: Mutex<BTreeMap<String, Arc<Mutex<()>>>>,
     /// What a queue's turn decided of a place, until its events stand.
     expected: Mutex<BTreeMap<String, Arc<PlaceState>>>,
+    /// The secrets of the starts of every place.
+    secrets: Arc<LiveSecrets>,
+    /// The computer's own documents.
+    computer: Documents,
+    /// Told of each change of them.
+    told: Option<Box<dyn Fn() + Send + Sync>>,
 }
 
 #[derive(Clone)]
@@ -112,6 +125,22 @@ struct Kept {
 }
 
 impl HeldStates {
+    /// An empty memory that calls `told` after each change of the computer's
+    /// own documents, one that no event says among them, so a reader that
+    /// keeps what it read of them reads again.
+    pub fn telling(told: impl Fn() + Send + Sync + 'static) -> HeldStates {
+        HeldStates {
+            told: Some(Box::new(told)),
+            ..HeldStates::default()
+        }
+    }
+
+    /// The secrets of the starts of every place that this process read or
+    /// wrote, which the check of each store asks.
+    pub fn live_secrets(&self) -> Arc<LiveSecrets> {
+        self.secrets.clone()
+    }
+
     fn lock(&self) -> MutexGuard<'_, BTreeMap<String, Kept>> {
         self.kept.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -125,6 +154,7 @@ impl HeldStates {
     /// `at` and whose events go to the stores after this. Until they stand,
     /// a read finds the place at that version, as it was.
     pub(crate) fn expect(&self, id: &str, at: u64, state: PlaceState) {
+        self.secrets.hold(id, secrets_of(&state.held));
         if state.written == at {
             self.keep(id, at, state);
             return;
@@ -145,6 +175,7 @@ impl HeldStates {
     }
 
     fn keep(&self, id: &str, version: u64, state: PlaceState) -> Kept {
+        self.secrets.hold(id, secrets_of(&state.held));
         let kept = Kept {
             version,
             held: state.held.clone().into(),
@@ -162,8 +193,9 @@ pub struct Writes {
     pub cause: String,
     /// A secret text that the host drew for the change.
     pub random: String,
-    /// The home folder of the host's user, which no event names.
-    pub home: Option<String>,
+    /// What no event names of this computer: the home folder of its user,
+    /// and each live start's secret.
+    pub known: Known,
     /// The events that go to the drive's store in the same write, after the
     /// change's own.
     pub with: Vec<Event>,
@@ -288,7 +320,7 @@ fn given<'a>(
     Given {
         now: writes.now,
         cause: writes.cause.clone(),
-        known: known(next, writes.home.clone()),
+        known: known(next, &writes.known),
         reads: materials,
         of_place,
         random: writes.random.clone(),
@@ -296,30 +328,42 @@ fn given<'a>(
 }
 
 /// The folders and the secrets that no event of the place `held` may hold.
-fn known(held: &HeldState, home: Option<String>) -> Known {
+pub(crate) fn known(held: &HeldState, of: &Known) -> Known {
     let some = |folder: &String| Some(folder.clone()).filter(|folder| !folder.is_empty());
-    let starts = held.stages.iter().filter_map(|stage| stage.start.as_ref());
-    let secrets = starts
-        .map(|start| start.secret.0.clone())
-        .chain(held.start_holds.iter().map(|hold| hold.secret.0.clone()))
-        .filter(|secret| !secret.is_empty())
-        .collect();
+    let mut secrets = secrets_of(held);
+    secrets.extend(of.secrets.iter().cloned());
     Known {
         place: some(&held.place.location),
         repository: some(&held.place.repository),
-        home,
+        home: of.home.clone(),
         secrets,
     }
 }
 
+/// The secret of each start that the place `held` has.
+fn secrets_of(held: &HeldState) -> Vec<String> {
+    let starts = held.stages.iter().filter_map(|stage| stage.start.as_ref());
+    starts
+        .map(|start| start.secret.0.clone())
+        .chain(held.start_holds.iter().map(|hold| hold.secret.0.clone()))
+        .filter(|secret| !secret.is_empty())
+        .collect()
+}
+
 impl Joined {
     /// The places of this computer over the stores of `drives`.
-    pub fn new(store: Arc<dyn Store>, drives: Arc<dyn DriveStores>, standing: Standing) -> Joined {
+    pub fn new(
+        store: Arc<dyn Store>,
+        drives: Arc<dyn DriveStores>,
+        standing: Standing,
+        clock: Clock,
+    ) -> Joined {
         Joined {
             store,
             drives,
             kept: Arc::default(),
             standing,
+            clock,
         }
     }
 
@@ -339,12 +383,19 @@ impl Joined {
         }
     }
 
+    /// Each place that this computer's own store registers, by its path, in
+    /// the store's order. Or why that store cannot be read.
+    pub(crate) fn places(&self) -> Result<Vec<PlaceId>, String> {
+        Ok(self.registered()?.into_iter().map(|of| of.place).collect())
+    }
+
     fn again(&self) -> Joined {
         Joined {
             store: self.store.clone(),
             drives: self.drives.clone(),
             kept: self.kept.clone(),
             standing: self.standing.clone(),
+            clock: self.clock.clone(),
         }
     }
 
@@ -501,6 +552,7 @@ impl Joined {
         let given = given(&materials, next, &writes, self.of_place(next));
         let turn = changes::launch(next, lease, params.as_deref(), given)?;
         let (mut state, written) = turn.done();
+        self.kept.secrets.hold(&id, secrets_of(&state.held));
         self.commit(
             &id,
             crate::drive::drive_of(&next.place),
@@ -546,8 +598,14 @@ impl Joined {
             place: id.to_string().into(),
         });
         self.drives.host_records().record(&[event])?;
+        self.kept.secrets.hold(id, vec![]);
         self.kept.lock().remove(id);
         Ok(())
+    }
+
+    /// The secrets of the starts of every place that this process knows.
+    pub(crate) fn live_secrets(&self) -> Arc<LiveSecrets> {
+        self.kept.live_secrets()
     }
 
     /// The id in the stores of a place of this computer.
@@ -640,7 +698,11 @@ impl Joined {
             return;
         }
         let kept = self.kept.lock().get(id).cloned();
-        let of = self.registered().unwrap_or_default().into_iter().find(|of| of.id == id);
+        let of = self
+            .registered()
+            .unwrap_or_default()
+            .into_iter()
+            .find(|of| of.id == id);
         let (Some(kept), Some(of)) = (kept, of) else {
             return;
         };
@@ -662,7 +724,11 @@ impl Joined {
             )
         };
         if beside(&told) != beside(&kept.state) {
-            lost.push(format!("beside: {} is not {}", beside(&told), beside(&kept.state)));
+            lost.push(format!(
+                "beside: {} is not {}",
+                beside(&told),
+                beside(&kept.state)
+            ));
         }
         assert!(
             lost.is_empty(),
@@ -692,6 +758,9 @@ impl Joined {
         if stands.map(|kept| kept.version) != Some(at.kept.version) {
             return Ok(Written::Moved);
         }
+        self.kept
+            .secrets
+            .hold(&at.id, secrets_of(&changed.state.held));
         self.commit(&at.id, &at.drive, changed.written, with)?;
         let version = changed.state.written;
         self.kept.keep(&at.id, version, changed.state);
@@ -728,7 +797,7 @@ impl Joined {
         if events.is_empty() {
             return Ok(());
         }
-        crate::machine::writer::write(&*self.drives.store(drive), &events).map(|_| ())
+        self.drives.store(drive).commit(&events).map(|_| ())
     }
 
     /// Writes `next` as it stands, whatever stood at its path before: a
@@ -839,7 +908,7 @@ impl Joined {
         let unregister = Writes {
             random: writes.random.clone(),
             cause: writes.cause.clone(),
-            home: None,
+            known: writes.known.clone(),
             with: vec![],
             now: writes.now,
         };
@@ -888,17 +957,82 @@ impl Joined {
         self.store.read_file(place, path)
     }
 
+    /// The computer's own document under `key`; none where none stands, or
+    /// while it cannot be read.
     pub fn read_host(&self, key: &HostKey) -> Option<HostVersioned> {
-        self.store.read_host(key)
+        self.read_host_or_why(key).ok()?
     }
 
+    /// [`Joined::read_host`], or why the computer's own store or a file
+    /// cannot be read.
+    pub fn read_host_or_why(&self, key: &HostKey) -> Result<Option<HostVersioned>, String> {
+        let records = self.drives.host_records();
+        self.kept.computer.read(&*records, &*self.store, key)
+    }
+
+    /// [`Joined::write_host_or_why`], a write that was refused answered as
+    /// moved, since nothing of it stands.
     pub fn write_host(
         &self,
         key: &HostKey,
         at: Option<u64>,
         next: Option<&HostDocument>,
     ) -> Written {
-        self.store.write_host(key, at, next)
+        let written = self.write_host_or_why(key, at, next);
+        written.unwrap_or(Written::Moved)
+    }
+
+    /// Writes the events that make `next` of the document under `key`, where
+    /// it stands at the version `at`, or where none stands and `at` is none.
+    /// Or why they are not written, and nothing of `next` stands
+    /// (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
+    pub fn write_host_or_why(
+        &self,
+        key: &HostKey,
+        at: Option<u64>,
+        next: Option<&HostDocument>,
+    ) -> Result<Written, String> {
+        let (now, cause, home) = (self.clock)();
+        // Read before the documents are held, since it reads every place.
+        let program = self.program_of(next);
+        let given = computer::Given {
+            now,
+            cause,
+            program,
+            known: Known {
+                home,
+                secrets: self.live_secrets().every(),
+                ..Known::default()
+            },
+        };
+        let records = self.drives.host_records();
+        let documents = &self.kept.computer;
+        let written = documents.write(&*records, &*self.store, key, at, next, &given)?;
+        let changed = matches!(written, Written::Written { version } if Some(version) != at);
+        if let Some(told) = self.kept.told.as_ref().filter(|_| changed) {
+            told();
+        }
+        Ok(written)
+    }
+
+    /// The program of the start that reported the reading that `next` holds.
+    fn program_of(&self, next: Option<&HostDocument>) -> Option<String> {
+        let Some(HostDocument::Account(AccountDocument {
+            reading: Some(reading),
+            ..
+        })) = next
+        else {
+            return None;
+        };
+        self.read_every().iter().find_map(|read| {
+            let mut starts = read
+                .state
+                .stages
+                .iter()
+                .filter_map(|stage| stage.start.as_ref());
+            let start = starts.find(|start| start.identity.to_string() == reading.agent)?;
+            Some(start.program.clone())
+        })
     }
 }
 

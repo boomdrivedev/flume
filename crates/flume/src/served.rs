@@ -310,6 +310,10 @@ pub enum Ask {
     /// The events of the place whose id is `place` in flume's store of the
     /// host, in the store's order. Then the connection closes.
     RecordsOf { place: String },
+    /// The events of flume's store of the host that are of no place and are
+    /// numbered past `after`, each with its number, in the store's order.
+    /// Then the connection closes.
+    OwnRecords { after: u64 },
     /// The events of the place whose id is `place` in the store of the drive
     /// that its state is built from, in the store's order. Then the
     /// connection closes.
@@ -628,6 +632,13 @@ impl SocketRecords {
     }
 }
 
+/// The event of flume's store of the host that `line` holds.
+fn record_in(mut line: Value) -> Result<flume_events::host::Event, String> {
+    let args = line["args"].take();
+    let name = line["name"].as_str().unwrap_or_default();
+    flume_events::host::Event::read(name, args).map_err(|refused| refused.to_string())
+}
+
 impl HostRecords for SocketRecords {
     fn registered(&self) -> Result<Vec<String>, String> {
         self.read(&Ask::Registered, "registered")?
@@ -645,12 +656,27 @@ impl HostRecords for SocketRecords {
         };
         self.read(&ask, "records")?
             .into_iter()
-            .map(|mut line| {
-                let args = line["args"].take();
-                let name = line["name"].as_str().unwrap_or_default();
-                flume_events::host::Event::read(name, args).map_err(|refused| {
+            .map(|line| {
+                record_in(line).map_err(|refused| {
                     format!("flume host's record of the place {place} does not read: {refused}")
                 })
+            })
+            .collect()
+    }
+
+    fn own_records(&self, after: u64) -> Result<Vec<(u64, flume_events::host::Event)>, String> {
+        self.read(&Ask::OwnRecords { after }, "records")?
+            .into_iter()
+            .map(|line| {
+                let number = line["number"]
+                    .as_u64()
+                    .ok_or("flume host gave a record of its own store with no number")?;
+                let record = record_in(line).map_err(|refused| {
+                    format!(
+                        "flume host's record {number} of its own store does not read: {refused}"
+                    )
+                })?;
+                Ok((number, record))
             })
             .collect()
     }
@@ -1376,6 +1402,18 @@ pub trait Drives: Send + Sync + 'static {
             ))
         }
     }
+    /// The events of no place in flume's store of the host that are numbered
+    /// past `after`, or the words that say why the store cannot be read.
+    fn own_records(
+        &self,
+        after: u64,
+    ) -> impl Future<Output = Result<Vec<(u64, flume_events::host::Event)>, String>> + Send {
+        async move {
+            Err(format!(
+                "this flume host gives no records of its own past {after}"
+            ))
+        }
+    }
     /// The events of the place with the id `place` in the store of `drive`,
     /// or the words that say why the store cannot be read.
     fn events_of(
@@ -1534,6 +1572,14 @@ impl Drives for CoreReads {
         crate::resident::core(&self.tasks, move || records.records_of(&place)).await?
     }
 
+    async fn own_records(
+        &self,
+        after: u64,
+    ) -> Result<Vec<(u64, flume_events::host::Event)>, String> {
+        let records = self.opened.host_records();
+        crate::resident::core(&self.tasks, move || records.own_records(after)).await?
+    }
+
     async fn events_of(&self, drive: String, place: String) -> Result<Vec<Event>, String> {
         let drive = self.store_of(&drive).await?;
         crate::resident::core(&self.tasks, move || drive.events_of(&place)).await?
@@ -1576,10 +1622,7 @@ impl Drives for CoreReads {
 
     async fn commit(&self, drive: &str, events: Vec<Event>) -> Result<u64, String> {
         let drive = self.store_of(drive).await?;
-        crate::resident::core(&self.tasks, move || {
-            flume_core::machine::writer::write(&*drive, &events)
-        })
-        .await?
+        crate::resident::core(&self.tasks, move || drive.commit(&events)).await?
     }
 
     async fn drives(&self) -> Result<Vec<String>, String> {
@@ -2079,6 +2122,18 @@ async fn connection<R: Reads + Settles + Drives>(
                 let lines: Vec<Value> = records
                     .iter()
                     .map(|record| json!({ "name": record.name(), "args": record.args() }))
+                    .collect();
+                send(&mut writer, &json!({ "records": lines })).await
+            }
+            Err(words) => send(&mut writer, &json!({ "error": words })).await,
+        },
+        Ask::OwnRecords { after } => match reads.own_records(after).await {
+            Ok(records) => {
+                let lines: Vec<Value> = records
+                    .iter()
+                    .map(|(number, record)| {
+                        json!({ "number": number, "name": record.name(), "args": record.args() })
+                    })
                     .collect();
                 send(&mut writer, &json!({ "records": lines })).await
             }
@@ -2594,7 +2649,7 @@ mod tests {
         let listener = bind(&socket).expect("the socket");
         let (changed, following) = watch::channel(0);
         let stop = tasks.token().clone();
-        let (holder, _) = Repositories::over(socket.parent().expect("the socket's folder"));
+        let (holder, _) = Repositories::over(Arc::new(flume_fakes::FakeDriveStore::default()));
         let repositories = Arc::new(holder);
         let (reads, given, serving) = (held.clone(), repositories.clone(), tasks.clone());
         let handle = tasks.spawn(move |_| async move {
@@ -3480,6 +3535,7 @@ mod tests {
                 launched_at: "2026-11-30T09:15:00Z".into(),
                 stream: Some(flume_seams::DEFAULT_STREAM.into()),
                 priority: Some(0),
+                launch_id: None,
             },
         )
     }
@@ -3655,6 +3711,9 @@ mod tests {
                 outcome: "dropped".into(),
                 commit: None,
                 ended_at: "2026-11-30T09:25:00Z".into(),
+                launch_id: None,
+                reason: None,
+                head: None,
             });
             let ended = place.ended_event().expect("its end");
             let ask = json!({"ask": "commit", "drive": "local", "events": [launched, ended]});
@@ -3807,6 +3866,9 @@ mod tests {
                 outcome: "dropped".into(),
                 commit: None,
                 ended_at: "2026-11-30T09:55:00Z".into(),
+                launch_id: None,
+                reason: None,
+                head: None,
             });
             let ended = place.ended_event().expect("its end");
             let refused = answer(
@@ -4031,6 +4093,9 @@ mod tests {
                     outcome: "landed".into(),
                     commit: Some("c".repeat(40)),
                     ended_at: "2026-11-30T10:00:00Z".into(),
+                    launch_id: None,
+                    reason: None,
+                    head: None,
                 });
                 local.seed(&[
                     launch_of(&place),
@@ -4280,7 +4345,7 @@ mod tests {
             let (_changed, following) = watch::channel(0);
             let tasks = kit.tasks().scope();
             let serving = tasks.clone();
-            let (holder, _) = Repositories::over(kit.state());
+            let (holder, _) = Repositories::over(Arc::new(flume_fakes::FakeDriveStore::default()));
             let given = Arc::new(holder);
             let handle = tasks.spawn(move |_| async move {
                 serve(listener, reads, given, following, &serving, quiet()).await;
@@ -4353,7 +4418,7 @@ mod tests {
     ) {
         let listener = bind(socket).expect("the socket");
         let (_, following) = watch::channel(0);
-        let (holder, _) = Repositories::over(socket.parent().expect("the socket's folder"));
+        let (holder, _) = Repositories::over(Arc::new(flume_fakes::FakeDriveStore::default()));
         let world = world.clone();
         let build: crate::commands::Build = Arc::new(move || Ok(world.engine()));
         let (store_asks, _) = tokio::sync::mpsc::unbounded_channel();
@@ -4677,7 +4742,7 @@ mod tests {
         let say: Say = Arc::new(move |words| saying.lock().unwrap().push(words.into()));
         let listener = bind(socket).expect("the socket");
         let (_, following) = watch::channel(0);
-        let (holder, _) = Repositories::over(socket.parent().expect("the socket's folder"));
+        let (holder, _) = Repositories::over(Arc::new(flume_fakes::FakeDriveStore::default()));
         let world = world.clone();
         let build: crate::commands::Build = Arc::new(move || Ok(world.engine()));
         let (store_asks, _) = tokio::sync::mpsc::unbounded_channel();

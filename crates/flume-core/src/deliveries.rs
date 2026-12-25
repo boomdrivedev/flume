@@ -19,6 +19,7 @@
 use crate::answer::and_list;
 use crate::batch::of_an_over;
 use crate::ends::notice;
+use crate::machine::words::{clean, Known};
 use crate::{lock, Answer, Engine, KeyConfirmed};
 use chrono::{DateTime, SecondsFormat, Utc};
 use flume_seams::{
@@ -128,7 +129,7 @@ impl weir_delivery::Store for DriveDeliveries {
             .iter()
             .map(event_of_delivery)
             .collect::<Result<Vec<_>, String>>()?;
-        crate::machine::writer::write(&*self.store, &events).map(|_| ())
+        self.store.commit(&events).map(|_| ())
     }
 }
 
@@ -750,7 +751,12 @@ pub(crate) struct ToOwe {
 /// ([`crate::ends::carried_item`]). It stands from the time that the end was
 /// read, for `span`. A key that the store holds records nothing again
 /// (a-delivery-is-recorded-once-per-key-and-never-changes).
-pub(crate) fn owed_deliveries(next: &HeldState, store: &StoreEvents, span: Seconds) -> ToOwe {
+pub(crate) fn owed_deliveries(
+    next: &HeldState,
+    store: &StoreEvents,
+    span: Seconds,
+    known: &Known,
+) -> ToOwe {
     let mut owed = ToOwe::default();
     let mut events = None;
     for at in 0..next.ends.len() {
@@ -760,7 +766,8 @@ pub(crate) fn owed_deliveries(next: &HeldState, store: &StoreEvents, span: Secon
         let events = events.get_or_insert_with(|| store.events.clone());
         let readers: Vec<&str> = readers.iter().map(String::as_str).collect();
         let end = &next.ends[at];
-        let said = notice(next, &end.of);
+        // The drive's store takes no path of the computer and no secret.
+        let said = clean(&notice(next, &end.of), known).words;
         match weir_delivery::record(events, &key, &said, &readers, &time(end.read_at), span) {
             Ok(Recorded::Add(delivery)) => {
                 append(events, &[delivery.clone().into()]);
@@ -893,7 +900,7 @@ impl Engine {
             .map(event_of_delivery)
             .collect::<Result<Vec<_>, String>>()
             .map_err(|why| format!("flume's store {} took no delivery: {why}", store.id()))?;
-        crate::machine::writer::write(&*store, &events).map_err(|why| {
+        store.commit(&events).map_err(|why| {
             format!(
                 "{} refused a delivery's events: {why}",
                 store_named(drive, store.id())
@@ -1358,6 +1365,7 @@ mod tests {
         end(EndOf::Over {
             over: Over::Dropped,
             words: None,
+            head: None,
         })
     }
 
@@ -2476,6 +2484,7 @@ mod tests {
         let mut done = end(EndOf::Over {
             over: Over::Done,
             words: None,
+            head: None,
         });
         done.delivery_recorded = true;
         held.ends = vec![done];

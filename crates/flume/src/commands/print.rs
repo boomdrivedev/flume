@@ -5256,6 +5256,7 @@ mod tests {
                     of: EndOf::Over {
                         over: flume_seams::Over::Dropped,
                         words: None,
+                        head: None,
                     },
                     read_at: 500,
                     delivery_recorded: false,
@@ -6454,6 +6455,8 @@ mod tests {
             agent_address: None,
             messages: vec![],
             claims_origin: None,
+            launch_id: None,
+            take_up: None,
             kind: "fix".into(),
             version: 1,
             identity: None,

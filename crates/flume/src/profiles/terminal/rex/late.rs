@@ -64,7 +64,8 @@ impl Rex {
         }));
         rex.silence = Some(silence.clone());
         let opened = open(&rex);
-        answered(&silence, &self.agent_record(identity), opened, |why| {
+        let key = self.agent_key(identity);
+        answered(&silence, (&*self.records, key.as_str()), opened, |why| {
             Opened::Unanswered { why }
         })
     }
@@ -104,10 +105,13 @@ impl Rex {
     /// Where the block of the start under `identity` is: as its record
     /// names it, and, where its open went unanswered, as a look for what it
     /// left finds it; none where no record stands, or one whose open Rex
-    /// has yet to answer.
+    /// has yet to answer; not known where its record cannot be read.
     pub(super) fn found(&self, identity: &Identity) -> Option<Left<Located>> {
-        let path = self.agent_record(identity);
-        let mut record = read_json(&path)?;
+        let key = self.agent_key(identity);
+        let mut record = match self.agent_record(identity) {
+            Ok(record) => record?,
+            Err(reason) => return Some(Left::Unknown(reason)),
+        };
         if !record["unanswered"].is_string() {
             return located_in(&record).map(Left::At);
         }
@@ -116,9 +120,10 @@ impl Rex {
             Some(socket) => self.look(&record, &socket),
             None => Look::NoServer,
         };
+        let kept = (&*self.records, key.as_str());
         Some(
-            match left(&path, &mut record, (began, self.bound), look, "Rex") {
-                Left::At(late) => match self.complete(&path, record, &late) {
+            match left(kept, &mut record, (began, self.bound), look, "Rex") {
+                Left::At(late) => match self.complete(&key, record, &late) {
                     Ok(()) => Left::At(late.located),
                     Err(reason) => Left::Unknown(reason),
                 },
@@ -180,12 +185,12 @@ impl Rex {
         Look::Nothing
     }
 
-    /// `record`, at `path`, completed with the block found, and the place's
+    /// `record`, under `key`, completed with the block found, and the place's
     /// window and its base's Rex session recorded where no record names one
     /// that still stands, so the next open in the base uses them and the
     /// place's tidy closes them
     /// (when-a-place-goes-what-the-terminal-made-for-it-goes-and-nothing-a-person-put-there).
-    fn complete(&self, path: &Path, mut record: Value, late: &Late) -> Result<(), String> {
+    fn complete(&self, key: &str, mut record: Value, late: &Late) -> Result<(), String> {
         let socket = &late.located.block.socket;
         let session = late.located.session.as_deref().unwrap_or_default();
         if let Some(location) = record["place"].as_str().filter(|_| !late.window.is_empty()) {
@@ -198,14 +203,14 @@ impl Rex {
                 drive: String::new(),
             };
             let stands = |session: &str| late.sessions.iter().any(|listed| listed == session);
-            let base = self.base_records(&place).into_iter();
+            let base = self.base_records(&place)?.into_iter();
             if !base
                 .filter(|kept| kept.socket == *socket)
                 .any(|kept| stands(&kept.id))
             {
                 self.keep_session(&place, session, socket)?;
             }
-            let windows = self.window_records(&place).into_iter();
+            let windows = self.window_records(&place)?.into_iter();
             if !windows.filter(|kept| kept.socket == *socket).any(|kept| {
                 let within = kept.value["session"].as_str().unwrap_or_default();
                 stands(within) && (within != session || holds_window(&late.view, &kept.id))
@@ -219,7 +224,7 @@ impl Rex {
         if let Some(fields) = record.as_object_mut() {
             fields.remove("unanswered");
         }
-        write_json(path, &record)
+        write_record(&*self.records, key, &record)
     }
 }
 

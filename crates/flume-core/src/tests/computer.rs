@@ -34,7 +34,8 @@ impl World {
 
     /// The document as a process that starts now reads it.
     fn after_a_restart(&self, key: &HostKey) -> Option<HostDocument> {
-        self.read_by(&Documents::default(), key).map(|read| read.document)
+        self.read_by(&Documents::default(), key)
+            .map(|read| read.document)
     }
 
     fn write_at(
@@ -56,7 +57,11 @@ impl World {
         let given = Given {
             now: NOW,
             cause: "test".into(),
-            program: Some("claude".into()),
+            program: Some("fake".into()),
+            known: Known {
+                home: Some("/home/ann".into()),
+                ..Known::default()
+            },
         };
         documents.write(&*self.records, &self.files, key, at, next, &given)
     }
@@ -179,7 +184,14 @@ fn controls_key() -> HostKey {
 fn control(controls: &mut DriveControls, act: StreamAct, id: &str, at: Seconds) {
     let (drive, stream) = ("rivet".to_string().into(), "default".to_string().into());
     let time = rfc3339_of(at).into();
-    did(controls, act, &drive, &stream, &id.to_string().into(), &time);
+    did(
+        controls,
+        act,
+        &drive,
+        &stream,
+        &id.to_string().into(),
+        &time,
+    );
 }
 
 fn watched(by: Option<&str>, began: Seconds, ended: Option<Seconds>) -> HostDocument {
@@ -202,7 +214,6 @@ fn kept(head: char) -> KeptBranch {
     KeptBranch {
         kind: "fix".into(),
         name: "codes".into(),
-        place: PlaceId::new("/work/clones/api/places/fix--codes"),
         head: Revision::new(head.to_string().repeat(40)),
         kept_at: NOW - 10,
     }
@@ -220,7 +231,10 @@ fn a_fact_that_no_event_says_is_told_as_lost() {
     let next = HostDocument::Controls(controls);
     let refused = world.write_at(&controls_key(), None, Some(&next));
     let why = refused.expect_err("the invented act is told");
-    assert!(why.contains("no event says") && why.contains("done"), "{why}");
+    assert!(
+        why.contains("no event says") && why.contains("done"),
+        "{why}"
+    );
     assert!(world.records.records().is_empty(), "nothing is written");
     assert_eq!(world.read(&controls_key()), None);
 
@@ -261,8 +275,63 @@ fn an_account_reads_back_from_its_events() {
         panic!("the account reads back");
     };
     let read = (read.spent.expect("spent"), read.reading.expect("a reading"));
-    assert_eq!(read.0.words.as_deref(), Some("the limit of <path> is reached"));
-    assert_eq!((read.1.windows[0].used, read.1.agent.as_str()), (9900, "claude"));
+    assert_eq!(
+        read.0.words.as_deref(),
+        Some("the limit of <path> is reached")
+    );
+    assert_eq!(
+        (read.1.windows[0].used, read.1.agent.as_str()),
+        (9900, "claude")
+    );
+}
+
+#[test]
+fn words_that_name_this_computer_are_written_clean_and_stand_whole() {
+    let world = World::new();
+    let whole = "/home/ann/.agent is full, told by k3y-of-a-start";
+    let given = |secret: Option<&str>| Given {
+        now: NOW,
+        cause: "test".into(),
+        program: Some("fake".into()),
+        known: Known {
+            home: Some("/home/ann".into()),
+            secrets: secret.into_iter().map(Into::into).collect(),
+            ..Known::default()
+        },
+    };
+    let write = |at, next: &AccountDocument, secret| {
+        let (records, next) = (&*world.records, HostDocument::Account(next.clone()));
+        let documents = &world.documents;
+        documents.write(
+            records,
+            &world.files,
+            &account(),
+            at,
+            Some(&next),
+            &given(secret),
+        )
+    };
+    let mut next = spent();
+    next.spent.as_mut().expect("the limit").words = Some(whole.into());
+    let written = write(None, &next, Some("k3y-of-a-start")).expect("the write");
+    let Written::Written { version } = written else {
+        panic!("{written:?}");
+    };
+    let args = world.records.records()[0].args().to_string();
+    assert!(!args.contains("/home/ann") && !args.contains("k3y"), "{args}");
+    assert_eq!(
+        world.read(&account()).map(|read| read.document),
+        Some(HostDocument::Account(next.clone()))
+    );
+    // The start has ended, so its secret is known no more, and a reading
+    // beside the same words writes that reading alone.
+    next.reading = Some(reading(4200));
+    let written = write(Some(version), &next, None);
+    assert!(
+        matches!(written, Ok(Written::Written { .. })),
+        "{written:?}"
+    );
+    assert_eq!(world.records.records().len(), 2);
 }
 
 #[test]
@@ -276,6 +345,7 @@ fn a_reading_of_no_known_program_is_refused() {
         now: NOW,
         cause: "test".into(),
         program: None,
+        known: Known::default(),
     };
     let (records, documents) = (&*world.records, &world.documents);
     let written = documents.write(records, &world.files, &account(), None, Some(&next), &given);
@@ -327,7 +397,9 @@ fn notes_whose_file_is_gone_are_unread_and_hold_back_no_other_document() {
     let read = read.expect("the account reads").expect("it stands");
     assert_eq!(read.document, HostDocument::Account(spent()));
     assert_eq!(
-        world.read_by(&started, &notes_key()).map(|read| read.document),
+        world
+            .read_by(&started, &notes_key())
+            .map(|read| read.document),
         Some(HostDocument::Notes(notes())),
         "the notes read once their files do"
     );
@@ -389,8 +461,13 @@ fn a_watch_reads_back_and_its_settles_write_nothing() {
     assert_eq!(after, Some(watched(None, NOW + 10, None)));
 
     // The flume host that starts next begins a watch of its own.
-    let (started, next) = (Documents::default(), watched(Some("4712@1"), NOW + 90, None));
-    let at = world.read_by(&started, &HostKey::Watch).map(|read| read.version);
+    let (started, next) = (
+        Documents::default(),
+        watched(Some("4712@1"), NOW + 90, None),
+    );
+    let at = world
+        .read_by(&started, &HostKey::Watch)
+        .map(|read| read.version);
     let written = world.write_by(&started, &HostKey::Watch, at, Some(&next));
     assert!(matches!(written, Ok(Written::Written { .. })));
     assert_eq!(world.records.records().len(), 4);
@@ -401,12 +478,7 @@ fn a_kept_branch_reads_back_until_it_is_released() {
     let world = World::new();
     let first = HostDocument::Kept(kept('a'));
     assert_eq!(world.write(&kept_key(), Some(&first)), ["v1.BranchKept"]);
-    let read = world.after_a_restart(&kept_key());
-    let nowhere = KeptBranch {
-        place: PlaceId::new(""),
-        ..kept('a')
-    };
-    assert_eq!(read, Some(HostDocument::Kept(nowhere)));
+    assert_eq!(world.after_a_restart(&kept_key()), Some(first.clone()));
     let again = HostDocument::Kept(kept('b'));
     assert_eq!(world.write(&kept_key(), Some(&again)), ["v1.BranchKept"]);
     assert_eq!(world.write(&kept_key(), None), ["v1.BranchReleased"]);
@@ -440,14 +512,23 @@ fn of_two_writers_at_one_version_the_later_moved() {
     later.reading = Some(reading(4200));
     let later = HostDocument::Account(later);
     world.write(&account(), Some(&first));
-    assert_eq!(world.write_at(&account(), None, Some(&later)), Ok(Written::Moved));
+    assert_eq!(
+        world.write_at(&account(), None, Some(&later)),
+        Ok(Written::Moved)
+    );
     let at = world.read(&account()).map(|read| read.version);
 
     // In one process, and in another over the same store.
     let other = Documents::default();
-    assert_eq!(world.read_by(&other, &account()).map(|read| read.version), at);
+    assert_eq!(
+        world.read_by(&other, &account()).map(|read| read.version),
+        at
+    );
     world.write(&account(), Some(&later));
-    assert_eq!(world.write_at(&account(), at, Some(&first)), Ok(Written::Moved));
+    assert_eq!(
+        world.write_at(&account(), at, Some(&first)),
+        Ok(Written::Moved)
+    );
     let moved = world.write_by(&other, &account(), at, Some(&first));
     assert_eq!(moved, Ok(Written::Moved));
     let read = world.read_by(&other, &account()).map(|read| read.document);
@@ -488,7 +569,9 @@ fn a_store_that_cannot_be_read_or_written_is_no_empty_document() {
     let first = HostDocument::Account(spent());
     world.write(&account(), Some(&first));
     world.records.unreadable(Some("the store is shut"));
-    let read = world.documents.read(&*world.records, &world.files, &account());
+    let read = world
+        .documents
+        .read(&*world.records, &world.files, &account());
     assert_eq!(read, Err("the store is shut".to_string()));
     let written = world.write_at(&account(), None, Some(&first));
     assert_eq!(written, Err("the store is shut".to_string()));
@@ -501,7 +584,10 @@ fn a_store_that_cannot_be_read_or_written_is_no_empty_document() {
     world.records.refuse_next_record("the disk is full");
     let written = world.write_at(&account(), at, Some(&next));
     assert_eq!(written, Err("the disk is full".to_string()));
-    assert_eq!(world.read(&account()).map(|read| read.document), Some(first));
+    assert_eq!(
+        world.read(&account()).map(|read| read.document),
+        Some(first)
+    );
 }
 
 #[test]

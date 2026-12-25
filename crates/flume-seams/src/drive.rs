@@ -154,6 +154,10 @@ pub trait HostRecords: Send + Sync {
     /// Every event of the place whose id is `place`, in the store's order.
     fn records_of(&self, place: &str) -> Result<Vec<flume_events::host::Event>, String>;
 
+    /// Each event of no place whose number is past `after`, with its number,
+    /// in the store's order. The numbers only grow.
+    fn own_records(&self, after: u64) -> Result<Vec<(u64, flume_events::host::Event)>, String>;
+
     /// Commits `events` in order, all or none.
     fn record(&self, events: &[flume_events::host::Event]) -> Result<(), String>;
 }
@@ -167,6 +171,10 @@ impl HostRecords for NoHostRecords {
     }
 
     fn records_of(&self, _: &str) -> Result<Vec<flume_events::host::Event>, String> {
+        Err(self.0.clone())
+    }
+
+    fn own_records(&self, _: u64) -> Result<Vec<(u64, flume_events::host::Event)>, String> {
         Err(self.0.clone())
     }
 

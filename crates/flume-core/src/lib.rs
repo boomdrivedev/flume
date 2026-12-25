@@ -90,14 +90,14 @@ pub use deliveries::DeliveriesRead;
 pub use ends::{carried_item, confirm_command, end_words, notice, notice_of, what_ended};
 pub use fixes::cause_words;
 pub use held::Step;
-pub use joined::{HeldStates, Joined, Read, SharedState, Standing, Writes};
+pub use joined::{Clock, HeldStates, Joined, Read, SharedState, Standing, Writes};
 pub use kinds_lock::{KindsLock, LockOf};
 pub use launch::{Lack, Lacking, PARAMS_FILE};
 pub use line::{notes_words, wait_word, NOT_ITS_AGENT};
 pub use live_controls::ControlsDone;
 pub use observe::{HostStarted, Look, Watches};
 pub use offers::{LeaseLapses, OffersDecided};
-pub use own::{credential_in, shaped_as_credential};
+pub use own::shaped_as_credential;
 pub use prompt::{group_name, way_to_stop_short, KINDS_WORDS, ONE_WAY_TO_ASK};
 pub use question_moves::{MemberMove, MovesDone};
 pub use refresh::Refresh;
@@ -347,6 +347,16 @@ fn standing_by(resolver: &Arc<dyn Resolver>) -> joined::Standing {
     })
 }
 
+/// The time of `host`, an id that it draws for each change, and the home
+/// folder of its user.
+fn clock_of(host: &Arc<dyn Host>) -> Clock {
+    let host = host.clone();
+    Arc::new(move || {
+        let drawn = machine::materials::fingerprint(&host.secret().0);
+        (host.now(), drawn[..32].to_string(), host.login("HOME"))
+    })
+}
+
 impl Engine {
     /// The engine over its seams: `store`, the store seam's profile,
     /// read joined with `drives`, flume's stores of the host's drives,
@@ -362,10 +372,11 @@ impl Engine {
         defaults: Defaults,
     ) -> Engine {
         let standing = standing_by(&resolver);
+        let joined = Joined::new(store.clone(), drives.clone(), standing, clock_of(&host));
         Engine {
             resolver,
             terminal,
-            store: Arc::new(joined::Joined::new(store.clone(), drives.clone(), standing)),
+            store: Arc::new(joined),
             profile: store,
             drives,
             history,
@@ -606,6 +617,8 @@ mod tests {
         PlaceRecord {
             params: None,
             claims_origin: None,
+            launch_id: None,
+            take_up: None,
             notes_of: None,
             id: PlaceId::new("/r/places/fix--one"),
             repository: "/r".into(),

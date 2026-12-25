@@ -38,8 +38,7 @@
 use crate::base::base_place;
 use crate::fixes::FixPlaces;
 use crate::machine::asks::merges::{
-    CutOffTakeRefused, GoneTakeRefused, TakeAnswered, TakeClaim, TakeClaimed, TakeRead,
-    WaitedFix,
+    CutOffTakeRefused, GoneTakeRefused, TakeAnswered, TakeClaim, TakeClaimed, TakeRead, WaitedFix,
 };
 use crate::{Answer, Engine};
 use flume_seams::*;
@@ -111,7 +110,10 @@ impl Engine {
             match claimed {
                 Some(TakeClaim::Claimed(priority)) => break (before, priority),
                 Some(TakeClaim::Moved) => {
-                    was = self.store.read(place).and_then(|read| read.state.take.id.clone());
+                    was = self
+                        .store
+                        .read(place)
+                        .and_then(|read| read.state.take.id.clone());
                 }
                 Some(TakeClaim::Open) => return self.acted(Act::Take, place),
                 Some(TakeClaim::Refused(why)) => return Answer::refused(why),

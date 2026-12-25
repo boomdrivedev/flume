@@ -1,9 +1,10 @@
 //! flume's commands. Each asks the core one act, and prints its answer for
 //! a person or as its JSON with `--json`, exiting 1 on a refusal. A command
-//! that acts on a place, a launch, a message or the host's own records
-//! asks flume host, which runs the same command code over its own engine
-//! ([`asked`], each-command-of-flume-asks-flume-host); one that only reads,
-//! or that a hook runs, builds a core of its own. No command computes a
+//! that acts on a place, a launch, a message or the host's own records, or
+//! that reads them, asks flume host, which runs the same command code over
+//! its own engine ([`asked`], each-command-of-flume-asks-flume-host). A
+//! hook and an ack leave what they say in the place's own folder
+//! ([`crate::messages`]) and build no core. No command computes a
 //! stage's end, a status, a submission or a tidy of its own
 //! (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields),
 //! and none names a tool (code-outside-a-profile-names-no-tool).
@@ -19,7 +20,9 @@ use crate::git::ChildCall;
 use asked::{Caller, CommandAsk};
 use clap::{Args, CommandFactory, Parser, Subcommand};
 use flume_core::{Answer, Answering, Engine, KindsLock, LockOf, Retry, WaitFor};
-use flume_seams::{read_span, AgentState, EndKey, Launch, PlaceId, Reading, Revision, StopKind};
+use flume_seams::{
+    read_span, AgentState, EndKey, Identity, Launch, PlaceId, Reading, Revision, Secret, StopKind,
+};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -877,8 +880,9 @@ where
 
 /// Runs the command `args`, the words after the program's name, that
 /// `caller` asked flume host to run, over flume host's own `build` and
-/// `calls`. Refused where the words name a command that flume host runs for
-/// no other process, such as a hook's or `flume host` itself.
+/// `calls`. Of a hook it gives what the hook needs of the core alone.
+/// Refused where the words name a command that flume host runs for no other
+/// process, such as an ack or `flume host` itself.
 fn run_asked(
     args: &[String],
     caller: &Caller<'_>,
@@ -890,11 +894,41 @@ fn run_asked(
         Ok(cli) => cli,
         Err(error) => return Ok(unparsed(&error)),
     };
+    if let Command::Hook { event } = &cli.command {
+        // What a hook needs of the core, which writes nothing; the hook's
+        // own process read its input.
+        let input = caller.text(Path::new(HOOKS_INPUT)).unwrap_or_default();
+        return crate::profiles::hook_answered(event, &input, build).map(|text| Outcome {
+            text,
+            usage: false,
+            code: 0,
+        });
+    }
     if !cli.command.asks() {
         return Err("flume host runs no such command for another process".into());
     }
     let answer = act(&cli, caller, build, calls).unwrap_or_else(Answer::refused);
     Ok(answered(&answer, cli.json))
+}
+
+/// The file that an ask of a hook gives its input under.
+const HOOKS_INPUT: &str = "/dev/stdin";
+
+/// What the hook of the words `args` with `input` needs of the core, as
+/// flume host answers it through `asks`, or why it did not.
+fn hook_asked(
+    args: &[OsString],
+    caller: &Caller<'_>,
+    input: &str,
+    asks: &Asks<'_>,
+) -> Result<String, String> {
+    let mut ask = CommandAsk::of(args, caller, &[])?;
+    ask.files.insert(HOOKS_INPUT.into(), input.to_string());
+    let said = asks(&ask)?;
+    match said.usage || said.code != 0 {
+        true => Err(said.text),
+        false => Ok(said.text),
+    }
 }
 
 /// What a command prints whose words do not parse, or ask for the help or
@@ -917,10 +951,12 @@ pub(crate) fn waits(args: &[String]) -> bool {
 
 impl Command {
     /// Whether flume host runs the command: each that writes a place, a
-    /// launch, a message or the host's own records
-    /// (each-command-of-flume-asks-flume-host). A read builds a core of its
-    /// own or asks flume host for its document; a hook's command leaves its
-    /// message by itself; `flume host` is flume host; and `flume mcp`,
+    /// launch, a message or the host's own records, and each that reads
+    /// them, since flume host's memory alone holds what no event says
+    /// (each-command-of-flume-asks-flume-host). `flume status` asks flume
+    /// host for the document it keeps, by an ask of its own; a hook's command
+    /// leaves its message by itself; `flume host` is flume host; `flume
+    /// store` reads files alone; and `flume mcp`,
     /// `flume relay` and `flume open` serve the process they run in, its
     /// streams or the person's windows, each act of an MCP tool being a
     /// command that asks.
@@ -945,12 +981,12 @@ impl Command {
             | Command::Inbox { .. }
             | Command::Confirm { .. }
             | Command::Wake { .. }
-            | Command::Kinds { .. } => true,
-            Command::Status { .. }
+            | Command::Kinds { .. }
             | Command::List { .. }
             | Command::Clone { .. }
             | Command::Prompt { .. }
-            | Command::Launches { .. }
+            | Command::Launches { .. } => true,
+            Command::Status { .. }
             | Command::Store
             | Command::Open { .. }
             | Command::Relay { .. }
@@ -992,12 +1028,8 @@ fn run_in(
     reach: &dyn Fn() -> Result<(), String>,
     asks: Option<&Asks<'_>>,
 ) -> Outcome {
-    // The first refusal of a reach, which a hook says on its error stream.
-    let unreached = std::cell::RefCell::new(None::<String>);
     let reached = || -> Result<Engine, String> {
-        reach().inspect_err(|why| {
-            unreached.borrow_mut().get_or_insert_with(|| why.clone());
-        })?;
+        reach()?;
         build()
     };
     let build: &dyn Fn() -> Result<Engine, String> = &reached;
@@ -1080,11 +1112,14 @@ fn run_in(
             if crate::profiles::hook_reads_input(event) {
                 let _ = std::io::Read::read_to_string(&mut std::io::stdin(), &mut input);
             }
-            let text = crate::profiles::hook(event, &input, build);
-            // A hook that found no flume host acted on nothing: it says so
-            // once, and still answers and exits 0
+            let (text, unanswered) = crate::profiles::hook(event, &input, &|| match asks {
+                Some(asks) => hook_asked(&args, caller, &input, asks),
+                None => crate::profiles::hook_answered(event, &input, build),
+            });
+            // A hook that flume host did not answer says so once. What it
+            // had to say stands in the place's folder, and it still exits 0
             // (each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up).
-            if let Some(why) = unreached.borrow().as_deref() {
+            if let Some(why) = unanswered {
                 eprintln!("flume hook {event}: {why}");
             }
             return Outcome {
@@ -1094,22 +1129,23 @@ fn run_in(
             };
         }
         Command::Ack { ack } => {
-            let acked = match ack {
+            let (acked, unanswered) = match ack {
                 Ack::Started {
                     session,
                     transcript,
                     source,
                     plugin_version,
-                } => {
-                    crate::profiles::ack_started(session, transcript, source, plugin_version, build)
-                }
+                } => crate::profiles::ack_started(session, transcript, source, plugin_version),
                 Ack::Received { digest, mode } => {
-                    crate::profiles::ack_received(digest, mode.as_deref(), build)
+                    crate::profiles::ack_received(digest, mode.as_deref())
                 }
-                Ack::Launched { command } => return launch_command(command, build),
-                Ack::Leased { command } => return ack_leased(command, build),
-                Ack::Exited { code } => ack_exited(*code, build),
+                Ack::Launched { command } => return launch_command(command),
+                Ack::Leased { command } => return ack_leased(command),
+                Ack::Exited { code } => return ack_exited(*code),
             };
+            if let Some(why) = unanswered {
+                eprintln!("flume ack: {why}");
+            }
             return match acked {
                 Ok(text) => Outcome {
                     text,
@@ -1653,15 +1689,43 @@ pub fn found_past(program: &str, path: &str, own: &Path) -> Option<PathBuf> {
         .find(|candidate| *candidate != own)
 }
 
+/// The start that this process's environment names, for `flume ack <what>`:
+/// its identity, its secret and the file of its record, by which alone the
+/// place's own folder is found.
+fn own_start(what: &str, only: &str) -> Result<(String, String, String), String> {
+    let (Ok(identity), Ok(secret)) = (std::env::var(AGENT), std::env::var(SECRET)) else {
+        return Err(format!(
+            "flume ack {what} runs only in {only}, and {AGENT} or {SECRET} is not set"
+        ));
+    };
+    let file = std::env::var(flume_core::RECORD_VARIABLE).map_err(|_| {
+        format!(
+            "flume ack {what} runs only in {only}, and {} is not set",
+            flume_core::RECORD_VARIABLE
+        )
+    })?;
+    Ok((identity, secret, file))
+}
+
+/// Asks flume host to settle the place that this process's environment
+/// names, which takes in the messages of its folder first.
+fn settle_own() -> Result<(), String> {
+    let place = std::env::var(PLACE).map_err(|_| format!("{PLACE} is not set"))?;
+    crate::served::settle(&crate::served::Settling {
+        place,
+        on_quiet: false,
+    })
+}
+
 /// flume's launcher: the start `FLUME_AGENT` and `FLUME_SECRET` name, a
 /// command's run or an agent's, compared with this process's environment
-/// through the core, once flume host is reached, and the program the
-/// command names, found past the launcher itself on `PATH`, beside the
-/// one the start's record names, found the same way; its word, naming
-/// this process, written once. Where the start matched, this process
-/// becomes the program, its arguments whole: for a command, `FLUME_AGENT`
-/// and `FLUME_SECRET` unset, so no process of flume's runs it and it
-/// cannot speak as its start
+/// through the record's file that `FLUME_RECORD` names, which asks flume
+/// host nothing, and the program the command names, found past the
+/// launcher itself on `PATH`, beside the one the start's record names,
+/// found the same way; its word, naming this process, written once. Where the start matched, this process
+/// becomes the program, its arguments whole: for a command, `FLUME_AGENT`,
+/// `FLUME_SECRET` and `FLUME_RECORD` unset, so no process of flume's runs
+/// it and it cannot speak as its start
 /// (a-commands-run-script-keeps-its-output-and-tells-its-exit), and
 /// `FLUME_PLACE_ID`, its place's id in flume's store, kept with
 /// `FLUME_PLACE` and `FLUME_STAGE`, and with `FLUME_CONFLICT_REVISION`
@@ -1673,16 +1737,15 @@ pub fn found_past(program: &str, path: &str, own: &Path) -> Option<PathBuf> {
 /// since no `ack exited` follows, and the launcher exits
 /// [`LAUNCH_REFUSED`] with its words
 /// (flume-runs-every-program-its-terminal-can-start-under-a-profile).
-fn launch_command(command: &[String], build: &dyn Fn() -> Result<Engine, String>) -> Outcome {
+fn launch_command(command: &[String]) -> Outcome {
     let refused = |reason: String| Outcome {
         text: format!("refused: {reason}"),
         usage: false,
         code: LAUNCH_REFUSED,
     };
-    let (Ok(identity), Ok(secret)) = (std::env::var(AGENT), std::env::var(SECRET)) else {
-        return refused(format!(
-            "flume ack launched runs only in a start flume made, and {AGENT} or {SECRET} is not set"
-        ));
+    let (identity, secret, file) = match own_start("launched", "a start flume made") {
+        Ok(own) => own,
+        Err(reason) => return refused(reason),
     };
     let Some((program, args)) = command.split_first() else {
         return refused("flume ack launched names no program".into());
@@ -1696,27 +1759,23 @@ fn launch_command(command: &[String], build: &dyn Fn() -> Result<Engine, String>
     };
     let becomes = find(program).unwrap_or_else(|| program.clone());
     let env: BTreeMap<String, String> = std::env::vars().collect();
-    let launched = build().and_then(|core| {
-        core.launched(
-            &identity,
-            &secret,
-            &env,
-            &becomes,
-            &find,
-            std::process::id(),
-        )
-    });
-    let launch = match launched {
-        Ok(launch) => launch,
+    let launched = flume_core::command::launched_here(
+        &file,
+        &identity,
+        &secret,
+        &env,
+        &becomes,
+        &find,
+        std::process::id(),
+    );
+    let (word, agent) = match launched {
+        Ok(launched) => launched,
         Err(reason) => return refused(reason),
     };
-    if let Some(unsettled) = flume_core::command::unsettled_of(&launch.word) {
+    if let Some(unsettled) = flume_core::command::unsettled_of(&word) {
         let mut reason = format!("{identity} began {}, so nothing was run", unsettled.words());
-        if launch.agent {
-            if let Err(why) = crate::served::settle(&crate::served::Settling {
-                place: launch.place.0.clone(),
-                on_quiet: false,
-            }) {
+        if agent {
+            if let Err(why) = settle_own() {
                 reason.push_str(&format!("; its place was not settled: {why}"));
             }
         }
@@ -1725,8 +1784,10 @@ fn launch_command(command: &[String], build: &dyn Fn() -> Result<Engine, String>
     use std::os::unix::process::CommandExt;
     let mut run = std::process::Command::new(&becomes);
     run.args(args);
-    if !launch.agent {
-        run.env_remove(AGENT).env_remove(SECRET);
+    if !agent {
+        run.env_remove(AGENT)
+            .env_remove(SECRET)
+            .env_remove(flume_core::RECORD_VARIABLE);
     }
     let error = run.exec();
     Outcome {
@@ -1736,29 +1797,31 @@ fn launch_command(command: &[String], build: &dyn Fn() -> Result<Engine, String>
     }
 }
 
-/// A printed start's lease held while `command` runs, the start found by
-/// its identity and secret before anything runs; the place settled at the
+/// A printed start's lease held while `command` runs, the start's record's
+/// file, which only its identity and secret open, read before anything
+/// runs; the place settled at the
 /// command's exit, whose code is the lease's exit
 /// (an-agent-lives-until-its-machine-sends-its-exit).
-fn ack_leased(command: &[String], build: &dyn Fn() -> Result<Engine, String>) -> Outcome {
+fn ack_leased(command: &[String]) -> Outcome {
     let refused = |reason: String| Outcome {
         text: format!("refused: {reason}"),
         usage: false,
         code: 1,
     };
-    let (Ok(identity), Ok(secret)) = (std::env::var(AGENT), std::env::var(SECRET)) else {
-        return refused(format!(
-            "flume ack leased runs only in a start flume printed, and {AGENT} or {SECRET} is not set"
-        ));
+    let (identity, secret, file) = match own_start("leased", "a start flume printed") {
+        Ok(own) => own,
+        Err(reason) => return refused(reason),
     };
     let Some((program, args)) = command.split_first() else {
         return refused("flume ack leased names no program".into());
     };
-    let (place, folder, named) =
-        match build().and_then(|core| core.lease_folder(&identity, &secret)) {
-            Ok(found) => found,
-            Err(reason) => return refused(reason),
-        };
+    let folder = match flume_core::read_record(&file, &identity, &Secret(secret)) {
+        Ok((folder, _)) => folder,
+        Err(reason) => return refused(reason),
+    };
+    let Some(named) = Identity::read(&identity) else {
+        return refused(format!("{identity} is no identity that flume gives"));
+    };
     let path = crate::profiles::terminal::printed::lease_path(&folder, &named);
     let mut run = std::process::Command::new(program);
     run.args(args);
@@ -1771,10 +1834,7 @@ fn ack_leased(command: &[String], build: &dyn Fn() -> Result<Engine, String>) ->
         Ok(code) => code,
         Err(reason) => return refused(reason),
     };
-    let text = match crate::served::settle(&crate::served::Settling {
-        place: place.0,
-        on_quiet: false,
-    }) {
+    let text = match settle_own() {
         Ok(()) => String::new(),
         Err(why) => format!("{identity} exited with {code}; its place was not settled: {why}"),
     };
@@ -1785,21 +1845,42 @@ fn ack_leased(command: &[String], build: &dyn Fn() -> Result<Engine, String>) ->
     }
 }
 
-/// A command's run's exit, recorded through the core with the start's
-/// secret, then flume host asked to settle the place it is of, as an
-/// agent's quiet asks it (no-terminal-settles-a-place).
-fn ack_exited(code: i32, build: &dyn Fn() -> Result<Engine, String>) -> Result<String, String> {
-    let (Ok(identity), Ok(secret)) = (std::env::var(AGENT), std::env::var(SECRET)) else {
-        return Err(format!(
-            "flume ack exited runs only in a command's run flume started, and {AGENT} or {SECRET} is not set"
-        ));
+/// A command's run's exit, left as a message in the place's own folder
+/// whether or not flume host answers, then flume host asked to settle the
+/// place it is of, which takes the message in first
+/// (no-terminal-settles-a-place). The process exits with `code`, as the
+/// command did, and says on its error stream where flume host did not take
+/// the ask.
+fn ack_exited(code: i32) -> Outcome {
+    let left = own_start("exited", "a command's run flume started").and_then(
+        |(identity, secret, file)| {
+            let (folder, _) = flume_core::read_record(&file, &identity, &Secret(secret))?;
+            let message = crate::messages::Message {
+                agent: identity.clone(),
+                said: crate::messages::Said::Exited(code),
+            };
+            crate::messages::leave(&folder, &message)?;
+            Ok(identity)
+        },
+    );
+    let identity = match left {
+        Ok(identity) => identity,
+        Err(reason) => {
+            return Outcome {
+                text: format!("refused: {reason}"),
+                usage: false,
+                code: 1,
+            }
+        }
     };
-    let place = build()?.exited(&identity, &secret, code)?;
-    crate::served::settle(&crate::served::Settling {
-        place: place.0,
-        on_quiet: false,
-    })?;
-    Ok(format!("{identity} exited with {code}"))
+    if let Err(why) = settle_own() {
+        eprintln!("flume ack exited: {why}");
+    }
+    Outcome {
+        text: format!("{identity} exited with {code}"),
+        usage: false,
+        code: u8::try_from(code.rem_euclid(256)).unwrap_or(1),
+    }
 }
 
 /// flume host asked to settle the place a message was recorded for, where

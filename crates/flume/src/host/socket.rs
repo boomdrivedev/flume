@@ -296,7 +296,11 @@ pub fn lacks(wants: &RoomWanted) -> v4::WaitingStageLacks {
         // A stream a live control paused for the stage's drive lacks its
         // resume, a want of its stream's that the socket's version 4 names
         // as the stream's.
-        RoomWanted::Paused { .. } => v4::WaitingStageLacks::Stream,
+        // Neither is known to be free where the drive's live controls could
+        // not be read.
+        RoomWanted::Paused { .. } | RoomWanted::ControlsUnread { .. } => {
+            v4::WaitingStageLacks::Stream
+        }
     }
 }
 

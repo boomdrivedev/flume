@@ -28,6 +28,9 @@ pub struct SettingsFile {
     /// The recipients' source with its file, whose path no event of a drive
     /// holds.
     pub recipients_from: Option<RecipientsFrom>,
+    /// The host's selector that gave the stream, with the folder that it
+    /// names.
+    pub selector: Option<SelectorMatch>,
     /// The intent with the folder of a base's repository.
     pub intent: Option<IntentKey>,
     /// The kind that the place's fixes are launched as, with its files.
@@ -41,6 +44,8 @@ pub struct SettingsFile {
     pub kind_from: Option<KindFrom>,
     /// Where the base's commit was read, none where the launch did not say.
     pub base_from: Option<BaseFrom>,
+    /// The head of the branch that the launch takes up.
+    pub take_up: Option<Revision>,
     /// The newest entry of the branch that the merge queue held at the
     /// launch.
     pub before: Option<String>,
@@ -102,6 +107,8 @@ pub struct ResumeFile {
     pub conversation: Option<Conversation>,
     /// The commit that the branch's head stood at.
     pub head: Option<Revision>,
+    /// What the run counts from, where it carries the stage's count.
+    pub counts: Option<Counted>,
 }
 
 /// `SessionAdded.declaration_file`: one session of a statechart's stage.

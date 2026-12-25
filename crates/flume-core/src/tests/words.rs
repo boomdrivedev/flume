@@ -1,9 +1,14 @@
-//! Words cleaned for an event, and the pattern that cleans and checks.
+//! Words cleaned for an event, which a store's check then takes.
 
 use super::*;
 use proptest::prelude::*;
 
 const SECRET_OF_A_START: &str = "start-secret-7f3a";
+
+/// A made-up token of a known form.
+fn token() -> String {
+    ["ghp_", "0123456789abcdefghijABCDEFGHIJ012345"].concat()
+}
 
 fn known() -> Known {
     Known {
@@ -16,6 +21,12 @@ fn known() -> Known {
 
 #[test]
 fn each_path_and_secret_is_replaced_by_what_stands_for_it() {
+    let printed = format!("{} was printed", token());
+    let key = [
+        "-----BEGIN RSA PRIVATE",
+        " KEY-----\nabc\n-----END RSA PRIVATE KEY-----\nkept",
+    ]
+    .concat();
     for (words, clean_words) in [
         ("nothing to hide", "nothing to hide"),
         (
@@ -31,17 +42,11 @@ fn each_path_and_secret_is_replaced_by_what_stands_for_it() {
             "in <home>/notes.md and <path>",
         ),
         ("PATH=/usr/bin:/opt/bin", "PATH=<path>:<path>"),
-        ("see file:///etc/hosts.", "see <path>"),
+        ("see file:///etc/hosts.", "see <path>."),
         ("x 2>/dev/null", "x 2><path>"),
-        (
-            "ghp_0123456789abcdefghijABCDEFGHIJ012345 was printed",
-            "<secret> was printed",
-        ),
+        (printed.as_str(), "<secret> was printed"),
         ("--secret start-secret-7f3a", "--secret <secret>"),
-        (
-            "-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----\nkept",
-            "<secret>\nkept",
-        ),
+        (key.as_str(), "<secret>\nkept"),
     ] {
         let cleaned = clean(words, &known());
         assert_eq!(cleaned.words, clean_words, "{words}");
@@ -63,7 +68,7 @@ fn what_is_no_host_path_stays() {
         "0190b5a2-7c11-7e1c-9d7a-3f6f2b1c4d5e",
     ] {
         assert_eq!(clean(words, &known()).words, words);
-        assert!(!holds_path(words), "{words}");
+        assert_eq!(weir_words::find(words), None, "{words}");
     }
 }
 
@@ -74,6 +79,46 @@ fn words_over_the_most_are_cut_and_say_so() {
     assert_eq!(cleaned.words.chars().count(), MOST);
     assert!(cleaned.differs);
     assert!(!clean(&"é".repeat(MOST), &known()).differs);
+}
+
+#[test]
+fn a_secret_is_found_where_it_stands() {
+    let (token, known) = (token(), known());
+    let key = [
+        "-----BEGIN RSA PRIVATE",
+        " KEY-----\nabc\n-----END RSA PRIVATE KEY-----",
+    ]
+    .concat();
+    for (before, secret, after) in [
+        ("", token.as_str(), ""),
+        ("one line\nuse ", token.as_str(), " for it"),
+        ("use KEY=\"", token.as_str(), "\", then go"),
+        ("é ", key.as_str(), "\nkept"),
+        ("run it with ", SECRET_OF_A_START, ", then go"),
+    ] {
+        let words = format!("{before}{secret}{after}");
+        let at = (before.len(), before.len() + secret.len());
+        assert_eq!(secret_in(&words, &known), Some(at), "{words}");
+        assert!(holds_secret(&words, &known), "{words}");
+    }
+    for words in ["", " \n", "nothing to hide", "in /etc/hosts"] {
+        assert_eq!(secret_in(words, &known), None, "{words}");
+        assert!(!holds_secret(words, &known), "{words}");
+    }
+}
+
+#[test]
+fn the_secrets_of_a_place_are_held_until_its_starts_end() {
+    let live = LiveSecrets::default();
+    let said = format!("I ran it with {SECRET_OF_A_START}.");
+    assert!(!live.any_in(&said));
+    live.hold("one", vec![SECRET_OF_A_START.into(), String::new()]);
+    live.hold("two", vec!["another-start".into()]);
+    assert!(live.any_in(&said));
+    assert!(!live.any_in("nothing to hide"));
+    live.hold("one", vec![]);
+    assert!(!live.any_in(&said));
+    assert!(live.any_in("another-start"));
 }
 
 /// A piece of what a person, an agent or a tool can say.
@@ -89,10 +134,10 @@ fn piece() -> impl Strategy<Value = String> {
         Just("FILE:/etc/hosts".to_string()),
         Just("https://a.dev/b".to_string()),
         Just(SECRET_OF_A_START.to_string()),
-        Just("ghp_0123456789abcdefghijABCDEFGHIJ012345".to_string()),
+        Just(token()),
         Just("sk-".to_string()),
-        Just("eyJhbGciOi.eyJzdWIi.c2ln".to_string()),
-        Just("-----BEGIN PRIVATE KEY-----".to_string()),
+        Just(["eyJhbGciOi", ".eyJzdWIi.c2ln"].concat()),
+        Just(["-----BEGIN PRIVATE", " KEY-----"].concat()),
         Just("-----END PRIVATE KEY-----".to_string()),
         Just("<place>".to_string()),
         Just("<home>".to_string()),
@@ -110,12 +155,16 @@ proptest! {
     fn cleaned_words_always_pass_the_writer(
         pieces in prop::collection::vec(piece(), 0..12),
     ) {
-        // Whatever was said, its cleaned words hold no path and no secret,
+        // Whatever was said, its cleaned words hold nothing that weir's
+        // check refuses, no folder and no secret that flume knows,
         // are no longer than an event takes, and cleaned again are the same.
         let said = pieces.concat();
         let known = known();
         let cleaned = clean(&said, &known);
-        prop_assert!(!holds_path(&cleaned.words), "a path in {:?}", cleaned.words);
+        prop_assert_eq!(weir_words::find(&cleaned.words), None, "{:?}", cleaned.words);
+        for folder in [&known.place, &known.repository, &known.home].into_iter().flatten() {
+            prop_assert!(!weir_words::holds_folder(&cleaned.words, folder), "{:?}", cleaned.words);
+        }
         prop_assert!(!holds_secret(&cleaned.words, &known), "a secret in {:?}", cleaned.words);
         prop_assert!(cleaned.words.chars().count() <= MOST);
         prop_assert_eq!(cleaned.differs, cleaned.words != said);

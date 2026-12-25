@@ -27,7 +27,7 @@
 use crate::base::{base_place, on_branch_in};
 use crate::fixes::fix_standing_in;
 use crate::hibernate::hibernation_claimed;
-use crate::machine::asks::runs::{CluesShown, NextStage, RoleRunOver, StallRead};
+use crate::machine::asks::runs::{role_run_over, CluesShown, NextStage, RoleRunOver, StallRead};
 use crate::pending::{forecasts, pending, waits_on_a_wake, BaseRead};
 use crate::start::Starts;
 use crate::{Answer, BaseSettles, Engine, Tidied};
@@ -223,7 +223,10 @@ impl Engine {
     /// and still stands.
     fn keep_watch(&self, watched: Watched) {
         for _ in 0..TRIES {
-            let read = self.store.read_host(&HostKey::Watch);
+            let read = match self.store.read_host_or_why(&HostKey::Watch) {
+                Ok(read) => read,
+                Err(why) => return self.log(&format!("the host's watch was not written: {why}")),
+            };
             if let Some(HostVersioned {
                 document: HostDocument::Watch(standing),
                 ..
@@ -234,12 +237,11 @@ impl Engine {
                 }
             }
             let at = read.map(|read| read.version);
-            if let Written::Written { .. } = self.store.write_host(
-                &HostKey::Watch,
-                at,
-                Some(&HostDocument::Watch(watched.clone())),
-            ) {
-                return;
+            let next = HostDocument::Watch(watched.clone());
+            match self.store.write_host_or_why(&HostKey::Watch, at, Some(&next)) {
+                Ok(Written::Written { .. }) => return,
+                Ok(Written::Moved) => {}
+                Err(why) => return self.log(&format!("the host's watch was not written: {why}")),
             }
         }
         self.log(&format!(
@@ -252,9 +254,16 @@ impl Engine {
     /// still names its `began` and its command: a watch another settle
     /// wrote since is that settle's to end.
     fn end_watch(&self, watched: &Watched) {
+        let unwritten = |why: String| {
+            self.log(&format!(
+                "the end of the host's watch was not written: {why}"
+            ));
+        };
         for _ in 0..TRIES {
-            let Some(read) = self.store.read_host(&HostKey::Watch) else {
-                return;
+            let read = match self.store.read_host_or_why(&HostKey::Watch) {
+                Ok(Some(read)) => read,
+                Ok(None) => return,
+                Err(why) => return unwritten(why),
             };
             let HostDocument::Watch(standing) = read.document else {
                 return;
@@ -266,17 +275,14 @@ impl Engine {
                 ended: Some(self.host.now()),
                 ..standing
             };
-            if let Written::Written { .. } = self.store.write_host(
-                &HostKey::Watch,
-                Some(read.version),
-                Some(&HostDocument::Watch(ended)),
-            ) {
-                return;
+            let (at, next) = (Some(read.version), HostDocument::Watch(ended));
+            match self.store.write_host_or_why(&HostKey::Watch, at, Some(&next)) {
+                Ok(Written::Written { .. }) => return,
+                Ok(Written::Moved) => {}
+                Err(why) => return unwritten(why),
             }
         }
-        self.log(&format!(
-            "the end of the host's watch was not written: its version moved {TRIES} times"
-        ));
+        unwritten(format!("its version moved {TRIES} times"));
     }
 
     /// The host's watch as it is held, none where none is held, a host's
@@ -827,7 +833,7 @@ impl Engine {
         if !due(held) {
             return false;
         }
-        let words = crate::start::due_words(&held.stages[index]);
+        let words = crate::acts::untaken_words(&held.stages[index]);
         // The place may have moved since `held` was read.
         if !self.store.read(id).is_some_and(|read| due(&read.state)) {
             return false;
@@ -871,9 +877,13 @@ impl Engine {
     /// again, so a settle beside this one that moved it on is not undone.
     fn run_over(&self, id: &PlaceId) -> bool {
         self.record(id);
+        let Some(read) = self.store.read(id).filter(|read| role_run_over(&read.state)) else {
+            return false;
+        };
+        let head = self.kept_head(&read.state.place);
         // Where the store refuses the write, the run stays live, and the
         // next settle reads it again.
-        self.ask(id, RoleRunOver).unwrap_or(false)
+        self.ask(id, RoleRunOver { head }).unwrap_or(false)
     }
 
     /// A place whose launching command is gone while it was made: what

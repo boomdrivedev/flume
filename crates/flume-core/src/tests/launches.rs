@@ -18,7 +18,10 @@ fn a_places_launch_and_its_end_are_listed() {
     let LaunchOrEnd::Launch(launch) = &launches[0].facts else {
         panic!("{launches:?}");
     };
-    assert_eq!((launch.name.as_str(), launch.base.as_str()), ("one", "main"));
+    assert_eq!(
+        (launch.name.as_str(), launch.base.as_str()),
+        ("one", "main")
+    );
     let dropped = world.engine().drop_place(&place, true);
     assert!(dropped.refusal().is_none(), "{dropped:?}");
     let (ends, _) = read(last);

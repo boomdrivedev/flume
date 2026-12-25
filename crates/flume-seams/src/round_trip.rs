@@ -275,6 +275,8 @@ pub(crate) fn held() -> HeldState {
         place: PlaceRecord {
             params: None,
             claims_origin: None,
+            launch_id: None,
+            take_up: None,
             id: PlaceId::new("/r/places/bump--one"),
             repository: "/r".into(),
             address: Some("acme/acme".into()),
@@ -3996,6 +3998,7 @@ fn every_ends_key_round_trips() {
             EndOf::Over {
                 over: Over::Dropped,
                 words: None,
+                head: None,
             },
             "over/dropped",
         ),
@@ -4003,6 +4006,7 @@ fn every_ends_key_round_trips() {
             EndOf::Over {
                 over: Over::Done,
                 words: None,
+                head: None,
             },
             "over/done",
         ),
@@ -4044,6 +4048,7 @@ fn every_ends_key_round_trips() {
     let dropped = EndOf::Over {
         over: Over::Dropped,
         words: None,
+        head: None,
     };
     assert_eq!(
         serde_json::to_value(&dropped).expect("written"),
@@ -4054,7 +4059,8 @@ fn every_ends_key_round_trips() {
     assert_eq!(
         EndOf::Over {
             over: Over::Done,
-            words: None
+            words: None,
+            head: None
         }
         .key(),
         "over done"
@@ -5044,6 +5050,7 @@ fn whom_each_end_is_pending_for() {
         end(EndOf::Over {
             over: Over::Dropped,
             words: None,
+            head: None,
         }),
     ];
     let place = state.place.clone();
@@ -5252,7 +5259,6 @@ fn the_hosts_own_documents_and_their_keys() {
         document: HostDocument::Kept(KeptBranch {
             kind: "fix".into(),
             name: "one".into(),
-            place: PlaceId::new("/r/places/fix--one"),
             head: Revision::new("5598233e9f0c2b3a5598233e9f0c2b3a5598233e"),
             kept_at: 47_400,
         }),

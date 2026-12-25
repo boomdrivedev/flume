@@ -297,30 +297,41 @@ fn take(engine: &Engine, place: &PlaceId, id: &str, message: &Message) -> Result
 }
 
 /// Takes in the messages of `place`, or of every place where it is none, and
-/// says by `say` each that was refused, each that waits, and each that does
-/// not read, once while flume host runs.
+/// says by `say` each that was refused, and each that waits or does not
+/// read, once while flume host runs.
 pub fn take_in_every(engine: &Engine, place: Option<&PlaceId>, say: &Say) {
-    static UNREAD: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+    static STANDS: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+    let once = |words: String| {
+        let new = STANDS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(words.clone());
+        if new {
+            say(&words);
+        }
+    };
     let places = match place {
         Some(place) => vec![place.clone()],
-        None => engine.place_ids(),
+        None => match engine.place_ids() {
+            Ok(places) => places,
+            Err(why) => {
+                once(format!("the hooks' messages wait for the next look: {why}"));
+                return;
+            }
+        },
     };
     for place in places {
         let taken = take_in(engine, &place);
         for words in &taken.refused {
-            say(&format!("a hook's message was refused and removed: {words}"));
+            say(&format!(
+                "a hook's message was refused and removed: {words}"
+            ));
         }
         if let Some(words) = &taken.waits {
-            say(&format!("a hook's message waits for the next look: {words}"));
+            once(format!("a hook's message waits for the next look: {words}"));
         }
-        for words in taken.unread {
-            let new = UNREAD
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .insert(words.clone());
-            if new {
-                say(&format!("a file is no hook's message, and stays: {words}"));
-            }
+        for words in &taken.unread {
+            once(format!("a file is no hook's message, and stays: {words}"));
         }
     }
 }

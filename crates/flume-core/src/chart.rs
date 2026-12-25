@@ -88,7 +88,7 @@ impl Engine {
             _ => false,
         };
         if goes_on && starts {
-            return self.start_due(id, index, crate::start::due_words(stage));
+            return self.start_due(id, index, crate::acts::untaken_words(stage));
         }
         if goes_on
             && !command
@@ -371,6 +371,8 @@ impl Engine {
         let decisions = weir_engine::decisions(&charts.chart, &charts.templates, &tick.next)
             .map(|standing| DecisionHeld::of(&standing))
             .unwrap_or_default();
+        let ends_run = over && !chart.over && held.role.is_some() && !held.place.kind.lands;
+        let kept = ends_run.then(|| self.kept_head(&held.place)).flatten();
         let started = self.ask(
             id,
             ChartTicked {
@@ -385,6 +387,7 @@ impl Engine {
                 commands,
                 planned,
                 head,
+                kept,
             },
         );
         // Nothing of this tick was written where another settle's tick

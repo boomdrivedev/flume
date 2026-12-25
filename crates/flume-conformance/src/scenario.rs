@@ -31,12 +31,19 @@ impl<H: ?Sized> Scenario<H> {
 }
 
 /// Runs each scenario over a fresh harness, and gives each failure with
-/// the scenario's name.
+/// the scenario's name. A scenario in which a place would change as no event
+/// says fails, whatever it comes to.
 pub fn failures<H>(scenarios: &[Scenario<H>], fresh: impl Fn() -> H) -> Vec<(String, String)> {
     scenarios
         .iter()
         .filter_map(|scenario| {
-            (scenario.run)(&fresh())
+            flume_fakes::unsaid_changes();
+            let came = (scenario.run)(&fresh());
+            let unsaid = flume_fakes::unsaid_changes();
+            came.and_then(|()| match unsaid.is_empty() {
+                true => Ok(()),
+                false => Err(unsaid.join("; ")),
+            })
                 .err()
                 .map(|failure| (scenario.name.to_string(), failure))
         })
@@ -168,6 +175,8 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
         place: PlaceRecord {
             params: None,
             claims_origin: None,
+            launch_id: None,
+            take_up: None,
             notes_of: None,
             id: id.clone(),
             repository: repository.into(),

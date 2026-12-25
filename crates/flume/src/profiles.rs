@@ -569,6 +569,14 @@ impl Place for BoundPlace {
         }
     }
 
+    fn unmerged_head(&self, repository: &str, branch: &str, base: &str) -> Option<Revision> {
+        match self.data(base, None) {
+            Ok(data) => self.bound(data).unmerged_head(repository, branch, base),
+            // Nothing judges the branch, so it is kept.
+            Err(_) => git_worktree::branch_head(repository, branch),
+        }
+    }
+
     /// The checkouts of a standing role take no readiness and no teardown.
     /// So the profile reads nothing of the merge queue's for them
     /// (a-place-is-made-ready-only-by-its-merge-queues-equipping).
@@ -1010,8 +1018,17 @@ pub async fn drive_store(
     drive: &str,
     attached: Option<weir_resident::sync::Attached>,
     tasks: &weir_resident::tasks::Tasks,
+    live: Arc<flume_core::machine::words::LiveSecrets>,
 ) -> Result<drive::livestore::LiveStoreDrive, String> {
-    opened(folders, drive, drive::livestore::DRIVE, attached, tasks).await
+    opened(
+        folders,
+        drive,
+        drive::livestore::DRIVE,
+        attached,
+        tasks,
+        live,
+    )
+    .await
 }
 
 /// The computer's own store, `flume_host`, which holds the events of
@@ -1021,6 +1038,7 @@ pub async fn drive_store(
 pub async fn host_store(
     folders: &weir_resident::store::Folders,
     tasks: &weir_resident::tasks::Tasks,
+    live: Arc<flume_core::machine::words::LiveSecrets>,
 ) -> Result<drive::livestore::LiveStoreDrive, String> {
     opened(
         folders,
@@ -1028,17 +1046,33 @@ pub async fn host_store(
         drive::livestore::HOST,
         None,
         tasks,
+        live,
     )
     .await
 }
 
-/// Opens the store of `drive`, which holds what `holds` says.
+/// The folders of this computer that flume knows as it opens a store, none of
+/// which an event may hold but in a field for a path: its user's home, and
+/// flume's data folder and state folder.
+fn known_folders(folders: &weir_resident::store::Folders) -> Vec<String> {
+    [&folders.data, &folders.state]
+        .into_iter()
+        .map(|folder| folder.to_string_lossy().into_owned())
+        .chain(std::env::var("HOME"))
+        .collect()
+}
+
+/// Opens the store of `drive`, which holds what `holds` says. Its commit
+/// refuses an event that holds a secret, or a path of this computer in a
+/// field that is for none
+/// (each-event-of-a-place-holds-its-own-facts).
 async fn opened(
     folders: &weir_resident::store::Folders,
     drive: &str,
     holds: drive::livestore::Holds,
     attached: Option<weir_resident::sync::Attached>,
     tasks: &weir_resident::tasks::Tasks,
+    live: Arc<flume_core::machine::words::LiveSecrets>,
 ) -> Result<drive::livestore::LiveStoreDrive, String> {
     let mut opening = weir_resident::store::Opening::new(
         folders,
@@ -1049,6 +1083,9 @@ async fn opened(
         weir_resident::store::Build::new(crate::version::REVISION, crate::version::BUILD),
     );
     opening.attached = attached;
+    opening.fields = (holds.fields)();
+    opening.fields.folders = known_folders(folders);
+    opening.fields.own = Some(Arc::new(drive::livestore::LiveStarts(live)));
     let open = weir_resident::store::open(opening, tasks.tracker(), tasks.token().child_token())
         .await
         .map_err(|error| error.to_string())?;
@@ -1095,34 +1132,70 @@ pub fn hook_reads_input(event: &str) -> bool {
 }
 
 /// What the agent program's hook for `event` answers to `input`, in the
-/// agent that this process's environment names. The hook builds the core
-/// with `build` where it needs one. Outside an agent that flume started,
-/// only SessionStart's hook answers, with what waits on the session that
-/// the terminal names.
-pub fn hook(event: &str, input: &str, build: &dyn Fn() -> Result<Engine, String>) -> String {
-    agent::claude::hook::hook(
+/// agent that this process's environment names, and why flume host did not
+/// answer the hook, where it did not. What the hook has to say it leaves as
+/// a message in the place's own folder ([`crate::messages`]). What it needs
+/// of the core `asks` gives, as [`hook_answered`] does. Outside an agent
+/// that flume started, only SessionStart's hook answers, with what waits on
+/// the session that the terminal names.
+pub fn hook(
+    event: &str,
+    input: &str,
+    asks: &dyn Fn() -> Result<String, String>,
+) -> (String, Option<String>) {
+    let start = agent::claude::hook::Start::of_process();
+    let text = agent::claude::hook::hook_asking(event, input, &start, asks);
+    (text, start.why_unanswered())
+}
+
+/// What the hook for `event` with `input` needs of the core that `build`
+/// gives, for the caller whose command runs on this thread
+/// ([`crate::commands::asked::var`]). It writes nothing.
+pub fn hook_answered(
+    event: &str,
+    input: &str,
+    build: &dyn Fn() -> Result<Engine, String>,
+) -> Result<String, String> {
+    let env = crate::commands::asked::names()
+        .into_iter()
+        .filter_map(|name| Some((name.to_string(), crate::commands::asked::var(name)?)))
+        .collect();
+    agent::claude::hook::answered(
         event,
         input,
-        &agent::claude::hook::Start::of_process(),
+        &agent::claude::hook::Start::of(env, None),
         build,
     )
 }
 
-/// The started ack of the agent that this process's environment names.
-/// The ack carries the agent's session, transcript, source and plugin
-/// version, and measures the transcript's length. flume takes the ack only
-/// where the start's record matches it. Where the start resumes a session,
-/// the match includes that session
+/// Writes what a hook of the start `agent` said in the message `id` to the
+/// record in the place's own `folder`, as its program's profile keeps it.
+/// Whether the core is to take the account's reading from the record now.
+pub fn take_said(
+    folder: &str,
+    agent: &str,
+    id: &str,
+    said: &serde_json::Value,
+) -> Result<bool, crate::messages::Untaken> {
+    agent::claude::hook::take(folder, agent, id, said)
+}
+
+/// The started ack of the agent that this process's environment names, and
+/// why flume host did not hear of it, where it did not. The ack carries the
+/// agent's session, transcript, source and plugin version, and measures the
+/// transcript's length. It is left for flume host only where the start's
+/// record matches it. Where the start resumes a session, the match includes
+/// that session
 /// (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
 pub fn ack_started(
     session: &str,
     transcript: &str,
     source: &str,
     plugin_version: &str,
-    build: &dyn Fn() -> Result<Engine, String>,
-) -> Result<String, String> {
-    agent::claude::hook::ack_started(
-        &agent::claude::hook::Start::of_process(),
+) -> (Result<String, String>, Option<String>) {
+    let start = agent::claude::hook::Start::of_process();
+    let acked = agent::claude::hook::ack_started(
+        &start,
         &agent::claude::record::Started {
             session_id: session.into(),
             transcript_path: transcript.into(),
@@ -1130,31 +1203,23 @@ pub fn ack_started(
             plugin_version: plugin_version.into(),
             from: 0,
         },
-        build,
-    )
+    );
+    (acked, start.why_unanswered())
 }
 
 /// The received ack of the agent that this process's environment names,
-/// with the digest of the submitted prompt
+/// with the digest of the submitted prompt, and why flume host did not hear
+/// of it, where it did not
 /// (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
-/// At the start's first prompt, flume refuses the ack where the session's
+/// At the start's first prompt, the ack is refused where the session's
 /// mode, in its program's word, differs from the start's recorded mode
 /// (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word,
 /// an-agents-mode-is-one-of-flumes-four-or-its-programs-own-mapped-exactly).
-pub fn ack_received(
-    digest: &str,
-    mode: Option<&str>,
-    build: &dyn Fn() -> Result<Engine, String>,
-) -> Result<String, String> {
-    agent::claude::hook::ack_received(
-        &agent::claude::hook::Start::of_process(),
-        digest,
-        mode,
-        "",
-        "",
-        build,
-    )
-    .map_err(agent::claude::hook::Unacked::words)
+pub fn ack_received(digest: &str, mode: Option<&str>) -> (Result<String, String>, Option<String>) {
+    let start = agent::claude::hook::Start::of_process();
+    let acked = agent::claude::hook::ack_received(&start, digest, mode, "", "")
+        .map_err(agent::claude::hook::Unacked::words);
+    (acked, start.why_unanswered())
 }
 
 #[cfg(test)]

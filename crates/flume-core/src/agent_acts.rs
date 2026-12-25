@@ -196,6 +196,19 @@ impl Engine {
             .is_ok_and(|terminal| terminal.sends())
     }
 
+    /// Each place that this computer's own store registers, or why the store
+    /// cannot be read.
+    pub fn place_ids(&self) -> Result<Vec<PlaceId>, String> {
+        self.store.places()
+    }
+
+    /// The own folder of `place`, for flume host's own look at what the
+    /// place's hooks left there
+    /// (a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it).
+    pub fn place_folder(&self, place: &PlaceId) -> String {
+        self.store.folder(place)
+    }
+
     /// The place's own folder, where the agent of the live current start
     /// `identity` names keeps its record, given only with that start's
     /// secret: the folder an agent program's acks and marks are written

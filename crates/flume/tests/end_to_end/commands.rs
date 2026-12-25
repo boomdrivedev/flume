@@ -384,6 +384,9 @@ impl Place for Inside {
     ) -> BranchRemoved {
         self.0.remove_branch(repository, branch, base, ended_at)
     }
+    fn unmerged_head(&self, repository: &str, branch: &str, base: &str) -> Option<Revision> {
+        self.0.unmerged_head(repository, branch, base)
+    }
     fn make_checkouts(&self, location: &str, checkouts: &[Checkout]) -> MakeOutcome {
         self.0.make_checkouts(location, checkouts)
     }
@@ -2585,6 +2588,7 @@ fn a_read_of_launches_and_ends_through_the_binary() {
                     "outcome": "dropped",
                     "commit": null,
                     "ended_at": facts.ended.as_ref().expect("the fix's end").ended_at,
+                    "reason": "its caller dropped it",
                 },
             },
         ]),
@@ -4276,7 +4280,8 @@ fn a_launcher_that_finds_its_start_otherwise_runs_nothing() {
         &repository.dir,
         &bin,
         &format!(
-            "FLUME_AGENT='{identity}' FLUME_SECRET=not-its-secret {} ack launched -- amp",
+            "FLUME_AGENT='{identity}' FLUME_SECRET=not-its-secret FLUME_RECORD='{}' {} ack launched -- amp",
+            flume_core::record_path(&host.folder(&three), &identity),
             env!("CARGO_BIN_EXE_flume")
         ),
     );
@@ -4471,6 +4476,15 @@ fn an_exit_is_recorded_and_the_place_settled() {
             .contains("the move committed"),
         "the output was not kept whole"
     );
+    // The exit is a message, which flume host takes in before it settles.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !ran_in.join("exit.json").exists() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the exit was not taken in"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
     let exit = std::fs::read_to_string(ran_in.join("exit.json")).expect("the exit recorded");
     assert_eq!(
         serde_json::from_str::<Value>(&exit).expect("the exit's JSON"),
@@ -4550,6 +4564,23 @@ fn printed_start(host: &Host, place: &str) -> (String, String, PathBuf) {
     (value("FLUME_AGENT"), value("FLUME_SECRET"), env_file)
 }
 
+/// The variables beside its identity and secret that a printed start's
+/// environment file gives and `flume ack leased` reads: its record's file
+/// and its place.
+fn start_variables(env_file: &Path) -> Vec<(&'static str, String)> {
+    let text = std::fs::read_to_string(env_file).expect("the environment");
+    ["FLUME_RECORD", "FLUME_PLACE"]
+        .into_iter()
+        .map(|name| {
+            let value = text
+                .lines()
+                .find_map(|line| line.strip_prefix(&format!("{name}=")))
+                .unwrap_or_else(|| panic!("no {name} in the start's environment"));
+            (name, value.trim_matches('\'').to_string())
+        })
+        .collect()
+}
+
 /// The lease beside the printed start's environment file.
 fn lease_beside(env_file: &Path) -> PathBuf {
     let text = env_file.to_string_lossy();
@@ -4575,10 +4606,16 @@ fn a_leased_command_holds_and_ends_its_lease() {
     let lease = lease_beside(&env_file);
     let copy = host.scratch.path("lease-copy");
     let script = format!("cp '{}' '{}'; exit 4", lease.display(), copy.display());
+    let more = start_variables(&env_file);
+    let mut env = vec![
+        ("FLUME_AGENT", agent.as_str()),
+        ("FLUME_SECRET", secret.as_str()),
+    ];
+    env.extend(more.iter().map(|(name, value)| (*name, value.as_str())));
     let ran = host.flume(
         &repository.dir,
         &["ack", "leased", "--", "/bin/sh", "-c", &script],
-        &[("FLUME_AGENT", &agent), ("FLUME_SECRET", &secret)],
+        &env,
     );
     assert_eq!(ran.code, 4, "{}", ran.text);
     assert!(!ran.text.contains("not settled"), "{}", ran.text);
@@ -4617,10 +4654,12 @@ fn a_leased_command_holds_its_lease_through_an_interrupt() {
         go = go.display(),
     );
     let words = ["ack", "leased", "--", "/bin/sh", "-c", &script];
-    let env = [
+    let more = start_variables(&env_file);
+    let mut env = vec![
         ("FLUME_AGENT", agent.as_str()),
         ("FLUME_SECRET", secret.as_str()),
     ];
+    env.extend(more.iter().map(|(name, value)| (*name, value.as_str())));
     let env = launch_env(&words, &env);
     let mut command = host.command(
         Path::new(env!("CARGO_BIN_EXE_flume")),
@@ -4676,10 +4715,16 @@ fn a_leased_command_with_another_secret_runs_nothing() {
     let place = host.place_of(&repository, "fix--one");
     let (agent, _, env_file) = printed_start(&host, &place);
     let made = host.scratch.path("ran");
+    let more = start_variables(&env_file);
+    let mut env = vec![
+        ("FLUME_AGENT", agent.as_str()),
+        ("FLUME_SECRET", "another secret"),
+    ];
+    env.extend(more.iter().map(|(name, value)| (*name, value.as_str())));
     let ran = host.flume(
         &repository.dir,
         &["ack", "leased", "--", "touch", &made.to_string_lossy()],
-        &[("FLUME_AGENT", &agent), ("FLUME_SECRET", "another secret")],
+        &env,
     );
     assert_ne!(ran.code, 0, "{}", ran.text);
     assert!(ran.text.contains("secret"), "{}", ran.text);

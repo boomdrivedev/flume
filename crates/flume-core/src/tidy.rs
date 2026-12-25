@@ -381,7 +381,7 @@ impl Engine {
 
     /// The record of the place's branch, kept by remove-branch, written
     /// under its repository and branch at the version read, with the
-    /// place's kind and name, the place, the branch's head and the time; or
+    /// place's kind and name, the branch's head and the time; or
     /// why it was not written
     /// (one-live-place-for-each-repository-kind-and-name).
     fn record_kept(&self, place: &PlaceRecord) -> Result<(), String> {
@@ -396,12 +396,12 @@ impl Engine {
         let record = HostDocument::Kept(KeptBranch {
             kind: place.kind.name.clone(),
             name: place.name.clone(),
-            place: place.id.clone(),
             head,
             kept_at: self.host.now(),
         });
-        let at = self.store.read_host(&key).map(|read| read.version);
-        match self.store.write_host(&key, at, Some(&record)) {
+        let at = self.store.read_host_or_why(&key)?;
+        let at = at.map(|read| read.version);
+        match self.store.write_host_or_why(&key, at, Some(&record))? {
             Written::Written { .. } => Ok(()),
             Written::Moved => Err(format!("{key} moved while it was written")),
         }
@@ -417,13 +417,17 @@ impl Engine {
             repository: place.repository.clone(),
             branch: place.branch.clone(),
         };
-        let Some(at) = self.store.read_host(&key).map(|read| read.version) else {
-            return;
-        };
-        if let Written::Moved = self.store.write_host(&key, Some(at), None) {
-            self.log(&format!(
-                "{key} was not removed with its branch: it moved while it was removed"
-            ));
+        let removed = self.store.read_host_or_why(&key).and_then(|read| {
+            let Some(at) = read.map(|read| read.version) else {
+                return Ok(());
+            };
+            match self.store.write_host_or_why(&key, Some(at), None)? {
+                Written::Written { .. } => Ok(()),
+                Written::Moved => Err("it moved while it was removed".to_string()),
+            }
+        });
+        if let Err(why) = removed {
+            self.log(&format!("{key} was not removed with its branch: {why}"));
         }
     }
 

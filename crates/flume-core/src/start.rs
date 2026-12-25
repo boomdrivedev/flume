@@ -13,11 +13,10 @@
 use crate::accounts::{Choice, Programs};
 use crate::batch::Carries;
 use crate::machine::asks::runs::{
-    AgentOpened, AgentOpening, Claimed, DialogHeld, LeftDue, NotOpened, OpenUnanswered,
+    AgentOpened, AgentOpening, Claimed, DialogHeld, NotOpened, OpenUnanswered,
     OpeningEnded, PromptOf, PromptRead, RunClaimed, RunFailed, RunOf, RunOpened, RunOpening,
-    StageClaimed, StartEnded, StartEnds, WaitDue,
+    StageClaimed, StartEnded, StartEnds,
 };
-use crate::machine::decide::Decides;
 use crate::open_sessions::told;
 use crate::prompt::{
     after_roles, asks, group_text, may_name, notes_path, render, session_part, way_to_stop_short,
@@ -50,6 +49,9 @@ pub(crate) enum Claim {
 pub(crate) struct RunClaim {
     identity: Identity,
     secret: Secret,
+    /// What the run is to run under, which its launcher and its script's
+    /// end read from its file.
+    record: StartRecord,
     /// The words of its hold, which its terminal runs its program after.
     hold: Vec<String>,
     place: PlaceRef,
@@ -293,25 +295,11 @@ pub(crate) fn holding(held: &HeldState, index: usize) -> Option<(usize, String)>
 /// Takes the stage out of its wait for room, its words and its carry
 /// gone with it, so the write that does so ends the wait in flume's store
 /// (a-wait-for-room-begins-and-ends-in-the-store-with-the-write-that-makes-or-ends-it).
-/// So is what a stage not reached kept of a wait that the store refused
-/// ([`Engine::wait_or_due`]). Any other stage is left as it stands.
+/// Any other stage is left as it stands.
 pub(crate) fn end_wait(stage: &mut StageHeld) {
-    if matches!(
-        stage.state,
-        StageState::WaitingForRoom | StageState::NotReached
-    ) {
+    if stage.state == StageState::WaitingForRoom {
         stage.state = StageState::NotReached;
         stage.room = None;
-    }
-}
-
-/// The words that a settle starts a stage not reached with: those of the
-/// wait that the store refused, where the stage kept it
-/// ([`Engine::wait_or_due`]), else what a retry gave that no agent read.
-pub(crate) fn due_words(stage: &StageHeld) -> Option<String> {
-    match &stage.room {
-        Some(room) => room.words.clone(),
-        None => crate::acts::untaken_words(stage),
     }
 }
 
@@ -1180,7 +1168,6 @@ impl Engine {
                 // The store refused the events of the claim's write, a wait
                 // for room's among them, so nothing of it is written.
                 Err(why) => {
-                    self.leave_due(id, index);
                     claimed = Err(Start::Unrecorded(format!(
                         "{why}; the stage starts again at the next settle"
                     )));
@@ -1245,40 +1232,6 @@ impl Engine {
             }
         }
         claimed
-    }
-
-    /// Asks `wait`, which leaves the stage at `index` waiting for room with
-    /// what its start is to carry. Where flume's store refuses the begin of
-    /// that wait, the stage is written not reached instead, with the same
-    /// `room`: no wait of it begins in the store, and its start, this act's
-    /// or a later settle's, still carries what the wait held and still waits
-    /// beside an agent left in its pane
-    /// (a-wait-for-room-begins-and-ends-in-the-store-with-the-write-that-makes-or-ends-it,
-    /// flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
-    pub(crate) fn wait_or_due<A: Decides<Told = ()> + Clone>(
-        &self,
-        id: &PlaceId,
-        index: usize,
-        wait: A,
-    ) {
-        if self.ask_or_why(id, wait.clone()).is_ok() {
-            return;
-        }
-        let wait = Box::new(wait.into());
-        self.ask(id, WaitDue { index, wait });
-    }
-
-    /// Leaves the stage at `index`, whose start and whose wait for room
-    /// flume's store both refused, not reached and current, with no wait
-    /// written, so the next settle starts it, whichever act started it
-    /// (an-act-is-done-only-after-its-event-is-committed,
-    /// a-wait-for-room-begins-and-ends-in-the-store-with-the-write-that-makes-or-ends-it).
-    /// What the stage's `room` holds, it keeps ([`Engine::wait_or_due`]).
-    /// A stage that waits already is left waiting, and a launch's first
-    /// stage as the launch left it, which a settle starts too
-    /// (a-settle-starts-a-live-places-first-stage-that-its-launch-did-not-start).
-    fn leave_due(&self, id: &PlaceId, index: usize) {
-        self.ask(id, LeftDue { index });
     }
 
     /// Starts the stage at `index` and answers whether its state changed: a
@@ -1367,6 +1320,7 @@ impl Engine {
             claimed = Ok(Claim::Run(Box::new(RunClaim {
                 identity: opening.identity,
                 secret: opening.secret,
+                record: opening.start_record,
                 hold: opening.hold.words,
                 place: opening.of.place.place_ref(),
                 place_id: opening.of.place_id,
@@ -1474,20 +1428,20 @@ impl Engine {
             &secret,
             &text,
         );
-        // An agent whose profile builds started compares itself with its
-        // start's record, which stands in a file before the agent opens, so
-        // its word waits on no answer of flume host
+        // The start's record stands in a file before the agent opens, so
+        // whatever speaks for the start finds the place's folder and compares
+        // itself with no answer of flume host
         // (flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it).
-        // Any other has its program run through flume's launcher, which
+        // An agent whose profile builds started compares itself. Any other
+        // has its program run through flume's launcher, which
         // checks the start, writes its word with the process it becomes, and
         // becomes the program
         // (flume-runs-every-program-its-terminal-can-start-under-a-profile).
-        if agent.parts().builds(Part::Started) {
-            let path = record_path(&folder, &identity);
-            let text = serde_json::to_string(&record).expect("a start's record is JSON");
-            command.env.insert(RECORD_VARIABLE.into(), path.clone());
-            command.files.insert(path, text);
-        } else {
+        let path = record_path(&folder, &identity);
+        let text = serde_json::to_string(&record).expect("a start's record is JSON");
+        command.env.insert(RECORD_VARIABLE.into(), path.clone());
+        command.files.insert(path, text);
+        if !agent.parts().builds(Part::Started) {
             command.launcher = vec![
                 self.host.launcher(),
                 "ack".into(),
@@ -1571,10 +1525,11 @@ impl Engine {
         }
     }
 
-    /// Runs a claimed command's run. It writes the run's script as the
-    /// command's one file in the place's own folder, readable by the
-    /// host's user alone. It asks the stream's terminal to run `/bin/sh`
-    /// with the script's path, under `FLUME_AGENT`, `FLUME_SECRET`,
+    /// Runs a claimed command's run. It writes the run's script and the
+    /// start's record as the command's files in the place's own folder,
+    /// readable by the host's user alone. It asks the stream's terminal to run `/bin/sh`
+    /// with the script's path, under `FLUME_RECORD`, the record's file,
+    /// `FLUME_AGENT`, `FLUME_SECRET`,
     /// `FLUME_PLACE`, `FLUME_PLACE_ID`, the place's id in flume's store,
     /// and `FLUME_STAGE`, and under `FLUME_CONFLICT_REVISION`, the base's
     /// revision that the merge queue tested against, only where the claim
@@ -1586,6 +1541,7 @@ impl Engine {
         let RunClaim {
             identity,
             secret,
+            record,
             hold,
             place,
             place_id,
@@ -1598,8 +1554,11 @@ impl Engine {
         let ran = crate::command::run_folder(&folder, &identity);
         let script = format!("{ran}/{}", crate::command::SCRIPT);
         let text = crate::command::run_script(&self.host.launcher(), &ran, &words);
+        let recorded = record_path(&folder, &identity);
+        let record = serde_json::to_string(&record).expect("a start's record is JSON");
         let mut env = run_variables(&place_id, conflict.as_ref());
         env.extend([
+            (RECORD_VARIABLE.to_string(), recorded.clone()),
             (
                 crate::start_record::AGENT_VARIABLE.to_string(),
                 identity.to_string(),
@@ -1618,7 +1577,7 @@ impl Engine {
             program: "/bin/sh".into(),
             args: vec![script.clone()],
             env,
-            files: BTreeMap::from([(script, text)]),
+            files: BTreeMap::from([(script, text), (recorded, record)]),
             hold,
             ..AgentCommand::default()
         };

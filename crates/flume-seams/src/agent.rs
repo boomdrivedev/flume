@@ -49,6 +49,31 @@ impl fmt::Display for Identity {
     }
 }
 
+impl Identity {
+    /// The identity that `word` gives, as flume writes one:
+    /// `flume:<repository>:<place>:<stage>:<start>` for a start and
+    /// `flume:<repository>:<place>:<stage>:<start>.<resume>` for a resume of
+    /// it. None where flume writes the identity it gives in another way
+    /// (each-agent-carries-an-identity-that-no-other-live-agent-carries).
+    pub fn read(word: &str) -> Option<Identity> {
+        let (repository, rest) = word.strip_prefix("flume:")?.split_once(':')?;
+        let (rest, start) = rest.rsplit_once(':')?;
+        let (place, stage) = rest.rsplit_once(':')?;
+        let (start, resume) = match start.split_once('.') {
+            Some((start, resume)) => (start, resume.parse().ok()?),
+            None => (start, 0),
+        };
+        let identity = Identity {
+            repository: repository.into(),
+            place: place.into(),
+            stage: stage.into(),
+            start: start.parse().ok()?,
+            resume,
+        };
+        (identity.to_string() == word).then_some(identity)
+    }
+}
+
 /// A secret flume gives one start alone, which a stop-short carries
 /// (an-agent-stops-short-only-through-flume-with-its-starts-secret).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]

@@ -1,6 +1,7 @@
 //! The places of a test's stores, beside the fake of the store seam: a
-//! scenario reads each place as its events make it, puts one as acts would
-//! leave it, and runs another act just before a write.
+//! scenario reads each place, and each of the computer's own documents, as
+//! its events make it, puts one as acts would leave it, and runs another act
+//! just before a write.
 //!
 //! flume-core's own tests take this file by its path, since no crate that
 //! its tests build may depend on it.
@@ -50,7 +51,10 @@ impl Kept {
 
     fn joined(&self) -> Joined {
         let standing = Arc::new(|_: &Kind, _: &ChartHeld| None);
-        Joined::new(self.files.clone(), self.drives.clone(), standing).with_states(self.states())
+        let host = self.host.clone();
+        let clock = Arc::new(move || (host.now(), "put".to_string(), host.login("HOME")));
+        Joined::new(self.files.clone(), self.drives.clone(), standing, clock)
+            .with_states(self.states())
     }
 
     fn writes(&self) -> Writes {
@@ -59,7 +63,7 @@ impl Kept {
             now: self.host.now(),
             cause: "put".into(),
             random,
-            home: None,
+            known: Default::default(),
             with: vec![],
         }
     }
@@ -165,6 +169,40 @@ impl Kept {
         });
     }
 
+    /// The computer's own document under `key` with its version, as the
+    /// engines of the test read it.
+    pub fn read_host(&self, key: &HostKey) -> Option<HostVersioned> {
+        let read = self.joined().read_host_or_why(key);
+        read.unwrap_or_else(|why| panic!("{key} could not be read: {why}"))
+    }
+
+    /// The computer's own document under `key`.
+    pub fn host_document(&self, key: &HostKey) -> Option<HostDocument> {
+        self.read_host(key).map(|read| read.document)
+    }
+
+    /// Writes the events that make `next` of the document under `key`, where
+    /// it stands at the version `at`.
+    pub fn write_host(
+        &self,
+        key: &HostKey,
+        at: Option<u64>,
+        next: Option<&HostDocument>,
+    ) -> Written {
+        let written = self.joined().write_host_or_why(key, at, next);
+        written.unwrap_or_else(|why| panic!("{key} could not be written: {why}"))
+    }
+
+    /// Writes the events that make `document` stand under `key`.
+    pub fn put_host(&self, key: &HostKey, document: HostDocument) {
+        let at = self.read_host(key).map(|read| read.version);
+        let written = self.write_host(key, at, Some(&document));
+        assert!(
+            matches!(written, Written::Written { .. }),
+            "{key} moved while it was put"
+        );
+    }
+
     fn id_of(&self, place: &PlaceId) -> String {
         let id = self.joined().id_of(place);
         id.unwrap_or_else(|| panic!("no place {place} stands"))
@@ -227,17 +265,5 @@ impl Store for Kept {
 
     fn file_stands(&self, place: &PlaceId, path: &str) -> bool {
         self.files.file_stands(place, path)
-    }
-
-    fn read_host(&self, key: &HostKey) -> Option<HostVersioned> {
-        self.files.read_host(key)
-    }
-
-    fn host_version(&self, key: &HostKey) -> Option<u64> {
-        self.files.host_version(key)
-    }
-
-    fn write_host(&self, key: &HostKey, at: Option<u64>, next: Option<&HostDocument>) -> Written {
-        self.files.write_host(key, at, next)
     }
 }

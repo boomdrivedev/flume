@@ -72,6 +72,13 @@ pub struct Launch {
     /// (one-live-place-for-each-repository-kind-and-name).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub take_up: Option<Revision>,
+    /// The id that the caller gives the launch: 1 to 64 letters, digits,
+    /// `_` and `-`. A launch starts once for its id, and an ask with the
+    /// same id is answered with the work that stands. An offer's launch
+    /// has the offer's own. It is none when the caller gives none, and
+    /// each ask is then a launch of its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
     /// Where the launch's priority came from, which only flume gives: an
     /// offer, the place a fix or a place for notes is launched for, or a
     /// role's entry; a caller's launch leaves it its own. No caller writes

@@ -712,20 +712,32 @@ fn record_of(host: &Host, agent: &Agent) -> flume::profiles::agent::claude::reco
 }
 
 /// The hook for `event` run as [`Host::hook`] runs it, which ends within
-/// the time Claude Code gives it and says nothing on its error stream.
+/// the time Claude Code gives it, and says once on its error stream that
+/// flume host did not answer.
 fn hook_in_time(host: &Host, agent: &Agent, event: &str, input: Value) -> Ran {
     let began = std::time::Instant::now();
     let ran = host.hook(agent, event, input);
     let took = began.elapsed();
     assert!(took < HOOKS_TIME, "the hook {event} ended after {took:?}");
-    assert_eq!(ran.err, "", "the hook {event}'s error stream");
+    assert!(
+        ran.err.lines().count() == 1 && ran.err.contains(".sock"),
+        "the hook {event}'s error stream: {}",
+        ran.err
+    );
     ran
+}
+
+/// What the hooks of `agent` left that flume host did not take in, by the
+/// word of each.
+fn left_words(host: &Host, agent: &Agent) -> Vec<Value> {
+    let store = StateDir::at(host.path("state/flume"));
+    flume::messages::left_by(&store.folder(&PlaceId::new(&agent.place)), &agent.identity)
 }
 
 #[test]
 fn a_start_goes_on_by_itself_after_flume_host_was_silent() {
     // flume host answers nothing for longer than Claude Code gives a hook.
-    // Both acks are written meanwhile, and once flume host runs again its
+    // Both acks are left meanwhile, and once flume host runs again its
     // own look moves the start on, with no act asked of it
     // (flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it,
     // flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
@@ -748,9 +760,11 @@ fn a_start_goes_on_by_itself_after_flume_host_was_silent() {
         json!({ "prompt": agent.prompt }),
     );
     assert_eq!(decision(&ran), None, "the first prompt let through");
-    let record = record_of(&host, &agent);
-    assert!(record.started().is_some(), "no started ack");
-    assert!(record.received_any(), "no received ack");
+    let left = left_words(&host, &agent);
+    assert!(
+        left.len() == 2 && left[0]["word"] == "started" && left[1]["word"] == "received",
+        "{left:?}"
+    );
     let silent = HOOKS_TIME + Duration::from_secs(1);
     std::thread::sleep(silent.saturating_sub(began.elapsed()));
     drop(held);
@@ -762,8 +776,8 @@ fn a_start_goes_on_by_itself_after_flume_host_was_silent() {
 #[test]
 fn a_start_goes_on_by_itself_after_flume_host_was_away() {
     // The SessionStart hook runs while no flume host answers. Its ack is
-    // written, and a flume host served later over the same state reads it
-    // at its own look
+    // left, and a flume host served later over the same state takes it in
+    // at its start, once
     // (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
     let host = Host::new("away-host");
     host.every.set(LOOKS_EVERY);
@@ -776,10 +790,7 @@ fn a_start_goes_on_by_itself_after_flume_host_was_away() {
         "session-start",
         json!({ "source": "startup" }),
     );
-    assert!(
-        record_of(&host, &agent).started().is_some(),
-        "no started ack"
-    );
+    assert_eq!(left_words(&host, &agent).len(), 1, "no started ack");
     host.serves.set(true);
     let status = until_it_holds(&host, &agent.place, Duration::from_secs(30), |status| {
         status["places"][0]["stages"][0]["state"] != "starting"
@@ -787,6 +798,85 @@ fn a_start_goes_on_by_itself_after_flume_host_was_away() {
     assert_eq!(
         status["places"][0]["stages"][0]["state"], "started",
         "{status}"
+    );
+    assert!(left_words(&host, &agent).is_empty(), "a message stands");
+    assert!(
+        record_of(&host, &agent).started().is_some(),
+        "no started ack"
+    );
+}
+
+#[test]
+fn a_hook_leaves_its_message_with_no_flume_host() {
+    // The command-line spec's "Each message with no flume host" and "Another
+    // start's file", and the place-decisions spec's messages taken in at
+    // flume host's start: each hook with something to say, and the wrapper
+    // of a command's run, leaves one message that the host's user alone
+    // reads, the hooks exiting 0 and the wrapper with its command's exit.
+    use std::os::unix::fs::PermissionsExt;
+    let host = Host::new("messages-no-host");
+    let agent = host.launch("fix");
+    host.hold_lease(&agent);
+    host.end_flume_host();
+    let messages =
+        PathBuf::from(StateDir::at(host.path("state/flume")).folder(&PlaceId::new(&agent.place)))
+            .join(flume::messages::MESSAGES);
+    let standing = || -> Vec<PathBuf> {
+        std::fs::read_dir(&messages)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .collect()
+    };
+    let env = agent.env();
+    let env: Vec<(&str, &str)> = env
+        .iter()
+        .map(|(name, value)| (name.as_str(), value.as_str()))
+        .collect();
+    let ask = json!({ "tool_name": "AskUserQuestion", "tool_input": {}, "tool_use_id": "toolu_q" });
+    let said = [
+        ("session-start", json!({ "source": "startup" })),
+        ("user-prompt-submit", json!({ "prompt": agent.prompt })),
+        ("pre-tool-use", ask.clone()),
+        ("post-tool-use", ask),
+        ("stop-failure", json!({ "error": "rate_limit" })),
+        ("session-end", json!({ "reason": "other" })),
+    ];
+    for (n, (event, input)) in said.into_iter().enumerate() {
+        let ran = host.hook(&agent, event, input);
+        assert_eq!(ran.code, 0, "{event}: {}", ran.err);
+        assert!(ran.err.contains(".sock"), "{event}: {}", ran.err);
+        assert_eq!(standing().len(), n + 1, "the messages after {event}");
+    }
+    let report = json!({ "rateLimits": [{ "kind": "five_hour", "percentUsed": 7 }] });
+    let ran = host.flume(&["hook", "usage"], &env, &report.to_string());
+    assert_eq!((ran.code, standing().len()), (0, 7), "{}", ran.err);
+    let ran = host.flume(&["ack", "exited", "3"], &env, "");
+    assert_eq!((ran.code, standing().len()), (3, 8), "{}", ran.err);
+    for path in standing() {
+        let mode = std::fs::metadata(&path).expect("a message").permissions();
+        assert_eq!(mode.mode() & 0o777, 0o600, "{}", path.display());
+        let text = std::fs::read_to_string(&path).expect("its text");
+        assert!(!text.contains(&agent.secret), "{text}");
+    }
+    let mut wrong = agent.env();
+    wrong[1].1 = "not-the-secret".into();
+    let start = json!({ "source": "startup" });
+    let ran = host.hook_in(&agent, "session-start", start, &wrong);
+    assert_eq!((ran.code, standing().len()), (0, 8), "{}", ran.err);
+
+    let damaged = messages.join("notes.txt");
+    std::fs::write(&damaged, "no message").expect("a file that is no message");
+    host.serves.set(true);
+    host.status(&agent.place);
+    assert_eq!(standing(), [damaged], "what stands once flume host serves");
+    let record = record_of(&host, &agent);
+    assert!(record.started().is_some() && record.received_any());
+    assert!(record.asking().is_none(), "the answered call reads asked");
+    assert_eq!(
+        record.failure().map(|failed| failed.error),
+        Some("rate_limit".into())
     );
 }
 
@@ -811,16 +901,13 @@ fn a_prompt_in_another_mode_is_blocked_while_flume_host_is_silent() {
         reason.contains("`manual`") && reason.contains("`bypassPermissions`"),
         "{blocked}"
     );
-    let record = record_of(&host, &agent);
-    assert!(!record.received_any(), "the prompt held back was acked");
-    let mode = record
-        .unsettled()
-        .expect("the word that it began otherwise")
-        .unsettled
-        .mode
-        .expect("the modes");
+    let left = left_words(&host, &agent);
+    assert_eq!(left.len(), 1, "{left:?}");
+    assert_eq!(left[0]["word"], "otherwise", "{left:?}");
+    let mode = &left[0]["otherwise"]["mode"];
     assert_eq!(
-        (mode.asked.as_str(), mode.began.as_deref()),
-        ("bypassPermissions", Some("manual"))
+        (&mode["asked"], &mode["began"]),
+        (&json!("bypassPermissions"), &json!("manual")),
+        "{left:?}"
     );
 }

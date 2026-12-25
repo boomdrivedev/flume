@@ -539,6 +539,7 @@ fn a_place_this_host_does_not_hold(_: &()) -> Outcome {
             launched_at: "2026-11-30T09:15:00Z".into(),
             stream: Some(DEFAULT_STREAM.into()),
             priority: Some(0),
+            launch_id: None,
         },
     );
     let asked = QuestionFacts {

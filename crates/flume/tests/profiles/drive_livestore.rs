@@ -103,7 +103,7 @@ impl Opened {
     /// opens it.
     async fn at(state: &Path) -> Opened {
         let tasks = Tasks::new();
-        let drive = drive_store(&folders(state), LOCAL_DRIVE, None, &tasks)
+        let drive = drive_store(&folders(state), LOCAL_DRIVE, None, &tasks, Arc::default())
             .await
             .expect("the store opens");
         Opened {
@@ -212,6 +212,7 @@ fn launched_on(id: &str, branch: &str) -> PlaceFacts {
             launched_at: "2026-11-30T09:15:00Z".into(),
             stream: Some(DEFAULT_STREAM.into()),
             priority: Some(0),
+            launch_id: None,
         },
     )
 }
@@ -272,6 +273,9 @@ fn the_profile_reads_its_delivery_events_after_a_number() {
             outcome: "dropped".into(),
             commit: None,
             ended_at: "2026-11-30T09:25:00Z".into(),
+            launch_id: None,
+            reason: None,
+            head: None,
         });
         let events = vec![
             launch_of(&place),
@@ -343,6 +347,9 @@ fn the_profile_reads_its_launch_and_end_events_after_a_number() {
             outcome: "dropped".into(),
             commit: None,
             ended_at: "2026-11-30T09:25:00Z".into(),
+            launch_id: None,
+            reason: None,
+            head: None,
         });
         let mut second = launched_on("4bf92f3577b34da6a3ce929d0e0e4736", "fix/other-drives");
         second.launch.stream = Some("work".into());
@@ -361,7 +368,10 @@ fn the_profile_reads_its_launch_and_end_events_after_a_number() {
         };
         let launches: Vec<Event> = launches
             .into_iter()
-            .chain([of_version_ten("PlaceLaunched"), of_version_ten("PlaceEnded")])
+            .chain([
+                of_version_ten("PlaceLaunched"),
+                of_version_ten("PlaceEnded"),
+            ])
             .collect();
         let mut events = launches.clone();
         events.insert(1, delivery_event(delivery.into()));
@@ -694,7 +704,7 @@ async fn attached_store(kit: &kit::Kit) -> (Arc<LiveStoreDrive>, Tasks, weir_att
     let (origin, attached) = attached_by_a_scratch_host_toml(kit.state(), ATTACHED);
     let tasks = Tasks::new();
     let drive = Arc::new(
-        drive_store(&folders(kit.state()), ATTACHED, Some(attached), &tasks)
+        drive_store(&folders(kit.state()), ATTACHED, Some(attached), &tasks, Arc::default())
             .await
             .expect("the store opens"),
     );
@@ -866,6 +876,9 @@ fn a_store_opened_again_keeps_its_places() {
             outcome: "dropped".into(),
             commit: None,
             ended_at: "2026-11-30T09:55:00Z".into(),
+            launch_id: None,
+            reason: None,
+            head: None,
         });
         let mut events = vec![launch_of(&place)];
         events.extend(runs_of(&place));
@@ -881,7 +894,7 @@ fn a_store_opened_again_keeps_its_places() {
         assert_eq!(before, vec![place]);
         opened.stop().await;
         let again = Arc::new(
-            drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks())
+            drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks(), Arc::default())
                 .await
                 .expect("the store opens again"),
         );
@@ -897,11 +910,11 @@ fn a_store_opened_again_keeps_its_places() {
 fn a_second_leader_is_refused() {
     kit::run(Setup::default(), |kit| async move {
         let first = Arc::new(
-            drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks())
+            drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks(), Arc::default())
                 .await
                 .expect("the store opens"),
         );
-        let refused = drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks())
+        let refused = drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks(), Arc::default())
             .await
             .err()
             .expect("a second leader is refused");
@@ -946,7 +959,7 @@ fn the_store_ends_with_its_token_and_lets_its_lock_go() {
         // Its lock went with it, and the store opened again holds the
         // place.
         let again = Arc::new(
-            drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks())
+            drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks(), Arc::default())
                 .await
                 .expect("the store opens again once its end ran"),
         );
@@ -993,7 +1006,7 @@ fn examples_in(version: u32, event: &str) -> Vec<Value> {
 fn the_tables_give_what_the_events_mean() {
     kit::run(Setup::default(), |kit| async move {
         let drive = Arc::new(
-            drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks())
+            drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks(), Arc::default())
                 .await
                 .expect("the store opens"),
         );
@@ -1289,7 +1302,7 @@ fn the_tables_give_what_the_events_mean() {
 fn a_place_of_the_older_forms_takes_its_next_acts() {
     kit::run(Setup::default(), |kit| async move {
         let drive = Arc::new(
-            drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks())
+            drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks(), Arc::default())
                 .await
                 .expect("the store opens"),
         );
@@ -1298,6 +1311,9 @@ fn a_place_of_the_older_forms_takes_its_next_acts() {
             outcome: "dropped".into(),
             commit: None,
             ended_at: "2026-11-30T11:00:00Z".into(),
+            launch_id: None,
+            reason: None,
+            head: None,
         });
         let first = place.stages[0].runs[0].clone();
         let second = RunFacts {
@@ -1379,7 +1395,7 @@ const STREAMED: [&str; 2] = [
 fn a_place_reads_as_places_gives_it() {
     kit::run(Setup::default(), |kit| async move {
         let drive = Arc::new(
-            drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks())
+            drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks(), Arc::default())
                 .await
                 .expect("the store opens"),
         );
@@ -1393,6 +1409,9 @@ fn a_place_reads_as_places_gives_it() {
             outcome: "landed".into(),
             commit: Some("3213e81e".into()),
             ended_at: "2026-11-30T09:50:00Z".into(),
+            launch_id: None,
+            reason: None,
+            head: None,
         });
         let mut events = vec![launch_of(&first), launch_of(&second)];
         events.extend(runs_of(&second));
@@ -1627,7 +1646,7 @@ fn a_repeated_answer_of_a_move_commits_nothing() {
 fn a_move_committed_wakes_the_wait_on_the_moves() {
     kit::run(Setup::default(), |kit| async move {
         let drive = Arc::new(
-            drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks())
+            drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks(), Arc::default())
                 .await
                 .expect("the store opens"),
         );
@@ -1830,7 +1849,7 @@ fn a_repeated_answer_of_a_control_commits_nothing() {
 fn a_control_committed_wakes_the_wait_on_the_controls() {
     kit::run(Setup::default(), |kit| async move {
         let drive = Arc::new(
-            drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks())
+            drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks(), Arc::default())
                 .await
                 .expect("the store opens"),
         );

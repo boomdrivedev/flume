@@ -13,9 +13,9 @@
 //! a terminal that was silent may answer a look before the work it still
 //! has queued.
 
-use super::common::write_json;
+use super::common::{read_record, write_record};
+use flume_seams::TerminalRecords;
 use serde_json::{json, Value};
-use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -108,13 +108,16 @@ pub enum Left<T> {
     Unknown(String),
 }
 
+/// The records of a terminal's profile, and the key of an open's own.
+pub type Kept<'a> = (&'a dyn TerminalRecords, &'a str);
+
 /// What `look`, begun at `began`, says of the open whose `record` stands
-/// at `path`, a call's bound `bound` where the record names none, with
+/// under the key of `kept`, a call's bound `bound` where the record names none, with
 /// `terminal` the terminal's name in words: gone where no server runs, or
 /// where it found nothing and began at least the open's bound after a first
 /// that found nothing, no other answer between them.
 pub fn left<T>(
-    path: &Path,
+    kept: Kept<'_>,
     record: &mut Value,
     (began, bound): (u64, Duration),
     look: Look<T>,
@@ -135,7 +138,7 @@ pub fn left<T>(
         Look::Nothing => {
             if since.is_none() {
                 record["nothing_since"] = json!(now_millis());
-                if let Err(reason) = write_json(path, record) {
+                if let Err(reason) = write_record(kept.0, kept.1, record) {
                     return Left::Unknown(reason);
                 }
             }
@@ -148,7 +151,7 @@ pub fn left<T>(
         Look::Unread(why) => {
             if since.is_some() {
                 found_something(record);
-                if let Err(reason) = write_json(path, record) {
+                if let Err(reason) = write_record(kept.0, kept.1, record) {
                     return Left::Unknown(reason);
                 }
             }
@@ -165,21 +168,25 @@ pub fn found_something(record: &mut Value) {
 }
 
 /// `opened`, or `unanswered` where `silence` heard a call given no answer,
-/// the record at `path` kept with its words.
+/// the record under the key of `kept` kept with its words.
 pub fn answered<O>(
     silence: &Silence,
-    path: &Path,
+    kept: Kept<'_>,
     opened: O,
     unanswered: impl FnOnce(String) -> O,
 ) -> O {
     let Some(mut why) = silence.why() else {
         return opened;
     };
-    if let Some(mut record) = super::common::read_json(path) {
-        record["unanswered"] = json!(why);
-        if let Err(reason) = write_json(path, &record) {
-            why = format!("{why}; and its record was not written: {reason}");
+    let written = read_record(kept.0, kept.1).and_then(|record| match record {
+        Some(mut record) => {
+            record["unanswered"] = json!(why);
+            write_record(kept.0, kept.1, &record)
         }
+        None => Ok(()),
+    });
+    if let Err(reason) = written {
+        why = format!("{why}; and its record was not written: {reason}");
     }
     unanswered(why)
 }

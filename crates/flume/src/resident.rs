@@ -594,8 +594,13 @@ impl Settles for Watch {
         // leaves each change owed.
         self.bases.changed(&changed);
         let (build, bound, bases) = (self.build.clone(), self.bound, self.bases.clone());
+        let said = self.say.clone();
         let begun = core(&self.tasks, move || {
-            build().map(|core| core.begin_watch(bound, Some(&bases)))
+            build().map(|core| {
+                // A message whose word to flume host was lost.
+                crate::messages::take_in_every(&core, None, &said);
+                core.begin_watch(bound, Some(&bases))
+            })
         })
         .await??;
         let begun = match begun {
@@ -1023,8 +1028,13 @@ impl Default for Opened {
 
 impl Opened {
     /// The slots, empty until the lead opens its stores. Each commit that a
-    /// store takes moves `changed`.
+    /// store takes moves `changed`, and so does each change of the computer's
+    /// own documents.
     pub fn moving(changed: watch::Sender<u64>) -> Opened {
+        let moves = changed.clone();
+        let held_states = flume_core::HeldStates::telling(move || {
+            moves.send_modify(|moves| *moves = moves.wrapping_add(1));
+        });
         Opened {
             slots: std::sync::Mutex::new(Slots {
                 open: BTreeMap::new(),
@@ -1040,7 +1050,7 @@ impl Opened {
             lease_lapses: Arc::default(),
             watches: Arc::default(),
             deliveries_read: Arc::default(),
-            held_states: Arc::default(),
+            held_states: Arc::new(held_states),
         }
     }
 
@@ -1553,7 +1563,12 @@ impl DriveLead {
         if host.is_some() {
             return Ok(());
         }
-        let store = Arc::new(crate::profiles::host_store(&self.folders, &self.tasks).await?);
+        let store = Arc::new(crate::profiles::host_store(
+                &self.folders,
+                &self.tasks,
+                self.opened.held_states.live_secrets(),
+            )
+            .await?);
         *host = Some(store.clone());
         self.opened.fill_host(store);
         Ok(())
@@ -1798,7 +1813,14 @@ impl DriveLead {
             .and_then(|attached| attached.as_ref().map(|attached| attached.host_toml.clone()));
         let opened = match attached {
             Ok(attached) => {
-                crate::profiles::drive_store(&self.folders, drive, attached, &self.tasks).await
+                crate::profiles::drive_store(
+                    &self.folders,
+                    drive,
+                    attached,
+                    &self.tasks,
+                    self.opened.held_states.live_secrets(),
+                )
+                .await
             }
             Err(why) => Err(why),
         };
@@ -2179,7 +2201,7 @@ pub fn lock(state: &std::path::Path) -> Result<std::fs::File, String> {
 ///   flume-host-keeps-a-main-checkout-of-each-repository).
 ///
 /// At the start it reads the repositories that a client gave each drive,
-/// from `repositories.json` in the state folder. Where the file does not read, it
+/// from flume's store of the host. Where they cannot be read, it
 /// says so in one line. It hands the one holder of the repositories to the
 /// server of the socket, which takes the asks that change them. It also
 /// hands the holder to each socket to the cloud, which sends them
@@ -2246,12 +2268,27 @@ pub async fn serves<Q: Subscribes>(
         .await
         .and_then(|done| done)
     {
-        say(&format!("what a cut left of places was not looked for: {words}"));
+        say(&format!(
+            "what a cut left of places was not looked for: {words}"
+        ));
+    }
+    // What the hooks left while no flume host ran is taken in before any
+    // ask (each-command-of-flume-asks-flume-host).
+    let (cores, said) = (opened.cores(build.clone()), say.clone());
+    let taken = core(tasks, move || {
+        cores().map(|core| crate::messages::take_in_every(&core, None, &said))
+    });
+    if let Err(words) = taken.await.and_then(|done| done) {
+        say(&format!("the hooks' messages were not taken in: {words}"));
     }
     // The repositories that a client gave each drive, as flume host kept
     // them before it stopped. The server of the socket gets them and takes
     // the asks that change them. Each socket to the cloud gets them too.
-    let (holder, unread) = crate::host::repositories::Repositories::over(state);
+    let records = opened.host_records();
+    let (holder, unread) = core(tasks, move || {
+        crate::host::repositories::Repositories::over(records)
+    })
+    .await?;
     let repositories = Arc::new(holder);
     if let Some(words) = unread {
         lines(&crate::host::socket::line(
@@ -3546,7 +3583,7 @@ mod tests {
             let listener = crate::served::bind(&socket).expect("the socket");
             let tasks = kit.tasks().scope();
             let serving = tasks.clone();
-            let (holder, _) = crate::host::repositories::Repositories::over(kit.state());
+            let (holder, _) = crate::host::repositories::Repositories::over(drives.host());
             let given = Arc::new(holder);
             tasks.spawn(move |_| async move {
                 crate::served::serve(
@@ -3662,7 +3699,7 @@ mod tests {
     fn a_store_of_the_host_that_does_not_open_refuses_flume_hosts_start() {
         use weir_resident::kit::{self, Setup};
         kit::run(Setup::default(), |kit| async move {
-            let _held = crate::profiles::host_store(&folders_of(&kit), kit.tasks())
+            let _held = crate::profiles::host_store(&folders_of(&kit), kit.tasks(), Arc::default())
                 .await
                 .expect("the test holds the store");
             let socket = kit.state().join("host.sock");
@@ -3708,6 +3745,7 @@ mod tests {
                 flume_core::drive::LOCAL_DRIVE,
                 None,
                 kit.tasks(),
+                Arc::default(),
             )
             .await
             .expect("the test holds the store");
@@ -5509,7 +5547,7 @@ mod tests {
 
     /// The host's watch as `world` holds it.
     fn watched(world: &flume_conformance::engine::world::World) -> Option<flume_seams::Watched> {
-        use flume_seams::{HostDocument, HostKey, Store};
+        use flume_seams::{HostDocument, HostKey};
         match world.store.read_host(&HostKey::Watch)?.document {
             HostDocument::Watch(watched) => Some(watched),
             _ => None,

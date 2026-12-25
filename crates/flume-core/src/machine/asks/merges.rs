@@ -670,13 +670,15 @@ impl Decides for WorkFound {
 }
 
 /// The live place's work is over as `over`, in the one write where `with`
-/// holds, the end of the work carrying `words` where given
+/// holds, the end of the work carrying `words` where given, and `head`, that
+/// of the branch that flume keeps
 /// (an-act-is-done-only-after-its-event-is-committed,
 /// every-act-of-flume-is-safe-to-repeat).
 #[derive(Clone, Debug)]
 pub(crate) struct WorkOver {
     pub over: Over,
     pub words: Option<String>,
+    pub head: Option<Revision>,
     pub with: OverWith,
 }
 
@@ -770,6 +772,7 @@ impl Decides for WorkOver {
                 of: EndOf::Over {
                     over: self.over.clone(),
                     words: Some(words.clone()),
+                    head: self.head.clone(),
                 },
                 read_at: now,
                 delivery_recorded: false,

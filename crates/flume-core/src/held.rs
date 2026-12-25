@@ -87,7 +87,7 @@ impl Engine {
             now: self.host.now(),
             cause: self.new_id(32),
             random: self.host.secret().0,
-            home: None,
+            known: self.known_of_host(),
             with,
         }
     }
@@ -135,7 +135,10 @@ impl Engine {
                     }
                 });
                 if let Err(why) = ended {
-                    self.log(&format!("the act {} of {place} was not ended: {why}", act.kind));
+                    self.log(&format!(
+                        "the act {} of {place} was not ended: {why}",
+                        act.kind
+                    ));
                 }
             }
         }
@@ -314,6 +317,15 @@ impl Engine {
         }
     }
 
+    /// What no event names of this computer.
+    fn known_of_host(&self) -> crate::machine::words::Known {
+        crate::machine::words::Known {
+            home: self.host.login("HOME"),
+            secrets: self.store.live_secrets().every(),
+            ..Default::default()
+        }
+    }
+
     /// The place `at` with what a turn of it is decided on beside it.
     fn around(&self, at: At) -> Result<Standing, String> {
         let deliveries = match self.drives.store(&at.drive).speaks(flume_seams::DELIVERIES) {
@@ -324,6 +336,7 @@ impl Engine {
             on_branch: self.on_branch_count(at.held()),
             now: self.host.now(),
             random: self.host.secret().0,
+            known: self.known_of_host(),
             deliveries,
             at,
         })
@@ -389,11 +402,7 @@ pub(crate) fn room_waits(next: &mut HeldState, now: Seconds) {
     let open = matches!(next.phase, Phase::Making { .. } | Phase::Live);
     for stage in &mut next.stages {
         let waits = open && stage.state == StageState::WaitingForRoom;
-        stage.wait_recorded = match stage.wait_recorded {
-            Some(at) if waits => Some(at),
-            None if waits => Some(stage.since.unwrap_or(now)),
-            _ => None,
-        };
+        stage.wait_recorded = waits.then(|| stage.since.unwrap_or(now));
     }
 }
 

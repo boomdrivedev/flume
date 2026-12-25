@@ -1385,13 +1385,14 @@ impl Engine {
             repository: repository.to_string(),
             branch: branch.to_string(),
         };
-        let record = match self.store.read_host(&key) {
-            None => None,
-            Some(HostVersioned {
+        let record = match self.store.read_host_or_why(&key) {
+            Err(why) => return refused(format!("{key} could not be read: {why}")),
+            Ok(None) => None,
+            Ok(Some(HostVersioned {
                 version,
                 document: HostDocument::Kept(kept),
-            }) => Some((version, kept)),
-            Some(_) => {
+            })) => Some((version, kept)),
+            Ok(Some(_)) => {
                 return refused(format!(
                     "{key} could not be read: the host's store holds another document under it"
                 ))
@@ -1516,10 +1517,15 @@ impl Engine {
                 repository: repository.clone(),
                 branch: branch.clone(),
             };
-            if let Written::Moved = self.store.write_host(&key, Some(*record), None) {
+            let unremoved = |why: &str| {
                 self.log(&format!(
-                    "{key} was not removed once the place {id} took it up: it moved"
+                    "{key} was not removed once the place {id} took it up: {why}"
                 ));
+            };
+            match self.store.write_host_or_why(&key, Some(*record), None) {
+                Ok(Written::Written { .. }) => {}
+                Ok(Written::Moved) => unremoved("it moved"),
+                Err(why) => unremoved(&why),
             }
         }
         // flume host claims the worktree as the place's one submitter
@@ -1867,7 +1873,8 @@ impl Engine {
     /// refused, naming the stream and what asked it: the selector that gave
     /// it, the launch, the drive or the live control whose move asks it. A
     /// stream that a live control drains for `drive` is refused too, naming
-    /// the stream and the control
+    /// the stream and the control, and so is one while the drive's live
+    /// controls cannot be read, with why
     /// (a-paused-stream-starts-no-agent-and-a-draining-stream-takes-no-place).
     pub(crate) fn stream_taken(
         &self,
@@ -1875,7 +1882,13 @@ impl Engine {
         drive: &str,
     ) -> Result<StreamHeld, String> {
         if self.host_streams().contains_key(&stream.name) {
-            if let Some(draining) = self.drive_controls(drive).draining(&stream.name) {
+            let controls = self.drive_controls(drive).map_err(|why| {
+                format!(
+                    "whether the stream {} drains for the drive {drive}'s places on this host cannot be read: {why}",
+                    stream.name
+                )
+            })?;
+            if let Some(draining) = controls.draining(&stream.name) {
                 return Err(format!(
                     "the stream {} drains for the drive {drive}'s places on this host, by the live control {}: it takes no new place of the drive",
                     stream.name, draining.control

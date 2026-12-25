@@ -85,7 +85,10 @@ fn a_control_of_a_place_that_is_over_is_answered_not_done() {
     ask(&world, "ctl-late", reprioritise(&id, 5));
     let answers = answered(&world);
     assert_eq!(answers.len(), 1);
-    assert!(!answers[0].1 && answers[0].2.contains("is over"), "{answers:?}");
+    assert!(
+        !answers[0].1 && answers[0].2.contains("is over"),
+        "{answers:?}"
+    );
 }
 
 #[test]

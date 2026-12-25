@@ -609,6 +609,17 @@ impl HostRecords for FakeDriveStore {
             .collect())
     }
 
+    fn own_records(&self, after: u64) -> Result<Vec<(u64, host::Event)>, String> {
+        self.log.push(format!("own_records {after}"));
+        let state = lock(&self.state);
+        if let Some(reason) = &state.unreadable {
+            return Err(reason.clone());
+        }
+        let own = state.records.iter().filter(|event| event.place().is_none());
+        let numbered = (1..).zip(own.cloned());
+        Ok(numbered.filter(|(number, _)| *number > after).collect())
+    }
+
     fn record(&self, events: &[host::Event]) -> Result<(), String> {
         let mut state = lock(&self.state);
         if let Some(words) = state.refuse_records.take() {

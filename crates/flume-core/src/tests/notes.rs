@@ -34,9 +34,10 @@ fn owe(world: &World) {
         notes: vec![],
         refused: None,
     };
-    let mut notes = DriveNotes::default();
+    let notes = world.engine().drive_notes(LOCAL_DRIVE);
+    let mut notes = notes.unwrap_or_default();
     notes.origins.insert(ORIGIN.into(), kept);
-    notes.launches.push(owed);
+    notes.launches = vec![owed];
     let key = notes_key(LOCAL_DRIVE);
     world.store.put_host(&key, HostDocument::Notes(notes));
 }
@@ -50,7 +51,10 @@ fn owed(world: &World) -> Vec<bool> {
 
 fn launches(world: &World) -> usize {
     let events = world.drive.events();
-    events.iter().filter(|event| event.launch().is_some()).count()
+    events
+        .iter()
+        .filter(|event| event.launch().is_some())
+        .count()
 }
 
 #[test]
@@ -78,8 +82,8 @@ fn a_launch_for_notes_stays_owed_while_a_store_cannot_be_read() {
     for store in [world.drive.clone(), world.drives.host()] {
         store.unreadable(Some("the disk is gone"));
         world.engine().launch_notes(LOCAL_DRIVE, ENTRY, ORIGIN);
-        assert_eq!(owed(&world), [false], "owed, and not refused");
         store.unreadable(None);
+        assert_eq!(owed(&world), [false], "owed, and not refused");
     }
     world.engine().launch_notes(LOCAL_DRIVE, ENTRY, ORIGIN);
     assert_eq!((owed(&world), launches(&world)), (vec![], 1));

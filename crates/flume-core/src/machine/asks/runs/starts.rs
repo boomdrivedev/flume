@@ -726,62 +726,6 @@ fn same_group(one: &GroupHeld, other: &GroupHeld) -> bool {
     one.number == other.number && one.title == other.title
 }
 
-/// The store refused the begin of the wait for room that `wait` leaves the
-/// stage at `index` in: `wait` is decided again, and the stage is not
-/// reached instead, with the same `room`
-/// (a-wait-for-room-begins-and-ends-in-the-store-with-the-write-that-makes-or-ends-it,
-/// flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
-#[derive(Clone, Debug)]
-pub(crate) struct WaitDue {
-    pub index: usize,
-    pub wait: Box<crate::machine::decide::Ask>,
-}
-
-impl Decides for WaitDue {
-    type Told = ();
-
-    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<()> {
-        let step = crate::machine::decide::decide(held, &self.wait, now);
-        let stage = &mut held.stages[self.index];
-        if stage.state == StageState::WaitingForRoom {
-            stage.state = StageState::NotReached;
-        }
-        step.map(|_| ())
-    }
-}
-
-/// The store refused both the start and the wait for room of the stage at
-/// `index`: it is left not reached and current, so the next settle starts it
-/// (an-act-is-done-only-after-its-event-is-committed,
-/// a-wait-for-room-begins-and-ends-in-the-store-with-the-write-that-makes-or-ends-it).
-/// A stage that waits already is left waiting, and a launch's first stage as
-/// the launch left it
-/// (a-settle-starts-a-live-places-first-stage-that-its-launch-did-not-start).
-#[derive(Clone, Debug)]
-pub(crate) struct LeftDue {
-    pub index: usize,
-}
-
-impl Decides for LeftDue {
-    type Told = ();
-
-    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
-        let index = self.index;
-        let state = held.stages[index].state;
-        let first = held.current.is_none() && state == StageState::NotReached;
-        if held.phase != Phase::Live
-            || state == StageState::WaitingForRoom
-            || first
-            || holding(held, index).is_some()
-        {
-            return Step::Keep(());
-        }
-        held.stages[index].state = StageState::NotReached;
-        held.current = Some(index);
-        Step::Write(())
-    }
-}
-
 /// The stage to start after the current one ended, none where nothing
 /// starts: the next, or the same again after a repetition with a task still
 /// unticked (a-repeating-stage-works-one-task-group-at-a-time). Where the
@@ -1314,8 +1258,7 @@ impl HibernatedAnswer {
         else {
             return false;
         };
-        end.answer = Some(self.answer.clone());
-        end.claim = None;
+        crate::machine::asks::requests::answered(end, &self.answer);
         take_move(held, self.made.as_ref());
         if let Some(start) = held.stages[index].start.as_mut() {
             start.answered += 1;

@@ -197,6 +197,13 @@ pub trait Place: Send + Sync {
         ended_at: Option<&Revision>,
     ) -> BranchRemoved;
 
+    /// The head of `branch` where [`Place::remove_branch`], given no commit
+    /// that its work ended at, would keep it: by the same judgement, with
+    /// nothing moved or removed. None where the base holds each change of
+    /// the branch, and where no such branch stands. Where the judgement
+    /// cannot be made, the branch is kept, so its head is given.
+    fn unmerged_head(&self, repository: &str, branch: &str, base: &str) -> Option<Revision>;
+
     /// A standing role's checkouts made under `location`, each at
     /// `<location>/<folder>` detached at its revision on no branch, with
     /// no hook and no readiness run. It is refused as an existing location

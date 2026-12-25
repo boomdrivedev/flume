@@ -313,23 +313,21 @@ pub fn watch(world: &World) -> Outcome {
 }
 
 fn a_place_launched_before(_: &()) -> Outcome {
+    // The place stands on a host whose notes keep nothing of its launch.
+    let held = {
+        let elsewhere = World::new();
+        studying(&elsewhere);
+        let id = launched_study(&elsewhere, "cache", "main")?;
+        elsewhere.held(&id).ok_or("no held state")?
+    };
     let world = World::new();
     studying(&world);
-    let id = launched_study(&world, "cache", "main")?;
-    let key = HostKey::Notes {
-        drive: "local".into(),
-    };
-    let version = world
-        .store
-        .read_host(&key)
-        .map(|read| read.version)
-        .ok_or("the launch kept no notes")?;
+    let id = held.place.id.clone();
+    world.store.put(&id, held);
     ensure_eq!(
-        world.store.write_host(&key, Some(version), None),
-        Written::Written {
-            version: version + 1
-        },
-        "the drive's notes removed, as a host before this change holds none"
+        notes_of(&world, "local"),
+        DriveNotes::default(),
+        "the drive's notes before a watch"
     );
     world.host.advance(60);
     watch(&world)?;
@@ -1005,15 +1003,11 @@ fn two_settles_at_once(_: &()) -> Outcome {
     accepted(&world);
     world.host.advance(60);
     world.claim_store.log.clear();
-    // The other settle runs whole just before this one's second write of
-    // a host's document, its first being the watch's: between this one's
-    // read of the sends and its write of what it read.
+    // The other settle runs whole between this one's read of the sends and
+    // its write of what it read.
     let other = world.engine();
-    let store = world.store.clone();
-    world.store.before_next_host_write(move || {
-        store.before_next_host_write(move || {
-            other.settle_every(60);
-        });
+    world.claim_store.after_next_sends(move || {
+        other.settle_every(60);
     });
     watch(&world)?;
     ensure_eq!(

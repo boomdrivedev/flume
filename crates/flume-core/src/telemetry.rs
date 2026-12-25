@@ -2041,7 +2041,7 @@ pub(crate) mod tests {
                     world.drive.log.count("places_of"),
                     world.drive.log.count("places"),
                 ),
-                (1, 1, 0),
+                (1, 0, 0),
                 "the readings of the places by {by}"
             );
             world.drives.host().log.clear();
@@ -2209,7 +2209,7 @@ pub(crate) mod tests {
             }]
         );
         world.telemetry.clear();
-        world.store.refuse_host_writes(true);
+        world.drives.host().refuse_next_record("the disk is full");
         world.engine().settle_every(60);
         let warnings: Vec<String> = world
             .telemetry

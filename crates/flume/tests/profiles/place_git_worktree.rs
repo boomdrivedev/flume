@@ -170,6 +170,10 @@ impl Place for Bound {
             .remove_branch(repository, branch, base, ended_at)
     }
 
+    fn unmerged_head(&self, repository: &str, branch: &str, base: &str) -> Option<Revision> {
+        self.profile().unmerged_head(repository, branch, base)
+    }
+
     fn make_checkouts(&self, location: &str, checkouts: &[Checkout]) -> MakeOutcome {
         self.profile().make_checkouts(location, checkouts)
     }
@@ -626,6 +630,55 @@ fn a_branch_is_judged_against_the_base_where_it_lands() {
     ));
     assert_eq!(
         landing.remove_branch(&repository.name(), "fix/landed", "main", None),
+        BranchRemoved::Removed
+    );
+}
+
+/// place-profile's "A branch reads kept where its removal keeps it": the
+/// base is judged where it lands, and a base that cannot be read keeps the
+/// branch in both.
+#[test]
+fn a_branch_reads_kept_where_its_removal_keeps_it() {
+    let origin = Repository::new("reading");
+    let remote = origin.bare_remote();
+    let repository = Repository::clone_of(&remote, Scratch::new("reading-clone"));
+    let local = profile(PlaceData::default(), &repository.scratch);
+    let landing = profile(
+        PlaceData {
+            base_remote: Some("origin".into()),
+            ..PlaceData::default()
+        },
+        &repository.scratch,
+    );
+    let name = repository.name();
+    let place = made(&local, &repository, "read");
+    let commit = work(&place, "read.rs");
+    assert_eq!(local.remove(&place), Removed::Removed);
+    let head = Some(Revision::new(commit.clone()));
+    for read in [&local, &landing] {
+        assert_eq!(read.unmerged_head(&name, "fix/read", "main"), head);
+        assert_eq!(read.unmerged_head(&name, "fix/read", "no-such-base"), head);
+        assert_eq!(read.unmerged_head(&name, "fix/no-such", "main"), None);
+    }
+    assert_eq!(
+        repository.git(&["rev-parse", "fix/read"]),
+        commit,
+        "a reading moved the branch"
+    );
+
+    // The change lands at the remote alone.
+    repository.git(&["cherry-pick", &commit]);
+    repository.git(&["push", "--quiet", "origin", "main"]);
+    repository.git(&["reset", "--quiet", "--hard", "HEAD~1"]);
+    repository.fetch("origin", &[]);
+    assert_eq!(local.unmerged_head(&name, "fix/read", "main"), head);
+    assert!(matches!(
+        local.remove_branch(&name, "fix/read", "main", None),
+        BranchRemoved::Kept { .. }
+    ));
+    assert_eq!(landing.unmerged_head(&name, "fix/read", "main"), None);
+    assert_eq!(
+        landing.remove_branch(&name, "fix/read", "main", None),
         BranchRemoved::Removed
     );
 }
@@ -1558,6 +1611,11 @@ impl Place for Asked {
     ) -> BranchRemoved {
         self.ask("remove_branch")
             .remove_branch(repository, branch, base, ended_at)
+    }
+
+    fn unmerged_head(&self, repository: &str, branch: &str, base: &str) -> Option<Revision> {
+        self.ask("unmerged_head")
+            .unmerged_head(repository, branch, base)
     }
 
     fn make_checkouts(&self, location: &str, checkouts: &[Checkout]) -> MakeOutcome {

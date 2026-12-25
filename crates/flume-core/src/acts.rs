@@ -16,11 +16,11 @@ use crate::launch::and_list;
 use crate::machine::asks::merges::OverWith;
 use crate::machine::asks::requests::{
     AnswerClaimed, ClaimLetGo, DecisionAnswered, HandingEnded, HandingMarked, HibernatedStopped,
-    MoveTaken, ReadinessRead, RetryTaken, SessionStopped, StageRetried, WordsSent,
+    MoveTaken, ReadinessRead, CallerAsked, RetryTaken, SessionStopped, WordsSent,
 };
 use crate::machine::asks::runs::{Resuming, StartEnds};
 use crate::open_sessions::{answer_index, waits_on_answer};
-use crate::question_moves::{MemberMove};
+use crate::question_moves::MemberMove;
 use crate::start::{Start, Starts};
 use crate::status::waiting_on;
 use crate::{Act, Answer, Engine, Tidied, ANSWER_BOUND, POLL, RECEIVED_WITHIN};
@@ -186,14 +186,27 @@ impl Engine {
     /// forced. A stage it ran that had not ended reads stopped, and one
     /// still starting is reported never begun with what the terminal
     /// showed of it (a-stop-ends-the-agent-and-nothing-else).
-    fn end_agent(&self, id: &PlaceId, force: bool) -> Result<(), String> {
-        self.end_agent_at(id, None, force)
+    /// `asked`, the caller's stop, is committed before the agent is ended
+    /// (an-act-is-done-only-after-its-event-is-committed).
+    fn end_agent(
+        &self,
+        id: &PlaceId,
+        force: bool,
+        asked: Option<CallerAsk>,
+    ) -> Result<(), String> {
+        self.end_agent_at(id, None, force, asked)
     }
 
     /// Ends the live agent of the stage at `at` of a statechart place, a
     /// session's, as [`Engine::end_agent`] ends the place's; a simple
     /// kind's place's agent, whatever `at` names.
-    fn end_agent_at(&self, id: &PlaceId, at: Option<usize>, force: bool) -> Result<(), String> {
+    fn end_agent_at(
+        &self,
+        id: &PlaceId,
+        at: Option<usize>,
+        force: bool,
+        asked: Option<CallerAsk>,
+    ) -> Result<(), String> {
         let Some(read) = self.store.read(id) else {
             return Ok(());
         };
@@ -201,10 +214,17 @@ impl Engine {
             return Ok(());
         };
         let identity = start.identity.clone();
+        let record = || match &asked {
+            Some(ask) => self
+                .ask_or_why(id, CallerAsked { ask: ask.clone() })
+                .map(drop),
+            None => Ok(()),
+        };
         // A command's run is no agent: it is ended with no force, since it
         // has no quiet to wait for, and reads stopped
         // (a-caller-stops-or-retries-a-command-with-no-force).
         if start.command {
+            record()?;
             if let Closed::Refused { reason } = self.agent_on(start).close() {
                 if self.agent_on(start).state() != AgentState::Stopped {
                     self.failed_end(id, &identity, &reason);
@@ -223,6 +243,7 @@ impl Engine {
                     "the agent {identity} is not quiet; ask again forced to end it"
                 ));
             }
+            record()?;
             if let Closed::Refused { reason } = self.agent_on(start).close() {
                 self.failed_end(id, &identity, &reason);
                 return Err(format!("the agent {identity} did not end: {reason}"));
@@ -386,7 +407,7 @@ impl Engine {
             }
         }
         for at in ending {
-            self.end_agent_at(id, Some(at), force)?;
+            self.end_agent_at(id, Some(at), force, None)?;
         }
         Ok(())
     }
@@ -671,16 +692,53 @@ impl Engine {
         // What the stage's fresh agent is given is kept with the stage until
         // an agent has read it, so a start that never begins loses none.
         let given = words.is_some();
-        let untaken = index.and_then(|index| untaken_after(&held.stages[index], words));
-        self.ask(
+        let untaken = index.and_then(|index| untaken_after(&held.stages[index], words.clone()));
+        let asked_words = untaken.as_ref().and_then(asked_of);
+        let room = lost.as_ref().or(left.as_ref()).map(|_| self.host.room());
+        let order = lost
+            .as_ref()
+            .or(left.as_ref())
+            .map(|_| self.queue().next_order());
+        let wait = match (lost, left, order) {
+            // A lost conversation's start waits to carry its
+            // conversation, as a spent agent's does.
+            (Some(lost), _, Some(order)) => Some(RoomWait {
+                order,
+                words: asked_words.clone(),
+                carry: Some(CarryFrom {
+                    start: lost,
+                    cause: CarryCause::Lost,
+                    carry: true,
+                    why: None,
+                    resumed_by: None,
+                }),
+                ..RoomWait::default()
+            }),
+            // A never-begun conversation's start waits beside the agent
+            // left in its last start's pane, carrying nothing.
+            (None, Some(left), Some(order)) => Some(RoomWait {
+                order,
+                words: asked_words.clone(),
+                left: Some(left),
+                ..RoomWait::default()
+            }),
+            _ => None,
+        };
+        let taken = self.ask_or_why(
             place,
             RetryTaken {
                 made: answering.made.clone(),
                 stage: index,
-                untaken: untaken.clone(),
+                words,
+                forced: force,
                 answer,
+                wait,
             },
         );
+        drop(room);
+        if let Err(why) = taken {
+            return Answer::refused(why);
+        }
         let Some(index) = index else {
             let made = self.submit(place, true);
             self.settle_place(place);
@@ -723,40 +781,7 @@ impl Engine {
                 return self.acted(Act::Retry, place);
             }
         }
-        let words = untaken.as_ref().and_then(asked_of);
-        let room = lost.as_ref().or(left.as_ref()).map(|_| self.host.room());
-        let order = lost
-            .as_ref()
-            .or(left.as_ref())
-            .map(|_| self.queue().next_order());
-        let wait = match (lost, left, order) {
-            // A lost conversation's start waits to carry its
-            // conversation, as a spent agent's does.
-            (Some(lost), _, Some(order)) => Some(RoomWait {
-                order,
-                words: words.clone(),
-                carry: Some(CarryFrom {
-                    start: lost,
-                    cause: CarryCause::Lost,
-                    carry: true,
-                    why: None,
-                    resumed_by: None,
-                }),
-                ..RoomWait::default()
-            }),
-            // A never-begun conversation's start waits beside the agent
-            // left in its last start's pane, carrying nothing.
-            (None, Some(left), Some(order)) => Some(RoomWait {
-                order,
-                words: words.clone(),
-                left: Some(left),
-                ..RoomWait::default()
-            }),
-            _ => None,
-        };
-        self.wait_or_due(place, index, StageRetried { stage: index, wait });
-        drop(room);
-        let start = self.start_stage(place, index, words);
+        let start = self.start_stage(place, index, asked_words);
         match came_to(start, place, &held.stages[index].name) {
             Ok(()) => self.acted(Act::Retry, place),
             Err(reason) => Answer::refused(reason),
@@ -798,7 +823,12 @@ impl Engine {
         if let Some(reason) = self.unread_start(&read.state) {
             return Answer::refused(reason);
         }
-        match self.end_agent(place, force) {
+        let stop = CallerAsk::Stop {
+            stage: read.state.live_start().map(|(index, _)| index),
+            by: None,
+            forced: force,
+        };
+        match self.end_agent(place, force, Some(stop)) {
             Ok(()) => {
                 // An agent kept open whose close read hibernated, not yet
                 // ended: its caller's stop is the cause now.
@@ -826,6 +856,22 @@ impl Engine {
         place: &PlaceId,
         force: bool,
         made: Option<&MemberMove>,
+    ) -> Answer {
+        let words = match made {
+            Some(_) => "a member dropped it",
+            None => "its caller dropped it",
+        };
+        self.drop_for(place, force, made, words)
+    }
+
+    /// A drop, as [`Engine::drop_made`] makes one, whose end says `words`
+    /// of what dropped the place.
+    pub(crate) fn drop_for(
+        &self,
+        place: &PlaceId,
+        force: bool,
+        made: Option<&MemberMove>,
+        words: &str,
     ) -> Answer {
         if let Some(read) = self.store.read(place) {
             let held = read.state;
@@ -887,7 +933,7 @@ impl Engine {
                 key: None,
             };
         }
-        self.give_up(place, force, Act::Drop, Over::Dropped, made)
+        self.give_up(place, force, Act::Drop, (Over::Dropped, words), made)
     }
 
     /// Declares the work of a place whose kind does not land complete
@@ -900,7 +946,8 @@ impl Engine {
                 ));
             }
         }
-        self.give_up(place, force, Act::Done, Over::Done, None)
+        let over = (Over::Done, "its caller said that it is done");
+        self.give_up(place, force, Act::Done, over, None)
     }
 
     fn give_up(
@@ -908,7 +955,7 @@ impl Engine {
         place: &PlaceId,
         force: bool,
         act: Act,
-        over: Over,
+        (over, words): (Over, &str),
         made: Option<&MemberMove>,
     ) -> Answer {
         let mut tidy = Tidied::default();
@@ -937,11 +984,12 @@ impl Engine {
                 return Answer::refused(why);
             }
             // The place's end and the caller's move are one write.
-            let ended = self.over_or_why(place, over, None, OverWith::MoveTaken(made.cloned()));
+            let words = Some(words.to_string());
+            let ended = self.over_or_why(place, over, words, OverWith::MoveTaken(made.cloned()));
             if let Err(why) = ended {
                 return Answer::refused(why);
             }
-            if let Err(reason) = self.end_agent(place, force) {
+            if let Err(reason) = self.end_agent(place, force, None) {
                 return Answer::refused(reason);
             }
         }
@@ -1027,6 +1075,16 @@ impl Engine {
                     start.identity
                 ));
             }
+        }
+        let finish = CallerAsk::Finish {
+            stage: index,
+            words: None,
+            forced: force,
+        };
+        if let Err(why) = self.ask_or_why(place, CallerAsked { ask: finish }) {
+            return Answer::refused(why);
+        }
+        if running {
             if !proposes {
                 if let Closed::Refused { reason } = self.agent_on(&start).close() {
                     self.failed_end(place, &start.identity, &reason);
@@ -1510,6 +1568,44 @@ pub(crate) fn start_under<'a>(
 ) -> Option<&'a mut StartHeld> {
     let index = held.index_of(identity)?;
     held.stages[index].start.as_mut()
+}
+
+/// The stage at `index` is due to run again by a retry with `words`: it
+/// stands not reached and current, and keeps the words until an agent read
+/// them. The retry replaces the run that holds the place, so a wait for room
+/// ends, its words and its carry gone with it: the one wait of a simple
+/// kind's place, whichever stage's, and a statechart session's own, whose
+/// other sessions run as their join says
+/// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+/// The stages after a simple kind's run again from nothing, with nothing to
+/// submit before that: a submit cut off is over with the head it was asked
+/// at, and the submission after the stages withdraws a landing that was
+/// refused. A statechart's run decides its own submission
+/// (flume-runs-a-statechart-kind-on-the-familys-engine-and-decides-no-transition).
+pub(crate) fn retry_due(held: &mut HeldState, index: usize, words: Option<String>) {
+    let chart = held.chart.is_some();
+    held.stages[index].untaken = untaken_after(&held.stages[index], words);
+    for (at, stage) in held.stages.iter_mut().enumerate() {
+        if !chart || at == index {
+            crate::start::end_wait(stage);
+        }
+    }
+    held.stages[index].state = StageState::NotReached;
+    held.current = Some(index);
+    if chart {
+        return;
+    }
+    for stage in held.stages.iter_mut().skip(index + 1) {
+        stage.sent_back = None;
+        stage.untaken = None;
+        stage.state = StageState::NotReached;
+        stage.made_from = None;
+    }
+    let submission = &mut held.submission;
+    submission.due = false;
+    submission.cut_off = false;
+    submission.waiting = None;
+    submission.landing_refused = false;
 }
 
 /// What the stage keeps of a retry with `words` until an agent has read it:

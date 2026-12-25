@@ -273,12 +273,20 @@ impl Host {
         build: &dyn Fn() -> Result<Engine, String>,
     ) -> String {
         let env: BTreeMap<String, String> = env.iter().cloned().collect();
-        hook::hook(
+        let answer = hook::hook(
             event,
             input,
             &Start::of(env, Some(self.path("bin/claude"))),
             build,
-        )
+        );
+        self.take_in();
+        answer
+    }
+
+    /// Takes in what the hooks left, as flume host does.
+    fn take_in(&self) {
+        let say: flume::resident::Say = Arc::new(|_: &str| {});
+        flume::messages::take_in_every(&self.engine(), None, &say);
     }
 
     /// The start under `agent` run as its printed line runs it, under
@@ -1153,27 +1161,72 @@ fn the_hooks_keep_the_inbox_the_session_last_reported() {
 }
 
 #[test]
-fn an_agent_with_no_record_file_acks_through_the_core() {
-    // An agent an earlier flume started has no FLUME_RECORD: each ack
-    // takes the start's record from the core, as it did
-    // (each-command-of-flume-asks-flume-host).
-    let host = Host::new("ack-by-core");
+fn a_message_is_written_once_and_the_next_hook_reads_it_before_it_is() {
+    // What a hook left counts for the next hook of its start before flume
+    // host takes it in, and a message that stands again after it was taken
+    // in, as where flume host stopped before it removed the file, changes
+    // nothing.
+    let host = Host::new("messages-twice");
+    let agent = host.launch_with("fix", &["mode=edits"]);
+    let ran = |event: &str, mut input: Value| {
+        input["session_id"] = json!("4e3c05c8-51c4-4449-8577-4f7038e394bf");
+        input["transcript_path"] = json!(agent.transcript);
+        hook::hook(
+            event,
+            &input.to_string(),
+            &Start::of(
+                agent.env().into_iter().collect(),
+                Some(host.path("bin/claude")),
+            ),
+            &|| Ok(host.engine()),
+        )
+    };
+    let prompt = |mode: &str| json!({ "prompt": agent.prompt, "permission_mode": mode });
+    assert_eq!(ran("user-prompt-submit", prompt("acceptEdits")), "");
+    assert_eq!(
+        ran("user-prompt-submit", prompt("default")),
+        "",
+        "the second prompt read as the first"
+    );
+    let push = json!({ "tool_name": "Bash", "tool_input": { "command": "git push" } });
+    assert_ne!(ran("pre-tool-use", push), "", "a push let through");
+    let messages = PathBuf::from(host.folder(&agent.place)).join(flume::messages::MESSAGES);
+    let stand = || -> Vec<(PathBuf, Vec<u8>)> {
+        std::fs::read_dir(&messages)
+            .expect("the messages")
+            .map(|entry| entry.expect("a message").path())
+            .map(|path| (path.clone(), std::fs::read(&path).expect("its text")))
+            .collect()
+    };
+    let left = stand();
+    assert_eq!(left.len(), 3, "{left:?}");
+    host.take_in();
+    assert!(stand().is_empty(), "a message stands");
+    let record = host.record(&agent);
+    assert!(record.received_any(), "no received ack");
+    let refused = record.refused();
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    let (path, text) = left.iter().max().expect("the last message");
+    std::fs::write(path, text).expect("the message again");
+    host.take_in();
+    assert!(stand().is_empty(), "a message stands");
+    assert_eq!(record.refused(), refused, "the refusal was written twice");
+}
+
+#[test]
+fn an_agent_with_no_record_file_leaves_nothing() {
+    // The place's folder is found by FLUME_RECORD alone, so with none each
+    // ack writes nothing and builds no core.
+    let host = Host::new("ack-no-file");
     let agent = host.launch("fix");
     let mut env = agent.env();
     env.retain(|(name, _)| name != "FLUME_RECORD");
-    let built = std::cell::Cell::new(0);
+    let before = host.state();
     for (event, input) in ack_inputs(&agent) {
-        let ran = host.hook_over(event, &input, &env, &|| {
-            built.set(built.get() + 1);
-            Ok(host.engine())
-        });
+        let ran = host.hook_over(event, &input, &env, &|| panic!("{event} built a core"));
         assert_eq!(decision(&ran), None, "{event}");
     }
-    assert_eq!(built.get(), 2, "the cores the two acks built");
-    let record = host.record(&agent);
-    assert!(record.started().is_some(), "no started ack");
-    assert!(record.received_any(), "no received ack");
-    assert_eq!(host.agent_status(&agent.place)["started"], "yes");
+    assert_eq!(host.state(), before, "an ack wrote");
 }
 
 #[test]
@@ -1549,8 +1602,9 @@ fn an_ack_by_hand_with_no_mode() {
             agent.env().into_iter().collect(),
             Some(host.path("bin/claude")),
         );
-        let acked = hook::ack_received(&start, "a1b2c3", mode, "", "", &|| Ok(host.engine()))
-            .map_err(hook::Unacked::words);
+        let acked =
+            hook::ack_received(&start, "a1b2c3", mode, "", "").map_err(hook::Unacked::words);
+        host.take_in();
         (acked, host.record(&agent), host)
     };
 

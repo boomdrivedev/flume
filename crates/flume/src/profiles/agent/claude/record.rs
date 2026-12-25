@@ -1,5 +1,6 @@
-//! A start's record in the place's own folder, which the plugin's hooks
-//! write and the profile's readings read
+//! A start's record in the place's own folder, which flume host writes from
+//! the messages that the plugin's hooks leave ([`super::hook::take`]) and
+//! the profile's readings read
 //! (a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it):
 //! under `<folder>/claude/<identity>/`, the started ack, the digests of
 //! the prompts received, the asking mark, the acts the guard refused, the
@@ -258,10 +259,26 @@ impl Record {
     /// (an-agent-never-submits-merges-or-pushes-and-flume-refuses-each-try).
     pub fn refused(&self) -> Vec<String> {
         self.lines("refused")
+            .into_iter()
+            .map(|line| match line.split_once('\t') {
+                Some((_, act)) => act.to_string(),
+                None => line,
+            })
+            .collect()
     }
 
-    pub fn refuse(&self, act: &str) -> std::io::Result<()> {
-        self.append("refused", act)
+    /// The act the guard refused, written once for the message `id` that
+    /// says it: its line is the id, a tab and the act.
+    pub fn refuse(&self, id: &str, act: &str) -> std::io::Result<()> {
+        let of = format!("{id}\t");
+        if self
+            .lines("refused")
+            .iter()
+            .any(|line| line.starts_with(&of))
+        {
+            return Ok(());
+        }
+        self.append("refused", &format!("{of}{}", act.replace('\t', " ")))
     }
 
     /// The SessionEnd hook's mark, the program's own record, which flume

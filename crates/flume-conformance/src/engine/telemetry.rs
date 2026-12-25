@@ -731,7 +731,7 @@ fn a_stage_running_now(_: &()) -> Outcome {
 
 fn a_warning_in_flumes_words(_: &()) -> Outcome {
     let world = World::new();
-    world.store.refuse_host_writes(true);
+    world.drives.host().refuse_next_record("the disk is full");
     world.engine().settle_every(60);
     let logged = world.host.logged.calls();
     ensure!(!logged.is_empty(), "nothing was logged");

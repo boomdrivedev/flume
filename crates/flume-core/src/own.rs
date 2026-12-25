@@ -16,6 +16,7 @@ use crate::Engine;
 use flume_seams::{Kind, KindSettings, Layer, NamedFile, ProgramSettings, Reserved, Settings};
 use serde_json::Value;
 use std::collections::BTreeMap;
+use weir_words::Held;
 
 /// A table of a layer as a refusal names it: its layer, and what it
 /// gives settings to, `for every stage` or ``for the stage `code` ``.
@@ -44,31 +45,6 @@ impl Table {
     }
 }
 
-/// The issuers' prefixes a token opens with.
-const PREFIXES: [&str; 21] = [
-    "sk-",
-    "ghp_",
-    "gho_",
-    "ghu_",
-    "ghs_",
-    "ghr_",
-    "github_pat_",
-    "glpat-",
-    "xoxb-",
-    "xoxp-",
-    "xoxa-",
-    "xapp-",
-    "AKIA",
-    "ASIA",
-    "AIza",
-    "ya29.",
-    "npm_",
-    "pypi-",
-    "hf_",
-    "sk_live_",
-    "rk_live_",
-];
-
 /// The endings of a key's name, in lower case with `_` and `-` taken out,
 /// whose value is a secret.
 const SECRET_NAMES: [&str; 10] = [
@@ -84,7 +60,7 @@ const SECRET_NAMES: [&str; 10] = [
     "credentials",
 ];
 
-/// A letter, a digit, `_` or `-`: a character of a token's run.
+/// A letter, a digit, `_` or `-`: a character of a run, which a token is.
 fn token(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_' || c == '-'
 }
@@ -136,127 +112,39 @@ fn blanked(text: &str, spans: Vec<(usize, usize)>) -> String {
     out
 }
 
-/// Each whole hash of a file's content: its name, the characters of its
-/// base64 and the `=` that fill it up.
-const HASHES: [(&str, usize, usize); 3] =
-    [("sha256-", 43, 1), ("sha384-", 64, 0), ("sha512-", 86, 2)];
-
-/// Where `text` holds a public form that mixes cases and digits: a whole
-/// hash of exactly its length, or a date and time, `20261225T070447Z`,
-/// that opens a run and is followed by `-`, the time alone.
-fn public_forms(text: &str) -> Vec<(usize, usize)> {
-    let of_a_hash = |c: char| c.is_ascii_alphanumeric() || c == '+' || c == '/';
-    let mut found = vec![];
-    for (name, characters, fill) in HASHES {
-        for (at, _) in text.match_indices(name) {
-            let hash = &text[at + name.len()..];
-            let length = hash.find(|c| !of_a_hash(c)).unwrap_or(hash.len());
-            let after = &hash[length..];
-            let filled = after.len() - after.trim_start_matches('=').len();
-            let on = after[filled..].starts_with(|c| token(c) || of_a_hash(c));
-            if opens_a_run(text, at) && length == characters && filled == fill && !(on && fill == 0)
-            {
-                found.push((at, at + name.len() + length + filled));
-            }
-        }
-    }
+/// Where `text` holds a date and time, `20261225T070447Z`, that opens a run
+/// and is followed by `-`: the time alone, a public form whose `T` and `Z`
+/// stand beside small letters in the name of a file.
+fn dates(text: &str) -> Vec<(usize, usize)> {
     let digits = |from: usize, to: usize| {
         text.as_bytes()
             .get(from..to)
             .is_some_and(|part| part.iter().all(u8::is_ascii_digit))
     };
-    for (t, _) in text.match_indices('T') {
-        let Some(at) = t.checked_sub(8) else {
-            continue;
-        };
-        let opens = digits(at, t) && !text[..at].ends_with(token);
-        if opens && digits(t + 1, t + 7) && text[t + 7..].starts_with("Z-") {
-            found.push((at, t + 8));
-        }
-    }
-    found.sort_unstable();
-    found
-}
-
-/// Whether a run opening at `at` of `text` stands on its own, not the
-/// tail of a longer word.
-fn opens_a_run(text: &str, at: usize) -> bool {
-    text[..at]
-        .chars()
-        .next_back()
-        .is_none_or(|before| !token(before) && before != '.')
-}
-
-/// The length of the run of a token's characters `text` opens with.
-fn run(text: &str) -> usize {
-    text.find(|c: char| !token(c)).unwrap_or(text.len())
-}
-
-/// The length of the JSON web token that `text` holds at `at`: three runs
-/// of base64url joined by dots, the first opening `eyJ`.
-fn web_token_at(text: &str, at: usize) -> Option<usize> {
-    let rest = &text[at..];
-    let first = run(rest);
-    let after = rest[first..].strip_prefix('.')?;
-    let second = run(after);
-    let last = run(after[second..].strip_prefix('.')?);
-    (second > 0 && last > 0).then_some(first + second + last + 2)
-}
-
-/// Where `text` first holds a value shaped as a credential, by its shape
-/// alone: a token's known prefix followed by sixteen or more of its
-/// characters, a private key, a JSON web token, or a run of 32 or more
-/// mixing upper case, lower case and digits apart from any variable it
-/// names, a whole hash of a file's content and a date and time.
-pub fn credential_in(text: &str) -> Option<(usize, usize)> {
-    let prefixed = PREFIXES.iter().find_map(|prefix| {
-        text.match_indices(prefix).find_map(|(at, _)| {
-            let after = run(&text[at + prefix.len()..]);
-            (opens_a_run(text, at) && after >= 16).then_some((at, at + prefix.len() + after))
+    text.match_indices('T')
+        .filter_map(|(t, _)| {
+            let at = t.checked_sub(8)?;
+            let opens = digits(at, t) && !text[..at].ends_with(token);
+            let whole = opens && digits(t + 1, t + 7) && text[t + 7..].starts_with("Z-");
+            whole.then_some((at, t + 8))
         })
-    });
-    let private_key = || {
-        let at = text.find("-----BEGIN")?;
-        let key = text.contains("PRIVATE KEY-----").then_some(&text[at..])?;
-        let end = key.find("-----END").map_or(key.len(), |end| {
-            let closing = end + "-----END".len();
-            key[closing..]
-                .find("-----")
-                .map_or(key.len(), |dashes| closing + dashes + 5)
-        });
-        Some((at, at + end))
-    };
-    let web_token = || {
-        text.match_indices("eyJ")
-            .filter(|(at, _)| opens_a_run(text, *at))
-            .find_map(|(at, _)| Some((at, at + web_token_at(text, at)?)))
-    };
-    let mixed = || {
-        let apart = without_variables(&blanked(text, public_forms(text)));
-        let mut at = 0;
-        while at < apart.len() {
-            let length = run(&apart[at..]);
-            let run = &apart[at..at + length];
-            if length >= 32
-                && run.contains(|c: char| c.is_ascii_uppercase())
-                && run.contains(|c: char| c.is_ascii_lowercase())
-                && run.contains(|c: char| c.is_ascii_digit())
-            {
-                return Some((at, at + length));
-            }
-            at += length;
-            at += apart[at..].chars().next().map_or(0, char::len_utf8);
-        }
-        None
-    };
-    prefixed
-        .or_else(private_key)
-        .or_else(web_token)
-        .or_else(mixed)
+        .collect()
+}
+
+/// Whether `text` holds a value shaped as a credential, by weir's forms of a
+/// secret: one of a form that no identifier has, whatever stands around it,
+/// or a mixed run apart from any variable that `text` names and any date and
+/// time.
+fn holds_credential(text: &str) -> bool {
+    weir_words::holds(text, Held::Secret)
+        || weir_words::holds(
+            &without_variables(&blanked(text, dates(text))),
+            Held::MixedRun,
+        )
 }
 
 /// Whether `text`, the value of the key `name`, is shaped as a credential:
-/// it holds one ([`credential_in`]), or it is the value of a key named as a
+/// it holds one, or it is the value of a key named as a
 /// secret's that names no variable.
 pub fn shaped_as_credential(name: &str, text: &str) -> bool {
     let named: String = name
@@ -267,7 +155,7 @@ pub fn shaped_as_credential(name: &str, text: &str) -> bool {
     let secret_named = SECRET_NAMES.iter().any(|secret| named.ends_with(secret))
         && !text.is_empty()
         && variables(text).is_empty();
-    secret_named || credential_in(text).is_some()
+    secret_named || holds_credential(text)
 }
 
 /// The path of the first string under `value`, the value of the key

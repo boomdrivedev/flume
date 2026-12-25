@@ -2,6 +2,7 @@
 
 use crate::atoms;
 use crate::chart::{failure_words, unstarted};
+use crate::machine::asks::runs::run_ended;
 use crate::machine::decide::{family, Decides, Step};
 use crate::round::waits_on_round;
 use flume_seams::*;
@@ -77,6 +78,9 @@ pub(crate) struct ChartTicked {
     pub planned: Vec<(String, u32, Vec<ChartSession>)>,
     /// The head that the evidence was served at.
     pub head: Revision,
+    /// The head of the branch that flume keeps of a role's run that this
+    /// tick ends.
+    pub kept: Option<Revision>,
 }
 
 impl Decides for ChartTicked {
@@ -136,6 +140,7 @@ impl Decides for ChartTicked {
             // its end committed with this write; where the store refuses
             // it, nothing of the tick is written, and the next settle ticks
             // again.
+            held.ends.push(run_ended(self.kept.clone(), now));
             held.phase = Phase::Over {
                 over: Over::Done,
                 kept: None,

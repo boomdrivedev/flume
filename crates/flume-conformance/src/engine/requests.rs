@@ -125,15 +125,18 @@ fn standing(of: Of, state: State) -> Result<(World, PlaceId), String> {
         State::Quiet | State::Queued => {}
         State::Waiting if of == Of::Base => {}
         State::Creating => {
-            let mut held = world.held(&id).ok_or("no place")?;
-            for stage in &mut held.stages {
-                stage.state = StageState::NotReached;
-                stage.room = None;
-            }
-            held.phase = Phase::Making {
-                by: world.host.another_command(),
-            };
-            world.seed(&id, held);
+            let by = world.host.another_command();
+            world.store.again(&id, |held| {
+                for stage in &mut held.stages {
+                    stage.state = StageState::NotReached;
+                    stage.room = None;
+                    stage.wait_recorded = None;
+                    stage.since = None;
+                    stage.counts = None;
+                }
+                held.current = None;
+                held.phase = Phase::Making { by };
+            });
         }
         State::Waiting => taken(world.engine.stop(&id, true))?,
         State::OnWork => {

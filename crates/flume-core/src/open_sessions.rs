@@ -223,7 +223,9 @@ impl Engine {
     /// hold it spent now, another agent of the account having reached its
     /// limit
     /// (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
-    /// A start under no account is spent never.
+    /// A start under no account is spent never. While the documents cannot
+    /// be read, no agent is let go of for its account, and flume's log says
+    /// why.
     fn account_spent(&self, id: &PlaceId, start: &StartHeld) -> bool {
         let Some(account) = &start.account else {
             return false;
@@ -235,7 +237,12 @@ impl Engine {
                 return true;
             }
         }
-        self.spent_now(account)
+        self.spent_now(account).unwrap_or_else(|why| {
+            self.log(&format!(
+                "whether the account of the agent of {id} is spent cannot be read: {why}"
+            ));
+            false
+        })
     }
 
     /// Ends the agent of a stage ended short whose letting go is

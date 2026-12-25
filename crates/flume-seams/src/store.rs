@@ -1,5 +1,6 @@
-//! The store seam's answers, and the host's own documents it keeps
-//! beside the places' held state.
+//! The store seam, which keeps the files of each place's folder, and the
+//! computer's own documents, each built from the events of its own store
+//! (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
 
 use crate::{HeldState, PlaceId, Revision, Seconds, SentNote};
 use serde::{Deserialize, Serialize};
@@ -22,7 +23,8 @@ pub enum Written {
     Moved,
 }
 
-/// The store seam, kept once for the host. It holds nothing in a
+/// The store seam, kept once for the host: the folder of each place, and
+/// one of the computer's own records. It holds nothing in a
 /// repository's content, and every flume process on the host reaches the
 /// same store
 /// (flume-keeps-its-held-state-on-its-host-outside-every-repository).
@@ -76,28 +78,13 @@ pub trait Store: Send + Sync {
     /// cannot read is not taken as absent
     /// (a-document-flume-cannot-read-is-never-taken-as-absent-or-written-over).
     fn file_stands(&self, place: &crate::PlaceId, path: &str) -> bool;
-
-    /// The host's own document under `key` and the version it was read
-    /// at; none when there is none.
-    fn read_host(&self, key: &HostKey) -> Option<HostVersioned>;
-
-    /// The version the host's own document under `key` stands at, none
-    /// when there is none, read without the document, so a reader that
-    /// holds the document at that version need not read it again.
-    fn host_version(&self, key: &HostKey) -> Option<u64> {
-        self.read_host(key).map(|read| read.version)
-    }
-
-    /// The host's next document under `key`, whole, only if it is still
-    /// at `at`; `at` none is a first write, which succeeds only if there
-    /// is none. `next` none removes it.
-    fn write_host(&self, key: &HostKey, at: Option<u64>, next: Option<&HostDocument>) -> Written;
 }
 
 /// A document of the host's own, by what it is of: an account of a pool,
 /// the host's watch, one for the host, the notes or the live controls of a
 /// drive, one of each for each drive, a kept branch by its repository
-/// and branch, or the times of a recipient's notices by the recipient. The host keeps no document of deliveries: each is an event
+/// and branch, or the times of a recipient's notices by the recipient. The
+/// host keeps no document of deliveries: each is an event
 /// of the store of its drive
 /// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it),
 /// and none of a place's intent, since no record of an earlier agent picks
@@ -192,7 +179,7 @@ pub struct NoticeTimes {
 }
 
 /// The record of a branch that a place's tidy kept, because it holds a
-/// change its base lacks: the place's kind and name, the place, the
+/// change its base lacks: the place's kind and name, the
 /// branch's head when it was kept, and when, by the host's clock. A later
 /// launch of the same repository, kind and name takes the branch up by
 /// naming its head, and the record goes with the take-up or with a tidy
@@ -204,7 +191,6 @@ pub struct NoticeTimes {
 pub struct KeptBranch {
     pub kind: String,
     pub name: String,
-    pub place: PlaceId,
     pub head: Revision,
     pub kept_at: Seconds,
 }

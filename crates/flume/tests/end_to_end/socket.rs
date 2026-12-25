@@ -17,7 +17,7 @@ use flume::host::socket::{self, Attached, Capacities, Ended, Stores};
 use flume::resident::Say;
 use flume_conformance::engine::world::{launch, launched, World};
 use flume_core::{Answer, HostCapacity, HostStatus, RoomWanted, StreamCapacity, WaitingStage};
-use flume_fakes::FakeInbox;
+use flume_fakes::{FakeDriveStore, FakeInbox};
 use flume_seams::inbox::Inbox;
 use flume_seams::*;
 use futures::StreamExt as _;
@@ -774,13 +774,15 @@ impl Keys {
 }
 
 /// A scratch host: its folder, its accounts folder, its keys in memory,
-/// the repositories a client gave it, kept in its state folder, the lines
+/// the repositories a client gave it, kept in its own store, the lines
 /// it says, and its tasks.
 struct ScratchHost {
     root: PathBuf,
     accounts: Accounts,
     keys: Arc<Keys>,
     repositories: Arc<Repositories>,
+    /// The computer's own store, which keeps the repositories.
+    records: Arc<FakeDriveStore>,
     said: Arc<Mutex<Vec<String>>>,
     tasks: Tasks,
     /// The host's inbox, a fake, which the keeper of the drives' follows
@@ -803,7 +805,8 @@ impl ScratchHost {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).expect("the scratch host");
         let keys = Arc::new(Keys::default());
-        let (repositories, unread) = Repositories::over(&root.join("state"));
+        let records = Arc::new(FakeDriveStore::default());
+        let (repositories, unread) = Repositories::over(records.clone());
         assert_eq!(unread, None, "the scratch host's repositories");
         let (follows, heard) = Follows::channel();
         ScratchHost {
@@ -818,6 +821,7 @@ impl ScratchHost {
             root,
             keys,
             repositories: Arc::new(repositories),
+            records,
             said: Arc::default(),
             tasks: Tasks::new(),
         }
@@ -3901,7 +3905,7 @@ async fn each_connection_sends_the_repositories_of_its_host_toml() {
     assert_eq!(reported(&texts), [report("drv-a", &["boomdrivedev/flume"])]);
     host.stop().await;
 
-    // No repositories ever given, and no file of them.
+    // No repositories ever given, and no record of them.
     let cloud = StandIn::start().await;
     let host = ScratchHost::new("never-given");
     host.attach_with("acct-1", &cloud.origin(), &atlas, toml::Table::new());
@@ -3912,7 +3916,7 @@ async fn each_connection_sends_the_repositories_of_its_host_toml() {
     host.read_all(&cloud).await;
     pass(Duration::from_secs(1)).await;
     assert_eq!(names_of(&cloud.texts_of(0)), ["v1.Capacity"]);
-    assert!(!host.root.join("state").join("repositories.json").exists());
+    assert!(host.records.records().is_empty());
     host.stop().await;
 }
 
@@ -4114,7 +4118,7 @@ async fn a_drives_repositories_go_only_to_its_account() {
 
 /// The repositories a client gave before flume host stopped go on the
 /// first connection after it starts again, from the holder its resident
-/// makes over its state folder at its start
+/// makes over the computer's own store at its start
 /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn the_repositories_given_before_a_restart_go_on_the_first_connection() {
@@ -4124,9 +4128,9 @@ async fn the_repositories_given_before_a_restart_go_on_the_first_connection() {
     let a = [("drv-a", Some("atlas"))];
     host.attach_with("acct-1", &cloud.origin(), &a, toml::Table::new());
     host.give(&[("drv-a", &["boomdrivedev/flume"])]);
-    // flume host stops, and starts again: its holder made again over its
-    // state folder, as its resident makes it at its start.
-    let (again, unread) = Repositories::over(&host.root.join("state"));
+    // flume host stops, and starts again: its holder made again over the
+    // computer's own store, as its resident makes it at its start.
+    let (again, unread) = Repositories::over(host.records.clone());
     assert_eq!(unread, None);
     host.repositories = Arc::new(again);
     cloud.greet(vec![

@@ -24,6 +24,8 @@ pub struct Standing {
     pub(crate) now: Seconds,
     /// A secret text that the host drew for the turn.
     pub(crate) random: String,
+    /// What no event names of this computer.
+    pub(crate) known: crate::machine::words::Known,
     /// How many places are being made or live on a base place's branch.
     pub(crate) on_branch: Option<usize>,
     /// The deliveries of the drive's store, and how long one for a new end
@@ -70,7 +72,8 @@ impl Standing {
         self.stamp(was, &mut next);
         let (mut with, mut keys, mut refused) = (vec![], vec![], vec![]);
         if let Some((events, span)) = &self.deliveries {
-            let owed = owed_deliveries(&next, events, *span);
+            let known = crate::joined::known(&next, &self.known);
+            let owed = owed_deliveries(&next, events, *span, &known);
             refused = owed.refused;
             for record in owed.records {
                 next.ends[record.at].delivery_recorded = true;
@@ -117,7 +120,7 @@ impl Standing {
             now: self.now,
             cause: cause.to_string(),
             random: self.random.clone(),
-            home: None,
+            known: self.known.clone(),
             with: vec![],
         }
     }

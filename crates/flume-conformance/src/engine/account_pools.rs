@@ -33,7 +33,7 @@ use flume_core::{
 use flume_fakes::FakeAgent;
 use flume_seams::*;
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
@@ -1870,17 +1870,22 @@ fn a_stage_under_no_account(_: &()) -> Outcome {
             .contains(&format!("close {who}")),
         "the agent under no account was ended"
     );
-    ensure!(
-        !world
-            .store
-            .log
-            .of("write_host")
-            .iter()
-            .any(|write| write.contains("account")),
-        "an account recorded spent: {:?}",
-        world.store.log.of("write_host")
+    ensure_eq!(
+        of_accounts(&world),
+        Vec::<&str>::new(),
+        "the records of an account"
     );
     Ok(())
+}
+
+/// The name of each record of an account in the host's own store, in order.
+fn of_accounts(world: &World) -> Vec<&'static str> {
+    let records = world.drives.host().records();
+    records
+        .iter()
+        .map(host_store::Event::name)
+        .filter(|name| name.starts_with("v1.Account"))
+        .collect()
 }
 
 /// A window `name`, `used` hundredths used, resetting at `resets_at`.
@@ -1899,11 +1904,24 @@ pub const READER: &str = "flume:r:fix--reader:code:1";
 /// The session of [`READER`] a reading the suite writes came from.
 pub const READER_SESSION: &str = "s-1";
 
+/// The place of [`READER`], its code begun.
+fn reader() -> HeldState {
+    static READING: OnceLock<HeldState> = OnceLock::new();
+    let begun = || {
+        let world = World::new();
+        let id = begun_fix(&world, "reader").expect("the reader's fix");
+        world.held(&id).expect("the reader's place")
+    };
+    READING.get_or_init(begun).clone()
+}
+
 /// The reading of `account` of `pool` taken at `taken_at` of `windows`,
 /// from [`READER`]'s session, written into the account's own document
-/// through the store by compare-and-set, its spent time kept, as flume
+/// by compare-and-set, its spent time kept, as flume
 /// takes one a session it started reported
 /// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
+/// The reader's place stands while the reading is written, and leaves
+/// nothing else behind.
 pub fn reads_in(
     world: &World,
     pool: &str,
@@ -1915,7 +1933,7 @@ pub fn reads_in(
         pool: pool.into(),
         account: account.into(),
     };
-    let store: &dyn Store = world.store.as_ref();
+    let store = &world.store;
     let read = store.read_host(&key);
     let mut document = match read.as_ref().map(|read| &read.document) {
         Some(HostDocument::Account(document)) => document.clone(),
@@ -1927,11 +1945,17 @@ pub fn reads_in(
         session: Some(READER_SESSION.into()),
         windows,
     });
+    let held = reader();
+    let id = held.place.id.clone();
+    let trace = held.trace.clone().expect("the reader's trace").trace;
+    store.put(&id, held);
     let written = store.write_host(
         &key,
         read.map(|read| read.version),
         Some(&HostDocument::Account(document)),
     );
+    store.write(&id, store.versioned(&id).map(|read| read.version), None);
+    world.drives.forget(&trace);
     assert!(
         matches!(written, Written::Written { .. }),
         "{account}'s reading was not written: {written:?}"
@@ -2282,8 +2306,7 @@ fn secret_of(world: &World, id: &PlaceId) -> Result<String, String> {
 /// The account `account` of the pool `work`'s document as the store
 /// holds it, with its version.
 fn account_document_of(world: &World, account: &str) -> Option<(u64, AccountDocument)> {
-    let store: &dyn Store = world.store.as_ref();
-    match store.read_host(&HostKey::Account {
+    match world.store.read_host(&HostKey::Account {
         pool: "work".into(),
         account: account.into(),
     })? {
@@ -2393,16 +2416,10 @@ fn no_account_or_another_secret(_: &()) -> Outcome {
     world
         .engine()
         .take_reading(&who.to_string(), &secret_of(&world, &id)?)?;
-    let written: Vec<String> = world
-        .store
-        .log
-        .of("write_host")
-        .into_iter()
-        .filter(|line| line.contains("account"))
-        .collect();
-    ensure!(
-        written.is_empty(),
-        "an account's document written: {written:?}"
+    ensure_eq!(
+        of_accounts(&world),
+        Vec::<&str>::new(),
+        "the records of an account"
     );
     let world = World::new();
     fill_first(&world);
@@ -4612,6 +4629,7 @@ fn the_preview_of_a_stage_on_the_strategys_pick(_: &()) -> Outcome {
     other.stop_short_as("to stop short, tell `other` so");
     let id = of_the_surfaces(&world, "pair", "a")?;
     world.store.log.clear();
+    let records = world.drives.host().records().len();
     let text = match world.engine().prompt(&id, "review") {
         Answer::Prompt { text, .. } => text,
         other => return Err(format!("the prompt answered {other:?}")),
@@ -4626,18 +4644,16 @@ fn the_preview_of_a_stage_on_the_strategys_pick(_: &()) -> Outcome {
         .calls()
         .into_iter()
         .filter(|call| {
-            [
-                "write",
-                "remove",
-                "write_host",
-                "remove_host",
-                "made",
-                "write_file",
-            ]
-            .contains(&call.split(' ').next().unwrap_or_default())
+            ["write", "remove", "made", "write_file"]
+                .contains(&call.split(' ').next().unwrap_or_default())
         })
         .collect();
     ensure_eq!(written, Vec::<String>::new(), "what the preview wrote");
+    ensure_eq!(
+        world.drives.host().records().len(),
+        records,
+        "what the preview recorded"
+    );
     Ok(())
 }
 

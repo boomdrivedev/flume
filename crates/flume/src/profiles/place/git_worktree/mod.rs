@@ -331,7 +331,32 @@ impl GitWorktree {
     }
 }
 
+/// The commit that the branch `branch` of `repository` stands at, read in
+/// flume's own process, or none where no such branch stands.
+pub fn branch_head(repository: &str, branch: &str) -> Option<Revision> {
+    let head = Reader::at(repository).commit(&format!("refs/heads/{branch}"));
+    head.ok().map(Revision::new)
+}
+
 impl GitWorktree {
+    /// The commits of `branch` that keep it, those whose change its base
+    /// lacks as `git cherry` judges, or none where the base holds each of
+    /// them. A base that cannot be read judges nothing: the branch is kept,
+    /// and no commit is named
+    /// (a-branch-goes-only-when-its-base-holds-each-change-of-it).
+    fn kept_for(&self, repository: &str, branch: &str, base: &str) -> Option<Vec<Revision>> {
+        let base = match &self.data.base_remote {
+            Some(remote) => format!("refs/remotes/{remote}/{base}"),
+            None => format!("refs/heads/{base}"),
+        };
+        let git = self.git(repository);
+        match git.cherry(&base, &format!("refs/heads/{branch}")) {
+            Ok(commits) if commits.is_empty() => None,
+            Ok(commits) => Some(commits.into_iter().map(Revision::new).collect()),
+            Err(_) => Some(vec![]),
+        }
+    }
+
     /// What stands at the location of a place git holds no worktree for
     /// removed, the place's own folder with it, and then its group
     /// folder, `places/<id>` under flume's own data directory, once that
@@ -849,7 +874,7 @@ impl Place for GitWorktree {
         ended_at: Option<&Revision>,
     ) -> BranchRemoved {
         let git = self.git(repository);
-        let Ok(head) = Reader::at(repository).commit(&format!("refs/heads/{branch}")) else {
+        let Some(head) = branch_head(repository, branch) else {
             return BranchRemoved::Gone;
         };
         // A branch git refuses to delete, as one checked out in a worktree,
@@ -861,23 +886,18 @@ impl Place for GitWorktree {
         // A branch at the commit its work ended at holds nothing left to
         // do, so its commits are not judged
         // (a-branch-goes-only-when-its-base-holds-each-change-of-it).
-        if ended_at.is_some_and(|at| at.0 == head) {
+        if ended_at == Some(&head) {
             return delete();
         }
-        let base = match &self.data.base_remote {
-            Some(remote) => format!("refs/remotes/{remote}/{base}"),
-            None => format!("refs/heads/{base}"),
-        };
-        let commits: Vec<Revision> = match git.cherry(&base, &format!("refs/heads/{branch}")) {
-            Ok(commits) => commits.into_iter().map(Revision::new).collect(),
-            // A base that cannot be read judges nothing: the branch is kept
-            // (a-branch-goes-only-when-its-base-holds-each-change-of-it).
-            Err(_) => return BranchRemoved::Kept { commits: vec![] },
-        };
-        if !commits.is_empty() {
-            return BranchRemoved::Kept { commits };
+        match self.kept_for(repository, branch, base) {
+            Some(commits) => BranchRemoved::Kept { commits },
+            None => delete(),
         }
-        delete()
+    }
+
+    fn unmerged_head(&self, repository: &str, branch: &str, base: &str) -> Option<Revision> {
+        let head = branch_head(repository, branch)?;
+        self.kept_for(repository, branch, base).map(|_| head)
     }
 
     fn make_checkouts(&self, location: &str, checkouts: &[Checkout]) -> MakeOutcome {

@@ -19,6 +19,7 @@
 //! a-launch-granted-again-starts-from-its-base).
 
 use crate::launch::{Lack, Lacking, Resolving};
+use crate::machine::words::of_host;
 use crate::{lock, Engine, RoomWanted};
 use flume_seams::*;
 use std::collections::BTreeSet;
@@ -134,7 +135,7 @@ impl Engine {
                         Some(host),
                         &rfc3339_of(now),
                     );
-                    match crate::machine::writer::write(&*drive, &[take]) {
+                    match drive.commit(&[take]) {
                         Ok(0) => {}
                         Ok(_) => {
                             self.log(&format!(
@@ -166,10 +167,10 @@ impl Engine {
                         number,
                         host,
                         lacking.lack.word(),
-                        &lacking.words,
+                        &of_host(&lacking.words, self.host.login("HOME")),
                         &rfc3339_of(now),
                     );
-                    match crate::machine::writer::write(&*drive, &[decline]) {
+                    match drive.commit(&[decline]) {
                         Ok(0) => {}
                         Ok(_) => {
                             self.log(&format!(
@@ -338,10 +339,7 @@ impl Engine {
                 let ended = if launched {
                     String::new()
                 } else {
-                    match crate::machine::writer::write(
-                        &*drive,
-                        &self.refused_take(of, offer, place, &lease),
-                    ) {
+                    match drive.commit(&self.refused_take(of, offer, place, &lease)) {
                         Ok(_) => String::new(),
                         Err(why) => {
                             format!("; flume's store {} refused its end: {why}", drive.id())
@@ -600,8 +598,10 @@ impl Engine {
                 "the stream {stream} is paused for the drive {drive}'s places on this host, by the live control {control}"
             ),
             // The queue's room alone is read here, which names neither a
-            // stage's conversation nor its turn.
-            other @ (RoomWanted::Conversation { .. } | RoomWanted::Turn { .. }) => other.words(),
+            // stage's conversation, its drive's live controls nor its turn.
+            other @ (RoomWanted::Conversation { .. }
+            | RoomWanted::ControlsUnread { .. }
+            | RoomWanted::Turn { .. }) => other.words(),
         };
         Some(Lack::Room.of(words))
     }

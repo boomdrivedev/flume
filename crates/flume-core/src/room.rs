@@ -84,6 +84,9 @@ pub(crate) struct Queue {
     /// drives whose places stand on the host, the host's own and those it
     /// is attached to, each that holds a mark or a record.
     pub controls: BTreeMap<String, DriveControls>,
+    /// Why the live controls of a drive could not be read, by the drive's
+    /// id: no stage of its places starts until they are.
+    pub controls_unread: BTreeMap<String, String>,
 }
 
 /// A stream's agents running, its bound, its priority among streams, the
@@ -718,9 +721,16 @@ impl Queue {
 
     /// The want of a stage of `drive`'s places in `stream`, where a live
     /// control paused the stream for that drive on this host: the stream,
-    /// the drive and the control
+    /// the drive and the control; or where the drive's live controls could
+    /// not be read, with why
     /// (a-paused-stream-starts-no-agent-and-a-draining-stream-takes-no-place).
     pub fn paused(&self, stream: &str, drive: &str) -> Option<RoomWanted> {
+        if let Some(why) = self.controls_unread.get(drive) {
+            return Some(RoomWanted::ControlsUnread {
+                drive: drive.to_string(),
+                why: why.clone(),
+            });
+        }
         let mark = self.controls.get(drive)?.paused(stream)?;
         Some(RoomWanted::Paused {
             stream: stream.to_string(),
@@ -1221,7 +1231,10 @@ impl Engine {
                         pool: name.clone(),
                         account: account.name.clone(),
                     };
-                    let document = account_document(self.store.read_host(&key).as_ref());
+                    let (document, unread) = match self.store.read_host_or_why(&key) {
+                        Ok(read) => (account_document(read.as_ref()), None),
+                        Err(why) => (AccountDocument::default(), Some(why)),
+                    };
                     let Readings {
                         reading,
                         older,
@@ -1253,6 +1266,7 @@ impl Engine {
                         spent,
                         spent_unread,
                         spent_window,
+                        unread,
                         threshold,
                         now,
                     }
@@ -1291,6 +1305,8 @@ impl Engine {
             let since = wait.waits.since();
             (since.is_none(), since)
         });
+        let (controls, controls_unread) =
+            self.controls_on_host(every.iter().map(|held| &**held));
         let mut queue = Queue {
             running,
             bound: self.host.bound(),
@@ -1300,7 +1316,8 @@ impl Engine {
             waiting: vec![],
             on_caller,
             holding,
-            controls: self.controls_on_host(every.iter().map(|held| &**held)),
+            controls,
+            controls_unread,
         };
         let as_read = &queue;
         let waiting: Vec<Waiting> = every
@@ -1765,6 +1782,7 @@ mod tests {
             spent: None,
             spent_unread: None,
             spent_window: None,
+            unread: None,
             usage_unread: None,
             older: None,
             reading: Reading::Taken(AccountReading {
@@ -1819,6 +1837,7 @@ mod tests {
             on_caller: vec![],
             holding: vec![],
             controls: BTreeMap::new(),
+            controls_unread: BTreeMap::new(),
         }
     }
 

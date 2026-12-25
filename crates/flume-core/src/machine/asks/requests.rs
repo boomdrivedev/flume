@@ -24,7 +24,7 @@ family!(Requests:
     HibernatedStopped,
     RetryTaken,
     ReadinessRead,
-    StageRetried,
+    CallerAsked,
     DecisionAnswered,
     StoppedShort,
     AnswerClaimed,
@@ -260,6 +260,7 @@ impl Decides for HibernatedStopped {
             if let Some(start) = stage.start.as_mut() {
                 start.hibernated = None;
             }
+            held.asks.push(stop_of(index));
             return Step::Write(true);
         }
         let Some(index) = held.current.filter(|_| held.phase == Phase::Live) else {
@@ -275,6 +276,7 @@ impl Decides for HibernatedStopped {
                 if let Some(start) = stage.start.as_mut() {
                     start.hibernated = None;
                 }
+                held.asks.push(stop_of(index));
                 Step::Write(true)
             }
             _ => Step::Keep(false),
@@ -282,17 +284,52 @@ impl Decides for HibernatedStopped {
     }
 }
 
+/// The caller's stop of the hibernating stage at `index`.
+fn stop_of(index: usize) -> CallerAsk {
+    CallerAsk::Stop {
+        stage: Some(index),
+        by: None,
+        forced: false,
+    }
+}
+
+/// What a caller asked of a live place, before anything is done for it
+/// (an-act-is-done-only-after-its-event-is-committed).
+#[derive(Clone, Debug)]
+pub(crate) struct CallerAsked {
+    pub ask: CallerAsk,
+}
+
+impl Decides for CallerAsked {
+    type Told = ();
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
+        if held.phase != Phase::Live {
+            return Step::Keep(());
+        }
+        held.asks.push(self.ask.clone());
+        Step::Write(())
+    }
+}
+
 /// A retry is taken, its agents ended: what the stage's fresh agent is
 /// given is kept with the stage, and the answer it carries is recorded on
-/// the stop-short that it answers.
+/// the stop-short that it answers. The stage is due to run again, and what
+/// followed its last run is over: a settle starts it where this retry's own
+/// start is refused (an-act-is-done-only-after-its-event-is-committed).
 #[derive(Clone, Debug)]
 pub(crate) struct RetryTaken {
     pub made: Option<MemberMove>,
     /// The index of the stage retried; none for the submission.
     pub stage: Option<usize>,
-    pub untaken: Option<Untaken>,
+    pub words: Option<String>,
+    pub forced: bool,
     /// The answer, with the key of the stop-short that it answers.
     pub answer: Option<(EndKey, AnswerHeld)>,
+    /// The wait for room of a conversation's start that carries its lost
+    /// conversation, or that waits beside the agent left in its last
+    /// start's pane; none for any other start.
+    pub wait: Option<RoomWait>,
 }
 
 impl Decides for RetryTaken {
@@ -300,28 +337,17 @@ impl Decides for RetryTaken {
 
     fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
         take_move(held, self.made.as_ref());
+        held.asks.push(CallerAsk::Retry {
+            stage: self.stage,
+            words: self.words.clone(),
+            forced: self.forced,
+        });
         if let Some(index) = self.stage {
-            held.stages[index].untaken.clone_from(&self.untaken);
-            // The stages after a simple kind's run again from nothing,
-            // so what they were sent back with is over.
-            if held.chart.is_none() {
-                for stage in held.stages.iter_mut().skip(index + 1) {
-                    stage.sent_back = None;
-                    stage.untaken = None;
-                }
-            }
-            // The retry replaces the run that holds the place: a wait for
-            // room ends in this write, before the fresh run starts or
-            // waits again, its words and its carry gone with it, so the
-            // retry's words reach the fresh run alone. A simple kind's
-            // place ends its one wait, whichever stage's; a statechart
-            // place the session's own, its other sessions running as their
-            // join says (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
-            let chart = held.chart.is_some();
-            for (at, stage) in held.stages.iter_mut().enumerate() {
-                if !chart || at == index {
-                    crate::start::end_wait(stage);
-                }
+            crate::acts::retry_due(held, index, self.words.clone());
+            if let Some(wait) = &self.wait {
+                let stage = &mut held.stages[index];
+                stage.state = StageState::WaitingForRoom;
+                stage.room = Some(wait.clone());
             }
         }
         if let Some((key, answer)) = &self.answer {
@@ -330,12 +356,21 @@ impl Decides for RetryTaken {
                 .iter_mut()
                 .find(|end| end.answer.is_none() && end.of.end_key() == *key)
             {
-                end.answer = Some(answer.clone());
-                end.claim = None;
+                answered(end, answer);
             }
         }
         Step::Write(())
     }
+}
+
+/// Records `answer` on `end`, given when it was claimed where a claim of it
+/// stands.
+pub(crate) fn answered(end: &mut EndHeld, answer: &AnswerHeld) {
+    let at = end.claim.take().map_or(answer.at, |claim| claim.at);
+    end.answer = Some(AnswerHeld {
+        at,
+        ..answer.clone()
+    });
 }
 
 /// A retry made the place ready again, and its stage waits on readiness
@@ -355,61 +390,8 @@ impl Decides for ReadinessRead {
     fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
         held.readiness = self.readiness.clone();
         if self.waits {
+            crate::start::end_wait(&mut held.stages[self.stage]);
             held.stages[self.stage].state = StageState::WaitingOnReadiness;
-        }
-        Step::Write(())
-    }
-}
-
-/// The stage at `stage` is about to run again, and what followed its last
-/// run is over.
-#[derive(Clone, Debug)]
-pub(crate) struct StageRetried {
-    /// The stage's index.
-    pub stage: usize,
-    /// The wait for room of a conversation's start that carries its lost
-    /// conversation, or that waits beside the agent left in its last
-    /// start's pane; none for any other start.
-    pub wait: Option<RoomWait>,
-}
-
-impl Decides for StageRetried {
-    type Told = ();
-
-    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
-        let index = self.stage;
-        match &self.wait {
-            Some(wait) => {
-                let stage = &mut held.stages[index];
-                stage.state = StageState::WaitingForRoom;
-                stage.room = Some(wait.clone());
-                held.current = Some(index);
-            }
-            // Any other retry's start carries no conversation, though
-            // the stage waits after an agent stopped at its account's
-            // usage limit.
-            None => {
-                if let Some(room) = held.stages[index].room.as_mut() {
-                    room.carry = None;
-                }
-            }
-        }
-        // A statechart place's sessions stand side by side, and its run
-        // decides its submission
-        // (flume-runs-a-statechart-kind-on-the-familys-engine-and-decides-no-transition).
-        if held.chart.is_none() {
-            for stage in held.stages.iter_mut().skip(index + 1) {
-                stage.state = StageState::NotReached;
-                stage.made_from = None;
-            }
-            held.submission.due = false;
-            // A submit cut off is over with the head it was asked at:
-            // the stages' next delivery is submitted anew.
-            held.submission.cut_off = false;
-            held.submission.waiting = None;
-            // A held landing's wait ends with the retry: the submission
-            // after the stages withdraws the held one.
-            held.submission.landing_refused = false;
         }
         Step::Write(())
     }
@@ -803,8 +785,10 @@ impl Decides for SessionAnswered {
     }
 }
 
-/// The agent `kept` is kept open no more, by `by`
-/// (an-agent-that-needs-an-answer-is-kept-open-for-a-time).
+/// The agent `kept` is kept open no more, by `by`: for its stage to
+/// hibernate, its start is claimed for that
+/// (a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume,
+/// an-agent-that-needs-an-answer-is-kept-open-for-a-time).
 #[derive(Clone, Debug)]
 pub(crate) struct SessionLetGo {
     pub kept: crate::open_sessions::Kept,
@@ -831,12 +815,20 @@ impl Decides for SessionLetGo {
             ended_at: None,
             left_in_pane: self.left_in_pane,
         });
+        let at = held.index_of(&self.kept.start.identity);
+        let start = at.and_then(|at| held.stages[at].start.as_mut());
+        if let Some(start) = start.filter(|_| self.by == ClosedBy::Hibernated) {
+            start.hibernated.get_or_insert(HibernationHeld {
+                since: now,
+                why: HibernatedBy::KeptOpen,
+                account: start.account.as_ref().map(|account| account.name.clone()),
+            });
+        }
         Step::Write(true)
     }
 }
 
-/// The agent `kept`, let go before, ended. Where its close reads
-/// hibernated, its start hibernates from now
+/// The agent `kept`, let go before, ended
 /// (a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume).
 #[derive(Clone, Debug)]
 pub(crate) struct SessionEnded {
@@ -860,17 +852,9 @@ impl Decides for SessionEnded {
             return Step::Keep(false);
         };
         closed.ended_at = Some(now);
-        let hibernated = closed.by == ClosedBy::Hibernated;
         if let Some(start) = held.stages[index].start.as_mut() {
             start.first_quiet = None;
             start.past_limit = false;
-            if hibernated && start.hibernated.is_none() {
-                start.hibernated = Some(HibernationHeld {
-                    since: now,
-                    why: HibernatedBy::KeptOpen,
-                    account: start.account.as_ref().map(|account| account.name.clone()),
-                });
-            }
         }
         Step::Write(true)
     }

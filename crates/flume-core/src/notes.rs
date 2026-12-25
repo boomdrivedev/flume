@@ -195,15 +195,25 @@ impl Engine {
 
     /// Reads `drive`'s notes, none read as empty, lets `decide` change
     /// them, and writes them whole by compare-and-set at the version read,
-    /// reading them again where it moved. None where it moved each time.
+    /// reading them again where it moved. None where they could not be read
+    /// or written, or moved each time, which flume's log says.
     fn update_notes<T>(
         &self,
         drive: &str,
         mut decide: impl FnMut(&mut DriveNotes) -> Step<T>,
     ) -> Option<T> {
         let key = notes_key(drive);
+        let unwritten = |why: String| {
+            self.log(&format!(
+                "the notes of the drive {drive} were not written: {why}"
+            ));
+            None
+        };
         for _ in 0..TRIES {
-            let read = self.store.read_host(&key);
+            let read = match self.store.read_host_or_why(&key) {
+                Ok(read) => read,
+                Err(why) => return unwritten(why),
+            };
             let at = read.as_ref().map(|read| read.version);
             let mut notes = match read.map(|read| read.document) {
                 Some(HostDocument::Notes(notes)) => notes,
@@ -213,16 +223,15 @@ impl Engine {
                 Step::Keep(answer) => return Some(answer),
                 Step::Write(answer) => {
                     let next = HostDocument::Notes(notes);
-                    if let Written::Written { .. } = self.store.write_host(&key, at, Some(&next)) {
-                        return Some(answer);
+                    match self.store.write_host_or_why(&key, at, Some(&next)) {
+                        Ok(Written::Written { .. }) => return Some(answer),
+                        Ok(Written::Moved) => {}
+                        Err(why) => return unwritten(why),
                     }
                 }
             }
         }
-        self.log(&format!(
-            "the notes of the drive {drive} were not written: their version moved {TRIES} times"
-        ));
-        None
+        unwritten(format!("their version moved {TRIES} times"))
     }
 
     /// Keeps the origin `held`'s place names in its drive's notes, with

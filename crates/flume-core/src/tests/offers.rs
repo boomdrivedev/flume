@@ -153,7 +153,10 @@ fn a_replaced_lease_waits_for_a_place_that_cannot_be_read() {
     let decided = decide(&world);
     assert_eq!((decided.dropped.len(), decided.taken.len()), (0, 0));
     assert_eq!(decided.left.len(), 1, "{decided:?}");
-    assert!(decided.left[0].2.contains("the disk is gone"), "{decided:?}");
+    assert!(
+        decided.left[0].2.contains("the disk is gone"),
+        "{decided:?}"
+    );
     assert_eq!(ends(&store, &id), []);
     world.drives.host().unreadable(None);
     assert_eq!(decide(&world).dropped, [id]);

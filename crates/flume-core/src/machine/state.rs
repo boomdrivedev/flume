@@ -500,7 +500,7 @@ impl PlaceState {
                 stream: StreamHeld {
                     name: of.stream.to_string(),
                     from: same(&of.stream_source).unwrap_or(StreamFrom::Default),
-                    selector: selector(&of.stream_selector),
+                    selector: settings.selector.or_else(|| selector(&of.stream_selector)),
                     control: of.stream_control.0.clone(),
                 },
                 intent: settings.intent.unwrap_or_else(|| {
@@ -534,6 +534,8 @@ impl PlaceState {
                 drive: drive.to_string(),
                 params: settings.params,
                 claims_origin: of.claims_origin.0.clone(),
+                launch_id: of.launch.0.clone(),
+                take_up: settings.take_up,
             },
             phase: Phase::Making { by: String::new() },
             readiness: Readiness::default(),
@@ -848,6 +850,13 @@ impl PlaceState {
             TransitionApplied(of) => {
                 if let Some(chart) = &mut self.held.chart {
                     transition(&mut chart.state, of);
+                    let id = of.transition.to_string();
+                    // An answer is applied by the transition of its own id.
+                    if chart.answers.iter().any(|answer| answer.id == id)
+                        && !chart.state.applied.contains(&id)
+                    {
+                        chart.state.applied.push(id);
+                    }
                     let standing = files.standing(&self.held.place.kind, chart);
                     if let Some((decisions, over)) = standing {
                         chart.decisions = decisions;
@@ -1093,7 +1102,13 @@ impl PlaceState {
             RetryRequested(of) => {
                 let words = text_of(files, &of.words);
                 if let Some(index) = of.stage.0.as_deref().and_then(|name| self.stage_at(name)) {
-                    self.retried(index, words);
+                    for at in 0..self.held.stages.len() {
+                        if self.held.chart.is_none() || at == index {
+                            self.wait_over(at);
+                        }
+                    }
+                    crate::acts::retry_due(&mut self.held, index, words);
+                    self.held.submission.waiting_since = None;
                 }
                 at(&of.at)
             }
@@ -1314,40 +1329,24 @@ impl PlaceState {
         self.end_of(run_id)
     }
 
+    /// The newest end of `run_id`, as the place owes it, says that flume
+    /// left the agent in its pane.
+    fn owed_left_in_pane(&mut self, run_id: &str) {
+        let Some(run) = self.runs.get(run_id).copied() else {
+            return;
+        };
+        let name = self.held.stages[run.stage].name.clone();
+        if let Some(end) = super::asks::runs::ends::owed_end(&mut self.held.ends, &name, run.n) {
+            end.left_in_pane = true;
+        }
+    }
+
     /// Ends the wait of the stage at `index` for room, with what it was to
     /// carry.
     fn wait_over(&mut self, index: usize) {
         let stage = &mut self.held.stages[index];
         stage.wait_recorded = None;
         crate::start::end_wait(stage);
-    }
-
-    /// A caller's retry of the stage at `index`, with its words: the stage
-    /// keeps them until an agent read them, and each stage after it of a
-    /// kind without a statechart runs again from nothing, with nothing to
-    /// submit before that.
-    fn retried(&mut self, index: usize, words: Option<String>) {
-        let stage = &mut self.held.stages[index];
-        stage.untaken = crate::acts::untaken_after(stage, words);
-        if self.held.chart.is_some() {
-            self.wait_over(index);
-            return;
-        }
-        for at in 0..self.held.stages.len() {
-            self.wait_over(at);
-        }
-        for stage in self.held.stages.iter_mut().skip(index + 1) {
-            stage.sent_back = None;
-            stage.untaken = None;
-            stage.state = StageState::NotReached;
-            stage.made_from = None;
-        }
-        let submission = &mut self.held.submission;
-        submission.due = false;
-        submission.cut_off = false;
-        submission.waiting = None;
-        submission.waiting_since = None;
-        submission.landing_refused = false;
     }
 
     /// Puts each stage that a failed readiness holds back in its wait on
@@ -1588,15 +1587,19 @@ impl PlaceState {
             v10::Ended::Dropped | v10::Ended::Refused => Over::Dropped,
         };
         let words = text_of(files, &of.words);
-        // A place that ended by itself, with nothing left to do, says so in
-        // its end's words, and names the head that it was read at.
+        // A landing place that is done ended by itself, with nothing left to
+        // land: no caller says that one is done. Its end names the head that
+        // it was read at, and any other end that of the branch flume keeps.
         if let Some(words) = words {
             let head = revision_of(&of.head.0);
             let of = match (&over, head) {
-                (Over::Done, head @ Some(_)) => EndOf::Nothing { words, head },
-                _ => EndOf::Over {
+                (Over::Done, head @ Some(_)) if self.held.place.kind.lands => {
+                    EndOf::Nothing { words, head }
+                }
+                (_, head) => EndOf::Over {
                     over: over.clone(),
                     words: Some(words),
+                    head,
                 },
             };
             self.report(of, read_at);
@@ -1978,7 +1981,7 @@ impl PlaceState {
             at: began,
             head: head.clone(),
             made_from: size(*of.made_count),
-            boom: of.boom_entry.map(boom_entry),
+            boom: file.boom.clone(),
         };
         let identity = Identity {
             repository: self.repository.clone(),
@@ -2060,7 +2063,7 @@ impl PlaceState {
             resumes: vec![],
             handing: None,
             counts,
-            boom: file.boom.or_else(|| of.boom_entry.map(boom_entry)),
+            boom: file.boom,
             asked: None,
             span: Some(span_id(&run_id)),
             asking_since: None,
@@ -2212,6 +2215,7 @@ impl PlaceState {
                     observed: None,
                     outlives_since: None,
                     ended_quiet_at: None,
+                    counts: file.counts.clone(),
                     ..start.clone()
                 };
             }
@@ -2305,11 +2309,12 @@ impl PlaceState {
         });
         if let Some(end) = answered {
             let key = of.key.as_ref().map(|_| end.of.end_key());
-            end.claim = None;
+            // It was given when it was claimed.
+            let given = end.claim.take().map_or(received, |claim| claim.at);
             end.answer = Some(AnswerHeld {
-                words,
+                words: words.clone(),
                 act,
-                at: received,
+                at: given,
                 session: sent_at.map(|sent_at| Handed {
                     sent_at,
                     received_at: received,
@@ -2328,6 +2333,18 @@ impl PlaceState {
                 }
             }
             self.stand(&of.run_id, StageState::Begun, received);
+        } else if let Some(stage) = self.running(&of.run_id) {
+            // The hibernated session takes it at its resume, and its words
+            // are kept until an agent read them.
+            let question = stage.end.as_ref().and_then(|end| end.words.clone());
+            if let Some(start) = stage.start.as_mut().filter(|of| of.hibernated.is_some()) {
+                start.answered += 1;
+                start.asked = Some(asked);
+                stage.untaken = Some(Untaken {
+                    question: Some(question.unwrap_or_default()),
+                    words: Some(words),
+                });
+            }
         }
         received
     }
@@ -2552,6 +2569,7 @@ impl PlaceState {
             AgentLeft(of) => {
                 if let Some(end) = self.end_at(&of.run_id, of.end.0) {
                     end.left_in_pane = true;
+                    self.owed_left_in_pane(&of.run_id);
                 }
             }
             // Each settle reads the merge queue again.
@@ -2675,10 +2693,6 @@ fn transition(state: &mut ObjectHeld, of: &v10::TransitionApplied) {
             .entry(aside.region.to_string())
             .or_default()
             .insert(aside.inner.to_string(), aside.state.to_string());
-    }
-    let transition = of.transition.to_string();
-    if !state.applied.contains(&transition) {
-        state.applied.push(transition);
     }
 }
 

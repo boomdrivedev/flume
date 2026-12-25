@@ -45,9 +45,9 @@ pub fn write(turn: &mut Turn, next: &HeldState) -> Result<(), String> {
     reported(turn, next);
     beside(turn, next);
     over(turn, next);
+    questions(turn, next);
     waits(turn, next);
     looks(turn, next);
-    questions(turn, next);
     let mut told = turn.state().held.clone();
     unsaid(next, &mut told);
     match differences(&told, &traced(next, &told)) {
@@ -157,31 +157,11 @@ fn made(turn: &mut Turn, next: &HeldState) {
     }
 }
 
-/// What a caller asked: the words that a retry gave and no agent read, and
-/// each answer of a decision.
+/// What a caller asked: each retry, stop and finish, and each answer of a
+/// decision.
 fn asked(turn: &mut Turn, next: &HeldState) {
     for ask in &next.asks {
         turn.caller_asked(ask);
-    }
-    for (index, stage) in next.stages.iter().enumerate() {
-        let Some(was) = turn.stages.get(index) else {
-            continue;
-        };
-        // What a session's caller answered it with is no retry, and its
-        // start takes it.
-        if was.untaken == stage.untaken || stage.untaken.is_none() {
-            continue;
-        }
-        let words = stage
-            .untaken
-            .as_ref()
-            .and_then(|untaken| untaken.words.clone());
-        let forced = false;
-        turn.caller_asked(&CallerAsk::Retry {
-            stage: Some(index),
-            words,
-            forced,
-        });
     }
     if let Some(chart) = &next.chart {
         let known = turn.chart.as_ref().map_or(0, |chart| chart.answers.len());
@@ -279,16 +259,6 @@ fn ended_runs(turn: &mut Turn, next: &HeldState, index: usize) {
     let (Some(held), Some(start)) = (&was.start, &stage.start) else {
         return;
     };
-    if start.identity.resume > held.identity.resume {
-        return;
-    }
-    run_goes_on(turn, index, held, start);
-    // An agent that is closed for its stage to hibernate.
-    let claimed = held.hibernated.is_none() && stage.state != StageState::Hibernating;
-    if let Some(of) = start.hibernated.as_ref().filter(|_| claimed) {
-        let given = Hibernates { why: of.why };
-        turn.act_given(v10::ActKind::CloseAgent, Some(index), CLOSES, Some(&given));
-    }
     let named = stage.name.clone();
     let answered = next.ends.iter().enumerate().rev().find(|(at, end)| {
         let was = turn.ends.get(*at);
@@ -301,6 +271,16 @@ fn ended_runs(turn: &mut Turn, next: &HeldState, index: usize) {
             let ask = start.asked.clone().filter(|_| answer.session.is_some());
             turn.answer_taken(index, &end.of, answer, ask);
         }
+    }
+    if start.identity.resume > held.identity.resume {
+        return;
+    }
+    run_goes_on(turn, index, held, start);
+    // An agent that is closed for its stage to hibernate.
+    let claimed = held.hibernated.is_none() && stage.state != StageState::Hibernating;
+    if let Some(of) = start.hibernated.as_ref().filter(|_| claimed) {
+        let given = Hibernates { why: of.why };
+        turn.act_given(v10::ActKind::CloseAgent, Some(index), CLOSES, Some(&given));
     }
     stands(turn, index, stage);
 }
@@ -324,7 +304,13 @@ fn claims(turn: &mut Turn, next: &HeldState) {
             _ => false,
         };
         let answered = end.answer.is_some();
-        let short = matches!(&end.of, EndOf::Stage { state: StageState::EndedShort, .. });
+        let short = matches!(
+            &end.of,
+            EndOf::Stage {
+                state: StageState::EndedShort,
+                ..
+            }
+        );
         if stands || !short {
             continue;
         }
@@ -351,7 +337,10 @@ fn closed(turn: &mut Turn, next: &HeldState, index: usize) {
     let Some(act) = turn.open_given(&run_id, "close_agent") else {
         return;
     };
-    let hibernated = stage.start.as_ref().is_some_and(|of| of.hibernated.is_some());
+    let hibernated = stage
+        .start
+        .as_ref()
+        .is_some_and(|of| of.hibernated.is_some());
     let end = stage.end.as_ref().and_then(|end| end.closed);
     let over = stage.state != StageState::EndedShort && !stage.state.running()
         || end.is_some_and(|closed| closed.ended_at.is_some());
@@ -796,6 +785,7 @@ fn resume_file(start: &StartHeld) -> ResumeFile {
         with: resume.and_then(|of| of.words.clone()),
         conversation: resume.map(|of| of.conversation.clone()),
         head: Some(start.last_head.clone()),
+        counts: start.counts.clone(),
     }
 }
 
@@ -1111,7 +1101,13 @@ fn waits(turn: &mut Turn, next: &HeldState) {
     let person = turn.waits.iter().any(|wait| wait.on == "person");
     let waiting = next.waiting.as_ref().map(|waiting| &waiting.on);
     if let Some(on) = waiting.filter(|_| live && !person) {
+        let mut asked = crate::drive::held_questions(next).into_iter().rev();
+        let question = asked
+            .find(|asked| asked.facts.answer.is_none())
+            .and_then(|asked| turn.questions.get(&asked.facts.key))
+            .map(|question| question.id.clone());
         turn.wait(Wait {
+            question,
             on: "person",
             stage: on
                 .stage

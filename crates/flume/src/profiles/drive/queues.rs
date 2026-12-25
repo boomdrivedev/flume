@@ -234,7 +234,11 @@ impl PlaceQueues {
 
     /// Whether any store's queues are open.
     pub fn any(&self) -> bool {
-        !self.drives.lock().unwrap_or_else(PoisonError::into_inner).is_empty()
+        !self
+            .drives
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_empty()
     }
 
     /// Ends the queues of `drive`, whose store shuts after them.

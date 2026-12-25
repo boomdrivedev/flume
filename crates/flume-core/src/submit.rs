@@ -71,10 +71,10 @@
 
 use crate::base::{base_place, submission_open, waits_after_refusal, waits_unheld};
 use crate::machine::asks::merges::{
-    After, BackInQueue, BranchHoldRead, EarlierEnded, InboxRead,
-    InboxUnread, LandingHeld, MadeBeforeTheEnd, NewerFollowed, NothingHeld, OverWith,
-    ReadAfterRefusal, RequestReadAgain, StaysOpen, SubmissionClaimed, SubmitAnswered, TakenIn,
-    UnheldEnded, VerdictGiven, WorkFound, WorkOver,
+    After, BackInQueue, BranchHoldRead, EarlierEnded, InboxRead, InboxUnread, LandingHeld,
+    MadeBeforeTheEnd, NewerFollowed, NothingHeld, OverWith, ReadAfterRefusal, RequestReadAgain,
+    StaysOpen, SubmissionClaimed, SubmitAnswered, TakenIn, UnheldEnded, VerdictGiven, WorkFound,
+    WorkOver,
 };
 use crate::start::Starts;
 use crate::Engine;
@@ -1357,7 +1357,9 @@ impl Engine {
     /// change against its base is over by it too, as done, `with`
     /// recording the end that stands in place of a done's. False where
     /// `with` does not
-    /// hold, as where the place's work is over already.
+    /// hold, as where the place's work is over already. An end with words
+    /// names the head of the branch that flume keeps of the place, as it
+    /// stands before the write ([`Engine::kept_head`]).
     pub(crate) fn over_when(
         &self,
         id: &PlaceId,
@@ -1376,7 +1378,14 @@ impl Engine {
         words: Option<String>,
         with: OverWith,
     ) -> Result<bool, String> {
-        let ended = self.ask_or_why(id, WorkOver { over, words, with });
+        let read = words.as_ref().and_then(|_| self.store.read(id));
+        let ended = WorkOver {
+            head: read.and_then(|read| self.kept_head(&read.state.place)),
+            over,
+            words,
+            with,
+        };
+        let ended = self.ask_or_why(id, ended);
         Ok(ended?.unwrap_or(false))
     }
 }
