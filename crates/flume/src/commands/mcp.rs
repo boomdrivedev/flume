@@ -10,7 +10,8 @@
 //! its caller's environment, so a launch from a role's run reports to its
 //! address
 //! (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
-//! Each call builds the core afresh, as each command does.
+//! Each act is one command, which flume host runs
+//! (each-command-of-flume-asks-flume-host).
 //!
 //! Before each tool call the server reads the host's version from flume
 //! host's hello. Where the host's names a version and its own names none
@@ -236,14 +237,17 @@ fn unknown(name: &str, arguments: &Value) -> Option<String> {
     (!unknown.is_empty()).then(|| format!("{name} takes no argument {}", unknown.join(", ")))
 }
 
+/// What a tool's act runs through: the command line's words, the program's
+/// name first, answered as the command answers them. `flume mcp` asks flume
+/// host for each (each-command-of-flume-asks-flume-host).
+pub type Acts<'a> = dyn Fn(Vec<String>) -> super::Outcome + 'a;
+
 /// An act's tool's answer to `arguments`: the command line's answer to
 /// the same words, as its JSON, a refusal marked an error.
 fn act(
     name: &str,
     arguments: &Value,
-    env: &super::Env<'_>,
-    build: &dyn Fn() -> Result<Engine, String>,
-    calls: &super::Calls<'_>,
+    acts: &Acts<'_>,
     repository: Option<&Path>,
 ) -> Option<Value> {
     if let Some(reason) = unknown(name, arguments) {
@@ -260,9 +264,7 @@ fn act(
         ]);
     }
     argv.extend(words(name, arguments)?);
-    // `build` is the one the server was handed, which reaches flume host
-    // before each build, so the act reaches it once.
-    let outcome = super::run_with(argv, env, build, calls, &|| Ok(()));
+    let outcome = acts(argv);
     Some(json!({
         "content": [{ "type": "text", "text": outcome.text.trim() }],
         "isError": outcome.code != 0,
@@ -272,15 +274,20 @@ fn act(
 /// The status tool's answer to `arguments`: the status's JSON, as the
 /// host's flume host gives it, a refusal marked an error
 /// (flume-host-serves-status-and-its-subscription-on-its-socket).
-fn status(arguments: &Value, repository: Option<&Path>) -> Value {
+fn status(
+    arguments: &Value,
+    build: &dyn Fn() -> Result<Engine, String>,
+    repository: Option<&Path>,
+) -> Value {
     let answer = (|| -> Result<Answer, String> {
+        let folder = place::working();
         let named = arguments["place"]
             .as_str()
             .filter(|place| !place.is_empty())
-            .map(|place| place::place(place, repository))
+            .map(|place| place::place(place, repository, &folder, &super::held_by(build)))
             .transpose()?;
         let repositories = if arguments["binding"].as_bool() == Some(true) {
-            vec![place::repository(repository)?]
+            vec![place::repository_in(repository, &folder)?]
         } else {
             vec![]
         };
@@ -350,9 +357,8 @@ fn act_named(name: &Value) -> bool {
 /// session.
 fn answer(
     request: &Value,
-    env: &super::Env<'_>,
     build: &dyn Fn() -> Result<Engine, String>,
-    calls: &super::Calls<'_>,
+    acts: &Acts<'_>,
     repository: Option<&Path>,
     own: Option<&str>,
     host: &HostVersion<'_>,
@@ -376,8 +382,8 @@ fn answer(
             let arguments = &request["params"]["arguments"];
             match older(own, host) {
                 Some(refused) => refused,
-                None if name == "status" => status(arguments, repository),
-                None => act(name, arguments, env, build, calls, repository)?,
+                None if name == "status" => status(arguments, build, repository),
+                None => act(name, arguments, acts, repository)?,
             }
         }
         "tools/call" => {
@@ -398,18 +404,34 @@ fn answer(
     Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
 }
 
-/// Serves requests read from `input`, one a line, answering each on
-/// `output`, until `input` ends: a server of version `own`, none where its
-/// package names none, which reads the host's version through `host` at
-/// each tool call, each act's core built by `build` and its reads of a
-/// repository run through `calls`.
+/// Serves as [`serve_through`] does, each act run in this process, its core
+/// built by `build` and its reads of a repository run through `calls`.
 #[allow(clippy::too_many_arguments)]
 pub fn serve(
     input: impl BufRead,
-    mut output: impl Write,
+    output: impl Write,
     env: &super::Env<'_>,
     build: &dyn Fn() -> Result<Engine, String>,
     calls: &super::Calls<'_>,
+    repository: Option<&Path>,
+    own: Option<&str>,
+    host: &HostVersion<'_>,
+) {
+    // `build` is the one the server was handed, which reaches flume host
+    // before each build, so the act reaches it once.
+    let acts = |argv: Vec<String>| super::run_with(argv, env, build, calls, &|| Ok(()));
+    serve_through(input, output, build, &acts, repository, own, host);
+}
+
+/// Serves requests read from `input`, one a line, answering each on
+/// `output`, until `input` ends: a server of version `own`, none where its
+/// package names none, which reads the host's version through `host` at
+/// each tool call and answers each act's tool through `acts`.
+pub(super) fn serve_through(
+    input: impl BufRead,
+    mut output: impl Write,
+    build: &dyn Fn() -> Result<Engine, String>,
+    acts: &Acts<'_>,
     repository: Option<&Path>,
     own: Option<&str>,
     host: &HostVersion<'_>,
@@ -422,7 +444,7 @@ pub fn serve(
             continue;
         }
         let reply = match serde_json::from_str::<Value>(&line) {
-            Ok(request) => answer(&request, env, build, calls, repository, own, host),
+            Ok(request) => answer(&request, build, acts, repository, own, host),
             Err(error) => Some(json!({
                 "jsonrpc": "2.0",
                 "id": null,

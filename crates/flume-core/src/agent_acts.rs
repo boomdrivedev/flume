@@ -11,10 +11,11 @@
 //! (an-agent-that-needs-an-answer-is-kept-open-for-a-time).
 
 use crate::joined::SharedState;
+use crate::machine::asks::requests::StoppedShort;
 use crate::prompt::{addressed, group_text, listed_names};
 use crate::reading::find_group;
 use crate::start::Starts;
-use crate::{Act, Answer, Engine, Step, KEEP_OPEN, POLL};
+use crate::{Act, Answer, Engine, KEEP_OPEN, POLL};
 use flume_seams::*;
 
 /// How long a stop-short its agent makes in its session after taking an
@@ -139,35 +140,20 @@ impl Engine {
                     _ => None,
                 },
             );
-        let now = self.host.now();
         let taken = self
-            .update(&id, |held| {
-                let Some(index) = held.index_of(&start.identity) else {
-                    return Step::Keep(false);
-                };
-                let stage = &mut held.stages[index];
-                if !stage.state.running() {
-                    return Step::Keep(false);
-                }
-                if let (Some(record), Some(start)) = (&receipt, stage.start.as_mut()) {
-                    if start.prompt.received_at.is_none() {
-                        crate::deliver::received_now(start, Some(record), now);
-                    }
-                }
-                // The agent stops short on words that it read.
-                stage.untaken = None;
-                stage.state = StageState::EndedShort;
-                stage.end = Some(StageEnd {
-                    words: Some(words.to_string()),
-                    needs: Some(kind),
-                    addressee: addressee.clone(),
-                    made: made.clone(),
-                    group: start.group.clone().map(Box::new),
+            .ask(
+                &id,
+                StoppedShort {
+                    identity: start.identity.clone(),
+                    receipt,
+                    words: words.to_string(),
+                    kind,
+                    addressee,
+                    made,
+                    group: start.group.clone(),
                     open_until,
-                    ..StageEnd::default()
-                });
-                Step::Write(true)
-            })
+                },
+            )
             .unwrap_or(false);
         if !taken {
             return Answer::refused(format!("the stage of {identity} is not running"));

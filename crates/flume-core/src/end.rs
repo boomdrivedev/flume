@@ -30,6 +30,7 @@
 //! hibernate time, the settle hibernates it
 //! (a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume).
 
+use crate::machine::asks::runs::ReadOut;
 use crate::open_sessions::last_answer;
 use crate::reading::lines_from;
 use crate::reading::{repeats_on, AgentReading, Facts};
@@ -477,10 +478,7 @@ impl Engine {
             (StageState::Begun, true) => None,
             _ => return,
         };
-        self.update(id, |held| {
-            held.stages[index].end = end.clone();
-            Step::Write(())
-        });
+        self.ask(id, ReadOut { stage: index, end });
     }
 
     /// The step after `begun_after` for the never-begun stage at `at`, else

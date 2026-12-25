@@ -461,7 +461,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_place_of_a_run_gives_no_checkouts,
         },
         Scenario {
-            name: "status: A launched place's id: its store_id is its document's trace, its drive local, and local's store holds it under that id once brought into line",
+            name: "status: A launched place's id: its store_id is its trace's id, its drive local, and local's store holds it under that id",
             cites: &["56", "102"],
             run: a_launched_places_id,
         },
@@ -868,15 +868,9 @@ fn a_launched_places_id(_: &()) -> Outcome {
     let trace = world
         .held(&id)
         .and_then(|held| held.trace)
-        .ok_or("the document names no trace")?;
+        .ok_or("the held state names no trace")?;
     ensure_eq!(status.store_id, Some(trace.trace.clone()), "the store_id");
     ensure_eq!(status.drive, "local", "the drive");
-    let kept = world.engine().keep_drives(&[LOCAL_DRIVE.to_string()]);
-    ensure!(
-        kept.refused.is_empty(),
-        "local's store refused: {:?}",
-        kept.refused
-    );
     ensure!(
         world.drive.place(&trace.trace)?.is_some(),
         "local's store holds no place {}",

@@ -3,7 +3,6 @@
 //! repository's content and reached by every flume process on the host
 //! (flume-keeps-its-held-state-on-its-host-outside-every-repository).
 
-use crate::scenario::sample_held;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::machine::{materials, words::Known};
 use flume_seams::*;
@@ -404,8 +403,8 @@ fn one_store_outside_the_repository<H: StoreHarness>(harness: &H) -> Outcome {
     let file = format!("{folder}/said.txt");
     harness.seam().write_file(&id, &file, "one")?;
     ensure_eq!(
-        harness.another().read_file(&id, &file).as_deref(),
-        Some("one"),
+        harness.another().read_file(&id, &file),
+        Some("one".to_string()),
         "another process's read"
     );
     harness.seam().remove(&id);

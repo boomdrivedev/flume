@@ -45,12 +45,13 @@
 //! them, as `standing_role.rs` says.
 
 use crate::joined::SharedState;
+use crate::machine::asks::requests::RolesUnwoken;
 use crate::message::is_message_key;
 use crate::standing::Standing;
 use crate::start::Starts;
 use crate::{
     what_ended, AddressStatus, Answer, Engine, MessageState, PendingEnd, RoleStatus,
-    StandingRoleStatus, Step, Woke,
+    StandingRoleStatus, Woke,
 };
 use flume_seams::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -255,10 +256,7 @@ impl Engine {
             }
         }
         if unwoken != held.unwoken {
-            self.update(id, |held| {
-                held.unwoken = unwoken.clone();
-                Step::Write(())
-            });
+            self.ask(id, RolesUnwoken { unwoken });
         }
     }
 

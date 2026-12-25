@@ -12,7 +12,9 @@ use crate::machine::state::PlaceState;
 use crate::machine::state::Reads;
 use crate::machine::turn::{Given, Turn};
 use crate::machine::words::Known;
+use flume_events::v10;
 use flume_seams::*;
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -143,16 +145,44 @@ pub struct Writes {
     pub with: Vec<Event>,
 }
 
+/// Whether nothing of the place is left but what this computer keeps of it:
+/// its launch was refused, or it was tidied.
+fn over(events: &[Event]) -> bool {
+    events.iter().any(|event| match event {
+        Event::V10PlaceEnded(ended) => matches!(ended.outcome, v10::Ended::Refused),
+        Event::PlaceTidied(_) => true,
+        _ => false,
+    })
+}
+
 /// The materials of one place, which its events name.
 struct Materials<'a> {
     store: &'a dyn Store,
     folder: PlaceId,
     standing: &'a Standing,
+    /// Why the first material that an event names could not be read.
+    unread: RefCell<Option<String>>,
+}
+
+impl Materials<'_> {
+    /// Or why a material could not be read: a place is never built with one
+    /// of them taken as empty
+    /// (a-document-flume-cannot-read-is-never-taken-as-absent-or-written-over).
+    fn whole(&self) -> Result<(), String> {
+        self.unread.borrow().clone().map_or(Ok(()), Err)
+    }
 }
 
 impl Reads for Materials<'_> {
     fn file(&self, fingerprint: &str) -> Option<String> {
-        materials::read(self.store, &self.folder, fingerprint).ok().flatten()
+        let read = materials::read(self.store, &self.folder, fingerprint);
+        let why = match read {
+            Ok(Some(text)) => return Some(text),
+            Ok(None) => format!("the material {fingerprint} of the place {} is missing", self.folder),
+            Err(why) => why,
+        };
+        self.unread.borrow_mut().get_or_insert(why);
+        None
     }
 
     fn standing(&self, kind: &Kind, chart: &ChartHeld) -> Option<(Vec<DecisionHeld>, bool)> {
@@ -227,6 +257,7 @@ impl Joined {
             store: &*self.store,
             folder: PlaceId::new(id),
             standing: &self.standing,
+            unread: RefCell::default(),
         }
     }
 
@@ -256,9 +287,11 @@ impl Joined {
         Ok(places)
     }
 
-    fn find(&self, place: &PlaceId) -> Option<Registered> {
-        let mut places = self.registered().ok()?.into_iter();
-        places.find(|registered| registered.place == *place)
+    /// The place at `place` that this computer registers. Or why its own
+    /// store cannot be read.
+    fn find(&self, place: &PlaceId) -> Result<Option<Registered>, String> {
+        let mut places = self.registered()?.into_iter();
+        Ok(places.find(|registered| registered.place == *place))
     }
 
     /// The state of `of` from its events as the stores hold them now. None
@@ -273,6 +306,7 @@ impl Joined {
         }
         let materials = self.materials(&of.id);
         let built = PlaceState::build(&of.drive, &events, &of.records, &materials);
+        materials.whole()?;
         let Some(mut state) = built else {
             return Ok(None);
         };
@@ -286,16 +320,23 @@ impl Joined {
     /// computer does not register, one with no launch in its drive's store,
     /// or while a store cannot be read.
     pub fn read(&self, place: &PlaceId) -> Option<Read> {
-        let kept = self.state_of(&self.find(place)?).ok()??;
-        Some(Read {
+        self.read_or_why(place).ok()?
+    }
+
+    /// [`Joined::read`], or why a store or a material cannot be read.
+    pub fn read_or_why(&self, place: &PlaceId) -> Result<Option<Read>, String> {
+        let Some(of) = self.find(place)? else {
+            return Ok(None);
+        };
+        Ok(self.state_of(&of)?.map(|kept| Read {
             version: kept.version,
             state: kept.held,
-        })
+        }))
     }
 
     /// The place's state with what its next events must name.
     pub fn place_state(&self, place: &PlaceId) -> Option<Arc<PlaceState>> {
-        Some(self.state_of(&self.find(place)?).ok()??.state)
+        Some(self.state_of(&self.find(place).ok()??).ok()??.state)
     }
 
     /// The state of every place of this computer, in order of the places;
@@ -341,10 +382,13 @@ impl Joined {
     ) -> Result<u64, String> {
         let id = crate::drive::store_id(next.trace.as_ref())
             .ok_or_else(|| format!("the launch of {} named no trace", next.place.id))?;
-        if self.registered()?.iter().any(|of| of.place == next.place.id) {
+        self.speaks(crate::drive::drive_of(&next.place))?;
+        let turns = self.kept.turn_of(&next.place.id.0);
+        let _turn = turns.lock().unwrap_or_else(PoisonError::into_inner);
+        self.let_go_left(Some(&next.place.id), &writes)?;
+        if self.find(&next.place.id)?.is_some() {
             return Err(format!("the place {} already stands", next.place.id));
         }
-        self.speaks(crate::drive::drive_of(&next.place))?;
         let params = next.place.params.as_ref();
         let params = params.and_then(|path| self.store.read_file(&next.place.id, path));
         let materials = self.materials(&id);
@@ -358,9 +402,45 @@ impl Joined {
         Ok(version)
     }
 
+    /// Lets go of what a cut or a refusal left between the two stores, of
+    /// every place or of that at `only`: a place whose drive's store holds no
+    /// launch of it, and one whose launch was refused or whose work was
+    /// tidied and that lost its folders already
+    /// (a-launch-makes-one-place-whole-or-leaves-nothing). A place whose
+    /// drive's store cannot be read stands.
+    pub fn let_go_left(&self, only: Option<&PlaceId>, writes: &Writes) -> Result<(), String> {
+        for of in self.registered()? {
+            if only.is_some_and(|only| of.place != *only) {
+                continue;
+            }
+            let Ok(events) = self.drives.store(&of.drive).events_of(&of.id) else {
+                continue;
+            };
+            let left = events.is_empty() || over(&events) && self.state_of(&of).is_err();
+            if left {
+                self.store.remove(&of.place);
+                self.store.remove(&PlaceId::new(of.id.clone()));
+                self.unregister(&of.id, writes)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Registers the place `id` no more.
+    fn unregister(&self, id: &str, writes: &Writes) -> Result<(), String> {
+        let event = host_store::Event::from(host_store::v1::PlaceUnregistered {
+            at: rfc3339_of(writes.now).into(),
+            cause: writes.cause.clone().into(),
+            place: id.to_string().into(),
+        });
+        self.drives.host_records().record(&[event])?;
+        self.kept.lock().remove(id);
+        Ok(())
+    }
+
     /// The id in the stores of a place of this computer.
     pub fn id_of(&self, place: &PlaceId) -> Option<String> {
-        self.find(place).map(|of| of.id)
+        Some(self.find(place).ok()??.id)
     }
 
     /// The id of the place that `next` fixes, or whose notes it is made
@@ -406,13 +486,13 @@ impl Joined {
         next: &HeldState,
         writes: Writes,
     ) -> Result<Written, String> {
-        let Some(of) = self.find(place) else {
+        let Some(of) = self.find(place)? else {
             return Ok(Written::Moved);
         };
         self.speaks(&of.drive)?;
         let turns = self.kept.turn_of(&of.id);
         let _turn = turns.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some(of) = self.find(place) else {
+        let Some(of) = self.find(place)? else {
             return Ok(Written::Moved);
         };
         let Some(kept) = self.state_of(&of)?.filter(|kept| kept.version == at) else {
@@ -516,7 +596,7 @@ impl Joined {
     /// Ends the launch of the place as refused, for `why`, once. The place
     /// stands until what was made of it is removed.
     pub fn refuse(&self, place: &PlaceId, why: &str, writes: Writes) -> Result<(), String> {
-        let Some(of) = self.find(place) else {
+        let Some(of) = self.find(place)? else {
             return Ok(());
         };
         let turns = self.kept.turn_of(&of.id);
@@ -546,30 +626,32 @@ impl Joined {
         one.state = Arc::new(state);
     }
 
-    /// Lets go of the place: its launch ended as refused where it made none,
-    /// for `why`, this computer registers it no more, and its folders go.
+    /// Lets go of the place, in this order: its launch ends as refused where
+    /// it made none, for `why`; its folders go; and this computer registers
+    /// it no more. So a cut between two of them leaves a place that is let
+    /// go of again, and no folder that the next place of its name would
+    /// take over.
     pub fn remove(&self, place: &PlaceId, why: Option<&str>, writes: Writes) -> Result<(), String> {
-        let Some(of) = self.find(place) else {
+        let Some(of) = self.find(place)? else {
             self.store.remove(place);
             return Ok(());
         };
+        let unregister = Writes {
+            random: writes.random.clone(),
+            cause: writes.cause.clone(),
+            home: None,
+            with: vec![],
+            now: writes.now,
+        };
+        let events = self.drives.store(&of.drive).events_of(&of.id)?;
+        if let Some(why) = why.filter(|_| !events.is_empty() && !over(&events)) {
+            self.refuse(place, why, writes)?;
+        }
         let turns = self.kept.turn_of(&of.id);
         let _turn = turns.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(kept) = self.state_of(&of)? {
-            let materials = self.materials(&of.id);
-            let given = self.given(&materials, &kept.held, &writes);
-            let mut turn = Turn::new((*kept.state).clone(), given);
-            if let Some(why) = why.filter(|_| !turn.refused) {
-                turn.refuse(why);
-            }
-            turn.unregistered();
-            let (_, written) = turn.done();
-            self.commit(&of.id, &of.drive, written, vec![])?;
-        }
-        self.kept.lock().remove(&of.id);
         self.store.remove(place);
-        self.store.remove(&PlaceId::new(of.id));
-        Ok(())
+        self.store.remove(&PlaceId::new(of.id.clone()));
+        self.unregister(&of.id, &unregister)
     }
 
     /// Removes the folder of a place that was not made.

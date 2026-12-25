@@ -10,18 +10,13 @@ use crate::status::waiting_on;
 use crate::telemetry::{signals_between, Tracing};
 use crate::Engine;
 use crate::joined::Writes;
+use crate::machine::decide::{decide, Ask, Decides};
 use flume_seams::{
-    Act, EndHeld, EndOf, HeldState, Over, Phase, PlaceId, PlaceRecord, Seconds, Signal, StageState, StartHeld,
-    StopShortWaited, TraceHeld, Verdict, Versioned, Waiting, WaitingOn, Waits, Written,
+    Act, EndHeld, EndOf, HeldState, Over, Phase, PlaceId, PlaceRecord, Seconds, Signal, StageEnd, StageState,
+    StartHeld,    StopShortWaited, TraceHeld, Verdict, Versioned, Waiting, WaitingOn, Waits, Written,
 };
 
-/// What an act decided to do with a place's held state.
-pub enum Step<T> {
-    /// Write the state as the act left it, then answer `T`.
-    Write(T),
-    /// Write nothing, and answer `T`.
-    Keep(T),
-}
+pub use crate::machine::decide::Step;
 
 /// How many times an act reads again after a refused write. After that
 /// the act gives up.
@@ -83,8 +78,12 @@ impl Engine {
     /// What a write is given beside its state, `with` the events of others
     /// that go with it.
     fn writes(&self, with: Vec<flume_seams::Event>) -> Writes {
+        self.writes_at(self.host.now(), with)
+    }
+
+    fn writes_at(&self, now: Seconds, with: Vec<flume_seams::Event>) -> Writes {
         Writes {
-            now: self.host.now(),
+            now,
             cause: self.new_id(32),
             random: self.host.secret().0,
             home: None,
@@ -110,6 +109,14 @@ impl Engine {
         }
     }
 
+    /// Lets go of what a cut left between the stores
+    /// ([`crate::joined::Joined::let_go_left`]), at flume host's start.
+    pub(crate) fn let_go_left(&self) {
+        if let Err(why) = self.store.let_go_left(None, &self.writes(vec![])) {
+            self.log(&format!("what a cut left of places was not let go of: {why}"));
+        }
+    }
+
     /// Ends the launch of a place that was never made whole, for `why`, once.
     pub(crate) fn end_launch(&self, place: &PlaceId, why: &str) -> Result<(), String> {
         self.store.refuse(place, why, self.writes(vec![]))
@@ -120,48 +127,79 @@ impl Engine {
         self.store.remove(place, refused, self.writes(vec![]))
     }
 
-    /// Reads the place's held state, lets `decide` change it, and writes it
-    /// at the version read. After a refused write, it reads and decides
-    /// again. A write that changes nothing is made only where an end's
-    /// delivery waits to be recorded. It answers none when the place has
-    /// no held state. It also answers none when flume's store refuses an
-    /// end of a run, a wait for room's begin or end, or an end's delivery
-    /// that the write records, or the store of its drive cannot be read
-    /// for the delivery. Then nothing is written, and the next read finds
-    /// the end or the wait again
+    /// Asks `ask` of the place: one turn of the place, which decides it on
+    /// the place's state and writes the events of what it decided, or
+    /// nothing. Where the place moved on since its state was read, it is
+    /// decided again. It answers what the asker is told, or none where no
+    /// such place stands, or where a store refused the events or could not
+    /// be read for them. Then nothing is written, and the next read finds
+    /// again what the ask was for
     /// (flume-confirms-an-outcome-only-once-it-acted-on-it,
     /// an-ends-delivery-is-committed-with-the-write-that-records-the-end).
-    pub fn update<T>(
-        &self,
-        place: &PlaceId,
-        decide: impl FnMut(&mut HeldState) -> Step<T>,
-    ) -> Option<T> {
-        self.update_or_why(place, decide).unwrap_or_else(|why| {
+    pub(crate) fn ask<A: Decides>(&self, place: &PlaceId, ask: A) -> Option<A::Told> {
+        self.ask_or_why(place, ask).unwrap_or_else(|why| {
             self.log(&why);
             None
         })
     }
 
-    /// [`Engine::update`], which answers the store's words where flume's
-    /// store refused the write's events, and nothing is written.
+    /// [`Engine::ask`], which answers the store's words where a store refused
+    /// the events, and nothing is written.
+    pub(crate) fn ask_or_why<A: Decides>(
+        &self,
+        place: &PlaceId,
+        ask: A,
+    ) -> Result<Option<A::Told>, String> {
+        let ask: Ask = ask.into();
+        let told = self.turn(place, |held, now| decide(held, &ask, now))?;
+        Ok(told.map(|told| *told.downcast().expect("an ask tells what it says it tells")))
+    }
+
+    /// Changes the place by a closure, for a test that needs it in a state
+    /// of its own.
+    pub fn update<T>(
+        &self,
+        place: &PlaceId,
+        mut change: impl FnMut(&mut HeldState) -> Step<T>,
+    ) -> Option<T> {
+        let turned = self.turn(place, |held, _| change(held));
+        turned.unwrap_or_else(|why| {
+            self.log(&why);
+            None
+        })
+    }
+
     pub(crate) fn update_or_why<T>(
         &self,
         place: &PlaceId,
-        mut decide: impl FnMut(&mut HeldState) -> Step<T>,
+        mut change: impl FnMut(&mut HeldState) -> Step<T>,
+    ) -> Result<Option<T>, String> {
+        self.turn(place, |held, _| change(held))
+    }
+
+    /// One turn of the place: reads its state, lets `decide` change it at
+    /// this time, and writes the events of the change at the version read.
+    /// Where the place moved on since, it reads and decides again.
+    fn turn<T>(
+        &self,
+        place: &PlaceId,
+        mut decide: impl FnMut(&mut HeldState, Seconds) -> Step<T>,
     ) -> Result<Option<T>, String> {
         for _ in 0..TRIES {
-            let Some(read) = self.store.read(place) else {
+            let Some(read) = self.store.read_or_why(place)? else {
                 return Ok(None);
             };
+            // The one time of the turn, which each of its events names.
+            let now = self.host.now();
             let mut next = read.state.clone();
-            match decide(&mut next) {
+            match decide(&mut next, now) {
                 Step::Keep(answer) => return Ok(Some(answer)),
                 Step::Write(answer) => {
                     if next == read.state && !self.owes_deliveries(&next) {
                         return Ok(Some(answer));
                     }
-                    let recorded = self.stamp(&read.state, &mut next)?;
-                    let writes = self.writes(recorded.events);
+                    let recorded = self.stamp(&read.state, &mut next, now)?;
+                    let writes = self.writes_at(now, recorded.events);
                     match self.store.write(place, read.version, &next, writes)? {
                         Written::Written { .. } => {
                             self.log_recorded(
@@ -196,8 +234,12 @@ impl Engine {
     ///   a-delivery-is-recorded-once-per-key-and-never-changes).
     ///
     /// Where the store cannot be read for an end's delivery, it answers why.
-    fn stamp(&self, was: &HeldState, next: &mut HeldState) -> Result<Stamped, String> {
-        let now = self.host.now();
+    fn stamp(
+        &self,
+        was: &HeldState,
+        next: &mut HeldState,
+        now: Seconds,
+    ) -> Result<Stamped, String> {
         for (index, stage) in next.stages.iter_mut().enumerate() {
             if was.stages.get(index).map(|was| was.state) != Some(stage.state) {
                 stage.since = Some(now);
@@ -300,6 +342,18 @@ fn room_waits(next: &mut HeldState, now: Seconds) {
     }
 }
 
+/// A stage's end as the place owes it. What becomes of the session after the
+/// end is the stage's own, and no part of what is owed.
+fn owed(end: &StageEnd) -> StageEnd {
+    StageEnd {
+        screen: None,
+        open_until: None,
+        idle_since: None,
+        closed: None,
+        ..end.clone()
+    }
+}
+
 /// Records in `ends` each end that the held state shows at `now` and has not
 /// recorded yet. It records each end once, by its key. The ends are:
 ///
@@ -360,7 +414,7 @@ pub(crate) fn record_ends(next: &mut HeldState, now: Seconds) -> std::ops::Range
                 None
             },
             answered: start.answered,
-            end: Box::new(stage.end.clone().unwrap_or_default()),
+            end: Box::new(stage.end.as_ref().map(owed).unwrap_or_default()),
         });
     }
     next.submission.earlier.retain(|earlier| {

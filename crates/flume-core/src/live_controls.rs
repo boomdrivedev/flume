@@ -24,6 +24,7 @@
 //! The record decides the answer, after a restart too, and goes once the
 //! store holds this host's answer of its control.
 
+use crate::machine::asks::requests::{ControlLetGo, MoveToStream};
 use crate::question_moves::Document;
 use crate::{Engine, Step};
 use flume_seams::*;
@@ -171,16 +172,7 @@ impl Engine {
     /// or the document a tidy kept, goes on.
     fn let_go_control(&self, held: &HeldState, id: &str) {
         let place = &held.place.id;
-        let changed = self.update(place, |held| {
-            if recorded(held, id).is_none() {
-                return Step::Keep(None);
-            }
-            held.done_controls.retain(|done| done.id != id);
-            Step::Write(Some((
-                held.done_controls.is_empty() && held.done_moves.is_empty(),
-                held.phase.clone(),
-            )))
-        });
+        let changed = self.ask(place, ControlLetGo { id: id.to_string() });
         if let Some(Some((true, phase))) = changed {
             if phase != Phase::Live {
                 self.settle_place(place);
@@ -458,7 +450,7 @@ impl Engine {
     /// document. A control the place records already is answered done with
     /// the record's words, and nothing is set again. A place that runs in
     /// `stream` already is answered done, its words saying that nothing
-    /// changed, and records the control. A stream that
+    /// changed, and nothing is written. A stream that
     /// [`Engine::stream_taken`] refuses for the place's drive, one the host
     /// does not run or one that drains, writes nothing, and the refusal's
     /// words answer it not done. Otherwise the place takes `stream`, from
@@ -477,41 +469,25 @@ impl Engine {
         control: &str,
     ) -> Result<String, String> {
         let over = || format!("the work of the place {place} is over");
-        let set = self.update(place, |held| {
-            if held.phase != Phase::Live {
-                return Step::Keep(Err(over()));
-            }
-            if let Some(record) = recorded(held, control) {
-                return Step::Keep(Ok(record.words.clone()));
-            }
-            let name = place_named(held);
-            let from = held.place.stream.name.clone();
-            let words = if from == stream {
-                format!(
-                    "the place {name} ran in the stream {stream} already, so nothing changed"
-                )
-            } else {
-                let asked = StreamHeld {
-                    name: stream.to_string(),
-                    from: StreamFrom::Move,
-                    selector: None,
-                    control: Some(control.to_string()),
-                };
-                match self.stream_taken(asked, crate::drive::drive_of(&held.place)) {
-                    Ok(taken) => held.place.stream = taken,
-                    Err(why) => return Step::Keep(Err(why)),
-                }
-                format!(
-                    "the place {name} runs in the stream {stream} now, moved from {from}: its later agents start in {stream}, and an agent of it that runs stays where it opened"
-                )
-            };
-            held.done_controls.push(ControlDone {
-                id: control.to_string(),
-                words: words.clone(),
-            });
-            Step::Write(Ok(words))
-        });
-        set.unwrap_or_else(|| Err(over()))
+        let Some(read) = self.store.read(place) else {
+            return Err(over());
+        };
+        let asked = StreamHeld {
+            name: stream.to_string(),
+            from: StreamFrom::Move,
+            selector: None,
+            control: Some(control.to_string()),
+        };
+        let taken = self.stream_taken(asked, crate::drive::drive_of(&read.state.place));
+        self.ask(
+            place,
+            MoveToStream {
+                stream: stream.to_string(),
+                control: control.to_string(),
+                taken,
+            },
+        )
+        .unwrap_or_else(|| Err(over()))
     }
 
 }

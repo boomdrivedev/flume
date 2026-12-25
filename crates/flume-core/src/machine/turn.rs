@@ -7,7 +7,7 @@
 //! A turn makes no call and reads no clock: its time, its cause and its new
 //! ids come with its message.
 
-use super::files::{Declaration, StartFile};
+use super::files::{Declaration, ResumeFile, StartFile};
 use super::materials::{fingerprint, Material, Text};
 use super::state::{spelled, Look, PlaceState, Reads, Work};
 use super::words::{clean, holds_secret, Known};
@@ -731,14 +731,28 @@ impl<'a> Turn<'a> {
         stage: Option<usize>,
         limit: Seconds,
     ) -> String {
+        self.act_given(kind, stage, limit, None::<&()>)
+    }
+
+    /// Begins an act, with what it was given, by which a restart carries it
+    /// on.
+    pub fn act_given(
+        &mut self,
+        kind: v10::ActKind,
+        stage: Option<usize>,
+        limit: Seconds,
+        given: Option<&impl Serialize>,
+    ) -> String {
         let act = self.new_id();
         let named = stage.map(|index| self.stage_name(index));
         let run_id = stage.and_then(|index| self.state.current_run(index).map(str::to_string));
+        let given = given.map(|of| self.hidden(&serde_json::to_string(of).unwrap_or_default()));
         drive!(self, ActStarted {
             act: act.clone(),
             kind: kind,
             stage: named,
             run_id: run_id,
+            given_file: given,
             limit_seconds: big(limit),
         });
         act
@@ -998,7 +1012,7 @@ impl<'a> Turn<'a> {
 
     // Waits.
 
-    pub fn room_wait(&mut self, index: usize, room: &RoomWait) {
+    pub fn room_wait(&mut self, index: usize, room: &RoomWait, counts: Option<&Counted>) {
         let stage = self.stage_name(index);
         let words = self.text(room.words.as_deref().unwrap_or_default());
         let carry = room.carry.as_ref().and_then(|carry| {
@@ -1016,8 +1030,16 @@ impl<'a> Turn<'a> {
                 words,
             }
         });
+        let counted = counts.map(|of| v10::CountedOrNoneInner {
+            at: time(of.at).into(),
+            boom_entry: read_entry(of.boom.as_ref()).into(),
+            head: of.head.0.clone().into(),
+            made_count: whole(of.made_from).into(),
+            run: i64::from(of.start.max(1)).into(),
+        });
         drive!(self, RoomWaitBegan {
             stage: stage.clone(),
+            counted: counted,
             words: words,
             carry: carry,
         });
@@ -1294,6 +1316,11 @@ impl<'a> Turn<'a> {
         drive!(self, AgentDialogClosed { run_id: run_id });
     }
 
+    /// Whether the run at the stage was told as past its limit.
+    pub fn limit_told(&self, index: usize) -> bool {
+        self.state.current_run(index).is_some_and(|run| self.state.limits_told.contains(run))
+    }
+
     pub fn limit_passed(&mut self, index: usize, limit: Seconds) {
         let run_id = self.run(index);
         drive!(self, StageLimitPassed { run_id: run_id, limit_seconds: big(limit) });
@@ -1337,7 +1364,7 @@ impl<'a> Turn<'a> {
             })
             .count();
         let outcome = match state {
-            StageState::Delivered => v10::Outcome::Delivered,
+            StageState::Delivered | StageState::Repeating => v10::Outcome::Delivered,
             StageState::EndedShort => v10::Outcome::EndedShort,
             StageState::Finished => v10::Outcome::Finished,
             StageState::Lost => v10::Outcome::Lost,
@@ -1369,6 +1396,7 @@ impl<'a> Turn<'a> {
             tasks: whole(of.tasks.len()).into(),
         });
         drive!(self, StageEnded {
+            repeats: state == StageState::Repeating,
             run_id: run_id,
             stage: stage,
             end: whole(before + 1),
@@ -1428,14 +1456,18 @@ impl<'a> Turn<'a> {
         drive!(self, SessionKeptOpen { run_id: run_id, until_at: time(until) });
     }
 
-    pub fn session_idled(&mut self, index: usize) {
+    pub fn session_idled(&mut self, index: usize, since: Seconds) {
         let run_id = self.run(index);
-        drive!(self, SessionIdled { run_id: run_id });
+        drive!(self, SessionIdled { run_id: run_id, quiet_since_at: time(since) });
     }
 
-    pub fn session_closed(&mut self, index: usize, by: ClosedBy) {
+    pub fn session_closed(&mut self, index: usize, by: ClosedBy, why: Option<HibernatedBy>) {
         let run_id = self.run(index);
-        drive!(self, SessionClosed { run_id: run_id, by: enumed::<v10::ClosedBy>(&by) });
+        drive!(self, SessionClosed {
+            run_id: run_id,
+            by: enumed::<v10::ClosedBy>(&by),
+            hibernated_by: why.map(|why| spelled(&why)),
+        });
     }
 
     pub fn hibernated(&mut self, index: usize, why: HibernatedBy) {
@@ -1443,12 +1475,14 @@ impl<'a> Turn<'a> {
         drive!(self, StageHibernated { run_id: run_id, why: enumed::<v10::HibernatedBy>(&why) });
     }
 
-    pub fn resumed(&mut self, index: usize, by: ResumedBy) {
+    pub fn resumed(&mut self, index: usize, by: ResumedBy, made: &ResumeFile) {
         let (run_id, resume) = (self.run(index), self.resume(index) + 1);
+        let file = self.hidden(&serde_json::to_string(made).unwrap_or_default());
         drive!(self, StageResumed {
             run_id: run_id,
             resume: resume,
             by: enumed::<v10::ResumedBy>(&by),
+            start_file: file,
         });
     }
 
@@ -1691,11 +1725,13 @@ impl<'a> Turn<'a> {
         verdict: &Verdict,
         onto: Option<&Revision>,
         with: &[Contester],
+        branch: Option<&Revision>,
     ) {
         let of = ending(verdict);
         let words = self.text_or(of.words.as_deref());
         let files = self.lines(&of.files);
         drive!(self, TakeEnded {
+            branch_head: revision_or(branch),
             take: i64::from(take),
             outcome: of.outcome,
             onto: revision_or(onto),
@@ -1790,14 +1826,10 @@ impl<'a> Turn<'a> {
         });
     }
 
-    pub fn unregistered(&mut self) {
-        local!(self, PlaceUnregistered {});
-    }
-
     pub fn checkout_registered(&mut self, checkout: usize, repository: &str, folder: &str) {
         local!(self, CheckoutRegistered {
             checkout: whole(checkout),
-            folder_path: folder.to_string(),
+            folder_path: format!("{}/{folder}", self.state.held.place.location),
             repository_path: repository.to_string(),
         });
     }
@@ -1897,7 +1929,7 @@ impl<'a> Turn<'a> {
                     _ => None,
                 }
                 .into(),
-                gone: (*exit == Exit::Gone).into(),
+                kind: enumed::<host::v1::ExitKind>(&exit_kind(exit)),
                 signal: None.into(),
             })
         });
@@ -1953,28 +1985,20 @@ impl<'a> Turn<'a> {
     pub fn screen_read(&mut self, index: usize, screen: &str) {
         let run_id = self.run(index);
         let file = self.hidden(screen);
-        local!(self, ScreenRead { run_id: run_id, screen_file: file });
+        let end = self.state.newest_end(index);
+        local!(self, ScreenRead { run_id: run_id, end: end, screen_file: file });
     }
 
     pub fn agent_left(&mut self, index: usize, process: &LiveProcess) {
-        let run_id = self.run(index);
+        let (run_id, end) = (self.run(index), self.state.newest_end(index));
         local!(self, AgentLeft {
+            end: end,
             process: host::v1::Process {
                 pid: i64::from(process.pid).into(),
                 started_at: time(process.started).into(),
             },
             run_id: run_id,
         });
-    }
-
-    pub fn submission_unread(&mut self, of: host::v1::LandingOf, words: &str) {
-        let words = clean(words, &self.given.known).words;
-        local!(self, SubmissionUnread { of: of, words: words });
-    }
-
-    pub fn passed_over(&mut self, entry: &str, words: &str) {
-        let words = clean(words, &self.given.known).words;
-        local!(self, EntryPassedOver { entry: entry.to_string(), words: words });
     }
 }
 
@@ -1989,3 +2013,16 @@ fn read_entry(of: Option<&BoomEntry>) -> Option<i64> {
 /// The process that a stage's agent left in its last start's pane, whose
 /// number no look of the core reads.
 const LEFT: LiveProcess = LiveProcess { pid: 1, started: 0 };
+
+/// How a program ended, in the host's store's word.
+fn exit_kind(exit: &Exit) -> &'static str {
+    match exit {
+        Exit::Code { .. } => "code",
+        Exit::Ended => "ended",
+        Exit::Gone => "gone",
+        Exit::Lapsed => "lapsed",
+        Exit::NeverOpened => "never_opened",
+        Exit::NeverRenewed => "never_renewed",
+        Exit::Rebooted => "rebooted",
+    }
+}

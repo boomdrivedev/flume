@@ -1931,7 +1931,7 @@ mod tests {
     }
 
     #[test]
-    fn an_ends_delivery_is_committed_before_the_write_that_records_it() {
+    fn an_ends_delivery_is_committed_with_the_write_that_records_it() {
         // drive-stores' "An end's delivery is committed with the write that
         // records the end": the write that records the end of a dropped place commits its
         // `v4.Delivery` under its key before the write lands, and marks the
@@ -1952,18 +1952,16 @@ mod tests {
         assert_eq!(refused, None, "a write whose delivery the store refused");
         assert!(fakes.store.held(&id).unwrap().ends.is_empty());
         fakes.local.refuse_holding("v4.Delivery", None);
-        let local = fakes.local.clone();
-        let seen: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
-        let at_write = seen.clone();
-        fakes
-            .store
-            .before_next_write(move || *at_write.lock().unwrap() = delivery_keys(&local));
+        let commits = fakes.local.taken().len();
         let written = engine.update(&id, |held| {
             drop_it(held);
             Step::Write(())
         });
         assert_eq!(written, Some(()));
-        assert_eq!(*seen.lock().unwrap(), vec![key.clone()], "committed before");
+        let taken = fakes.local.taken().split_off(commits);
+        let names: Vec<_> = taken.iter().flatten().map(flume_events::Event::name).collect();
+        assert_eq!(taken.len(), 1, "one commit: {names:?}");
+        assert_eq!(names, ["v10.PlaceEnded", "v4.Delivery"]);
         let ends = fakes.store.held(&id).unwrap().ends;
         assert_eq!(ends.len(), 1);
         assert!(ends[0].delivery_recorded);
@@ -1980,7 +1978,7 @@ mod tests {
         assert_eq!(logged.len(), 1, "{logged:?}");
         assert!(
             logged[0].starts_with(&format!(
-                "recorded the delivery {key}, numbered 2 in the store of the drive local, of \
+                "recorded the delivery {key}, numbered 6 in the store of the drive local, of \
                  /r/places/fix--one, owed to ops, expiring at "
             )),
             "{logged:?}"

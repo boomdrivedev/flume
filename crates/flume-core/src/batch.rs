@@ -29,11 +29,12 @@ use crate::deliveries::{
 use crate::ends::{carried_item, notice_of};
 use crate::hibernate::hibernation_claimed;
 use crate::joined::SharedState;
+use crate::machine::asks::requests::DeliveriesOwed;
 use crate::message::is_message_key;
 use crate::open_sessions::waits_on_answer;
 use crate::standing::{Reached, Standing};
 use crate::start::Starts;
-use crate::{Engine, Step};
+use crate::Engine;
 use flume_seams::*;
 
 /// Whether `key` is the delivery of a drop's or a done's end, which no
@@ -312,7 +313,7 @@ impl Engine {
             .read(id)
             .is_some_and(|read| self.owes_deliveries(&read.state));
         if owes {
-            self.update(id, |_| Step::Write(()));
+            self.ask(id, DeliveriesOwed);
         }
     }
 

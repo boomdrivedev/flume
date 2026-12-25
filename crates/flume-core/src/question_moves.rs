@@ -10,7 +10,8 @@
 use crate::drive::{held_questions, phase_rank, Asked, HeldQuestion};
 use crate::joined::SharedState;
 use crate::launch::and_list;
-use crate::{Answer, Answering, Engine, Retry, Step};
+use crate::machine::asks::requests::{MoveClaimed, MoveRecordChanged};
+use crate::{Answer, Answering, Engine, Retry};
 use flume_seams::*;
 use std::collections::BTreeMap;
 
@@ -100,7 +101,11 @@ pub(crate) fn taking(held: &HeldState, key: &str, made: &str) -> Result<HeldQues
 /// the place, and reserved where the act changes it later; or why not, so
 /// the write is not made
 /// (flume-host-does-a-members-move-once-while-its-question-takes-it).
-fn claim(held: &mut HeldState, made: Option<&MemberMove>, taken: bool) -> Result<(), String> {
+pub(crate) fn claim(
+    held: &mut HeldState,
+    made: Option<&MemberMove>,
+    taken: bool,
+) -> Result<(), String> {
     let Some(made) = made else {
         return Ok(());
     };
@@ -153,13 +158,10 @@ impl Engine {
         place: &PlaceId,
         made: Option<&MemberMove>,
     ) -> Result<(), String> {
-        if made.is_none() {
+        let Some(made) = made else {
             return Ok(());
-        }
-        let claimed = self.update(place, |held| match claim(held, made, false) {
-            Ok(()) => Step::Write(None),
-            Err(why) => Step::Keep(Some(why)),
-        });
+        };
+        let claimed = self.ask(place, MoveClaimed { made: made.clone() });
         match claimed {
             None => Err(format!("no place {place} stands on this host")),
             Some(Some(why)) => Err(why),
@@ -217,21 +219,13 @@ impl Engine {
     /// document a tidy kept, goes on.
     fn change_record(&self, held: &HeldState, id: &str, words: Option<Option<String>>) {
         let place = &held.place.id;
-        let changed = self.update(place, |held| {
-            let before = held.done_moves.clone();
-            match &words {
-                Some(words) => {
-                    for done in held.done_moves.iter_mut().filter(|done| done.id == id) {
-                        done.words.clone_from(words);
-                    }
-                }
-                None => held.done_moves.retain(|done| done.id != id),
-            }
-            if held.done_moves == before {
-                return Step::Keep(None);
-            }
-            Step::Write(Some((held.done_moves.is_empty(), held.phase.clone())))
-        });
+        let changed = self.ask(
+            place,
+            MoveRecordChanged {
+                id: id.to_string(),
+                words,
+            },
+        );
         if let Some(Some((true, phase))) = changed {
             if phase != Phase::Live {
                 self.settle_place(place);

@@ -103,6 +103,17 @@ impl Kept {
         }
     }
 
+    /// Puts the place as `change` leaves it with a history of its own: the
+    /// events that it had go, for a state that no act leads to from there.
+    pub fn again(&self, place: &PlaceId, change: impl FnOnce(&mut HeldState)) {
+        let mut held = self.held(place).expect("the place stands");
+        change(&mut held);
+        let id = self.joined().id_of(place).expect("the place stands");
+        self.drives.forget(&id);
+        self.restart();
+        self.put(place, held);
+    }
+
     /// Writes `next` where the place stands at the version `at`, or removes
     /// the place where it is none.
     pub fn write(&self, place: &PlaceId, at: Option<u64>, next: Option<&HeldState>) -> Written {

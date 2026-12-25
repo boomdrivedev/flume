@@ -6,7 +6,7 @@
 //! (each-event-of-a-place-holds-its-own-facts,
 //! each-place-is-a-state-machine-built-from-its-events).
 
-use super::files::StartFile;
+use super::files::{ResumeFile, StartFile};
 use super::state::OpenWait;
 use super::turn::{Given, Start, Turn, Wait};
 use flume_events::{host, v10};
@@ -287,6 +287,11 @@ fn stands(turn: &mut Turn, index: usize, stage: &StageHeld) {
     if was.state == stage.state && end_core(&was) == end_core(stage) {
         return;
     }
+    // A run that began and ended since the last write says both.
+    let begun = held.begun_at.is_none() && start.begun_at.is_some();
+    if begun && stage.state != StageState::Begun {
+        turn.agent_started(index);
+    }
     let words = stage.end.as_ref().and_then(|end| end.last_words.clone());
     match stage.state {
         StageState::Started if was.state == StageState::NeverBegun => turn.stage_recovered(index),
@@ -306,7 +311,7 @@ fn stands(turn: &mut Turn, index: usize, stage: &StageHeld) {
             let why = start.hibernated.as_ref().map_or(HibernatedBy::Caller, |of| of.why);
             turn.hibernated(index, why);
         }
-        state if state.ends_a_run() => {
+        state if state.ends_a_run() || state == StageState::Repeating => {
             let end = stage.end.clone().unwrap_or_default();
             turn.stage_ended(index, state, &end);
         }
@@ -331,15 +336,16 @@ fn run_goes_on(turn: &mut Turn, index: usize, was: &StartHeld, start: &StartHeld
     if was.opening.is_none() && start.opening.is_some() {
         turn.act_started(v10::ActKind::OpenAgent, Some(index), OPENS);
     }
-    if let Some(act) = was.opening.as_ref().filter(|_| start.opening.is_none()) {
+    let opens = was.opening.is_some() && start.opening.is_none();
+    if let Some(act) = turn.open(index, "open_agent").filter(|_| opens) {
         let result = match start.named {
             true => v10::ActResult::Done,
             false => v10::ActResult::Failed,
         };
         if start.named {
-            turn.agent_opened(act, index);
+            turn.agent_opened(&act, index);
         }
-        turn.act_ended(act, result, None);
+        turn.act_ended(&act, result, None);
     }
     let registers = (&was.secret, &was.printed) != (&start.secret, &start.printed)
         || was.terminal.as_ref().map(|of| &of.profile)
@@ -372,7 +378,7 @@ fn run_goes_on(turn: &mut Turn, index: usize, was: &StartHeld, start: &StartHeld
     if was.last_head != start.last_head || was.last_head_move != start.last_head_move {
         turn.head_moved(index, &start.last_head);
     }
-    if start.past_limit && !was.past_limit {
+    if start.past_limit && !turn.limit_told(index) {
         turn.limit_passed(index, 0);
     }
     match (&was.dialog, &start.dialog) {
@@ -444,6 +450,18 @@ fn outcomes(turn: &mut Turn, next: &HeldState) {
     for (submit, verdict) in decided {
         turn.submission_ended(submit, &verdict, None, &[]);
     }
+    // One that a later submission took the place of ended by that alone.
+    let let_go: Vec<u32> = turn
+        .submission
+        .earlier
+        .iter()
+        .filter(|was| was.verdict.is_none() && !ours.earlier.iter().any(|one| one.id == was.id))
+        .filter(|was| Some(&was.id) != ours.id.as_ref())
+        .map(|was| was.submit)
+        .collect();
+    for submit in let_go {
+        turn.submission_ended(submit, &Verdict::Withdrawn, None, &[]);
+    }
     let take = &next.take;
     if take.takes > turn.take.takes || (take.id != turn.take.id && take.id.is_some()) {
         let act = turn.act_of("take_base", None, v10::ActKind::TakeBase, TAKES);
@@ -465,7 +483,7 @@ fn outcomes(turn: &mut Turn, next: &HeldState) {
         }
     }
     if let Some(verdict) = take.verdict.as_ref().filter(|_| turn.take.verdict != take.verdict) {
-        turn.take_ended(take.takes, verdict, take.revision.as_ref(), &contested);
+        turn.take_ended(take.takes, verdict, take.revision.as_ref(), &contested, take.failed_at.as_ref());
     }
     if let Some(words) = take.held.as_ref().filter(|_| turn.take.held != take.held) {
         turn.landing_refused(v10::LandingOf::Take, words);
@@ -539,7 +557,7 @@ fn stage(turn: &mut Turn, next: &HeldState, index: usize) {
     if resumed {
         if let Some(start) = &stage.start {
             let by = start.resumes.last().map_or(ResumedBy::Caller, |of| of.by);
-            turn.resumed(index, by);
+            turn.resumed(index, by, &resume_file(start));
             start_goes_on(turn, index, start);
             stands(turn, index, stage);
         }
@@ -577,7 +595,7 @@ fn room(turn: &mut Turn, index: usize, stage: &StageHeld) {
         (held.order, &held.words, &held.carry) == (room.order, &room.words, &room.carry)
     });
     if !stands || !same {
-        turn.room_wait(index, &room);
+        turn.room_wait(index, &room, stage.counts.as_ref());
         return;
     }
     let looked = held.is_some_and(|held| {
@@ -605,21 +623,42 @@ fn begin(turn: &mut Turn, next: &HeldState, index: usize, start: &StartHeld) {
         conversation: start.conversation.clone(),
         session: start.session.clone(),
         stream: start.stream.clone().unwrap_or(next.place.stream.name.clone()),
-        file: StartFile {
-            repository: start.identity.repository.clone(),
-            settings: start.settings.clone(),
-            start_record: start.start_record.clone(),
-            from: start.from.clone(),
-            pool_from: start.account.as_ref().and_then(|of| of.pool_from.clone()),
-            group: start.group.clone(),
-            label: start.label.clone(),
-            terminal: start.terminal.clone(),
-            own: start.own.clone(),
-            boom: start.boom.clone(),
-            prompt: start.prompt.text.clone(),
-            carried: start.prompt.carried,
-        },
+        file: start_file(start),
     });
+}
+
+fn start_file(start: &StartHeld) -> StartFile {
+    StartFile {
+        repository: start.identity.repository.clone(),
+        settings: start.settings.clone(),
+        start_record: start.start_record.clone(),
+        from: start.from.clone(),
+        pool_from: start.account.as_ref().and_then(|of| of.pool_from.clone()),
+        group: start.group.clone(),
+        label: start.label.clone(),
+        terminal: start.terminal.clone(),
+        own: start.own.clone(),
+        boom: start.boom.clone(),
+        prompt: start.prompt.text.clone(),
+        carried: start.prompt.carried,
+    }
+}
+
+/// The start that a resume made.
+fn resume_file(start: &StartHeld) -> ResumeFile {
+    let resume = start.resumes.last();
+    ResumeFile {
+        start: start_file(start),
+        program: start.program.clone(),
+        account: start.account.clone(),
+        session: start.session.clone(),
+        stream: start.stream.clone(),
+        may_name: start.may_name.clone(),
+        words: start.words.clone(),
+        with: resume.and_then(|of| of.words.clone()),
+        conversation: resume.map(|of| of.conversation.clone()),
+        head: Some(start.last_head.clone()),
+    }
 }
 
 /// What the write that begins a run says of it already.
@@ -643,12 +682,13 @@ fn session(turn: &mut Turn, index: usize, stage: &StageHeld) {
             turn.kept_open(index, until);
         }
     }
-    if was.idle_since != end.idle_since && end.idle_since.is_some() {
-        turn.session_idled(index);
+    if let Some(since) = end.idle_since.filter(|_| was.idle_since != end.idle_since) {
+        turn.session_idled(index, since);
     }
     if was.closed.is_none() {
         if let Some(closed) = &end.closed {
-            turn.session_closed(index, closed.by);
+            let why = stage.start.as_ref().and_then(|start| start.hibernated.as_ref());
+            turn.session_closed(index, closed.by, why.map(|of| of.why));
         }
     }
     if let Some(screen) = end.screen.as_ref().filter(|_| was.screen != end.screen) {
@@ -814,15 +854,6 @@ fn beside(turn: &mut Turn, next: &HeldState) {
         if hold.ended_at.is_some() && was.is_none_or(|was| was.ended_at.is_none()) {
             turn.tracking_ended(&hold.identity);
         }
-    }
-    if let Some(words) = &next.submission.unread {
-        if turn.submission.unread.as_ref() != Some(words) {
-            turn.submission_unread(host::v1::LandingOf::Submission, words);
-        }
-    }
-    let known = turn.submission.passed_over.len();
-    for passed in next.submission.passed_over.iter().skip(known) {
-        turn.passed_over(&passed.branch, &passed.words);
     }
 }
 
@@ -1067,7 +1098,6 @@ fn looks(turn: &mut Turn, next: &HeldState) {
 /// - what a turn between two events of one act leaves.
 pub fn unsaid(held: &HeldState, told: &mut HeldState) {
     told.waits.clone_from(&held.waits);
-    told.done_controls.clone_from(&held.done_controls);
     if let (Phase::Making { by }, Phase::Making { by: told }) = (&held.phase, &mut told.phase) {
         told.clone_from(by);
     }
@@ -1082,6 +1112,9 @@ pub fn unsaid(held: &HeldState, told: &mut HeldState) {
         }
     }
     let (ours, submission) = (&held.submission, &mut told.submission);
+    // Each settle reads the merge queue again.
+    submission.unread.clone_from(&ours.unread);
+    submission.passed_over.clone_from(&ours.passed_over);
     if (ours.submits, &ours.id) == (submission.submits, &submission.id) {
         submission.request_read = ours.request_read;
         if ours.submitting && submission.submitting {
@@ -1092,9 +1125,6 @@ pub fn unsaid(held: &HeldState, told: &mut HeldState) {
                 one.replaced = ours.replaced;
             }
         }
-    }
-    if held.take.fix_waits && told.take.fix_waits {
-        told.take.failed_at.clone_from(&held.take.failed_at);
     }
     if let (Some(held), Some(told)) = (&held.waiting, &mut told.waiting) {
         if held.on.same_move(&told.on) {
@@ -1126,26 +1156,17 @@ fn stage_unsaid(stage: &StageHeld, told: &mut StageHeld) {
         stage.state == to && from.contains(&told.state) && same_run(told, stage)
     };
     if looked(&[StageState::Starting], StageState::Started)
-        || looked(&[StageState::Begun], StageState::Stuck) && stage.end.is_none()
+        || looked(
+            &[StageState::Starting, StageState::Started, StageState::Begun],
+            StageState::Stuck,
+        ) && stage.end.is_none()
         || looked(&[StageState::Stuck], StageState::Begun) && told.end.is_none()
     {
         told.state = stage.state;
         told.since = stage.since;
     }
-    // A repetition that left a task of its change is read so again at each
-    // look, until the next one starts.
-    if stage.state == StageState::Repeating && same_run(told, stage) {
-        told.state = StageState::Repeating;
-        told.since = stage.since;
-        told.end.clone_from(&stage.end);
-    }
     if let (Some(room), Some(told)) = (&stage.room, &mut told.room) {
         told.left.clone_from(&room.left);
-    }
-    // A wait for room begins the count that the start after it names, and
-    // no event of the wait does.
-    if stage.state == StageState::WaitingForRoom && told.state == StageState::WaitingForRoom {
-        told.counts.clone_from(&stage.counts);
     }
     if let (Some(end), Some(told)) = (&stage.end, &mut told.end) {
         if let (Some(closed), Some(told)) = (&end.closed, &mut told.closed) {
@@ -1159,6 +1180,8 @@ fn stage_unsaid(stage: &StageHeld, told: &mut StageHeld) {
     if (start.n, start.identity.resume) != (told.n, told.identity.resume) {
         return;
     }
+    // Each look works it out from the times that the start holds.
+    told.past_limit = start.past_limit;
     if told.opening.is_some() && start.opening.is_some() {
         told.opening.clone_from(&start.opening);
     }

@@ -27,11 +27,12 @@ use crate::clues::TerminalsRead;
 use crate::joined::EveryPlace;
 use crate::joined::SharedState;
 use crate::live::waits_on_session;
+use crate::machine::asks::requests::SetPriority;
 use crate::spent::account_document;
 use crate::status::expired;
 use crate::{
     AccountPast, AccountStatus, Act, Answer, CallerWait, Engine, HoldingAccount, HoldingStart,
-    HostStatus, LabelStatus, PoolStatus, Queued, Reserves, RoomWanted, SpentWindow, Step,
+    HostStatus, LabelStatus, PoolStatus, Queued, Reserves, RoomWanted, SpentWindow,
     StreamControls, StreamStart, StreamStatus, TitleFrom, TitleHeld,
 };
 use flume_seams::*;
@@ -1709,8 +1710,8 @@ impl Engine {
 
     /// The act of [`Engine::priority`], the live control `control` doing it
     /// where one does: it sets the place's priority as that act does, and
-    /// records the control in `done_controls` in the write that sets it,
-    /// also where the priority stands as asked, which writes nothing else.
+    /// records the control in `done_controls` in the write that sets it.
+    /// Where the priority stands as asked, it writes nothing.
     /// A control the place records already is done, and nothing is set
     /// again. It answers the words of what it did, or why not
     /// (flume-host-does-each-live-control-once-and-its-record-decides-the-answer).
@@ -1727,46 +1728,12 @@ impl Engine {
         if read.state.phase != Phase::Live {
             return Err(over());
         }
-        let set = self.update_or_why(place, |held| {
-            if held.phase != Phase::Live {
-                return Step::Keep(Err(over()));
-            }
-            let name = crate::live_controls::place_named(held);
-            if let Some(record) = control.and_then(|id| crate::live_controls::recorded(held, id)) {
-                return Step::Keep(Ok(record.words.clone()));
-            }
-            let words = if held.priority == priority {
-                if control.is_none() {
-                    return Step::Keep(Ok(String::new()));
-                }
-                format!(
-                    "the place {name}'s priority stood at {priority} already, so nothing changed"
-                )
-            } else {
-                held.priority = priority;
-                // Its source, in the write that sets it
-                // (status-gives-each-fact-of-each-place-with-where-it-came-from).
-                held.priority_from = match control {
-                    Some(id) => PriorityHeld {
-                        from: PriorityFrom::Control,
-                        control: Some(id.to_string()),
-                    },
-                    None => PriorityHeld {
-                        from: PriorityFrom::Caller,
-                        control: None,
-                    },
-                };
-                format!("the place {name}'s priority is {priority} now")
-            };
-            if let Some(id) = control {
-                held.done_controls.push(ControlDone {
-                    id: id.to_string(),
-                    words: words.clone(),
-                });
-            }
-            Step::Write(Ok(words))
-        });
-        set?.unwrap_or_else(|| Err(over()))
+        let ask = SetPriority {
+            priority,
+            control: control.map(str::to_string),
+        };
+        let set = self.ask_or_why(place, ask)?;
+        set.unwrap_or_else(|| Err(over()))
     }
 }
 

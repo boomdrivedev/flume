@@ -11,6 +11,7 @@
 //! run folder as a command's is
 //! (flume-runs-every-program-its-terminal-can-start-under-a-profile).
 
+use crate::machine::asks::runs::{RunBegun, StartEnds};
 use crate::Engine;
 use flume_seams::{Identity, PlaceId, Ran, StageEnd, StageState, StartHeld};
 use serde::{Deserialize, Serialize};
@@ -334,13 +335,7 @@ impl Engine {
             ),
             (None, None) => {
                 if launched.is_some() && stage.state != StageState::Begun {
-                    let now = self.host.now();
-                    self.with_start(id, &start.identity, |start, state| {
-                        if !start.exited() {
-                            *state = StageState::Begun;
-                            start.begun_at.get_or_insert(now);
-                        }
-                    });
+                    self.ask(id, RunBegun { identity: start.identity.clone() });
                     return true;
                 }
                 // A run stops with no exit recorded once its watch hears its
@@ -363,11 +358,7 @@ impl Engine {
         self.end_start(
             id,
             &start.identity,
-            |start, held_state| {
-                if !start.exited() {
-                    *held_state = state;
-                }
-            },
+            StartEnds::Ran(state),
             Some(end),
         );
         true

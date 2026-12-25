@@ -12,7 +12,7 @@
 
 use super::kind_sources::{holds, host_locks};
 use super::labels::{labelled_kinds, placed, running, shared, waiting};
-use super::selected::{V1_LAUNCH_OFFERED, V1_PLACE_ENDED, V3_PLACE_LAUNCHED, V8_STAGE_STARTED};
+use super::selected::{LAUNCH_OFFERED, PLACE_ENDED, PLACE_LAUNCHED, STAGE_STARTED};
 use super::settling::deliver_fix;
 use super::world::*;
 use crate::seams::kinds::{entry, hash_of};
@@ -545,7 +545,7 @@ fn launches(world: &World) -> Vec<Event> {
         .offers_drive()
         .events()
         .into_iter()
-        .filter(|event| event.name() == V3_PLACE_LAUNCHED)
+        .filter(|event| event.name() == PLACE_LAUNCHED)
         .collect()
 }
 
@@ -788,7 +788,7 @@ fn a_place_runs_the_offers_launch_under_its_lease(_: &()) -> Outcome {
     );
     let named = named_lease("launch-a", 1);
     let events = store.events();
-    for name in [V3_PLACE_LAUNCHED, V8_STAGE_STARTED] {
+    for name in [PLACE_LAUNCHED, STAGE_STARTED] {
         let event = events
             .iter()
             .find(|event| event.name() == name)
@@ -1006,7 +1006,7 @@ fn a_renewal_moves_the_leases_expiry(_: &()) -> Outcome {
         .taken()
         .into_iter()
         .flatten()
-        .filter(|event| event.name() == V1_LAUNCH_OFFERED)
+        .filter(|event| event.name() == LAUNCH_OFFERED)
         .count();
     ensure_eq!(renewals, 0, "the host's own offers");
     Ok(())
@@ -1098,7 +1098,7 @@ fn a_replaced_lease_drops_its_place(_: &()) -> Outcome {
     let events = world.offers_drive().events();
     let ended = events
         .iter()
-        .position(|event| event.name() == V1_PLACE_ENDED && event.place() == Some(place.as_str()))
+        .position(|event| event.name() == PLACE_ENDED && event.place() == Some(place.as_str()))
         .ok_or("the store holds no end of the place")?;
     ensure_eq!(
         events[ended].args()["outcome"],

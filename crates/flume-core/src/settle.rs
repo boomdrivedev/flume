@@ -1055,7 +1055,7 @@ mod tests {
         let world = World::new();
         let (id, begun_start) = begun(&world, "one");
         world.agent.set_started(&begun_start.identity, Reading::No);
-        world.engine().update(&id, |held| {
+        world.store.again(&id, |held| {
             held.stages[0].state = StageState::Starting;
             if let Some(start) = held.stages[0].start.as_mut() {
                 start.named = false;
@@ -1067,7 +1067,6 @@ mod tests {
                 };
                 start.begun_at = None;
             }
-            Step::Write(())
         });
         world.engine().settle(Some(&id));
         let (state, start) = start_of(&world, &id);

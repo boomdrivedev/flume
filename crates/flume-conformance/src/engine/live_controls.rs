@@ -14,6 +14,7 @@
 //! Each scenario cites the clauses of streams, the queue and priority that
 //! it holds.
 
+use super::selected::PLACE_PRIORITY_CHANGED;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{Answer, ControlsDone, HostStatus, RoomWanted, StreamControls};
@@ -813,8 +814,8 @@ fn a_waiting_place_reprioritised(_: &()) -> Outcome {
     answer(&world, LOCAL_DRIVE)?;
     let events = world.drive.events();
     let changed = events.iter().position(|event| {
-        matches!(event, Event::PlacePriorityChanged(changed)
-            if *changed.place == place && changed.priority == 7)
+        matches!(event, Event::V10PlacePriorityChanged(changed)
+            if *changed.place == place && *changed.priority == 7)
     });
     let answered = events.iter().position(|event| {
         matches!(event, Event::LiveControlAnswered(answered)
@@ -840,7 +841,7 @@ fn a_priority_the_store_refuses(_: &()) -> Outcome {
     let world = World::new();
     let (two, _) = waiting_reprioritised(&world)?;
     world.drive.refuse_holding(
-        "v3.PlacePriorityChanged",
+        PLACE_PRIORITY_CHANGED,
         Some("the store takes no priority now"),
     );
     answer(&world, LOCAL_DRIVE)?;
@@ -935,7 +936,7 @@ fn stored_id(world: &World, id: &PlaceId) -> Result<String, String> {
             .iter()
             .rev()
             .find_map(|event| match event {
-                Event::PlaceEnded(ended) => Some(ended.place.to_string()),
+                Event::V10PlaceEnded(ended) => Some(ended.place.to_string()),
                 _ => None,
             })
             .ok_or(why)

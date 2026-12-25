@@ -1,17 +1,11 @@
 //! The store profile over the host's state directory.
-//! Each place's held state is one document,
-//! `$XDG_STATE_HOME/flume/places/<flat>.json`, its version inside it,
-//! without the facts flume's store holds of the place's launch and end,
-//! each read back with a blank in their place
-//! (each-event-of-a-place-holds-its-own-facts), and the place's own
-//! folder `<flat>/` beside it, the location flattened to one file name. A
-//! write takes `<flat>.lock`, reads the version, and writes a temporary
-//! file renamed over the document, or refuses when the version moved; a
-//! new place's first write creates the document by a link that fails when
-//! one exists (flume-host-decides-each-places-events-in-turn). A write of
-//! none removes the document and the folder, and with it the lines of
-//! `made.jsonl` a stage's run wrote there
+//! Each place has a folder of its own, `$XDG_STATE_HOME/flume/places/<flat>/`,
+//! the location flattened to one file name, which holds what the place's
+//! stages write for flume, the lines of `made.jsonl` among it, and goes
+//! whole when the place is removed
 //! (a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it).
+//! The place's state is the fold of the events of flume's stores, and none
+//! of it lies here (each-place-is-a-state-machine-built-from-its-events).
 //! The host's own documents lie beside the places, an account's spent
 //! time at `accounts/<pool>/<account>.json`, the host's watch at
 //! `watch.json` and a drive's notes at `notes/<drive>.json`, its id
@@ -21,44 +15,32 @@
 //! repository and the branch each escaped as a drive's id is and joined by
 //! a `%3A` that no escaped name holds, so two repositories' branches of
 //! one name lie apart (one-live-place-for-each-repository-kind-and-name),
-//! each written whole the same way under its own lock, readable by the host's
-//! user alone. No document of deliveries lies here: each delivery is an
+//! each readable by the host's user alone. A write of one takes the lock
+//! beside it, reads the version that it holds, and writes a temporary file
+//! renamed over it, or refuses when the version moved. No document of deliveries lies here: each delivery is an
 //! event of the store of its drive, and a `deliveries.json` an earlier
 //! release left is read by nothing
 //! (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it),
 //! and so is an `intents/` folder an earlier version wrote, which no key
-//! reaches (an-upgrade-of-flume-or-sluice-starts-with-no-state). A file an agent's command lists is
-//! written into the place's folder whole, beside and renamed over,
+//! reaches (an-upgrade-of-flume-or-sluice-starts-with-no-state). A file
+//! an agent's command lists is written into the place's folder whole, beside and renamed over,
 //! readable by the host's user alone, and goes with the folder. Nothing is
 //! written into a repository
 //! (flume-keeps-its-held-state-on-its-host-outside-every-repository).
-//!
-//! A place's document is parsed again only where its file changed: `kept`
-//! holds each as the process last parsed it. A write reads the file
-//! itself, under the place's lock.
 
-mod kept;
-
-use flume_seams::{
-    HeldDocument, HeldRead, HeldState, HostDocument, HostKey, HostVersioned, PlaceId, Store,
-    Written, MADE,
-};
+use flume_seams::{HostDocument, HostKey, HostVersioned, PlaceId, Store, Written, MADE};
 use serde::Serialize;
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The store in one state directory, `<state>/flume`.
 #[derive(Clone, Debug)]
 pub struct StateDir {
     root: PathBuf,
-    /// The places' documents as this process last parsed them, shared by
-    /// every store of the process over this directory.
-    kept: Arc<kept::Kept>,
 }
 
 /// Temporary files' numbers in this process.
@@ -72,18 +54,10 @@ impl StateDir {
 
     /// The store under `root`, which holds `places/`.
     pub fn at(root: impl Into<PathBuf>) -> StateDir {
-        let root = root.into();
-        let kept = kept::Kept::under(&root);
-        StateDir { root, kept }
+        StateDir { root: root.into() }
     }
 
-    /// How many times this process parsed a place's document of this
-    /// directory.
-    pub fn parses(&self) -> u64 {
-        self.kept.parses()
-    }
-
-    /// The directory the store's documents lie in.
+    /// The directory the places' folders lie in.
     pub fn places(&self) -> PathBuf {
         self.root.join("places")
     }
@@ -93,30 +67,8 @@ impl StateDir {
         place.0.trim_start_matches('/').replace('/', "%")
     }
 
-    fn document(&self, place: &PlaceId) -> PathBuf {
-        self.places().join(format!("{}.json", Self::flat(place)))
-    }
-
-    fn lock_file(&self, place: &PlaceId) -> PathBuf {
-        self.places().join(format!("{}.lock", Self::flat(place)))
-    }
-
     fn folder_path(&self, place: &PlaceId) -> PathBuf {
         self.places().join(Self::flat(place))
-    }
-
-    /// The place's lock, held while the file lives.
-    fn lock(&self, place: &PlaceId) -> std::io::Result<File> {
-        lock_at(&self.lock_file(place))
-    }
-
-    /// A temporary file beside the documents holding `versioned`.
-    fn temporary(
-        &self,
-        place: &PlaceId,
-        versioned: &Document<HeldDocument>,
-    ) -> std::io::Result<PathBuf> {
-        temporary_at(&self.places(), &Self::flat(place), versioned)
     }
 
     /// Where the host's document under `key` lies, and its lock.
@@ -181,67 +133,6 @@ impl StateDir {
         drop(lock);
         Written::Written { version }
     }
-
-    fn written(&self, place: &PlaceId, at: Option<u64>, next: Option<&HeldState>) -> Written {
-        let Ok(lock) = self.lock(place) else {
-            return Written::Moved;
-        };
-        let document = self.document(place);
-        let current = self
-            .kept
-            .read_file(&document)
-            .map(|versioned| versioned.version);
-        if current != at {
-            return Written::Moved;
-        }
-        let Some(next) = next else {
-            let _ = fs::remove_dir_all(self.folder_path(place));
-            if fs::remove_file(&document).is_err() && document.exists() {
-                return Written::Moved;
-            }
-            self.kept.forget(&document);
-            let _ = fs::remove_file(self.lock_file(place));
-            drop(lock);
-            return Written::Written {
-                version: at.map_or(0, |version| version + 1),
-            };
-        };
-        let version = next_version(current);
-        let versioned = Document {
-            version,
-            state: HeldDocument::of(next),
-        };
-        let Ok(temporary) = self.temporary(place, &versioned) else {
-            return Written::Moved;
-        };
-        let placed = match at {
-            None => {
-                let linked = fs::hard_link(&temporary, &document);
-                let _ = fs::remove_file(&temporary);
-                linked
-            }
-            Some(_) => fs::rename(&temporary, &document).inspect_err(|_| {
-                let _ = fs::remove_file(&temporary);
-            }),
-        };
-        if placed.is_err() {
-            return Written::Moved;
-        }
-        self.kept.forget(&document);
-        if at.is_none() {
-            let _ = fs::create_dir_all(self.folder_path(place));
-        }
-        drop(lock);
-        Written::Written { version }
-    }
-}
-
-/// A place's document as its file holds it: its version, and its held
-/// state's document, without the facts flume's store holds.
-#[derive(Serialize, serde::Deserialize)]
-struct Document<T> {
-    version: u64,
-    state: T,
 }
 
 /// The document at `path`, none where there is none or it cannot be read.
@@ -288,8 +179,7 @@ fn lock_at(path: &Path) -> std::io::Result<File> {
 }
 
 /// A temporary file in `directory` holding `document`, readable and
-/// writable by the host's user alone, since a launch's settings hold
-/// their environment's values.
+/// writable by the host's user alone.
 fn temporary_at(
     directory: &Path,
     name: &str,
@@ -311,7 +201,7 @@ fn temporary_at(
     Ok(path)
 }
 
-/// A version past `current` that no earlier document of the place held,
+/// A version past `current` that no earlier document under the key held,
 /// even one removed and made again: the clock's nanoseconds where they
 /// are past it.
 fn next_version(current: Option<u64>) -> u64 {
@@ -325,35 +215,16 @@ fn next_version(current: Option<u64>) -> u64 {
 }
 
 impl Store for StateDir {
-    fn read(&self, place: &PlaceId) -> Option<HeldRead> {
-        self.kept.read(&self.document(place))
-    }
-
-    fn read_every(&self) -> Vec<HeldRead> {
-        let Ok(entries) = fs::read_dir(self.places()) else {
-            return vec![];
-        };
-        let mut documents: Vec<PathBuf> = entries
-            .filter_map(Result::ok)
-            .map(|entry| entry.path())
-            .filter(|path| {
-                path.extension()
-                    .is_some_and(|extension| extension == "json")
-                    && !path
-                        .file_name()
-                        .is_some_and(|name| name.to_string_lossy().starts_with('.'))
-            })
-            .collect();
-        documents.sort();
-        self.kept.keep_only(&documents);
-        documents
-            .iter()
-            .filter_map(|path| self.kept.read(path))
-            .collect()
-    }
-
-    fn write(&self, place: &PlaceId, at: Option<u64>, next: Option<&HeldState>) -> Written {
-        self.written(place, at, next)
+    /// Removes the place's folder where its flattened location names one
+    /// entry of `places/`: a location that flattens to nothing, `.` or `..`
+    /// names no folder of a place, and nothing is removed for it. A link in
+    /// the folder's stead goes itself, and what it leads to stays.
+    fn remove(&self, place: &PlaceId) {
+        let flat = Self::flat(place);
+        let mut parts = Path::new(&flat).components();
+        if let (Some(Component::Normal(_)), None) = (parts.next(), parts.next()) {
+            let _ = fs::remove_dir_all(self.folder_path(place));
+        }
     }
 
     fn folder(&self, place: &PlaceId) -> String {

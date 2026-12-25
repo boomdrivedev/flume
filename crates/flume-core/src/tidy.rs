@@ -49,9 +49,10 @@
 //! teardown, and no branch is removed or kept for it.
 
 use crate::base::base_place;
+use crate::machine::asks::requests::{TidyKept, WorktreeGone};
 use crate::start::Starts;
 use crate::{
-    Answer, BranchKept, Engine, KeptPlace, Step, TerminalTidied, Tidied, WorktreeClaimKept,
+    Answer, BranchKept, Engine, KeptPlace, TerminalTidied, Tidied, WorktreeClaimKept,
 };
 use flume_seams::*;
 
@@ -241,14 +242,7 @@ impl Engine {
                     }
                 }
             }
-            let now = self.host.now();
-            self.update(id, |held| {
-                held.phase = Phase::Gone {
-                    over: over.clone(),
-                    at: Some(now),
-                };
-                Step::Write(())
-            });
+            self.ask(id, WorktreeGone { over: over.clone() });
         }
         // The place tidied, no watch of its starts is kept
         // (an-agent-lives-until-its-machine-sends-its-exit).
@@ -438,12 +432,7 @@ impl Engine {
     /// Keeps a place whose work is over, naming why
     /// (flume-removes-only-places-it-made-once-their-work-is-over-and-nothing-holds-them).
     fn keep(&self, id: &PlaceId, why: Kept, tidied: &mut Tidied) -> bool {
-        self.update(id, |held| {
-            if let Phase::Over { kept, .. } = &mut held.phase {
-                *kept = Some(why.clone());
-            }
-            Step::Write(())
-        });
+        self.ask(id, TidyKept { why: why.clone() });
         tidied.kept.push(KeptPlace {
             place: id.clone(),
             why,

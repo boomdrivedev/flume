@@ -853,7 +853,7 @@ impl Agent for FakeAgent {
         let record = model
             .record
             .clone()
-            .unwrap_or_else(|| format!("record:{agent}"));
+            .unwrap_or_else(|| format!("/records/{agent}"));
         if self.held_back(agent, &model) {
             return Received::NotReceived { record };
         }

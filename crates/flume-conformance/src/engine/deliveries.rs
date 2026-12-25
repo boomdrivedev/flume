@@ -12,7 +12,7 @@
 //! and the claims of the hand-overs in flight held by flume host alone
 //! (flume-host-holds-the-claims-of-hand-overs-in-flight).
 
-use super::selected::{STAGE_ENDS, V4_DELIVERY};
+use super::selected::{DELIVERY, STAGE_ENDED};
 use super::settling::deliver_fix;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
@@ -68,7 +68,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_store_that_speaks_every_version_but_four,
         },
         Scenario {
-            name: "drive stores: a fix's code end is committed with its v4.Delivery in one commit after the run's end, before the write that records the end, which marks its delivery recorded; its landing's delivery is committed before the write that records the landing, with no event of a run",
+            name: "drive stores: a fix's code end is committed with its v4.Delivery, after the run's v10.StageEnded, in the one commit that records the end, which marks its delivery recorded; its landing's delivery is in the commit that records the landing, with no event of a run",
             cites: &["43", "102"],
             run: an_ends_delivery_and_a_landings,
         },
@@ -285,7 +285,7 @@ fn numbers_that_skip(_: &()) -> Outcome {
         .map(|(_, event)| event)
         .collect();
     ensure!(
-        !between.is_empty() && between.iter().all(|event| event.name() != V4_DELIVERY),
+        !between.is_empty() && between.iter().all(|event| event.name() != DELIVERY),
         "the events between: {between:?}"
     );
     Ok(())
@@ -544,7 +544,7 @@ fn a_store_that_speaks_every_version_but_four(_: &()) -> Outcome {
     let events = world.drive.events();
     let names: Vec<&str> = events.iter().map(Event::name).collect();
     ensure!(
-        names.iter().any(|name| STAGE_ENDS.contains(name))
+        names.contains(&STAGE_ENDED)
             && events.iter().all(|event| event.version() != DELIVERIES),
         "the store's events: {names:?}"
     );
@@ -607,35 +607,28 @@ fn a_store_that_speaks_every_version_but_four(_: &()) -> Outcome {
 fn an_ends_delivery_and_a_landings(_: &()) -> Outcome {
     let world = World::new();
     let id = submitted(&world, "one", &["ops"], None)?;
-    let seen = std::sync::Arc::new(std::sync::Mutex::new(None));
-    let (drive, into) = (world.drive.clone(), seen.clone());
-    world.store.before_next_write(move || {
-        let held: Vec<String> = drive
-            .events()
-            .iter()
-            .map(|event| event.name().to_string())
-            .collect();
-        *into.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(held);
-    });
     world.settle(&id);
     let key = key_of(&world, "one", "stage/code/1/delivered")?;
-    let together = world.drive.taken().iter().any(|events| {
-        let names: Vec<&str> = events.iter().map(Event::name).collect();
-        names.len() == 2 && STAGE_ENDS.contains(&names[0]) && names[1] == V4_DELIVERY
-    });
+    let taken = world.drive.taken();
+    let with_end: Vec<Vec<&str>> = taken
+        .iter()
+        .map(|events| events.iter().map(Event::name).collect())
+        .filter(|names: &Vec<&str>| names.contains(&STAGE_ENDED))
+        .collect();
+    ensure_eq!(with_end.len(), 1, "the commits that hold the run's end");
+    let at = |name: &str| with_end[0].iter().position(|held| *held == name);
     ensure!(
-        together,
-        "no commit of the run's end and then its delivery: {:?}",
-        world.drive.taken()
+        at(DELIVERY).is_some_and(|delivery| at(STAGE_ENDED) < Some(delivery)),
+        "the commit of the run's end holds not its delivery after it: {with_end:?}"
     );
-    let before = seen
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .take()
-        .ok_or("no write")?;
-    ensure!(
-        before.iter().any(|name| name == V4_DELIVERY),
-        "the store before the write that records the end: {before:?}"
+    ensure_eq!(
+        taken
+            .iter()
+            .flatten()
+            .filter(|event| event.name() == DELIVERY)
+            .count(),
+        1,
+        "the deliveries committed"
     );
     let held = world.held(&id).ok_or("no place")?;
     ensure!(

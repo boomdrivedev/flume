@@ -5,10 +5,10 @@
 
 use super::agent_modes::mode_from;
 use super::agent_settings::{to_code, to_verify};
-use super::selected::V8_STAGE_STARTED;
+use super::selected::STAGE_STARTED;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::{Act, Retry, Waits};
+use flume_core::Retry;
 use flume_fakes::{Log, QUEUE_REMOTE};
 use flume_seams::*;
 
@@ -305,7 +305,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: the_drive_after_a_restart,
         },
         Scenario {
-            name: "launch: a place of local holds no drive in its document",
+            name: "launch: a place launched with no drive named is of local: its events are in the store of local, and its held state holds no drive",
             cites: &["8", "103"],
             run: a_place_of_local,
         },
@@ -427,7 +427,7 @@ fn the_drive_after_a_restart(_: &()) -> Outcome {
             store
                 .events()
                 .iter()
-                .filter(|event| event.name() == V8_STAGE_STARTED)
+                .filter(|event| event.name() == STAGE_STARTED)
                 .count()
         })
     };
@@ -445,16 +445,19 @@ fn the_drive_after_a_restart(_: &()) -> Outcome {
 fn a_place_of_local(_: &()) -> Outcome {
     let world = World::new();
     launched(&world.engine.launch(&naming("one", None)))?;
-    let read = world
-        .store
-        .read(&World::id("fix", "one"))
-        .ok_or("no document of the place")?;
-    let document = serde_json::to_value(&read.document).map_err(|error| error.to_string())?;
+    let held = world.held(&World::id("fix", "one")).ok_or("no place")?;
+    ensure_eq!(held.place.drive, "local", "the place's drive");
+    let state = serde_json::to_value(&held).map_err(|error| error.to_string())?;
     ensure!(
-        document.pointer("/place/drive").is_none(),
-        "the document names a drive: {document}"
+        state.pointer("/place/drive").is_none(),
+        "the held state holds a drive: {state}"
     );
-    ensure_eq!(read.document.drive(), "local", "the document's drive");
+    let trace = held.trace.ok_or("the held state names no trace")?;
+    ensure!(
+        world.drive.place(&trace.trace)?.is_some(),
+        "local's store holds no place {}",
+        trace.trace
+    );
     Ok(())
 }
 

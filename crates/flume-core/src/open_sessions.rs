@@ -35,10 +35,12 @@
 //! its answer still.
 
 use crate::acts::{asked, Answering, Taking};
-use crate::question_moves::take_move;
+use crate::machine::asks::requests::{
+    LeftInPane, SessionAnswered, SessionEnded, SessionLetGo,
+};
 use crate::reading::AgentReading;
 use crate::start::Starts;
-use crate::{Answer, Engine, Step, ANSWER_BOUND};
+use crate::{Answer, Engine, ANSWER_BOUND};
 use flume_seams::*;
 
 impl Engine {
@@ -127,13 +129,15 @@ impl Engine {
             key: answering.key.clone(),
         };
         let recorded = self
-            .update(id, |held| {
-                if !kept.carry_on(held, answer.clone(), ask.clone()) {
-                    return Step::Keep(false);
-                }
-                take_move(held, answering.made.as_ref());
-                Step::Write(true)
-            })
+            .ask(
+                id,
+                SessionAnswered {
+                    kept: kept.clone(),
+                    answer,
+                    ask,
+                    made: answering.made.clone(),
+                },
+            )
             .unwrap_or(false);
         if !recorded {
             return Answer::refused(format!(
@@ -175,22 +179,14 @@ impl Engine {
         };
         let conversation = held.declared(kept.index).talk();
         let left = conversation && self.bare(id, start, &reading).is_some();
-        let now = self.host.now();
-        self.update(id, |held| {
-            let Some(end) = kept.end_in(held) else {
-                return Step::Keep(false);
-            };
-            if end.closed.is_some() {
-                return Step::Keep(false);
-            }
-            end.closed = Some(SessionClosed {
-                at: now,
+        self.ask(
+            id,
+            SessionLetGo {
+                kept: kept.clone(),
                 by,
-                ended_at: None,
                 left_in_pane: left,
-            });
-            Step::Write(true)
-        })
+            },
+        )
         .unwrap_or(false)
     }
 
@@ -322,50 +318,16 @@ impl Engine {
     /// start's hibernation since now, why `kept_open`, where none is
     /// recorded; true when this write took it.
     fn ended_let_go(&self, id: &PlaceId, kept: &Kept) -> bool {
-        let now = self.host.now();
-        self.update(id, |held| {
-            let Some(index) = held.index_of(&kept.start.identity) else {
-                return Step::Keep(false);
-            };
-            let Some(closed) = kept
-                .end_in(held)
-                .and_then(|end| end.closed.as_mut())
-                .filter(|closed| closed.ended_at.is_none())
-            else {
-                return Step::Keep(false);
-            };
-            closed.ended_at = Some(now);
-            let hibernated = closed.by == ClosedBy::Hibernated;
-            if let Some(start) = held.stages[index].start.as_mut() {
-                start.first_quiet = None;
-                start.past_limit = false;
-                if hibernated && start.hibernated.is_none() {
-                    start.hibernated = Some(HibernationHeld {
-                        since: now,
-                        why: HibernatedBy::KeptOpen,
-                        account: start.account.as_ref().map(|account| account.name.clone()),
-                    });
-                }
-            }
-            Step::Write(true)
-        })
-        .unwrap_or(false)
+        self.ask(id, SessionEnded { kept: kept.clone() })
+            .unwrap_or(false)
     }
 
     /// The close of the agent `kept` holds records an agent the terminal
     /// brought back bare left in its conversation's pane; true when this
     /// write took it.
     fn left_in_pane(&self, id: &PlaceId, kept: &Kept) -> bool {
-        self.update(id, |held| {
-            match kept.end_in(held).and_then(|end| end.closed.as_mut()) {
-                Some(closed) if !closed.left_in_pane && closed.ended_at.is_none() => {
-                    closed.left_in_pane = true;
-                    Step::Write(true)
-                }
-                _ => Step::Keep(false),
-            }
-        })
-        .unwrap_or(false)
+        self.ask(id, LeftInPane { kept: kept.clone() })
+            .unwrap_or(false)
     }
 }
 
@@ -463,10 +425,11 @@ pub(crate) fn told(held: &HeldState, start: &StartHeld) -> Option<String> {
 /// A place's current stage ended short needing an answer whose end gives
 /// the time its agent is kept open until, as one read of its held state
 /// gives it.
+#[derive(Clone, Debug)]
 pub(crate) struct Kept {
     pub(crate) index: usize,
     stage: String,
-    start: StartHeld,
+    pub(crate) start: StartHeld,
     end: StageEnd,
 }
 
@@ -491,7 +454,7 @@ impl Kept {
     /// The same stage's end in `held`, as a write decides it: none where
     /// the place moved on, its stage no longer ended short under the same
     /// start, or its end no longer the one kept open.
-    fn end_in<'a>(&self, held: &'a mut HeldState) -> Option<&'a mut StageEnd> {
+    pub(crate) fn end_in<'a>(&self, held: &'a mut HeldState) -> Option<&'a mut StageEnd> {
         // A simple kind's place has moved on once another stage is its
         // current one; a statechart kind's sessions stand side by side.
         let moved_on = !held.place.kind.is_statechart() && held.current != Some(self.index);

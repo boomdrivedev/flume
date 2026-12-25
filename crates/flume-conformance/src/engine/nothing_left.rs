@@ -18,7 +18,7 @@ use super::command_stages::{
 use super::conflict_commands::{conflict, conflict_to};
 use super::end_delivery::{any_run, collected, end_keyed, fix_with, kept_pending_for, tidied};
 use super::kept_branches::record;
-use super::selected::V1_PLACE_ENDED;
+use super::selected::PLACE_ENDED;
 use super::statecharts::{at, one, one_stage, settles, ON_PASSED};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
@@ -539,7 +539,7 @@ fn ends_in_the_store(world: &World) -> usize {
         .drive
         .events()
         .iter()
-        .filter(|event| event.name() == V1_PLACE_ENDED)
+        .filter(|event| event.name() == PLACE_ENDED)
         .count()
 }
 
@@ -652,7 +652,7 @@ fn a_store_that_refuses_the_end(_: &()) -> Outcome {
     let id = due(&world, moving(&[PASSED, NOTHING], None))?;
     world
         .drive
-        .refuse_holding(V1_PLACE_ENDED, Some("the store is full"));
+        .refuse_holding(PLACE_ENDED, Some("the store is full"));
     ran_to(&world, &id, 1, 4);
     let held = world.held(&id).ok_or("the place is gone")?;
     ensure_eq!(held.phase, Phase::Live, "the place, its end refused");
@@ -664,7 +664,7 @@ fn a_store_that_refuses_the_end(_: &()) -> Outcome {
         "an end recorded that the store refused"
     );
     ensure_eq!(world.queue.log.count("submit"), 0, "submissions");
-    world.drive.refuse_holding(V1_PLACE_ENDED, None);
+    world.drive.refuse_holding(PLACE_ENDED, None);
     world.settle(&id);
     over_with_nothing(&world, &id, 0)
 }
@@ -905,10 +905,10 @@ fn a_launcher_that_waits(_: &()) -> Outcome {
     let id = a_fix_with_nothing_left(&world, &["ops"])?;
     world
         .drive
-        .refuse_holding(V1_PLACE_ENDED, Some("the store is full"));
+        .refuse_holding(PLACE_ENDED, Some("the store is full"));
     settles(&world, &id, 2);
     world.confirm("ops", "fix--one", &["stage/code/1/delivered"])?;
-    world.drive.refuse_holding(V1_PLACE_ENDED, None);
+    world.drive.refuse_holding(PLACE_ENDED, None);
     let waited = world
         .engine()
         .wait(&id, &flume_core::WaitFor::Submission, "ops", Some(60), true);
@@ -939,12 +939,12 @@ fn a_role_alone(_: &()) -> Outcome {
     world.host.set_role(planner, None);
     world
         .drive
-        .refuse_holding(V1_PLACE_ENDED, Some("the store is full"));
+        .refuse_holding(PLACE_ENDED, Some("the store is full"));
     world.settle(&id);
     world.confirm(planner, "fix--one", &["stage/code/1/delivered"])?;
     ensure!(!any_run(&world), "a run before the end");
     declare();
-    world.drive.refuse_holding(V1_PLACE_ENDED, None);
+    world.drive.refuse_holding(PLACE_ENDED, None);
     // The settle that tidies the place keeps its document for the end, and
     // the next wakes the role for it, as for a landing's.
     settles(&world, &id, 1);

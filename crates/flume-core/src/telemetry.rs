@@ -797,8 +797,6 @@ pub(crate) mod tests {
         }
     }
 
-    /// Start `n` of `code`, made at `at`, its words and prompt holding
-    /// [`PHRASE`] and a path, under the account `work/work-1`.
     /// The stage delivered at its current start, else at its first, whose
     /// agent exited.
     pub(crate) fn delivered(stage: &mut StageHeld) {
@@ -815,8 +813,11 @@ pub(crate) mod tests {
         stage.start = Some(start);
         stage.state = StageState::Delivered;
         stage.end = Some(StageEnd::default());
+        stage.counts = None;
     }
 
+    /// Start `n` of `code`, made at `at`, its words and prompt holding
+    /// [`PHRASE`] and a path, under the account `work/work-1`.
     pub(crate) fn start(n: u32, at: Seconds) -> StartHeld {
         StartHeld {
             command: false,
@@ -1721,6 +1722,7 @@ pub(crate) mod tests {
         world.store.before_next_write(move || {
             racing.update(&place, |held| {
                 held.stages[0].state = StageState::Stuck;
+                held.stages[0].end = Some(StageEnd::default());
                 Step::Write(())
             });
         });
@@ -1728,6 +1730,7 @@ pub(crate) mod tests {
         engine.update(&id, |held| {
             decided += 1;
             held.stages[0].state = StageState::Stuck;
+                held.stages[0].end = Some(StageEnd::default());
             Step::Write(())
         });
         assert_eq!(decided, 2, "read again after the refused write");
@@ -1773,7 +1776,7 @@ pub(crate) mod tests {
         // (one-observation-says-whether-a-starts-agent-lives).
         let world = World::new();
         let (id, identity) = begun(&world, "one");
-        world.engine().update(&id, |held| {
+        world.store.again(&id, |held| {
             let start = held.stages[0].start.as_mut().unwrap();
             start.account = Some(AccountHeld {
                 pool: "work".into(),
@@ -1786,7 +1789,6 @@ pub(crate) mod tests {
                 from: flume_seams::LabelFrom::Kind,
                 selector: None,
             });
-            Step::Write(())
         });
         world.telemetry.clear();
         world.terminal.lose(&identity);
@@ -2087,6 +2089,13 @@ pub(crate) mod tests {
             waits.place.name = name.into();
             waits.place.stream.name = "work".into();
             waits.stages[0].state = StageState::EndedShort;
+            waits.stages[0].start = Some(start(1, world.host.now()));
+            waits.stages[0].starts = 1;
+            waits.stages[0].end = Some(StageEnd {
+                words: Some("which way?".into()),
+                needs: Some(StopKind::NeedsAnswer),
+                ..StageEnd::default()
+            });
             world.store.put(&waits.place.id.clone(), waits);
         }
         world.telemetry.clear();

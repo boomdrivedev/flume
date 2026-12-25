@@ -23,9 +23,10 @@
 //! it lapses, and the settle that reads it lapsed lets it go.
 
 use crate::acts::{asked, waited_key};
+use crate::machine::asks::requests::{TakeLetGo, TakeSettled, TakenAnswer};
 use crate::open_sessions::Kept;
 use crate::start::Starts;
-use crate::{AnswerTake, Engine, Step, RECEIVED_WITHIN};
+use crate::{AnswerTake, Engine, RECEIVED_WITHIN};
 use flume_seams::*;
 
 /// The take on the answer to the stop-short the place waits on, with the
@@ -188,31 +189,24 @@ impl Engine {
             (None, Some(kept)) => Some(self.ask_now(held, kept.index)),
             (None, None) => None,
         };
-        self.update(id, |held| {
-            let Some(end) = held.ends.iter_mut().find(|end| {
-                end.of.end_key() == *key && end.claim.as_ref().is_some_and(|held| held == take)
-            }) else {
-                return Step::Keep(false);
-            };
-            end.claim = None;
-            let sent = match reached {
-                Reached::Yes(sent) => Some(sent),
-                _ => None,
-            };
-            if let Some((index, start, _)) = &handed {
-                if let Some(own) = held.stages[*index]
-                    .start
-                    .as_mut()
-                    .filter(|own| own.identity == start.identity)
-                {
-                    own.handing = None;
-                }
-            }
-            if let (Some(sent), Some(kept), Some(ask)) = (sent, &kept, &ask) {
-                kept.carry_on(held, answer_of(take, sent, now), ask.clone());
-            }
-            Step::Write(true)
-        })
+        let sent = match reached {
+            Reached::Yes(sent) => Some(sent),
+            Reached::No | Reached::Unread => None,
+        };
+        let answer = match (sent, kept, ask) {
+            (Some(sent), Some(kept), Some(ask)) => Some(TakenAnswer { sent, kept, ask }),
+            _ => None,
+        };
+        self.ask(
+            id,
+            TakeSettled {
+                key: key.clone(),
+                take: take.clone(),
+                handed: handed.map(|(index, start, _)| (index, start.identity)),
+                answer,
+                read_at: now,
+            },
+        )
         .unwrap_or(false)
     }
 
@@ -249,17 +243,13 @@ impl Engine {
     /// Lets `take` on the stop-short `key` go, where it still stands as
     /// read; true when it wrote.
     fn let_take_go(&self, id: &PlaceId, key: &EndKey, take: &AnswerClaim) -> bool {
-        self.update(id, |held| {
-            match held.ends.iter_mut().find(|end| {
-                end.of.end_key() == *key && end.claim.as_ref().is_some_and(|held| held == take)
-            }) {
-                Some(end) => {
-                    end.claim = None;
-                    Step::Write(true)
-                }
-                None => Step::Keep(false),
-            }
-        })
+        self.ask(
+            id,
+            TakeLetGo {
+                key: key.clone(),
+                take: take.clone(),
+            },
+        )
         .unwrap_or(false)
     }
 }
@@ -290,20 +280,4 @@ fn handed_start(
         .unwrap_or_default();
     let words = asked(question, take.words.as_deref().unwrap_or_default());
     Some((index, begun.clone(), words))
-}
-
-/// The answer `take` gave, recorded as its giver gave it at its time, its
-/// words sent at `sent` and read received at `now`.
-fn answer_of(take: &AnswerClaim, sent: Seconds, now: Seconds) -> AnswerHeld {
-    AnswerHeld {
-        words: take.words.clone().unwrap_or_default(),
-        act: take.act.unwrap_or(Act::Retry),
-        at: take.at,
-        session: Some(Handed {
-            sent_at: sent,
-            received_at: now,
-        }),
-        by: take.by.clone(),
-        key: take.key.clone(),
-    }
 }

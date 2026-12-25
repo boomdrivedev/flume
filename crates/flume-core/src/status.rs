@@ -1541,7 +1541,7 @@ mod tests {
         let settled = |engine: &Engine| {
             engine.settle(Some(&id));
             let held = world.store.held(&id).expect("the place");
-            let waiting = held.waiting.expect("the place waits on nobody");
+            let waiting = held.waiting.unwrap_or_else(|| panic!("the place waits on nobody: {:?}", held.stages));
             let on = waiting.on;
             (
                 held.stages[1].state,

@@ -11,6 +11,7 @@ mod common;
 #[path = "../profiles/mod.rs"]
 mod profiles;
 
+mod asked;
 mod attach;
 mod cloud;
 mod code_workspaces;

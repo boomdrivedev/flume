@@ -1,10 +1,14 @@
-//! flume's commands. Each builds the core for itself, asks it one act, and
-//! prints its answer for a person or as its JSON with `--json`, exiting 1
-//! on a refusal. No command computes a stage's end, a status, a submission
-//! or a tidy of its own
+//! flume's commands. Each asks the core one act, and prints its answer for
+//! a person or as its JSON with `--json`, exiting 1 on a refusal. A command
+//! that acts on a place, a launch, a message or the host's own records
+//! asks flume host, which runs the same command code over its own engine
+//! ([`asked`], each-command-of-flume-asks-flume-host); one that only reads,
+//! or that a hook runs, builds a core of its own. No command computes a
+//! stage's end, a status, a submission or a tidy of its own
 //! (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields),
 //! and none names a tool (code-outside-a-profile-names-no-tool).
 
+pub mod asked;
 pub mod launch;
 pub mod mcp;
 pub mod place;
@@ -12,6 +16,7 @@ pub(crate) mod print;
 pub mod relay;
 
 use crate::git::ChildCall;
+use asked::{Caller, CommandAsk};
 use clap::{Args, CommandFactory, Parser, Subcommand};
 use flume_core::{Answer, Answering, Engine, KindsLock, LockOf, Retry, WaitFor};
 use flume_seams::{read_span, AgentState, EndKey, Launch, PlaceId, Reading, Revision, StopKind};
@@ -717,6 +722,10 @@ pub type Build = std::sync::Arc<dyn Fn() -> Result<Engine, String> + Send + Sync
 pub type BuildOver =
     std::sync::Arc<dyn Fn(ChildCall, Halt) -> Result<Engine, String> + Send + Sync>;
 
+/// How a command asks flume host to run it: what it said, or the words why
+/// flume host gave none ([`crate::served::command_at`]).
+pub type Asks<'a> = dyn Fn(&CommandAsk) -> Result<Outcome, String> + 'a;
+
 /// How a command reaches its child call, once a read of a repository or a
 /// build needs it: the same child call at each ask.
 pub type Calls<'a> = dyn Fn() -> Result<ChildCall, String> + 'a;
@@ -759,10 +768,10 @@ impl<'a> OwnCalls<'a> {
     }
 }
 
-/// Runs the command `args` give, the core built by `build` once it is
-/// needed, each build after `reach` answers, as [`run_built`] runs it
-/// over flume host's socket, `flume host` building the profiles' own. Its
-/// reads of a repository run their git through the command's own child
+/// Runs the command `args` give in this process, the core built by `build`
+/// once it is needed, each build after `reach` answers, `flume host`
+/// building the profiles' own: the command code that flume host runs for an
+/// ask, for a caller that brings a core of its own. Its reads of a repository run their git through the command's own child
 /// call on flume's state folder.
 pub fn run<I, T>(
     args: I,
@@ -775,12 +784,12 @@ where
     T: Into<OsString> + Clone,
 {
     let own = OwnCalls::over(&crate::host::config::flume_state);
-    run_in(args, env, build, &|| own.calls(), None, reach)
+    run_with(args, env, build, &|| own.calls(), reach)
 }
 
 /// Runs the command `args` give as [`run`] runs it, its reads of a
 /// repository through `calls`, the child call of the command that asks
-/// it, as `flume mcp` asks each act.
+/// it.
 pub(crate) fn run_with<I, T>(
     args: I,
     env: &Env<'_>,
@@ -792,17 +801,35 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    run_in(args, env, build, calls, None, reach)
+    run_in(
+        words_of(args),
+        &Caller::of_process(env),
+        build,
+        calls,
+        None,
+        reach,
+        None,
+    )
 }
 
-/// Runs the command `args` give, the binary's entry: every command but
-/// `flume host` reaches the host's `flume host` on its socket before it
-/// builds the core, once it needs it, and is refused before it acts where
-/// none answers; `flume host` takes `build` as it is, since it is flume
-/// host (each-command-of-flume-asks-flume-host). Every other command
-/// builds each core over its own child call, a `Direct` on flume's state
-/// folder, which its first build or read of a repository makes with the
-/// folder.
+/// The command's words, its program's name first.
+fn words_of<I, T>(args: I) -> Vec<OsString>
+where
+    I: IntoIterator<Item = T>,
+    T: Into<OsString> + Clone,
+{
+    args.into_iter().map(Into::into).collect()
+}
+
+/// Runs the command `args` give, the binary's entry. A command that acts
+/// asks the host's `flume host` on its socket to run it, builds no core and
+/// opens no store, and is refused, naming the socket, where none answers.
+/// Every other command but `flume host` reaches flume host before it builds
+/// the core, once it needs it, and is refused where none answers; `flume
+/// host` takes `build` as it is, since it is flume host
+/// (each-command-of-flume-asks-flume-host). A command that builds a core
+/// builds it over its own child call, a `Direct` on flume's state folder,
+/// which its first build or read of a repository makes with the folder.
 pub fn run_built<I, T>(args: I, env: &Env<'_>, build: &BuildOver) -> Outcome
 where
     I: IntoIterator<Item = T>,
@@ -811,30 +838,159 @@ where
     let own = OwnCalls::over(&crate::host::config::flume_state);
     let built = own.build(build);
     run_in(
-        args,
-        env,
+        words_of(args),
+        &Caller::of_process(env),
         &built,
         &|| own.calls(),
         Some(build.clone()),
         &crate::served::reach,
+        Some(&|ask: &CommandAsk| {
+            crate::served::socket().and_then(|socket| crate::served::command_at(&socket, ask))
+        }),
     )
 }
 
-/// Runs the command `args` give: `flume host` over `hosted`, else the
-/// profiles' core, and every other command over `build`, `reach` run
-/// before each build, and its reads of a repository through `calls`.
-fn run_in<I, T>(
+/// Runs the command `args` give for `caller` as [`run_built`] runs it: one
+/// that acts asks through `ask`, and any other builds its core by `build`.
+pub fn run_asking<I, T>(
     args: I,
-    env: &Env<'_>,
+    caller: &Caller<'_>,
     build: &dyn Fn() -> Result<Engine, String>,
-    calls: &Calls<'_>,
-    hosted: Option<BuildOver>,
-    reach: &dyn Fn() -> Result<(), String>,
+    ask: &Asks<'_>,
 ) -> Outcome
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
+    let own = OwnCalls::over(&crate::host::config::flume_state);
+    run_in(
+        words_of(args),
+        caller,
+        build,
+        &|| own.calls(),
+        None,
+        &|| Ok(()),
+        Some(ask),
+    )
+}
+
+/// Runs the command `args`, the words after the program's name, that
+/// `caller` asked flume host to run, over flume host's own `build` and
+/// `calls`. Refused where the words name a command that flume host runs for
+/// no other process, such as a hook's or `flume host` itself.
+fn run_asked(
+    args: &[String],
+    caller: &Caller<'_>,
+    build: &dyn Fn() -> Result<Engine, String>,
+    calls: &Calls<'_>,
+) -> Result<Outcome, String> {
+    let words = std::iter::once("flume").chain(args.iter().map(String::as_str));
+    let cli = match Cli::try_parse_from(words) {
+        Ok(cli) => cli,
+        Err(error) => return Ok(unparsed(&error)),
+    };
+    if !cli.command.asks() {
+        return Err("flume host runs no such command for another process".into());
+    }
+    let answer = act(&cli, caller, build, calls).unwrap_or_else(Answer::refused);
+    Ok(answered(&answer, cli.json))
+}
+
+/// What a command prints whose words do not parse, or ask for the help or
+/// the version.
+fn unparsed(error: &clap::Error) -> Outcome {
+    let code = u8::try_from(error.exit_code()).unwrap_or(2);
+    Outcome {
+        text: error.render().to_string(),
+        usage: code != 0,
+        code,
+    }
+}
+
+/// Whether the command of `args`, the words after the program's name, waits
+/// for an end and so goes on for as long as its caller does.
+pub(crate) fn waits(args: &[String]) -> bool {
+    let words = std::iter::once("flume").chain(args.iter().map(String::as_str));
+    Cli::try_parse_from(words).is_ok_and(|cli| matches!(cli.command, Command::Wait { .. }))
+}
+
+impl Command {
+    /// Whether flume host runs the command: each that writes a place, a
+    /// launch, a message or the host's own records
+    /// (each-command-of-flume-asks-flume-host). A read builds a core of its
+    /// own or asks flume host for its document; a hook's command leaves its
+    /// message by itself; `flume host` is flume host; and `flume mcp`,
+    /// `flume relay` and `flume open` serve the process they run in, its
+    /// streams or the person's windows, each act of an MCP tool being a
+    /// command that asks.
+    fn asks(&self) -> bool {
+        match self {
+            Command::Launch(_)
+            | Command::Message { .. }
+            | Command::Answer { .. }
+            | Command::Stop(_)
+            | Command::Finish(_)
+            | Command::Drop(_)
+            | Command::Done(_)
+            | Command::Hibernate(_)
+            | Command::Resume { .. }
+            | Command::Take { .. }
+            | Command::Retry { .. }
+            | Command::Tidy { .. }
+            | Command::Settle { .. }
+            | Command::Needs { .. }
+            | Command::Priority { .. }
+            | Command::Wait { .. }
+            | Command::Inbox { .. }
+            | Command::Confirm { .. }
+            | Command::Wake { .. }
+            | Command::Kinds { .. } => true,
+            Command::Status { .. }
+            | Command::List { .. }
+            | Command::Clone { .. }
+            | Command::Prompt { .. }
+            | Command::Launches { .. }
+            | Command::Store
+            | Command::Open { .. }
+            | Command::Relay { .. }
+            | Command::Mcp
+            | Command::Hook { .. }
+            | Command::Ack { .. }
+            | Command::Host { .. } => false,
+        }
+    }
+
+    /// The files that the command reads as text, each with what it is as a
+    /// refusal names it.
+    fn texts(&self) -> Vec<(&'static str, &Path)> {
+        let Command::Launch(args) = self else {
+            return vec![];
+        };
+        // A brief given as words is taken in place of its file.
+        let brief = args.brief_file.as_deref().filter(|_| args.brief.is_none());
+        [
+            ("the brief", brief),
+            ("the parameters", args.params_file.as_deref()),
+        ]
+        .into_iter()
+        .filter_map(|(what, file)| Some((what, file?)))
+        .collect()
+    }
+}
+
+/// Runs the command `args` give for `caller`: one that acts through `asks`
+/// where it is given; `flume host` over `hosted`, else the profiles' core;
+/// and every other command over `build`, `reach` run before each build, and
+/// its reads of a repository through `calls`.
+fn run_in(
+    args: Vec<OsString>,
+    caller: &Caller<'_>,
+    build: &dyn Fn() -> Result<Engine, String>,
+    calls: &Calls<'_>,
+    hosted: Option<BuildOver>,
+    reach: &dyn Fn() -> Result<(), String>,
+    asks: Option<&Asks<'_>>,
+) -> Outcome {
     // The first refusal of a reach, which a hook says on its error stream.
     let unreached = std::cell::RefCell::new(None::<String>);
     let reached = || -> Result<Engine, String> {
@@ -844,17 +1000,15 @@ where
         build()
     };
     let build: &dyn Fn() -> Result<Engine, String> = &reached;
-    let cli = match Cli::try_parse_from(args) {
+    let cli = match Cli::try_parse_from(&args) {
         Ok(cli) => cli,
-        Err(error) => {
-            let code = u8::try_from(error.exit_code()).unwrap_or(2);
-            return Outcome {
-                text: error.render().to_string(),
-                usage: code != 0,
-                code,
-            };
-        }
+        Err(error) => return unparsed(&error),
     };
+    if let Some(asks) = asks.filter(|_| cli.command.asks()) {
+        return CommandAsk::of(&args, caller, &cli.command.texts())
+            .and_then(|ask| asks(&ask))
+            .unwrap_or_else(|words| answered(&Answer::refused(words), cli.json));
+    }
     if let Command::Host {
         attach:
             Some(HostCommand::Attach {
@@ -1014,12 +1168,24 @@ where
         Command::Mcp => {
             let stdin = std::io::stdin();
             let stdout = std::io::stdout();
-            mcp::serve(
+            // `build` reaches flume host before each build, so an act that
+            // builds a core here reaches it once.
+            let acts = |words: Vec<String>| {
+                run_in(
+                    words_of(words),
+                    caller,
+                    build,
+                    calls,
+                    None,
+                    &|| Ok(()),
+                    asks,
+                )
+            };
+            mcp::serve_through(
                 stdin.lock(),
                 stdout.lock(),
-                env,
                 build,
-                calls,
+                &acts,
                 cli.repository.as_deref(),
                 crate::version::own(),
                 &crate::served::version,
@@ -1032,7 +1198,7 @@ where
         }
         _ => {}
     }
-    let answer = act(&cli, env, build, calls).unwrap_or_else(Answer::refused);
+    let answer = act(&cli, caller, build, calls).unwrap_or_else(Answer::refused);
     answered(&answer, cli.json)
 }
 
@@ -1114,12 +1280,14 @@ fn attach_host(cloud: &str, code: &str, new_key: bool) -> Answer {
 /// from being asked.
 fn act(
     cli: &Cli,
-    env: &Env<'_>,
+    caller: &Caller<'_>,
     build: &dyn Fn() -> Result<Engine, String>,
     calls: &Calls<'_>,
 ) -> Result<Answer, String> {
+    let env = caller.env;
     let given = cli.repository.as_deref();
-    let named = |place: &str| place::place(place, given);
+    let holds = held_by(build);
+    let named = |place: &str| place::place(place, given, &caller.folder, &holds);
     let maybe = |place: &Option<String>| place.as_deref().map(named).transpose();
     Ok(match &cli.command {
         Command::Needs { found, to, words } => {
@@ -1133,7 +1301,7 @@ fn act(
             build()?.needs_to(&identity, &secret, words, kind, to.as_deref())
         }
         Command::Launch(args) => {
-            let launch = launch_of(args, env, given, &calls()?)?;
+            let launch = launch_of(args, caller, given, &calls()?)?;
             build()?.launch(&launch)
         }
         Command::Status {
@@ -1143,7 +1311,7 @@ fn act(
         } => {
             let place = maybe(place)?;
             let repositories = if *binding {
-                vec![place::repository(given)?]
+                vec![place::repository_in(given, &caller.folder)?]
             } else {
                 vec![]
             };
@@ -1285,7 +1453,9 @@ fn act(
             let timeout = timeout.as_deref().map(read_span).transpose()?;
             let core = build()?;
             let recipient = recipient_of(&core, env, recipient)?;
-            core.wait(&place, &of, &recipient, timeout, *confirm)
+            wait(caller, timeout, |timeout| {
+                core.wait(&place, &of, &recipient, timeout, *confirm)
+            })?
         }
         Command::Inbox {
             place,
@@ -1336,7 +1506,7 @@ fn act(
                 LockOf::Host
             } else {
                 LockOf::WorkingCopy {
-                    dir: place::working_copy(given)?,
+                    dir: place::working_copy(given, &caller.folder)?,
                 }
             };
             // Held until the lock is written, so two writers on the host
@@ -1359,6 +1529,56 @@ fn act(
             unreachable!("answered before the core's acts")
         }
     })
+}
+
+/// Whether the core that `build` gives holds a place, by its location: what
+/// [`place::place`] asks of a place's other folder.
+pub(crate) fn held_by<'a>(
+    build: &'a dyn Fn() -> Result<Engine, String>,
+) -> impl Fn(&PlaceId) -> bool + 'a {
+    move |place| build().is_ok_and(|core| core.held(place).is_some())
+}
+
+/// How long one part of a wait that flume host runs goes, in seconds,
+/// before it looks whether anyone still waits.
+const WAIT_PART: flume_seams::Seconds = 10;
+
+/// A wait of up to `timeout`, each `waited` one wait of the core's of up to
+/// the time it is given. In the command's own process it is one wait. In
+/// flume host it goes in parts of [`WAIT_PART`], so a wait whose client
+/// left, or that flume host's stop finds, ends at the next part with a
+/// refusal that says so, having handed nothing over.
+fn wait(
+    caller: &Caller<'_>,
+    timeout: Option<flume_seams::Seconds>,
+    waited: impl Fn(Option<flume_seams::Seconds>) -> Answer,
+) -> Result<Answer, String> {
+    let began = Instant::now();
+    let mut left = timeout;
+    loop {
+        match caller.unattended() {
+            None => return Ok(waited(timeout)),
+            Some(true) => {
+                return Err(
+                    "flume host stopped waiting before an end came: its client left, or flume host stops. Nothing was handed over; wait again"
+                        .into(),
+                )
+            }
+            Some(false) => {}
+        }
+        let part = left.map_or(WAIT_PART, |left| left.min(WAIT_PART));
+        let answer = waited(Some(part));
+        // The parts' own time counts too, so the wait ends at its bound.
+        left = timeout.map(|timeout| {
+            let gone = began.elapsed().as_secs();
+            left.unwrap_or(timeout)
+                .saturating_sub(part)
+                .min(timeout.saturating_sub(gone))
+        });
+        if left == Some(0) || !matches!(answer, Answer::Waited { end: None, .. }) {
+            return Ok(answer);
+        }
+    }
 }
 
 /// The recipient named, else the one the core reads for a command that
@@ -1615,11 +1835,11 @@ fn from_agent(env: &Env<'_>, name: &str) -> Result<String, String> {
 /// The launch the words give, in the repository the command runs in.
 fn launch_of(
     args: &LaunchArgs,
-    env: &Env<'_>,
+    caller: &Caller<'_>,
     given: Option<&Path>,
     calls: &ChildCall,
 ) -> Result<Launch, String> {
-    let repository = place::repository(given)?;
+    let repository = place::repository_in(given, &caller.folder)?;
     let base = match &args.base {
         Some(base) => base.clone(),
         None => place::default_base(
@@ -1627,7 +1847,7 @@ fn launch_of(
             crate::profiles::host_fetcher(calls.clone())?.as_ref(),
         )?,
     };
-    launch_at(args, env, repository, base)
+    launch_at(args, caller, repository, base)
 }
 
 /// The launch the words give, of `repository` on `base`. The drive it
@@ -1635,14 +1855,15 @@ fn launch_of(
 /// (a-places-drive-is-the-one-its-launch-names).
 fn launch_at(
     args: &LaunchArgs,
-    env: &Env<'_>,
+    caller: &Caller<'_>,
     repository: String,
     base: String,
 ) -> Result<Launch, String> {
     let brief = match (&args.brief, &args.brief_file) {
         (Some(brief), _) => Some(brief.clone()),
         (None, Some(file)) => Some(
-            std::fs::read_to_string(file)
+            caller
+                .text(file)
                 .map_err(|error| format!("the brief {}: {error}", file.display()))?,
         ),
         (None, None) => None,
@@ -1651,7 +1872,8 @@ fn launch_at(
         .params_file
         .as_ref()
         .map(|file| {
-            let bytes = std::fs::read(file)
+            let bytes = caller
+                .read(file)
                 .map_err(|error| format!("the parameters {}: {error}", file.display()))?;
             String::from_utf8(bytes).map_err(|_| {
                 format!(
@@ -1665,15 +1887,15 @@ fn launch_at(
         .kinds
         .as_ref()
         .map(|file| {
-            std::path::absolute(file)
+            caller
+                .absolute(file)
                 .map(|file| file.to_string_lossy().into_owned())
                 .map_err(|error| format!("the declaration {}: {error}", file.display()))
         })
         .transpose()?;
     let mut every_stage = Default::default();
     let mut settings = BTreeMap::new();
-    let working = std::env::current_dir()
-        .map_err(|error| format!("the working directory could not be read: {error}"))?;
+    let working = caller.folder.clone()?;
     for given in &args.agent {
         launch::agent(given, &working, &mut every_stage, &mut settings)?;
     }
@@ -1693,7 +1915,7 @@ fn launch_at(
         stall_after: args.stall_after.as_deref().map(read_span).transpose()?,
         stream: args.stream.clone(),
         intent: args.intent.clone(),
-        from_place: env(PLACE)
+        from_place: (caller.env)(PLACE)
             .filter(|place| !place.is_empty())
             .map(PlaceId::new),
         drive: args.drive.clone(),
@@ -1789,7 +2011,7 @@ mod tests {
             let Command::Launch(args) = &cli.command else {
                 panic!("not a launch: {words:?}");
             };
-            launch_at(args, &|_| None, "/r".into(), "main".into()).expect("a launch")
+            launch_at(args, &Caller::of_process(&|_| None), "/r".into(), "main".into()).expect("a launch")
         };
         let named = launched(&[
             "flume", "launch", "--kind", "fix", "--name", "one", "--drive", "drv-a",
@@ -1811,7 +2033,7 @@ mod tests {
             let Command::Launch(args) = &cli.command else {
                 panic!("not a launch: {words:?}");
             };
-            launch_at(args, &|_| None, "/r".into(), "main".into()).expect("a launch")
+            launch_at(args, &Caller::of_process(&|_| None), "/r".into(), "main".into()).expect("a launch")
         };
         let head = "5598233e9f0c2b3a5598233e9f0c2b3a5598233e";
         let named = launched(&[

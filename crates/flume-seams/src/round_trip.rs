@@ -8596,7 +8596,6 @@ fn an_observation_round_trips() {
         Exit::Lapsed,
         Exit::NeverOpened,
         Exit::NeverRenewed,
-        Exit::RecordedBefore,
         Exit::Rebooted,
     ];
     for exit in &exits {
@@ -8672,54 +8671,6 @@ fn an_observation_round_trips() {
     assert_eq!(
         serde_json::to_value(Observation::ComingUp).unwrap(),
         serde_json::json!({"is": "coming_up"})
-    );
-}
-
-/// The agent-observation spec's scenario "Records written with the flag":
-/// a live start reads named with no observation, one not live named and
-/// exited from a record written before at its start's time, and neither is
-/// written back with the flag
-/// (flumes-record-of-an-agent-follows-what-it-reads-of-the-agent-now).
-#[test]
-fn a_start_written_with_a_live_flag_reads_its_observation() {
-    let written = |live: bool| {
-        let mut json = serde_json::to_value(held().stages[0].start.clone().unwrap()).unwrap();
-        let fields = json.as_object_mut().unwrap();
-        fields.remove("named");
-        fields.remove("observed");
-        fields.insert("live".into(), serde_json::json!(live));
-        serde_json::from_value::<StartHeld>(json).unwrap()
-    };
-    let live = written(true);
-    assert!(live.named, "a live start's agent was named");
-    assert_eq!(
-        live.observed, None,
-        "a live start's observation is the next settle's"
-    );
-    let ended = written(false);
-    assert!(ended.named, "a start not live was named");
-    assert_eq!(
-        ended.observed,
-        Some(Observed {
-            observation: Observation::Exited {
-                exit: Exit::RecordedBefore
-            },
-            at: ended.started_at,
-        })
-    );
-    assert!(ended.exited());
-    for start in [live, ended] {
-        let back = serde_json::to_value(&start).unwrap();
-        assert!(
-            back.get("live").is_none(),
-            "written back with a live flag: {back}"
-        );
-        assert_eq!(serde_json::from_value::<StartHeld>(back).unwrap(), start);
-    }
-    let unnamed = serde_json::to_value(held().stages[0].start.clone().unwrap()).unwrap();
-    assert!(
-        unnamed.get("named").is_none() && unnamed.get("observed").is_none(),
-        "neither written while unset: {unnamed}"
     );
 }
 

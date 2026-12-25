@@ -922,7 +922,7 @@ mod tests {
         let (three, third) = begun(&world, &world.engine(), "three");
         // The first fix's code was starting when flume host stopped: its
         // agent had not said it started.
-        world.engine().update(&one, |held| {
+        world.store.again(&one, |held| {
             held.stages[0].state = StageState::Starting;
             if let Some(start) = held.stages[0].start.as_mut() {
                 start.observed = None;
@@ -932,7 +932,6 @@ mod tests {
                 };
                 start.begun_at = None;
             }
-            crate::Step::Write(())
         });
         world.agent.set_started(&first.identity, Reading::No);
         let two = world.launch("two");

@@ -135,6 +135,24 @@
 //! its hello, as the merge queue's check of which process serves the
 //! socket does, asked nothing, and flume host says nothing of it.
 //!
+//! `{"ask":"command","id":<uuid>,"args":[...],"env":{...},"folder":<path>,"files":{...}}`
+//! asks flume host to run one command of flume's for the process that asks
+//! ([`crate::commands::asked`]): the words after the program's name, the
+//! variables that a command reads of its caller, the folder it runs in, and
+//! the text of each file that only that process can open. flume host runs
+//! the command over its own engine and stores, and sends a `waiting` line
+//! each [`LINE_EVERY`] until it ends. Then it sends what the command says,
+//! `{"out": <line>}` for each line of its output and `{"err": <line>}` for
+//! each of its error stream, and at last `{"exit": <code>}`, or one
+//! `{"error": <words>}` line where it ran none, and closes the connection.
+//! A client that leaves stops nothing but a `flume wait`. flume host runs
+//! one `id` once while it runs, and an ask of an id that it was asked gets
+//! the first ask's answer, so a client that got no answer asks again with
+//! the same id. The environment holds an agent's secret, so no line of
+//! flume host's and no refusal shows an ask, and a client sends one only to
+//! a flume host of protocol 5 or later
+//! (each-command-of-flume-asks-flume-host).
+//!
 //! flume host reads `place`, `places`, `places-of`, `unanswered`,
 //! `deliveries` and `launches` from the open store, with no run of the lead.
 //! The lead is the task that brings flume's stores into line. An ask of one
@@ -154,6 +172,9 @@
 //! repositories, for each drive that the account's `host.toml` names
 //! (a-connected-host-registers-the-repositories-its-configuration-gives-each-drive).
 
+use crate::commands::asked::{Answers, CommandAsk, Said};
+use crate::commands::Outcome;
+use crate::git::ChildCall;
 use crate::host::repositories::Repositories;
 use crate::line::{Bounds, Lines, Until};
 use crate::resident::LeadAsk;
@@ -174,7 +195,7 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::watch;
 use tokio::time::{sleep, timeout, Instant};
 use tokio_util::sync::CancellationToken;
-use weir_bounded::GRACE;
+use weir_bounded::{Halt, GRACE};
 use weir_resident::tasks::Tasks;
 
 /// The variable that names the user's own directory, where flume host's
@@ -201,8 +222,15 @@ pub const USER_SCRATCH: &str = "FLUME_USER_SCRATCH";
 /// (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
 /// The `places-of` and `unanswered` asks came after it too. An older flume
 /// host refuses each as a line it cannot read, and the client then asks it
-/// `places`.
-pub const PROTOCOL: u32 = 4;
+/// `places`. In version 5, flume host runs a command that a client asks
+/// for. A flume host of version 4 says a line that it cannot read in its
+/// log, and a command's ask holds an agent's secret, so a client reads the
+/// version before it sends one ([`COMMANDS`]).
+pub const PROTOCOL: u32 = 5;
+
+/// The first version of the lines in which flume host takes a `command`
+/// ask.
+const COMMANDS: u32 = 5;
 
 /// How long each side waits for the other's hello or ask. A client also
 /// waits this long for its answer, and for flume host to take each line
@@ -287,6 +315,12 @@ pub enum Ask {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         lines: bool,
     },
+    /// One command of flume's, which flume host runs in its own engine for
+    /// the process that asks. It sends `waiting` lines until the command
+    /// ends, then its `out` and `err` lines and its `exit`, or one `error`
+    /// line. Then the connection closes
+    /// (each-command-of-flume-asks-flume-host).
+    Command(CommandAsk),
 }
 
 /// A call of the claims seam that a client asks flume host for, by its
@@ -981,6 +1015,104 @@ fn lines_within(socket: &Path, ask: Option<&Ask>, bounds: Bounds) -> Result<Valu
     Ok(answer)
 }
 
+/// How many times a client asks flume host for one command where it gets no
+/// answer.
+const ASKS: usize = 3;
+
+/// The flume host that a command was given to, by the `pid` and the `since`
+/// of its hello.
+type Given = Option<(Value, Value)>;
+
+/// Asks the flume host on `socket` to run the command `ask`, and gives what
+/// the command said, or the words that say why flume host ran none. Where
+/// no answer comes, it asks the same flume host again with the same id,
+/// which gives the first ask's answer. It never asks another flume host,
+/// which could run the command a second time. It builds no core, opens no
+/// store and starts no process, and no words of its show the ask
+/// (each-command-of-flume-asks-flume-host).
+pub fn command_at(socket: &Path, ask: &CommandAsk) -> Result<Outcome, String> {
+    command_within(socket, ask, WITHIN)
+}
+
+/// Asks as [`command_at`] does, each line waited for at most `within`.
+fn command_within(socket: &Path, ask: &CommandAsk, within: Duration) -> Result<Outcome, String> {
+    let mut given: Given = None;
+    let mut unanswered = String::new();
+    for _ in 0..ASKS {
+        match command_once(socket, ask, within, &mut given) {
+            Ok(said) => return Ok(said.outcome()),
+            Err(NotMade::Unanswered(words)) => unanswered = words,
+            // Refused before any flume host was given the ask, or by the
+            // one that was.
+            Err(NotMade::Refused(words)) if unanswered.is_empty() => return Err(words),
+            Err(NotMade::Refused(words)) => {
+                unanswered = format!("{unanswered}; asked again, {words}");
+                break;
+            }
+        }
+    }
+    Err(format!(
+        "flume host was given the command and gave no answer, so whether it was done is not known: {unanswered}. Read flume status before you run it again"
+    ))
+}
+
+/// One ask of [`command_within`]: refused where flume host was not given
+/// the ask or said that it ran none, and unanswered where it was given the
+/// ask and no whole answer came. `given` holds the flume host that was
+/// given an earlier ask of the same id, and then the one given this.
+fn command_once(
+    socket: &Path,
+    ask: &CommandAsk,
+    within: Duration,
+    given: &mut Given,
+) -> Result<Said, NotMade> {
+    let mut host = Lines::connect(socket, PEER, Bounds::each(within), |error| {
+        unanswered(socket, error)
+    })
+    .map_err(NotMade::Refused)?;
+    host.send(&crate::version::hello(), "the hello")
+        .map_err(NotMade::Refused)?;
+    let named = host.line("its hello").map_err(NotMade::Refused)?;
+    let takes = named["protocol"].as_u64().unwrap_or_default();
+    if takes < u64::from(COMMANDS) {
+        return Err(NotMade::Refused(format!(
+            "the flume host on {} is of an earlier version, which runs no command for another process: start it again as this version",
+            socket.display()
+        )));
+    }
+    let this = (named["pid"].clone(), named["since"].clone());
+    if given.as_ref().is_some_and(|given| *given != this) {
+        return Err(NotMade::Refused(
+            "the flume host that was given it has stopped, and another runs".into(),
+        ));
+    }
+    let line = serde_json::to_value(Ask::Command(ask.clone()))
+        .map_err(|_| NotMade::Refused("the command could not be written as JSON".into()))?;
+    *given = Some(this);
+    host.send(&line, "the ask").map_err(NotMade::Unanswered)?;
+    let mut said = Said::default();
+    loop {
+        let line = host.line("its answer").map_err(NotMade::Unanswered)?;
+        if line.get("waiting").is_some() {
+            continue;
+        }
+        if let Some(words) = line.get("out").and_then(Value::as_str) {
+            said.out.push(words.into());
+        } else if let Some(words) = line.get("err").and_then(Value::as_str) {
+            said.err.push(words.into());
+        } else if let Some(code) = line.get("exit").and_then(Value::as_u64) {
+            said.code = u8::try_from(code).unwrap_or(1);
+            return Ok(said);
+        } else if let Some(words) = line.get("error").and_then(Value::as_str) {
+            return Err(NotMade::Refused(format!("{REFUSED}: {words}")));
+        } else {
+            return Err(NotMade::Unanswered(format!(
+                "flume host's answer holds a line that is none of a command's: {line}"
+            )));
+        }
+    }
+}
+
 /// The status that `asked` names, from this host's flume host. Where no
 /// answer comes, it gives the refusal that says why.
 pub fn status(asked: &Asked) -> Answer {
@@ -1028,6 +1160,22 @@ pub trait Settles: Send + Sync + 'static {
                 "this flume host makes no {} of a place's submitter",
                 act.word()
             ))
+        }
+    }
+    /// What the command that `ask` holds says, run in flume host's own
+    /// engine, once for each id, or the words why it ran none. `left` is set
+    /// once the client that asked left, which ends a `flume wait` that no
+    /// other client waits for, and nothing else
+    /// (each-command-of-flume-asks-flume-host). One that runs no command
+    /// refuses each.
+    fn command(
+        &self,
+        ask: CommandAsk,
+        left: Halt,
+    ) -> impl Future<Output = Result<Said, String>> + Send {
+        async move {
+            drop((ask, left));
+            Err("this flume host runs no command for another process".into())
         }
     }
 }
@@ -1135,6 +1283,11 @@ pub struct CoreReads {
     /// Where flume host says each refusal of a worktree's claim that a
     /// `submitter` ask left unsaid.
     say: Say,
+    /// What builds the core of a command that a client asks for, and the
+    /// child call its git runs through; none where flume host runs none.
+    commands: Option<(crate::commands::Build, ChildCall)>,
+    /// The answers of the commands that clients asked for, by their ids.
+    answers: Answers,
 }
 
 impl CoreReads {
@@ -1154,6 +1307,20 @@ impl CoreReads {
             opened,
             state: None,
             say: Arc::new(|_| {}),
+            commands: None,
+            answers: Answers::default(),
+        }
+    }
+
+    /// The reads, running each command that a client asks for over a core
+    /// that `build` gives, its git through `calls`. `build` gives flume
+    /// host's cores over its open stores, with none of a launch's readiness
+    /// beside the call, since a command answers once what it began has
+    /// ended (each-command-of-flume-asks-flume-host).
+    pub fn commanding(self, build: crate::commands::Build, calls: ChildCall) -> CoreReads {
+        CoreReads {
+            commands: Some((build, calls)),
+            ..self
         }
     }
 
@@ -1319,6 +1486,38 @@ impl Settles for CoreReads {
             made
         })
         .await?
+    }
+
+    async fn command(&self, ask: CommandAsk, left: Halt) -> Result<Said, String> {
+        let Some((build, calls)) = self.commands.clone() else {
+            return Err("this flume host runs no command for another process".into());
+        };
+        if uuid::Uuid::parse_str(&ask.id).is_err() {
+            return Err("a command's ask names its request by a UUID, and this one does not".into());
+        }
+        let (id, waits) = (ask.id.clone(), crate::commands::waits(&ask.args));
+        let stop = self.tasks.token().clone();
+        self.answers
+            .once(&id, left, |unattended| async move {
+                let said = crate::resident::core(&self.tasks, move || {
+                    // Only a wait asks whether anyone still waits, and one
+                    // that is told no is run anew where its id is asked
+                    // again.
+                    let over = || waits && (stop.is_cancelled() || unattended());
+                    crate::commands::asked::run(&ask, &*build, &calls, &over)
+                })
+                .await
+                .and_then(|said| said);
+                // The command's signals go once it ended, and its answer
+                // waits for none of them
+                // (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
+                let tasks = self.tasks.clone();
+                self.tasks.spawn(move |_| async move {
+                    let _ = crate::resident::core(&tasks, crate::telemetry::finish).await;
+                });
+                said
+            })
+            .await
     }
 }
 
@@ -1600,7 +1799,7 @@ async fn connection<R: Reads + Settles + Drives>(
         .and_then(|hello| hello.get("hello").cloned())
         .is_none()
     {
-        let words = format!("flume host reads a hello first, and read {hello}");
+        let words = format!("flume host reads a hello first, and read {}", shown(&hello));
         send(&mut writer, &json!({ "error": words })).await?;
         return Err(words);
     }
@@ -1624,7 +1823,11 @@ async fn connection<R: Reads + Settles + Drives>(
     let ask = match serde_json::from_str::<Ask>(&line) {
         Ok(ask) => ask,
         Err(error) => {
-            let words = format!("{UNREAD} {line}: {error}");
+            let words = match shown(&line) {
+                // serde's words can quote a value of the line.
+                HIDDEN => format!("{UNREAD} of {HIDDEN}"),
+                line => format!("{UNREAD} {line}: {error}"),
+            };
             send(&mut writer, &json!({ "error": words })).await?;
             return Err(words);
         }
@@ -1690,6 +1893,7 @@ async fn connection<R: Reads + Settles + Drives>(
             Ok(()) => send(&mut writer, &json!({ "taken": true })).await,
             Err(words) => send(&mut writer, &json!({ "error": words })).await,
         },
+        Ask::Command(ask) => commanding(reads, ask, &mut writer).await,
         Ask::Repositories { drives } => {
             let holder = given.repositories.clone();
             let taken = crate::resident::core(&given.tasks, move || holder.give(drives))
@@ -1768,6 +1972,75 @@ async fn submitting<S: Settles>(
             // The client left. The lines end, and the act goes on.
             return making.await;
         }
+    }
+}
+
+/// What flume host's words name a line by that it shows no part of.
+const HIDDEN: &str = "a command's ask, which it does not show";
+
+/// `line` as flume host's words show it: whole, unless it can hold a
+/// command's ask, whose environment holds an agent's secret.
+fn shown(line: &str) -> &str {
+    let ask = serde_json::from_str::<Value>(line)
+        .ok()
+        .and_then(|line| line.get("ask").and_then(Value::as_str).map(str::to_string));
+    let hides = match ask {
+        Some(ask) => ask == "command",
+        // A line cut short, or one of another form, can hold a part of one.
+        None => ["\"command\"", "\"env\"", crate::commands::SECRET]
+            .iter()
+            .any(|part| line.contains(part)),
+    };
+    if hides {
+        HIDDEN
+    } else {
+        line
+    }
+}
+
+/// Runs the command that a client asks for, and sends the client a `waiting`
+/// line each [`LINE_EVERY`] until it ends, then what it said and its exit,
+/// or one `error` line. The command runs to its end whatever its client
+/// does, but for a wait: a client that takes no line left, and a later ask
+/// of its id gets the answer (each-command-of-flume-asks-flume-host).
+async fn commanding<S: Settles>(
+    settles: &S,
+    ask: CommandAsk,
+    writer: &mut Writer,
+) -> Result<(), String> {
+    let asked = Instant::now();
+    let left = Halt::default();
+    let mut running = std::pin::pin!(settles.command(ask, left.clone()));
+    let mut every = tokio::time::interval_at(asked + LINE_EVERY, LINE_EVERY);
+    let said = loop {
+        tokio::select! {
+            // The command is polled first, so its answer ends the lines at once.
+            biased;
+            said = &mut running => break said,
+            _ = every.tick(), if !left.halted() => {}
+        }
+        let words = format!(
+            "flume host still runs the command, {}s since the ask",
+            asked.elapsed().as_secs()
+        );
+        if send(writer, &json!({ "waiting": words })).await.is_err() {
+            left.halt();
+        }
+    };
+    if left.halted() {
+        return Ok(());
+    }
+    match said {
+        Ok(said) => {
+            for line in &said.out {
+                send(writer, &json!({ "out": line })).await?;
+            }
+            for line in &said.err {
+                send(writer, &json!({ "err": line })).await?;
+            }
+            send(writer, &json!({ "exit": said.code })).await
+        }
+        Err(words) => send(writer, &json!({ "error": words })).await,
     }
 }
 
@@ -4146,6 +4419,235 @@ mod tests {
                 json!({"ask": "submitter", "act": "submit", "place": "/p", "retried": true, "lines": true})
             );
         }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The ask of the command `words` with the id `id`, whose environment
+    /// holds [`HELD_SECRET`] as its agent's.
+    fn command_ask(id: &str, words: &[&str]) -> CommandAsk {
+        CommandAsk {
+            id: id.into(),
+            args: words.iter().map(|word| word.to_string()).collect(),
+            env: [(crate::commands::SECRET.to_string(), HELD_SECRET.to_string())].into(),
+            folder: Some("/".into()),
+            files: BTreeMap::new(),
+        }
+    }
+
+    const HELD_SECRET: &str = "5ec2e7-of-an-agent";
+
+    /// Two ids of commands.
+    const IDS: [&str; 2] = [
+        "0b8f3a52-6f0e-4c55-9d5e-0d1f6a7b8c90",
+        "1c904b63-7a1f-4d66-8e6f-1e207b8c9da1",
+    ];
+
+    /// flume host serving the commands of `world` on `socket`, on `tasks`,
+    /// each line that it says kept.
+    fn commanding_world(
+        world: &Arc<flume_conformance::engine::world::World>,
+        socket: &Path,
+        tasks: Tasks,
+    ) -> Arc<Mutex<Vec<String>>> {
+        let said = Arc::new(Mutex::new(Vec::<String>::new()));
+        let saying = said.clone();
+        let say: Say = Arc::new(move |words| saying.lock().unwrap().push(words.into()));
+        let listener = bind(socket).expect("the socket");
+        let (_, following) = watch::channel(0);
+        let (holder, _) = Repositories::over(socket.parent().expect("the socket's folder"));
+        let world = world.clone();
+        let build: crate::commands::Build = Arc::new(move || Ok(world.engine()));
+        let (store_asks, _) = tokio::sync::mpsc::unbounded_channel();
+        let calls = ChildCall::of(Arc::new(kit::Scripted::default()));
+        let reads = Arc::new(
+            CoreReads::with_store(
+                build.clone(),
+                tasks.clone(),
+                store_asks,
+                Arc::new(crate::resident::Opened::default()),
+            )
+            .commanding(build, calls),
+        );
+        let serving = tasks.clone();
+        tasks.spawn(move |_| async move {
+            serve(listener, reads, Arc::new(holder), following, &serving, say).await;
+        });
+        said
+    }
+
+    /// each-command-of-flume-asks-flume-host: a command asked twice with one
+    /// id is done once, and its second ask gets the first's answer; the
+    /// same command with another id is done again.
+    #[test]
+    fn a_command_asked_twice_with_one_id_is_done_once() {
+        use flume_conformance::engine::world::{launch, World};
+        kit::run(Setup::default(), |kit| async move {
+            let world = Arc::new(World::new());
+            let launched = world.engine.launch(&launch("fix", "one", Some("mend it")));
+            assert!(launched.refusal().is_none(), "{launched:?}");
+            let id = World::id("fix", "one");
+            let socket = kit.state().join("host.sock");
+            commanding_world(&world, &socket, kit.tasks().scope());
+            let ask = async |id: &str, words: &[&str]| {
+                let (socket, ask) = (socket.clone(), command_ask(id, words));
+                kit.tasks()
+                    .core(move |_| command_at(&socket, &ask))
+                    .await
+                    .expect("flume host runs the command")
+            };
+            let dropping = ["drop", id.0.as_str(), "--force", "--json"];
+            let first = ask(IDS[0], &dropping).await;
+            assert_eq!((first.code, first.usage), (0, false), "{}", first.text);
+            let closes = world.terminal.log.count("close");
+            // The answer is the first's, though the words are others'.
+            assert_eq!(ask(IDS[0], &dropping).await, first);
+            assert_eq!(ask(IDS[0], &["priority", &id.0, "7"]).await, first);
+            assert_eq!(world.terminal.log.count("close"), closes, "closes asked");
+            let other = ask(IDS[1], &dropping).await;
+            assert_ne!(other, first, "another id runs the command");
+        });
+    }
+
+    /// A secret in a command's ask is in no line that flume host says, nor in
+    /// what it answers, whether it runs the command, refuses it or cannot
+    /// read it.
+    #[test]
+    fn a_commands_secret_is_in_no_line() {
+        use flume_conformance::engine::world::World;
+        kit::run(Setup::default(), |kit| async move {
+            let world = Arc::new(World::new());
+            let socket = kit.state().join("host.sock");
+            let tasks = kit.tasks().scope();
+            let said = commanding_world(&world, &socket, tasks.clone());
+            let whole = |ask: &CommandAsk| {
+                serde_json::to_string(&Ask::Command(ask.clone())).expect("the ask's line")
+            };
+            let runs = whole(&command_ask(IDS[0], &["drop", "/nowhere/fix--one"]));
+            let refused = whole(&command_ask(IDS[1], &["host"]));
+            let unnamed = whole(&command_ask("no-uuid", &["settle"]));
+            let cut = runs[..runs.len() - 1].to_string();
+            let misread = runs.replace("\"args\":[", "\"args\":[3,");
+            let folder = runs.replace("\"env\":{", "\"env\":[{");
+            for ask in [&runs, &refused, &unnamed, &cut, &misread, &folder] {
+                assert!(ask.contains(HELD_SECRET), "{ask}");
+                let mut lines = client(&socket, ask).await;
+                let mut answers = 0;
+                while let Some(answer) = line(&mut lines).await {
+                    assert!(!answer.to_string().contains(HELD_SECRET), "{answer}");
+                    answers += 1;
+                }
+                assert!(answers > 1, "the hello and an answer");
+            }
+            // One sent where flume host reads a hello.
+            let mut stream = UnixStream::connect(&socket).await.expect("connected");
+            stream.write_all(format!("{runs}\n").as_bytes()).await.unwrap();
+            let mut lines = BufReader::new(stream).lines();
+            let answer = line(&mut lines).await.expect("an error line");
+            assert!(answer["error"].is_string(), "{answer}");
+            assert!(!answer.to_string().contains(HELD_SECRET), "{answer}");
+            crate::resident::end(&tasks).await;
+            let said = said.lock().unwrap().join("\n");
+            assert!(said.contains(HIDDEN), "the unread asks are said: {said}");
+            assert!(!said.contains(HELD_SECRET), "{said}");
+        });
+    }
+
+    /// A stand-in for flume host that takes one connection for each of
+    /// `answers`: it says its hello of `protocol` and `since`, reads the ask
+    /// and answers the lines given, and closes. It gives the lines it read
+    /// after each hello.
+    fn standing_in(
+        socket: &Path,
+        protocol: u32,
+        answers: Vec<(&'static str, Vec<Value>)>,
+    ) -> std::thread::JoinHandle<Vec<Option<Value>>> {
+        use std::io::{BufRead as _, Write as _};
+        let listener =
+            std::os::unix::net::UnixListener::bind(socket).expect("the stand-in's socket");
+        std::thread::spawn(move || {
+            answers
+                .into_iter()
+                .map(|(since, answer)| {
+                    let (mut stream, _) = listener.accept().expect("a connection");
+                    let reading = stream.try_clone().expect("the stream");
+                    let mut lines = std::io::BufReader::new(reading).lines();
+                    lines.next();
+                    let hello =
+                        json!({"version": "", "protocol": protocol, "pid": 1, "since": since});
+                    writeln!(stream, "{hello}").unwrap();
+                    let ask = lines.next().and_then(Result::ok);
+                    for line in answer {
+                        let _ = writeln!(stream, "{line}");
+                    }
+                    ask.map(|ask| serde_json::from_str(&ask).expect("the ask's JSON"))
+                })
+                .collect()
+        })
+    }
+
+    #[test]
+    fn a_command_with_no_answer_is_asked_again_with_its_id() {
+        // The first connection closes in the middle of the answer: what
+        // came of it is let go, and the second gives the whole answer.
+        let dir = scratch("again");
+        let socket = dir.join("h.sock");
+        let host = standing_in(
+            &socket,
+            PROTOCOL,
+            vec![
+                ("t", vec![json!({ "out": "one" })]),
+                (
+                    "t",
+                    vec![
+                        json!({ "waiting": "it runs" }),
+                        json!({ "out": "one" }),
+                        json!({ "out": "two" }),
+                        json!({ "exit": 3 }),
+                    ],
+                ),
+            ],
+        );
+        let ask = command_ask(IDS[0], &["settle"]);
+        let outcome = command_at(&socket, &ask).expect("the second answer");
+        assert_eq!(
+            outcome,
+            Outcome {
+                text: "one\ntwo".into(),
+                usage: false,
+                code: 3
+            }
+        );
+        let asked = host.join().expect("the stand-in");
+        assert_eq!(asked.len(), 2);
+        assert_eq!(asked[0], asked[1], "the same ask, by the same id");
+        assert_eq!(asked[0].as_ref().unwrap()["id"], IDS[0]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_command_is_given_to_no_second_flume_host() {
+        // Another flume host holds no answer of the first's, and would run
+        // the command again.
+        let dir = scratch("second");
+        let socket = dir.join("h.sock");
+        let host = standing_in(&socket, PROTOCOL, vec![("t", vec![]), ("later", vec![])]);
+        let words = command_at(&socket, &command_ask(IDS[0], &["settle"])).unwrap_err();
+        assert!(words.contains("not known"), "{words}");
+        assert!(!words.contains(HELD_SECRET), "{words}");
+        let asked = host.join().expect("the stand-in");
+        assert!(asked[0].is_some() && asked[1].is_none(), "{asked:?}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_earlier_flume_host_is_sent_no_command() {
+        let dir = scratch("earlier");
+        let socket = dir.join("h.sock");
+        let host = standing_in(&socket, COMMANDS - 1, vec![("t", vec![])]);
+        let words = command_at(&socket, &command_ask(IDS[0], &["settle"])).unwrap_err();
+        assert!(words.contains(&socket.display().to_string()), "{words}");
+        assert!(words.contains("earlier version"), "{words}");
+        assert_eq!(host.join().expect("the stand-in"), [None]);
         let _ = std::fs::remove_dir_all(dir);
     }
 

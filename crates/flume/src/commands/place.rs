@@ -15,19 +15,31 @@ use crate::git::Reader;
 use crate::host::config;
 use crate::host::history::GitHistory;
 use crate::profiles::place::git_worktree;
-use crate::profiles::store::state_dir::StateDir;
-use flume_seams::{Fetcher, History, PlaceId, Store};
+use flume_seams::{Fetcher, History, PlaceId};
 use std::path::{Path, PathBuf};
 
-/// The repository the command runs in: `given`'s, or the working
-/// directory's. From inside any of its worktrees, a place's included, it
-/// is the main worktree, or the directory beside the bare repository
-/// they share.
+/// The folder a command runs in, or why it cannot be read.
+pub type Folder = Result<PathBuf, String>;
+
+/// The folder this process runs in.
+pub fn working() -> Folder {
+    std::env::current_dir()
+        .map_err(|error| format!("the working directory cannot be read: {error}"))
+}
+
+/// The repository this process runs in, as [`repository_in`] finds it.
 pub fn repository(given: Option<&Path>) -> Result<String, String> {
+    repository_in(given, &working())
+}
+
+/// The repository a command runs in: `given`'s, or that of `folder`, which
+/// the command runs in. From inside any of its worktrees, a place's
+/// included, it is the main worktree, or the directory beside the bare
+/// repository they share.
+pub fn repository_in(given: Option<&Path>, folder: &Folder) -> Result<String, String> {
     let directory = match given {
-        Some(path) => absolute(path)?,
-        None => std::env::current_dir()
-            .map_err(|error| format!("the working directory cannot be read: {error}"))?,
+        Some(path) => absolute(path, folder)?,
+        None => folder.clone()?,
     };
     let directory = directory
         .canonicalize()
@@ -52,14 +64,13 @@ pub fn repository(given: Option<&Path>) -> Result<String, String> {
         .ok_or_else(|| format!("{} has no directory above it", common.display()))
 }
 
-/// The working copy the command runs in, `given` or the working
-/// directory, by the directory at its top: the one whose
+/// The working copy the command runs in, `given` or that of `folder`, which
+/// the command runs in, by the directory at its top: the one whose
 /// `.config/flume.lock` `flume kinds lock` writes.
-pub fn working_copy(given: Option<&Path>) -> Result<String, String> {
+pub fn working_copy(given: Option<&Path>, folder: &Folder) -> Result<String, String> {
     let directory = match given {
-        Some(path) => absolute(path)?,
-        None => std::env::current_dir()
-            .map_err(|error| format!("the working directory cannot be read: {error}"))?,
+        Some(path) => absolute(path, folder)?,
+        None => folder.clone()?,
     };
     Reader::at(&directory.to_string_lossy())
         .top()
@@ -72,30 +83,31 @@ pub fn working_copy(given: Option<&Path>) -> Result<String, String> {
 }
 
 /// The place `named` names: a location where it holds a `/`, else
-/// `<kind>--<name>` of the repository `repository` finds, where the place
-/// profile makes it. Where the host's store holds no place there and
-/// holds one at `<repository>/places/<kind>--<name>`, it is that one: a
-/// place made inside a clone's main worktree or beside a bare repository's
-/// worktrees, before places were made under flume's own data directory,
-/// which is read and tidied where it stands.
-pub fn place(named: &str, repository_given: Option<&Path>) -> Result<PlaceId, String> {
+/// `<kind>--<name>` of the repository [`repository_in`] finds from `folder`,
+/// where the place profile makes it. Where a folder stands at
+/// `<repository>/places/<kind>--<name>`, and `held` says that flume holds a
+/// place there and none where the profile makes it, it is that one: a place
+/// inside a clone's main worktree or beside a bare repository's worktrees,
+/// which is read and tidied where it stands. `held` is asked only where such
+/// a folder stands.
+pub fn place(
+    named: &str,
+    repository_given: Option<&Path>,
+    folder: &Folder,
+    held: &dyn Fn(&PlaceId) -> bool,
+) -> Result<PlaceId, String> {
     if named.contains('/') {
-        let path = absolute(Path::new(named))?;
+        let path = absolute(Path::new(named), folder)?;
         return Ok(PlaceId::new(settled(&path).to_string_lossy().into_owned()));
     }
-    let repository = repository(repository_given)?;
+    let repository = repository_in(repository_given, folder)?;
     let own = config::flume_data().ok();
     let place = PlaceId::new(git_worktree::location(&repository, named, own.as_deref())?);
     let inside = PlaceId::new(format!("{repository}/places/{named}"));
-    if place != inside && !held(&place) && held(&inside) {
+    if place != inside && Path::new(&inside.0).is_dir() && !held(&place) && held(&inside) {
         return Ok(inside);
     }
     Ok(place)
-}
-
-/// Whether the host's store holds a place at `place`.
-fn held(place: &PlaceId) -> bool {
-    StateDir::of_host().is_ok_and(|store| store.read(place).is_some())
 }
 
 /// The base a launch naming none is cut from: the repository's default
@@ -125,14 +137,12 @@ pub fn default_base(repository: &str, fetcher: &dyn Fetcher) -> Result<String, S
         .map_err(refused)
 }
 
-/// `path` from the working directory where it is relative.
-fn absolute(path: &Path) -> Result<PathBuf, String> {
+/// `path` from `folder`, which the command runs in, where it is relative.
+pub(super) fn absolute(path: &Path, folder: &Folder) -> Result<PathBuf, String> {
     if path.is_absolute() {
         return Ok(path.to_path_buf());
     }
-    std::env::current_dir()
-        .map(|directory| directory.join(path))
-        .map_err(|error| format!("the working directory cannot be read: {error}"))
+    folder.as_ref().map(|folder| folder.join(path)).map_err(Clone::clone)
 }
 
 /// `path` with every link resolved as far as it exists, so a location is

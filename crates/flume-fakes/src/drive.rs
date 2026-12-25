@@ -799,6 +799,17 @@ impl FakeDriveStores {
         self.host.refuse_place(place, words);
     }
 
+    /// Lets go of every event of the place `place`, in each drive and in the
+    /// store of the computer.
+    pub fn forget(&self, place: &str) {
+        let stores = self.open_stores().into_iter().map(|(_, store)| store);
+        for store in stores.chain([self.host.clone()]) {
+            let state = &mut lock(&store.state);
+            state.events.retain(|event| event.place() != Some(place));
+            state.records.retain(|event| event.place() != Some(place));
+        }
+    }
+
     /// The next write of the place `place` is refused in `words`, once.
     pub fn refuse_place_once(&self, place: &str, words: &str) {
         self.refuse_place(place, Some(words));

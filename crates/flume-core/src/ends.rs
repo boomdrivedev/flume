@@ -21,9 +21,10 @@
 use crate::acts::unanswered_start;
 use crate::answer::and_list;
 use crate::joined::SharedState;
+use crate::machine::asks::requests::{KeptForEnds, StillPending};
 use crate::message::{is_message_key, sent};
 use crate::prompt::group_name;
-use crate::{Engine, Step};
+use crate::Engine;
 use flume_seams::*;
 
 /// How much of a brief's first line a notice gives.
@@ -496,34 +497,15 @@ impl Engine {
             _ => self.host.now(),
         };
         let id = PlaceId::new(format!("{}@{at}", held.place.location));
-        let now = self.host.now();
-        let kept = self.update_or_why(&held.place.id, |kept| {
-            kept.place.id = id.clone();
-            // The tidy ended every hold of the place before it kept this.
-            kept.start_holds.clear();
-            kept.phase = Phase::Tidied {
+        let kept = self.ask_or_why(
+            &held.place.id,
+            KeptForEnds {
+                id: id.clone(),
                 over: over.clone(),
                 at,
-                pending_for: pending.clone(),
-            };
-            // The made lines go with the place's folder, so none of them is
-            // kept for its ends
-            // (a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it).
-            // Its tidy ended every agent of it, so no start kept is live
-            // (one-observation-says-whether-a-starts-agent-lives).
-            for stage in &mut kept.stages {
-                if let Some(start) = stage.start.as_mut().filter(|start| !start.exited()) {
-                    start.observed = Some(Observed {
-                        observation: Observation::Exited { exit: Exit::Ended },
-                        at: now,
-                    });
-                }
-                if let Some(end) = stage.end.as_mut() {
-                    end.made.clear();
-                }
-            }
-            Step::Write(())
-        });
+                pending,
+            },
+        );
         match kept {
             Ok(Some(())) => Ok(Some(id)),
             Ok(None) => Err(format!("the place {} could not be kept for its ends", held.place.id)),
@@ -550,14 +532,7 @@ impl Engine {
         {
             return self.remove_held(id);
         }
-        self.update(id, |held| match &mut held.phase {
-            Phase::Tidied { pending_for, .. } if *pending_for != pending => {
-                *pending_for = pending.clone();
-                Step::Write(true)
-            }
-            _ => Step::Keep(false),
-        })
-        .unwrap_or(false)
+        self.ask(id, StillPending { pending }).unwrap_or(false)
     }
 
     /// The documents a place's name reads, as status and the inbox read

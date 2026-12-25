@@ -7,8 +7,11 @@
 //! as it opens any tool's store for a drive. The store syncs with the cloud
 //! where the `host.toml` that opened it names the drive, and has no backend
 //! otherwise. flume's materializers make the store's tables from the
-//! events. weir-resident keeps the store's folder, its one leader's lock,
-//! its client id and its end
+//! events. The table `place_events` keeps each event of a place whole, and
+//! a place is read as the fold of its events there, by [`Places::of`]
+//! (each-place-is-a-state-machine-built-from-its-events). weir-resident
+//! keeps the store's folder, its one leader's lock, its client id and its
+//! end
 //! (a-tool-opens-its-store-for-a-drive-through-weir-resident).
 //!
 //! The store's sync is weir-resident's health of the open store, read at
@@ -44,8 +47,8 @@
 //! (a-residents-core-stays-synchronous-behind-a-tokio-edge).
 //!
 //! A commit holds the profile's own lock while it does three things. It
-//! reads the places that its batch names, and the place of each run that
-//! its ends of runs name. It holds the batch against those places by the
+//! reads the places that its batch names, and the place of each run,
+//! question and move whose id its events give. It holds the batch against those places by the
 //! guard of a repeated commit, its answers of live controls against the
 //! controls of the store's whole log, and its takes and declines against
 //! the offers of the store's copy, its own unconfirmed events among them.
@@ -59,10 +62,9 @@
 
 use flume_events::name_of;
 use flume_seams::{
-    AnswerFacts, CloudSync, ControlFacts, Controls, DriveStore, EndedFacts, Event, HoldFacts,
-    HostRecords, LaunchFacts, LeaseFacts, MoveAnswerFacts, MoveFacts, NumberedEvent, OfferFacts, Offers,
-    PlaceFacts, Places, QuestionFacts, RoomWaitFacts, RunEndFacts, RunFacts, StageFacts, StoreSync,
-    SyncFailure, LAUNCH_AND_END_EVENTS,
+    CloudSync, ControlFacts, Controls, DriveStore, Event, HostRecords, MoveAnswerFacts, MoveFacts,
+    NumberedEvent, OfferFacts, Offers, PlaceFacts, Places, StoreSync, SyncFailure,
+    LAUNCH_AND_END_EVENTS,
 };
 use livestore::live_queries::Decoder;
 use livestore::{query_db, DbQueryDef, QueryInput, Store};
@@ -70,7 +72,7 @@ use livestore_schema::{
     Column, MaterializeError, Schema, SchemaBuilder, SqlStatement, SqlValue, Table,
 };
 use serde_json::{Map, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 use tokio::runtime::Handle;
 use tokio_util::sync::CancellationToken;
@@ -553,15 +555,24 @@ impl DriveStore for LiveStoreDrive {
         Ok(self.places_of(&BTreeSet::from([id.to_string()]))?.pop())
     }
 
-    /// The place's rows of `place_events`, in one query.
+    /// The place's events of version 10, with flume's answers of its moves
+    /// and of its live controls, among its rows of `place_events`, in one
+    /// query.
     fn events_of(&self, place: &str) -> Result<Vec<Event>, String> {
-        place_events(&self.store()?, place)?
-            .into_iter()
-            .map(|(name, args)| {
-                Event::read(&name, args)
-                    .map_err(|refused| format!("flume's store {} holds {refused}", self.open.id()))
-            })
-            .collect()
+        let mut events = vec![];
+        for (name, args) in place_events(&self.store()?, place)? {
+            let event = Event::read(&name, args)
+                .map_err(|refused| format!("flume's store {} holds {refused}", self.open.id()))?;
+            if event.version() == DECIDED
+                || matches!(
+                    event,
+                    Event::MoveAnswered(_) | Event::LiveControlAnswered(_)
+                )
+            {
+                events.push(event);
+            }
+        }
+        Ok(events)
     }
 
     /// Each move with no answer, in one query of the moves.
@@ -591,8 +602,8 @@ impl DriveStore for LiveStoreDrive {
     ///
     /// - each place that the batch names
     /// - the place of each run that the batch's ends of runs name
-    /// - the place that holds each id that the batch's questions and moves
-    ///   are made under
+    /// - the place that holds each id that the batch's runs, questions and
+    ///   moves are made under
     ///
     /// Then commits the checked input of each event that the guard takes
     /// through weir-resident, whose commit holds each to the store as the
@@ -626,17 +637,16 @@ impl DriveStore for LiveStoreDrive {
         // Find the place in the whole store that each id of the batch names.
         // So the guard sees a run, a question or a move of another place.
         for event in events {
-            match event {
-                Event::StageEnded(ended) => named.extend(place_of_run(&store, &ended.run_id)?),
-                Event::V2StageEnded(ended) => {
-                    named.extend(place_of_run(&store, &ended.run_id)?);
-                }
-                Event::QuestionAsked(asked) => {
-                    named.extend(place_of(&store, "questions", &asked.id)?);
-                }
-                Event::MoveMade(made) => named.extend(place_of(&store, "moves", &made.id)?),
-                _ => {}
-            }
+            let id: &str = match event {
+                Event::StageStarted(started) => &started.run_id,
+                Event::V8StageStarted(started) => &started.run_id,
+                Event::StageEnded(ended) => &ended.run_id,
+                Event::V2StageEnded(ended) => &ended.run_id,
+                Event::QuestionAsked(asked) => &asked.id,
+                Event::MoveMade(made) => &made.id,
+                _ => continue,
+            };
+            named.extend(places_of_id(&store, id)?);
         }
         let held = places(&store, Some(&named))?;
         let mut taken = Places::admit(events, &held)?;
@@ -801,101 +811,6 @@ fn sync_of(health: SyncHealth) -> StoreSync {
 
 // ---- the store's tables, and what each event makes of them ----
 
-/// A place's launch, and its end once the place ended. A launch of version
-/// 3 also gives the place's stream and its priority at the launch,
-/// `launch_stream` and `launch_priority`; `stream` is the place's stream
-/// now, which a live control's move sets at its first answer where done,
-/// else its launch's; `priority` is the place's priority now, its newest
-/// change's, else its launch's. A launch of version 1 gives none of them
-/// (flumes-store-records-each-wait-for-room-and-each-priority,
-/// a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents).
-fn places_table() -> Table {
-    Table::new("places")
-        .column(Column::text("id").primary_key())
-        .column(Column::text("lease_launch").nullable())
-        .column(Column::integer("lease_number").nullable())
-        .column(Column::text("name"))
-        .column(Column::text("kind"))
-        .column(Column::text("repository").nullable())
-        .column(Column::text("branch"))
-        .column(Column::text("base"))
-        .column(Column::text("launched_at"))
-        .column(Column::text("ended_outcome").nullable())
-        .column(Column::text("ended_commit").nullable())
-        .column(Column::text("ended_at").nullable())
-        .column(Column::text("launch_stream").nullable())
-        .column(Column::text("stream").nullable())
-        .column(Column::integer("launch_priority").nullable())
-        .column(Column::integer("priority").nullable())
-}
-
-/// Each wait for room of a place's stage: its place, its stage, when flume
-/// first read it, and when its end was read, null while it stands open. A
-/// wait is unique by its place, stage and begin, and a stage waits once at a
-/// time (flumes-store-records-each-wait-for-room-and-each-priority).
-fn room_waits_table() -> Table {
-    Table::new("room_waits")
-        .column(Column::text("place"))
-        .column(Column::text("stage"))
-        .column(Column::text("began_at"))
-        .column(Column::text("ended_at").nullable())
-        .unique_index("waits_of_a_stage", &["place", "stage", "began_at"])
-}
-
-/// Each run of a place's stage. A run is unique by its id, and by its
-/// place, stage and number
-/// (a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone).
-fn stage_starts_table() -> Table {
-    Table::new("stage_starts")
-        .column(Column::text("run_id"))
-        .column(Column::text("place"))
-        .column(Column::text("stage"))
-        .column(Column::integer("run"))
-        .column(Column::text("started_at"))
-        .unique_index("runs_by_id", &["run_id"])
-        .unique_index("runs_of_a_stage", &["place", "stage", "run"])
-}
-
-/// Each end of a run, unique by its run and its number.
-fn stage_ends_table() -> Table {
-    Table::new("stage_ends")
-        .column(Column::text("run_id"))
-        .column(Column::integer("end"))
-        .column(Column::text("outcome"))
-        .column(Column::text("ended_at"))
-        .unique_index("ends_of_a_run", &["run_id", "end"])
-}
-
-/// Each question of a place, by its key. A row holds:
-///
-/// - the question's id, unique in the table
-///   (a-rail-item-is-ordered-by-its-questions-time-ordered-id)
-/// - its stage, words and addressee, as asked or as its words changed since
-/// - its time
-/// - its moves now, as JSON text
-/// - the last hold put on it, and when that hold ended
-/// - the answer that flume took
-fn questions_table() -> Table {
-    Table::new("questions")
-        .column(Column::text("place"))
-        .column(Column::text("question"))
-        .column(Column::text("id"))
-        .column(Column::text("stage").nullable())
-        .column(Column::text("words").nullable())
-        .column(Column::text("addressee").nullable())
-        .column(Column::text("asked_at"))
-        .column(Column::text("moves"))
-        .column(Column::text("hold_words").nullable())
-        .column(Column::text("hold_by").nullable())
-        .column(Column::text("hold_at").nullable())
-        .column(Column::text("hold_ended_at").nullable())
-        .column(Column::text("answer_words").nullable())
-        .column(Column::text("answer_by").nullable())
-        .column(Column::text("answer_at").nullable())
-        .unique_index("questions_of_a_place", &["place", "question"])
-        .unique_index("questions_by_id", &["id"])
-}
-
 /// Each member's move, by its id. A row holds the move's place, its
 /// question's id, the move, its words, who made it and when, and flume's
 /// answer (a-members-move-on-a-places-question-is-an-event-in-flumes-store).
@@ -962,8 +877,8 @@ fn leases_table() -> Table {
 /// that the act names, the priority that a reprioritise asks, each null
 /// where the act names none, and its time. A control's first ask makes its
 /// row (a-live-control-is-the-clouds-on-every-host). A move, the one act
-/// that names both a stream and a place, gives its stream to its place's
-/// row at its first answer, where done.
+/// that names both a stream and a place, gives its place its stream at its
+/// first answer, where done, as the fold of the place's events reads it.
 fn controls_table() -> Table {
     Table::new("controls")
         .column(Column::text("id").primary_key())
@@ -1016,7 +931,9 @@ fn statement(sql: &str, binds: Vec<SqlValue>) -> SqlStatement {
 type Made = Result<Vec<SqlStatement>, MaterializeError>;
 
 /// Every event of a place, whole and in the store's order: what a place's
-/// state is built from
+/// state is built from. A row also holds the id of the run, the question or
+/// the move that its event makes, null for any other event, so an event
+/// that gives that id alone finds its place
 /// (each-place-is-a-state-machine-built-from-its-events).
 fn place_events_table() -> Table {
     Table::new("place_events")
@@ -1024,80 +941,51 @@ fn place_events_table() -> Table {
         .column(Column::text("place"))
         .column(Column::text("name"))
         .column(Column::text("args"))
+        .column(Column::text("makes").nullable())
         .index("events_of_a_place", &["place", "n"])
+        .index("events_by_what_they_make", &["makes"])
+}
+
+/// The JSON text of `event`'s arguments, as `place_events` keeps it.
+fn args_of<E: serde::Serialize>(event: &E) -> Result<String, MaterializeError> {
+    serde_json::to_string(event).map_err(|error| MaterializeError::Other(error.to_string()))
 }
 
 /// The row that keeps `event` whole among those of `place`.
 fn kept<E: livestore_schema::Event + serde::Serialize>(place: &str, event: &E) -> Made {
-    let args =
-        serde_json::to_string(event).map_err(|error| MaterializeError::Other(error.to_string()))?;
     Ok(vec![statement(
         r#"insert into "place_events" ("place", "name", "args") values (?, ?, ?)"#,
-        vec![text(place), text(E::NAME), text(&args)],
+        vec![text(place), text(E::NAME), text(&args_of(event)?)],
     )])
 }
 
-fn lease_of(lease: &flume_events::v1::Lease) -> (SqlValue, SqlValue) {
-    match &lease.0 {
-        Some(lease) => (text(&lease.launch), number(lease.number)),
-        None => (SqlValue::Null, SqlValue::Null),
-    }
-}
-
-fn lease_of_v3(lease: &flume_events::v3::Lease) -> (SqlValue, SqlValue) {
-    match &lease.0 {
-        Some(lease) => (text(&lease.launch), number(lease.number)),
-        None => (SqlValue::Null, SqlValue::Null),
-    }
-}
-
-/// The row of a run's start, of either version.
-fn stage_started(
-    run_id: &str,
+/// The row that keeps `event` whole among those of `place`, with `id`, the
+/// id of the run, the question or the move that the event makes.
+fn kept_making<E: livestore_schema::Event + serde::Serialize>(
     place: &str,
-    stage: &str,
-    run: i64,
-    started_at: &str,
-) -> SqlStatement {
-    statement(
-        r#"insert into "stage_starts" ("run_id", "place", "stage", "run", "started_at")
-           select ?, ?, ?, ?, ? where exists (select 1 from "places" where "id" = ?)
-             and ? = 1 + (select count(*) from "stage_starts"
-                          where "place" = ? and "stage" = ?)
-           on conflict do nothing"#,
+    id: &str,
+    event: &E,
+) -> Made {
+    Ok(vec![statement(
+        r#"insert into "place_events" ("place", "name", "args", "makes") values (?, ?, ?, ?)"#,
         vec![
-            text(run_id),
             text(place),
-            text(stage),
-            number(run),
-            text(started_at),
-            text(place),
-            number(run),
-            text(place),
-            text(stage),
+            text(E::NAME),
+            text(&args_of(event)?),
+            text(id),
         ],
-    )
+    )])
 }
 
-/// The row that an end of a run takes, from either version's `StageEnded`.
-/// The end takes its row only where it is one past the run's last end and
-/// its run stands. Any other end changes nothing.
-fn stage_ended(run_id: &str, end: i64, outcome: SqlValue, ended_at: &str) -> SqlStatement {
-    statement(
-        r#"insert into "stage_ends" ("run_id", "end", "outcome", "ended_at")
-           select ?, ?, ?, ? where exists (select 1 from "stage_starts" where "run_id" = ?)
-             and ? = 1 + (select count(*) from "stage_ends" where "run_id" = ?)
-           on conflict do nothing"#,
-        vec![
-            text(run_id),
-            number(end),
-            outcome,
-            text(ended_at),
-            text(run_id),
-            number(end),
-            text(run_id),
-        ],
-    )
+/// The row that keeps `event`, an end of the run `run_id`, whole among those
+/// of the place whose event starts the run. The event names no place, and an
+/// end of a run that no event starts makes no row.
+fn kept_of_run<E: livestore_schema::Event + serde::Serialize>(run_id: &str, event: &E) -> Made {
+    Ok(vec![statement(
+        r#"insert into "place_events" ("place", "name", "args")
+           select distinct "place", ?, ? from "place_events" where "makes" = ?"#,
+        vec![text(E::NAME), text(&args_of(event)?), text(run_id)],
+    )])
 }
 
 /// flume's store as each store opens: every version of the pinned schema,
@@ -1184,6 +1072,16 @@ const REGISTERED: &str = r#"select "place" from "place_events" as "last"
                           and "later"."name" in (?, ?))
      order by "place""#;
 
+/// The version that places are decided in.
+const DECIDED: u32 = 10;
+
+/// The names of a place's launches that the fold makes a place of.
+const LAUNCHES: [&str; 3] = [
+    name_of::<flume_events::v1::PlaceLaunched>(),
+    name_of::<flume_events::v3::PlaceLaunched>(),
+    name_of::<flume_events::v10::PlaceLaunched>(),
+];
+
 /// The name of a live control's ask, which the profile reads from the
 /// store's log in its settled order.
 const ASKED: &str = name_of::<flume_events::v1::LiveControlAsked>();
@@ -1222,9 +1120,10 @@ const OFFER_EVENTS: [&str; 3] = [
 /// The schema of flume's store, as LiveStore keeps it. The schema holds
 /// every event that flume-events names, since LiveStore skips an event it
 /// does not know. It also holds the tables and the materializer of each
-/// event. Each materializer writes what `Places::apply` gives for its
-/// event. A delivery's events and a decline write no table, the store's log
-/// alone holding them, and neither does an event that flume does nothing of
+/// event. Each event that `Places::apply` reads of a place is kept whole in
+/// `place_events`, under its place's id. A delivery's events and a decline
+/// write no table, the store's log alone holding them, and neither does an
+/// event that flume does nothing of
 /// (each-event-of-a-place-holds-its-own-facts). It is given unbuilt, as
 /// weir-resident's opening takes it, so that weir adds the table that names
 /// the build filling the store's tables
@@ -1232,255 +1131,43 @@ const OFFER_EVENTS: [&str; 3] = [
 pub fn schema() -> SchemaBuilder {
     use flume_events::{v1, v10, v2, v3, v4, v5, v6, v7, v8, v9};
     Schema::builder()
-        .table(places_table())
-        .table(room_waits_table())
-        .table(stage_starts_table())
-        .table(stage_ends_table())
-        .table(questions_table())
         .table(moves_table())
         .table(offers_table())
         .table(leases_table())
         .table(controls_table())
         .table(control_answers_table())
         .table(place_events_table())
-        // A place's first launch makes its row, and the store keeps the
-        // row. A launch again changes nothing.
-        .materialize::<v1::PlaceLaunched, _>(|e, _| -> Made {
-            let (launch, number_) = lease_of(&e.lease);
-            Ok(vec![statement(
-                r#"insert into "places" ("id", "lease_launch", "lease_number", "name", "kind",
-                     "repository", "branch", "base", "launched_at")
-                   values (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                   on conflict ("id") do nothing"#,
-                vec![
-                    text(&e.place),
-                    launch,
-                    number_,
-                    text(&e.name),
-                    text(&e.kind),
-                    maybe(e.repository.as_deref()),
-                    text(&e.branch),
-                    text(&e.base),
-                    text(&e.launched_at),
-                ],
-            )])
-        })
-        // A launch of version 3 makes the place's row as version 1's does,
-        // with its stream and its priority, each as its launch's and its own.
-        .materialize::<v3::PlaceLaunched, _>(|e, _| -> Made {
-            let (launch, number_) = lease_of_v3(&e.lease);
-            Ok(vec![statement(
-                r#"insert into "places" ("id", "lease_launch", "lease_number", "name", "kind",
-                     "repository", "branch", "base", "launched_at", "launch_stream", "stream",
-                     "launch_priority", "priority")
-                   values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                   on conflict ("id") do nothing"#,
-                vec![
-                    text(&e.place),
-                    launch,
-                    number_,
-                    text(&e.name),
-                    text(&e.kind),
-                    maybe(e.repository.as_deref()),
-                    text(&e.branch),
-                    text(&e.base),
-                    text(&e.launched_at),
-                    text(&e.stream),
-                    text(&e.stream),
-                    number(e.priority),
-                    number(e.priority),
-                ],
-            )])
-        })
-        // A place's first end sets the end in its row, and ends each of its
-        // waits that stands open at the end's time, so no wait outlives its
-        // place. An end again changes nothing.
-        .materialize::<v1::PlaceEnded, _>(|e, _| -> Made {
-            Ok(vec![
-                statement(
-                    r#"update "room_waits" set "ended_at" = ?
-                       where "place" = ? and "ended_at" is null
-                         and exists (select 1 from "places"
-                                     where "id" = ? and "ended_outcome" is null)"#,
-                    vec![text(&e.ended_at), text(&e.place), text(&e.place)],
-                ),
-                statement(
-                    r#"update "places" set "ended_outcome" = ?, "ended_commit" = ?, "ended_at" = ?
-                       where "id" = ? and "ended_outcome" is null"#,
-                    vec![
-                        word(&e.outcome),
-                        maybe(e.commit.as_deref()),
-                        text(&e.ended_at),
-                        text(&e.place),
-                    ],
-                ),
-            ])
-        })
-        // A change of a place's priority sets its priority now.
-        .materialize::<v3::PlacePriorityChanged, _>(|e, _| -> Made {
-            Ok(vec![statement(
-                r#"update "places" set "priority" = ? where "id" = ?"#,
-                vec![number(e.priority), text(&e.place)],
-            )])
-        })
-        // A wait's begin takes its row where its place stands with no end
-        // and its stage has no wait open. Any other begin changes nothing.
-        .materialize::<v3::RoomWaitBegan, _>(|e, _| -> Made {
-            Ok(vec![statement(
-                r#"insert into "room_waits" ("place", "stage", "began_at")
-                   select ?, ?, ? where exists (select 1 from "places"
-                                                where "id" = ? and "ended_outcome" is null)
-                     and not exists (select 1 from "room_waits"
-                                     where "place" = ? and "stage" = ? and "ended_at" is null)
-                   on conflict do nothing"#,
-                vec![
-                    text(&e.place),
-                    text(&e.stage),
-                    text(&e.began_at),
-                    text(&e.place),
-                    text(&e.place),
-                    text(&e.stage),
-                ],
-            )])
-        })
-        // A wait's end ends its stage's open wait at its time.
-        .materialize::<v3::RoomWaitEnded, _>(|e, _| -> Made {
-            Ok(vec![statement(
-                r#"update "room_waits" set "ended_at" = ?
-                   where "place" = ? and "stage" = ? and "ended_at" is null"#,
-                vec![text(&e.ended_at), text(&e.place), text(&e.stage)],
-            )])
-        })
-        // A run of a place that stands takes its row only where it is one
-        // past the stage's last run. Its id must also name no run held. Any
-        // other run changes nothing. A start of version 8 does the same: what
-        // it runs is in the store's log alone.
-        .materialize::<v1::StageStarted, _>(|e, _| -> Made {
-            Ok(vec![stage_started(
-                &e.run_id,
-                &e.place,
-                &e.stage,
-                e.run,
-                &e.started_at,
-            )])
-        })
-        .materialize::<v8::StageStarted, _>(|e, _| -> Made {
-            Ok(vec![stage_started(
-                &e.run_id,
-                &e.place,
-                &e.stage,
-                e.run,
-                &e.started_at,
-            )])
-        })
-        // An end of a run that stands takes its row where it is one past the
-        // run's last end. Any other end changes nothing.
-        .materialize::<v1::StageEnded, _>(|e, _| -> Made {
-            Ok(vec![stage_ended(
-                &e.run_id,
-                e.end,
-                word(&e.outcome),
-                &e.ended_at,
-            )])
-        })
-        // The end of a command stage's failed run does the same. Only
-        // version 2 holds that end.
-        .materialize::<v2::StageEnded, _>(|e, _| -> Made {
-            Ok(vec![stage_ended(
-                &e.run_id,
-                e.end,
-                word(&e.outcome),
-                &e.ended_at,
-            )])
-        })
-        // A question of a place that stands takes its row once, by its key.
-        // Asking the question again changes nothing.
-        .materialize::<v1::QuestionAsked, _>(|e, _| -> Made {
-            let moves = serde_json::to_string(&e.moves)
-                .map_err(|error| MaterializeError::Other(error.to_string()))?;
-            Ok(vec![statement(
-                r#"insert into "questions" ("place", "question", "id", "stage", "words",
-                     "addressee", "asked_at", "moves")
-                   select ?, ?, ?, ?, ?, ?, ?, ? where exists (select 1 from "places" where "id" = ?)
-                   on conflict do nothing"#,
-                vec![
-                    text(&e.place),
-                    text(&e.question),
-                    text(&e.id),
-                    maybe(e.stage.as_deref()),
-                    maybe(e.words.as_deref()),
-                    maybe(e.addressee.as_deref()),
-                    text(&e.asked_at),
-                    text(&moves),
-                    text(&e.place),
-                ],
-            )])
-        })
-        // A question's first answer sets the answer in its row, by the
-        // question's id. An answer again changes nothing.
-        .materialize::<v1::QuestionAnswered, _>(|e, _| -> Made {
-            Ok(vec![statement(
-                r#"update "questions" set "answer_words" = ?, "answer_by" = ?, "answer_at" = ?
-                   where "id" = ? and "place" = ? and "answer_at" is null"#,
-                vec![
-                    text(&e.words),
-                    maybe(e.by.as_deref()),
-                    text(&e.at),
-                    text(&e.question),
-                    text(&e.place),
-                ],
-            )])
-        })
-        // A hold on a question sets the hold in its row, by the question's
-        // id. The hold replaces any hold before it, and stands.
-        .materialize::<v1::QuestionHeld, _>(|e, _| -> Made {
-            Ok(vec![statement(
-                r#"update "questions" set "hold_words" = ?, "hold_by" = ?, "hold_at" = ?,
-                     "hold_ended_at" = null
-                   where "id" = ? and "place" = ?"#,
-                vec![
-                    text(&e.words),
-                    maybe(e.by.as_deref()),
-                    text(&e.at),
-                    text(&e.question),
-                    text(&e.place),
-                ],
-            )])
-        })
-        // The end of a question's hold sets when the hold ended, by the
-        // question's id, where a hold stands.
-        .materialize::<v1::QuestionHoldEnded, _>(|e, _| -> Made {
-            Ok(vec![statement(
-                r#"update "questions" set "hold_ended_at" = ?
-                   where "id" = ? and "place" = ? and "hold_at" is not null
-                     and "hold_ended_at" is null"#,
-                vec![text(&e.at), text(&e.question), text(&e.place)],
-            )])
-        })
-        // A change of a question's words sets the words in its row, by the
-        // question's id.
-        .materialize::<v1::QuestionWordsChanged, _>(|e, _| -> Made {
-            Ok(vec![statement(
-                r#"update "questions" set "words" = ? where "id" = ? and "place" = ?"#,
-                vec![text(&e.words), text(&e.question), text(&e.place)],
-            )])
-        })
-        // A change of a question's moves sets the moves in its row, by the
-        // question's id.
-        .materialize::<v1::QuestionMovesChanged, _>(|e, _| -> Made {
-            let moves = serde_json::to_string(&e.moves)
-                .map_err(|error| MaterializeError::Other(error.to_string()))?;
-            Ok(vec![statement(
-                r#"update "questions" set "moves" = ? where "id" = ? and "place" = ?"#,
-                vec![text(&moves), text(&e.question), text(&e.place)],
-            )])
-        })
-        // A move of a place that stands takes its row once, by its id.
+        // Each event of a place takes its row of `place_events`, and the
+        // fold says what each changes. A run's start and a question's ask
+        // also give the id that they make.
+        .materialize::<v1::PlaceLaunched, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v3::PlaceLaunched, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v1::PlaceEnded, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v3::PlacePriorityChanged, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v3::RoomWaitBegan, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v3::RoomWaitEnded, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v1::StageStarted, _>(|e, _| kept_making(&e.place, &e.run_id, &e))
+        .materialize::<v8::StageStarted, _>(|e, _| kept_making(&e.place, &e.run_id, &e))
+        // An end of a run of versions 1 and 2 names its place only through
+        // its run.
+        .materialize::<v1::StageEnded, _>(|e, _| kept_of_run(&e.run_id, &e))
+        .materialize::<v2::StageEnded, _>(|e, _| kept_of_run(&e.run_id, &e))
+        .materialize::<v1::QuestionAsked, _>(|e, _| kept_making(&e.place, &e.id, &e))
+        .materialize::<v1::QuestionAnswered, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v1::QuestionHeld, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v1::QuestionHoldEnded, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v1::QuestionWordsChanged, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v1::QuestionMovesChanged, _>(|e, _| kept(&e.place, &e))
+        // A move is kept among its place's events. A move of a place that is
+        // launched also takes its row of `moves` once, by its id.
         .materialize::<v1::MoveMade, _>(|e, _| -> Made {
-            Ok(vec![statement(
+            let mut made = kept_making(&e.place, &e.id, &e)?;
+            made.push(statement(
                 r#"insert into "moves" ("id", "place", "question", "move", "words", "by",
                      "made_at")
-                   select ?, ?, ?, ?, ?, ?, ? where exists (select 1 from "places" where "id" = ?)
+                   select ?, ?, ?, ?, ?, ?, ?
+                    where exists (select 1 from "place_events"
+                                   where "place" = ? and "name" in (?, ?, ?))
                    on conflict ("id") do nothing"#,
                 vec![
                     text(&e.id),
@@ -1491,8 +1178,12 @@ pub fn schema() -> SchemaBuilder {
                     text(&e.by),
                     text(&e.made_at),
                     text(&e.place),
+                    text(LAUNCHES[0]),
+                    text(LAUNCHES[1]),
+                    text(LAUNCHES[2]),
                 ],
-            )])
+            ));
+            Ok(made)
         })
         // A move's first answer sets the answer in its row. An answer again
         // changes nothing.
@@ -1593,7 +1284,7 @@ pub fn schema() -> SchemaBuilder {
         .materialize::<v10::PromptReceived, _>(|e, _| kept(&e.place, &e))
         .materialize::<v10::PromptSent, _>(|e, _| kept(&e.place, &e))
         .materialize::<v10::QuestionAnswered, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::QuestionAsked, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::QuestionAsked, _>(|e, _| kept_making(&e.place, &e.id, &e))
         .materialize::<v10::ReadinessStepFinished, _>(|e, _| kept(&e.place, &e))
         .materialize::<v10::RetryRequested, _>(|e, _| kept(&e.place, &e))
         .materialize::<v10::RoleWakeFailed, _>(|e, _| kept(&e.place, &e))
@@ -1611,7 +1302,7 @@ pub fn schema() -> SchemaBuilder {
         .materialize::<v10::StageRecovered, _>(|e, _| kept(&e.place, &e))
         .materialize::<v10::StageRefused, _>(|e, _| kept(&e.place, &e))
         .materialize::<v10::StageResumed, _>(|e, _| kept(&e.place, &e))
-        .materialize::<v10::StageStarted, _>(|e, _| kept(&e.place, &e))
+        .materialize::<v10::StageStarted, _>(|e, _| kept_making(&e.place, &e.run_id, &e))
         .materialize::<v10::StageStopped, _>(|e, _| kept(&e.place, &e))
         .materialize::<v10::StageStuck, _>(|e, _| kept(&e.place, &e))
         .materialize::<v10::StartSettingsDiffered, _>(|e, _| kept(&e.place, &e))
@@ -1651,7 +1342,9 @@ pub fn schema() -> SchemaBuilder {
             )])
         })
         // A control's first ask makes its row, with what its act names. An
-        // ask again changes nothing.
+        // ask again changes nothing there. The ask of a place's control is
+        // also kept among the place's events, whose fold reads a move's
+        // stream from it.
         .materialize::<v1::LiveControlAsked, _>(|e, _| -> Made {
             let act = serde_json::to_string(&e.control)
                 .map_err(|error| MaterializeError::Other(error.to_string()))?;
@@ -1666,52 +1359,48 @@ pub fn schema() -> SchemaBuilder {
                     (text(stream), text(place), SqlValue::Null)
                 }
             };
-            Ok(vec![statement(
+            let mut made = match &e.control {
+                v1::ControlAct::Reprioritise { place, .. }
+                | v1::ControlAct::Move { place, .. } => kept(place, &e)?,
+                _ => vec![],
+            };
+            made.push(statement(
                 r#"insert into "controls" ("id", "act", "stream", "place", "priority", "asked_at")
                    values (?, ?, ?, ?, ?, ?)
                    on conflict ("id") do nothing"#,
                 vec![text(&e.id), text(&act), stream, place, priority, text(&e.at)],
-            )])
+            ));
+            Ok(made)
         })
         // A host's first answer of a control makes its row, the host as the
         // empty text where none; an answer again of the host changes
-        // nothing. A move's first answer, where done, first sets its place's
-        // stream to the move's, as the fold does; every other answer changes
-        // no place
+        // nothing there. An answer of a place's control is also kept among
+        // the events of the place that its ask names, whose fold gives the
+        // place the stream of a move at its first answer, where done
         // (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents).
         .materialize::<v1::LiveControlAnswered, _>(|e, _| -> Made {
             let host = e.host.as_deref().unwrap_or_default();
-            let args = serde_json::to_string(&e)
-                .map_err(|error| MaterializeError::Other(error.to_string()))?;
-            let mut made = vec![statement(
-                r#"insert into "place_events" ("place", "name", "args")
-                   select "place", ?, ? from "controls"
-                    where "id" = ? and "place" is not null"#,
-                vec![text(ANSWERED), text(&args), text(&e.id)],
-            )];
-            if e.done {
-                made.push(statement(
-                    r#"update "places"
-                          set "stream" = (select "stream" from "controls" where "id" = ?)
-                        where "id" = (select "place" from "controls"
-                                       where "id" = ? and "stream" is not null)
-                          and not exists (select 1 from "control_answers" where "control" = ?)"#,
-                    vec![text(&e.id), text(&e.id), text(&e.id)],
-                ));
-            }
-            made.push(statement(
-                r#"insert into "control_answers" ("control", "host", "done", "words", "at")
-                   values (?, ?, ?, ?, ?)
-                   on conflict do nothing"#,
-                vec![
-                    text(&e.id),
-                    text(host),
-                    number(i64::from(e.done)),
-                    maybe(e.words.as_deref()),
-                    text(&e.at),
-                ],
-            ));
-            Ok(made)
+            let args = args_of(&e)?;
+            Ok(vec![
+                statement(
+                    r#"insert into "place_events" ("place", "name", "args")
+                       select "place", ?, ? from "controls"
+                        where "id" = ? and "place" is not null"#,
+                    vec![text(ANSWERED), text(&args), text(&e.id)],
+                ),
+                statement(
+                    r#"insert into "control_answers" ("control", "host", "done", "words", "at")
+                       values (?, ?, ?, ?, ?)
+                       on conflict do nothing"#,
+                    vec![
+                        text(&e.id),
+                        text(host),
+                        number(i64::from(e.done)),
+                        maybe(e.words.as_deref()),
+                        text(&e.at),
+                    ],
+                ),
+            ])
         })
 }
 
@@ -1762,7 +1451,7 @@ pub fn host_schema() -> SchemaBuilder {
         .materialize::<host::WatchStarted, _>(|_, _| -> Made { Ok(vec![]) })
 }
 
-// ---- the places, read from the tables ----
+// ---- the places and the moves, read from the tables ----
 
 fn rows(store: &Store, sql: &str, binds: &[SqlValue]) -> Result<Vec<Map<String, Value>>, String> {
     store
@@ -1774,12 +1463,16 @@ fn field(row: &Map<String, Value>, name: &str) -> Option<String> {
     row.get(name).and_then(Value::as_str).map(str::to_string)
 }
 
-fn whole(row: &Map<String, Value>, name: &str) -> Option<i64> {
-    row.get(name).and_then(Value::as_i64)
-}
-
 fn needed(row: &Map<String, Value>, name: &str) -> Result<String, String> {
     field(row, name).ok_or_else(|| format!("flume's store holds a row with no {name}: {row:?}"))
+}
+
+/// The event that a row of `place_events` keeps, its name with its
+/// arguments.
+fn event_in(row: &Map<String, Value>) -> Result<(String, Value), String> {
+    let args = serde_json::from_str(&needed(row, "args")?)
+        .map_err(|error| format!("flume's store holds an event that is no JSON: {error}"))?;
+    Ok((needed(row, "name")?, args))
 }
 
 /// Each event that the table `place_events` keeps of `place`, its name with
@@ -1791,33 +1484,21 @@ fn place_events(store: &Store, place: &str) -> Result<Vec<(String, Value)>, Stri
         &[text(place)],
     )?
     .iter()
-    .map(|row| {
-        let args = serde_json::from_str(&needed(row, "args")?)
-            .map_err(|error| format!("flume's store holds an event that is no JSON: {error}"))?;
-        Ok((needed(row, "name")?, args))
-    })
+    .map(event_in)
     .collect()
 }
 
-/// The id of the place of the run `run_id`, where the store holds the run.
-fn place_of_run(store: &Store, run_id: &str) -> Result<Option<String>, String> {
-    let rows = rows(
+/// The id of each place whose event makes the run, the question or the move
+/// of the id `id`: one place, or none where the store holds no such event.
+fn places_of_id(store: &Store, id: &str) -> Result<Vec<String>, String> {
+    rows(
         store,
-        r#"select "place" from "stage_starts" where "run_id" = ?"#,
-        &[text(run_id)],
-    )?;
-    Ok(rows.first().and_then(|row| field(row, "place")))
-}
-
-/// The place of the row with the id `id` in the table `table`, `questions`
-/// or `moves`, where the store holds that row.
-fn place_of(store: &Store, table: &str, id: &str) -> Result<Option<String>, String> {
-    let rows = rows(
-        store,
-        &format!(r#"select "place" from "{table}" where "id" = ?"#),
+        r#"select distinct "place" from "place_events" where "makes" = ?"#,
         &[text(id)],
-    )?;
-    Ok(rows.first().and_then(|row| field(row, "place")))
+    )?
+    .iter()
+    .map(|row| needed(row, "place"))
+    .collect()
 }
 
 /// A move as its row in `moves` holds it, with its answer once it has one.
@@ -1847,241 +1528,51 @@ fn move_of(row: &Map<String, Value>) -> Result<MoveFacts, String> {
     })
 }
 
-/// The condition that a row's `column` is one of the ids bound as one text,
-/// a JSON list. So a query's text is the same however many ids it is asked
-/// for.
-fn one_of(column: &str) -> String {
-    format!("{column} in (select value from json_each(?))")
-}
-
-/// Each row that `sql` gives for the places of `ids`, read by `read`, by
-/// the row's place, a place's rows in the query's order.
-fn by_place<T>(
-    store: &Store,
-    sql: &str,
-    ids: &[SqlValue],
-    read: impl Fn(&Map<String, Value>) -> Result<T, String>,
-) -> Result<BTreeMap<String, Vec<T>>, String> {
-    let mut by: BTreeMap<String, Vec<T>> = BTreeMap::new();
-    for row in rows(store, sql, ids)? {
-        by.entry(needed(&row, "place")?)
-            .or_default()
-            .push(read(&row)?);
-    }
-    Ok(by)
-}
-
-/// The stages of each place of `ids`, by the place, in order of their
-/// names, each with its runs. Each run comes with its ends, in order of
-/// their numbers.
-fn stages_of(store: &Store, ids: &[SqlValue]) -> Result<BTreeMap<String, Vec<StageFacts>>, String> {
-    // Read every end of the places' runs in one query, by the run's id.
-    let mut ends: BTreeMap<String, Vec<RunEndFacts>> = BTreeMap::new();
-    for end in rows(
-        store,
-        &format!(
-            r#"select "stage_ends".* from "stage_ends" join "stage_starts" on "stage_starts"."run_id" = "stage_ends"."run_id" where {} order by "stage_ends"."run_id", "stage_ends"."end""#,
-            one_of(r#""stage_starts"."place""#)
-        ),
-        ids,
-    )? {
-        ends.entry(needed(&end, "run_id")?)
-            .or_default()
-            .push(RunEndFacts {
-                end: whole(&end, "end").unwrap_or_default(),
-                outcome: needed(&end, "outcome")?,
-                ended_at: needed(&end, "ended_at")?,
-            });
-    }
-    let mut by: BTreeMap<String, Vec<StageFacts>> = BTreeMap::new();
-    for row in rows(
-        store,
-        &format!(
-            r#"select * from "stage_starts" where {} order by "place", "stage", "run""#,
-            one_of(r#""place""#)
-        ),
-        ids,
-    )? {
-        let run_id = needed(&row, "run_id")?;
-        let ends = ends.remove(&run_id).unwrap_or_default();
-        let run = RunFacts {
-            run_id,
-            run: whole(&row, "run").unwrap_or_default(),
-            started_at: needed(&row, "started_at")?,
-            ends,
-        };
-        let name = needed(&row, "stage")?;
-        let stages = by.entry(needed(&row, "place")?).or_default();
-        match stages.last_mut() {
-            Some(stage) if stage.name == name => stage.runs.push(run),
-            _ => stages.push(StageFacts {
-                name,
-                runs: vec![run],
-            }),
-        }
-    }
-    Ok(by)
-}
-
-/// A wait for room as its row in `room_waits` holds it, with its end once
-/// it ended.
-fn wait_of(row: &Map<String, Value>) -> Result<RoomWaitFacts, String> {
-    Ok(RoomWaitFacts {
-        stage: needed(row, "stage")?,
-        began_at: needed(row, "began_at")?,
-        ended_at: field(row, "ended_at"),
-    })
-}
-
-/// A question as its row in `questions` holds it, with its last hold and
-/// its answer.
-fn question_of(question: &Map<String, Value>) -> Result<QuestionFacts, String> {
-    let answer = match (
-        field(question, "answer_words"),
-        field(question, "answer_at"),
-    ) {
-        (Some(words), Some(at)) => Some(AnswerFacts {
-            words,
-            by: field(question, "answer_by"),
-            at,
-        }),
-        _ => None,
-    };
-    let hold = match (field(question, "hold_words"), field(question, "hold_at")) {
-        (Some(words), Some(at)) => Some(HoldFacts {
-            words,
-            by: field(question, "hold_by"),
-            at,
-            ended: field(question, "hold_ended_at"),
-        }),
-        _ => None,
-    };
-    let moves = needed(question, "moves")?;
-    let moves = serde_json::from_str(&moves).map_err(|error| {
-        format!("flume's store holds a question whose moves, {moves}, are no list: {error}")
-    })?;
-    Ok(QuestionFacts {
-        key: needed(question, "question")?,
-        id: needed(question, "id")?,
-        stage: field(question, "stage"),
-        words: field(question, "words"),
-        addressee: field(question, "addressee"),
-        asked_at: needed(question, "asked_at")?,
-        moves,
-        hold,
-        answer,
-    })
-}
-
-/// Each place that the store's tables hold, in order of its id, or only
-/// those of `ids`. Each place comes with its launch, its end, its
-/// priority, and the runs of its stages with their ends. It also comes
-/// with its questions in order of their keys, its moves in order of their
-/// ids, and its waits for room in order of stage and then of begin.
+/// Each place that the store holds, in order of its id, or only those of
+/// `ids`: the fold of the events that `place_events` keeps of them, in the
+/// store's order.
 ///
-/// The read makes one query of each table for all of its places, however
-/// many they are, under one hold of the lock of the store's connection. So
-/// it waits for that lock once, and no commit comes between two of its
-/// queries.
+/// The read makes one query for all of its places, however many they are, so
+/// no commit comes between two of them. The ids are bound as one text, a JSON
+/// list, so the query's text is the same however many ids it is asked for.
 fn places(store: &Store, ids: Option<&BTreeSet<String>>) -> Result<Vec<PlaceFacts>, String> {
-    // The connection's lock is reentrant: each query below takes it again.
-    store
-        .sqlite_db_wrapper()
-        .with_conn(|_| places_held(store, ids))
-}
-
-/// The places as [`places`] gives them, read while its caller holds the
-/// connection's lock.
-fn places_held(store: &Store, ids: Option<&BTreeSet<String>>) -> Result<Vec<PlaceFacts>, String> {
-    let ids: Vec<Value> = match ids {
-        Some(ids) => ids.iter().cloned().map(Value::from).collect(),
-        None => rows(store, r#"select "id" from "places""#, &[])?
-            .iter()
-            .map(|row| needed(row, "id").map(Value::from))
-            .collect::<Result<_, _>>()?,
+    let kept = match ids {
+        Some(ids) => {
+            let ids: Vec<Value> = ids.iter().cloned().map(Value::from).collect();
+            rows(
+                store,
+                r#"select "name", "args" from "place_events"
+                    where "place" in (select value from json_each(?)) order by "n""#,
+                &[text(&Value::from(ids).to_string())],
+            )?
+        }
+        None => rows(
+            store,
+            r#"select "name", "args" from "place_events" order by "n""#,
+            &[],
+        )?,
     };
-    let ids = [SqlValue::Text(Value::from(ids).to_string())];
-    let of_places = one_of(r#""place""#);
-    let mut stages = stages_of(store, &ids)?;
-    let mut questions = by_place(
-        store,
-        &format!(r#"select * from "questions" where {of_places} order by "place", "question""#),
-        &ids,
-        question_of,
-    )?;
-    let mut moves = by_place(
-        store,
-        &format!(r#"select * from "moves" where {of_places} order by "id""#),
-        &ids,
-        move_of,
-    )?;
-    let mut waits = by_place(
-        store,
-        &format!(
-            r#"select * from "room_waits" where {of_places} order by "place", "stage", "began_at""#
-        ),
-        &ids,
-        wait_of,
-    )?;
-    rows(
-        store,
-        &format!(
-            r#"select * from "places" where {} order by "id""#,
-            one_of(r#""id""#)
-        ),
-        &ids,
-    )?
-    .iter()
-    .map(|row| {
-        let id = needed(row, "id")?;
-        let launch = LaunchFacts {
-            name: needed(row, "name")?,
-            kind: needed(row, "kind")?,
-            repository: field(row, "repository"),
-            branch: needed(row, "branch")?,
-            base: needed(row, "base")?,
-            launched_at: needed(row, "launched_at")?,
-            stream: field(row, "launch_stream"),
-            priority: whole(row, "launch_priority"),
-        };
-        let lease = match (field(row, "lease_launch"), whole(row, "lease_number")) {
-            (Some(launch), Some(number)) => Some(LeaseFacts { launch, number }),
-            _ => None,
-        };
-        let ended = match field(row, "ended_outcome") {
-            Some(outcome) => Some(EndedFacts {
-                outcome,
-                commit: field(row, "ended_commit"),
-                ended_at: needed(row, "ended_at")?,
-            }),
-            None => None,
-        };
-        Ok(PlaceFacts {
-            lease,
-            launch,
-            ended,
-            stages: stages.remove(&id).unwrap_or_default(),
-            questions: questions.remove(&id).unwrap_or_default(),
-            moves: moves.remove(&id).unwrap_or_default(),
-            stream: field(row, "stream"),
-            priority: whole(row, "priority"),
-            waits: waits.remove(&id).unwrap_or_default(),
-            id,
+    let events = kept
+        .iter()
+        .map(|row| {
+            let (name, args) = event_in(row)?;
+            Event::read(&name, args).map_err(|refused| format!("flume's store holds {refused}"))
         })
-    })
-    .collect()
+        .collect::<Result<Vec<Event>, String>>()?;
+    Ok(Places::of(&events).places())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flume_seams::{EndedFacts, LaunchFacts};
     use weir_resident::health;
 
     /// drive-store-profile's "The profile's selections held to the
     /// definition": a live control's ask and its answer, a delivery's four
-    /// events, and a launch's offer, a take and a decline, and the check of
-    /// each as read, with version 7's offer and version 9's delivery events
-    /// passed over, answers nothing
+    /// events, a launch's offer, a take and a decline, and a place's
+    /// launches, and the check of each as read, with version 7's offer and
+    /// version 9's delivery events and launch passed over, answers nothing
     /// (a-reader-names-each-event-by-its-stores-generated-definition).
     #[test]
     fn the_profiles_selections_are_held_to_the_definition() {
@@ -2109,11 +1600,18 @@ mod tests {
             name_of::<flume_events::v9::Confirmation>(),
             name_of::<flume_events::v9::Known>(),
         ];
-        let selections: [(&[&str], &[&str]); 4] = [
+        assert_eq!(
+            LAUNCHES,
+            ["v1.PlaceLaunched", "v3.PlaceLaunched", "v10.PlaceLaunched"]
+        );
+        // The fold makes no place of a launch of version 9.
+        let launches = [name_of::<flume_events::v9::PlaceLaunched>()];
+        let selections: [(&[&str], &[&str]); 5] = [
             (&[ASKED], &[]),
             (&[ANSWERED], &[]),
             (&DELIVERY_EVENTS, &deliveries),
             (&OFFER_EVENTS, &offers),
+            (&LAUNCHES, &launches),
         ];
         for (read, passed_over) in selections {
             assert_eq!(
@@ -2298,7 +1796,7 @@ mod tests {
                     assert_eq!(one, standing[..1]);
                     assert_eq!(five, standing);
                     assert_eq!(of_five, of_one);
-                    assert_eq!(of_one, 6, "a query of each table");
+                    assert_eq!(of_one, 1, "one query of the places' events");
 
                     let every = drive.places().expect("every place");
                     assert_eq!(every.len(), 55);

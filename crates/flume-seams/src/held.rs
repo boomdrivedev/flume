@@ -2724,11 +2724,8 @@ impl Made {
 /// One start of a stage and its agent, or of a command stage's run.
 /// Whether its agent lives is never a flag of its own: it is the one
 /// observation of the agent, which [`StartHeld::observed`] caches
-/// (one-observation-says-whether-a-starts-agent-lives). A start written
-/// before with a `live` flag reads it once, as [`StartHeld::deserialize`]
-/// says, and is written back with none.
+/// (one-observation-says-whether-a-starts-agent-lives).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(remote = "Self")]
 pub struct StartHeld {
     /// Whether it is a command stage's run, which is no agent: it took no
     /// room and no account, and its terminal runs its command; false for
@@ -2945,7 +2942,6 @@ pub enum Exit {
     Lapsed,
     NeverOpened,
     NeverRenewed,
-    RecordedBefore,
     Rebooted,
 }
 
@@ -2959,7 +2955,6 @@ impl Exit {
             Exit::Lapsed => "exited, its lease lapsed".into(),
             Exit::NeverOpened => "exited, never opened".into(),
             Exit::NeverRenewed => "exited, never renewed".into(),
-            Exit::RecordedBefore => "exited, read from a record written before".into(),
             Exit::Rebooted => "exited, the host rebooted".into(),
         }
     }
@@ -3080,45 +3075,6 @@ impl Observation {
 pub struct Observed {
     pub observation: Observation,
     pub at: Seconds,
-}
-
-impl Serialize for StartHeld {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        StartHeld::serialize(self, serializer)
-    }
-}
-
-impl<'de> Deserialize<'de> for StartHeld {
-    /// A start as written, a `live` flag of a start written before read
-    /// once: live as named by its terminal with no observation, which the
-    /// next settle observes, and not live as named and exited, read from a
-    /// record written before at its start's time; neither is written back
-    /// (flumes-record-of-an-agent-follows-what-it-reads-of-the-agent-now).
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        use serde::de::Error;
-        let mut written = serde_json::Value::deserialize(deserializer)?;
-        let live = written
-            .as_object_mut()
-            .and_then(|fields| fields.remove("live"))
-            .and_then(|live| live.as_bool());
-        let mut start = StartHeld::deserialize(written).map_err(D::Error::custom)?;
-        match live {
-            Some(true) => start.named = true,
-            Some(false) => {
-                start.named = true;
-                if !start.exited() {
-                    start.observed = Some(Observed {
-                        observation: Observation::Exited {
-                            exit: Exit::RecordedBefore,
-                        },
-                        at: start.started_at,
-                    });
-                }
-            }
-            None => {}
-        }
-        Ok(start)
-    }
 }
 
 /// When settles read a start's agent waiting: `since`, the first that did

@@ -68,6 +68,27 @@ pub struct StartFile {
     pub carried: bool,
 }
 
+/// `StageResumed.start_file`: the start that the resume makes, which goes on
+/// with the run's own number, head, group, answers and asks.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ResumeFile {
+    pub start: StartFile,
+    pub program: String,
+    pub account: Option<AccountHeld>,
+    pub session: Option<SessionHeld>,
+    pub stream: Option<String>,
+    pub may_name: Vec<String>,
+    /// The words that the run now stands with.
+    pub words: Option<String>,
+    /// The words that the resume carries, and the conversation that it goes
+    /// on with.
+    pub with: Option<String>,
+    pub conversation: Option<Conversation>,
+    /// The commit that the branch's head stood at.
+    pub head: Option<Revision>,
+}
+
 /// `SessionAdded.declaration_file`: one session of a statechart's stage.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Declaration {

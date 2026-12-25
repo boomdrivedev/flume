@@ -276,7 +276,7 @@ fn stands(world: &World, id: &PlaceId) -> impl PartialEq {
 /// beside them read.
 fn answered(world: &World, engine: &Engine, id: &PlaceId, of: Of, request: &str) -> Given {
     let ends = || {
-        let of_a_place = |event: &Event| matches!(event, Event::PlaceEnded(_));
+        let of_a_place = |event: &Event| matches!(event, Event::V10PlaceEnded(_));
         world
             .drive
             .events()

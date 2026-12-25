@@ -9,7 +9,7 @@
 //! material's text. On another computer it gives none, and the state then
 //! holds what the events themselves say.
 
-use super::files::{Declaration, KindFile, SettingsFile, StartFile};
+use super::files::{Declaration, KindFile, ResumeFile, SettingsFile, StartFile};
 use flume_events::{host, v1, v10, Event};
 use flume_seams::*;
 use serde::de::DeserializeOwned;
@@ -108,6 +108,18 @@ impl Look {
     }
 }
 
+/// What is answered of a priority that was set.
+pub(crate) fn priority_set(name: &str, priority: i64) -> String {
+    format!("the place {name}'s priority is {priority} now")
+}
+
+/// What is answered of a place's move to another stream.
+pub(crate) fn stream_set(name: &str, stream: &str, from: &str) -> String {
+    format!(
+        "the place {name} runs in the stream {stream} now, moved from {from}: its later agents start in {stream}, and an agent of it that runs stays where it opened"
+    )
+}
+
 /// What `AgentRegistered` names for a run that no terminal shows.
 pub const NO_TERMINAL: &str = "none";
 
@@ -148,6 +160,10 @@ pub struct PlaceState {
     pub runs: BTreeMap<String, Run>,
     /// The last look at each run's agent, by the run's id and its resume.
     pub looks: BTreeMap<(String, u32), Look>,
+    /// The runs that were told as past their limit.
+    pub limits_told: BTreeSet<String>,
+    /// The number of the newest end of each run, by the run's id.
+    pub run_ends: BTreeMap<String, i64>,
     pub acts: Vec<OpenAct>,
     pub waits: Vec<OpenWait>,
     /// Each question asked, by its key.
@@ -555,6 +571,8 @@ impl PlaceState {
             registered: false,
             runs: BTreeMap::new(),
             looks: BTreeMap::new(),
+            limits_told: BTreeSet::new(),
+            run_ends: BTreeMap::new(),
             acts: vec![],
             waits: vec![],
             questions: BTreeMap::new(),
@@ -588,6 +606,11 @@ impl PlaceState {
         let mut state = state?;
         for event in local {
             state.apply_local(event, files);
+        }
+        // The tidy ended each process that the host tracked for the place,
+        // whatever its own store says of them.
+        if matches!(state.held.phase, Phase::Tidied { .. }) {
+            state.held.start_holds.clear();
         }
         state.read_waiting();
         Some(state)
@@ -706,6 +729,8 @@ impl PlaceState {
                     from: same(&of.source).unwrap_or_default(),
                     control: of.control.0.clone(),
                 };
+                let priority = *of.priority;
+                self.control_done(of.control.0.as_ref(), |name| priority_set(name, priority));
                 at(&of.at)
             }
             PromotionPolicyRaised(of) => {
@@ -713,12 +738,14 @@ impl PlaceState {
                 at(&of.at)
             }
             PlaceStreamChanged(of) => {
+                let from = self.held.place.stream.name.clone();
                 self.held.place.stream = StreamHeld {
                     name: of.stream.to_string(),
                     from: same(&of.source).unwrap_or(StreamFrom::Move),
                     selector: selector(&of.selector),
                     control: of.control.0.clone(),
                 };
+                self.control_done(of.control.0.as_ref(), |name| stream_set(name, &of.stream, &from));
                 at(&of.at)
             }
             BaseRevisionChanged(of) => {
@@ -789,6 +816,7 @@ impl PlaceState {
                         }
                     }
                     self.held.stages.push(stage);
+                    self.stand_unready(at(&of.at));
                 }
                 at(&of.at)
             }
@@ -912,9 +940,7 @@ impl PlaceState {
                 at(&of.at)
             }
             StageLimitPassed(of) => {
-                if let Some(start) = self.start_of(&of.run_id) {
-                    start.past_limit = true;
-                }
+                self.limits_told.insert(of.run_id.to_string());
                 at(&of.at)
             }
             WorkSaved(of) => {
@@ -1008,7 +1034,7 @@ impl PlaceState {
             }
             SessionIdled(of) => {
                 if let Some(end) = self.end_of(&of.run_id) {
-                    end.idle_since = Some(at(&of.at));
+                    end.idle_since = Some(at(&of.quiet_since_at));
                 }
                 at(&of.at)
             }
@@ -1023,22 +1049,18 @@ impl PlaceState {
                     end.open_until = None;
                     end.closed = Some(closed);
                 }
+                if let Some(why) = of.hibernated_by.as_deref().and_then(word) {
+                    self.hibernates(&of.run_id, at(&of.at), why);
+                }
                 at(&of.at)
             }
             StageHibernated(of) => {
                 let why = same(&of.why).unwrap_or(HibernatedBy::Caller);
-                if let Some(start) = self.start_of(&of.run_id) {
-                    start.hibernated = Some(HibernationHeld {
-                        since: at(&of.at),
-                        why,
-                        account: start.account.as_ref().map(|account| account.name.clone()),
-                    });
-                    start.first_quiet = None;
-                }
+                self.hibernates(&of.run_id, at(&of.at), why);
                 self.stand(&of.run_id, StageState::Hibernating, at(&of.at));
                 at(&of.at)
             }
-            StageResumed(of) => self.resumed(of),
+            StageResumed(of) => self.resumed(of, files),
             AnswerReceived(of) => self.answer_received(of, files),
             StopRequested(of) => at(&of.at),
             FinishRequested(of) => at(&of.at),
@@ -1113,6 +1135,7 @@ impl PlaceState {
                         branch_removed: false,
                     },
                 ));
+                take.failed_at = revision_of(&of.branch_head.0);
                 take.held = None;
                 take.asking = false;
                 take.cut_off = false;
@@ -1126,12 +1149,13 @@ impl PlaceState {
                 self.held.fixes.push(BaseFix {
                     number: count(*of.fix),
                     name: of.name.to_string(),
-                    place: self.fix_path(&of.name),
+                    place: PlaceId::new(of.name.to_string()),
                     cause: cause_of(&of.fix_cause),
                     launched: at(&of.at),
                     onto: revision_of(&of.onto.0),
                     ended: flume_seams::FixEnded::Live,
                 });
+                self.place_fixes();
                 at(&of.at)
             }
             FixEnded(of) => {
@@ -1191,14 +1215,29 @@ impl PlaceState {
         })
     }
 
-    /// The path of a base place's fix `name`: its base's own, with its
-    /// kind and its name.
-    fn fix_path(&self, name: &str) -> PlaceId {
+    /// Gives each fix of a base place its path: its base's folder, with the
+    /// name of the kind that it is launched as. The base's own path comes
+    /// from this computer's store, so it is known once that is applied.
+    fn place_fixes(&mut self) {
         let place = &self.held.place;
         let base = &place.id.0;
-        let kind = place.fixes_as.as_ref().map_or(&place.kind.name, |of| &of.identity.spelled);
+        let kind = place.fixes_as.as_ref().map_or(&place.kind.name, |of| &of.identity.name);
         let folder = base.rfind('/').map_or("", |at| &base[..=at]);
-        PlaceId::new(format!("{folder}{kind}--{name}"))
+        for fix in &mut self.held.fixes {
+            fix.place = PlaceId::new(format!("{folder}{kind}--{}", fix.name));
+        }
+    }
+
+    /// Records the live control that a change was made for, until its answer
+    /// is committed.
+    fn control_done(&mut self, control: Option<&String>, words: impl Fn(&str) -> String) {
+        if let Some(id) = control {
+            let name = crate::live_controls::place_named(&self.held);
+            self.held.done_controls.push(ControlDone {
+                id: id.clone(),
+                words: words(&name),
+            });
+        }
     }
 
     fn question_answered(&mut self, id: &str) {
@@ -1225,10 +1264,25 @@ impl PlaceState {
         &mut moves[index]
     }
 
-    /// The end of `run_id` while it is its stage's current start.
+    /// The end of `run_id` while it is its stage's current start and has one.
     fn end_of(&mut self, run_id: &str) -> Option<&mut StageEnd> {
-        self.running(run_id)
-            .map(|stage| stage.end.get_or_insert_with(StageEnd::default))
+        self.running(run_id)?.end.as_mut()
+    }
+
+    /// The number of the newest end of the run of the stage at `index`, which
+    /// stands.
+    pub fn newest_end(&self, index: usize) -> Option<i64> {
+        let run = self.current_run(index)?;
+        self.held.stages[index].end.as_ref()?;
+        self.run_ends.get(run).copied()
+    }
+
+    /// The end `number` of the run `run_id`, where it is the one that stands.
+    fn end_at(&mut self, run_id: &str, number: Option<i64>) -> Option<&mut StageEnd> {
+        if self.run_ends.get(run_id).copied() != number {
+            return None;
+        }
+        self.end_of(run_id)
     }
 
     /// Ends the wait of the stage at `index` for room, with what it was to
@@ -1370,6 +1424,8 @@ impl PlaceState {
                 take.request = None;
                 take.verdict = None;
                 take.held = None;
+                take.fix_waits = false;
+                take.failed_at = None;
             }
             ("remove_place", _) => {
                 if let Phase::Over { kept, .. } = &mut self.held.phase {
@@ -1552,33 +1608,6 @@ impl PlaceState {
         self.held.current = Some(target);
     }
 
-    /// The count that a wait for room of the stage at `index` begins at
-    /// `began`: from the last head that the place's events name, and past
-    /// the lines that its ends hold. None for a stage that proposes, whose
-    /// count needs an entry of Boom's that no event of a wait names.
-    fn entered(&self, index: usize, began: Seconds) -> Option<Counted> {
-        let held = &self.held;
-        let stage = &held.stages[index];
-        if held.declared(index).proposes() {
-            return None;
-        }
-        let of = |stage: &StageHeld| {
-            let (start, end) = (stage.start.as_ref()?, stage.end.as_ref()?);
-            let made_from = start.made_from + end.made.len();
-            Some((start.started_at, end.head.clone()?, made_from))
-        };
-        let last = held.stages.iter().filter_map(of).max_by_key(|(at, ..)| *at);
-        let (_, head, made_from) =
-            last.unwrap_or_else(|| (0, held.place.base_revision.clone(), 0));
-        Some(Counted {
-            start: stage.start.as_ref().map_or(0, |start| start.n) + 1,
-            at: began,
-            head,
-            made_from,
-            boom: None,
-        })
-    }
-
     fn room_began(&mut self, of: &v10::RoomWaitBegan, files: Files) -> Seconds {
         let began = at(&of.at);
         let Some(index) = self.stage_at(&of.stage) else {
@@ -1598,11 +1627,8 @@ impl PlaceState {
             resumed_by: carry.resumed_by.as_deref().and_then(word),
         });
         self.held.current = Some(index);
-        let entered = self.entered(index, began);
         let stage = &mut self.held.stages[index];
-        if carry.is_none() && stage.counts.is_none() {
-            stage.counts = entered;
-        }
+        stage.counts = of.counted.as_ref().map(counted);
         put(stage, StageState::WaitingForRoom, began);
         stage.wait_recorded = Some(began);
         stage.room = Some(RoomWait {
@@ -1974,10 +2000,12 @@ impl PlaceState {
 
     fn stage_ended(&mut self, of: &v10::StageEnded, files: Files) -> Seconds {
         let ended = at(&of.at);
+        self.run_ends.insert(of.run_id.to_string(), *of.end);
         let Some(stage) = self.running(&of.run_id) else {
             return ended;
         };
         let state = match of.outcome {
+            v10::Outcome::Delivered if *of.repeats => StageState::Repeating,
             v10::Outcome::Delivered => StageState::Delivered,
             v10::Outcome::EndedShort => StageState::EndedShort,
             v10::Outcome::Finished => StageState::Finished,
@@ -2028,38 +2056,94 @@ impl PlaceState {
         ended
     }
 
-    fn resumed(&mut self, of: &v10::StageResumed) -> Seconds {
+    fn resumed(&mut self, of: &v10::StageResumed, files: Files) -> Seconds {
         let began = at(&of.at);
         let by = same(&of.by).unwrap_or(ResumedBy::Caller);
         let resume = count(*of.resume);
+        let file: ResumeFile = read(files, &Some(of.start_file.to_string())).unwrap_or_default();
         if let Some(stage) = self.running(&of.run_id) {
             stage.end = None;
             stage.room = None;
             if let Some(start) = &mut stage.start {
-                start.hibernated = None;
-                start.identity.resume = resume;
-                start.started_at = began;
-                start.begun_at = None;
-                start.first_quiet = None;
-                start.record = None;
-                start.observed = None;
-                start.prompt = Prompt::default();
-                start.resumes.push(ResumeHeld {
+                let identity = Identity {
+                    resume,
+                    ..start.identity.clone()
+                };
+                let mut resumes = std::mem::take(&mut start.resumes);
+                resumes.push(ResumeHeld {
                     at: began,
                     by,
-                    identity: start.identity.clone(),
-                    words: None,
-                    conversation: Conversation {
+                    identity: identity.clone(),
+                    words: file.with.clone(),
+                    conversation: file.conversation.clone().unwrap_or(Conversation {
                         from: start.n,
                         cause: CarryCause::Hibernated,
                         carried: true,
                         why: None,
-                    },
+                    }),
                 });
+                let head = file.head.clone().unwrap_or(start.last_head.clone());
+                let made = file.start.clone();
+                *start = StartHeld {
+                    started_at: began,
+                    words: file.words.clone(),
+                    identity,
+                    secret: Secret::default(),
+                    program: file.program.clone(),
+                    settings: made.settings,
+                    from: made.from,
+                    account: file.account.clone(),
+                    start_record: made.start_record,
+                    record: None,
+                    prompt: Prompt {
+                        text: made.prompt,
+                        carried: made.carried,
+                        ..Prompt::default()
+                    },
+                    begun_at: None,
+                    first_quiet: None,
+                    last_head: head,
+                    last_head_move: began,
+                    past_limit: false,
+                    printed: None,
+                    may_name: file.may_name.clone(),
+                    opening: None,
+                    dialog: None,
+                    conversation: file.conversation.clone(),
+                    session: file.session.clone(),
+                    label: made.label,
+                    terminal: made.terminal,
+                    stream: file.stream.clone(),
+                    own: made.own,
+                    hibernated: None,
+                    resumes,
+                    handing: None,
+                    asking_since: None,
+                    waiting_read: None,
+                    unread_since: None,
+                    own_work_since: None,
+                    named: false,
+                    unanswered: None,
+                    observed: None,
+                    outlives_since: None,
+                    ended_quiet_at: None,
+                    ..start.clone()
+                };
             }
         }
         self.stand(&of.run_id, StageState::Starting, began);
         began
+    }
+
+    fn hibernates(&mut self, run_id: &str, since: Seconds, why: HibernatedBy) {
+        if let Some(start) = self.start_of(run_id) {
+            start.hibernated = Some(HibernationHeld {
+                since,
+                why,
+                account: start.account.as_ref().map(|account| account.name.clone()),
+            });
+            start.first_quiet = None;
+        }
     }
 
     fn answer_received(&mut self, of: &v10::AnswerReceived, files: Files) -> Seconds {
@@ -2151,6 +2235,12 @@ impl PlaceState {
         let submission = &mut self.held.submission;
         let earlier = |entry: &&mut EarlierSubmission| entry.submit == submit;
         if submit != submission.submits {
+            // The withdrawal of one that a later submission replaced is
+            // flume's own, and is told to nobody.
+            if read == Verdict::Withdrawn {
+                let own = |one: &EarlierSubmission| one.submit == submit && one.replaced;
+                submission.earlier.retain(|one| !own(one));
+            }
             if let Some(entry) = submission.earlier.iter_mut().find(earlier) {
                 entry.verdict = Some(read);
             }
@@ -2200,12 +2290,16 @@ impl PlaceState {
                 place.id = PlaceId(of.path.to_string());
                 place.repository = of.repository_path.to_string();
                 place.location = of.location_path.to_string();
+                self.place_fixes();
             }
             PlaceUnregistered(_) => self.registered = false,
             CheckoutRegistered(of) => {
+                let within = format!("{}/", self.held.place.location);
+                let folder = of.folder_path.strip_prefix(&within).unwrap_or(&of.folder_path);
+                let folder = folder.to_string();
                 if let Some(checkout) = self.checkout(*of.checkout) {
                     checkout.repository = of.repository_path.to_string();
-                    checkout.folder = of.folder_path.to_string();
+                    checkout.folder = folder;
                 }
             }
             CluesShown(of) => self.held.shown = Some(of.clues.to_string()),
@@ -2303,24 +2397,17 @@ impl PlaceState {
             }
             ScreenRead(of) => {
                 let screen = files.file(&of.screen_file);
-                if let Some(end) = self.end_of(&of.run_id) {
+                if let Some(end) = self.end_at(&of.run_id, of.end.0) {
                     end.screen = screen;
                 }
             }
             AgentLeft(of) => {
-                if let Some(end) = self.end_of(&of.run_id) {
+                if let Some(end) = self.end_at(&of.run_id, of.end.0) {
                     end.left_in_pane = true;
                 }
             }
-            SubmissionUnread(of) => {
-                if let host::v1::LandingOf::Submission = of.of {
-                    self.held.submission.unread = Some(of.words.to_string());
-                }
-            }
-            EntryPassedOver(of) => self.held.submission.passed_over.push(PassedOver {
-                branch: of.entry.to_string(),
-                words: of.words.to_string(),
-            }),
+            // Each settle reads the merge queue again.
+            SubmissionUnread(_) | EntryPassedOver(_) => {}
             _ => {}
         }
     }
@@ -2361,10 +2448,16 @@ impl PlaceState {
         start.observed = of.exited.as_ref().map(|exit| {
             let exit_at = at(&exit.at);
             let code = exit.code.0.and_then(|code| i32::try_from(code).ok());
-            let exit = match (code, *exit.gone) {
-                (Some(code), _) => Exit::Code { code },
-                (None, true) => Exit::Gone,
-                (None, false) => Exit::Ended,
+            let exit = match spelled(&exit.kind).as_str() {
+                "code" => Exit::Code {
+                    code: code.unwrap_or_default(),
+                },
+                "gone" => Exit::Gone,
+                "lapsed" => Exit::Lapsed,
+                "never_opened" => Exit::NeverOpened,
+                "never_renewed" => Exit::NeverRenewed,
+                "rebooted" => Exit::Rebooted,
+                _ => Exit::Ended,
             };
             Observed {
                 observation: Observation::Exited { exit },

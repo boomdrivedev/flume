@@ -6,7 +6,6 @@ use crate::kept::Kept;
 use flume_core::{Defaults, Engine, Watches, WorktreeClaims};
 use flume_fakes::*;
 use flume_seams::*;
-use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 pub const REPOSITORY: &str = "/repository";
