@@ -1,0 +1,22 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 356,
+  "branch": "bolt/flume-gives-each-agent-a-notice-of-its-messages",
+  "head": "97bb01dad7184149dab610f3b4ee65b9cf69c4e9",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-24T13:31:19Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 3,
+  "state": "withdrawn",
+  "withdrawn": {
+    "by": "resubmission",
+    "at": "2026-12-24T13:45:10Z"
+  },
+  "span": "00-105c022ae05ebf53f71fce9905578bc9-a4ab87c121955edd-01"
+}

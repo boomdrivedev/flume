@@ -1,0 +1,29 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 371,
+  "branch": "bolt/flume-gives-each-agent-a-notice-of-its-messages",
+  "head": "e619f99c3d1875dfaace07877cb6a8b87d3bb63c",
+  "from": {
+    "agent": "fix/flume-gives-each-agent-a-notice-of-its-messages--a-command-says-when-it-could-not-read-the-store",
+    "worktree": "fix/flume-gives-each-agent-a-notice-of-its-messages--a-command-says-when-it-could-not-read-the-store",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/fix--flume-gives-each-agent-a-notice-of-its-messages--a-command-says-when-it-could-not-read-the-store",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-24T17:49:45Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "4c40a853dc0e8237c503015bcd25379bea26b0a6",
+    "on": "0380ccbed28ffba512b3bb1a3836558307766875",
+    "submissions": [
+      371
+    ]
+  },
+  "result": "passed",
+  "landed_as": "c1824c335392e00762421411683f1d299df5ab80",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 277000,
+  "span": "00-a629316a47b64f75bd03da244d6c7767-9d1dbcd10f8ab192-01"
+}

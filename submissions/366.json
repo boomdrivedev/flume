@@ -1,0 +1,31 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 366,
+  "branch": "bolt/flume-gives-each-agent-a-notice-of-its-messages",
+  "head": "c087ef3a6177b05c8bc90d2c6c636abb0a8d462e",
+  "from": {
+    "agent": "main",
+    "worktree": "main",
+    "head": "main",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-24T16:58:01Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 6,
+  "state": "conflict",
+  "conflict": {
+    "paths": [
+      "crates/flume-fakes/src/agent.rs",
+      "crates/flume/src/profiles/agent/claude/mod.rs",
+      "openspec/specs/seam-contracts/spec.md",
+      "site/src/content/docs/reference/state.md"
+    ],
+    "with": []
+  },
+  "span": "00-26d2021783edf12a21e8864b724a960c-de33a777ebeedddf-01",
+  "sent_back": {
+    "name": "conflicting",
+    "at": "2026-12-24T16:58:26Z"
+  }
+}
