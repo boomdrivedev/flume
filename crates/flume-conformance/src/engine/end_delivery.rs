@@ -2920,7 +2920,7 @@ fn a_drop_for_a_role_and_a_reader(_: &()) -> Outcome {
     ensure!(!any_run(&world), "a run of east/planner was launched");
     ensure_eq!(
         collected(&world.engine().inbox("boomdrive", None, true))?,
-        vec!["fix--one dropped".to_string()],
+        vec!["fix--one dropped: its caller dropped it".to_string()],
         "what boomdrive collected"
     );
     world.engine().settle(None);
@@ -2997,7 +2997,7 @@ fn a_drop_for_a_session_in_a_pane(_: &()) -> Outcome {
     );
     ensure_eq!(
         collected(&world.engine().inbox("ops", None, true))?,
-        vec!["fix--one dropped".to_string()],
+        vec!["fix--one dropped: its caller dropped it".to_string()],
         "what ops collected"
     );
     world.engine().settle(None);

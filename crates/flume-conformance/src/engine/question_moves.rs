@@ -14,7 +14,7 @@ use super::selected::STAGE_STARTED;
 use super::settling::{fix_begun, write_change};
 use super::world::{launch, launched, World};
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::{Answering, MemberMove, MovesDone, Retry, Step};
+use flume_core::{Answering, MemberMove, MovesDone, Retry};
 use flume_seams::*;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
@@ -251,7 +251,7 @@ fn make(
 
 /// A member's move on the question of the place `id` whose key begins
 /// with `key`: its id.
-fn make_on(
+pub(super) fn make_on(
     world: &World,
     id: &PlaceId,
     key: &str,
@@ -265,7 +265,7 @@ fn make_on(
 
 /// flume host doing the moves with no answer, through the world's
 /// engine, as a host that is not attached.
-fn answer_moves(world: &World) -> Result<MovesDone, String> {
+pub(super) fn answer_moves(world: &World) -> Result<MovesDone, String> {
     let done = world.engine.answer_moves(LOCAL_DRIVE, None)?;
     ensure!(
         done.refused.is_empty(),
@@ -315,7 +315,7 @@ fn answered_not_done(world: &World, id: &str, naming: &[&str]) -> Outcome {
 
 /// The fix `name` launched, its code stage begun and stopped short
 /// needing an answer, settled.
-fn fix_asking(world: &World, name: &str) -> Result<PlaceId, String> {
+pub(super) fn fix_asking(world: &World, name: &str) -> Result<PlaceId, String> {
     let id = fix_begun(world, name)?;
     let start = world
         .held(&id)
@@ -333,7 +333,7 @@ fn fix_asking(world: &World, name: &str) -> Result<PlaceId, String> {
 }
 
 /// The key of the fix's code stage's first stop-short.
-fn asking_key() -> EndKey {
+pub(super) fn asking_key() -> EndKey {
     EndKey::Stage {
         stage: "code".into(),
         start: 1,
@@ -1060,13 +1060,12 @@ fn a_record_goes_with_its_answer(_: &()) -> Outcome {
     // A record of a move this store does not hold, as one of another
     // drive's store.
     let elsewhere = "019ad3b0-1a00-7b11-8c22-3d44e55f60ff";
-    world.engine.update(&id, |held| {
+    world.store.change(&id, |held| {
         held.done_moves.push(MoveDone {
             id: elsewhere.into(),
             taken: true,
             words: None,
         });
-        Step::Write(())
     });
     // A run whose answer the store refuses again keeps both.
     let again = world.engine.answer_moves(LOCAL_DRIVE, None)?;

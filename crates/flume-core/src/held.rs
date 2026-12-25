@@ -197,7 +197,8 @@ impl Engine {
 
     /// Changes the place by a closure, for a test that needs it in a state
     /// of its own.
-    pub fn update<T>(
+    #[cfg(test)]
+    pub(crate) fn update<T>(
         &self,
         place: &PlaceId,
         mut change: impl FnMut(&mut HeldState) -> Step<T>,
@@ -207,14 +208,6 @@ impl Engine {
             self.log(&why);
             None
         })
-    }
-
-    pub(crate) fn update_or_why<T>(
-        &self,
-        place: &PlaceId,
-        mut change: impl FnMut(&mut HeldState) -> Step<T>,
-    ) -> Result<Option<T>, String> {
-        self.turn(place, |held, _| change(held))
     }
 
     /// [`Engine::turn`] by the queue of the place, which flume host keeps.
@@ -546,6 +539,7 @@ pub(crate) fn record_ends(next: &mut HeldState, now: Seconds) -> std::ops::Range
             read.push(EndOf::Over {
                 over: over.clone(),
                 words: None,
+                head: None,
             });
         }
     }

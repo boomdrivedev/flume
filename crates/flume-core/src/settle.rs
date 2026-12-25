@@ -658,7 +658,7 @@ impl Engine {
         let held = read.state;
         match &held.phase {
             Phase::Making { by } if self.host.alive(by) => return false,
-            Phase::Making { .. } if self.finishes(&held) => return self.finish(&held),
+            Phase::Making { .. } if self.finishes(&held) => return self.finish_launch(&held),
             Phase::Making { .. } => {
                 return self.undo(&held, "the command that launched it died");
             }

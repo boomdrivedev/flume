@@ -22,6 +22,7 @@
 
 use crate::launch::{Lack, Lacking, Resolving};
 use crate::machine::words::{clean, of_host, Known};
+use crate::joined::SharedState;
 use crate::{lock, Engine, RoomWanted};
 use flume_events::v10;
 use flume_seams::*;
@@ -255,8 +256,8 @@ impl Engine {
             {
                 continue;
             }
-            let id = match self.standing_here(of, &place.id) {
-                Ok(Some(id)) => id,
+            let id = match self.stands_here(of, &place.id) {
+                Ok(Some(held)) => held.place.id.clone(),
                 Ok(None) => continue,
                 Err(why) => {
                     decided.left.push((
@@ -289,8 +290,9 @@ impl Engine {
 
     /// Drops each place of this host's in the drive `of` that `places`, the
     /// store's, holds with no end and that works on `offer`'s launch, of
-    /// which another place ended as `landed` says. Each is settled first, so
-    /// one that landed too reads its own landing and ends by it. A place that
+    /// which another place ended as `landed` says. One that the merge queue
+    /// holds a submission of is settled first, so where it landed too it
+    /// reads its own landing and ends by it. A place that
     /// cannot be read or dropped is said, and tried again at the next
     /// decision.
     fn drop_landed(
@@ -316,18 +318,18 @@ impl Engine {
                 .push((offer.launch.clone(), offer.lease, words));
         };
         for place in working_on(&offer.launch, places) {
-            match self.standing_here(of, &place.id) {
-                Ok(Some(id)) => {
-                    self.settle_place(&id);
+            let settled = self.stands_here(of, &place.id).and_then(|held| {
+                let Some(held) = held else {
+                    return Ok(None);
+                };
+                if held.submission.submits == 0 || held.submission.due {
+                    return Ok(Some(held));
                 }
-                Ok(None) => continue,
-                Err(why) => {
-                    left(why);
-                    continue;
-                }
-            }
-            let id = match self.standing_here(of, &place.id) {
-                Ok(Some(id)) => id,
+                self.settle_place(&held.place.id);
+                self.stands_here(of, &place.id)
+            });
+            let id = match settled {
+                Ok(Some(held)) => held.place.id.clone(),
                 Ok(None) => continue,
                 Err(why) => {
                     left(why);
@@ -344,13 +346,11 @@ impl Engine {
         }
     }
 
-    /// The path of the place `id` of the drive `of` where this computer
-    /// holds it and its work is not over, or why it cannot be read.
-    fn standing_here(&self, of: &str, id: &str) -> Result<Option<PlaceId>, String> {
+    /// The place `id` of the drive `of` where this computer holds it and
+    /// its work is not over, or why it cannot be read.
+    fn stands_here(&self, of: &str, id: &str) -> Result<Option<SharedState>, String> {
         let held = self.held_here(of, id)?;
-        Ok(held
-            .filter(|held| matches!(held.phase, Phase::Making { .. } | Phase::Live))
-            .map(|held| held.place.id.clone()))
+        Ok(held.filter(|held| matches!(held.phase, Phase::Making { .. } | Phase::Live)))
     }
 
     /// Launches the place `place` of the host's first settled take of

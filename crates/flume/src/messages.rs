@@ -21,7 +21,7 @@ use flume_core::Engine;
 use flume_seams::PlaceId;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{ErrorKind, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
@@ -206,9 +206,44 @@ pub fn take_in(engine: &Engine, place: &PlaceId) -> Taken {
     })
 }
 
+/// Each place's own folder in which the last look of this process left a
+/// message, with why it left each.
+static LEFT: Mutex<BTreeMap<String, Vec<String>>> = Mutex::new(BTreeMap::new());
+
+/// Why each message stands that the last look of this process left in the
+/// place's own `folder`: it does not read, or it waits for the next look.
+pub fn left_standing(folder: &str) -> Vec<String> {
+    let left = LEFT.lock().unwrap_or_else(PoisonError::into_inner);
+    left.get(folder).cloned().unwrap_or_default()
+}
+
+/// Takes in as [`take_in_each`] does, and keeps what it left for
+/// [`left_standing`].
+fn take_in_from(folder: &str, take: impl FnMut(&str, &Message) -> Result<(), Untaken>) -> Taken {
+    let taken = take_in_each(folder, take);
+    let unread = taken.unread.iter().map(|words| not_a_message(words));
+    let waits = taken.waits.iter().map(|words| waiting(words));
+    let stands: Vec<String> = unread.chain(waits).collect();
+    let mut left = LEFT.lock().unwrap_or_else(PoisonError::into_inner);
+    if stands.is_empty() {
+        left.remove(folder);
+    } else {
+        left.insert(folder.to_string(), stands);
+    }
+    taken
+}
+
+fn not_a_message(words: &str) -> String {
+    format!("a file is no hook's message, and stays: {words}")
+}
+
+fn waiting(words: &str) -> String {
+    format!("a hook's message waits for the next look: {words}")
+}
+
 /// Takes in as [`take_in`] does, from the place's own `folder`, each message
 /// by `take`, which is given its id.
-fn take_in_from(
+fn take_in_each(
     folder: &str,
     mut take: impl FnMut(&str, &Message) -> Result<(), Untaken>,
 ) -> Taken {
@@ -328,10 +363,10 @@ pub fn take_in_every(engine: &Engine, place: Option<&PlaceId>, say: &Say) {
             ));
         }
         if let Some(words) = &taken.waits {
-            once(format!("a hook's message waits for the next look: {words}"));
+            once(waiting(words));
         }
         for words in &taken.unread {
-            once(format!("a file is no hook's message, and stays: {words}"));
+            once(not_a_message(words));
         }
     }
 }
@@ -428,6 +463,14 @@ mod tests {
             );
         }
         assert_eq!(taken.unread.len(), 2, "{taken:?}");
+        // Status names both until they are gone.
+        let stands = left_standing(at);
+        assert_eq!(stands.len(), 2, "{stands:?}");
+        assert!(stands[0].contains("notes.txt") || stands[1].contains("notes.txt"));
+        std::fs::remove_file(&half).unwrap();
+        std::fs::remove_file(&other).unwrap();
+        take_in_from(at, |_, _| Ok(()));
+        assert_eq!(left_standing(at), Vec::<String>::new());
         let _ = std::fs::remove_dir_all(dir);
     }
 

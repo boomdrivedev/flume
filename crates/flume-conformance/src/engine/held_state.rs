@@ -1,5 +1,5 @@
-//! Held state: one versioned document per place, written by
-//! compare-and-set, so two acts on one place leave it as one of them
+//! Held state: each place is the fold of its events, written in its turn,
+//! so two acts on one place leave it as one after the other
 //! would (flume-host-decides-each-places-events-in-turn).
 
 use super::repeating_stages::GROUPS;
@@ -7,10 +7,7 @@ use super::statecharts::{one, one_stage, ON_PASSED};
 use super::world::*;
 use crate::scenario::sample_held;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::Step;
 use flume_seams::*;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
@@ -49,26 +46,27 @@ fn a_refused_write_is_decided_again(_: &()) -> Outcome {
         world.engine.create(&sample_held(&id, REPOSITORY)).is_ok(),
         "the first write was refused"
     );
-    let decisions = Arc::new(AtomicUsize::new(0));
     let other = world.engine();
     let other_id = id.clone();
     world.store.before_next_write(move || {
-        other.update(&other_id, |held| {
-            held.place.mark = Some(format!("{}b", held.place.mark.clone().unwrap_or_default()));
-            Step::Write(())
-        });
+        other.priority(&other_id, 5);
     });
-    let counted = decisions.clone();
-    world.engine.update(&id, |held| {
-        counted.fetch_add(1, Ordering::SeqCst);
-        held.place.mark = Some(format!("{}a", held.place.mark.clone().unwrap_or_default()));
-        Step::Write(())
-    });
-    ensure_eq!(decisions.load(Ordering::SeqCst), 2, "the act's decisions");
+    let answered = world.engine.priority(&id, 7);
+    ensure!(answered.refusal().is_none(), "the act answers {answered:?}");
+    let set: Vec<i64> = world
+        .drive
+        .events()
+        .into_iter()
+        .filter_map(|event| match event {
+            flume_events::Event::V10PlacePriorityChanged(changed) => Some(changed.priority.0),
+            _ => None,
+        })
+        .collect();
+    ensure_eq!(set, vec![5, 7], "the priorities the two acts wrote");
     ensure_eq!(
-        world.held(&id).and_then(|held| held.place.mark),
-        Some("ba".to_string()),
-        "the mark the two acts left"
+        world.held(&id).map(|held| held.priority),
+        Some(7),
+        "the priority the two acts left"
     );
     Ok(())
 }

@@ -107,6 +107,14 @@ impl Kept {
         }
     }
 
+    /// Puts the place as `change` leaves it, by events after those that it
+    /// has.
+    pub fn change(&self, place: &PlaceId, change: impl FnOnce(&mut HeldState)) {
+        let mut held = self.held(place).expect("the place stands");
+        change(&mut held);
+        self.put(place, held);
+    }
+
     /// Puts the place as `change` leaves it with a history of its own: the
     /// events that it had go, for a state that no act leads to from there.
     pub fn again(&self, place: &PlaceId, change: impl FnOnce(&mut HeldState)) {

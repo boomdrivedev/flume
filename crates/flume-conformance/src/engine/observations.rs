@@ -281,7 +281,7 @@ fn an_opening_that_ends_with_no_agent_named(_: &()) -> Outcome {
     let world = World::new();
     let id = fix_begun(&world, "one")?;
     let opener = world.host.another_command();
-    world.engine().update(&id, |held| {
+    world.store.change(&id, |held| {
         held.stages[0].state = StageState::Starting;
         if let Some(start) = held.stages[0].start.as_mut() {
             start.named = false;
@@ -293,7 +293,6 @@ fn an_opening_that_ends_with_no_agent_named(_: &()) -> Outcome {
             };
             start.begun_at = None;
         }
-        flume_core::Step::Write(())
     });
     let code = World::identity("fix", "one", "code", 1);
     world.agent.set_started(&code, Reading::No);

@@ -441,6 +441,7 @@ pub fn what_ended(of: &EndOf) -> String {
         EndOf::Over {
             over,
             words: Some(words),
+            ..
         } => format!("{}: {words}", over.word()),
         EndOf::Over { over, .. } => over.word().into(),
         EndOf::Nothing { words, .. } => words.clone(),

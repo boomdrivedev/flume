@@ -1768,7 +1768,17 @@ pub fn read_core(build: &dyn Fn() -> Result<Engine, String>, asked: &Asked) -> S
     }
     match build() {
         Ok(core) if asked.line => core.lines(place.as_ref()),
-        Ok(core) => core.status_of(place.as_ref(), &asked.repositories),
+        Ok(core) => {
+            let mut answer = core.status_of(place.as_ref(), &asked.repositories);
+            if let Answer::Status { places, .. } = &mut answer {
+                for status in places {
+                    let folder = core.place_folder(&status.place);
+                    let left = crate::messages::left_standing(&folder);
+                    status.cannot_read.extend(left);
+                }
+            }
+            answer
+        }
         Err(words) => Answer::refused(words),
     }
     .to_json()

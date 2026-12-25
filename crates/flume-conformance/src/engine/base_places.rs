@@ -2728,7 +2728,7 @@ fn a_launch_that_died_between_its_writing_and_its_making(_: &()) -> Outcome {
     let (head, onto) = forecast_conflict(&world, &[])?;
     let forecast = world.queue.forecast(REPOSITORY, "train/spring", "main");
     let now = world.host.now();
-    world.engine.update(&spring, |held| {
+    world.store.change(&spring, |held| {
         held.forecast = Some(ForecastHeld {
             at: now,
             forecast: forecast.clone(),
@@ -2745,7 +2745,6 @@ fn a_launch_that_died_between_its_writing_and_its_making(_: &()) -> Outcome {
             ended: FixEnded::Live,
             onto: None,
         });
-        flume_core::Step::Write(())
     });
     ensure!(world.held(&mend_fix(1)).is_none(), "the fix stands");
     world.engine().settle(None);

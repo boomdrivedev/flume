@@ -68,6 +68,31 @@ fn flume_host_takes_the_launches_the_cloud_offers() {
     pass_all("launch offers", &engine::launch_offers::scenarios(), || ());
 }
 
+/// A launch that its caller asks for by an id of its own, run alone as the
+/// drive store's scenarios are (every-act-of-flume-is-safe-to-repeat).
+#[test]
+fn a_callers_id_makes_one_place() {
+    pass_all("launch ids", &engine::launch_ids::scenarios(), || ());
+}
+
+/// What the end of a launch holds, run alone as the drive store's scenarios
+/// are (a-places-launch-and-end-are-facts-of-flumes-store-alone).
+#[test]
+fn an_end_names_its_launch_and_its_kept_work() {
+    pass_all("launch ends", &engine::launch_ends::scenarios(), || ());
+}
+
+/// An offered launch once a place of it landed, run alone as the drive
+/// store's scenarios are (one-host-at-a-time-holds-a-launchs-numbered-lease).
+#[test]
+fn a_launchs_offers_end_once_its_work_landed() {
+    pass_all(
+        "offered launches",
+        &engine::offered_launches::scenarios(),
+        || (),
+    );
+}
+
 /// A launch that records the default branch its copy lacks, run alone as
 /// the drive store's scenarios are
 /// (a-host-fetches-only-for-an-act-even-under-load).

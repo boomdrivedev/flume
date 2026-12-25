@@ -199,7 +199,7 @@ impl Engine {
     /// readiness read. A worktree that cannot stand ends the launch as
     /// refused, with its reason, and what was made is removed. What cannot
     /// be read is left to the next settle. True when it changed something.
-    pub(crate) fn finish(&self, held: &HeldState) -> bool {
+    pub(crate) fn finish_launch(&self, held: &HeldState) -> bool {
         let place = &held.place;
         let id = &place.id;
         let left = |why: &str| {

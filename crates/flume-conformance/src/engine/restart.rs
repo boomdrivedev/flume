@@ -437,13 +437,13 @@ fn a_confirmed_end_across_a_restart_with_the_drive_unread(_: &()) -> Outcome {
 /// start was starting: its agent named, its prompt not yet sent, and no
 /// word from its agent that it started.
 pub fn starting_when_stopped(world: &World, id: &PlaceId, code: &Identity) {
-    world.engine().update(id, |held| {
+    world.store.change(id, |held| {
         let Some(stage) = held
             .stages
             .iter_mut()
             .find(|stage| stage.name == code.stage)
         else {
-            return flume_core::Step::Keep(());
+            return;
         };
         stage.state = StageState::Starting;
         if let Some(start) = stage.start.as_mut() {
@@ -454,7 +454,6 @@ pub fn starting_when_stopped(world: &World, id: &PlaceId, code: &Identity) {
             };
             start.begun_at = None;
         }
-        flume_core::Step::Write(())
     });
     world.agent.set_started(code, Reading::No);
 }

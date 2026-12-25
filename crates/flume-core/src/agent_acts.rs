@@ -140,8 +140,7 @@ impl Engine {
                     _ => None,
                 },
             );
-        let taken = self
-            .ask(
+        let taken = self.ask_or_why(
                 &id,
                 StoppedShort {
                     identity: start.identity.clone(),
@@ -153,12 +152,12 @@ impl Engine {
                     group: start.group.clone(),
                     open_until,
                 },
-            )
-            .unwrap_or(false);
-        if !taken {
-            return Answer::refused(format!("the stage of {identity} is not running"));
+            );
+        match taken {
+            Ok(Some(true)) => self.acted(Act::Needs, &id),
+            Ok(_) => Answer::refused(format!("the stage of {identity} is not running")),
+            Err(why) => Answer::refused(format!("nothing of {identity} was recorded: {why}")),
         }
-        self.acted(Act::Needs, &id)
     }
 
     /// The place and stage index of the live current start `identity`
