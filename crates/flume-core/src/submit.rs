@@ -70,6 +70,14 @@ use crate::start::Starts;
 use crate::{Engine, Step};
 use flume_seams::*;
 
+/// The end of a landing place that holds no change against its base.
+struct NothingLeft {
+    /// The commit at the branch's head whose files were compared.
+    head: Revision,
+    /// flume's words of it, naming the base, its revision and the head.
+    words: String,
+}
+
 impl Engine {
     /// The submission's step for a live place; true when it changed
     /// something. Its inbox is asked only while its submission is open: a
@@ -473,8 +481,8 @@ impl Engine {
                 own.state.open() || matches!(own.state, SubmissionState::Held { .. })
             });
         if !stands && !base_place(&held.place.kind) {
-            if let Some(words) = self.nothing_left(&held, queue.as_ref()) {
-                return self.ends_with_nothing(id, retried, words);
+            if let Some(nothing) = self.nothing_left(&held, queue.as_ref()) {
+                return self.ends_with_nothing(id, retried, nothing);
             }
         }
         let before = newest.map(|newest| newest.id);
@@ -560,10 +568,11 @@ impl Engine {
         true
     }
 
-    /// The words of a place that holds no change against its base, naming
-    /// the base's revision that it last took in, whose files are those at
-    /// its head; none where it holds one, and where any of it cannot be
-    /// read, so an unread history never ends work.
+    /// The end of a place that holds no change against its base: the head
+    /// compared, and words that name it and the base's revision that the
+    /// place last took in, whose files are those at the head; none where it
+    /// holds one, and where any of it cannot be read, so an unread history
+    /// never ends work.
     ///
     /// The files are compared, never the commits, and with the revision
     /// last taken in, never with the base's newest head, which may have
@@ -573,7 +582,7 @@ impl Engine {
     /// copy holds it, with no call to a remote
     /// (a-host-fetches-only-for-an-act-even-under-load,
     /// flumes-reads-start-no-git-process).
-    fn nothing_left(&self, held: &HeldState, queue: &dyn MergeQueue) -> Option<String> {
+    fn nothing_left(&self, held: &HeldState, queue: &dyn MergeQueue) -> Option<NothingLeft> {
         let place = &held.place;
         let repository = &place.repository;
         let head = self.history.head(repository, &place.branch)?;
@@ -590,18 +599,22 @@ impl Engine {
         let same = self.history.same_files(repository, &head, &taken)?;
         same.then(|| {
             let short: String = taken.0.chars().take(7).collect();
-            format!(
-                "nothing was left to do: {} holds the files of {} at {short}, so nothing is submitted",
+            let words = format!(
+                "nothing was left to do: {} holds the files of {} at {short}, so nothing is submitted; the last commit of its branch {} is {head}",
                 place.short(),
-                place.base
-            )
+                place.base,
+                place.branch
+            );
+            NothingLeft { head, words }
         })
     }
 
     /// The place's work over as done with nothing submitted, its end
-    /// recorded with `words` in the write that makes it so, while it is
-    /// live with no agent running and its submission is due or `retried`.
-    fn ends_with_nothing(&self, id: &PlaceId, retried: bool, words: String) -> bool {
+    /// recorded with the head compared and its words in the write that makes
+    /// it so, while it is live with no agent running and its submission is
+    /// due or `retried`. The head is never read again for the end, so a
+    /// commit made since the comparison leaves the branch at another.
+    fn ends_with_nothing(&self, id: &PlaceId, retried: bool, nothing: NothingLeft) -> bool {
         let now = self.host.now();
         self.over_when(id, Over::Done, None, |held| {
             if !(retried || held.submission.due) || held.live_start().is_some() {
@@ -610,7 +623,8 @@ impl Engine {
             held.submission.cut_off = false;
             held.ends.push(EndHeld {
                 of: EndOf::Nothing {
-                    words: words.clone(),
+                    words: nothing.words.clone(),
+                    head: Some(nothing.head.clone()),
                 },
                 read_at: now,
                 delivery_recorded: false,

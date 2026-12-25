@@ -38,8 +38,9 @@
 //! the queue, while no fix, take or place on its branch may move the
 //! branch. Once each is decided and one landed, the fix takes the base at
 //! the revision the host's copy holds each landing at, its brief naming
-//! the entries and that revision; where the branch's head holds it
-//! already, no fix runs and the base place waits on its caller's retry.
+//! the entries and that revision; where the branch's head holds each of
+//! those landings already, or the revision a take's conflict was found
+//! at, no fix runs and the base place waits on its caller's retry.
 //! Where none landed, the base place waits on its caller, and a forecast's
 //! wait ends, so the next settle forecasts again. flume submits nothing on
 //! its own
@@ -341,6 +342,18 @@ pub(crate) fn entries_named(entries: &[Contester]) -> String {
     and_list(entries.iter().map(Contester::named).collect())
 }
 
+/// The landing of each of `landed` as a wait's words name it, by its
+/// commit in `commits`, in the same order.
+fn landings_named(landed: &[Contester], commits: &[Revision]) -> String {
+    and_list(
+        landed
+            .iter()
+            .zip(commits)
+            .map(|(entry, commit)| format!("the landing of {} at {commit}", entry.named()))
+            .collect(),
+    )
+}
+
 /// The first line of a failed submission's fix.
 pub(crate) fn failed_line(place: &PlaceRecord) -> String {
     format!(
@@ -501,10 +514,11 @@ impl Engine {
     /// decided: where one landed, the base's revision as the host's copy
     /// holds it, once it holds each landing on the base, taken by the fix
     /// its kind names, decided by compare-and-set in the write that ends
-    /// the wait, or no fix where the branch's head holds that revision
-    /// already, or, for a take's conflict, the one it was found at, the
-    /// base place then waiting on its caller's retry, and the next settle
-    /// asking again where that head could not be read; where
+    /// the wait, or no fix where the branch's head holds each of those
+    /// landings already, wherever the base stands, or, for a take's
+    /// conflict, the revision it was found at, the base place then waiting
+    /// on its caller's retry, and the next settle asking again where that
+    /// head could not be read; where
     /// none landed, the base place waiting on its caller, a forecast's
     /// wait ending with no words
     /// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time,
@@ -594,15 +608,17 @@ impl Engine {
             return;
         }
         // A take's conflict is over once the branch holds the revision it
-        // was found at. A submission's or a forecast's met the entry, so
-        // only the revision that holds the entry's landing ends it.
+        // was found at. A submission's or a forecast's met the entries, so
+        // it is over once the branch holds the landing of each that landed,
+        // however far the base has moved since.
         let of_take = matches!(
             wait.cause,
             FixCause::TakeConflicted { .. } | FixCause::TakeFailed { .. }
         );
         let ends_it = match &wait.onto {
-            Some(onto) if of_take => onto,
-            _ => &revision,
+            _ if !of_take => commits.as_slice(),
+            Some(onto) => std::slice::from_ref(onto),
+            None => std::slice::from_ref(&revision),
         };
         let Some(holds) = self.branch_holds(place, queue.as_ref(), ends_it) else {
             return;
@@ -618,20 +634,21 @@ impl Engine {
             held.contested = None;
             if holds && of_take {
                 held.submission.waiting = Some(format!(
-                    "{what} conflicted with {}, and {} holds {} at {ends_it} already, so it waits on its caller's retry: {}",
+                    "{what} conflicted with {}, and {} holds {} at {} already, so it waits on its caller's retry: {}",
                     entries_named(&landed),
                     held.place.branch,
                     held.place.base,
+                    wait.onto.as_ref().unwrap_or(&revision),
                     wait.words
                 ));
                 return Step::Write(None);
             }
             if holds {
                 held.submission.waiting = Some(format!(
-                    "{what} conflicted with {}, which {} holds at {revision}, and {} holds that revision already, so it waits on its caller's retry: {}",
+                    "{what} conflicted with {}, and {} holds {} already, so it waits on its caller's retry: {}",
                     entries_named(&landed),
-                    held.place.base,
                     held.place.branch,
+                    landings_named(&landed, &commits),
                     wait.words
                 ));
                 return Step::Write(None);

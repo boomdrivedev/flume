@@ -841,13 +841,28 @@ impl Place for GitWorktree {
         }
     }
 
-    fn remove_branch(&self, repository: &str, branch: &str, base: &str) -> BranchRemoved {
+    fn remove_branch(
+        &self,
+        repository: &str,
+        branch: &str,
+        base: &str,
+        ended_at: Option<&Revision>,
+    ) -> BranchRemoved {
         let git = self.git(repository);
-        if Reader::at(repository)
-            .commit(&format!("refs/heads/{branch}"))
-            .is_err()
-        {
+        let Ok(head) = Reader::at(repository).commit(&format!("refs/heads/{branch}")) else {
             return BranchRemoved::Gone;
+        };
+        // A branch git refuses to delete, as one checked out in a worktree,
+        // stays.
+        let delete = || match git.delete_branch(branch) {
+            Ok(()) => BranchRemoved::Removed,
+            Err(_) => BranchRemoved::Kept { commits: vec![] },
+        };
+        // A branch at the commit its work ended at holds nothing left to
+        // do, so its commits are not judged
+        // (a-branch-goes-only-when-its-base-holds-each-change-of-it).
+        if ended_at.is_some_and(|at| at.0 == head) {
+            return delete();
         }
         let base = match &self.data.base_remote {
             Some(remote) => format!("refs/remotes/{remote}/{base}"),
@@ -862,10 +877,7 @@ impl Place for GitWorktree {
         if !commits.is_empty() {
             return BranchRemoved::Kept { commits };
         }
-        match git.delete_branch(branch) {
-            Ok(()) => BranchRemoved::Removed,
-            Err(_) => BranchRemoved::Kept { commits: vec![] },
-        }
+        delete()
     }
 
     fn make_checkouts(&self, location: &str, checkouts: &[Checkout]) -> MakeOutcome {

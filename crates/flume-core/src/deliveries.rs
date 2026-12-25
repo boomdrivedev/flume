@@ -2302,6 +2302,7 @@ mod tests {
         let mut held = document(&id.0, Phase::Live);
         let mut nothing = end(EndOf::Nothing {
             words: "nothing left to do".into(),
+            head: None,
         });
         nothing.delivery_recorded = true;
         held.ends = vec![nothing];

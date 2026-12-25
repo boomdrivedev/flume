@@ -644,12 +644,12 @@ wants a part launches a place named for that part (the person,
 
 ### Requirement: A place with nothing left to do tells every recipient
 
-The end of a landing place that held no change SHALL be recorded once, keyed `over/nothing`, in the write that makes its work over, in place of `over/done`. It SHALL reach each recipient, a role's address among them, by a notice, a wait or the inbox as a stage's end does. Its words SHALL say that nothing was left to do and name the base and its revision (`each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it`).
+The end of a landing place that held no change SHALL be recorded once, keyed `over/nothing`, in the write that makes its work over, in place of `over/done`. It SHALL reach each recipient, a role's address among them, by a notice, a wait or the inbox as a stage's end does. Its words SHALL say that nothing was left to do and name the base, its revision and the branch's last commit in full (`each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it`).
 
 #### Scenario: A launcher in a pane
 
 - **WHEN** a place launched with the recipient `ops`, which waits in the fake terminal, ends with no change
-- **THEN** `ops` gets a notice of `over/nothing` that says nothing was left to do, its inbox gives the end with the base and its revision, and no end `over/done` is recorded
+- **THEN** `ops` gets a notice of `over/nothing` that says nothing was left to do, its inbox gives the end with the base, its revision, and the full id of the commit that the branch stood at, and no end `over/done` is recorded
 
 #### Scenario: A launcher that waits
 

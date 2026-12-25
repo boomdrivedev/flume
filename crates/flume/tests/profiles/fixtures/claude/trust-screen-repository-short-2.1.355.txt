@@ -1,0 +1,8 @@
+────────────────────────────────────────────────────────────
+ Trust this repository?
+ /Users/someone/work… [+28 chars] …xamples/repository
+ Opened from /Users/someon… [+45 chars] …aces/fix--one
+ Files here can run code without asking. Learn more
+ ❯ No, exit
+   Yes, I trust this repository
+ enter to confirm · esc to cancel

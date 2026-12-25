@@ -146,7 +146,7 @@ fn every_call_is_logged_in_order() {
     place.ready(&at, &base);
     place.read(&at);
     place.remove(&at);
-    place.remove_branch("/r", &at.branch, "main");
+    place.remove_branch("/r", &at.branch, "main", None);
     let calls: Vec<String> = place
         .log
         .calls()

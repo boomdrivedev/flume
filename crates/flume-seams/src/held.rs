@@ -1417,11 +1417,20 @@ pub enum EndOf {
     },
     /// The end of the work of a landing place that held no change against
     /// its base, so flume submitted nothing: flume's words of it, naming
-    /// the base and its revision. It is recorded in the write that makes
-    /// the work over as done, in place of a done's end. A notice carries
-    /// it, and it is owed to each of the place's recipients
+    /// the base, its revision and the branch's last commit. It is recorded
+    /// in the write that makes the work over as done, in place of a done's
+    /// end. A notice carries it, and it is owed to each of the place's
+    /// recipients
     /// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
-    Nothing { words: String },
+    /// `head` is the commit at the branch's head that flume compared, at
+    /// which the branch goes with its place; none where an older flume
+    /// recorded the end
+    /// (a-branch-goes-only-when-its-base-holds-each-change-of-it).
+    Nothing {
+        words: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        head: Option<Revision>,
+    },
 }
 
 /// The stop-short a stalled place waits on, as the stall read it: its

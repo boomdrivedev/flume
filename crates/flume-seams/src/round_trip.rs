@@ -4335,14 +4335,21 @@ fn every_ends_key_round_trips() {
 /// left to do reads back equal from held state and its key from its token
 /// alone, and is noticed and owed to every recipient, a role's address
 /// among them (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
+/// And its "An end of an older flume": an end with no commit reads back
+/// with none, and is written with no field for one.
 #[test]
 fn an_end_with_nothing_left_round_trips() {
     let nothing = EndOf::Nothing {
         words: "nothing was left to do".into(),
+        head: Some(Revision::new("9c1e07b")),
     };
     assert_eq!(
         serde_json::to_value(&nothing).expect("written"),
-        serde_json::json!({"of": "nothing", "words": "nothing was left to do"})
+        serde_json::json!({
+            "of": "nothing",
+            "words": "nothing was left to do",
+            "head": "9c1e07b"
+        })
     );
     assert_eq!(nothing.key(), "over nothing");
     let key = nothing.end_key();
@@ -4369,6 +4376,20 @@ fn an_end_with_nothing_left_round_trips() {
         ["east/planner", "boomdrive"]
     );
     assert!(end.noticed(), "no notice carries the end");
+
+    let mut older = serde_json::to_value(&state).expect("written");
+    let ends = older["ends"].as_array_mut().expect("the ends");
+    let end = ends.last_mut().expect("the end");
+    end.as_object_mut().expect("an object").remove("head");
+    let read: HeldState = serde_json::from_value(older.clone()).expect("read");
+    assert_eq!(
+        read.ends.last().expect("the end").of,
+        EndOf::Nothing {
+            words: "nothing was left to do".into(),
+            head: None,
+        }
+    );
+    assert_eq!(serde_json::to_value(&read).expect("written"), older);
 }
 
 #[test]
@@ -6991,7 +7012,13 @@ fn the_agent_seams_answers() {
         env: BTreeMap::from([("ID".into(), identity().to_string())]),
         prompt_args: vec!["do it".into()],
         folder_trust: Some(FolderTrust {
-            question: "Yes, I trust this folder".into(),
+            forms: vec![TrustForm {
+                title: "Trust this repository?".into(),
+                choice: "Yes, I trust this repository".into(),
+                opened: "Opened from".into(),
+                wrapped: "|".into(),
+            }],
+            folders: vec!["/repository".into(), "/places/fix--one".into()],
             focus: ">".into(),
             next: "down".into(),
             confirm: "enter".into(),
