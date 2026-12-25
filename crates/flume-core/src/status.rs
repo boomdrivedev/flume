@@ -692,6 +692,10 @@ impl Engine {
             drive: place.drive.clone(),
             repository: place.repository.clone(),
             address: place.address.clone(),
+            messages: Self::address_of(held)
+                .map(|address| self.messages_at(&address, Some(held), None, owing))
+                .unwrap_or_default(),
+            agent_address: Self::address_of(held),
             claims_origin: place.claims_origin.clone(),
             kind: place.kind.name.clone(),
             version: place.kind.version,
@@ -740,7 +744,15 @@ impl Engine {
             ends: held
                 .ends
                 .iter()
-                .map(|end| EndStatus::of(end, place, owing))
+                .map(|end| {
+                    let mut status = EndStatus::of(end, place, owing);
+                    if let Some(delivery) = end.delivery(place, owing) {
+                        for owed in &mut status.owed {
+                            owed.noticed_at = self.last_noticed(delivery, &owed.recipient, owing);
+                        }
+                    }
+                    status
+                })
                 .collect(),
             role: held.role.clone(),
             clues: self.place_clues(held, agent_state, group.as_ref()),

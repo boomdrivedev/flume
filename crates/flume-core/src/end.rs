@@ -139,6 +139,11 @@ impl Engine {
         // a-delivered-stage-ends-once-its-agent-is-quiet-and-the-next-stage-follows
         // by that wait alone).
         if facts.delivered && reading.quiet() && declared.proposes() {
+            // The agent has yet to act on what waits at its address
+            // (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+            if self.waited_at(id) {
+                return false;
+            }
             return self.wait_on_round(id, index, &start, true);
         }
         if facts.delivered && reading.quiet() {
@@ -418,17 +423,17 @@ impl Engine {
     /// `first_quiet` from flume's first reading of it so and cleared
     /// whenever it is read otherwise; once quiet its start's
     /// `hibernate_after`, hibernated for its idling, `0` hibernating it
-    /// never so, nor a role's run while a batch handed to nothing is
-    /// pending at its address, whose quiet starts again then. True when
-    /// it was hibernated
+    /// never so, nor while anything is unread or a message unconfirmed at
+    /// its agent's address, its quiet starting again then. True when it was
+    /// hibernated
     /// (a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume).
     fn idle(&self, id: &PlaceId, start: &StartHeld, reading: &AgentReading) -> bool {
         let now = self.host.now();
         let handing = start.handing.is_some_and(|until| now < until);
-        // A batch waiting to be handed to a role's run is no idling: its
-        // quiet starts again once it has taken it
-        // (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
-        let quiet = reading.quiet() && !handing && !self.batch_waits_on(id);
+        // What waits at the agent's address is no idling: its quiet starts
+        // again once it has read it all and confirmed each message
+        // (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+        let quiet = reading.quiet() && !handing && !self.waited_at(id);
         let since = match (quiet, start.first_quiet) {
             (false, None) => return false,
             (false, Some(_)) => {
@@ -449,13 +454,12 @@ impl Engine {
             .unwrap_or(false)
     }
 
-    /// Whether the place is a role's run whose address holds a batch
-    /// handed to it by nothing, which waits to be handed to its session.
-    fn batch_waits_on(&self, id: &PlaceId) -> bool {
+    /// Whether anything at the address of the place's agent holds off its
+    /// hibernation ([`Engine::waits_at`]).
+    fn waited_at(&self, id: &PlaceId) -> bool {
         self.store
             .read(id)
-            .and_then(|read| read.state.role.clone())
-            .is_some_and(|address| self.batch_pending(&address))
+            .is_some_and(|read| self.waits_at(&read.state).is_some())
     }
 
     /// A stuck stage's end carries what was read of its agent while it

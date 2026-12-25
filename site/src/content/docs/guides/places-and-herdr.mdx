@@ -134,16 +134,20 @@ multiplexer = "herdr"
 same. With none, or `multiplexer = "printed"`, flume prints each agent's
 command, `cd` into the place and the program with its environment and
 prompt, for you to run. It can send nothing into a pane it does not
-hold, so it cannot deliver a `message` or a notice, or keep an agent open
-for its answer. Ends stay pending
-until `flume wait` or `flume inbox` collects them, and the place moves
+hold, so it cannot type a notice, or keep an agent open for its answer.
+An agent whose program takes a notice by a channel of its own, as Claude
+Code does, gets it all the same ([how a notice gets
+in](/guides/claude-code/#how-a-notice-gets-in)). Ends stay pending until
+`flume wait` or `flume inbox` collects them, and the place moves
 on at each command of flume's that acts, or at a caller's watch
 ([keeping watch over the host](#keeping-watch-over-the-host)).
 
 Under herdr 0.9.5 or later, flume opens each agent in a pane itself,
-sends its prompts, reads its state, and delivers ends to the panes of
-the recipients. Under Rex 1.0.1 or later it does the same in
-blocks of Rex servers of its own ([places under Rex](#places-under-rex)).
+sends its prompts, reads its state, and types a notice into the pane of
+a recipient that takes one no other way
+([ends](/guides/callers-and-holds/#ends)). Under Rex 1.0.1 or later it
+does the same in blocks of Rex servers of its own ([places under
+Rex](#places-under-rex)).
 
 ### Trying a multiplexer on one stream
 
@@ -477,7 +481,7 @@ An agent that stops short needing an answer stays in its pane, kept
 open for the answer for its `keep_open`, an hour by default ([the agent
 kept open](/guides/callers-and-holds/#the-agent-kept-open)). A
 retry with words, or a message, to its place is typed into that pane as
-a message is: once the agent waits, its input cleared first, read back as
+a prompt is: once the agent waits, its input cleared first, read back as
 received or typed once more. The agent reads the question and the
 answer and carries its stage on in the same session, with everything
 it had read. Once its time passes, it stops or its account is spent, a
@@ -568,13 +572,13 @@ never begun, with the block's screen in `flume status`. flume answers
 the folder-trust question from the screen as it does under herdr, and
 checks that the block runs the program the settings name.
 
-A prompt, a message or a notice is typed into a block only while it
+A prompt, an answer or a notice is typed into a block only while it
 waits, its held input cleared with ctrl+c first; a block at work is
-typed nothing, and a later settle hands it what is pending once it
-waits. Where the block's program takes pastes, as Claude Code does,
-the text goes in as one paste whatever its length, as herdr gives it,
-so the agent reads it whole. A recipient in a Rex block is named `rex:<block>@<socket>`, the
-name a command run in that block gives its own session, from Rex's
+typed nothing, and a later settle posts the notice once it waits. Where
+the block's program takes pastes, as Claude Code does, the text goes in
+as one paste whatever its length, as herdr gives it, so the agent reads
+it whole. A recipient in a Rex block is named `rex:<block>@<socket>`,
+the name a command run in that block gives its own session, from Rex's
 `REX_BLOCK` and `REX_SERVER`.
 
 Every Rex call flume makes runs under a bound, ten seconds where the

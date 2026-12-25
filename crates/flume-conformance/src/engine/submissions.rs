@@ -202,7 +202,8 @@ const FAILED: &str = "check test-x failed";
 
 /// A fix whose recipient is `ops`, a session that asks nothing, its
 /// submission 1 made as `plans` first plans it and the later ones by the
-/// rest, under a watch that settles nothing.
+/// rest, under a watch that settles nothing. `ops` has read what came
+/// before, so the next end is noticed at once.
 fn submitted(world: &World, plans: Vec<Plan>) -> Result<PlaceId, String> {
     submitted_at(world, 0, plans)
 }
@@ -231,6 +232,7 @@ fn submitted_for(
     deliver_fix(world, &id);
     world.settle(&id);
     ensure_eq!(world.queue.log.count("submit"), 1, "the first submission");
+    world.reads("ops");
     Ok(id)
 }
 
@@ -269,13 +271,9 @@ fn ends(world: &World, id: &PlaceId) -> Vec<String> {
         .collect()
 }
 
-/// How many notices to `ops` say `words`.
+/// How many times a notice to `ops` carried an end that says `words`.
 fn notices(world: &World, words: &str) -> usize {
-    world
-        .notice_items("ops")
-        .iter()
-        .filter(|item| item.contains(words))
-        .count()
+    world.noticed("ops", words)
 }
 
 /// The place's last submission is its `submits`th, open: with no verdict,
@@ -339,6 +337,7 @@ fn a_failure_or_a_conflict_no_settle_read(_: &()) -> Outcome {
             .queue
             .decide(REPOSITORY, "train/spring", Plan::Withdraw);
         world.settle(&spring);
+        world.reads("ops");
         retried(&world, &spring)?;
         open(&world, &spring, 2)?;
         let places = world.store.places();
@@ -1282,6 +1281,7 @@ fn a_second_hold(_: &()) -> Outcome {
     let id = submitted(&world, vec![Plan::Hold])?;
     main_held(&world, &id, 100)?;
     world.settle(&id);
+    world.reads("ops");
     world.queue.release_branch(REPOSITORY, "main");
     world.settle(&id);
     main_held(&world, &id, 200)?;
@@ -1438,6 +1438,7 @@ fn a_notice_past_what_was_not_read(_: &()) -> Outcome {
         (vec![], vec![]),
         "the submissions' ends and the confirms while the failure is not written"
     );
+    world.reads("ops");
     world.drive.refuse_delivery("submission/1/failed", None);
     world.settle(&id);
     ensure_eq!(

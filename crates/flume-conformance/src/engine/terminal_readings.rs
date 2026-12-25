@@ -17,12 +17,12 @@ use flume_seams::*;
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
         Scenario {
-            name: "terminal readings: a begun fix's agent whose profile builds asking, holding no asking mark while the terminal reads it asking, reads unknown and not asking, and a message to it is refused with nothing typed",
+            name: "terminal readings: a begun fix's agent whose profile builds asking, holding no asking mark while the terminal reads it asking, reads unknown and not asking, and a message to it waits at its address with nothing typed",
             cites: &["90", "171"],
             run: a_profile_that_builds_them_reads_no_question,
         },
         Scenario {
-            name: "terminal readings: a begun fix's agent that reads asking from its terminal is read asking while the terminal reads it asking, a message to it refused with nothing typed, and read neither once the terminal reads it waiting",
+            name: "terminal readings: a begun fix's agent that reads asking from its terminal is read asking while the terminal reads it asking, a message to it waiting with nothing typed, and read neither once the terminal reads it waiting",
             cites: &["37", "90", "171"],
             run: asking_as_the_terminal_shows_it,
         },
@@ -67,7 +67,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_terminal_that_reads_no_turn,
         },
         Scenario {
-            name: "terminal readings: a message to a begun fix's agent, waiting and reading received and asking from its terminal, is handed on the turn the terminal saw, sent once by the watched send",
+            name: "terminal readings: a message to a begun fix's agent, waiting and reading received and asking from its terminal, is told by one line, typed once by the plain send, since the log and not the turn is the message's delivery",
             cites: &["53", "54", "171"],
             run: a_message_handed_on_the_turn,
         },
@@ -214,11 +214,9 @@ fn a_profile_that_builds_them_reads_no_question(_: &()) -> Outcome {
     let agent = agent_status(&world, &id)?;
     ensure_eq!(agent.state, AgentState::Unknown, "the agent's state");
     ensure_eq!(agent.asking, Reading::No, "the agent's asking");
-    let told = world.engine().message(&id, "go on", Some(30));
-    ensure!(
-        told.refusal().is_some(),
-        "a message into a question flume cannot name was taken"
-    );
+    let key = world.message(&id, "ops", "go on")?;
+    world.settle(&id);
+    ensure_eq!(world.handovers(&key), vec![], "the message's hand-overs");
     ensure_eq!(
         world.terminal.sent_to(&code),
         vec![prompt],
@@ -243,11 +241,9 @@ fn asking_as_the_terminal_shows_it(_: &()) -> Outcome {
     let agent = agent_status(&world, &id)?;
     ensure_eq!(agent.state, AgentState::Asking, "the agent's state");
     ensure_eq!(agent.asking, Reading::Yes, "the agent's asking");
-    let told = world.engine().message(&id, "go on", Some(30));
-    ensure!(
-        told.refusal().is_some(),
-        "a message to an asking agent was taken"
-    );
+    let key = world.message(&id, "ops", "go on")?;
+    world.settle(&id);
+    ensure_eq!(world.handovers(&key), vec![], "the message's hand-overs");
     ensure_eq!(
         world.terminal.sent_to(&code),
         vec![prompt.clone()],
@@ -572,22 +568,18 @@ fn a_message_handed_on_the_turn(_: &()) -> Outcome {
         "code"
     );
     let watched = world.terminal.log.count("send-watching");
-    let told = world.engine().message(&id, "look again", Some(30));
-    ensure!(
-        told.refusal().is_none(),
-        "the message was refused: {:?}",
-        told.refusal()
-    );
+    let key = world.message(&id, "ops", "look again")?;
+    world.settle(&id);
     ensure_eq!(
         world.terminal.log.count("send-watching"),
-        watched + 1,
+        watched,
         "watched sends of the message"
     );
-    ensure_eq!(world.terminal.log.count("send"), 0, "plain sends");
+    ensure_eq!(world.terminal.log.count("send"), 1, "plain sends");
     ensure_eq!(
-        world.terminal.sent_to(&code).last().cloned(),
-        Some("look again".to_string()),
-        "the words typed"
+        world.typed(&code),
+        vec![world.notice(&world.address(&id)?, &[&key])?],
+        "the line typed"
     );
     Ok(())
 }

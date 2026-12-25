@@ -923,9 +923,12 @@ pub struct Owing {
     pub lasts: BTreeMap<String, u64>,
     /// Each drive whose store could not be read for this reading, so
     /// nothing of its deliveries is handed over, recorded or confirmed,
-    /// and its ends read owed with no key
+    /// and its ends read owed with no key, with why
     /// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
-    pub unread: std::collections::BTreeSet<String>,
+    pub unread: BTreeMap<String, String>,
+    /// Why the drives the host serves could not be read for this reading,
+    /// so no store of one was; none where they were.
+    pub drives_unread: Option<String>,
     /// Each reader the host names a reader with storage of its own, as
     /// this reading took them
     /// (a-reader-with-storage-of-its-own-is-named-by-the-hosts-configuration).
@@ -947,7 +950,7 @@ impl Owing {
 
     /// Whether the store of `drive` could not be read for this reading.
     pub fn unread(&self, drive: &str) -> bool {
-        self.unread.contains(drive)
+        self.unread.contains_key(drive)
     }
 
     /// Whether the host names `reader` a reader with storage of its own
@@ -1006,13 +1009,17 @@ pub struct EndDelivery {
     pub handovers: Vec<Delivery>,
 }
 
-/// A recipient an end is owed to: whether its delivery has expired, and
-/// whether anything was ever confirmed under the recipient's name.
+/// A recipient an end is owed to: whether its delivery has expired,
+/// whether anything was ever confirmed under the recipient's name, and,
+/// where status gives it, when the last notice that covered the end was
+/// posted to the recipient.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OwedTo {
     pub recipient: String,
     pub expired: bool,
     pub known: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub noticed_at: Option<Seconds>,
 }
 
 /// A recipient whose position passed an end, and when the confirm that
@@ -1248,12 +1255,13 @@ impl EndHeld {
             .unwrap_or_default()
     }
 
-    /// Whether a hand-over of the end's delivery to `recipient` is
-    /// recorded.
-    pub fn handed_to(&self, place: &PlaceRecord, owing: &Owing, recipient: &str) -> bool {
+    /// Whether anything but a notice handed the end's delivery to
+    /// `recipient`: a notice says that it waits, and gives nothing of it
+    /// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+    pub fn read_by(&self, place: &PlaceRecord, owing: &Owing, recipient: &str) -> bool {
         self.handovers(place, owing)
             .iter()
-            .any(|handover| handover.recipient == recipient)
+            .any(|handover| handover.recipient == recipient && handover.by != DeliveredBy::Notice)
     }
 
     /// Whether a notice carries it to a recipient a pane holds, and a wake
@@ -1877,6 +1885,10 @@ pub enum RecipientsFrom {
     /// A launch from a role's run, naming no recipient, reports to the
     /// run's address.
     RoleRun,
+    /// A launch by a place's agent, naming no recipient, reports to that
+    /// agent's address
+    /// (a-launch-carries-its-callers-settings-holds-recipients-and-mark).
+    PlaceAgent,
 }
 
 /// Where a launch read its base's revision
@@ -2132,6 +2144,16 @@ impl PlaceRecord {
     pub fn delivery_key(&self, of: &EndOf) -> Option<String> {
         let token = self.token.as_ref()?;
         Some(format!("{}/{token}/{}", self.short(), of.end_key()))
+    }
+
+    /// The address its agent's messages are recorded at,
+    /// `place/<kind>--<name>/<token>` ([`crate::place_address`]), a role's
+    /// place aside, whose agent has the role's alone; none while it holds no
+    /// token, as a document written before
+    /// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+    pub fn address(&self) -> Option<String> {
+        let token = self.token.as_ref()?;
+        Some(crate::place_address(&self.short(), token))
     }
 
     /// The first line of its brief that holds anything, trimmed; none
@@ -3125,11 +3147,6 @@ pub struct StartHeld {
     /// unforced, while it stands.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handing: Option<Seconds>,
-    /// Each message to its place waiting for its agent's take, where its
-    /// agent's profile offers deliver, in the order sent. None in a start
-    /// written before.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub messages: Vec<MessageHeld>,
     /// The earlier start of its stage its deliverable counts from, where
     /// it began at one: none when it counts from itself, and in a start
     /// written before.
@@ -3521,20 +3538,6 @@ impl ResumedBy {
             ResumedBy::Round => "round",
         }
     }
-}
-
-/// A message to a place waiting on its start for its agent's deliver
-/// part: its words, when it was sent, who sent it when the sending
-/// command named one, and when the agent took it, none until it did
-/// (a-message-reaches-a-waiting-agent-or-nothing-at-all).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MessageHeld {
-    pub words: String,
-    pub at: Seconds,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub by: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub taken_at: Option<Seconds>,
 }
 
 /// A start's own settings beyond its keys: each file a layer named for

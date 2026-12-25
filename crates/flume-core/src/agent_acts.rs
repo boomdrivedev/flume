@@ -128,8 +128,8 @@ impl Engine {
             .then(|| self.host.now().saturating_add(keep_open(&start)));
         // The agent stops short with words its prompt gave it, which no
         // settle may yet have read received: its receipt is read from the
-        // agent now and recorded with the end, so its deliver part takes
-        // the answer it is kept open for.
+        // agent now and recorded with the end, so it is
+        // handed the answer it is kept open for.
         let receipt = agent
             .as_deref()
             .filter(|_| start.prompt.received_at.is_none())
