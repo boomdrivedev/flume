@@ -6,9 +6,7 @@
 //! `host.toml` does not read, nothing is let go
 //! (flume-host-keeps-a-main-checkout-of-each-repository).
 
-mod common;
-
-use common::checkouts::{account, drives, keeping, Host as Scratch};
+use crate::common::checkouts::{account, drives, keeping, Host as Scratch};
 use flume::host::checkouts::Outcome;
 use std::path::{Path, PathBuf};
 

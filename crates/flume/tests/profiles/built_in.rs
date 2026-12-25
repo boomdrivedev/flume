@@ -7,8 +7,8 @@
 //! later release moves
 //! (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands).
 
+use super::place_git_worktree::{equip_answer, stand_in_sluice};
 use crate::common::*;
-use crate::place_git_worktree::{equip_answer, stand_in_sluice};
 use flume::host::config::{self, HostConfig};
 use flume::profiles::kinds::weir::{Weir, OWN_SOURCE};
 use flume::profiles::{core_over, terminal, BuiltIn, DEFAULT_PROGRAM, SEND_BACKS};

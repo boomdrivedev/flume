@@ -5,9 +5,7 @@
 //! `src/host/checkouts/mod.rs` and `src/host/checkouts/code_workspace.rs`,
 //! which run no git.
 
-mod common;
-
-use common::checkouts::{drives, keeping, Host as Scratch};
+use crate::common::checkouts::{drives, keeping, Host as Scratch};
 use flume::host::checkouts::Outcome;
 use serde_json::{json, Value};
 use std::fs;

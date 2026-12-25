@@ -41,8 +41,8 @@ use flume_seams::*;
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::io::{BufRead, BufReader};
-use std::os::unix::net::UnixListener;
+use std::io::{BufRead, BufReader, ErrorKind};
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -1221,6 +1221,28 @@ fn claude_code_posts_a_notice_to_its_sessions_inbox() {
     assert_eq!(line["from"], "flume");
 }
 
+/// Waits until a connection to the socket at `path`, whose listener the
+/// test has dropped, is refused. A test beside this one may be starting a
+/// program at the drop, and between its fork and its exec that child holds
+/// a copy of each open socket, so the socket listens until the exec. A copy
+/// comes only from a live one, so after one refusal none comes back. Each
+/// connection taken stays in the socket's queue, and macOS refuses one past
+/// 128, so the wait makes fewer than that.
+fn until_none_listens(path: &Path) {
+    let end = Instant::now() + Duration::from_secs(10);
+    loop {
+        match UnixStream::connect(path) {
+            Err(error) if error.kind() == ErrorKind::ConnectionRefused => return,
+            Err(error) => panic!("the dropped listener's socket: {error}"),
+            Ok(_) => assert!(
+                Instant::now() < end,
+                "the socket still listens 10 seconds after its listener's drop"
+            ),
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 /// The agent-profile spec's scenario "Not reached": no address, a socket
 /// that is gone, one nothing listens at, and a listener that reads
 /// nothing of a line longer than what its socket holds.
@@ -1251,6 +1273,7 @@ fn claude_code_says_why_its_inbox_is_not_reached() {
         "its session's inbox did not take the line within 2 seconds"
     );
     drop(listener);
+    until_none_listens(&path);
     assert_eq!(
         post("look"),
         "nothing listens at the inbox its session reported"

@@ -14,9 +14,9 @@
 //! records' calls alone
 //! (flume-host-keeps-a-main-checkout-of-each-repository).
 //!
-//! The test has no libtest harness, so its `main` puts the counting `git`
-//! first on the path before any thread starts: a change of the
-//! environment races each thread that starts a process.
+//! It is a program of its own, with no libtest harness, so its `main` puts
+//! the counting `git` first on the path before any thread starts: a change
+//! of the environment races each thread that starts a process.
 
 #[path = "../../common/mod.rs"]
 mod common;

@@ -1080,7 +1080,7 @@ of its run, `resident/run` in flume's state folder, and write no
 #### Scenario: Ended by its service manager
 
 - **WHEN** the end-to-end test `flume_host_writes_why_it_ends` serves flume host through the kit and the kit ends it with a SIGTERM to its group
-- **THEN** its log's last line is its time in UTC, then `flume host: ends: signal SIGTERM`, no line says `stopped`, and flume's state folder holds no `resident/run` (`crates/flume/tests/commands.rs`)
+- **THEN** its log's last line is its time in UTC, then `flume host: ends: signal SIGTERM`, no line says `stopped`, and flume's state folder holds no `resident/run` (`crates/flume/tests/end_to_end/commands.rs`)
 
 #### Scenario: Ended by an error
 
@@ -1098,7 +1098,7 @@ process id and its start time (`a-resident-writes-why-it-ends`).
 #### Scenario: A run killed with no line
 
 - **WHEN** the end-to-end test `flume_host_writes_why_it_ends` serves flume host, kills its group with SIGKILL, and serves flume host again
-- **THEN** the second run's log names `the last run, of no version, pid <pid>`, the first run's process id, and `ended with no line`, before the line that says it serves status (`crates/flume/tests/commands.rs`)
+- **THEN** the second run's log names `the last run, of no version, pid <pid>`, the first run's process id, and `ended with no line`, before the line that says it serves status (`crates/flume/tests/end_to_end/commands.rs`)
 
 ### Requirement: A message takes no bound
 
@@ -1106,5 +1106,5 @@ process id and its start time (`a-resident-writes-why-it-ends`).
 
 #### Scenario: The option refused
 
-- **WHEN** the test `message_takes_no_bound` in `crates/flume/tests/command_line.rs` runs `flume message fix--one "words" --within 1m`, then `flume message --help`
+- **WHEN** the test `message_takes_no_bound` in `crates/flume/tests/end_to_end/command_line.rs` runs `flume message fix--one "words" --within 1m`, then `flume message --help`
 - **THEN** the first exits with a usage error that names `--within` and records nothing, and the help names `flume inbox` and no bound

@@ -7,9 +7,7 @@
 //! git; which workspace a keep takes of the clones it found is proven by
 //! units in `src/host/checkouts/mod.rs`.
 
-mod common;
-
-use common::checkouts::{drives, keeping, Host as Scratch};
+use crate::common::checkouts::{drives, keeping, Host as Scratch};
 use flume::host::checkouts::Outcome;
 use std::fs;
 use std::path::PathBuf;

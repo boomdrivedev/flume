@@ -1,9 +1,7 @@
 //! The scratch-repository helper isolates every git call from the
 //! host's configuration, and fences it to the remotes the tests make.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use std::path::Path;
 
 #[test]

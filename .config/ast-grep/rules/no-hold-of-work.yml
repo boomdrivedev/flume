@@ -27,7 +27,7 @@ ignores:
   - crates/flume-conformance/src/seams/drive.rs
   - crates/flume-conformance/src/engine/world.rs
   # The test that each way to ask for a hold is refused.
-  - crates/flume/tests/command_line.rs
+  - crates/flume/tests/end_to_end/command_line.rs
 rule:
   any:
     - kind: identifier

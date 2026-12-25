@@ -812,9 +812,10 @@ fn take_workspace(file: &Path, drive: &str, say: &mut dyn FnMut(String)) -> Outc
 /// (flume-host-keeps-one-vs-code-workspace-for-each-drive-where-asked).
 /// These read the `host.toml` files and the files at the root, and a keep
 /// over drives that keep no repository, so none runs git;
-/// `tests/code_workspaces.rs` and `tests/drive_workspaces.rs` keep those
-/// whose clones record their drives in git. A departed drive's workspace
-/// is taken here from the drives the clones a keep found record.
+/// `tests/end_to_end/code_workspaces.rs` and
+/// `tests/end_to_end/drive_workspaces.rs` keep those whose clones record
+/// their drives in git. A departed drive's workspace is taken here from the
+/// drives the clones a keep found record.
 #[cfg(test)]
 mod workspaces {
     use super::drives::tests::account;

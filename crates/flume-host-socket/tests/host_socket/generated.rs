@@ -5,11 +5,7 @@
 //! and no Node (each-stores-events-have-one-schema-and-one-generator,
 //! a-tool-builds-each-schema-only-from-its-pinned-set).
 
-// The example's check, whole: this test calls some of it.
-#[allow(dead_code)]
-#[path = "../examples/schema-generated/check.rs"]
-mod check;
-
+use crate::pinned as check;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 

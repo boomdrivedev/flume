@@ -11,13 +11,14 @@
 //! merge-queue seam's scenarios run against it; then a submission from a
 //! herdr pane's hook, a failed entry collected once, a queue the settles
 //! never step decided by sluice's host process, a conflict's base
-//! revision, a conflict sluice answers at the submit itself, through the
-//! stand-in for sluice, and a settle beside that submit, which the inbox
-//! gives nothing, a pull request answered with no entry and the entry
-//! taken in from it read to its landing, through the stand-in for sluice
-//! on a base that takes pull requests, a branch whose records sluice
-//! cannot read passed over by the inbox and read-submission while the
-//! place's landing is collected, every branch asked at once read from one
+//! revision, a conflict sluice answers at the submit itself, through a
+//! stand-in for sluice host, and a settle beside that submit, which the
+//! inbox gives the same outcome at most, a pull request answered with no
+//! entry and the entry taken in from it read to its landing, through the
+//! stand-in for sluice host on a base that takes pull requests, a branch
+//! that owes the place an outcome and whose records sluice cannot read
+//! passed over by the inbox and read-submission while the place's landing
+//! is collected, every branch asked at once read from one
 //! overview and one status of each base, the sluice fetcher's head of a
 //! base as sluice host's refresh answers it, a refresh that fails, and what
 //! the policy says of a place, its readiness asked of the pinned sluice's
@@ -180,16 +181,8 @@ impl Harness {
     /// The pinned sluice's host process, started as `sluice daemon`, and
     /// ready once its socket answers.
     fn daemon(&self) {
-        let state = self.home.join("state");
-        fs::create_dir_all(state.join("sluice")).expect("sluice's state folder");
-        let scratch = user_scratch(&self.repository);
-        let socket =
-            flume::profiles::merge_queue::sluice::subscription::socket_from(|name| match name {
-                "XDG_STATE_HOME" => Some(state.clone().into()),
-                USER_SCRATCH => Some(scratch.clone().into()),
-                _ => None,
-            })
-            .expect("the pinned sluice's socket");
+        fs::create_dir_all(self.home.join("state/sluice")).expect("sluice's state folder");
+        let socket = self.host_socket(&user_scratch(&self.repository));
         let mut command = self.sluice_command(&self.repository.dir);
         command.arg("daemon");
         let log = self.repository.scratch.path("sluice-daemon.log");
@@ -198,6 +191,38 @@ impl Harness {
             log,
             move || std::os::unix::net::UnixStream::connect(&socket).is_ok(),
         ));
+    }
+
+    /// The seam asking a stand-in for sluice host in place of the pinned
+    /// one: `stand_in` is given the socket the seam asks and the pinned
+    /// sluice's own, and listens on the first.
+    fn through(&self, stand_in: impl FnOnce(&Path, &Path)) -> Sluice {
+        let scratch = crate::common::resident::user_scratch();
+        fs::set_permissions(&scratch, fs::Permissions::from_mode(0o700)).expect("closed to others");
+        stand_in(
+            &self.host_socket(&scratch),
+            &self.host_socket(&user_scratch(&self.repository)),
+        );
+        self.seam
+            .clone()
+            .with_env(USER_SCRATCH, Some(&scratch.to_string_lossy()))
+    }
+
+    /// The seam whose first submit, of `place`, is answered decided.
+    fn deciding(&self, place: &PlaceRef) -> Sluice {
+        let sluice = self.sluice_command(Path::new(&place.location));
+        self.through(|socket, pinned| super::walk::deciding_host(socket, pinned, sluice))
+    }
+
+    /// The socket of the sluice host of the test's state folder whose user
+    /// scratch is `scratch`.
+    fn host_socket(&self, scratch: &Path) -> PathBuf {
+        flume::profiles::merge_queue::sluice::subscription::socket_from(|name| match name {
+            "XDG_STATE_HOME" => Some(self.home.join("state").into()),
+            USER_SCRATCH => Some(scratch.into()),
+            _ => None,
+        })
+        .expect("sluice host's socket")
     }
 
     /// A worktree on `branch` cut from main at `places/<short>`, holding
@@ -313,20 +338,21 @@ impl Harness {
 
     /// The check released, and main's status read until `branch`'s
     /// newest submission is decided by sluice's host process, which the
-    /// submit started; nothing steps main.
+    /// submit started, and its outcome owed ([`Harness::is_owed`]); nothing steps main.
     fn decide(&self, branch: &str) {
         self.release();
         let deadline = Instant::now() + Duration::from_secs(90);
         loop {
-            let state = self
-                .record(branch)
-                .and_then(|record| record["state"].as_str().map(str::to_string));
-            if !matches!(state.as_deref(), Some("queued" | "testing" | "landing")) {
+            let record = self.record(branch);
+            if record
+                .as_ref()
+                .is_none_or(|record| self.is_owed("main", record))
+            {
                 return;
             }
             assert!(
                 Instant::now() < deadline,
-                "{branch}'s submission stayed {state:?}; {}",
+                "{branch}'s submission stayed {record:?}; {}",
                 self.host_process()
             );
             std::thread::sleep(Duration::from_millis(300));
@@ -422,6 +448,119 @@ impl Harness {
             .clone()
             .with_env("PATH", Some(&path.to_string_lossy()));
         (seam, asked)
+    }
+}
+
+impl Harness {
+    /// Whether the submission to `base` that `record` gives is decided, and
+    /// its outcome, where it has one, is owed to its work: sluice writes the
+    /// decided state in the branch's records first, and then commits the
+    /// delivery, which its inbox reads, to its store of the drive, so an
+    /// inbox between the two gives nothing
+    /// (an-outcome-is-owed-to-the-entrys-work-until-its-reader-confirms).
+    fn is_owed(&self, base: &str, record: &Value) -> bool {
+        match record["state"].as_str() {
+            Some("queued" | "testing" | "landing") => false,
+            Some("landed" | "failed" | "conflict") => {
+                let id = record["id"].to_string();
+                let one = ["status", &id, "--branch", base, "--json"];
+                self.sluice(&self.repository.dir, &one)["delivery"]["key"].is_string()
+            }
+            _ => true,
+        }
+    }
+
+    /// `bolt/x`, made from main, its policy naming it.
+    fn open_another(&self) -> &'static str {
+        let other = "bolt/x";
+        let at = self.repository.dir.join("places/bolt--x");
+        self.repository.git(&[
+            "worktree",
+            "add",
+            "--quiet",
+            "-b",
+            other,
+            &at.to_string_lossy(),
+            "main",
+        ]);
+        fs::write(
+            at.join(".config/sluice.toml"),
+            format!("{POLICY}\n[branches.\"bolt/*\"]\n"),
+        )
+        .expect("bolt/x's policy");
+        git(&at, &["add", ".config/sluice.toml"]);
+        git(
+            &at,
+            &[
+                "-c",
+                "core.hooksPath=/dev/null",
+                "commit",
+                "--quiet",
+                "-m",
+                "bolt/x's policy",
+            ],
+        );
+        other
+    }
+
+    /// `other`'s records locked, as [`MergeQueueHarness::refuse_another`]
+    /// gives them: the folder first, so sluice's host process, which writes
+    /// a branch's records as a new file in place of the old one, puts no
+    /// readable one there after the file is locked.
+    fn lock_records(&self, other: &str) {
+        let records = self.repository.dir.join(".git/sluice").join(other);
+        let file = records.join("branch.json");
+        assert!(file.exists(), "{other}'s records at {file:?}");
+        fs::set_permissions(&records, fs::Permissions::from_mode(0o500))
+            .expect("the records' folder locked");
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).expect("the records locked");
+        self.locked.borrow_mut().extend([file, records]);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while self
+            .sluice_ran(&self.repository.dir, &["status", other, "--all", "--json"])
+            .0
+        {
+            assert!(
+                Instant::now() < deadline,
+                "sluice read {other}'s status for 30 seconds after its records were locked"
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    /// `bolt/x`, whose records sluice cannot read, owing the place an
+    /// outcome: the place's own work submitted to it and decided, and then
+    /// its records locked. The inbox reads a branch's records for each
+    /// outcome that the store holds for the place there, and no others.
+    fn refuse_another_owing(&self, place: &PlaceRef) -> String {
+        let other = self.open_another();
+        let entry = self.sluice(
+            Path::new(&place.location),
+            &["submit", other, "--no-wait", "--json"],
+        );
+        let id = entry["id"].as_u64().expect("the submission to bolt/x");
+        self.release();
+        let deadline = Instant::now() + Duration::from_secs(90);
+        loop {
+            let status = self.sluice(&self.repository.dir, &["status", other, "--all", "--json"]);
+            let record = status["submissions"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|record| record["id"] == id);
+            if record.is_some_and(|record| self.is_owed(other, record)) {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the submission to {other} stayed {record:?}; {}",
+                self.host_process()
+            );
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        self.hold();
+        self.lock_records(other);
+        other.into()
     }
 }
 
@@ -636,34 +775,7 @@ impl MergeQueueHarness for Harness {
     /// refused one whose policy it could no longer read on deneb on
     /// 2026-11-04.
     fn refuse_another(&self, _place: &PlaceRef) -> String {
-        let other = "bolt/x";
-        let at = self.repository.dir.join("places/bolt--x");
-        self.repository.git(&[
-            "worktree",
-            "add",
-            "--quiet",
-            "-b",
-            other,
-            &at.to_string_lossy(),
-            "main",
-        ]);
-        fs::write(
-            at.join(".config/sluice.toml"),
-            format!("{POLICY}\n[branches.\"bolt/*\"]\n"),
-        )
-        .expect("bolt/x's policy");
-        git(&at, &["add", ".config/sluice.toml"]);
-        git(
-            &at,
-            &[
-                "-c",
-                "core.hooksPath=/dev/null",
-                "commit",
-                "--quiet",
-                "-m",
-                "bolt/x's policy",
-            ],
-        );
+        let other = self.open_another();
         let unit = self.repository.dir.join("places/unit--x");
         self.repository.git(&[
             "worktree",
@@ -679,24 +791,7 @@ impl MergeQueueHarness for Harness {
         git(&unit, &["commit", "--quiet", "-m", "unit/x"]);
         let entry = self.sluice(&unit, &["submit", other, "--no-wait", "--json"]);
         assert!(entry["id"].is_u64(), "bolt/x's submission: {entry}");
-        let records = self.repository.dir.join(".git/sluice").join(other);
-        let file = records.join("branch.json");
-        assert!(file.exists(), "{other}'s records at {file:?}");
-        fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).expect("the records locked");
-        fs::set_permissions(&records, fs::Permissions::from_mode(0o500))
-            .expect("the records' folder locked");
-        self.locked.borrow_mut().extend([file, records]);
-        let deadline = Instant::now() + Duration::from_secs(30);
-        while self
-            .sluice_ran(&self.repository.dir, &["status", other, "--all", "--json"])
-            .0
-        {
-            assert!(
-                Instant::now() < deadline,
-                "sluice read {other}'s status for 30 seconds after its records were locked"
-            );
-            std::thread::sleep(Duration::from_millis(100));
-        }
+        self.lock_records(other);
         other.into()
     }
 
@@ -1731,16 +1826,7 @@ fn a_conflict_sluice_answers_at_the_submit_is_its_outcome_never_a_refusal() {
         Path::new(&other.location),
         &["submit", "main", "--no-wait", "--json"],
     );
-    let bin = harness.repository.scratch.path("stand-in");
-    super::walk::stand_in_sluice(&bin, &user_scratch(&harness.repository));
-    let path = std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(
-        &std::env::var_os("PATH").unwrap_or_default(),
-    )))
-    .expect("a PATH");
-    let seam = harness
-        .seam
-        .clone()
-        .with_env("PATH", Some(&path.to_string_lossy()));
+    let seam = harness.deciding(&place);
     let answer = seam.submit(&place, &from_worktree(&head), 0);
     let record = harness.record("fix/one").expect("sluice's entry");
     assert_eq!(record["state"], "conflict", "{record}");
@@ -1808,16 +1894,7 @@ fn a_settle_beside_the_stand_ins_submit_collects_at_most_the_outcome_its_answer_
     let harness = Harness::new();
     let (place, head) = harness.place();
     harness.on_main("work.rs", "the base's own\n");
-    let bin = harness.repository.scratch.path("stand-in");
-    super::walk::stand_in_sluice(&bin, &user_scratch(&harness.repository));
-    let path = std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(
-        &std::env::var_os("PATH").unwrap_or_default(),
-    )))
-    .expect("a PATH");
-    let seam = harness
-        .seam
-        .clone()
-        .with_env("PATH", Some(&path.to_string_lossy()));
+    let seam = harness.deciding(&place);
     let (answer, collected) = std::thread::scope(|scope| {
         let submit = scope.spawn(|| seam.submit(&place, &from_worktree(&head), 0));
         let mut collected = vec![];
@@ -1878,30 +1955,12 @@ fn a_pull_request_with_no_entry_is_held_and_the_entry_taken_in_from_it_is_read_t
         &std::env::var_os("PATH").unwrap_or_default(),
     )))
     .expect("a PATH");
-    // The profile's reads ask the stand-in for sluice host, which gives
-    // the entries as the stand-in's own `status` does.
-    let seen = crate::common::resident::user_scratch();
-    fs::set_permissions(&seen, fs::Permissions::from_mode(0o700)).expect("closed to others");
-    let state = harness.home.join("state");
-    let socket = |scratch: &Path| {
-        let (state, scratch) = (state.clone(), scratch.to_path_buf());
-        flume::profiles::merge_queue::sluice::subscription::socket_from(|name| match name {
-            "XDG_STATE_HOME" => Some(state.clone().into()),
-            USER_SCRATCH => Some(scratch.clone().into()),
-            _ => None,
-        })
-        .expect("sluice host's socket")
-    };
-    super::walk::pull_request_host(
-        &socket(&seen),
-        &socket(&user_scratch(&harness.repository)),
-        &bin.join(".sluice-request"),
-    );
-    let seam = harness
-        .seam
-        .clone()
-        .with_env("PATH", Some(&path.to_string_lossy()))
-        .with_env(USER_SCRATCH, Some(&seen.to_string_lossy()));
+    // The profile asks the stand-in for sluice host, which answers its
+    // submit with the request and gives the entry as taken in from it.
+    let state = bin.join(".sluice-request");
+    let seam = harness.through(|socket, pinned| {
+        super::walk::pull_request_host(socket, pinned, &state);
+    });
     let request = super::walk::PULL_REQUEST.to_string();
     assert_eq!(
         seam.submit(&place, &from_worktree(&head), 0),
@@ -1973,15 +2032,16 @@ fn a_pull_request_with_no_entry_is_held_and_the_entry_taken_in_from_it_is_read_t
 
 #[test]
 fn a_branch_whose_records_sluice_cannot_read_is_passed_over_and_the_landing_collected() {
-    // sluice answers the inbox with every other branch's outcomes and the
-    // branch it could not read in its `unread`, exiting as a failure:
-    // the inbox passes that branch over with sluice's words, and the
-    // place's landing on main is collected until it is confirmed
+    // sluice's store owes the place an outcome on a branch whose records
+    // sluice cannot read. It answers the inbox with every other branch's
+    // outcomes and that branch in its `unread`, exiting as a failure: the
+    // inbox passes the branch over with sluice's words, and the place's
+    // landing on main is collected until it is confirmed
     // (a-branch-that-cannot-be-read-is-refused-alone).
     let harness = Harness::new();
     let (place, head) = harness.place();
+    let other = harness.refuse_another_owing(&place);
     harness.seam.submit(&place, &from_worktree(&head), 0);
-    let other = harness.refuse_another(&place);
     harness.decide("fix/one");
     let landed = harness.record("fix/one").expect("the entry decided");
     assert_eq!(landed["state"], "landed", "{landed}");

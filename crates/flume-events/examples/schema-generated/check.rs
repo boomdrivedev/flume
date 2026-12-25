@@ -2,7 +2,7 @@
 //! what weir's generator writes from the crate's schema now
 //! (each-stores-events-have-one-schema-and-one-generator). The task
 //! `events:schema-generated` makes it through this example's `main`, and
-//! `tests/generated.rs` makes it through this file.
+//! `tests/events/generated.rs` makes it through this file.
 
 use std::path::{Path, PathBuf};
 use weir_schema::{check, Form, Outputs};

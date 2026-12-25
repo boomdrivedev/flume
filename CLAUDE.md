@@ -110,7 +110,7 @@ runs Vale over the pages and the README for their writers, which no
 check runs (`no-task-reads-markdown`). A project's `test` always runs its whole suite
 and takes no argument after `--`; some of a crate's tests run by its
 `test-files`, which is never cached, as
-`sluice exec <base> -- moon run flume:test-files -- --test host <test>`
+`sluice exec <base> -- moon run flume:test-files -- --test end_to_end host::<test>`
 (`every-build-and-test-of-an-agent-counts-in-its-hosts-room`). The site's own notes
 are `site/README.md`.
 

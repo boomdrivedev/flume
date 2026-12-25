@@ -7,9 +7,7 @@
 //! an owner's folder that holds a workspace from before is left with it
 //! as it was (flume-host-keeps-a-main-checkout-of-each-repository).
 
-mod common;
-
-use common::checkouts::{keeping, until, Host as Scratch};
+use crate::common::checkouts::{keeping, until, Host as Scratch};
 use flume::host::checkouts::{Keeping, Outcome, EVERY};
 use serde_json::json;
 use std::path::{Path, PathBuf};

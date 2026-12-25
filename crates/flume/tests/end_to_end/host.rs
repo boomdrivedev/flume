@@ -5,9 +5,7 @@
 //! written by none, the sources of kinds it declares in `sources/`, each fault
 //! its source's own, and the room lock taken by two processes.
 
-mod common;
-
-use common::*;
+use crate::common::*;
 use flume::host::config::{self, HostConfig};
 use flume::host::history::GitHistory;
 use flume::host::{command_of, RealHost};
@@ -1931,7 +1929,7 @@ fn the_host_reads_both_layers_and_writes_neither() {
 const CHILD_STATE: &str = "FLUME_TEST_ROOM_STATE";
 const CHILD_TAKEN: &str = "FLUME_TEST_ROOM_TAKEN";
 const CHILD_FREED: &str = "FLUME_TEST_ROOM_FREED";
-const CHILD: &str = "a_child_process_holds_the_room";
+const CHILD: &str = "host::a_child_process_holds_the_room";
 
 /// The child's half of the room-lock test: takes the room, says so,
 /// holds it a second and says when it lets it go. Run by the test below

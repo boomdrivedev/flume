@@ -23,7 +23,7 @@ tasks:
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
   calls:
-    command: 'cargo test -p flume-conformance --test calls'
+    command: 'cargo test -p flume-conformance --test conformance calls::'
     inputs: ['/crates/flume-conformance/**/*', '/crates/flume-events/**/*', '/crates/flume-seams/**/*', '/crates/flume-fakes/**/*', '/crates/flume-core/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/calls'}
     tags: [check-fast, check-static]

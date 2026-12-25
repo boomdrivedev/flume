@@ -4,11 +4,7 @@
 //! value (each-stores-schema-is-closed-json-schema-one-folder-per-version,
 //! each-stores-events-have-one-schema-and-one-generator).
 
-// The example's check, whole: this test reads the pinned copy through it.
-#[allow(dead_code)]
-#[path = "../examples/schema-generated/check.rs"]
-mod pinned;
-
+use crate::pinned;
 use flume_host_socket::{check, Failure, Refused};
 use serde_json::{json, Value};
 

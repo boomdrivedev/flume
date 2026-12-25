@@ -3,7 +3,7 @@
 //! which this test takes from the example's own file
 //! (each-stores-events-have-one-schema-and-one-generator).
 
-#[path = "../examples/schema-generated/check.rs"]
+#[path = "../../examples/schema-generated/check.rs"]
 mod check;
 
 use std::path::{Path, PathBuf};
