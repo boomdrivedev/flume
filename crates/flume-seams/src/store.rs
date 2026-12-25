@@ -6,8 +6,8 @@ use crate::{HeldState, PlaceId, Revision, Seconds, SentNote};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// A place's held state, joined with flume's store, with the version its
-/// document was read at.
+/// A place's held state, built from its events, with its version: the
+/// count of the place's events in its drive's store and the host's.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Versioned {
     pub version: u64,
@@ -84,8 +84,8 @@ pub trait Store: Send + Sync {
 /// the host's watch, one for the host, the notes or the live controls of a
 /// drive, one of each for each drive, a kept branch by its repository
 /// and branch, or the times of a recipient's notices by the recipient. The
-/// host keeps no document of deliveries: each is an event
-/// of the store of its drive
+/// host keeps no document of deliveries: an end's is an event of the store
+/// of its place's drive, and a message's one of flume's store of the host
 /// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it),
 /// and none of a place's intent, since no record of an earlier agent picks
 /// a later agent's account

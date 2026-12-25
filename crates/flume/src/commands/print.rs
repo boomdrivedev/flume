@@ -1739,9 +1739,9 @@ fn clock(at: Seconds) -> String {
 /// The current agent's line: its identity, program, said to come from its
 /// account where its account named it, account and state,
 /// the account from the strategy, or the account a lost or hibernated
-/// conversation's start ran under, its conversation's, or, as an earlier
-/// version wrote it, from the intent's affinity for the agent's program
-/// (an-upgrade-of-flume-or-sluice-starts-with-no-state), its mode as written with its layer, the entry it took of
+/// conversation's start ran under, its conversation's, or, where the
+/// start's event names it, from the intent's affinity for the agent's
+/// program, its mode as written with its layer, the entry it took of
 /// a table and the value passed, where a layer gave one, its model as
 /// written with its layer, and for a table the entry it took and the name
 /// passed, where a layer gave one, and its effort as written with its
@@ -1770,7 +1770,7 @@ fn agent_line(agent: &AgentStatus) -> String {
             AccountFrom::Conversation => "its conversation's".to_string(),
         };
         // Its pool with where it came from, the stream's or the host's,
-        // and by its name alone for a start recorded before
+        // and by its name alone where the start names no source
         // (status-gives-each-fact-of-each-place-with-where-it-came-from).
         let pool = match account.pool_from {
             Some(PoolFrom::Stream) => format!("the stream's pool {}", account.pool),
@@ -1837,8 +1837,8 @@ fn agent_line(agent: &AgentStatus) -> String {
 /// Where the agent of a place of `kind` in `stream` opened: the session
 /// with where it came from, its stream's word for its kind or its stage
 /// naming the stream it opened in, its own, else the place's, and the kind
-/// or the `<kind>.<stage>`, or the pane it opened beside; none for a start
-/// written before. Where the agent opened in a stream other than the
+/// or the `<kind>.<stage>`, or the pane it opened beside; none where its
+/// start names neither. Where the agent opened in a stream other than the
 /// place's, as after a live control's move, the line ends naming the
 /// stream it opened in
 /// (an-agent-runs-in-its-streams-session-unless-its-settings-name-another-place,
@@ -1871,7 +1871,7 @@ fn where_line(agent: &AgentStatus, stream: &str, kind: &str) -> Option<String> {
 }
 
 /// The terminal the agent opened in, with where it came from; the host's
-/// for a start written before, which records none
+/// for a start that records none
 /// (each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened).
 fn terminal_line(agent: &AgentStatus) -> String {
     match &agent.terminal {
@@ -3335,8 +3335,7 @@ mod tests {
         }
     }
 
-    /// An agent's account from the strategy, and one from the affinity as
-    /// only an earlier version wrote it, read as written.
+    /// An agent's account from the strategy, and one from the affinity.
     /// The place-status spec's scenario "An observation in both forms".
     #[test]
     fn status_gives_an_agents_observation() {
@@ -4062,7 +4061,7 @@ mod tests {
     #[test]
     fn each_starts_terminal() {
         // The terminal with where it came from, and the host's for a start
-        // written before.
+        // that records none.
         let agent = |terminal| AgentStatus {
             terminal,
             ..in_mode(
@@ -5018,7 +5017,7 @@ mod tests {
     }
 
     #[test]
-    fn a_place_launched_before_this_change() {
+    fn a_place_that_names_no_kinds_source() {
         // Held state with no `kind_from` gives no kind line, the place's
         // first line giving the source from `declared`.
         assert_eq!(kind_line(None), None);
@@ -5028,8 +5027,7 @@ mod tests {
     fn recipients_with_where_they_came_from() {
         // Each place's recipients with where its launch took them, the
         // answerer with its source and the standing agent with its name
-        // and source; a place launched before flume kept it gives them
-        // alone.
+        // and source; a place that names no source gives them alone.
         let line = |recipients: &[&str], from: Option<RecipientsFrom>| {
             place_lines(&PlaceStatus {
                 recipients: recipients.iter().map(|name| name.to_string()).collect(),
@@ -7808,7 +7806,7 @@ mod tests {
         // While a take on the answer to the stop-short a place waits on
         // holds, status gives it in place of the move, with who gives it,
         // since when, the command and host that took it and when it lapses,
-        // and a stall of that stop-short recorded before names it too.
+        // and a stall of that stop-short names it too.
         let taken = AnswerTake {
             stop_short: "stage/construct/1/ended-short".parse().unwrap(),
             take: flume_seams::AnswerClaim {

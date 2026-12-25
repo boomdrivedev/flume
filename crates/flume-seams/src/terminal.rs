@@ -198,7 +198,7 @@ impl std::fmt::Display for BaseCount {
 /// stage's state as a word, the agent the stage runs if one is live, the
 /// count of the places on its base, and the short form of the place's
 /// line, `code 1/2 · run 1 · tasks 2/5 · working`, which a terminal shows
-/// beside the agent; none in clues written before.
+/// beside the agent.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Clues {
     pub stage: String,
@@ -225,7 +225,7 @@ pub enum Shown {
 /// live agent, and what holds the places of its repository on its base;
 /// none when it holds none; and each thing that holds the places of its
 /// repository on its base, one for each of the terminal's sessions that
-/// has one, none when it holds none and in an answer written before.
+/// has one, none when it holds none.
 /// Status gives them. The settle alone shows the clues, and a plugin of
 /// the terminal's copies none.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

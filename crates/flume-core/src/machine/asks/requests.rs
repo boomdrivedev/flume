@@ -381,6 +381,13 @@ impl Decides for ReadinessRead {
         if self.waits {
             crate::start::end_wait(&mut held.stages[self.stage]);
             held.stages[self.stage].state = StageState::WaitingOnReadiness;
+        } else {
+            // Every session of a statechart that waited on it goes on.
+            for stage in &mut held.stages {
+                if stage.state == StageState::WaitingOnReadiness {
+                    stage.state = StageState::NotReached;
+                }
+            }
         }
         Step::Write(())
     }

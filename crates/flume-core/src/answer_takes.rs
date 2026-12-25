@@ -18,8 +18,8 @@
 //! goes on in that session; where nothing was sent, or the agent still
 //! waits for input once a sending's receipt could be read, flume lets the
 //! take go, and the next answer takes the stop-short. An answer is never
-//! typed twice: an agent read neither way keeps its take until it lapses. A take on
-//! another host, and one written before that names no command, holds until
+//! typed twice: an agent read neither way keeps its take until it lapses. A
+//! take on another host, or on one whose machine gives no name, holds until
 //! it lapses, and the settle that reads it lapsed lets it go.
 
 use crate::acts::{asked, waited_key};
@@ -181,14 +181,10 @@ impl Engine {
         let kept = handed
             .as_ref()
             .and_then(|(index, ..)| Kept::at(held, Some(*index)));
-        // The ask the take holds, or, for a take written before that holds
-        // none, the ask read at the write that records its answer
+        // A take handed to the agent kept open holds the ask its answer
+        // makes, read before its words were typed
         // (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
-        let ask = match (&take.ask, &kept) {
-            (Some(ask), _) => Some(ask.clone()),
-            (None, Some(kept)) => Some(self.ask_now(held, kept.index)),
-            (None, None) => None,
-        };
+        let ask = take.ask.clone();
         let sent = match reached {
             Reached::Yes(sent) => Some(sent),
             Reached::No | Reached::Unread => None,

@@ -1207,9 +1207,8 @@ impl Engine {
     /// answered at once, typed into nothing and waited for by no one. A
     /// notice then tells the agent that they wait
     /// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
-    /// It is refused, recording nothing, for a place whose work is over, a
-    /// base place, which runs no agent, and a place an earlier flume
-    /// launched with no address. A message to a place whose stage ended
+    /// It is refused, recording nothing, for a place whose work is over and
+    /// a base place, which runs no agent. A message to a place whose stage ended
     /// short needing an answer is that answer while its agent is kept open
     /// for it, and carries the stage on in its session; when the agent
     /// hibernated, the answer resumes its session; and once the agent is
@@ -1273,15 +1272,9 @@ impl Engine {
             return Answer::refused(over(place));
         }
         let Some(address) = Self::address_of(held) else {
-            return Answer::refused(if base_place(&held.place.kind) {
-                format!(
-                    "{place} is a base place, which runs no agent to message; nothing was recorded"
-                )
-            } else {
-                format!(
-                    "the place {place} was launched before a place's agent had an address: message it once it is launched again; nothing was recorded"
-                )
-            });
+            return Answer::refused(format!(
+                "{place} is a base place, which runs no agent to message; nothing was recorded"
+            ));
         };
         let key = match self.record_message(&address, answering.by.as_deref(), words) {
             Ok(key) => key,

@@ -54,7 +54,7 @@ pub const CODE: &str = "code";
 /// The launcher's word, `launched.json`: when it read the start, whether
 /// the start matched its record, the variables that differed, each by its
 /// name alone, whether the program differed, and the process the launcher
-/// becomes, none in a word written before.
+/// becomes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LaunchedWord {
     pub at: flume_seams::Seconds,

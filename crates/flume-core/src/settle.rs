@@ -291,8 +291,7 @@ impl Engine {
         unwritten(format!("its version moved {TRIES} times"));
     }
 
-    /// The host's watch as it is held, none where none is held, a host's
-    /// state written before among it.
+    /// The host's watch as it is held, none where none is held.
     pub(crate) fn watched(&self) -> Option<Watched> {
         match self.store.read_host(&HostKey::Watch)?.document {
             HostDocument::Watch(watched) => Some(watched),

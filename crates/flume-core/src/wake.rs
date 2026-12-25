@@ -18,8 +18,8 @@
 //! brief when the entry gives one, the address as its role and as its
 //! agents' session name, and no recipient of its own. So at most one run
 //! of an address stands at once
-//! (one-live-place-for-each-repository-kind-and-name). A run that an
-//! earlier flume named by the role alone is found by its role. A settle
+//! (one-live-place-for-each-repository-kind-and-name). A run that stands is
+//! found by its role, whatever name its entry gives now. A settle
 //! that finds an end pending for an address with no run standing
 //! launches the run inside that settle, and `flume wake <address>` does
 //! the same for another tool's carrier. A wake of an address whose run is
@@ -171,8 +171,8 @@ impl Engine {
     }
 
     /// The run of the address that stands, a tidied document of an
-    /// earlier run aside: the place serving it, read first, so a run an
-    /// earlier flume named by the role alone is found; else a place of no
+    /// earlier run aside: the place serving it, read first, so a run made
+    /// under another name than its entry gives now is found; else a place of no
     /// role's of the repository, kind and name its run would be made as,
     /// the kind's name as the kinds seam reads the role's `kind`, wherever
     /// it was made.

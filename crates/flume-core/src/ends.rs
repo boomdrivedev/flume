@@ -11,9 +11,7 @@
 //! sent no notice, its ends pending until it collects them by the inbox
 //! or a wait; and no notice carries a drop's or a done's end, which
 //! stands pending for the place's recipients that are no role's address
-//! until each collects it. A notice an earlier flume claimed on the place
-//! is read as before, an answered one recorded once, and none is claimed
-//! there now. A place whose work is over and whose worktree is gone keeps
+//! until each collects it. A place whose work is over and whose worktree is gone keeps
 //! its document alone, apart from a live place's, while an end of it
 //! stands pending, and it goes once every end is delivered or its caller
 //! drops it.
@@ -203,8 +201,8 @@ fn span_words(span: Seconds) -> String {
 /// `now`: its message as recorded, when that was and how long ago, and the
 /// command that confirms it as that recipient ([`confirm_command`]), since a
 /// caller's own name, its session's in a pane, is often not the name the
-/// delivery is owed under. A message an earlier flume recorded with the way
-/// to confirm already in it, `; confirm: flume confirm <key>`, is given with
+/// delivery is owed under. A message that a store's log holds with the way
+/// to confirm at its end, `; confirm: flume confirm <key>`, is given with
 /// that taken off and the recipient's put in its stead
 /// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
 pub fn carried_item(delivery: &EndDelivery, recipient: &str, now: Seconds) -> String {

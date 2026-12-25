@@ -585,9 +585,8 @@ impl Engine {
 }
 
 /// How long the start's conversation may idle before it is hibernated:
-/// its settings' `hibernate_after` as resolved at its start, flume's own
-/// hour for a start written before it resolved one or one whose value no
-/// longer reads. None for `0`, which hibernates it never on its idling
+/// its settings' `hibernate_after` as resolved at its start, and flume's
+/// own hour where they hold none that reads. None for `0`, which hibernates it never on its idling
 /// (an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order).
 pub(crate) fn hibernate_after(start: &StartHeld) -> Option<Seconds> {
     let after = start

@@ -634,19 +634,9 @@ fn waiting_read(
 /// the place when the stall is recorded
 /// (the-answerer-behind-a-stream-gets-each-stall-of-its-places).
 ///
-/// A hold on the waiting move stops the stall until the hold's bound
-/// passes. The settle that reads the bound passed lapses the hold, and
-/// records when. That settle stalls the place again at once, and the stall
-/// names the words of the lapsed hold.
-///
-/// An earlier flume recorded some stalls without the answerer and the
-/// stop-short. The first settle that reads such a stall, while the place
-/// still waits on the same move, reads them. The stall then goes out as a
-/// new stall would.
-///
-/// A hold with words never stalls, nor a place while a take on the answer
-/// to its stop-short holds. A stage that waits for room is no move
-/// of its caller (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
+/// A place does not stall while a take on the answer to its stop-short
+/// holds. A stage that waits for room is no move of its caller
+/// (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
 /// A base place's wait on the places on its branch is also no move of its
 /// caller.
 pub(crate) fn read_stall(

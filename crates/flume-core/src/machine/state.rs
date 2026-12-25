@@ -2062,7 +2062,7 @@ impl PlaceState {
             identity,
             secret: Secret::default(),
             program: file.program,
-            settings: file.settings,
+            settings: file.settings.clone(),
             from,
             account,
             start_record: file.start_record,
@@ -2094,7 +2094,8 @@ impl PlaceState {
                 carried: *carried.carried,
                 why: text_of(files, &carried.words),
             }),
-            session: Some(SessionHeld {
+            // An agent opened beside a pane opens in no session of its own.
+            session: file.settings.beside.is_none().then(|| SessionHeld {
                 name: of.session_name.0.clone(),
                 from: same(&of.session_source).unwrap_or(SessionFrom::Own),
             }),
@@ -2189,6 +2190,10 @@ impl PlaceState {
         });
         if matches!(state, StageState::Delivered | StageState::Finished) {
             stage.counts = None;
+        }
+        // A repetition with a task group left records no end of its stage.
+        if state == StageState::Repeating {
+            stage.end = None;
         }
         put(stage, state, ended);
         ended
@@ -2404,8 +2409,11 @@ impl PlaceState {
         submission
             .earlier
             .retain(|one| Some(&one.id) != of.entry.0.as_ref());
-        for one in &mut submission.earlier {
-            one.replaced = true;
+        // One that the merge queue refused takes the place of none.
+        if of.entry.is_some() || of.request.is_some() {
+            for one in &mut submission.earlier {
+                one.replaced = true;
+            }
         }
         submission.submits = count(*of.submission);
         submission.id = of.entry.0.clone();
@@ -2437,16 +2445,25 @@ impl PlaceState {
         );
         let submit = count(*of.submission);
         let submission = &mut self.held.submission;
-        let earlier = |entry: &&mut EarlierSubmission| entry.submit == submit;
-        if submit != submission.submits {
+        let earlier = submission.earlier.iter().any(|one| one.submit == submit);
+        if earlier || submit != submission.submits {
             // The withdrawal of one that a later submission replaced is
             // flume's own, and is told to nobody.
             if read == Verdict::Withdrawn {
                 let own = |one: &EarlierSubmission| one.submit == submit && one.replaced;
                 submission.earlier.retain(|one| !own(one));
             }
-            if let Some(entry) = submission.earlier.iter_mut().find(earlier) {
-                entry.verdict = Some(read);
+            let mut each = submission.earlier.iter_mut();
+            match each.find(|one| one.submit == submit) {
+                Some(one) => one.verdict = Some(read),
+                // One that the merge queue gave no entry by its end.
+                None if !earlier => submission.earlier.push(EarlierSubmission {
+                    submit,
+                    id: String::new(),
+                    replaced: false,
+                    verdict: Some(read),
+                }),
+                None => {}
             }
             return at(&of.at);
         }
@@ -2469,7 +2486,7 @@ impl PlaceState {
                 head,
                 onto,
                 files: lines(files, &of.files_file.0),
-                with: entries.iter().map(|entry| entry.from.clone()).collect(),
+                with: entries.iter().map(Contester::named).collect(),
                 words: text_of(files, &of.words).unwrap_or_default(),
                 entries,
             },
@@ -2622,10 +2639,10 @@ impl PlaceState {
                     None => {}
                 }
                 // The end that is owed says it of a conversation that never
-                // began, whatever runs in its stage now.
+                // began or was lost, whatever runs in its stage now.
                 if self.run_ends.get(&*of.run_id).copied() == of.end.0 {
                     self.owed_end(&of.run_id, |state, _, end| {
-                        if state == StageState::NeverBegun {
+                        if matches!(state, StageState::NeverBegun | StageState::Lost) {
                             end.left_in_pane = true;
                         }
                     });

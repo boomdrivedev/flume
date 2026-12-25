@@ -364,8 +364,7 @@ impl Engine {
 
 /// How long the start's agent is kept open once it stops short needing an
 /// answer: its settings' `keep_open` as resolved at its start, and
-/// flume's own hour for a start written before it resolved one, or one
-/// whose value no longer reads
+/// flume's own hour where they hold none that reads
 /// (an-agent-that-needs-an-answer-is-kept-open-for-a-time).
 pub(crate) fn keep_open(start: &StartHeld) -> Seconds {
     start

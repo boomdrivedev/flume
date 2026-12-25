@@ -306,6 +306,7 @@ impl Decides for StageClaimed {
                 stage.refused_part = Some(part.name().into());
                 stage.refused_setting = None;
                 stage.room = None;
+                held.current = Some(index);
                 return Step::Write(Claimed::Not(Start::Refused(*part)));
             }
         };
@@ -712,10 +713,10 @@ fn entered(
 }
 
 /// The count a start of `stage` carries, its own point `own` where it
-/// begins one: a stage with no count, never started, delivered since, sent
-/// back to by a fix round or held before stages kept their count, begins
-/// its count at this start, which carries none, unless it waited for room
-/// since, which began its count at its entry; a repetition given a group
+/// begins one: a stage with no count, never started, delivered since or
+/// sent back to by a fix round, begins its count at this start, which
+/// carries none, unless it waited for room since, which began its count at
+/// its entry; a repetition given a group
 /// carries the count of the stage's last start where that start was given
 /// the same group, by number and title, and counts from itself otherwise;
 /// every other start, a repetition given no group among them, carries the
@@ -1099,6 +1100,10 @@ impl Decides for SendingTaken {
         else {
             return Step::Keep(());
         };
+        // Its receipt was read, or its agent began, while it was sent.
+        if start.prompt.received_at.or(start.begun_at).is_some() {
+            return Step::Keep(());
+        }
         let sendings = &mut start.prompt.sendings;
         if sendings.len() != self.made + 1 {
             return Step::Keep(());

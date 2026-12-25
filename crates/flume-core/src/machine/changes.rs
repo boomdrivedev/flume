@@ -150,11 +150,17 @@ fn record(turn: &mut Turn, next: &HeldState) {
 
 /// The place made: its readiness, and its worktree.
 fn made(turn: &mut Turn, next: &HeldState) {
-    if turn.readiness != next.readiness && !next.readiness.steps.is_empty() {
+    let changed = turn.readiness != next.readiness;
+    // A readiness that ran again and failed as it did before holds its stage
+    // back again.
+    let held_again = turn.stages.iter().zip(&next.stages).any(|(was, stage)| {
+        was.state != stage.state && stage.state == StageState::WaitingOnReadiness
+    });
+    if (changed || held_again) && !next.readiness.steps.is_empty() {
         let act = turn.act_started(v10::ActKind::RunSetup, None, REMOVES);
         // A readiness that ran again gives all its steps again.
         let known = turn.readiness.steps.len();
-        let goes_on = next.readiness.steps.starts_with(&turn.readiness.steps);
+        let goes_on = changed && next.readiness.steps.starts_with(&turn.readiness.steps);
         let new = if goes_on { known } else { 0 };
         for step in next.readiness.steps.iter().skip(new) {
             turn.readiness_step(&act, step);
@@ -383,7 +389,7 @@ fn prompts_over(turn: &mut Turn) {
             (_, Some(start)) if start.prompt.received_at.or(start.begun_at).is_some() => {
                 Some(v10::ActResult::Done)
             }
-            (Some(stage), Some(_)) if stage.state == StageState::Starting => None,
+            (Some(stage), Some(_)) if stage.state.running() => None,
             _ => Some(v10::ActResult::Failed),
         }
     });
@@ -462,7 +468,14 @@ fn stands(turn: &mut Turn, index: usize, stage: &StageHeld) {
             }
         }
         state if state.ends_a_run() || state == StageState::Repeating => {
-            if let Some(end) = &stage.end {
+            // A repetition with a task group left records no end of its
+            // stage.
+            let repeats = StageEnd {
+                head: Some(start.last_head.clone()),
+                ..StageEnd::default()
+            };
+            let end = stage.end.as_ref();
+            if let Some(end) = end.or((state == StageState::Repeating).then_some(&repeats)) {
                 turn.stage_ended(index, state, end);
             }
         }
@@ -590,6 +603,21 @@ fn earlier_ended(turn: &mut Turn, next: &HeldState) {
         };
         over.extend(verdict.map(|verdict| (was.submit, verdict)));
     }
+    // One that had no entry yet, whose end alone names it.
+    for end in &next.ends {
+        if let EndOf::Submission {
+            submit,
+            verdict,
+            earlier: true,
+        } = &end.of
+        {
+            let known = over.iter().any(|(of, _)| of == submit)
+                || turn.ends.iter().any(|held| held.same(&end.of));
+            if !known {
+                over.push((*submit, verdict.clone()));
+            }
+        }
+    }
     for (submit, verdict) in over {
         turn.submission_ended(submit, &verdict, None, &[]);
     }
@@ -620,17 +648,6 @@ fn outcomes(turn: &mut Turn, next: &HeldState) {
             || (ours.request != held.request && ours.request.is_some())
             || (held.verdict.is_some() && ours.verdict.is_none() && ours.submits == held.submits);
         if moved {
-            for earlier in &ours.earlier {
-                let known = turn
-                    .submission
-                    .earlier
-                    .iter()
-                    .any(|one| one.id == earlier.id);
-                let verdict = earlier.verdict.as_ref();
-                if let Some(verdict) = verdict.filter(|_| !known) {
-                    turn.submission_ended(earlier.submit, verdict, None, &[]);
-                }
-            }
             let act = turn.act_started(v10::ActKind::Submit, None, SUBMITS);
             turn.submission_queued(
                 &act,
@@ -726,16 +743,6 @@ fn acts(turn: &mut Turn, next: &HeldState) {
         turn.submission_asked();
     }
     if ours.submitting && !turn.submission.submitting {
-        for earlier in &ours.earlier {
-            let known = turn
-                .submission
-                .earlier
-                .iter()
-                .any(|one| one.id == earlier.id);
-            if let Some(verdict) = earlier.verdict.as_ref().filter(|_| !known) {
-                turn.submission_ended(earlier.submit, verdict, None, &[]);
-            }
-        }
         let given = EntryBefore {
             before: ours.before.clone(),
         };

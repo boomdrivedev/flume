@@ -237,9 +237,8 @@ impl AgentOn<'_> {
 
 impl Engine {
     /// The terminal the start's agent opened in: the profile it recorded
-    /// through the resolver, the host's own where it records none, as a
-    /// start written before does; or why none answers for it, a profile
-    /// the resolver no longer carries.
+    /// through the resolver, the host's own where it records none; or why
+    /// none answers for it, a profile the resolver no longer carries.
     pub(crate) fn terminal_of(&self, start: &StartHeld) -> Result<Arc<dyn Terminal>, String> {
         let Some(held) = &start.terminal else {
             return Ok(self.terminal.clone());

@@ -250,10 +250,9 @@ impl Engine {
 
     /// Keeps the origin of each of `documents`' places that names one and
     /// has none kept in its drive's notes, as its launch keeps it: a place
-    /// launched before flume kept origins, or one whose command died
-    /// between its make and its keep. Of two places of one origin, the
-    /// later launched is kept. A drive whose notes keep each is not
-    /// written.
+    /// whose command died between its make and its keep. Of two places of
+    /// one origin, the later launched is kept. A drive whose notes keep
+    /// each is not written.
     fn keep_held_origins(&self, documents: &[Read]) {
         let now = self.host.now();
         let mut by_drive: BTreeMap<String, BTreeMap<String, OriginKept>> = BTreeMap::new();

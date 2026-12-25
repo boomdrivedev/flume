@@ -97,8 +97,9 @@
 //! - `{"ask":"deliveries","drive":<id>,"after":<n>}`: flume host answers
 //!   `{"deliveries": [{"number": <n>, "writer": <client id>, "name":
 //!   "v4.<Name>", "args": {...}}, ...],
-//!   "settled": <n>}`, the events of version 4 that its own copy of that
-//!   drive's store committed after the number, each with its number, read
+//!   "settled": <n>}`, a delivery's four events, `v4.Delivery`,
+//!   `v4.Handover`, `v4.Confirmation` and `v4.Known`, that its own copy of
+//!   that drive's store committed after the number, each with its number, read
 //!   from the open store, and the number up to which that order is settled.
 //!   An event past it waits for the cloud, and its number can still rise
 //!   (a-reader-keeps-its-own-position).
@@ -165,8 +166,10 @@
 //! `{"ask":"registered"}` gives `{"registered":[...]}`, the id of each place
 //! that flume's store of the host holds, `{"ask":"records-of","place":<id>}`
 //! gives `{"records":[...]}`, that store's events of one place, each
-//! `{"name","args"}`, and `{"ask":"events-of","drive":...,"place":<id>}`
-//! gives `{"events":[...]}`, those of the drive's store. A process that
+//! `{"name","args"}`, `{"ask":"own-records","after":<n>}` gives
+//! `{"records":[...]}`, that store's events of no place that are numbered
+//! past the number, each `{"number","name","args"}`, and
+//! `{"ask":"events-of","drive":...,"place":<id>}` gives `{"events":[...]}`, those of the drive's store. A process that
 //! relays a place's terminal or opens the person's windows builds the
 //! place's state from them. No ask writes to the store of the host's
 //! records, since flume host alone does.

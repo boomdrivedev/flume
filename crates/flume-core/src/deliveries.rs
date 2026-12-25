@@ -1,9 +1,10 @@
 //! flume's deliveries as events of its stores: each delivery of an end or
-//! a message, each hand-over, each confirm and each known name is an event
-//! of version 4 of flume's store, in the store of the drive of its place,
-//! and a message's in the store of `local`; a delivery's number is its
-//! place in its store's settled order, and a recipient holds one position
-//! in each store. The host keeps no document of deliveries
+//! a message, each hand-over, each confirm and each known name is one of
+//! weir's events, which flume commits as version 4's. Those of an end are
+//! in the store of the drive of its place. A message to an agent or a role
+//! is a delivery of flume's store of the host, never of a drive's. A
+//! delivery's number is its place in its store's settled order, and a
+//! recipient holds one position in each store. The host keeps no document of deliveries
 //! (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it,
 //! a-reader-keeps-its-own-position). weir's crate spells and reads each
 //! event and answers every call over a store's numbered events; flume

@@ -119,8 +119,8 @@
 //! each agent's exit, [`watch`]'s: the operating system's exit notice on
 //! that process alone, so neither a reused id nor the program run again
 //! in the pane, herdr's restore after its own restart among them, is ever
-//! watched as the agent; where the record keeps no process, as one
-//! written before or after an open whose process's start did not read,
+//! watched as the agent; where the record keeps no process, as a
+//! command stage's run's or one whose process's start did not read,
 //! herdr's `pane.exited` and `pane.closed` for its pane, by one
 //! subscription to each server's socket, reading and keeping no process;
 //! gone at once for a pane or a server that is gone, and its sender out of
@@ -571,12 +571,12 @@ struct Kept {
     /// no agent: it reads working while its shell is not foreground.
     ran: bool,
     /// The program the open checked running in the pane, by its absolute
-    /// path; none in a record written before.
+    /// path; none for a command stage's run.
     program: Option<PathBuf>,
     /// The process its open checked running the program, by its id, and
     /// when it started, in seconds since the epoch, which its watch takes
     /// and no other; none where the open could not read when it started,
-    /// and in a record written before
+    /// and for a command stage's run
     /// (an-agent-lives-until-its-machine-sends-its-exit).
     pid: Option<u32>,
     started: Option<u64>,
@@ -610,10 +610,9 @@ fn foreground(info: &Value) -> Vec<Running> {
         .collect()
 }
 
-/// What [`Terminal::program_process`] answers for an agent whose record,
-/// written before herdr kept its program, names no program.
-pub const NO_PROGRAM_KEPT: &str =
-    "the agent's record, written before herdr kept its program, names no program";
+/// What [`Terminal::program_process`] answers for an agent whose record
+/// names no program, as a command stage's run's does.
+pub const NO_PROGRAM_KEPT: &str = "the agent's record names no program";
 
 /// Where a pane was found: there, gone, or not readable now.
 enum Found {
@@ -3720,8 +3719,7 @@ impl Terminal for Herdr {
     /// its open checked, by its id, as the open's check reads it, by
     /// `pane process-info` within the profile's bound: nothing where none
     /// runs it or the pane is gone; unknown in herdr's words where herdr
-    /// does not answer, and where the agent's record, written before,
-    /// names no program
+    /// does not answer, and where the agent's record names no program
     /// (the-terminal-seam-opens-one-agent-per-identity-and-answers-within-its-bound).
     fn program_process(&self, agent: &Identity) -> ProgramProcess {
         let program = match self.kept(agent) {

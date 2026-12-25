@@ -465,9 +465,7 @@ pub enum Forecast {
     /// It does not: the files contested, the base's revision, each entry
     /// ahead it meets as words name it, none where it meets the base
     /// itself, the merge queue's words, and each of those entries by its
-    /// id and what submitted it, which the engine decides on. A forecast
-    /// held before names no entry by its id
-    /// (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
+    /// id and what submitted it, which the engine decides on.
     Conflict {
         head: Revision,
         onto: Revision,

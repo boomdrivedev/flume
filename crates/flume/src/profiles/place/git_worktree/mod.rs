@@ -18,7 +18,7 @@
 //! `places/<id>/<kind>--<name>`, a bare repository's as a clone's, the id
 //! its common git directory's as its agents' identities name it. A place
 //! is read and removed at the location it was made at, wherever that is,
-//! one an earlier flume made at `<repository>/places/` among them. Once
+//! one at `<repository>/places/` among them. Once
 //! git holds no worktree there, what still stands at the location goes,
 //! and the `places/<id>` folder with it once it holds no place. A `git
 //! worktree remove` that failed having dropped git's entry of the place
@@ -525,8 +525,8 @@ impl GitWorktree {
 /// and it is not
 /// (flume-removes-only-places-it-made-once-their-work-is-over-and-nothing-holds-them):
 /// its folder is in no group folder directly under `own`'s `places/`, nor
-/// in the repository's own `places/` where an earlier flume made places,
-/// or what it holds says it is another's, as [`claimed`] reads it.
+/// in the repository's own `places/`, or what it holds says it is
+/// another's, as [`claimed`] reads it.
 fn foreign(location: &Path, own: Option<&Path>, repository: &str) -> Option<String> {
     location.symlink_metadata().ok()?;
     if !in_places(location, own, repository) {

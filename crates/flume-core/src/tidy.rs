@@ -8,7 +8,7 @@
 //! Where the place ended with nothing left to do, remove-branch is given
 //! the commit that its end recorded, and removes the branch while its head
 //! is that commit, whatever commits it holds. It is given none for a place
-//! that ended in any other way, and where an older flume recorded the end.
+//! that ended in any other way.
 //! A branch that remove-branch keeps is recorded among the host's own
 //! documents, by its repository and branch, with the place's kind and
 //! name, the place, the branch's head and the time, so a later launch of
@@ -55,7 +55,7 @@ use crate::{Answer, BranchKept, Engine, KeptPlace, TerminalTidied, Tidied, Workt
 use flume_seams::*;
 
 /// The commit that the place's work ended at with nothing left to do; none
-/// where it ended in any other way, or its end recorded none.
+/// where it ended in any other way.
 fn ended_at(held: &HeldState) -> Option<&Revision> {
     held.ends.iter().find_map(|end| match &end.of {
         EndOf::Nothing { head, .. } => head.as_ref(),

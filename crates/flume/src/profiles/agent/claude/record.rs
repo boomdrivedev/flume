@@ -36,7 +36,7 @@ pub struct Started {
     /// a record an older binary wrote still reads.
     pub plugin_version: String,
     /// The transcript's length in bytes when the start's first started ack
-    /// came, 0 where none was written then or in an ack written before.
+    /// came, 0 where none was written then.
     #[serde(default)]
     pub from: u64,
 }
@@ -66,7 +66,7 @@ pub struct Failure {
 /// its name alone and whether the program differed, and UserPromptSubmit's
 /// in place of the start's first received ack, the mode asked and the mode
 /// begun; with the session it runs, its transcript and the transcript's
-/// length in bytes when the word was written, 0 in a word written before
+/// length in bytes when the word was written
 /// (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Unsettled {

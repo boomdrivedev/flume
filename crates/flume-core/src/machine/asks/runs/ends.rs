@@ -575,7 +575,7 @@ pub(crate) struct StageEnded {
 impl Decides for StageEnded {
     type Told = bool;
 
-    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<bool> {
+    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<bool> {
         let state = self.state;
         let Some(index) = held.index_of(&self.identity) else {
             return Step::Keep(false);
@@ -604,6 +604,10 @@ impl Decides for StageEnded {
         // every repetition's lines in order
         // (a-repeating-stage-works-one-task-group-at-a-time).
         if state == StageState::Repeating {
+            if start.last_head != self.head {
+                start.last_head = self.head.clone();
+                start.last_head_move = now;
+            }
             stage.end = None;
             return Step::Write(true);
         }
@@ -819,9 +823,8 @@ impl Decides for RoleRunOver {
 }
 
 /// The holds of the place to end now: those of each start whose record holds
-/// its agent's exit, or that its stage's next start replaced. A start whose
-/// record holds its exit and that has no hold recorded is first given one
-/// with no scope (every-process-of-a-stages-agent-ends-with-the-agent).
+/// its agent's exit, or that its stage's next start replaced
+/// (every-process-of-a-stages-agent-ends-with-the-agent).
 #[derive(Clone, Debug)]
 pub(crate) struct HoldsDue {
     /// Whether a place that is not live is left as it is.
@@ -840,26 +843,6 @@ impl Decides for HoldsDue {
         {
             return Step::Keep(vec![]);
         }
-        let written_before: Vec<HoldHeld> = held
-            .stages
-            .iter()
-            .filter_map(|stage| stage.start.as_ref())
-            .filter(|start| {
-                start.exited()
-                    && !held
-                        .start_holds
-                        .iter()
-                        .any(|hold| hold.identity == start.identity)
-            })
-            .map(|start| HoldHeld {
-                identity: start.identity.clone(),
-                secret: start.secret.clone(),
-                scope: None,
-                unscoped: None,
-                ended_at: None,
-            })
-            .collect();
-        held.start_holds.extend(written_before);
         let live: Vec<Identity> = held
             .live_starts()
             .map(|(_, start)| start.identity.clone())
@@ -874,7 +857,7 @@ impl Decides for HoldsDue {
             })
             .map(|hold| (hold.identity.clone(), hold.secret.clone()))
             .collect();
-        Step::Write(due)
+        Step::Keep(due)
     }
 }
 

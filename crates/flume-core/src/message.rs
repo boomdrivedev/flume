@@ -153,8 +153,7 @@ impl Engine {
     /// where the place is a role's, so what waits for the role is in one
     /// inbox, and otherwise the place's own, which the token its launch
     /// drew keeps apart from every other launch of its name; none for a
-    /// base place, which runs no agent, or for a place an earlier flume
-    /// launched with no token
+    /// base place, which runs no agent
     /// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
     pub(crate) fn address_of(held: &HeldState) -> Option<String> {
         if held.role.is_some() {
