@@ -2746,17 +2746,25 @@ fn a_key_confirmed_through_the_binary() {
         )
     };
     let collected = inbox();
-    let keys: Vec<String> = collected["inbox"]["ends"]
+    // The keys in the order of the numbers that the inbox gives their
+    // deliveries. No order of its ends is promised, and a confirm of a key
+    // delivers each delivery up to that key's number.
+    let mut numbered: Vec<(u64, String)> = collected["inbox"]["ends"]
         .as_array()
         .expect("ends")
         .iter()
         .map(|end| {
-            end["end"]["delivery"]
+            let number = end["end"]["number"]
+                .as_u64()
+                .unwrap_or_else(|| panic!("an end with no delivery number: {collected}"));
+            let key = end["end"]["delivery"]
                 .as_str()
-                .unwrap_or_else(|| panic!("an end with no delivery key: {collected}"))
-                .to_string()
+                .unwrap_or_else(|| panic!("an end with no delivery key: {collected}"));
+            (number, key.to_string())
         })
         .collect();
+    numbered.sort();
+    let keys: Vec<String> = numbered.into_iter().map(|(_, key)| key).collect();
     assert!(
         keys.iter()
             .any(|key| key.starts_with("fix--one/") && key.ends_with("/over/dropped")),
