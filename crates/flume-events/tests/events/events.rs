@@ -1,11 +1,7 @@
 //! Each event reads back from its name and its arguments, and a name that
 //! is no event's is refused, named.
 
-// The example's check, whole: this test reads the pinned copy through it.
-#[allow(dead_code)]
-#[path = "../examples/schema-generated/check.rs"]
-mod pinned;
-
+use crate::pinned;
 use flume_events::{name_of, unclassed, v1, v3, v5, Event, Failure, Refused, NAMES};
 use serde_json::Value;
 

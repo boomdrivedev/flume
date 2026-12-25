@@ -5,11 +5,9 @@
 //! is kept in a store in memory, so the run needs no credential and
 //! touches no keychain.
 
-mod common;
-
+use crate::common::Scratch;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
-use common::Scratch;
 use flume::host::attach::{attach, TheCloud};
 use flume_core::Answer;
 use serde_json::{json, Value};

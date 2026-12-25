@@ -8,9 +8,7 @@
 //! answered, and reads the running command's answer as each connection
 //! comes.
 
-mod common;
-
-use common::{Repository, Scratch};
+use crate::common::{self, Repository, Scratch};
 use flume::profiles::store::state_dir::StateDir;
 use flume_seams::{PlaceId, Store};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -760,7 +758,7 @@ fn a_killed_test_leaves_no_flume_host() {
     let mut case = Command::new(std::env::current_exe().expect("this test's binary"))
         .args([
             "--exact",
-            "a_case_its_test_kills",
+            "telemetry::a_case_its_test_kills",
             "--nocapture",
             "--test-threads=1",
         ])
