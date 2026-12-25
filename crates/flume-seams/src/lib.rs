@@ -16,6 +16,7 @@ mod fetcher;
 mod halted;
 mod held;
 mod history;
+pub mod homes;
 mod host;
 // The host's inbox, named through its module, `inbox::Inbox` and
 // `inbox::Kept`: the merge queue's `Inbox` and a place's `Kept` hold those

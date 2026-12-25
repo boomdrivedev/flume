@@ -272,7 +272,7 @@ fn prompt() -> Prompt {
     }
 }
 
-fn held() -> HeldState {
+pub(crate) fn held() -> HeldState {
     HeldState {
         place: PlaceRecord {
             params: None,
@@ -1312,7 +1312,7 @@ fn a_held_state() {
 /// What flume's store holds of `state` and its document does not, as a
 /// join reads it from the store: its launch, why its work is over, each
 /// stage's count of starts, and the state and time of each end of a run.
-fn filling_of(state: &HeldState) -> Filling {
+pub(crate) fn filling_of(state: &HeldState) -> Filling {
     Filling {
         name: state.place.name.clone(),
         branch: state.place.branch.clone(),

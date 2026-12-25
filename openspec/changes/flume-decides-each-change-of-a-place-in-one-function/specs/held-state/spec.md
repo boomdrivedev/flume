@@ -16,11 +16,11 @@ Flume SHALL hold one table that names, for each fact of a place's state, its hom
 
 #### Scenario: Every fact has a home
 - **WHEN** the unit test `each_fact_of_a_place_has_one_home` compares the table with every field of a place's state
-- **THEN** each field has one row, each row names a field, and there are 309 rows for the facts of before and one for each fact of a wait on work and of who stopped a stage
+- **THEN** each field has one row, each row names a field, and there are 317 rows for the facts of before and one for each fact of a wait on work and of who stopped a stage
 
 #### Scenario: A fact that moved
 - **WHEN** the unit test `the_document_holds_no_fact_that_moved` writes a place whose every field is set
-- **THEN** the document holds each fact whose home is the document, and no other
+- **THEN** the document holds each fact whose home is the document, and of the others only the names by which a read finds the store's rows: the place's id, a run's number, and the stage and the number of an end of a run
 
 ### Requirement: The document keeps nothing of a place's life
 

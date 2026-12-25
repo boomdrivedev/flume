@@ -36,8 +36,8 @@
 
 ## 4. The home of each fact
 
-- [ ] 4.1 `HOMES` names the home of each of the 309 facts of today and the 8 new ones, as the design's table does, each with the change's number and its test. Check: `sluice exec <base> -- moon run core:test-files -- each_fact_of_a_place_has_one_home`.
-- [ ] 4.2 The strip of the document and its fill at a read both read `HOMES`, and the document is what it was before for each fact that has not moved. Check: `sluice exec <base> -- moon run core:test-files -- the_document_holds_no_fact_that_moved`.
+- [x] 4.1 `HOMES` names the home of each of the 317 facts of today and the 8 new ones, as the design's table does, each with the change's number and its test. Check: `sluice exec <base> -- moon run seams:test-files -- each_fact_of_a_place_has_one_home`.
+- [x] 4.2 The strip of the document and its fill at a read both read `HOMES`, and the document is what it was before for each fact that has not moved. Check: `sluice exec <base> -- moon run seams:test-files -- the_document_holds_no_fact_that_moved`.
 - [ ] 4.3 One fold gives each event of version 10 its meaning on a place's state. Check: `sluice exec <base> -- moon run core:test-files -- each_event_of_version_10_has_one_meaning`, a new test with one case for each event. `WorkSaved` changes none until the piece that saves work.
 - [ ] 4.4 The LiveStore profile has tables and materializers for the events that this change writes: acts, setup steps, the place's life and the requests. A materializer reads its event alone. Check: `sluice exec <base> -- moon run flume:test-files -- an_act_opens_and_closes_in_the_tables`.
 - [ ] 4.5 `PlaceEnded` is written in version 10's form alone. The tables read each older form that a store holds, those of `PlaceLaunched`, `v1`, `v3` and `v9`, and of `PlaceEnded`, `v1` and `v9`, among them. Check: `sluice exec <base> -- moon run flume:test-files -- the_tables_read_each_older_form`.

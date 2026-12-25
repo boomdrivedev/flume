@@ -34,7 +34,7 @@ See proposal.md for why. Today:
 - `Engine::update` reads a place's document, runs a closure on it, and writes it at the version it read, up to 32 times. About 124 sites in 34 modules call it. Each closure holds its own checks.
 - The document is joined with the store at each read. `HeldDocument::of` takes the store's facts out, and `joined` puts them back.
 - Each command builds a core in its own process and acts there. Only its commits go through `flume host`.
-- 16 of a place's 321 facts are events that Flume reads back.
+- 15 of a place's 321 facts are events that Flume reads back.
 - A caller can put a stage, a submission or a waiting move on hold. 12 of the 321 facts are such a hold's.
 
 Constraints:
@@ -465,28 +465,29 @@ The changes that move the facts, by the number that the tables use:
 |---|---|---|---|
 | 1 | `flume-decides-each-change-of-a-place-in-one-function` (this one) | 14 | |
 | 1b | `each-change-of-flume-goes-through-the-one-function`, the second change | 9 | 1 |
-| 2 | `a-places-launch-waits-and-runs-are-events` | 146 | |
+| 2 | `a-places-launch-waits-and-runs-are-events` | 148 | |
 | 3 | `flume-starts-a-launch-once-for-its-id` | 1 | |
-| 4 | `each-merge-and-fix-of-a-place-is-an-event` | 36 | |
+| 4 | `each-merge-and-fix-of-a-place-is-an-event` | 39 | |
 | 5 | `what-only-this-computer-needs-is-in-the-computers-own-store` | 43 | |
-| 6 | `each-wait-in-flume-says-whom-or-what-it-is-on` | 42 | 7 |
+| 6 | `each-wait-in-flume-says-whom-or-what-it-is-on` | 46 | 7 |
 | 7 | `the-new-flume-keeps-no-file-of-a-places-state` | 2 | |
-| | moved already | 16 | |
-| | **all** | **309** | **8** |
+| | moved already | 15 | |
+| | **all** | **317** | **8** |
 
-Of today's facts, by home: 203 in events of the drive's store, 16 in that store already, 29 worked out at the read, 40 in events of the computer's own store, 21 in a material. The 8 new ones are in events of the drive's store from the first day and never in the document.
+Of today's facts, by home: 210 in events of the drive's store, 15 in that store already, 31 worked out at the read, 40 in events of the computer's own store, 21 in a material. The 8 new ones are in events of the drive's store from the first day and never in the document.
 
-The numbers are the inventory's, which counts 321. Its facts 9, 41 to 43, 222, 224 to 229 and 258 are a hold's. They go with it (decision 15) and have no row. Of the other 309 the inventory counts 222 for the drive, 16 in the store already, 21 worked out and 50 for the computer, and counts no files apart. The differences are these, and no fact is lost in them:
+The numbers are the inventory's, which counts 321. Its facts 9, 41 to 43, 222, 224 to 229 and 258 are a hold's. They go with it (decision 15) and have no row. Its fact 110, a start's messages, has none either: a message is an entry of Flume's log (`each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice`). The rows 330 to 338 are the 9 facts that a place's state holds and the inventory does not. Of its 309 with no hold it counts 222 for the drive, 16 in the store already, 21 worked out and 50 for the computer, and counts no files apart. The differences are these, and no fact is lost in them:
 
 - **21 facts are materials.** 18 of them the inventory counts for the drive: the resolved kind, the four settings, the parameters, a start's settings and its record, the words of a dialog, the statechart's template, three of a session's declaration, a contested file list, and four of a stage's end: its report, the agent's last words, what it made and a command's output. They hold a repository's content, an agent's transcript, a screen, a log or environment values, and the drive's store syncs. The other 3 it counts for the computer: the secret, twice, and the last screen.
 - **8 facts of the computer are worked out**: whether an agent is being opened, whether words are being handed over, who takes an answer, who makes the place, and four marks of a call to the merge queue in flight or cut off. Each is an `ActStarted` with no `ActEnded`. The act's start must be written with the decision, in one commit, so it is in the drive's store, and a second record of it could differ.
+- **1 fact that the inventory has in the store already is not all there**: when a start began. A resume of the run is a new time, which `StageResumed` gives from change 2.
 - **1 fact moves from the drive to the computer**: when the agent was first seen quiet. It is a last look at an agent, and those stay on the host. What it causes, `StageStuck`, names the time in the drive's store.
 
 The 9 facts of change 1b are marks of a call that an old writer makes, the setup's steps, which a retry runs again, and why a close failed. They can be read from events only once each such call is an act of `decide`.
 
 "Moved already" facts are read from today's forms of their events. Once Flume writes version 10's event of the same name, the tables read them from every form that a store holds, as "Older forms" below lists.
 
-Tests with the prefix `reads_back_` commit the event to a scratch store, build the state anew from the tables, and compare every field of the row. They are unit tests of the crate `flume`, in the drive store's profile. Those with `works_out_` are unit tests of flume-core. The change that moves a fact adds the test, except for the 16 whose tests stand.
+Tests with the prefix `reads_back_` commit the event to a scratch store, build the state anew from the tables, and compare every field of the row. They are unit tests of the crate `flume`, in the drive store's profile. Those with `works_out_` are unit tests of flume-core. The change that moves a fact adds the test, except for the 15 whose tests stand.
 
 | # | fact | home | where | moved by | test that reads it back |
 |---|---|---|---|---|---|
@@ -561,7 +562,7 @@ Tests with the prefix `reads_back_` commit the event to a scratch store, build t
 | 73 | `StageHeld.room` | event of the drive's store | RoomWaitBegan.stage; RoomWaitEnded.stage | 2 | `reads_back_room_wait_began` |
 | 74 | `StageHeld.round` | event of the drive's store | WaitBegan.wait, .on (round); WaitEnded.wait | 6 | `reads_back_wait_began` |
 | 75 | `StartHeld.n` | in the store already | v1.StageStarted.run | moved already | `a_read_joins_a_stages_runs_from_the_store` |
-| 76 | `StartHeld.started_at` | in the store already | v1.StageStarted.started_at | moved already | `a_read_joins_a_stages_runs_from_the_store` |
+| 76 | `StartHeld.started_at` | event of the drive's store | v1.StageStarted.started_at; StageResumed.at of the newest resume | 2 | `reads_back_stage_resumed` |
 | 77 | `StartHeld.command` | event of the drive's store | StageStarted.command | 2 | `reads_back_stage_started` |
 | 78 | `StartHeld.start_head` | event of the drive's store | StageStarted.start_head | 2 | `reads_back_stage_started` |
 | 79 | `StartHeld.made_from` | event of the drive's store | StageStarted.made_count | 2 | `reads_back_stage_started` |
@@ -595,7 +596,6 @@ Tests with the prefix `reads_back_` commit the event to a scratch store, build t
 | 107 | `StartHeld.hibernated` | event of the drive's store | StageHibernated.why, .at | 2 | `reads_back_stage_hibernated` |
 | 108 | `StartHeld.resumes` | event of the drive's store | StageResumed.resume, .by, .at | 2 | `reads_back_stage_resumed` |
 | 109 | `StartHeld.handing` | worked out at the read | the open ActStarted that hands words | 1b | `works_out_start_held_handing` |
-| 110 | `StartHeld.messages` | event of the drive's store | MessageSent.message, .words, .at; MessageReceived.at | 2 | `reads_back_message_sent` |
 | 111 | `StartHeld.counts` | event of the drive's store | StageStarted.counted | 2 | `reads_back_stage_started` |
 | 112 | `StartHeld.boom` | event of the drive's store | StageStarted.boom_entry | 2 | `reads_back_stage_started` |
 | 113 | `StartHeld.asked` | event of the drive's store | AnswerReceived.counted | 2 | `reads_back_answer_received` |
@@ -799,6 +799,15 @@ Tests with the prefix `reads_back_` commit the event to a scratch store, build t
 | 319 | `MoveDone.id` | event of the drive's store | MoveClaimed.made | 1 | `reads_back_move_claimed` |
 | 320 | `MoveDone.taken` | event of the drive's store | MoveClaimed.taken; MoveTaken.made | 1 | `reads_back_move_claimed` |
 | 321 | `MoveDone.words` | event of the drive's store | v1.MoveAnswered.words | 1 | `reads_back_move_answered` |
+| 330 | `StageHeld.sent_back` | event of the drive's store | WorkSentBack.words | 2 | `reads_back_work_sent_back` |
+| 331 | `StageHeld.untaken` | event of the drive's store | RetryRequested.words; QuestionAsked.words; AgentStarted.run_id | 2 | `reads_back_retry_requested` |
+| 332 | `SubmissionHeld.earlier` | event of the drive's store | SubmissionQueued.submission, .entry; SubmissionEnded.submission | 4 | `reads_back_submission_queued` |
+| 333 | `SubmissionHeld.request_read` | worked out at the read | SubmissionQueued.at, and the time of the last look, which flume host keeps while it runs | 4 | `works_out_submission_held_request_read` |
+| 334 | `EndOf.Submission.earlier` | worked out at the read | a SubmissionQueued after the one that ended | 4 | `works_out_end_of_submission_earlier` |
+| 335 | `EndOf.BranchHeld.branch` | event of the drive's store | WaitBegan.branch_hold (its branch) | 6 | `reads_back_wait_began` |
+| 336 | `EndOf.BranchHeld.check` | event of the drive's store | WaitBegan.branch_hold (its check) | 6 | `reads_back_wait_began` |
+| 337 | `EndOf.BranchHeld.file` | event of the drive's store | WaitBegan.branch_hold (its file) | 6 | `reads_back_wait_began` |
+| 338 | `EndOf.BranchHeld.since` | event of the drive's store | WaitBegan.since_at | 6 | `reads_back_wait_began` |
 | 322 | `HeldState.named_work` | event of the drive's store | WaitBegan.wait, .on (work); WaitEnded.wait | 6 | `reads_back_a_wait_on_work` |
 | 323 | `NamedWork.work` | event of the drive's store | WaitBegan.work | 6 | `reads_back_a_wait_on_work` |
 | 324 | `NamedWork.question` | event of the drive's store | WaitBegan.question | 6 | `reads_back_a_wait_on_work` |
@@ -1023,6 +1032,10 @@ The last column is only for the group's branch. Main gets the group whole, so a 
 | `TerminalRecordChanged` | `terminal: name`, `key: name`, `record_file: file` | 5 | no | A tidy leaves tabs and panes that Flume made. |
 | `TerminalRecordRemoved` | `terminal: name`, `key: name` | 5 | no | It closes a tab that is gone. |
 
+### What version 10 still needs
+
+Rows 335 to 337 read a field that the list above does not have: `WaitBegan.branch_hold`, optional, an object of `branch: branch`, `check: name` and `file: text`, the file's path in its repository. It says which branch the merge queue holds, and on which check and file, for a wait `on` `merge_queue`. Change 6 is the first to write it.
+
 ### The types of the fields
 
 | type | form | in |
@@ -1143,7 +1156,7 @@ The last column is only for the group's branch. Main gets the group whole, so a 
 
 ## How Flume works while some facts have moved
 
-One table in the code, `HOMES` in `crates/flume-core/src/machine/homes.rs`, has a row for each of the 309 facts of today and for each new one, with its home. Today's strip and fill of the document both read it. So each fact is read from one home, the one that its row names, and none is left without one.
+One table in the code, `HOMES` in `crates/flume-seams/src/homes.rs`, has a row for each of the 317 facts of today and for each new one, with its home. It stands beside the document, below flume-core, since each store profile and its fake strip the document at a write. Today's strip and fill of the document both read it. The document repeats four moved facts, the place's id, a run's number and the stage and the number that an end names: by them a read finds the store's rows. So each fact is read from one home, the one that its row names, and none is left without one.
 
 `decide` names every change by its event from the first day, also where no store takes the event yet. One fold applies each event to the state. The turn then does two things:
 
@@ -1156,7 +1169,7 @@ So a later change does three things for a group of facts: it turns the rows of `
 
 | after change | in stores | Flume's readers |
 |---|---|---|
-| 1 | a place's life, the acts that `decide` begins, a member's moves; the 16 facts of today; each place's registration | read the state through the join, as today |
+| 1 | a place's life, the acts that `decide` begins, a member's moves; the 15 facts of today; each place's registration | read the state through the join, as today |
 | 1b | and each act and request, the setup's steps, each start's tracking | the same |
 | 2 | and the launch, runs, statecharts, waits for room | the same |
 | 3 | and the launch's id; a launch asked again is found by it in the store | the same |

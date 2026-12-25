@@ -6,6 +6,7 @@
 //! asks (status-reads-each-fact-where-it-lives-and-changes-nothing). A
 //! stage's end keeps only what was reported at that moment.
 
+use crate::homes::{holders, moved, Fact, Moved};
 use crate::{
     is_address, Binding, Contester, Declared, Forecast, Given, Holds, Identity, Kind, KindFrom,
     KindIdentity, KindSettings, LabelHeld, PassedOver, PlaceId, PlaceRef, ProfileHeld, Prompt,
@@ -2088,30 +2089,12 @@ impl PlaceRecord {
     }
 }
 
-/// The paths of a held state that flume's store holds and its document
-/// does not: the place's name, branch, base and repository, the spelling
-/// of its kind's identity, and its launch's time
-/// (each-event-of-a-place-holds-its-own-facts).
-const IN_THE_LAUNCH: [&[&str]; 6] = [
-    &["place", "name"],
-    &["place", "branch"],
-    &["place", "base"],
-    &["place", "address"],
-    &["place", "kind_from", "identity", "spelled"],
-    &["trace", "from"],
-];
-
-/// The words of a phase that hold why the place's work is over, which the
-/// store's end of the place holds and the document does not.
-const ENDED_PHASES: [&str; 3] = ["over", "gone", "tidied"];
-
 /// A place's held document, as it is kept and as the store seam reads it:
-/// its held state without the facts that flume's store holds. Each of them
-/// is absent from it, and none is a blank: the place's name, branch, base
-/// and repository, the spelling of its kind's identity, its launch's time,
-/// why its work is over, each stage's count of starts, and the outcome and
-/// time of each end of a run. It gives each end of a run by its stage and
-/// start alone, and no held state but by [`HeldDocument::joined`], which
+/// its held state without the facts that flume's store holds, which
+/// [`crate::homes::HOMES`] names. Each of them is absent from it, and none is a blank: the
+/// place's name, branch, base and repository, the spelling of its kind's
+/// identity, its launch's time, why its work is over, each stage's count of
+/// starts, and the outcome and time of each end of a run. It gives each end of a run by its stage and start alone, and no held state but by [`HeldDocument::joined`], which
 /// fills each fact from the store. So a reader that has not joined it reads
 /// no outcome at all
 /// (a-read-document-gives-no-fact-of-flumes-store-before-its-join). A
@@ -2153,7 +2136,7 @@ pub struct Filling {
 
 /// Whether `end`, an end as a held state writes it, is an end of a run:
 /// an end of a stage whose state ends a run, as flume's store holds it.
-fn ends_a_run(end: &serde_json::Map<String, serde_json::Value>) -> bool {
+pub(crate) fn ends_a_run(end: &serde_json::Map<String, serde_json::Value>) -> bool {
     end.get("of").and_then(serde_json::Value::as_str) == Some("stage")
         && end
             .get("state")
@@ -2161,53 +2144,91 @@ fn ends_a_run(end: &serde_json::Map<String, serde_json::Value>) -> bool {
             .is_some_and(StageState::ends_a_run)
 }
 
-/// The fields of each object in the array at `field` of `document`.
-fn each_of<'a>(
-    document: &'a mut serde_json::Value,
-    field: &str,
-) -> impl Iterator<Item = &'a mut serde_json::Map<String, serde_json::Value>> {
-    document
-        .get_mut(field)
-        .and_then(serde_json::Value::as_array_mut)
-        .into_iter()
-        .flatten()
-        .filter_map(serde_json::Value::as_object_mut)
+/// Whether `end`, an end as a held document writes it, is an end of a run:
+/// an end of a stage with no state, which flume's store holds.
+fn ended_a_run(end: &serde_json::Map<String, serde_json::Value>) -> bool {
+    end.get("of").and_then(serde_json::Value::as_str) == Some("stage") && !end.contains_key("state")
 }
 
-/// The fields of the object at `path` in `document`, where it stands.
-fn fields_at<'a>(
-    document: &'a mut serde_json::Value,
-    path: &[&str],
-) -> Option<&'a mut serde_json::Map<String, serde_json::Value>> {
-    path.iter()
-        .try_fold(document, |at, name| at.get_mut(*name))?
-        .as_object_mut()
+/// The fields that hold the last of the fields `path` leads to from
+/// `fields`, with that last one's name; none where one on the way is absent.
+fn part_of<'a>(
+    fields: &'a mut serde_json::Map<String, serde_json::Value>,
+    key: &str,
+    path: &[&'static str],
+) -> Option<(
+    &'a mut serde_json::Map<String, serde_json::Value>,
+    &'static str,
+)> {
+    let (last, parents) = path.split_last()?;
+    let held = parents
+        .iter()
+        .try_fold(fields.get_mut(key)?, |at, name| at.get_mut(*name))?;
+    Some((held.as_object_mut()?, last))
+}
+
+impl Filling {
+    /// What a join fills `fact` with in `fields`, the `n`th value that lacks
+    /// it; or why it has nothing to fill it with.
+    fn of(
+        &self,
+        fact: &Fact,
+        fields: &serde_json::Map<String, serde_json::Value>,
+        n: usize,
+    ) -> Result<serde_json::Value, String> {
+        let end = || {
+            self.ends
+                .get(n)
+                .ok_or("a held document holding an end of a run that flume's store holds no end of")
+        };
+        Ok(match (fact.of, fact.field) {
+            ("PlaceRecord", "name") => self.name.clone().into(),
+            ("PlaceRecord", "branch") => self.branch.clone().into(),
+            ("PlaceRecord", "base") => self.base.clone().into(),
+            ("PlaceRecord", "address") => self.repository.clone().into(),
+            ("PlaceRecord", "kind_from") => self.kind.clone().into(),
+            ("TraceHeld", "from") => self.launched_at.into(),
+            ("StageHeld", "starts") => fields
+                .get("name")
+                .and_then(serde_json::Value::as_str)
+                .and_then(|name| self.runs.get(name))
+                .copied()
+                .unwrap_or(0)
+                .into(),
+            ("EndHeld", "read_at") => end()?.1.into(),
+            ("EndOf.Stage", "state") => {
+                serde_json::to_value(end()?.0).expect("a state writes as JSON")
+            }
+            ("Phase.Over" | "Phase.Gone" | "Phase.Tidied" | "EndOf.Over", "over") => {
+                let over = self.over.as_ref().ok_or(
+                    "a held document whose work is over, of a place flume's store holds no end of",
+                )?;
+                serde_json::to_value(over).expect("an end writes as JSON")
+            }
+            _ => return Err(format!("nothing reads {} from its home", fact.name())),
+        })
+    }
 }
 
 impl HeldDocument {
     /// The document of `state` as it is kept: its JSON without each fact
-    /// that flume's store holds. No fact lives in both
+    /// that [`crate::homes::HOMES`] says is in its home alone. No fact lives in both
     /// (each-event-of-a-place-holds-its-own-facts).
     pub fn of(state: &HeldState) -> HeldDocument {
         let mut document = serde_json::to_value(state).expect("a held state writes as JSON");
-        for path in IN_THE_LAUNCH {
-            let (last, parents) = path.split_last().expect("a path names a field");
-            if let Some(fields) = fields_at(&mut document, parents) {
-                fields.remove(*last);
-            }
-        }
-        for word in ENDED_PHASES {
-            if let Some(fields) = fields_at(&mut document, &["phase", word]) {
-                fields.remove("over");
-            }
-        }
-        for stage in each_of(&mut document, "stages") {
-            stage.remove("starts");
-        }
-        for end in each_of(&mut document, "ends") {
-            if ends_a_run(end) {
-                end.remove("state");
-                end.remove("read_at");
+        for fact in moved() {
+            for fields in holders(&mut document, fact.of) {
+                match fact.moved {
+                    Moved::Part(path) => {
+                        if let Some((held, last)) = part_of(fields, fact.key(), path) {
+                            held.remove(last);
+                        }
+                    }
+                    Moved::OfARun if !ends_a_run(fields) => {}
+                    _ => {
+                        fields.remove(fact.key());
+                    }
+                }
             }
         }
         HeldDocument(Arc::new(document))
@@ -2248,10 +2269,7 @@ impl HeldDocument {
         let ends = self.0.get("ends").and_then(serde_json::Value::as_array);
         ends.into_iter()
             .flatten()
-            .filter(|end| {
-                end.get("of").and_then(serde_json::Value::as_str) == Some("stage")
-                    && end.get("state").is_none()
-            })
+            .filter(|end| end.as_object().is_some_and(ended_a_run))
             .filter_map(|end| {
                 Some(RunEndRead {
                     stage: end.get("stage")?.as_str()?.to_string(),
@@ -2267,57 +2285,29 @@ impl HeldDocument {
     /// document holds, or the document, filled, cannot be read as a held
     /// state (a-read-document-gives-no-fact-of-flumes-store-before-its-join).
     pub fn joined(&self, filling: &Filling) -> Result<HeldState, String> {
-        let mut document = serde_json::Value::clone(&self.0);
-        let launch: [serde_json::Value; 6] = [
-            filling.name.clone().into(),
-            filling.branch.clone().into(),
-            filling.base.clone().into(),
-            filling.repository.clone().into(),
-            filling.kind.clone().into(),
-            filling.launched_at.into(),
-        ];
-        for (path, fact) in IN_THE_LAUNCH.iter().zip(launch) {
-            let (last, parents) = path.split_last().expect("a path names a field");
-            if let Some(fields) = fields_at(&mut document, parents) {
-                fields.insert((*last).to_string(), fact);
-            }
-        }
-        for word in ENDED_PHASES {
-            if let Some(fields) = fields_at(&mut document, &["phase", word]) {
-                let over = filling.over.as_ref().ok_or(
-                    "a held document whose work is over, of a place flume's store holds no end of",
-                )?;
-                let over = serde_json::to_value(over).expect("an end writes as JSON");
-                fields.insert("over".into(), over);
-            }
-        }
-        for stage in each_of(&mut document, "stages") {
-            let runs = stage
-                .get("name")
-                .and_then(serde_json::Value::as_str)
-                .and_then(|name| filling.runs.get(name))
-                .copied()
-                .unwrap_or(0);
-            stage.insert("starts".into(), runs.into());
-        }
-        let mut ends = filling.ends.iter();
-        for end in each_of(&mut document, "ends") {
-            if end.get("of").and_then(serde_json::Value::as_str) != Some("stage")
-                || end.contains_key("state")
-            {
-                continue;
-            }
-            let (state, read_at) = ends.next().ok_or(
-                "a held document holding an end of a run that flume's store holds no end of",
-            )?;
-            let state = serde_json::to_value(state).expect("a state writes as JSON");
-            end.insert("state".into(), state);
-            end.insert("read_at".into(), (*read_at).into());
-        }
-        if ends.next().is_some() {
+        if filling.ends.len() != self.run_ends().len() {
             return Err(
-                "flume's store gives more ends of runs than the held document holds".into(),
+                "flume's store gives another number of ends of runs than the held document holds"
+                    .into(),
             );
+        }
+        let mut document = serde_json::Value::clone(&self.0);
+        // The table names an end's time before its state, by whose absence
+        // an end of a run is known.
+        for fact in moved() {
+            let lacking = holders(&mut document, fact.of)
+                .into_iter()
+                .filter(|fields| fact.moved != Moved::OfARun || ended_a_run(fields));
+            for (n, fields) in lacking.enumerate() {
+                let given = filling.of(fact, fields, n)?;
+                let at = match fact.moved {
+                    Moved::Part(path) => part_of(fields, fact.key(), path),
+                    _ => Some((fields, fact.key())),
+                };
+                if let Some((held, key)) = at {
+                    held.insert(key.to_string(), given);
+                }
+            }
         }
         serde_json::from_value(document).map_err(|error| format!("a held document: {error}"))
     }
