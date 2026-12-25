@@ -51,14 +51,10 @@ $XDG_STATE_HOME/flume/              ~/.local/state/flume by default
   watch.json                        the host's watch: when a caller's newest flume settle --every began and ended, the command running it, and its bound
   notices/<recipient>.json          when a recipient's last notice was posted, how often it was posted again, and when its agent last ended a turn since; gone once nothing it told of is unread
   controls/<drive>.json             a drive's live controls on the host: each stream's pause and drain for the drive's places, and each control done whose answer the store does not yet hold
-  terminal/herdr/                   flume's records of the herdr panes, tabs and workspaces it made, each agent's with the process its watch reads, by its id and start time
-  terminal/printed/                 the place's own folder of each start the printed command printed, where its watch finds the start's lease
-    <identity>.json                 an agent's pane: its id, server and herdr name
-    tabs/<digest>.json              a place's tab, with `kept`, what held it, where a tidy kept it
-    workspaces/<digest>.json        a repository and base's workspace, with `kept`, what held it, where a tidy kept it
-    sessions/<digest>.json          a recipient's pane, found by its name
+  terminal/herdr/servers/<digest>.log  what a herdr server that flume started wrote to its standard error, by the digest of its session
+  terminal/rex/<session>.sock       where the Rex server flume runs for a session listens, its state folder `<session>.state` beside it
   stores/flume_<drive>/             flume's store of a drive flume host serves, which it alone opens through weir-resident: flume_local, and one for each drive an attachment or a held place names
-  stores/flume_host/                flume's store of the host, which belongs to no drive: each message to an agent's address, a role's or a place's, its hand-overs and its confirms; it reads no host.toml and never syncs
+  stores/flume_host/                flume's store of the host, which belongs to no drive: each message to an agent's address, a role's or a place's, its hand-overs and its confirms, and flume's record of each agent, tab, workspace and session it made in a terminal; it reads no host.toml and never syncs
     eventlog.db                     the store's events, kept by LiveStore's leader, each delivery, hand-over, confirm and known name among them
     state<hash>.db                  the tables the events make: places with their launch, stream, priority and end, stage_starts, stage_ends, room_waits, questions, moves, offers, leases, controls and control_answers
     leader.lock                     held while flume host has the store open
@@ -84,7 +80,9 @@ It opens it through weir-resident as it opens a drive's store, with
 `host` in the place of a drive's id and no attachment: it reads no
 `host.toml`, has no sync backend and never syncs, and nothing of it
 leaves the host. It holds each message to an agent's address, a role's
-or a place's. No list of
+or a place's, and flume's record of each agent, tab, workspace and
+session that it made in a terminal, whose text is a file of the host's
+user alone that the event names by its fingerprint. No list of
 the host's drives holds it, and flume host serves no drive named
 `host`, whose store would have that id.
 

@@ -986,10 +986,10 @@ drive id is empty or longer than 128 characters, which names a
 repository that is not `<owner>/<name>`, or which gives a drive more than
 512 repositories is answered `{"error": <words>}`, naming each drive and
 repository that does not read, and flume host keeps the repositories it
-held. flume host keeps them in `repositories.json` in its state folder,
-written only when an ask changes them, so a restart loses none of them.
-A `repositories.json` that does not read is said in one line, and flume
-host then holds none until the next ask.
+held. flume host keeps them in its own store, `flume_host`, written only
+when an ask changes them, so a restart loses none of them. Where that
+store cannot be read, flume host says so in one line, and holds none
+until the next ask.
 
 flume host leads flume's store of each drive it serves, `flume_<drive>`:
 the host's own drive, `local`, each drive that an attachment of the host
