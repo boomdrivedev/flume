@@ -388,11 +388,6 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_take_the_merge_queue_made_after_a_landing,
         },
         Scenario {
-            name: "base places: a base place whose held state was written before it followed its branch's takes launches nothing for a take decided before, and a take made after it is read and acted on once",
-            cites: &["61", "212"],
-            run: a_take_decided_before_the_held_state_followed_takes,
-        },
-        Scenario {
             name: "base places: a settle of a base place whose kind names mend asks no forecast while a take the merge queue made itself is held under test, and status gives the take open and the base place waiting on the merge queue",
             cites: &["203", "212"],
             run: no_forecast_while_the_merge_queues_own_take_is_open,
@@ -411,11 +406,6 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "take: a held take whose entry is withdrawn, a newer take landed, ends withdrawn at the first settle, and the newer is counted landed at the second",
             cites: &["99", "212"],
             run: a_held_take_withdrawn_with_a_newer_landed,
-        },
-        Scenario {
-            name: "take: a record caught in the old way, open on a withdrawn entry with no revision and following no take, comes free in two settles",
-            cites: &["61", "212"],
-            run: a_record_caught_in_the_old_way,
         },
         Scenario {
             name: "take: a held take whose entry the merge queue no longer has is refused, saying so, and its caller's second ask is taken; one it could not read stays open",
@@ -3572,45 +3562,6 @@ fn a_take_the_merge_queue_made_after_a_landing(_: &()) -> Outcome {
     Ok(())
 }
 
-fn a_take_decided_before_the_held_state_followed_takes(_: &()) -> Outcome {
-    let world = World::new();
-    let spring = spring_mended(&world, None)?;
-    let mut before = world.held(&spring).ok_or("train--spring is gone")?;
-    before.take = TakeHeld::default();
-    world.seed(&spring, before);
-    let landed = world.commit("main", &["README.md"]);
-    let decided = the_merge_queues_take(&world, take_in_conflict(&landed));
-    world.engine().settle(None);
-    let held = world.held(&spring).ok_or("train--spring is gone")?;
-    ensure!(held.fixes.is_empty(), "fixes: {:?}", held.fixes);
-    ensure_eq!(held.take.takes, 0, "the takes counted");
-    ensure!(held.take.follows, "the base place follows no take after");
-    ensure_eq!(
-        held.take.before,
-        Some(decided.id),
-        "the take decided before, never acted on"
-    );
-    let after = the_merge_queues_take(&world, take_in_conflict(&landed));
-    world.engine().settle(None);
-    world.engine().settle(None);
-    let held = world.held(&spring).ok_or("train--spring is gone")?;
-    ensure_eq!(
-        held.take.takes,
-        1,
-        "the takes counted once one is made after"
-    );
-    let fix = fix_held(&world, &spring, 1)?;
-    ensure_eq!(
-        fix.cause,
-        FixCause::TakeConflicted {
-            submission: after.id
-        },
-        "mend--spring-1's cause"
-    );
-    ensure_eq!(held.fixes.len(), 1, "the fixes");
-    Ok(())
-}
-
 fn no_forecast_while_the_merge_queues_own_take_is_open(_: &()) -> Outcome {
     let world = World::new();
     let spring = spring_mended(&world, None)?;
@@ -3853,23 +3804,6 @@ fn a_held_take_withdrawn_with_a_newer_landed(_: &()) -> Outcome {
     let moved = world.commit("main", &["CHANGELOG.md"]);
     let newer = a_take_landed(&world, &moved);
     comes_free_in_two(&world, &spring, &held, newer)
-}
-
-/// base-places' "A record caught in the old way".
-fn a_record_caught_in_the_old_way(_: &()) -> Outcome {
-    let world = World::new();
-    let spring = spring(&world)?;
-    let withdrawn = the_merge_queues_take(&world, SubmissionState::Withdrawn);
-    let moved = world.commit("main", &["CHANGELOG.md"]);
-    let newer = a_take_landed(&world, &moved);
-    let mut caught = world.held(&spring).ok_or("train--spring is gone")?;
-    caught.take = TakeHeld {
-        takes: 1,
-        id: Some(withdrawn.id.clone()),
-        ..TakeHeld::default()
-    };
-    world.seed(&spring, caught);
-    comes_free_in_two(&world, &spring, &withdrawn.id, newer)
 }
 
 /// base-places' "A take whose entry is gone".

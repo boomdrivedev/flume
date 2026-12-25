@@ -65,9 +65,9 @@
 use flume_core::machine::words::LiveSecrets;
 use flume_events::name_of;
 use flume_seams::{
-    CloudSync, CommittedDeliveries, ControlFacts, Controls, DriveStore, Event, HostRecords, MoveAnswerFacts, MoveFacts,
-    NumberedEvent, OfferFacts, Offers, PlaceFacts, Places, StoreSync, SyncFailure,
-    LAUNCH_AND_END_EVENTS,
+    CloudSync, CommittedDeliveries, ControlFacts, Controls, DriveStore, Event, HostRecords,
+    MoveAnswerFacts, MoveFacts, NumberedEvent, OfferFacts, Offers, PlaceFacts, Places, StoreSync,
+    SyncFailure, LAUNCH_AND_END_EVENTS,
 };
 use livestore::live_queries::Decoder;
 use livestore::{query_db, DbQueryDef, QueryInput};
@@ -167,8 +167,7 @@ impl LiveStoreDrive {
                     };
                     // A log that cannot be read wakes the lead, whose run
                     // reads it again and says why.
-                    log.events(&query)
-                        .map_or(true, |events| !events.is_empty())
+                    log.events(&query).map_or(true, |events| !events.is_empty())
                 };
                 Some(Confirmed {
                     heads,
@@ -2050,7 +2049,12 @@ mod tests {
             (DRIVE, declined, decline(path), "`/words`"),
             (DRIVE, declined, decline(&token), "`/words`"),
             (HOST, delivery, message(&token), "`/message`"),
-            (HOST, delivery, message(&format!("I am {own}")), "a live start"),
+            (
+                HOST,
+                delivery,
+                message(&format!("I am {own}")),
+                "a live start",
+            ),
             (DRIVE, declined, decline(own), "a live start"),
         ] {
             let refused = said(holds, name, &args).expect_err(field);
@@ -2121,6 +2125,21 @@ mod tests {
         )
     }
 
+    /// The database of `drive`'s tables, which counts the queries it ran. A
+    /// query of the tables is given the store as it runs, and hands its
+    /// database out.
+    fn database_of(drive: &LiveStoreDrive) -> Arc<livestore::sqlite::SqliteDbWrapper> {
+        let given = Arc::new(Mutex::new(None));
+        let gives = given.clone();
+        let query = livestore::query_db_fn(move |get| {
+            *gives.lock().expect("the database") = Some(get.store().sqlite_db_wrapper().clone());
+            QueryInput::sql("select 1")
+        });
+        drive.tables().expect("the tables").read(&query);
+        let database = given.lock().expect("the database").take();
+        database.expect("the store's database")
+    }
+
     /// drive-store-profile's "Five places among fifty that ended": the
     /// profile reads the places of some ids alone, in as many queries for
     /// five as for one, and a commit after the read is in the next.
@@ -2133,16 +2152,15 @@ mod tests {
                 data: kit.state().join("data"),
                 state: kit.state().to_path_buf(),
             };
-            let drive =
-                crate::profiles::drive_store(
-                    &folders,
-                    flume_seams::LOCAL_DRIVE,
-                    None,
-                    kit.tasks(),
-                    Arc::default(),
-                )
-                    .await
-                    .expect("the store opens");
+            let drive = crate::profiles::drive_store(
+                &folders,
+                flume_seams::LOCAL_DRIVE,
+                None,
+                kit.tasks(),
+                Arc::default(),
+            )
+            .await
+            .expect("the store opens");
             kit.tasks()
                 .core(move |_| {
                     let mut events = vec![];
@@ -2176,8 +2194,8 @@ mod tests {
                     }
                     drive.commit(&events).expect("the commit");
 
-                    let store = drive.store().expect("the store");
-                    let queries = || store.sqlite_db_wrapper().debug_info().query_frame_count;
+                    let database = database_of(&drive);
+                    let queries = || database.debug_info().query_frame_count;
                     let read = |ids: &[PlaceFacts]| {
                         let before = queries();
                         let ids = ids.iter().map(|place| place.id.clone()).collect();

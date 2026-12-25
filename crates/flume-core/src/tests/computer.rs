@@ -318,7 +318,10 @@ fn words_that_name_this_computer_are_written_clean_and_stand_whole() {
         panic!("{written:?}");
     };
     let args = world.records.records()[0].args().to_string();
-    assert!(!args.contains("/home/ann") && !args.contains("k3y"), "{args}");
+    assert!(
+        !args.contains("/home/ann") && !args.contains("k3y"),
+        "{args}"
+    );
     assert_eq!(
         world.read(&account()).map(|read| read.document),
         Some(HostDocument::Account(next.clone()))

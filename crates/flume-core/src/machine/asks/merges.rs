@@ -924,18 +924,7 @@ impl Decides for TakeRead {
         let take = &mut held.take;
         match read {
             Read::Nothing => return Step::Keep(None),
-            Read::Followed => {
-                take.follows = true;
-                return Step::Write(None);
-            }
-            // A take decided before the place followed its branch's
-            // takes is never acted on.
-            Read::Before if self.taken.is_some() => {
-                take.follows = true;
-                take.before = Some(submission.id.clone());
-                return Step::Write(None);
-            }
-            Read::Before | Read::New => {
+            Read::New => {
                 take.takes += 1;
                 take.asked = Some(now);
                 take.request = submission.request.clone();
@@ -955,7 +944,6 @@ impl Decides for TakeRead {
             }
             Read::Ours => {}
         }
-        take.follows = true;
         take.id = Some(submission.id.clone());
         let Some(taken) = self.taken.clone() else {
             return Step::Write(None);
@@ -1019,7 +1007,6 @@ impl Decides for GoneTakeRefused {
         if held.phase != Phase::Live || being_asked(take) || !(take.open() && ours) {
             return Step::Keep(());
         }
-        take.follows = true;
         let refused = Taken::Refused(GONE.into());
         hold_outcome(held, refused, self.limit, now, &self.places, &FixWhen::Now);
         Step::Write(())

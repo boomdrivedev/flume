@@ -10,7 +10,8 @@
 //! holds what the events themselves say.
 
 use super::files::{
-    Declaration, EntryBefore, Hibernates, KindFile, ResumeFile, SettingsFile, StartFile,
+    Declaration, EntryBefore, Hibernates, KindFile, Passed, ResumeFile, Sending, SettingsFile,
+    StartFile,
 };
 use flume_events::{host, v1, v10, Event};
 use flume_seams::*;
@@ -54,6 +55,8 @@ pub struct OpenAct {
     /// Whether its event names a file of what it was given, by which a
     /// settle after a restart carries it on.
     pub given: bool,
+    /// Whether it hands the start its prompt.
+    pub prompt: bool,
 }
 
 /// A wait of the place that has not ended.
@@ -946,7 +949,6 @@ impl PlaceState {
                 }
                 if let Some(stage) = self.running(&of.run_id) {
                     stage.untaken = None;
-                    stage.sent_back = None;
                     stage.end = None;
                 }
                 self.stand(&of.run_id, StageState::Begun, at(&of.at));
@@ -1065,9 +1067,16 @@ impl PlaceState {
                 at(&of.at)
             }
             SessionKeptOpen(of) => {
+                let (kept, until) = (at(&of.at), at(&of.until_at));
                 if let Some(end) = self.end_of(&of.run_id) {
-                    end.open_until = Some(at(&of.until_at));
+                    end.open_until = Some(until);
                 }
+                // The end that is owed says it as the stop-short was read.
+                self.owed_end(&of.run_id, |_, read_at, end| {
+                    if read_at == kept {
+                        end.open_until = Some(until);
+                    }
+                });
                 at(&of.at)
             }
             SessionIdled(of) => {
@@ -1337,15 +1346,28 @@ impl PlaceState {
         self.end_of(run_id)
     }
 
-    /// The newest end of `run_id`, as the place owes it, says that flume
-    /// left the agent in its pane.
-    fn owed_left_in_pane(&mut self, run_id: &str) {
+    /// Has `say` say more of the newest end of `run_id`, as the place owes
+    /// it: given the state that the run ended in and when its end was read.
+    fn owed_end(&mut self, run_id: &str, say: impl FnOnce(StageState, Seconds, &mut StageEnd)) {
         let Some(run) = self.runs.get(run_id).copied() else {
             return;
         };
-        let name = self.held.stages[run.stage].name.clone();
-        if let Some(end) = super::asks::runs::ends::owed_end(&mut self.held.ends, &name, run.n) {
-            end.left_in_pane = true;
+        let name = &self.held.stages[run.stage].name;
+        let owed = self.held.ends.iter_mut().rev().find_map(|held| {
+            let read_at = held.read_at;
+            match &mut held.of {
+                EndOf::Stage {
+                    stage,
+                    start,
+                    state,
+                    end,
+                    ..
+                } if stage == name && *start == run.n => Some((*state, read_at, &mut **end)),
+                _ => None,
+            }
+        });
+        if let Some((state, read_at, end)) = owed {
+            say(state, read_at, end);
         }
     }
 
@@ -1440,7 +1462,10 @@ impl PlaceState {
     fn act_started(&mut self, of: &v10::ActStarted, files: Files) -> Seconds {
         let given = &of.given_file.0;
         let kind = spelled(&of.kind);
+        let prompt = kind == "hand_words" && read::<Sending>(files, given).is_some();
         match (kind.as_str(), of.run_id.0.as_deref()) {
+            // Its `PromptSent` says the rest.
+            ("hand_words", _) if prompt => {}
             ("submit", _) => {
                 self.submission_replaced();
                 let submission = &mut self.held.submission;
@@ -1524,6 +1549,7 @@ impl PlaceState {
             cause: of.cause.to_string(),
             at: at(&of.at),
             given: given.is_some(),
+            prompt,
         });
         at(&of.at)
     }
@@ -1547,6 +1573,16 @@ impl PlaceState {
             }
             ("take_base", _) if done => self.held.take.asking = false,
             ("take_base", _) => self.held.take.cut_off = true,
+            // The terminal took the prompt, or its bound passed with no
+            // answer: its receipt is read from now on.
+            ("hand_words", Some(run_id)) if act.prompt => {
+                let start = self.start_of(run_id).filter(|start| {
+                    done && start.prompt.received_at.is_none() && start.begun_at.is_none()
+                });
+                if let Some(last) = start.and_then(|start| start.prompt.sendings.last_mut()) {
+                    *last = at(&of.at);
+                }
+            }
             ("hand_words", Some(run_id)) if act.given => {
                 if let Some(end) = self.stopped_short(run_id) {
                     end.claim = None;
@@ -1563,8 +1599,13 @@ impl PlaceState {
                 }
             }
             ("open_agent", Some(run_id)) => {
+                let file = of.words.as_ref().and_then(|of| of.file.0.clone());
+                let passed = read::<Passed>(files, &file).map(|of| of.passed);
                 if let Some(start) = self.start_of(run_id) {
                     start.opening = None;
+                    if let (Some(own), Some(passed)) = (&mut start.own, passed) {
+                        own.passed = Some(passed);
+                    }
                 }
             }
             ("close_agent", _) if !done => self.held.failures.extend(words.clone()),
@@ -1654,7 +1695,7 @@ impl PlaceState {
         }
         if self.held.chart.is_none() {
             let index = of.stage.0.as_deref().and_then(|name| self.stage_at(name));
-            self.goes_back(index, n, words);
+            self.goes_back(index, n, words, at(&of.at));
         }
         at(&of.at)
     }
@@ -1663,7 +1704,7 @@ impl PlaceState {
     /// a statechart, the `n`th time that it was. Past its kind's bound the
     /// count stands, and the stage keeps the words for its next start
     /// (a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound).
-    fn goes_back(&mut self, target: Option<usize>, n: u32, words: Option<String>) {
+    fn goes_back(&mut self, target: Option<usize>, n: u32, words: Option<String>, at: Seconds) {
         let within = n > self.held.submission.send_backs;
         self.held.submission.send_backs = n;
         let Some(target) = target else {
@@ -1683,7 +1724,7 @@ impl PlaceState {
         submission.due = false;
         self.held.stages[target].counts = None;
         for stage in self.held.stages.iter_mut().skip(target) {
-            stage.state = StageState::NotReached;
+            put(stage, StageState::NotReached, at);
             stage.room = None;
             stage.wait_recorded = None;
             stage.made_from = None;
@@ -1713,7 +1754,8 @@ impl PlaceState {
         let stage = &mut self.held.stages[index];
         stage.counts = of.counted.as_ref().map(counted);
         put(stage, StageState::WaitingForRoom, began);
-        stage.wait_recorded = Some(began);
+        // A stage that waits already waits since then.
+        stage.wait_recorded = stage.since;
         stage.room = Some(RoomWait {
             words: Some(text(files, &of.words)).filter(|words| !words.is_empty()),
             carry,
@@ -2499,10 +2541,7 @@ impl PlaceState {
                             .terminal
                             .as_ref()
                             .map_or(NamedBy::Neither, |of| of.from);
-                        start.terminal = Some(ProfileHeld {
-                            profile,
-                            from,
-                        });
+                        start.terminal = Some(ProfileHeld { profile, from });
                     }
                 }
             }
@@ -2573,15 +2612,23 @@ impl PlaceState {
                 }
             }
             AgentLeft(of) => {
-                let Some(end) = self.end_at(&of.run_id, of.end.0) else {
-                    return;
-                };
                 // Of a conversation let go before, the close says it.
-                if let Some(closed) = &mut end.closed {
-                    closed.left_in_pane = true;
-                } else {
-                    end.left_in_pane = true;
-                    self.owed_left_in_pane(&of.run_id);
+                match self.end_at(&of.run_id, of.end.0) {
+                    Some(StageEnd {
+                        closed: Some(closed),
+                        ..
+                    }) => closed.left_in_pane = true,
+                    Some(end) => end.left_in_pane = true,
+                    None => {}
+                }
+                // The end that is owed says it of a conversation that never
+                // began, whatever runs in its stage now.
+                if self.run_ends.get(&*of.run_id).copied() == of.end.0 {
+                    self.owed_end(&of.run_id, |state, _, end| {
+                        if state == StageState::NeverBegun {
+                            end.left_in_pane = true;
+                        }
+                    });
                 }
             }
             // Each settle reads the merge queue again.

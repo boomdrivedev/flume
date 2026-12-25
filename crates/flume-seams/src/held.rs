@@ -3282,9 +3282,7 @@ pub struct AccountMove {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "on", rename_all = "snake_case")]
 pub enum MoveOn {
-    Stage {
-        stage: String,
-    },
+    Stage { stage: String },
 }
 
 /// Why a start went to another account: the one before was spent, past

@@ -437,7 +437,7 @@ fn a_confirmed_end_across_a_restart_with_the_drive_unread(_: &()) -> Outcome {
 /// start was starting: its agent named, its prompt not yet sent, and no
 /// word from its agent that it started.
 pub fn starting_when_stopped(world: &World, id: &PlaceId, code: &Identity) {
-    world.store.change(id, |held| {
+    world.store.again(id, |held| {
         let Some(stage) = held
             .stages
             .iter_mut()

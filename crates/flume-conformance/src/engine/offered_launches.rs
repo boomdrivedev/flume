@@ -187,7 +187,11 @@ fn a_place_that_landed_is_not_dropped(_: &()) -> Outcome {
     world
         .queue
         .decide(REPOSITORY, "fix/store-drives", Plan::Land);
-    let own = match world.queue.submissions(REPOSITORY, "fix/store-drives").pop() {
+    let own = match world
+        .queue
+        .submissions(REPOSITORY, "fix/store-drives")
+        .pop()
+    {
         Some(Submission {
             state: SubmissionState::Landed { commit },
             ..

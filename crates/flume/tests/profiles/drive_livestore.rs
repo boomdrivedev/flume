@@ -19,6 +19,7 @@
 //! store that a test shuts is opened on tasks of its own, as flume host
 //! opens it on its own, and ends with their stop, as flume host's does.
 
+use crate::common::{stopped, KeyRead};
 use flume::profiles::drive::livestore::LiveStoreDrive;
 use flume::profiles::{drive_store, host_store as open_host};
 use flume_conformance::scenario::pass_all;
@@ -115,7 +116,7 @@ impl Opened {
     /// The store's end, as flume host's stop ends it: its tasks stopped,
     /// and returned once each has ended, the store's end among them.
     async fn stop(self) {
-        self.tasks.stop().await;
+        stopped(&self.tasks).await;
     }
 }
 
@@ -301,7 +302,10 @@ fn the_profile_reads_its_delivery_events_after_a_number() {
             })
             .await;
         let events = &first.events;
-        let read: Vec<&str> = events.iter().map(|numbered| numbered.event.name()).collect();
+        let read: Vec<&str> = events
+            .iter()
+            .map(|numbered| numbered.event.name())
+            .collect();
         assert_eq!(read, ["Delivery", "Confirmation"]);
         assert!(events[0].number < events[1].number, "{first:?}");
         assert_eq!(first.settled, events[1].number.get(), "the settled order");
@@ -644,11 +648,8 @@ impl weir_attach::KeyStore for NoKeys {
         Ok(())
     }
 
-    fn read(
-        &self,
-        _: &weir_attach::KeyName,
-    ) -> Result<Option<weir_attach::HostKey>, weir_attach::KeyError> {
-        Ok(None)
+    fn read<'a>(&'a self, _: &'a weir_attach::KeyName, _: &'a weir_bounded::Halt) -> KeyRead<'a> {
+        Box::pin(std::future::ready(Ok(None)))
     }
 }
 
@@ -707,9 +708,15 @@ async fn attached_store(kit: &kit::Kit) -> (Arc<LiveStoreDrive>, Tasks, weir_att
     let (origin, attached) = attached_by_a_scratch_host_toml(kit.state(), ATTACHED);
     let tasks = Tasks::new();
     let drive = Arc::new(
-        drive_store(&folders(kit.state()), ATTACHED, Some(attached), &tasks, Arc::default())
-            .await
-            .expect("the store opens"),
+        drive_store(
+            &folders(kit.state()),
+            ATTACHED,
+            Some(attached),
+            &tasks,
+            Arc::default(),
+        )
+        .await
+        .expect("the store opens"),
     );
     (drive, tasks, origin)
 }
@@ -739,7 +746,7 @@ fn an_attached_drives_store_syncs_at_its_files_origin() {
             .await;
         assert_eq!(taken, Ok(1), "the commit returns with no network");
         drop(drive);
-        tasks.stop().await;
+        stopped(&tasks).await;
         let log = std::fs::read(
             kit.state()
                 .join(STORES)
@@ -812,7 +819,7 @@ fn a_move_made_by_another_is_refused_at_the_commit() {
         );
         assert_eq!(unanswered, Ok(vec![]), "the store holds a move");
         drop(drive);
-        tasks.stop().await;
+        stopped(&tasks).await;
     });
 }
 
@@ -866,7 +873,7 @@ fn an_attached_drives_store_gives_its_sync() {
         assert!(!failure.words.trim().is_empty(), "{seen:?}");
         assert_eq!(cloud.token_refusal, None, "{seen:?}");
         drop(drive);
-        tasks.stop().await;
+        stopped(&tasks).await;
     });
 }
 
@@ -897,9 +904,15 @@ fn a_store_opened_again_keeps_its_places() {
         assert_eq!(before, vec![place]);
         opened.stop().await;
         let again = Arc::new(
-            drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks(), Arc::default())
-                .await
-                .expect("the store opens again"),
+            drive_store(
+                &folders(kit.state()),
+                LOCAL_DRIVE,
+                None,
+                kit.tasks(),
+                Arc::default(),
+            )
+            .await
+            .expect("the store opens again"),
         );
         let after = kit
             .tasks()
@@ -945,9 +958,7 @@ fn the_store_of_the_host_gives_the_computers_own_records_after_a_number() {
         let before = kit
             .tasks()
             .core(move |_| {
-                store
-                    .record(&[first, gone])
-                    .expect("the first records");
+                store.record(&[first, gone]).expect("the first records");
                 let first = store.own_records(0).expect("the records");
                 assert_eq!(first.len(), 1, "the place's record is among them");
                 let last = first[0].0;
@@ -959,7 +970,7 @@ fn the_store_of_the_host_gives_the_computers_own_records_after_a_number() {
             })
             .await;
         assert_eq!(before.len(), 2);
-        tasks.stop().await;
+        stopped(&tasks).await;
         let store = open_host(&folders, kit.tasks(), Arc::default()).await;
         let store = store.expect("the store of the host opens again");
         let after = kit
@@ -974,14 +985,26 @@ fn the_store_of_the_host_gives_the_computers_own_records_after_a_number() {
 fn a_second_leader_is_refused() {
     kit::run(Setup::default(), |kit| async move {
         let first = Arc::new(
-            drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks(), Arc::default())
-                .await
-                .expect("the store opens"),
-        );
-        let refused = drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks(), Arc::default())
+            drive_store(
+                &folders(kit.state()),
+                LOCAL_DRIVE,
+                None,
+                kit.tasks(),
+                Arc::default(),
+            )
             .await
-            .err()
-            .expect("a second leader is refused");
+            .expect("the store opens"),
+        );
+        let refused = drive_store(
+            &folders(kit.state()),
+            LOCAL_DRIVE,
+            None,
+            kit.tasks(),
+            Arc::default(),
+        )
+        .await
+        .err()
+        .expect("a second leader is refused");
         let folder = kit.data().join(STORES).join("flume_local");
         assert!(refused.contains(&folder.display().to_string()), "{refused}");
         let asked = first.clone();
@@ -1023,9 +1046,15 @@ fn the_store_ends_with_its_token_and_lets_its_lock_go() {
         // Its lock went with it, and the store opened again holds the
         // place.
         let again = Arc::new(
-            drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks(), Arc::default())
-                .await
-                .expect("the store opens again once its end ran"),
+            drive_store(
+                &folders(kit.state()),
+                LOCAL_DRIVE,
+                None,
+                kit.tasks(),
+                Arc::default(),
+            )
+            .await
+            .expect("the store opens again once its end ran"),
         );
         let places = kit
             .tasks()
@@ -1070,9 +1099,15 @@ fn examples_in(version: u32, event: &str) -> Vec<Value> {
 fn the_tables_give_what_the_events_mean() {
     kit::run(Setup::default(), |kit| async move {
         let drive = Arc::new(
-            drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks(), Arc::default())
-                .await
-                .expect("the store opens"),
+            drive_store(
+                &folders(kit.state()),
+                LOCAL_DRIVE,
+                None,
+                kit.tasks(),
+                Arc::default(),
+            )
+            .await
+            .expect("the store opens"),
         );
         // The examples of each event, in an order the fold reads: the
         // places launched first, then what changes them, and their ends.
@@ -1366,9 +1401,15 @@ fn the_tables_give_what_the_events_mean() {
 fn a_place_of_the_older_forms_takes_its_next_acts() {
     kit::run(Setup::default(), |kit| async move {
         let drive = Arc::new(
-            drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks(), Arc::default())
-                .await
-                .expect("the store opens"),
+            drive_store(
+                &folders(kit.state()),
+                LOCAL_DRIVE,
+                None,
+                kit.tasks(),
+                Arc::default(),
+            )
+            .await
+            .expect("the store opens"),
         );
         let mut place = drive::run(a_place(PLACE), RUN, &["delivered"]);
         place.ended = Some(EndedFacts {
@@ -1459,9 +1500,15 @@ const STREAMED: [&str; 2] = [
 fn a_place_reads_as_places_gives_it() {
     kit::run(Setup::default(), |kit| async move {
         let drive = Arc::new(
-            drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks(), Arc::default())
-                .await
-                .expect("the store opens"),
+            drive_store(
+                &folders(kit.state()),
+                LOCAL_DRIVE,
+                None,
+                kit.tasks(),
+                Arc::default(),
+            )
+            .await
+            .expect("the store opens"),
         );
         let first = a_place(PLACE);
         let mut second = drive::run(
@@ -1710,9 +1757,15 @@ fn a_repeated_answer_of_a_move_commits_nothing() {
 fn a_move_committed_wakes_the_wait_on_the_moves() {
     kit::run(Setup::default(), |kit| async move {
         let drive = Arc::new(
-            drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks(), Arc::default())
-                .await
-                .expect("the store opens"),
+            drive_store(
+                &folders(kit.state()),
+                LOCAL_DRIVE,
+                None,
+                kit.tasks(),
+                Arc::default(),
+            )
+            .await
+            .expect("the store opens"),
         );
         let stop = tokio_util::sync::CancellationToken::new();
         let mut wait = drive.follow_moves().expect("the wait on the moves");
@@ -1913,9 +1966,15 @@ fn a_repeated_answer_of_a_control_commits_nothing() {
 fn a_control_committed_wakes_the_wait_on_the_controls() {
     kit::run(Setup::default(), |kit| async move {
         let drive = Arc::new(
-            drive_store(&folders(kit.state()), LOCAL_DRIVE, None, kit.tasks(), Arc::default())
-                .await
-                .expect("the store opens"),
+            drive_store(
+                &folders(kit.state()),
+                LOCAL_DRIVE,
+                None,
+                kit.tasks(),
+                Arc::default(),
+            )
+            .await
+            .expect("the store opens"),
         );
         let stop = tokio_util::sync::CancellationToken::new();
         let mut wait = drive

@@ -14,10 +14,10 @@ use flume_core::{
 };
 use flume_seams::{
     AccountFrom, Act, AgentState, AnswerHeld, BaseFrom, BindingHeld, CarryCause, ClosedBy,
-    ConfigLayer, ConfigValue, Contester, ControlMark, Conversation, EndOf, EndedFacts, FixEnded, Forecast,
-    Given, HeldFrom, HostConfiguration, HostWatch, IntentKey, Kept, KindFrom, LabelHeld, Layer,
-    LiveProcess, LocalLayer, Made, NamedBy, NamedSession, Observation, Phase, PlaceRead, PoolFrom,
-    PriorityFrom, PriorityHeld, ProfileHeld, Readiness, Reading, RecipientsFrom, Seconds,
+    ConfigLayer, ConfigValue, Contester, ControlMark, Conversation, EndOf, EndedFacts, FixEnded,
+    Forecast, Given, HeldFrom, HostConfiguration, HostWatch, IntentKey, Kept, KindFrom, LabelHeld,
+    Layer, LiveProcess, LocalLayer, Made, NamedBy, NamedSession, Observation, Phase, PlaceRead,
+    PoolFrom, PriorityFrom, PriorityHeld, ProfileHeld, Readiness, Reading, RecipientsFrom, Seconds,
     SelectorMatch, SessionFrom, SessionHeld, StopKind, StreamAnswerer, StreamFrom, StreamHeld,
     SubmissionRead, UncarriedStart, UnsettledStart, WaitingOn, Waits, LAUNCH_SOURCE, OWN_SOURCE,
     REPO_SOURCE,
@@ -31,9 +31,10 @@ fn end_words(end: &EndedFacts) -> String {
         .commit
         .as_deref()
         .map_or("no commit".to_string(), |commit| format!("commit {commit}"));
-    let head = end.head.as_deref().map_or(String::new(), |head| {
-        format!(", its branch kept at {head}")
-    });
+    let head = end
+        .head
+        .as_deref()
+        .map_or(String::new(), |head| format!(", its branch kept at {head}"));
     let reason = end
         .reason
         .as_deref()
@@ -6479,7 +6480,6 @@ mod tests {
             messages: vec![],
             claims_origin: None,
             launch_id: None,
-            take_up: None,
             kind: "fix".into(),
             version: 1,
             identity: None,

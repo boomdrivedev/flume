@@ -324,11 +324,7 @@ pub fn every_record(
 
 /// `value` kept as the record under `key` of a profile's `records`; or why
 /// it is not.
-pub fn write_record(
-    records: &dyn TerminalRecords,
-    key: &str,
-    value: &Value,
-) -> Result<(), String> {
+pub fn write_record(records: &dyn TerminalRecords, key: &str, value: &Value) -> Result<(), String> {
     records.put(key, &value.to_string())
 }
 

@@ -762,11 +762,12 @@ impl Decides for SessionAnswered {
     /// Whether the answer is recorded, the stage not having moved on.
     type Told = bool;
 
-    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<bool> {
-        if !self
-            .kept
-            .carry_on(held, self.answer.clone(), self.ask.clone())
-        {
+    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<bool> {
+        let mut answer = self.answer.clone();
+        if let Some(session) = &mut answer.session {
+            session.received_at = now;
+        }
+        if !self.kept.carry_on(held, answer, self.ask.clone()) {
             return Step::Keep(false);
         }
         take_move(held, self.made.as_ref());

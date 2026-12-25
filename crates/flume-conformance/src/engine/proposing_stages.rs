@@ -1366,7 +1366,7 @@ fn a_callers_drop_while_the_round_goes_on(_: &()) -> Outcome {
             words,
             world.terminal.log.count("close") - closed
         ),
-        ("dropped", None, 0),
+        ("dropped", Some("its caller dropped it".to_string()), 0),
         "the place's end, its words and the agents closed by the drop"
     );
     Ok(())
@@ -1444,9 +1444,11 @@ fn the_origin_kept(_: &()) -> Outcome {
     world.settle(&id);
     world.host.advance(60);
     world.settle(&id);
+    // The first settle reads what draft proposed, then the round that it
+    // waits on; the second reads the round again.
     ensure_eq!(
         world.claim_store.log.of("round"),
-        vec![format!("round {ORIGIN} local"); 2],
+        vec![format!("round {ORIGIN} local"); 3],
         "the reads of the round"
     );
     Ok(())

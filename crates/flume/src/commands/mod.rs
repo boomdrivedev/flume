@@ -731,9 +731,7 @@ pub type Build = std::sync::Arc<dyn Fn() -> Result<Engine, String> + Send + Sync
 /// flume host gives the records of its terminals too, which it alone writes,
 /// and every other command gives none: it reads those of flume host.
 pub type BuildOver = std::sync::Arc<
-    dyn Fn(ChildCall, Halt, Option<flume_seams::RecordsOf>) -> Result<Engine, String>
-        + Send
-        + Sync,
+    dyn Fn(ChildCall, Halt, Option<flume_seams::RecordsOf>) -> Result<Engine, String> + Send + Sync,
 >;
 
 /// How a command asks flume host to run it: what it said, or the words why

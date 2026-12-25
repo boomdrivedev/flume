@@ -96,7 +96,8 @@ impl TerminalRecords for Beside {
 
     fn remove(&self, key: &str) -> Result<(), String> {
         if let Some(over) = self.kept.get(key)? {
-            self.own().insert(key.to_string(), Found { over, text: None });
+            self.own()
+                .insert(key.to_string(), Found { over, text: None });
         }
         Ok(())
     }

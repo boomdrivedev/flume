@@ -6,7 +6,7 @@
 //! (each-event-of-a-place-holds-its-own-facts,
 //! each-place-is-a-state-machine-built-from-its-events).
 
-use super::files::{EntryBefore, Hibernates, ResumeFile, StartFile};
+use super::files::{EntryBefore, Hibernates, ResumeFile, Sending, StartFile};
 use super::state::OpenWait;
 use super::turn::{Given, Start, Turn, Wait};
 use flume_events::v10;
@@ -42,10 +42,12 @@ pub fn write(turn: &mut Turn, next: &HeldState) -> Result<(), String> {
     for index in 0..next.stages.len() {
         closed(turn, next, index);
     }
+    prompts_over(turn);
     reported(turn, next);
     beside(turn, next);
     over(turn, next);
     questions(turn, next);
+    answers_over(turn, next);
     waits(turn, next);
     looks(turn, next);
     let mut told = turn.state().held.clone();
@@ -241,6 +243,17 @@ fn chart(turn: &mut Turn, next: &HeldState) {
             turn.session_added(session, stage.sent_back.clone());
         }
     }
+    // Words that a new session did not take, and that the decision let go
+    // of: a command that passed took the conflict in.
+    let told = turn.chart.as_ref().and_then(|chart| chart.words.clone());
+    if told != chart.words {
+        turn.sent_back(
+            v10::SentBackSource::Decision,
+            None,
+            0,
+            chart.words.as_deref(),
+        );
+    }
 }
 
 /// The words that the new sessions of the place took of the work that sent
@@ -317,7 +330,6 @@ fn claims(turn: &mut Turn, next: &HeldState) {
             (Some(was), Some(claim)) => crate::answer_takes::same_take(was, claim),
             _ => false,
         };
-        let answered = end.answer.is_some();
         let short = matches!(
             &end.of,
             EndOf::Stage {
@@ -328,16 +340,61 @@ fn claims(turn: &mut Turn, next: &HeldState) {
         if stands || !short {
             continue;
         }
-        let ended = was.is_some() || answered;
-        if let Some(act) = turn.open_given(&run_id, "hand_words").filter(|_| ended) {
-            let result = match answered {
-                true => v10::ActResult::Done,
-                false => v10::ActResult::Failed,
-            };
-            turn.act_ended(&act, result, None);
+        // One whose words were taken ends after its answer.
+        let let_go = was.is_some() && end.answer.is_none();
+        if let Some(act) = turn.open_given(&run_id, "hand_words").filter(|_| let_go) {
+            turn.act_ended(&act, v10::ActResult::Failed, None);
         }
         if let Some(claim) = &end.claim {
             turn.act_given(v10::ActKind::HandWords, Some(index), HANDS, Some(claim));
+        }
+    }
+}
+
+/// The hand of an answer's words ends with the answer, which holds when they
+/// were given.
+fn answers_over(turn: &mut Turn, next: &HeldState) {
+    for end in next.ends.iter().filter(|end| end.answer.is_some()) {
+        let EndOf::Stage { stage, start, .. } = &end.of else {
+            continue;
+        };
+        let index = next.stages.iter().position(|held| held.name == *stage);
+        let run_id = index.and_then(|index| turn.run_id(index, *start).map(str::to_string));
+        let act = run_id.and_then(|run_id| turn.open_given(&run_id, "hand_words"));
+        if let Some(act) = act {
+            turn.act_ended(&act, v10::ActResult::Done, None);
+        }
+    }
+}
+
+/// Each act that hands a start its prompt ends once its start takes no prompt
+/// any more: done where the agent received it or began, failed where the
+/// start ended before.
+fn prompts_over(turn: &mut Turn) {
+    let stages = turn.state().held.stages.clone();
+    let runs: Vec<_> = (0..stages.len())
+        .map(|index| turn.current_run(index).map(str::to_string))
+        .collect();
+    end_prompts(turn, |run_id| {
+        let index = runs.iter().position(|run| run.as_deref() == run_id);
+        let stage = index.and_then(|index| stages.get(index));
+        let start = stage.and_then(|stage| stage.start.as_ref());
+        match (stage, start) {
+            (_, Some(start)) if start.prompt.received_at.or(start.begun_at).is_some() => {
+                Some(v10::ActResult::Done)
+            }
+            (Some(stage), Some(_)) if stage.state == StageState::Starting => None,
+            _ => Some(v10::ActResult::Failed),
+        }
+    });
+}
+
+/// Ends each act that hands a start its prompt with what `ends` gives for its
+/// run; one for which it gives none goes on.
+fn end_prompts(turn: &mut Turn, ends: impl Fn(Option<&str>) -> Option<v10::ActResult>) {
+    for (act, run_id) in turn.prompts_open() {
+        if let Some(result) = ends(run_id.as_deref()) {
+            turn.act_ended(&act, result, None);
         }
     }
 }
@@ -441,7 +498,11 @@ fn run_goes_on(turn: &mut Turn, index: usize, was: &StartHeld, start: &StartHeld
         if start.named {
             turn.agent_opened(&act, index);
         }
-        turn.act_ended(&act, result, None);
+        let own = |of: &StartHeld| of.own.as_ref().and_then(|own| own.passed.clone());
+        match own(start).filter(|passed| own(was).as_ref() != Some(passed)) {
+            Some(passed) => turn.agent_open_ended(&act, result, &passed),
+            None => turn.act_ended(&act, result, None),
+        }
     }
     let registers = (&was.secret, &was.printed) != (&start.secret, &start.printed)
         || was.terminal.as_ref().map(|of| &of.profile)
@@ -462,8 +523,20 @@ fn run_goes_on(turn: &mut Turn, index: usize, was: &StartHeld, start: &StartHeld
         turn.session_named(index);
     }
     let sent = was.prompt.sendings.len();
+    let own = turn.current_run(index).map(str::to_string);
+    let own = |run_id: Option<&str>| run_id == own.as_deref();
     for attempt in sent..start.prompt.sendings.len() {
+        end_prompts(turn, |run_id| own(run_id).then_some(v10::ActResult::Failed));
         turn.prompt_sent(index, &start.prompt.text, attempt + 1, start.prompt.carried);
+        let given = Sending {
+            sending: attempt + 1,
+        };
+        turn.act_given(v10::ActKind::HandWords, Some(index), HANDS, Some(&given));
+    }
+    let taken = sent == start.prompt.sendings.len()
+        && was.prompt.sendings.last() != start.prompt.sendings.last();
+    if taken {
+        end_prompts(turn, |run_id| own(run_id).then_some(v10::ActResult::Done));
     }
     if was.prompt.received_at.is_none() && start.prompt.received_at.is_some() {
         turn.prompt_received(index);
@@ -488,6 +561,37 @@ fn run_goes_on(turn: &mut Turn, index: usize, was: &StartHeld, start: &StartHeld
             turn.dialog_opened(index, &dialog.words);
         }
         _ => {}
+    }
+}
+
+/// The end of each earlier submission that `next` holds as open no more: as
+/// it was decided or told, or let go of, where a later submission took its
+/// place and that alone ended it.
+fn earlier_ended(turn: &mut Turn, next: &HeldState) {
+    let ours = &next.submission;
+    let told = |submit: u32| {
+        next.ends.iter().rev().find_map(|end| match &end.of {
+            EndOf::Submission {
+                submit: of,
+                verdict,
+                earlier: true,
+                ..
+            } if *of == submit => Some(verdict.clone()),
+            _ => None,
+        })
+    };
+    let mut over = vec![];
+    for was in &turn.submission.earlier {
+        let stands = ours.earlier.iter().find(|one| one.id == was.id);
+        let verdict = match stands {
+            _ if was.verdict.is_some() || Some(&was.id) == ours.id.as_ref() => None,
+            Some(one) => one.verdict.clone(),
+            None => Some(told(was.submit).unwrap_or(Verdict::Withdrawn)),
+        };
+        over.extend(verdict.map(|verdict| (was.submit, verdict)));
+    }
+    for (submit, verdict) in over {
+        turn.submission_ended(submit, &verdict, None, &[]);
     }
 }
 
@@ -550,30 +654,7 @@ fn outcomes(turn: &mut Turn, next: &HeldState) {
     {
         turn.submission_ended(ours.submits, verdict, ours.onto.as_ref(), &contested);
     }
-    let decided: Vec<(u32, Verdict)> = ours
-        .earlier
-        .iter()
-        .filter(|one| {
-            let was = turn.submission.earlier.iter().find(|was| was.id == one.id);
-            was.is_some_and(|was| was.verdict.is_none())
-        })
-        .filter_map(|one| Some((one.submit, one.verdict.clone()?)))
-        .collect();
-    for (submit, verdict) in decided {
-        turn.submission_ended(submit, &verdict, None, &[]);
-    }
-    // One that a later submission took the place of ended by that alone.
-    let let_go: Vec<u32> = turn
-        .submission
-        .earlier
-        .iter()
-        .filter(|was| was.verdict.is_none() && !ours.earlier.iter().any(|one| one.id == was.id))
-        .filter(|was| Some(&was.id) != ours.id.as_ref())
-        .map(|was| was.submit)
-        .collect();
-    for submit in let_go {
-        turn.submission_ended(submit, &Verdict::Withdrawn, None, &[]);
-    }
+    earlier_ended(turn, next);
     let take = &next.take;
     if take.takes > turn.take.takes || (take.id != turn.take.id && take.id.is_some()) {
         let act = turn.act_of("take_base", None, v10::ActKind::TakeBase, TAKES);
@@ -659,6 +740,8 @@ fn acts(turn: &mut Turn, next: &HeldState) {
             before: ours.before.clone(),
         };
         turn.act_given(v10::ActKind::Submit, None, SUBMITS, Some(&given));
+        // The submission that this one takes the place of may have ended.
+        earlier_ended(turn, next);
     }
     if next.take.asking && !turn.take.asking {
         let given = EntryBefore {

@@ -238,7 +238,10 @@ impl Engine {
             }
             let at = read.map(|read| read.version);
             let next = HostDocument::Watch(watched.clone());
-            match self.store.write_host_or_why(&HostKey::Watch, at, Some(&next)) {
+            match self
+                .store
+                .write_host_or_why(&HostKey::Watch, at, Some(&next))
+            {
                 Ok(Written::Written { .. }) => return,
                 Ok(Written::Moved) => {}
                 Err(why) => return self.log(&format!("the host's watch was not written: {why}")),
@@ -276,7 +279,10 @@ impl Engine {
                 ..standing
             };
             let (at, next) = (Some(read.version), HostDocument::Watch(ended));
-            match self.store.write_host_or_why(&HostKey::Watch, at, Some(&next)) {
+            match self
+                .store
+                .write_host_or_why(&HostKey::Watch, at, Some(&next))
+            {
                 Ok(Written::Written { .. }) => return,
                 Ok(Written::Moved) => {}
                 Err(why) => return unwritten(why),
@@ -881,7 +887,11 @@ impl Engine {
     /// again, so a settle beside this one that moved it on is not undone.
     fn run_over(&self, id: &PlaceId) -> bool {
         self.record(id);
-        let Some(read) = self.store.read(id).filter(|read| role_run_over(&read.state)) else {
+        let Some(read) = self
+            .store
+            .read(id)
+            .filter(|read| role_run_over(&read.state))
+        else {
             return false;
         };
         let head = self.kept_head(&read.state.place);

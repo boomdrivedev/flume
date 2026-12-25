@@ -102,7 +102,8 @@ impl Standing {
     /// ends these two itself.
     pub(crate) fn left(&self, act: &OpenAct, cause: &str, words: &str) -> Option<Changed> {
         let settled = matches!(act.kind.as_str(), "hand_words" | "close_agent");
-        (!(settled && act.given)).then(|| self.act_ended(cause, &act.id, ActResult::Failed, words))
+        (!(settled && act.given) || act.prompt)
+            .then(|| self.act_ended(cause, &act.id, ActResult::Failed, words))
     }
 
     /// Ends the act `id`, which nobody of this run told the end of, with

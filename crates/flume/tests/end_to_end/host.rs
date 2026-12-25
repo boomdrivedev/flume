@@ -17,7 +17,7 @@ use flume_seams::*;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::process::Command;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 struct Harness {
     repository: Repository,

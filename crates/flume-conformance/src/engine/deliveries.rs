@@ -234,7 +234,10 @@ fn an_end_of_an_attached_drive(_: &()) -> Outcome {
         "the attached drive's store"
     );
     ensure!(
-        store(&world, LOCAL_DRIVE)?.delivery_events(0)?.events.is_empty(),
+        store(&world, LOCAL_DRIVE)?
+            .delivery_events(0)?
+            .events
+            .is_empty(),
         "the store of local holds a delivery's event"
     );
     ensure_eq!(

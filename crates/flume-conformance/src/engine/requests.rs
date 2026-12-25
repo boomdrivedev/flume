@@ -11,7 +11,7 @@ use flume_core::{Answer, Answering, Engine, Retry};
 use flume_fakes::Plan;
 use flume_seams::*;
 use std::sync::mpsc::{channel, Receiver};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// The place every case asks of: its kind, and what its one stage is.
@@ -1166,7 +1166,7 @@ fn failures() -> Vec<(Act, Left)> {
 /// Asks each request of the design's tables of today's engine, and gives
 /// every answer that is not the table's.
 pub fn differences() -> Vec<String> {
-    let mut found = vec![];
+    let mut cases: Vec<Box<dyn FnOnce() -> Option<String> + Send>> = vec![];
     for row in table() {
         for &of in row.of {
             for &state in states(of) {
@@ -1178,42 +1178,70 @@ pub fn differences() -> Vec<String> {
                     .map(|(words, _)| *words)
                     .collect();
                 let (taken, same) = (row.taken.contains(&state), row.same.contains(&state));
-                if usize::from(taken) + usize::from(same) + refused.len() != 1 {
-                    found.push(format!("{case}: the table has not one answer"));
-                    continue;
-                }
-                let given = given(row.request, of, state);
-                let right = match &given {
-                    Ok(Given::Taken) => taken,
-                    Ok(Given::Same) => same,
-                    Ok(Given::Refused(why)) => refused.iter().any(|words| why.contains(words)),
-                    Err(_) => false,
-                };
-                if !right {
-                    found.push(format!("{case}: {given:?}"));
-                }
+                let request = row.request;
+                cases.push(Box::new(move || {
+                    if usize::from(taken) + usize::from(same) + refused.len() != 1 {
+                        return Some(format!("{case}: the table has not one answer"));
+                    }
+                    let given = given(request, of, state);
+                    let right = match &given {
+                        Ok(Given::Taken) => taken,
+                        Ok(Given::Same) => same,
+                        Ok(Given::Refused(why)) => refused.iter().any(|words| why.contains(words)),
+                        Err(_) => false,
+                    };
+                    (!right).then(|| format!("{case}: {given:?}"))
+                }));
             }
         }
     }
     for (act, request, answer) in during() {
-        let given = given_during(request, act);
-        let right = match (&given, answer) {
-            (Ok((Given::Taken, _)), While::Taken) | (Ok((Given::Same, _)), While::Same) => true,
-            (Ok((Given::Refused(why), _)), While::Refused(words))
-            | (Ok((Given::Refused(why), true)), While::WaitsThenRefused(words)) => {
-                why.contains(words)
-            }
-            _ => false,
-        };
-        if !right {
-            found.push(format!("{request} while {act:?} runs: {given:?}"));
-        }
+        cases.push(Box::new(move || {
+            let given = given_during(request, act);
+            let right = match (&given, answer) {
+                (Ok((Given::Taken, _)), While::Taken) | (Ok((Given::Same, _)), While::Same) => true,
+                (Ok((Given::Refused(why), _)), While::Refused(words))
+                | (Ok((Given::Refused(why), true)), While::WaitsThenRefused(words)) => {
+                    why.contains(words)
+                }
+                _ => false,
+            };
+            (!right).then(|| format!("{request} while {act:?} runs: {given:?}"))
+        }));
     }
     for (act, left) in failures() {
-        let given = failed(act);
-        if given.as_ref() != Ok(&left) {
-            found.push(format!("{act:?} that fails: {given:?}"));
-        }
+        cases.push(Box::new(move || {
+            let given = failed(act);
+            (given.as_ref() != Ok(&left)).then(|| format!("{act:?} that fails: {given:?}"))
+        }));
     }
-    found
+    each_at_once(cases)
+}
+
+/// What each of `cases` answers, in their order. Each has a world of its own,
+/// so several run at once.
+fn each_at_once(cases: Vec<Box<dyn FnOnce() -> Option<String> + Send>>) -> Vec<String> {
+    let threads = std::thread::available_parallelism().map_or(1, |each| each.get().min(8));
+    let cases = Mutex::new(cases.into_iter().enumerate());
+    let mut found: Vec<(usize, String)> = std::thread::scope(|scope| {
+        let each: Vec<_> = (0..threads)
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut found = vec![];
+                    loop {
+                        let next = cases.lock().expect("no case holds the list").next();
+                        let Some((at, case)) = next else {
+                            return found;
+                        };
+                        found.extend(case().map(|words| (at, words)));
+                    }
+                })
+            })
+            .collect();
+        each.into_iter()
+            .flat_map(|thread| thread.join().expect("a case panicked"))
+            .collect()
+    });
+    found.sort();
+    found.into_iter().map(|(_, words)| words).collect()
 }

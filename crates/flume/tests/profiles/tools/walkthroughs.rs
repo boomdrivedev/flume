@@ -1446,7 +1446,8 @@ fn relayed_through_the_binary(host: &Walk, place: &str) {
     use std::time::{Duration, Instant};
     host.flume_host();
     let state = host.home().join("state");
-    let stores = crate::common::held::stores_of(&state, &crate::common::resident::user_scratch_of(&state));
+    let stores =
+        crate::common::held::stores_of(&state, &crate::common::resident::user_scratch_of(&state));
     let held = || {
         let held = crate::common::held::held_in(&state.join("flume"), stores.clone(), place);
         held.expect("the place")
@@ -1508,11 +1509,7 @@ fn relayed_through_the_binary(host: &Walk, place: &str) {
         "the last line"
     );
     assert!(exit.success(), "{exit:?}");
-    assert_eq!(
-        held(),
-        before,
-        "the relay wrote the held state"
-    );
+    assert_eq!(held(), before, "the relay wrote the held state");
     let state = host.home().join("state/flume");
     assert_eq!(
         files_holding(&state, "relay-marker"),

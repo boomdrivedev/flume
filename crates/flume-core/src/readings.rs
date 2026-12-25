@@ -62,8 +62,7 @@ impl Engine {
             pool: account.pool.clone(),
             account: account.name.clone(),
         };
-        let unrecorded =
-            |why: String| format!("the reading of {identity} was not recorded: {why}");
+        let unrecorded = |why: String| format!("the reading of {identity} was not recorded: {why}");
         for _ in 0..TRIES {
             let read = self.store.read_host_or_why(&key).map_err(unrecorded)?;
             let mut document = account_document(read.as_ref());

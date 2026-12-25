@@ -992,11 +992,6 @@ pub fn kept_after_the_end() -> Vec<Scenario<()>> {
             run: a_commit_made_after_the_end,
         },
         Scenario {
-            name: "nothing left: a place kept by an untracked file, whose end over/nothing names no commit as an older flume wrote it, is removed once the file is gone, its branch kept and named with the commits its base lacks",
-            cites: &["66", "67"],
-            run: an_end_that_recorded_no_commit,
-        },
-        Scenario {
             name: "nothing left: a fix whose agent committed a change and then took it back, dropped before its stage ends, is removed with the end over/dropped, its branch kept and named",
             cites: &["66", "67"],
             run: a_dropped_place_whose_commits_add_up_to_nothing,
@@ -1110,31 +1105,6 @@ fn a_commit_made_after_the_end(_: &()) -> Outcome {
     let kept = kept_branches(&world, &id)?;
     ensure_eq!(world.queue.log.count("submit"), 0, "submissions");
     branch_stays(&world, &id, branch, &after, kept)
-}
-
-/// tidying's "An end that recorded no commit".
-fn an_end_that_recorded_no_commit(_: &()) -> Outcome {
-    let world = World::new();
-    let (id, back) = a_fix_taken_back(&world)?;
-    world.place.set_holds(
-        &id.0,
-        Holds {
-            untracked: vec!["notes.txt".into()],
-            ..Holds::default()
-        },
-    );
-    settles(&world, &id, 3);
-    let (mut held, head) = over_and_kept(&world, &id)?;
-    ensure_eq!(head, Some(back.clone()), "the commit the end recorded");
-    for end in &mut held.ends {
-        if let EndOf::Nothing { head, .. } = &mut end.of {
-            *head = None;
-        }
-    }
-    world.store.again(&id, |of| *of = held);
-    world.place.set_holds(&id.0, Holds::default());
-    let kept = kept_branches(&world, &id)?;
-    branch_stays(&world, &id, "fix/one", &back, kept)
 }
 
 /// tidying's "A dropped place whose commits add up to nothing".

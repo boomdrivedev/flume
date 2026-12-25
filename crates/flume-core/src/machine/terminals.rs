@@ -150,7 +150,10 @@ impl TerminalRecords for OfTerminal {
             }
         }
         found.sort_by_key(|(written, _, _)| *written);
-        Ok(found.into_iter().map(|(_, key, text)| (key, text)).collect())
+        Ok(found
+            .into_iter()
+            .map(|(_, key, text)| (key, text))
+            .collect())
     }
 
     fn put(&self, key: &str, text: &str) -> Result<(), String> {

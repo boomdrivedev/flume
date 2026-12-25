@@ -1305,7 +1305,7 @@ fn leave_take(world: &World, id: &PlaceId, take: AnswerClaim) -> Outcome {
         .find(|end| end.of.end_key() == construct_key(0))
         .ok_or("no end keyed stage/construct/1/ended-short")?
         .claim = Some(take);
-    world.store.put(id, held);
+    world.store.again(id, |stands| *stands = held);
     Ok(())
 }
 

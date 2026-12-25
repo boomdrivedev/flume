@@ -797,10 +797,13 @@ impl DriveStore for SocketDrive {
             .get("deliveries")
             .and_then(Value::as_array)
             .ok_or_else(|| format!("flume host gave no deliveries: {answer}"))?;
-        let events = deliveries.iter().map(numbered_of).collect::<Result<_, _>>()?;
+        let events = deliveries
+            .iter()
+            .map(numbered_of)
+            .collect::<Result<_, _>>()?;
         let settled = answer.get("settled").and_then(Value::as_u64);
-        let settled = settled
-            .ok_or_else(|| format!("flume host gave no settled number: {answer}"))?;
+        let settled =
+            settled.ok_or_else(|| format!("flume host gave no settled number: {answer}"))?;
         Ok(CommittedDeliveries { events, settled })
     }
 
@@ -1630,11 +1633,7 @@ impl Drives for CoreReads {
         self.opened.drives()
     }
 
-    async fn deliveries(
-        &self,
-        drive: &str,
-        after: u64,
-    ) -> Result<CommittedDeliveries, String> {
+    async fn deliveries(&self, drive: &str, after: u64) -> Result<CommittedDeliveries, String> {
         let drive = self.store_of(drive).await?;
         crate::resident::core(&self.tasks, move || drive.deliveries(after)).await?
     }
@@ -2161,7 +2160,11 @@ async fn connection<R: Reads + Settles + Drives>(
         Ask::Deliveries { drive, after } => match reads.deliveries(&drive, after).await {
             Ok(CommittedDeliveries { events, settled }) => {
                 let lines: Vec<Value> = events.iter().map(numbered_line).collect();
-                send(&mut writer, &json!({ "deliveries": lines, "settled": settled })).await
+                send(
+                    &mut writer,
+                    &json!({ "deliveries": lines, "settled": settled }),
+                )
+                .await
             }
             Err(words) => send(&mut writer, &json!({ "error": words })).await,
         },
@@ -2572,11 +2575,7 @@ mod tests {
             Ok(self.stores.lock().unwrap().keys().cloned().collect())
         }
 
-        async fn deliveries(
-            &self,
-            drive: &str,
-            after: u64,
-        ) -> Result<CommittedDeliveries, String> {
+        async fn deliveries(&self, drive: &str, after: u64) -> Result<CommittedDeliveries, String> {
             self.open(drive)?.deliveries(after)
         }
 
@@ -3758,7 +3757,7 @@ mod tests {
             );
             assert_eq!(
                 lines.iter().map(numbered_of).collect::<Result<Vec<_>, _>>(),
-                Ok(given),
+                Ok(given.events),
                 "each line read back as the store gave it"
             );
             let refused = answer(

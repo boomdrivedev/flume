@@ -1305,8 +1305,7 @@ impl Engine {
             let since = wait.waits.since();
             (since.is_none(), since)
         });
-        let (controls, controls_unread) =
-            self.controls_on_host(every.iter().map(|held| &**held));
+        let (controls, controls_unread) = self.controls_on_host(every.iter().map(|held| &**held));
         let mut queue = Queue {
             running,
             bound: self.host.bound(),

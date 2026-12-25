@@ -1564,12 +1564,14 @@ impl DriveLead {
         if host.is_some() {
             return Ok(());
         }
-        let store = Arc::new(crate::profiles::host_store(
+        let store = Arc::new(
+            crate::profiles::host_store(
                 &self.folders,
                 &self.tasks,
                 self.opened.held_states.live_secrets(),
             )
-            .await?);
+            .await?,
+        );
         *host = Some(store.clone());
         self.opened.fill_host(store);
         Ok(())
@@ -2601,8 +2603,8 @@ fn hosted<Q: Subscribes>(
             let lines: Say = Arc::new(|line| eprintln!("{line}"));
             let checkouts = crate::host::keeping_of_host(calls.clone());
             let served = serves(
-                build, opened, queue, every, &folders, &socket, accounts, checkouts, calls,
-                &tasks, lines,
+                build, opened, queue, every, &folders, &socket, accounts, checkouts, calls, &tasks,
+                lines,
             );
             if let Err(why) = served.await {
                 end(&tasks).await;
@@ -3399,9 +3401,14 @@ mod tests {
                     )
                 })
             };
-            let (owned, _, build) = children(over, flume_fakes::FakeTerminalRecords::of_each(), &state, kit.tasks())
-                .await
-                .expect("flume host's children");
+            let (owned, _, build) = children(
+                over,
+                flume_fakes::FakeTerminalRecords::of_each(),
+                &state,
+                kit.tasks(),
+            )
+            .await
+            .expect("flume host's children");
             let mut count = owned.count();
             let fetches = state.join("fetcher");
             let read = {
@@ -3514,9 +3521,14 @@ mod tests {
             )
             .expect("the leftover's record");
             let over: BuildOver = Arc::new(|_, _, _| Err("this test builds no core".into()));
-            children(over, flume_fakes::FakeTerminalRecords::of_each(), kit.state(), kit.tasks())
-                .await
-                .expect("flume host's children");
+            children(
+                over,
+                flume_fakes::FakeTerminalRecords::of_each(),
+                kit.state(),
+                kit.tasks(),
+            )
+            .await
+            .expect("flume host's children");
             // SAFETY: kill reads its two integer arguments; signal 0 sends
             // nothing and only asks.
             let asked = unsafe { libc::kill(pid as libc::pid_t, 0) };
@@ -5707,9 +5719,14 @@ mod tests {
                     Ok(flume_conformance::engine::world::World::new().engine())
                 })
             };
-            let (_children, _, build) = children(over, flume_fakes::FakeTerminalRecords::of_each(), kit.state(), kit.tasks())
-                .await
-                .expect("flume host's children");
+            let (_children, _, build) = children(
+                over,
+                flume_fakes::FakeTerminalRecords::of_each(),
+                kit.state(),
+                kit.tasks(),
+            )
+            .await
+            .expect("flume host's children");
             let _cores = (build().expect("a core"), build().expect("another"));
             let halts = given.lock().unwrap().clone();
             assert_eq!(halts.len(), 2);

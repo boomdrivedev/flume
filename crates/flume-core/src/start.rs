@@ -13,9 +13,9 @@
 use crate::accounts::{Choice, Programs};
 use crate::batch::Carries;
 use crate::machine::asks::runs::{
-    AgentOpened, AgentOpening, Claimed, DialogHeld, NotOpened, OpenUnanswered,
-    OpeningEnded, PromptOf, PromptRead, RunClaimed, RunFailed, RunOf, RunOpened, RunOpening,
-    StageClaimed, StartEnded, StartEnds,
+    AgentOpened, AgentOpening, Claimed, DialogHeld, NotOpened, OpenUnanswered, OpeningEnded,
+    PromptOf, PromptRead, RunClaimed, RunFailed, RunOf, RunOpened, RunOpening, StageClaimed,
+    StartEnded, StartEnds,
 };
 use crate::open_sessions::told;
 use crate::prompt::{

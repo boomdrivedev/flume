@@ -8,6 +8,7 @@
 //! (the-runtime-flavour-is-chosen-in-main-and-tests-pause-tokios-clock,
 //! a-gate-test-asserts-no-real-time-bound).
 
+use crate::common::{stopped, KeyRead};
 use flume::commands::Build;
 use flume::host::attach::{labels, Accounts, AUTH_SCHEME};
 use flume::host::config::HostConfig;
@@ -41,6 +42,7 @@ use weir_attach::{
     read_attachment, write_attachment, Attachment, Drive, HostKey, KeyError, KeyName, KeyStore,
     Origin,
 };
+use weir_bounded::{Halt, TRY_FOR};
 use weir_resident::tasks::Tasks;
 
 /// The host's part of status.
@@ -735,7 +737,7 @@ impl KeyStore for Keys {
         Ok(())
     }
 
-    fn read(&self, name: &KeyName) -> Result<Option<HostKey>, KeyError> {
+    fn read<'a>(&'a self, name: &'a KeyName, _: &'a Halt) -> KeyRead<'a> {
         self.reads
             .lock()
             .unwrap()
@@ -745,7 +747,8 @@ impl KeyStore for Keys {
             "the key store was read for {}",
             name.path().display()
         );
-        Ok(self.kept.lock().unwrap().get(name.account()).cloned())
+        let key = self.kept.lock().unwrap().get(name.account()).cloned();
+        Box::pin(std::future::ready(Ok(key)))
     }
 }
 
@@ -975,8 +978,15 @@ impl ScratchHost {
     }
 
     async fn stop(&self) {
-        self.tasks.stop().await;
+        stopped(&self.tasks).await;
     }
+}
+
+/// Stops the scope `scope` of one socket, and returns once the socket has
+/// ended. A socket waits at most [`TRY_FOR`] for the cloud's close, so the
+/// stop's bound is past that, and a test reads for itself how long it took.
+async fn end_socket(scope: &Tasks) {
+    scope.stop(TRY_FOR * 2).await.expect("the socket's end");
 }
 
 /// What the stand-in cloud read, each at the time of tokio's clock.
@@ -2024,7 +2034,7 @@ async fn a_stopping_flume_host_closes_each_socket() {
         cloud.texts().first().cloned()
     })
     .await;
-    scope.stop().await;
+    end_socket(&scope).await;
     assert!(matches!(held.await.expect("its task"), Ended::Stopped));
     until("the close", Duration::from_secs(5), || {
         cloud.closes().first().copied()
@@ -2045,7 +2055,7 @@ async fn a_stopping_flume_host_closes_each_socket() {
     silent.act(Act::Fall);
     pass(Duration::from_millis(100)).await;
     let stopping = Instant::now();
-    scope.stop().await;
+    end_socket(&scope).await;
     assert!(matches!(held.await.expect("its task"), Ended::Stopped));
     assert!(
         stopping.elapsed() <= Duration::from_secs(30),
@@ -3158,7 +3168,7 @@ async fn a_v2_drives_with_no_v8_drives_after_it_is_kept() {
     let (path, _capacities, scope, held) = atlas_with_stores(&host, &cloud).await;
     cloud.act(Act::Send(drives_frame(&both)));
     read_with_no_frame(&cloud).await;
-    scope.stop().await;
+    end_socket(&scope).await;
     assert_eq!(held.await.expect("the socket's end"), Ended::Stopped);
     assert_eq!(drives(&path), kept, "a stop");
     host.stop().await;

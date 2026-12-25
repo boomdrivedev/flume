@@ -894,11 +894,7 @@ fn a_watch_with_a_place_named_or_no_bound_is_refused_settling_nothing() {
         let reason = refused(&world, &["settle", "--every", bound, "--json"]);
         assert!(reason.contains(bound), "--every {bound}: {reason}");
     }
-    assert_eq!(
-        world.held(&id),
-        Some(before),
-        "the fix after the refusals"
-    );
+    assert_eq!(world.held(&id), Some(before), "the fix after the refusals");
     assert!(
         world.store.read_host(&HostKey::Watch).is_none(),
         "a watch recorded by a refused settle"

@@ -141,18 +141,18 @@ impl Engine {
                 },
             );
         let taken = self.ask_or_why(
-                &id,
-                StoppedShort {
-                    identity: start.identity.clone(),
-                    receipt,
-                    words: words.to_string(),
-                    kind,
-                    addressee,
-                    made,
-                    group: start.group.clone(),
-                    open_until,
-                },
-            );
+            &id,
+            StoppedShort {
+                identity: start.identity.clone(),
+                receipt,
+                words: words.to_string(),
+                kind,
+                addressee,
+                made,
+                group: start.group.clone(),
+                open_until,
+            },
+        );
         match taken {
             Ok(Some(true)) => self.acted(Act::Needs, &id),
             Ok(_) => Answer::refused(format!("the stage of {identity} is not running")),

@@ -426,7 +426,10 @@ impl Live {
     /// to its hooks.
     pub fn live_start(&self, place: &str) -> StartHeld {
         let state = self.walk.home().join("state");
-        let stores = crate::common::held::stores_of(&state, &crate::common::resident::user_scratch_of(&state));
+        let stores = crate::common::held::stores_of(
+            &state,
+            &crate::common::resident::user_scratch_of(&state),
+        );
         let held = crate::common::held::held_in(&state.join("flume"), stores, place)
             .unwrap_or_else(|| panic!("no store holds {place}"));
         let document = serde_json::to_value(held).expect("the state as JSON");

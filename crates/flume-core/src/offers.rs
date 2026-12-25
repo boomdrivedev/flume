@@ -20,9 +20,9 @@
 //! landed, on any host and under any lease, it drops each other place of its
 //! own of that launch, and takes and declines no offer of it.
 
+use crate::joined::SharedState;
 use crate::launch::{Lack, Lacking, Resolving};
 use crate::machine::words::{clean, of_host, Known};
-use crate::joined::SharedState;
 use crate::{lock, Engine, RoomWanted};
 use flume_events::v10;
 use flume_seams::*;
@@ -307,10 +307,7 @@ impl Engine {
             .commit
             .as_ref()
             .map_or(String::new(), |commit| format!(" at {commit}"));
-        let words = format!(
-            "another place of its launch {} landed{at}",
-            offer.launch
-        );
+        let words = format!("another place of its launch {} landed{at}", offer.launch);
         let mut left = |why: String| {
             let words = format!("a place of a launch that landed was not dropped: {why}");
             decided

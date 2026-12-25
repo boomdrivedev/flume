@@ -408,12 +408,12 @@ pub(crate) fn room_waits(next: &mut HeldState, now: Seconds) {
     }
 }
 
-/// A stage's end as the place owes it. What becomes of the session after the
-/// end is the stage's own, and no part of what is owed.
+/// A stage's end as the place owes it, until when its agent is kept open
+/// among it. What becomes of the session after the end is the stage's own, and
+/// no part of what is owed.
 fn owed(end: &StageEnd) -> StageEnd {
     StageEnd {
         screen: None,
-        open_until: None,
         idle_since: None,
         closed: None,
         ..end.clone()

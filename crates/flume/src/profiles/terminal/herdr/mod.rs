@@ -229,8 +229,8 @@ mod late;
 mod watch;
 
 use super::common::{
-    asked, base_label, digest, every_record, held_at, not_passed_on, program_process, quoted, read_json,
-    read_record, write_record, Asked, Records, Running,
+    asked, base_label, digest, every_record, held_at, not_passed_on, program_process, quoted,
+    read_json, read_record, write_record, Asked, Records, Running,
 };
 use super::unanswered::{NoAnswer, Silence};
 use crate::host::process::program_path;
@@ -238,7 +238,8 @@ use flume_seams::{
     AgentCommand, AgentState, AgentsIn, Attached, Closed, Clues, Exit, FolderTrust, Heard,
     Identity, Key, KeyName, NamedAgent, OpenIn, Opened, PlaceRef, ProgramProcess, Relay,
     RelayScreen, Sent, SentWatching, SessionRuns, Shown, ShownAt, StatusAsk, StatusReading,
-    Terminal, TerminalRecords, TerminalTidy, ToSession, TrustAnswer, Typed, View, ViewCommand, Wake, Watch,
+    Terminal, TerminalRecords, TerminalTidy, ToSession, TrustAnswer, Typed, View, ViewCommand,
+    Wake, Watch,
 };
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -900,7 +901,10 @@ impl Herdr {
 
     /// The key of the place's tab on the server at `socket`.
     fn tab_key(&self, location: &str, socket: &Path) -> String {
-        format!("{TABS}{}", digest(&format!("{location}\n{}", socket.display())))
+        format!(
+            "{TABS}{}",
+            digest(&format!("{location}\n{}", socket.display()))
+        )
     }
 
     /// Every record whose key starts with `kind`, its id under `id`, the
@@ -3374,12 +3378,14 @@ impl Terminal for Herdr {
                     Call::Answered(_) => {
                         tidy.closed.push(format!("the tab {label}"));
                         if let Err(reason) = self.records.remove(&record.key) {
-                            tidy.kept.push(format!("the record of the tab {label}: {reason}"));
+                            tidy.kept
+                                .push(format!("the record of the tab {label}: {reason}"));
                         }
                     }
                     Call::Refused { code, .. } if code == "tab_not_found" => {
                         if let Err(reason) = self.records.remove(&record.key) {
-                            tidy.kept.push(format!("the record of the tab {label}: {reason}"));
+                            tidy.kept
+                                .push(format!("the record of the tab {label}: {reason}"));
                         }
                     }
                     Call::Refused { code, words } => tidy.kept.push(format!(
@@ -4225,8 +4231,8 @@ mod tests {
             log: std::sync::Mutex::default(),
             answer: Box::new(answer),
         });
-        let herdr = herdr_at("/run/h.sock".into(), &scratch.join("herdr"))
-        .with_runs(answers.clone());
+        let herdr =
+            herdr_at("/run/h.sock".into(), &scratch.join("herdr")).with_runs(answers.clone());
         keep_pane(&herdr, "w1:p2", "/run/h.sock");
         (herdr, answers, scratch)
     }
@@ -4583,7 +4589,13 @@ mod tests {
         };
         keep_pane(&herdr, "w1:p2", "/run/h.sock");
         herdr
-            .keep_tab(&place(), "w1:t2", "w1", Path::new("/run/h.sock"), "fix--one")
+            .keep_tab(
+                &place(),
+                "w1:t2",
+                "w1",
+                Path::new("/run/h.sock"),
+                "fix--one",
+            )
             .expect("the tab's record");
         let why = "the store is shut";
         records.unreadable(Some(why));
@@ -4596,7 +4608,15 @@ mod tests {
         };
         for opened in [
             herdr.open(&place(), &folder, &command, &agent, &OpenIn::Own, None),
-            Terminal::run(&herdr, &place(), &folder, &command, &agent, &OpenIn::Own, None),
+            Terminal::run(
+                &herdr,
+                &place(),
+                &folder,
+                &command,
+                &agent,
+                &OpenIn::Own,
+                None,
+            ),
         ] {
             assert!(
                 matches!(&opened, Opened::Refused { reason } if reason == why),
@@ -4648,10 +4668,7 @@ mod tests {
             "kept",
             json!({"workspace": "w1", "socket": "/run/h.sock", "kept": person}),
         );
-        workspace(
-            "bare",
-            json!({"workspace": "w2", "socket": "/run/h.sock"}),
-        );
+        workspace("bare", json!({"workspace": "w2", "socket": "/run/h.sock"}));
         workspace(
             "taken",
             json!({
@@ -4862,9 +4879,9 @@ mod tests {
         });
         let plugin = scratch.join("plugin");
         let herdr = herdr_at("/run/h.sock".into(), &scratch.join("herdr"))
-        .with_plugin(Some(plugin.clone()))
-        .with_program(scratch.join("no-herdr"))
-        .with_runs(answers.clone());
+            .with_plugin(Some(plugin.clone()))
+            .with_program(scratch.join("no-herdr"))
+            .with_runs(answers.clone());
         (herdr, plugin, answers)
     }
 
@@ -5062,8 +5079,8 @@ mod tests {
             }),
         });
         let herdr = herdr_at("/run/h.sock".into(), &scratch.join("herdr"))
-        .with_runs(answers.clone())
-        .with_login(&[("SHELL".into(), "/bin/zsh".into())]);
+            .with_runs(answers.clone())
+            .with_login(&[("SHELL".into(), "/bin/zsh".into())]);
         let command = AgentCommand {
             program: "/bin/sh".into(),
             kind: Some("claude".into()),

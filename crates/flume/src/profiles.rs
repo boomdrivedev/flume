@@ -272,7 +272,10 @@ impl BuiltIn {
         if let Some(built) = built.get(name) {
             return Ok(built.clone());
         }
-        let records = self.terminals.records.get_or_init(|| beside_flume_host(state));
+        let records = self
+            .terminals
+            .records
+            .get_or_init(|| beside_flume_host(state));
         let profile = terminal(Some(name), state, records, self.login.as_deref())?;
         built.insert(name.into(), profile.clone());
         Ok(profile)
@@ -741,13 +744,10 @@ pub fn core(calls: ChildCall, halt: Halt, records: Option<RecordsOf>) -> Result<
     if let Some(records) = records {
         profiles = profiles.with_terminal_records(records);
     }
-    Ok(core_over(
-        &config::flume_state()?,
-        config,
-        host::recipient(),
-        profiles,
-    )?
-    .with_telemetry(telemetry))
+    Ok(
+        core_over(&config::flume_state()?, config, host::recipient(), profiles)?
+            .with_telemetry(telemetry),
+    )
 }
 
 /// The child call of a process with no runtime: weir-resident's `Direct`

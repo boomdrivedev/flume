@@ -44,8 +44,8 @@ pub fn failures<H>(scenarios: &[Scenario<H>], fresh: impl Fn() -> H) -> Vec<(Str
                 true => Ok(()),
                 false => Err(unsaid.join("; ")),
             })
-                .err()
-                .map(|failure| (scenario.name.to_string(), failure))
+            .err()
+            .map(|failure| (scenario.name.to_string(), failure))
         })
         .collect()
 }

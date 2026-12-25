@@ -187,8 +187,7 @@ impl Engine {
     /// seam's read-take says only of records newer than the entry, the take
     /// is held refused, saying so. A newer entry, one the merge queue made after a landing on the base
     /// among them, is a new take: counted, its id and the base's revision
-    /// it took held. A held state written before follows the newest take
-    /// from its first read, acting on it only where it is still open.
+    /// it took held.
     /// Each outcome is acted on once, in one write by compare-and-set:
     /// landed, failed, in conflict or withdrawn held as its verdict, a
     /// conflict or a failure launching its fix after; a landing the forge
@@ -426,12 +425,6 @@ pub(crate) enum Read {
     Ours,
     /// A take the place does not hold, made after the one it holds.
     New,
-    /// A take the place does not hold, read first by a held state written
-    /// before it followed its branch's takes.
-    Before,
-    /// The take it holds, or one it never acts on, read first by a held
-    /// state written before: followed from now on.
-    Followed,
     /// Nothing to act on: the take it holds, or one never acted on, or
     /// another entry while its caller's take is open.
     Nothing,
@@ -447,11 +440,9 @@ pub(crate) fn read_of(take: &TakeHeld, submission: &Submission) -> Read {
     }
     let held =
         take.id.as_ref() == Some(&submission.id) || take.before.as_ref() == Some(&submission.id);
-    match (held, take.follows) {
-        (true, true) => Read::Nothing,
-        (true, false) => Read::Followed,
-        (false, true) => Read::New,
-        (false, false) => Read::Before,
+    match held {
+        true => Read::Nothing,
+        false => Read::New,
     }
 }
 

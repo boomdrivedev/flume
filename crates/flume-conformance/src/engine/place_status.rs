@@ -286,11 +286,6 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: the_repositorys_a_launchs_and_flumes_own,
         },
         Scenario {
-            name: "status: a place whose held state keeps no kind_from gives no identity or hash, its declared the source, and settles as before",
-            cites: &["21", "56"],
-            run: a_place_launched_before,
-        },
-        Scenario {
             name: "status: the host's part gives each source with its file, its kinds_dir and every identity it holds, and a faulty one with its fault, read when asked",
             cites: &["S96", "56", "159", "191"],
             run: a_source_and_a_fault,
@@ -1230,26 +1225,6 @@ fn the_repositorys_a_launchs_and_flumes_own(_: &()) -> Outcome {
         ("flume", Some(own.hash), None),
         "where flume's own came from"
     );
-    Ok(())
-}
-
-fn a_place_launched_before(_: &()) -> Outcome {
-    let world = World::new();
-    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
-    let id = World::id("fix", "one");
-    let mut held = world.held(&id).ok_or("no place")?;
-    held.place.kind_from = None;
-    world.seed(&id, held);
-    let status = world.status(&id)?;
-    ensure_eq!(
-        (status.identity, status.kind_from, status.declared),
-        (None, None, Declared::Flume),
-        "the kind's identity, where it came from, and declared"
-    );
-    world.settle(&id);
-    super::settling::deliver_fix(&world, &id);
-    world.settle(&id);
-    ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
     Ok(())
 }
 

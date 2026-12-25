@@ -2,9 +2,9 @@ use crate::{lock, Log};
 use flume_events::v10::ActKind;
 use flume_seams::host_store as host;
 use flume_seams::{
-    delivery_of, unanswered_of, CommittedDeliveries, ControlFacts, Controls, DriveStore, DriveStores, Event, Halted,
-    HostRecords, MoveFacts, NumberedEvent, OfferFacts, Offers, PlaceFacts, Places, StoreSync,
-    HOST_STORE, LAUNCH_AND_END_EVENTS, LOCAL_DRIVE,
+    delivery_of, unanswered_of, CommittedDeliveries, ControlFacts, Controls, DriveStore,
+    DriveStores, Event, Halted, HostRecords, MoveFacts, NumberedEvent, OfferFacts, Offers,
+    PlaceFacts, Places, StoreSync, HOST_STORE, LAUNCH_AND_END_EVENTS, LOCAL_DRIVE,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem::discriminant;
@@ -147,7 +147,9 @@ impl DriveState {
             return false;
         };
         let begins = events.iter().find_map(|event| match event {
-            Event::ActStarted(of) if discriminant(&of.kind) == discriminant(kind) => Some(of.act.to_string()),
+            Event::ActStarted(of) if discriminant(&of.kind) == discriminant(kind) => {
+                Some(of.act.to_string())
+            }
             _ => None,
         });
         let stops = match (*at, taken) {

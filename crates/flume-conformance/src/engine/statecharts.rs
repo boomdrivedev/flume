@@ -24,11 +24,6 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: both_templates_taken,
         },
         Scenario {
-            name: "statechart: a place held before flume bound `command`, holding the stage template's text alone, reads its statechart back with the stage template and its stage runs as before",
-            cites: &["21", "176"],
-            run: a_place_held_with_the_stage_template_alone,
-        },
-        Scenario {
             name: "statechart: a place settled twice with nothing changed ticks once to start its stage's session, then fires nothing and performs no effect",
             cites: &["74", "176"],
             run: one_tick_over_one_head,
@@ -362,53 +357,6 @@ fn both_templates_taken(_: &()) -> Outcome {
     ensure!(
         reason.contains("`stage`") && reason.contains("`command`"),
         "the refusal names not both templates: {reason}"
-    );
-    Ok(())
-}
-
-fn a_place_held_with_the_stage_template_alone(_: &()) -> Outcome {
-    let world = World::new();
-    world.kinds.set_kinds(
-        REPOSITORY,
-        vec![one(&one_stage(false, "stage", ON_PASSED), listed(1))],
-    );
-    launched(&world.engine.launch(&launch("one", "a", Some("the work"))))?;
-    let id = World::id("one", "a");
-    // Its held state as flume wrote it before it bound `command`.
-    let mut before = world.held(&id).ok_or("the place holds no state")?;
-    if let Some(chart) = before.chart.as_mut() {
-        chart.template = flume_core::atoms::STAGE_TEMPLATE.to_string();
-    }
-    world.store.put(&id, before);
-    world.settle(&id);
-    ensure_eq!(
-        session(&world, &id, "main.work#1/1").map(|(state, _)| state),
-        Some(StageState::Begun),
-        "the session"
-    );
-    world.commit("one/a", &["work.rs"]);
-    world.settle(&id);
-    ensure_eq!(
-        at(&world, &id, "main.work.run"),
-        Some("passed".to_string()),
-        "the stage's template region once it delivered"
-    );
-    world.settle(&id);
-    ensure_eq!(
-        at(&world, &id, "main"),
-        Some("done".to_string()),
-        "the kind's region at the next settle"
-    );
-    let held = world.held(&id).ok_or("the place holds no state")?;
-    ensure!(
-        held.failures.is_empty(),
-        "the place recorded failures: {:?}",
-        held.failures
-    );
-    ensure_eq!(
-        held.chart.map(|chart| chart.template),
-        Some(flume_core::atoms::STAGE_TEMPLATE.to_string()),
-        "the templates' text it holds"
     );
     Ok(())
 }

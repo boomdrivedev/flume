@@ -15,8 +15,8 @@ use crate::joined::SharedState;
 use crate::launch::and_list;
 use crate::machine::asks::merges::OverWith;
 use crate::machine::asks::requests::{
-    AnswerClaimed, ClaimLetGo, DecisionAnswered, HandingEnded, HandingMarked, HibernatedStopped,
-    MoveTaken, ReadinessRead, CallerAsked, RetryTaken, SessionStopped, WordsSent,
+    AnswerClaimed, CallerAsked, ClaimLetGo, DecisionAnswered, HandingEnded, HandingMarked,
+    HibernatedStopped, MoveTaken, ReadinessRead, RetryTaken, SessionStopped, WordsSent,
 };
 use crate::machine::asks::runs::{Resuming, StartEnds};
 use crate::open_sessions::{answer_index, waits_on_answer};
@@ -188,12 +188,7 @@ impl Engine {
     /// showed of it (a-stop-ends-the-agent-and-nothing-else).
     /// `asked`, the caller's stop, is committed before the agent is ended
     /// (an-act-is-done-only-after-its-event-is-committed).
-    fn end_agent(
-        &self,
-        id: &PlaceId,
-        force: bool,
-        asked: Option<CallerAsk>,
-    ) -> Result<(), String> {
+    fn end_agent(&self, id: &PlaceId, force: bool, asked: Option<CallerAsk>) -> Result<(), String> {
         self.end_agent_at(id, None, force, asked)
     }
 

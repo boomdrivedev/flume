@@ -115,7 +115,8 @@ impl Engine {
     fn already(&self, id: &str, launch: &Launch, found: Launched) -> Answer {
         let Launched { drive, facts } = found;
         let held = match self.held_here(&drive, &facts.id) {
-            Ok(held) => held,
+            // One that was tidied is gone, though it is kept for its ends.
+            Ok(held) => held.filter(|held| !matches!(held.phase, Phase::Tidied { .. })),
             Err(why) => {
                 return Answer::refused(format!(
                     "the launch {id} started already, as the place {} of the drive {drive}: {why}",
@@ -157,7 +158,10 @@ impl Engine {
             ("kind", self.names_kind(&launch.kind, &stands.kind)),
             ("name", *name == launch.name),
             ("base", stands.base == launch.base),
-            ("brief", place.is_none_or(|place| place.brief == launch.brief)),
+            (
+                "brief",
+                place.is_none_or(|place| place.brief == launch.brief),
+            ),
         ];
         same.into_iter()
             .filter(|(_, same)| !same)

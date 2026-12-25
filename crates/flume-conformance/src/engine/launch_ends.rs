@@ -52,10 +52,7 @@ fn end(drive: &dyn DriveStore, name: &str) -> Result<EndedFacts, String> {
 /// The place at `id` dropped by its caller.
 fn drop_it(world: &World, id: &PlaceId) -> Outcome {
     let dropped = world.engine.drop_place(id, true);
-    ensure!(
-        dropped.refusal().is_none(),
-        "the drop of {id}: {dropped:?}"
-    );
+    ensure!(dropped.refusal().is_none(), "the drop of {id}: {dropped:?}");
     Ok(())
 }
 
@@ -81,7 +78,10 @@ fn a_launch_and_its_end_hold_its_id(_: &()) -> Outcome {
         let place = facts(&**drive, name)?;
         let ended = end(&**drive, name)?;
         ensure_eq!(
-            (place.launch.launch_id.as_deref(), ended.launch_id.as_deref()),
+            (
+                place.launch.launch_id.as_deref(),
+                ended.launch_id.as_deref()
+            ),
             (id, id),
             format!("the ids of {name}")
         );
@@ -112,7 +112,12 @@ fn each_end_says_why(_: &()) -> Outcome {
     refused(&world.engine.launch(&launch("fix", "four", Some("x"))))?;
     let store = world.offers_drive();
     for (drive, name, outcome, why) in [
-        (&world.drive, "one", "dropped", Some("its caller dropped it")),
+        (
+            &world.drive,
+            "one",
+            "dropped",
+            Some("its caller dropped it"),
+        ),
         (&world.drive, "two", "dropped", Some("a member dropped it")),
         (&world.drive, "three", "landed", None),
         (&world.drive, "four", "refused", Some("no room on the disk")),
@@ -137,6 +142,8 @@ fn each_end_says_why(_: &()) -> Outcome {
 
 fn an_end_holds_the_head_of_kept_work(_: &()) -> Outcome {
     let world = World::new();
+    // Under a watch the drop settles nothing first, which would submit it.
+    world.keep_watch();
     let one = fix_begun(&world, "one")?;
     let head = world.commit("fix/one", &["fixed.rs"]);
     drop_it(&world, &one)?;

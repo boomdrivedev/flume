@@ -514,6 +514,11 @@ impl Decides for StartEnded {
             if let Some(end) = &self.end {
                 stage.end = Some(end.clone());
             }
+            // A command's delivery lets go of its stage's count, as an
+            // agent's does.
+            if stage.state == StageState::Delivered {
+                stage.counts = None;
+            }
         }
         Step::Write(())
     }

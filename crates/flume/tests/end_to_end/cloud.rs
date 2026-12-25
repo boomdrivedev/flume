@@ -9,12 +9,14 @@
 //! scratch host then holds its socket by the function `flume host` holds
 //! each account's socket with.
 
+use crate::common::{stopped, KeyRead};
 use flume::host::attach::{attach, labels, Accounts, TheCloud};
 use flume::host::socket::{self, Attached, Capacities};
 use flume::resident::Say;
 use flume_core::{Answer, HostCapacity, StreamCapacity};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -36,9 +38,20 @@ impl KeyStore for Memory {
         Ok(())
     }
 
-    fn read(&self, name: &KeyName) -> Result<Option<HostKey>, KeyError> {
-        Ok(self.0.lock().unwrap().get(name.account()).cloned())
+    fn read<'a>(&'a self, name: &'a KeyName, _: &'a Halt) -> KeyRead<'a> {
+        let key = self.0.lock().unwrap().get(name.account()).cloned();
+        Box::pin(std::future::ready(Ok(key)))
     }
+}
+
+/// `call` run to its end on a runtime of one thread, as the command's own
+/// attach runs.
+fn on_a_runtime<T>(call: impl Future<Output = T>) -> T {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime")
+        .block_on(call)
 }
 
 /// The running cloud's origin.
@@ -125,7 +138,7 @@ fn an_attach_to_a_running_cloud() {
     let (drive, code) = drive_and_code();
     let accounts = scratch_accounts();
     let store = Memory::default();
-    let answer = attach(
+    let answer = on_a_runtime(attach(
         &origin(),
         &code,
         false,
@@ -133,7 +146,7 @@ fn an_attach_to_a_running_cloud() {
         "studio",
         &TheCloud,
         Ok(&store),
-    );
+    ));
     println!("{}", answer.to_json());
     let Answer::Attached {
         host, drives, file, ..
@@ -162,21 +175,16 @@ fn an_attach_to_a_running_cloud() {
     let store_id = format!("test_{drive}");
     let labels = labels().expect("the labels of host calls version 1");
     // weir's ask is async on its caller's runtime, here one of one thread.
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("a runtime");
-    let token = runtime
-        .block_on(sync_token(
-            &labels,
-            Path::new(file),
-            &store,
-            &store_id,
-            None,
-            OffsetDateTime::now_utc(),
-            &Halt::default(),
-        ))
-        .unwrap_or_else(|error| panic!("no sync token for {store_id}: {error}"));
+    let token = on_a_runtime(sync_token(
+        &labels,
+        Path::new(file),
+        &store,
+        &store_id,
+        None,
+        OffsetDateTime::now_utc(),
+        &Halt::default(),
+    ))
+    .unwrap_or_else(|error| panic!("no sync token for {store_id}: {error}"));
     assert_eq!(token.store(), store_id);
 }
 
@@ -193,7 +201,7 @@ fn the_host_alive_with_its_streams_at_a_running_cloud() {
     let (_drive, code) = drive_and_code();
     let folder = scratch_accounts();
     let store = Arc::new(Memory::default());
-    let answer = attach(
+    let answer = on_a_runtime(attach(
         &origin(),
         &code,
         false,
@@ -201,7 +209,7 @@ fn the_host_alive_with_its_streams_at_a_running_cloud() {
         "studio",
         &TheCloud,
         Ok(store.as_ref()),
-    );
+    ));
     println!("{}", answer.to_json());
     let Answer::Attached { host, file, .. } = &answer else {
         panic!("not attached: {}", answer.to_json());
@@ -268,5 +276,5 @@ fn the_host_alive_with_its_streams_at_a_running_cloud() {
         std::thread::sleep(Duration::from_secs(1));
         view = get_as_member("/api/account");
     }
-    runtime.block_on(tasks.stop());
+    runtime.block_on(stopped(&tasks));
 }

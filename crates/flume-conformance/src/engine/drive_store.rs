@@ -1764,13 +1764,7 @@ fn stands_due(world: &World, id: &PlaceId, stage: &str, opens: usize) -> Outcome
 
 /// [`stands_due`], of a stage that no request of its caller moved, so that it
 /// stands as it did, in `state`.
-fn stands_as(
-    world: &World,
-    id: &PlaceId,
-    stage: &str,
-    state: StageState,
-    opens: usize,
-) -> Outcome {
+fn stands_as(world: &World, id: &PlaceId, stage: &str, state: StageState, opens: usize) -> Outcome {
     world.settle(id);
     ensure_eq!(world.terminal.log.count("open"), opens, "the agents opened");
     ensure_eq!(

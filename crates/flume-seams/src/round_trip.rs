@@ -3921,7 +3921,11 @@ fn a_state_with_no_agent_kept_open_writes_nothing_of_one() {
         assert!(end.get("answer").is_none() && end.get("answered").is_none());
     }
     assert_eq!(
-        state.ends.iter().map(|end| end.of.key()).collect::<Vec<_>>(),
+        state
+            .ends
+            .iter()
+            .map(|end| end.of.key())
+            .collect::<Vec<_>>(),
         vec![
             "stage code 2 Delivered ",
             "stage code 3 Stuck 160",
@@ -5480,10 +5484,9 @@ fn an_identity_a_secret_and_a_stop_short() {
         screen: Some("Do you trust the files in this folder?".into()),
         ..StageEnd::default()
     });
-    let bare: StageEnd = serde_json::from_str(
-        r#"{"head":"c3","report":null,"words":null,"commits":[],"made":[]}"#,
-    )
-    .unwrap();
+    let bare: StageEnd =
+        serde_json::from_str(r#"{"head":"c3","report":null,"words":null,"commits":[],"made":[]}"#)
+            .unwrap();
     assert_eq!(bare.addressee, None);
     assert_eq!(bare.commits, Vec::<Revision>::new());
     assert_eq!(bare.screen, None);
@@ -6356,14 +6359,8 @@ fn the_agent_seams_answers() {
     });
     let bare: AgentCommand =
         serde_json::from_str(r#"{"program":"agent","args":[],"env":{},"prompt_args":[]}"#).unwrap();
-    assert_eq!(
-        bare.kind, None,
-        "a command that names no kind"
-    );
-    assert!(
-        bare.files.is_empty(),
-        "a command that lists no files"
-    );
+    assert_eq!(bare.kind, None, "a command that names no kind");
+    assert!(bare.files.is_empty(), "a command that lists no files");
     round_trips(Reserved {
         key: "permissions.default".into(),
         owner: "flume's mode".into(),
@@ -7023,10 +7020,7 @@ fn a_base_places_wait_on_its_entries_round_trips() {
     }
 
     let json = serde_json::to_value(base_with_fixes()).expect("held state as JSON");
-    assert!(
-        json.get("contested").is_none(),
-        "contested written: {json}"
-    );
+    assert!(json.get("contested").is_none(), "contested written: {json}");
     for fix in json["fixes"].as_array().expect("fixes") {
         assert!(fix.get("onto").is_none(), "onto written: {fix}");
     }
@@ -8163,7 +8157,10 @@ fn a_conflicts_revision_is_held() {
     };
     assert_eq!(unbased.conflict_revision(), None, "no revision held");
     assert!(
-        serde_json::to_value(&unbased).unwrap().get("onto").is_none(),
+        serde_json::to_value(&unbased)
+            .unwrap()
+            .get("onto")
+            .is_none(),
         "none is written while there is none"
     );
     round_trips(unbased);

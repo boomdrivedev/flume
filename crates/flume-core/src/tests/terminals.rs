@@ -54,7 +54,9 @@ fn a_record_reads_back_here_and_after_a_restart() {
     let first = world.terminals.of("first");
     assert_eq!(first.get("agent/one"), Ok(None));
     first.put("agent/one", r#"{"pane":"1"}"#).expect("kept");
-    first.put("agent/one", r#"{"pane":"2"}"#).expect("kept again");
+    first
+        .put("agent/one", r#"{"pane":"2"}"#)
+        .expect("kept again");
     for records in [first, world.after_a_restart("first")] {
         assert_eq!(records.get("agent/one"), Ok(text(r#"{"pane":"2"}"#)));
         assert_eq!(records.get("agent"), Ok(None), "a prefix is no key");
@@ -72,7 +74,9 @@ fn a_text_that_stands_is_written_no_second_time() {
     let (events, texts) = (world.events(), world.texts());
     first.put("tab/one", "{}").expect("the same");
     let after = world.after_a_restart("first");
-    after.put("tab/one", "{}").expect("the same after a restart");
+    after
+        .put("tab/one", "{}")
+        .expect("the same after a restart");
     assert_eq!((world.events(), world.texts()), (events, texts));
 }
 
@@ -135,12 +139,22 @@ fn a_store_that_cannot_be_read_is_said_and_never_no_record() {
 #[test]
 fn a_record_whose_file_is_missing_is_said_until_it_is_written() {
     let world = World::new();
-    world.terminals.of("first").put("tab/one", "{}").expect("kept");
+    world
+        .terminals
+        .of("first")
+        .put("tab/one", "{}")
+        .expect("kept");
     world.files.remove(&folder());
     let after = world.after_a_restart("first");
-    for said in [after.get("tab/one").map(|_| ()), after.every("tab/").map(|_| ())] {
+    for said in [
+        after.get("tab/one").map(|_| ()),
+        after.every("tab/").map(|_| ()),
+    ] {
         let said = said.expect_err("its file is missing");
-        assert!(said.contains("tab/one") && said.contains("missing"), "{said}");
+        assert!(
+            said.contains("tab/one") && said.contains("missing"),
+            "{said}"
+        );
     }
     after.put("tab/one", "{}").expect("its file written");
     assert_eq!(after.get("tab/one"), Ok(text("{}")));

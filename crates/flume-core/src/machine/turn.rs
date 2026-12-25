@@ -7,7 +7,7 @@
 //! A turn makes no call and reads no clock: its time, its cause and its new
 //! ids come with its message.
 
-use super::files::{Declaration, ResumeFile, StartFile};
+use super::files::{Declaration, Passed, ResumeFile, StartFile};
 use super::materials::{fingerprint, Material, Text};
 use super::state::{spelled, Look, PlaceState, Reads, Work};
 use super::words::{clean, holds_secret, Known};
@@ -849,13 +849,43 @@ impl<'a> Turn<'a> {
     /// `run_id`.
     pub fn open_given(&self, run_id: &str, named: &str) -> Option<String> {
         let mut acts = self.state.acts.iter();
-        let act = acts
-            .find(|act| act.kind == named && act.given && act.run_id.as_deref() == Some(run_id))?;
+        let act = acts.find(|act| {
+            let of = act.kind == named && act.given && !act.prompt;
+            of && act.run_id.as_deref() == Some(run_id)
+        })?;
         Some(act.id.clone())
+    }
+
+    /// The acts that hand a start its prompt and have no end, each with the
+    /// run that it is of.
+    pub fn prompts_open(&self) -> Vec<(String, Option<String>)> {
+        let acts = self.state.acts.iter().filter(|act| act.prompt);
+        acts.map(|act| (act.id.clone(), act.run_id.clone()))
+            .collect()
     }
 
     pub fn act_ended(&mut self, act: &str, result: v10::ActResult, words: Option<&str>) {
         let words = self.text_or(words);
+        drive!(
+            self,
+            ActEnded {
+                act: act.to_string(),
+                result: result,
+                words: words,
+            }
+        );
+    }
+
+    /// The end of the open `act`, whose command passed its program's own
+    /// settings as `passed` says.
+    pub fn agent_open_ended(&mut self, act: &str, result: v10::ActResult, passed: &str) {
+        let file = self.json(&Passed {
+            passed: passed.to_string(),
+        });
+        let words = v10::TextOrNone(Some(v10::TextOrNoneInner {
+            file: Some(file).into(),
+            words: "its command passed settings of its own".to_string().into(),
+        }));
         drive!(
             self,
             ActEnded {

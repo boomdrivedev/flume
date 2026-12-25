@@ -827,6 +827,23 @@ impl Joined {
             Phase::Tidied { at, .. } => *at,
             _ => writes.now,
         };
+        // A state that another host's clock made stands from its own newest
+        // time on.
+        let times = first.stages.iter().flat_map(|stage| {
+            let start = stage.start.as_ref();
+            let sent = start.and_then(|start| start.prompt.sendings.last().copied());
+            [
+                stage.since,
+                sent,
+                start.map(|start| start.started_at),
+                start.map(|start| start.last_head_move),
+            ]
+        });
+        let ends = first.ends.iter().map(|end| Some(end.read_at));
+        let newest = times.chain(ends).flatten().max();
+        if matches!(first.phase, Phase::Live | Phase::Making { .. }) {
+            writes.now = newest.unwrap_or_default().max(writes.now);
+        }
         let stream = first.place.stream.name.clone();
         for stage in &mut first.stages {
             let Some(start) = &mut stage.start else {

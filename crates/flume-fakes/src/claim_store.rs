@@ -337,6 +337,16 @@ impl ClaimStore for FakeClaimStore {
             };
         }
         let (sends, last) = state.sends.get(drive).cloned().unwrap_or_default();
+        // An act of a round that a test scripted stands in the log already.
+        let acts = state
+            .rounds
+            .values()
+            .flatten()
+            .filter_map(|round| match round {
+                RoundRead::Ended { acts, .. } => acts.iter().map(|act| act.entry).max(),
+                _ => None,
+            });
+        let last = acts.max().unwrap_or_default().max(last);
         drop(state);
         let act = lock(&self.after_sends).take();
         if let Some(act) = act {

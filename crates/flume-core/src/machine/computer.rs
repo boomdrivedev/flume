@@ -863,10 +863,7 @@ fn unsaid(
 /// Each words of `said` that an event holds, with those of `was` that stand
 /// in their place whole. What the computer knows can differ since the event
 /// was written, so the whole is not cleaned again to find it.
-fn whole_words(
-    said: Option<&HostDocument>,
-    was: Option<&HostDocument>,
-) -> Vec<(String, String)> {
+fn whole_words(said: Option<&HostDocument>, was: Option<&HostDocument>) -> Vec<(String, String)> {
     let mut whole = vec![];
     let mut add = |said: &Option<String>, was: &Option<String>| {
         if let (Some(said), Some(was)) = (said, was) {

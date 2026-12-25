@@ -318,7 +318,11 @@ fn an_ask_that_differs_changes_nothing(_: &()) -> Outcome {
     launched(&world.engine.launch(&ask))?;
     let id = World::id("fix", "one");
     world.settle(&id);
-    let stands = || world.held(&id).map(|held| (held.phase, held.place, held.stages[0].starts));
+    let stands = || {
+        world
+            .held(&id)
+            .map(|held| (held.phase, held.place, held.stages[0].starts))
+    };
     let before = stands();
     let others = [
         (
@@ -452,10 +456,7 @@ fn left_making(
     held.shown = None;
     held.waits = vec![];
     held.place.take_up = head.cloned();
-    held.place.base_revision = world
-        .git
-        .branch_head(REPOSITORY, "main")
-        .ok_or("no main")?;
+    held.place.base_revision = world.git.branch_head(REPOSITORY, "main").ok_or("no main")?;
     for stage in &mut held.stages {
         ensure!(stage.start.is_none(), "the other world started a stage");
         stage.state = StageState::NotReached;
@@ -497,10 +498,10 @@ fn a_launch_with_an_id_is_finished(_: &()) -> Outcome {
         MakeOutcome::Made,
         "the worktree of the second"
     );
+    let makes = world.place.log.count("make");
     launched(&world.engine.launch(&fix_of("try-started", "started")))?;
     let started = World::id("fix", "started");
     world.making(&started, "a command that is gone".into());
-    let makes = world.place.log.count("make");
     for _ in 0..2 {
         for id in [&bare, &made, &started] {
             world.settle(id);
@@ -509,12 +510,15 @@ fn a_launch_with_an_id_is_finished(_: &()) -> Outcome {
     for id in [&bare, &made, &started] {
         whole(&world, id)?;
     }
-    ensure_eq!(world.place.log.count("make"), makes + 1, "makes");
+    // The first's worktree and the third's, each once.
+    ensure_eq!(world.place.log.count("make"), makes + 2, "makes");
     Ok(())
 }
 
 fn finished_on_a_kept_branch(_: &()) -> Outcome {
     let world = World::new();
+    // Under a watch the drop settles nothing first, which would submit it.
+    world.keep_watch();
     let id = fix_begun(&world, "one")?;
     let head = world.commit("fix/one", &["fixed.rs"]);
     let dropped = world.engine.drop_place(&id, true);

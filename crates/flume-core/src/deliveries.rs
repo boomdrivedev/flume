@@ -1810,7 +1810,10 @@ mod tests {
 
         // The next end is handed over, whatever number the first had.
         delivered(&fakes.local, &key(2), &["ops"]);
-        let next: Vec<String> = pending(&engine.owing()).into_iter().map(|end| end.0).collect();
+        let next: Vec<String> = pending(&engine.owing())
+            .into_iter()
+            .map(|end| end.0)
+            .collect();
         assert_eq!(next, [key(2)]);
     }
 
@@ -1834,7 +1837,10 @@ mod tests {
     /// The numbers of the events `engine` reads of the store of `local`.
     fn numbers(engine: &Engine) -> Vec<u64> {
         let read = engine.read_store("local").expect("the store read");
-        assert_eq!(read.settled, read.events.last().map_or(0, |e| e.number.get()));
+        assert_eq!(
+            read.settled,
+            read.events.last().map_or(0, |e| e.number.get())
+        );
         read.events.iter().map(|e| e.number.get()).collect()
     }
 

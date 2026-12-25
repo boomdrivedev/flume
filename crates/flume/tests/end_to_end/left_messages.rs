@@ -328,7 +328,11 @@ fn a_message_left_while_flume_host_was_stopped_is_committed_at_its_start() {
     let word: Value = serde_json::from_str(&exit()).expect("the exit's JSON");
     assert_eq!(word, json!({ "exit": 3 }));
     let settled = host.flume(&["settle", &run.place], &[], "");
-    assert_eq!(settled.code, 0, "the settle: {}{}", settled.out, settled.err);
+    assert_eq!(
+        settled.code, 0,
+        "the settle: {}{}",
+        settled.out, settled.err
+    );
     let until = std::time::Instant::now() + Duration::from_secs(30);
     loop {
         let held = state_of(&host, &run.place);

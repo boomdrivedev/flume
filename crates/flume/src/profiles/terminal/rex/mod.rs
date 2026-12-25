@@ -148,16 +148,16 @@ mod late;
 mod watch;
 
 use super::common::{
-    asked, base_label, digest, every_record, held_at, not_passed_on, quoted, read_record, runs_program,
-    write_record, Asked, FixedWatch, Records, Running,
+    asked, base_label, digest, every_record, held_at, not_passed_on, quoted, read_record,
+    runs_program, write_record, Asked, FixedWatch, Records, Running,
 };
 use super::unanswered::{Left, NoAnswer, Silence};
 use crate::host::process::{listed, program_path};
 use flume_seams::{
     AgentCommand, AgentState, AgentsIn, Attached, Closed, Clues, Exit, FolderTrust, Heard,
     Identity, Key, KeyName, NamedAgent, OpenIn, Opened, PlaceRef, Relay, RelayScreen, Sent,
-    SessionRuns, Shown, ShownAt, Terminal, TerminalRecords, TerminalTidy, ToSession,
-    TrustAnswer, Typed, View, Wake, Watch,
+    SessionRuns, Shown, ShownAt, Terminal, TerminalRecords, TerminalTidy, ToSession, TrustAnswer,
+    Typed, View, Wake, Watch,
 };
 use serde_json::{json, Value};
 #[cfg(test)]
@@ -1266,7 +1266,9 @@ impl Rex {
             }
             self.forget(identity);
         }
-        Err(format!("the record {key} of {identity} could not be claimed"))
+        Err(format!(
+            "the record {key} of {identity} could not be claimed"
+        ))
     }
 
     /// `value` kept as the record under `key` only where none stands there;
@@ -3264,9 +3266,7 @@ fn unread_records(reason: &str) -> String {
 /// `REX_*` variables that Rex reads its caller's block and server from, and
 /// those of one start.
 fn rex_variables(names: impl Iterator<Item = std::ffi::OsString>) -> Vec<std::ffi::OsString> {
-    names
-        .filter(|name| not_passed_on("REX_", name))
-        .collect()
+    names.filter(|name| not_passed_on("REX_", name)).collect()
 }
 
 impl RexRuns for Process {
@@ -4643,7 +4643,15 @@ mod tests {
         let (at, agent) = (OpenIn::Own, identity());
         for opened in [
             rex.open(&place(), &folder, &command("claude"), &agent, &at, None),
-            Terminal::run(&rex, &place(), &folder, &command("claude"), &agent, &at, None),
+            Terminal::run(
+                &rex,
+                &place(),
+                &folder,
+                &command("claude"),
+                &agent,
+                &at,
+                None,
+            ),
         ] {
             assert!(
                 matches!(&opened, Opened::Refused { reason } if reason == why),
@@ -4689,7 +4697,9 @@ mod tests {
                     scope.spawn(move || rex.create(key, &json!({ "claimed_by": n })))
                 })
                 .collect();
-            let made = claims.into_iter().map(|claim| claim.join().expect("a claim"));
+            let made = claims
+                .into_iter()
+                .map(|claim| claim.join().expect("a claim"));
             made.map(|made| made.expect("the records")).collect()
         });
         assert_eq!(made.iter().filter(|made| **made).count(), 1, "{made:?}");

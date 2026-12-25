@@ -1218,12 +1218,15 @@ struct HostEnded {
 
 /// `command` run to its end through weir-resident's kit.
 fn host_ended(command: Command) -> HostEnded {
-    use weir_resident::children::Call;
+    use weir_resident::children::{Call, Halt};
     use weir_resident::kit::{self, Setup};
     kit::run(Setup::default(), |kit| async move {
         let children = kit.children().await;
         let ended = children
-            .output(Call::new("flume host", command).with_limit(kit::LIMIT))
+            .output(
+                Call::new("flume host", command, kit::LIMIT),
+                &Halt::default(),
+            )
             .await
             .expect("flume host runs");
         assert!(ended.stopped.is_none(), "flume host ran to its limit");

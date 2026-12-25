@@ -84,6 +84,22 @@ pub struct EntryBefore {
     pub before: Option<String>,
 }
 
+/// The file of an `ActEnded` of an `open_agent` whose command passed its
+/// program settings of its own: how it passed them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Passed {
+    pub passed: String,
+}
+
+/// `ActStarted.given_file` of a `hand_words` that hands a start its prompt:
+/// which sending of the prompt it is, from 1.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sending {
+    pub sending: usize,
+}
+
 /// `ActStarted.given_file` of a `close_agent` that hibernates its stage: who
 /// asked for it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
