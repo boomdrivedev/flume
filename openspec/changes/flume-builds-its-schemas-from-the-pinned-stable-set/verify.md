@@ -1,88 +1,59 @@
 # Verify report
 
-Head read: `5e810f5170`. Outcome: **the change goes back to its apply stage**, and is not archived.
+Head read: `100ec96d32`. Outcome: **the work holds, and the change is archived.** One scenario's words differ from its test, below; it loses no work and opens no second agent.
+
+This is the second check. It reads the four findings of the first (`63376d18af`, on `5e810f5170`) and what changed since. What the first check passed was not all read again.
 
 ## Checks
 
 | Check | Outcome |
 |---|---|
-| `sluice exec bolt/flume-writes-the-stable-sets-versions`, run once | **Failed**: `failed: flume:test`, then `recorded already under their keys for 5e810f5`. No other task failed. |
-| `openspec instructions apply --json` | `all_done`, 29 of 29 tasks |
+| The gate's checks on `100ec96d32` | **Passed**, from sluice's record: `sluice status` gives this place's last result as `passed on 100ec96, recorded`, last run 2026-12-25T07:48:47Z. This stage took that record. The run it had queued itself never started a check, and was stopped. `site:release` runs in the pool `forge` alone. |
+| `openspec instructions apply --json` | `all_done`, 34 of 34 tasks |
 | `openspec validate --strict` | valid |
+| `openspec archive`, rehearsed on a copy outside the place | applied, with no refusal |
 
-sluice's verdict on `flume:test` is red, but the output that it printed names no failing test: each of the 16 test results of `flume:test` in it reads `ok`, `a_v2_drives_and_the_v8_drives_after_it_are_one_write` and `claude_code_says_why_its_inbox_is_not_reached` among them. The task is printed as cached. The planner says that those two failed once under load and are with boomdrive-ops. That the recorded red is that failure is likely and was not confirmed. The suite was not run again.
+No single test was run by this stage: each test named below was read, and its passing rests on that record.
 
-## Found work
+## What changed since the first check
 
-Findings 1 and 2 were read in the code. No test was written or run for them.
+Three commits: `915a90a753` (nine files of `flume-core`), `0fe1a338b4` (the scenarios, the fake's `write_as_earlier`, one profile test) and `100ec96d32` (design, three delta specs, tasks). Every change in them serves one of the four findings.
 
-### 1. A start refused whole can lose the conversation it was to carry
+## The four findings
 
-`Engine::leave_due` (`crates/flume-core/src/start.rs:1490`) makes the stage not reached from any state but waiting for room. Three acts first write a wait for room that holds what the start carries, and do not read whether that write was made. Where the store refuses `v3.RoomWaitBegan`, that write is not made, so the start that follows knows nothing of it. Where the store refuses `v8.StageStarted` too, `leave_due` replaces the state that still told of it, and the next settle starts a fresh agent through `start_again` (or `step_session`), which passes the stage's `untaken` words alone.
-
-| Act | What is lost |
-|---|---|
-| A retry of a conversation reported lost (`acts.rs`, the write before `start_stage` in the retry) | `carry` of the lost start. The stage reads not reached, so `carries_lost` is false for a later retry too. Before this change the stage stayed lost, and a second retry carried it. |
-| A retry beside an agent left in its pane (the same write) | `left`. `left_holds` reads it from the wait alone, so the settle opens an agent beside the one that stands. |
-| A start after an agent stopped at its account's limit (`spent.rs:260`), and after an unsettled or uncarried start (`unsettled.rs:123`, `uncarried.rs:162`) | `carry`, and flume's words for the fresh agent, which are not in `untaken`. |
-
-This breaks `flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages` and, for the second row, `each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one`. A resume of a hibernated stage is safe: `resume_stage` starts nothing where its write was refused.
-
-Wanted: the stage keeps what its start carries through a refusal of both events, with a scenario for each row.
-
-### 2. No test reads a place while its current stage stands not reached
-
-The one scenario of design decision 9, `a_start_whose_wait_the_store_refuses`, reads the stage's state, the store's waits, the agents opened, and the settle that starts it. By reading, each reader answers as follows:
-
-| Reader | Answer in the state | Test in the state |
+| Finding | Mended by | Held by |
 |---|---|---|
-| Status, its line and its clues | The stage's name, `not reached`; no wait on the caller | The stage's state alone |
-| What is pending | `Nothing`, so the watch settles it | None: the scenario settles the place by name |
-| Retry | Starts the stage, but see finding 1 for what it carries | None |
-| Hold | Taken; the state stays not reached until the next settle puts it on hold | None |
-| Drop | Ends the place; no agent runs | None |
-| Stop | Refused: no live agent | None |
-| Hibernate, resume | Refused: no live agent, and nothing hibernates | None |
-| Stall | None, since the place waits on no caller | None |
-| A statechart's step | `step_session` starts the session again | Yes |
-| The room's count | Counts neither an agent nor a wait | None |
+| 1. A start refused whole loses its conversation | `Engine::wait_or_due` and `due_words` in `start.rs`; `carries_lost` and `left_agent` read a stage not reached too | Three scenarios of the drive store: a lost conversation's retry, a retry beside a left agent, and a start after a spent, an uncarried and an unsettled one |
+| 2. No test reads a stage that stands not reached | The table `READERS` in `drive_store.rs` | Ten rows, one a reader; a statechart's step stays with `a_start_whose_wait_the_store_refuses` |
+| 3. No test takes a place of the older forms on | `a_place_of_the_older_forms` over the fakes, `a_place_of_the_older_forms_takes_its_next_acts` over the tables | Both |
+| 4. `seam-fakes` names the older start | The delta gives the scenario with `v8.StageStarted` | `the_fake_drive_store_refuses_an_event_its_schema_refuses` |
 
-Wanted: a test for each row that has none.
+## `Engine::wait_or_due`, by reading
 
-### 3. No test holds a place of the older forms through its next acts
+`update_or_why` gives `decide` a fresh copy of the held state on each run, and writes nothing where the store refuses. So the second run starts from the state that the first did, and nothing of the first is left. The store takes a write's events in one batch or none, so an end of a run in the refused batch is committed once, with the second write.
 
-No test launches a place by `v1.PlaceLaunched` with runs of `v1.StageStarted` and then takes it through its next start, run count, wait for room, change of priority and end on one store.
+| Caller | The second run | Counts | Order of the queue |
+|---|---|---|---|
+| `acts.rs`, a retry | The same stage by `index`, from values read before the first run; the later stages and the submission's flags are set to constants | Adds to nothing | Taken once, before both |
+| `spent.rs` | The stage that holds the same start (`index_of`), with the same carry and words | Adds to nothing | Taken once, before both |
+| `uncarried.rs` | As `spent.rs` | Adds to nothing | Taken once, before both |
+| `unsettled.rs` | As `spent.rs` | Adds to nothing | Taken once, before both |
 
-- `a_stages_runs_fold_across_versions_one_and_eight` (`crates/flume-events/tests/places.rs`) holds the launch, the start and the run count, in the fold and the guard alone.
-- `the_tables_give_what_the_events_mean` (`crates/flume/tests/profiles/drive_livestore.rs`) commits both forms to one store, but gives its starts of version 8, its wait and its change of priority to a place launched by version 3.
-- No scenario of the engine seeds a `v1.PlaceLaunched`.
+`next_order` reserves nothing: it is one past the greatest order of the stages that wait. A stage not reached is not in the queue, so the order in its kept `room` holds no turn, and a later wait takes a new one.
 
-By reading, the fold and the tables take each of these events for such a place. Wanted: one test over the profile's tables, and one engine scenario.
+Where the store refuses the second write as well, for an end of a run in it, nothing is written and the stage stands as before the act.
 
-### 4. One scenario of `seam-fakes` names the older start
+## Acts on a stage not reached that keeps its `room`, by reading
 
-`openspec/specs/seam-fakes/spec.md`, "An event its schema refuses", says that the fake names `v1.StageStarted`. Its test, `the_fake_drive_store_refuses_an_event_its_schema_refuses`, now commits and expects `v8.StageStarted`. The change's delta leaves the scenario out, so the archive would keep the old name. Wanted: the scenario in the delta.
-
-## One run, by reading
-
-No test runs an act's start and a settle at one moment in the new state. The code gives one run:
-
-- Each claim is made under the host's room lock (`start_stage`), and its write is a compare-and-set. The second claim finds the first's live start through `holding`, and answers `Holds`.
-- The store takes a run of a number that it holds as a repeat.
-- `fix_round` sets `current` in the write that records the words on the stage as `sent_back`. A settle that starts the stage first gives those words (`fresh_words`), and the round's own start then answers `Holds`. The scenario covers the round in sequence: its run 2, with the merge queue's words.
-
-## Tests taken out
-
-Compared with main at `86304af649` and with the merge `bc8663d5a0`; the two lists are the same.
-
-| Test | What holds its case now |
+| Act | What becomes of the `room` |
 |---|---|
-| `a_store_of_versions_one_and_two` | Its requirement is removed. Its wait, change of priority and start are held by `a_wait_that_ends_in_a_start` and `a_priority_raised`, on a store of every version. |
-| `a_store_that_speaks_versions_one_and_two` | `a_store_that_speaks_every_version_but_four` |
-| `each_version_the_crate_gives_is_marked_stable` | Its requirement is removed: flume reads no mark. |
+| Hold | The hold is taken and the next settle puts the stage on hold and clears `room` (`start_again`). A retry before that settle still carries the lost conversation; one after it starts afresh, as after a hold on a stage that waits for room. An agent left in its pane is still waited beside, since `left_beside` reads the stage's end. |
+| Drop | The place is over, and only a live place's stage is started. The record can keep `room`, and no start reads it. |
+| Fix round | `fix_round` clears it on its target and every later stage. |
+| Second retry | `end_wait` clears it on every stage of a simple kind's place, and on the session named of a statechart's. The retry then writes its own: a lost conversation and a left agent are read before the clear and carried again; after a spent, an unsettled or an uncarried start it carries none, as a retry of a waiting stage does. |
+| The start itself | The claim clears it with the start it writes. |
 
-The seam's scenario `a store speaks the versions it was opened with` no longer has the LiveStore profile refuse a version it does not speak, since the profile opens no such store. The fake's refusal is held by `the_fake_drive_store_speaks_the_versions_a_test_gives_it`. The other functions gone are helpers.
+## Smaller, not sent back
 
-## The change's own requirements
-
-Each requirement and scenario of the twelve delta specs was compared with the code and its named test. Each named test exists and holds what its scenario says, and no other gap was found. The scenario "A start whose wait the store refuses too" is met for the three acts it names; finding 1 is in the acts it does not name, though its requirement says "whichever act started the stage".
+1. **A scenario says more than its test does.** `drive-store-profile`, "Launch and end events of a store of local", says that `the_profile_reads_its_launch_and_end_events_after_a_number` commits a place's `v1.PlaceLaunched` and a second place's `v3.PlaceLaunched`. The test makes both with `launch_of`, so both are `v3.PlaceLaunched`. `LAUNCH_AND_END_EVENTS` names version 1's launch, so by reading the profile still gives it, but this test does not show it. The archived spec keeps the wording. To mend: commit the first launch in version 1's form, as `a_place_of_the_older_forms_takes_its_next_acts` does.
+2. **A hold on a statechart's session that stands not reached is not read before its start.** The act takes the hold, and `step_session` starts the session without reading holds, where a simple kind's `start_again` reads them. It needs the store to refuse a session's start and its wait, and a hold put before the next settle. The agent that starts is the session's one agent, so no work is lost and no second agent opens. No test was run for it.
