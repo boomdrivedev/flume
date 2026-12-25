@@ -57,6 +57,12 @@ struct Node {
     files_of: Revision,
 }
 
+/// The revision of the commit number `number` that a fake git made, counted
+/// from 1 over all its repositories.
+pub fn commit(number: u64) -> Revision {
+    Revision(format!("c{number:039}"))
+}
+
 impl FakeGit {
     pub fn new() -> Arc<FakeGit> {
         Arc::new(FakeGit::default())
@@ -64,7 +70,7 @@ impl FakeGit {
 
     fn node(state: &mut GitState, parents: Vec<Revision>, touches: &[&str]) -> Revision {
         state.next += 1;
-        let revision = Revision(format!("c{}", state.next));
+        let revision = commit(state.next);
         state.commits.insert(
             revision.clone(),
             Node {

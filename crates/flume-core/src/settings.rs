@@ -916,7 +916,7 @@ mod tests {
         let mut stage: Stage = serde_json::from_value(json!({
             "name": "review",
             "prompt": "Review the work.",
-            "conversation": false,
+            "policy": "auto",
             "deliverables": ["commits"],
             "agents": [],
             "waits": false,

@@ -3178,7 +3178,7 @@ fn a_take_refused(_: &()) -> Outcome {
         Some((1, refused_with)),
         "status's take"
     );
-    ensure_eq!(world.store.read_every().len(), 1, "the places standing");
+    ensure_eq!(world.store.places().len(), 1, "the places standing");
     ensure_eq!(status.waits_on, before.waits_on, "whom it waits on");
     ensure_eq!(
         status.waiting_on.map(|waiting| waiting.why),
@@ -3201,7 +3201,7 @@ fn a_take_cut_off(_: &()) -> Outcome {
         let words = halted(|| take(&world, &spring))?;
         ensure_eq!(words, STOPPED, "the words the take ended with");
         world.restart_after_a_halt();
-        let places = world.store.read_every().len();
+        let places = world.store.places().len();
         world.settle(&spring);
         let held = world.held(&spring).ok_or("no base place")?.take;
         ensure_eq!(
@@ -3209,7 +3209,7 @@ fn a_take_cut_off(_: &()) -> Outcome {
             (1, false, false),
             "the take, counted once"
         );
-        ensure_eq!(world.store.read_every().len(), places, "places launched");
+        ensure_eq!(world.store.places().len(), places, "places launched");
         if makes {
             let entry = world
                 .queue
@@ -3336,7 +3336,7 @@ fn a_clean_take(_: &()) -> Outcome {
             .any(|end| matches!(end.of, EndOf::Take { .. })),
         "a landed take recorded an end"
     );
-    ensure_eq!(world.store.read_every().len(), 1, "the places standing");
+    ensure_eq!(world.store.places().len(), 1, "the places standing");
     ensure_eq!(
         status.waits_on,
         Some(flume_core::WaitsOn::Caller),
@@ -3363,7 +3363,7 @@ fn a_take_withdrawn(_: &()) -> Outcome {
         Some((1, flume_core::TakeState::Withdrawn)),
         "status's take"
     );
-    ensure_eq!(world.store.read_every().len(), 1, "the places standing");
+    ensure_eq!(world.store.places().len(), 1, "the places standing");
     ensure_eq!(status.waits_on, before.waits_on, "whom it waits on");
     ensure_eq!(
         status.waiting_on.map(|waiting| waiting.why),
@@ -3467,7 +3467,7 @@ fn a_failed_take_with_no_fix_kind(_: &()) -> Outcome {
     )]);
     take_answered(&take(&world, &spring))?;
     world.settle(&spring);
-    ensure_eq!(world.store.read_every().len(), 1, "the places standing");
+    ensure_eq!(world.store.places().len(), 1, "the places standing");
     let words = waiting_words(&world, &spring)?;
     ensure!(
         words.contains("take 1") && words.contains("test"),

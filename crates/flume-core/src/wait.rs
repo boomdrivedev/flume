@@ -823,15 +823,17 @@ mod tests {
         // the terminal's session
         // (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
         let host = Arc::new(FakeHost::default());
-        let store = Arc::new(FakeStore::default());
         let terminal = Arc::new(FakeTerminal::new(host.clone()));
         terminal.set_session(Some("pane"));
         let local = Arc::new(FakeDriveStore::default());
+        let drives = Arc::new(FakeDriveStores::with_local(local));
+        let kept = crate::kept::Kept::new(FakeStore::default(), drives.clone(), host.clone());
+        let store = Arc::new(kept);
         let engine = Engine::new(
             Arc::new(FakeResolver::new(Arc::new(FakeKinds::default()))),
             terminal,
             store.clone(),
-            Arc::new(FakeDriveStores::with_local(local.clone())),
+            drives,
             Arc::new(FakeHistory::new(FakeGit::new())),
             host.clone(),
             Defaults {
@@ -839,22 +841,15 @@ mod tests {
                 send_backs: 2,
             },
         );
-        let place = |name: &str, token: Option<&str>, role: Option<&str>, lands: bool| {
+        let place = |name: &str, token: &str, role: Option<&str>, lands: bool| {
             let mut place = crate::tests::record(Binding::default());
             place.id = PlaceId::new(format!("/r/places/fix--{name}"));
             place.location = place.id.0.clone();
             place.name = name.into();
-            place.token = token.map(str::to_string);
+            place.token = Some(token.into());
             // A kind that lands and has no stages is a base place's.
             place.kind.lands = lands;
-            let trace = TraceHeld {
-                trace: format!("{name:0>32}"),
-                span: format!("{name:0>16}"),
-                from: 0,
-                ended: None,
-            };
             let held: HeldState = serde_json::from_value(json!({
-                "trace": to_value(trace).unwrap(),
                 "place": to_value(&place).unwrap(),
                 "phase": to_value(Phase::Live).unwrap(),
                 "readiness": to_value(Readiness::default()).unwrap(),
@@ -867,19 +862,17 @@ mod tests {
                 "role": role,
             }))
             .unwrap();
-            local.seed(crate::drive::launched_of(&held).as_slice());
             store.put(&place.id, held);
             place.id
         };
-        let fix = place("one", Some("0a1b2c3d"), None, false);
-        let run = place("two", Some("0a1b2c3e"), Some("east/ops"), false);
-        let old = place("three", None, None, false);
-        let base = place("four", Some("0a1b2c3f"), None, true);
+        let fix = place("one", "0a1b2c3d", None, false);
+        let run = place("two", "0a1b2c3e", Some("east/ops"), false);
+        let base = place("four", "0a1b2c3f", None, true);
         let gone = PlaceId::new("/r/places/fix--gone");
         let as_of = |here: Option<&PlaceId>| engine.recipient(here).unwrap();
         assert_eq!(as_of(Some(&fix)).unwrap(), "place/fix--one/0a1b2c3d");
         assert_eq!(as_of(Some(&run)).unwrap(), "east/ops");
-        for here in [Some(&old), Some(&base), Some(&gone), None] {
+        for here in [Some(&base), Some(&gone), None] {
             assert_eq!(as_of(here).unwrap(), "pane");
         }
         host.set_recipient(Some("ops"));
@@ -954,7 +947,7 @@ mod tests {
         held.ends.push(end(EndOf::Submission {
             submit: 1,
             verdict: Verdict::Landed {
-                commit: Revision::new("c9"),
+                commit: flume_fakes::commit(9),
                 place_removed: false,
                 branch_removed: false,
             },

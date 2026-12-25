@@ -437,7 +437,7 @@ mod tests {
             name: "spring".into(),
             branch: "train/spring".into(),
             base: "main".into(),
-            base_revision: Revision::new("c1"),
+            base_revision: flume_fakes::commit(1),
             base_from: None,
             location: "/d/places/1/train--spring".into(),
             binding: Binding::default(),
@@ -553,7 +553,7 @@ mod tests {
         assert_eq!(line(&refused, 0).short, "landing refused");
         held.phase = Phase::Over {
             over: Over::Landed {
-                commit: Revision::new("c9"),
+                commit: flume_fakes::commit(9),
             },
             kept: None,
         };

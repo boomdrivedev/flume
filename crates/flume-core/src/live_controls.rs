@@ -429,7 +429,7 @@ impl Engine {
             .get(place)
             .and_then(|document| self.document_of(place, &document.place));
         if let Some(record) = held.as_ref().and_then(|held| recorded(held, &control.id)) {
-            return self.kept_then(held.as_deref(), done(record.words.clone()));
+            return done(record.words.clone());
         }
         if stored.ended.is_some() {
             return not_done(format!("the work of the place {place} is over"));
@@ -447,8 +447,7 @@ impl Engine {
         };
         match acted {
             Ok(words) => {
-                let after = self.document_of(place, &id);
-                self.kept_then(after.as_deref(), done(words))
+                done(words)
             }
             Err(why) => not_done(why),
         }
@@ -515,15 +514,4 @@ impl Engine {
         set.unwrap_or_else(|| Err(over()))
     }
 
-    /// `outcome`, once the place of `held` alone is brought into line in
-    /// its store, so a reader that sees the answer sees what the act did;
-    /// a refusal of the place's events holds back no answer.
-    fn kept_then(&self, held: Option<&HeldState>, outcome: Outcome) -> Outcome {
-        if let Some(held) = held {
-            if let Err(why) = self.keep_place(held) {
-                self.log(&why);
-            }
-        }
-        outcome
-    }
 }

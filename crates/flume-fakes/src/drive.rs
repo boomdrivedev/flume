@@ -11,6 +11,9 @@ use std::sync::{Arc, Mutex};
 /// The id of the store the fake is unless a test names another.
 const LOCAL: &str = "flume_local";
 
+/// The version that places are decided in.
+const DECIDED: u32 = 10;
+
 /// Each version of flume's store but `version`, for a test that needs a
 /// store that does not speak it.
 pub fn every_version_but(version: u32) -> Vec<u32> {
@@ -55,6 +58,15 @@ pub struct FakeDriveStore {
     /// What runs once just before the next commit is decided, where a test
     /// gave it.
     before_commit: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
+    /// What runs once just before the next write of a place, which first asks
+    /// whether the store speaks the version that places are decided in.
+    before_write: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
+    /// What runs after each read of a place's events, before it answers,
+    /// until it says that it is done.
+    after_events: Mutex<Option<Box<dyn FnMut() -> bool + Send>>>,
+    /// What runs once after the next list of the places that the computer
+    /// registers is made and before it answers.
+    after_registered: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
     /// What runs once after the next read of the deliveries is made and
     /// before it answers, where a test gave it.
     after_deliveries: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
@@ -66,6 +78,11 @@ struct DriveState {
     /// Every event taken, in order; an event's number is its place here,
     /// from 1.
     events: Vec<Event>,
+    /// The words that every commit with an event of a place is refused in,
+    /// by the place's id, until a test lets them be taken again.
+    refuse_place: BTreeMap<String, String>,
+    /// Whether the refusal of a place's events ends once it was made.
+    refuse_once: bool,
     /// Every event of the computer's own that the store took, in order.
     records: Vec<host::Event>,
     /// The words the next write of the computer's own events is refused in,
@@ -115,6 +132,9 @@ impl FakeDriveStore {
             id: id.to_string(),
             state: Mutex::default(),
             before_commit: Mutex::default(),
+            before_write: Mutex::default(),
+            after_registered: Mutex::default(),
+            after_events: Mutex::default(),
             after_deliveries: Mutex::default(),
             log: Log::default(),
         }
@@ -128,9 +148,33 @@ impl FakeDriveStore {
         lock(&self.state).spoken = Some(versions.to_vec());
     }
 
+    /// `act` runs after each read of a place's events, before it answers,
+    /// until `act` says that it is done, so the reader goes on with events
+    /// that `act` has made old.
+    pub fn after_each_events(&self, act: impl FnMut() -> bool + Send + 'static) {
+        *lock(&self.after_events) = Some(Box::new(act));
+    }
+
+    /// `act` runs once, just after the next list of the places that the
+    /// computer registers, so the reader goes on with a list that `act` has
+    /// made old.
+    pub fn after_next_registered(&self, act: impl FnOnce() + Send + 'static) {
+        lock(&self.after_registered).push(Box::new(act));
+    }
+
     /// The next commit is refused in `words`, and takes nothing.
     pub fn refuse_next(&self, words: &str) {
         lock(&self.state).refuse_next = Some(words.to_string());
+    }
+
+    /// Every commit with an event of the place `place` is refused in
+    /// `words`, until they are none.
+    pub fn refuse_place(&self, place: &str, words: Option<&str>) {
+        let refused = &mut lock(&self.state).refuse_place;
+        match words {
+            Some(words) => refused.insert(place.to_string(), words.to_string()),
+            None => refused.remove(place),
+        };
     }
 
     /// The next write of the computer's own events is refused in `words`.
@@ -354,7 +398,7 @@ impl DriveStore for FakeDriveStore {
             return Err(reason.clone());
         }
         let mut controls = BTreeSet::new();
-        Ok(state
+        let events = state
             .copy()
             .filter(|event| match event {
                 Event::LiveControlAsked(asked) => {
@@ -372,7 +416,15 @@ impl DriveStore for FakeDriveStore {
                 event => event.version() == 10 && event.place() == Some(place),
             })
             .cloned()
-            .collect())
+            .collect();
+        drop(state);
+        let act = lock(&self.after_events).take();
+        if let Some(mut act) = act {
+            if !act() {
+                *lock(&self.after_events) = Some(act);
+            }
+        }
+        Ok(events)
     }
 
     fn unanswered(&self) -> Result<Vec<MoveFacts>, String> {
@@ -463,9 +515,17 @@ impl DriveStore for FakeDriveStore {
                     .any(|event| matches!(event, Event::Delivery(one) if one.key.ends_with(key)))
             })
             .map(|(_, words)| words);
+        let of_place = events
+            .iter()
+            .filter_map(Event::place)
+            .find_map(|place| state.refuse_place.get(place).cloned());
+        if of_place.is_some() && std::mem::take(&mut state.refuse_once) {
+            state.refuse_place.clear();
+        }
         let scripted = state
             .refuse_next
             .take()
+            .or(of_place)
             .or_else(|| state.refuse_every.clone())
             .or(holding)
             .or(delivery);
@@ -488,6 +548,12 @@ impl DriveStore for FakeDriveStore {
     }
 
     fn speaks(&self, version: u32) -> bool {
+        if version == DECIDED {
+            let acts: Vec<Box<dyn FnOnce() + Send>> = lock(&self.before_write).drain(..).collect();
+            for act in acts {
+                act();
+            }
+        }
         lock(&self.state).speaks(version)
     }
 
@@ -503,6 +569,7 @@ impl DriveStore for FakeDriveStore {
 
 impl HostRecords for FakeDriveStore {
     fn registered(&self) -> Result<Vec<String>, String> {
+        self.log.push("registered");
         let state = lock(&self.state);
         if let Some(reason) = &state.unreadable {
             return Err(reason.clone());
@@ -519,10 +586,16 @@ impl HostRecords for FakeDriveStore {
                 _ => {}
             }
         }
+        drop(state);
+        let acts: Vec<Box<dyn FnOnce() + Send>> = lock(&self.after_registered).drain(..).collect();
+        for act in acts {
+            act();
+        }
         Ok(standing.into_iter().collect())
     }
 
     fn records_of(&self, place: &str) -> Result<Vec<host::Event>, String> {
+        self.log.push(format!("records_of {place}"));
         let state = lock(&self.state);
         if let Some(reason) = &state.unreadable {
             return Err(reason.clone());
@@ -538,6 +611,16 @@ impl HostRecords for FakeDriveStore {
     fn record(&self, events: &[host::Event]) -> Result<(), String> {
         let mut state = lock(&self.state);
         if let Some(words) = state.refuse_records.take() {
+            return Err(words);
+        }
+        let refused = events
+            .iter()
+            .filter_map(host::Event::place)
+            .find_map(|place| state.refuse_place.get(place).cloned());
+        if let Some(words) = refused {
+            if std::mem::take(&mut state.refuse_once) {
+                state.refuse_place.clear();
+            }
             return Err(words);
         }
         for event in events {
@@ -691,6 +774,38 @@ impl FakeDriveStores {
     /// (a-message-to-a-roles-address-is-a-delivery-of-flumes-store-of-the-host).
     pub fn host(&self) -> Arc<FakeDriveStore> {
         self.host.clone()
+    }
+
+    /// `act` runs once, just before the next write of a place in any drive.
+    pub fn before_next_write(&self, act: impl FnOnce() + Send + 'static) {
+        let act = Arc::new(Mutex::new(Some(act)));
+        for (_, store) in self.open_stores() {
+            let act = act.clone();
+            lock(&store.before_write).push(Box::new(move || {
+                let act = lock(&act).take();
+                if let Some(act) = act {
+                    act();
+                }
+            }));
+        }
+    }
+
+    /// Every write of the place `place` is refused in `words`, in each drive
+    /// and in the store of the computer, until they are none.
+    pub fn refuse_place(&self, place: &str, words: Option<&str>) {
+        for (_, store) in self.open_stores() {
+            store.refuse_place(place, words);
+        }
+        self.host.refuse_place(place, words);
+    }
+
+    /// The next write of the place `place` is refused in `words`, once.
+    pub fn refuse_place_once(&self, place: &str, words: &str) {
+        self.refuse_place(place, Some(words));
+        for (_, store) in self.open_stores() {
+            lock(&store.state).refuse_once = true;
+        }
+        lock(&self.host.state).refuse_once = true;
     }
 
     /// Each open fake store of a drive, by its drive, in order of the

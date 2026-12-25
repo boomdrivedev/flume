@@ -50,6 +50,9 @@ pub struct SettingsFile {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct StartFile {
+    /// The id of the place's repository on this computer, which each
+    /// identity of the place's agents names.
+    pub repository: String,
     pub settings: Settings,
     pub start_record: StartRecord,
     pub from: BTreeMap<String, Given>,

@@ -2088,8 +2088,7 @@ mod tests {
             world.git.commit(REPOSITORY, &branch, &["mend.rs"]);
             engine.update(&id, |held| {
                 for stage in &mut held.stages {
-                    stage.state = StageState::Delivered;
-                    stage.start = None;
+                    crate::telemetry::tests::delivered(stage);
                 }
                 if chart {
                     held.chart = Some(
@@ -2178,8 +2177,7 @@ mod tests {
         // The fix is pending for its submit alone once its agent ended.
         engine.update(&fix, |held| {
             for stage in &mut held.stages {
-                stage.state = StageState::Delivered;
-                stage.start = None;
+                crate::telemetry::tests::delivered(stage);
             }
             Step::Write(())
         });

@@ -7,7 +7,7 @@
 //! flume-host-does-a-members-move-once-while-its-question-takes-it,
 //! an-act-is-done-only-after-its-event-is-committed).
 
-use crate::drive::{facts_between, facts_of_held, held_questions, phase_rank, Asked, HeldQuestion};
+use crate::drive::{held_questions, phase_rank, Asked, HeldQuestion};
 use crate::joined::SharedState;
 use crate::launch::and_list;
 use crate::{Answer, Answering, Engine, Retry, Step};
@@ -239,35 +239,6 @@ impl Engine {
         }
     }
 
-    /// Brings the place of `held` alone into line in flume's store: the
-    /// events of its questions that the store lacks, committed; or why
-    /// not (flume-host-brings-flumes-store-into-line-with-the-held-state).
-    pub(crate) fn keep_place(&self, held: &HeldState) -> Result<(), String> {
-        let drive = &*self.drive_of(&held.place);
-        let Some(facts) = facts_of_held(held) else {
-            return Ok(());
-        };
-        let Some(stored) = drive
-            .place(&facts.id)
-            .map_err(|why| format!("flume's store {} cannot be read: {why}", drive.id()))?
-        else {
-            return Ok(());
-        };
-        let events = facts_between(&stored, &facts, &rfc3339_of(self.host.now()));
-        if events.is_empty() {
-            return Ok(());
-        }
-        crate::machine::writer::write(drive, &events)
-            .map(|_| ())
-            .map_err(|why| {
-                format!(
-                    "flume's store {} refused the events of the place {}: {why}",
-                    drive.id(),
-                    facts.id
-                )
-            })
-    }
-
     /// Does each move that flume's store of the drive `of` holds with no
     /// answer, one at a time, in order of its id, this host's documents of
     /// that drive's places read once for the run. A move that a document records is answered done, with the
@@ -340,16 +311,7 @@ impl Engine {
                 }
                 Outcome::Answered { done, words } => (done, words),
             };
-            // The move's place brought into line with what the act did
-            // before the answer, so a reader that sees the answer sees the
-            // question's new moves; a refusal of the question's events
-            // holds back no answer.
             let held = document.and_then(|document| self.document_of(&made.place, &document.place));
-            if let Some(held) = &held {
-                if let Err(why) = self.keep_place(held) {
-                    done.refused.push(why);
-                }
-            }
             let answer = MoveAnswerFacts {
                 done: done_it,
                 words,

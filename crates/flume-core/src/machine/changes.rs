@@ -275,20 +275,28 @@ fn ended_runs(turn: &mut Turn, next: &HeldState, index: usize) {
             turn.answer_taken(index, &end.of, answer, ask);
         }
     }
+    stands(turn, index, stage);
+}
+
+/// The state that the run `stage` came to, where it is not the turn's.
+fn stands(turn: &mut Turn, index: usize, stage: &StageHeld) {
+    let was = turn.stages[index].clone();
+    let (Some(held), Some(start)) = (&was.start, &stage.start) else {
+        return;
+    };
     if was.state == stage.state && end_core(&was) == end_core(stage) {
         return;
     }
     let words = stage.end.as_ref().and_then(|end| end.last_words.clone());
     match stage.state {
-        StageState::Started if was.state == StageState::Starting => {
-            let act = turn.act_of("open_agent", Some(index), v10::ActKind::OpenAgent, OPENS);
-            turn.agent_opened(&act, index);
-            turn.act_ended(&act, v10::ActResult::Done, None);
-        }
-        StageState::Begun if turn.stages[index].state == StageState::Begun => {}
-        StageState::Begun if was.state == StageState::Stuck => turn.stage_recovered(index),
+        StageState::Started if was.state == StageState::NeverBegun => turn.stage_recovered(index),
+        StageState::Begun if was.state == StageState::Begun => {}
+        // A stage read stuck whose agent was not read out yet was told as no
+        // stuck stage.
+        StageState::Begun if was.state == StageState::Stuck && was.end.is_none() => {}
         StageState::Begun if held.begun_at.is_some() => turn.stage_recovered(index),
         StageState::Begun => turn.agent_started(index),
+        StageState::Stuck if stage.end.is_none() => {}
         StageState::Stuck => {
             let quiet = start.first_quiet.unwrap_or(turn.now());
             turn.stage_stuck(index, quiet, words.as_deref());
@@ -322,6 +330,16 @@ fn end_core(stage: &StageHeld) -> Option<(Option<&String>, Option<&String>, Opti
 fn run_goes_on(turn: &mut Turn, index: usize, was: &StartHeld, start: &StartHeld) {
     if was.opening.is_none() && start.opening.is_some() {
         turn.act_started(v10::ActKind::OpenAgent, Some(index), OPENS);
+    }
+    if let Some(act) = was.opening.as_ref().filter(|_| start.opening.is_none()) {
+        let result = match start.named {
+            true => v10::ActResult::Done,
+            false => v10::ActResult::Failed,
+        };
+        if start.named {
+            turn.agent_opened(act, index);
+        }
+        turn.act_ended(act, result, None);
     }
     let registers = (&was.secret, &was.printed) != (&start.secret, &start.printed)
         || was.terminal.as_ref().map(|of| &of.profile)
@@ -523,10 +541,12 @@ fn stage(turn: &mut Turn, next: &HeldState, index: usize) {
             let by = start.resumes.last().map_or(ResumedBy::Caller, |of| of.by);
             turn.resumed(index, by);
             start_goes_on(turn, index, start);
+            stands(turn, index, stage);
         }
     } else if let Some(start) = stage.start.as_ref().filter(|_| !same_run(&was, stage)) {
         begin(turn, next, index, start);
         start_goes_on(turn, index, start);
+        stands(turn, index, stage);
     }
     if stage.state == StageState::Refused
         && (was.state, &was.refused_part, &was.refused_setting)
@@ -586,6 +606,7 @@ fn begin(turn: &mut Turn, next: &HeldState, index: usize, start: &StartHeld) {
         session: start.session.clone(),
         stream: start.stream.clone().unwrap_or(next.place.stream.name.clone()),
         file: StartFile {
+            repository: start.identity.repository.clone(),
             settings: start.settings.clone(),
             start_record: start.start_record.clone(),
             from: start.from.clone(),
@@ -1099,6 +1120,18 @@ pub fn unsaid(held: &HeldState, told: &mut HeldState) {
 }
 
 fn stage_unsaid(stage: &StageHeld, told: &mut StageHeld) {
+    // An agent's word that it started, and a stage read stuck whose agent
+    // was not read out yet, are read again at the next look.
+    let looked = |from: &[StageState], to: StageState| {
+        stage.state == to && from.contains(&told.state) && same_run(told, stage)
+    };
+    if looked(&[StageState::Starting], StageState::Started)
+        || looked(&[StageState::Begun], StageState::Stuck) && stage.end.is_none()
+        || looked(&[StageState::Stuck], StageState::Begun) && told.end.is_none()
+    {
+        told.state = stage.state;
+        told.since = stage.since;
+    }
     // A repetition that left a task of its change is read so again at each
     // look, until the next one starts.
     if stage.state == StageState::Repeating && same_run(told, stage) {
@@ -1108,6 +1141,11 @@ fn stage_unsaid(stage: &StageHeld, told: &mut StageHeld) {
     }
     if let (Some(room), Some(told)) = (&stage.room, &mut told.room) {
         told.left.clone_from(&room.left);
+    }
+    // A wait for room begins the count that the start after it names, and
+    // no event of the wait does.
+    if stage.state == StageState::WaitingForRoom && told.state == StageState::WaitingForRoom {
+        told.counts.clone_from(&stage.counts);
     }
     if let (Some(end), Some(told)) = (&stage.end, &mut told.end) {
         if let (Some(closed), Some(told)) = (&end.closed, &mut told.closed) {
@@ -1149,7 +1187,7 @@ fn stage_unsaid(stage: &StageHeld, told: &mut StageHeld) {
 }
 
 /// Each fact in which `told` is not `next`, by its path.
-fn differences(told: &HeldState, next: &HeldState) -> Vec<String> {
+pub fn differences(told: &HeldState, next: &HeldState) -> Vec<String> {
     if told == next {
         return vec![];
     }

@@ -1280,7 +1280,7 @@ mod tests {
 
     /// The fakes an engine of these tests is built over.
     struct Fakes {
-        store: Arc<FakeStore>,
+        store: Arc<crate::kept::Kept>,
         drives: Arc<FakeDriveStores>,
         local: Arc<FakeDriveStore>,
         host: Arc<FakeHost>,
@@ -1290,9 +1290,10 @@ mod tests {
     /// flume's store.
     fn engine() -> (Engine, Fakes) {
         let host = Arc::new(FakeHost::default());
-        let store = Arc::new(FakeStore::default());
         let local = Arc::new(FakeDriveStore::default());
         let drives = Arc::new(FakeDriveStores::with_local(local.clone()));
+        let kept = crate::kept::Kept::new(FakeStore::default(), drives.clone(), host.clone());
+        let store = Arc::new(kept);
         let engine = built(&store, &drives, &host);
         (
             engine,
@@ -1308,7 +1309,7 @@ mod tests {
     /// An engine over `store`, `drives` and `host`, as a second command's
     /// over the same fakes.
     fn built(
-        store: &Arc<FakeStore>,
+        store: &Arc<crate::kept::Kept>,
         drives: &Arc<FakeDriveStores>,
         host: &Arc<FakeHost>,
     ) -> Engine {
@@ -1324,6 +1325,7 @@ mod tests {
                 send_backs: 2,
             },
         )
+        .with_held_states(store.states())
     }
 
     /// The place `fix--one`, token `0a1b2c3d`, for `ops`, under `id` in
@@ -1358,17 +1360,22 @@ mod tests {
         }
     }
 
-    /// A fix's code end, delivered.
-    fn code() -> EndHeld {
-        end(EndOf::Stage {
-            stage: "code".into(),
-            start: 1,
-            state: StageState::Delivered,
-            quiet_from: None,
-            answered: 0,
-            end: Box::default(),
+    /// The end of a place that was dropped.
+    fn dropped() -> EndHeld {
+        end(EndOf::Over {
+            over: Over::Dropped,
+            words: None,
         })
     }
+
+    /// Drops the place, whose write records its end.
+    fn drop_it(held: &mut HeldState) {
+        held.phase = Phase::Over {
+            over: Over::Dropped,
+            kept: None,
+        };
+    }
+
 
     /// Commits to `store` the delivery under `key` for `readers`, as a
     /// write that recorded it would have.
@@ -1918,7 +1925,7 @@ mod tests {
     /// live, its ends none.
     fn live(fakes: &Fakes) -> (PlaceId, HeldState) {
         let id = PlaceId::new("/r/places/fix--one");
-        let held = crate::tests::seeded(&fakes.local, document(&id.0, Phase::Live));
+        let held = document(&id.0, Phase::Live);
         fakes.store.put(&id, held.clone());
         (id, held)
     }
@@ -1926,7 +1933,7 @@ mod tests {
     #[test]
     fn an_ends_delivery_is_committed_before_the_write_that_records_it() {
         // drive-stores' "An end's delivery is committed with the write that
-        // records the end": the write that records a code end commits its
+        // records the end": the write that records the end of a dropped place commits its
         // `v4.Delivery` under its key before the write lands, and marks the
         // end recorded; where the store refuses it, nothing is written, and
         // the end is recorded with its delivery by the next write that
@@ -1934,12 +1941,12 @@ mod tests {
         // (an-ends-delivery-is-committed-with-the-write-that-records-the-end).
         let (engine, fakes) = engine();
         let (id, held) = live(&fakes);
-        let key = held.place.delivery_key(&code().of).unwrap();
+        let key = held.place.delivery_key(&dropped().of).unwrap();
         fakes
             .local
             .refuse_holding("v4.Delivery", Some("the store is shut"));
         let refused = engine.update(&id, |held| {
-            held.ends.push(code());
+            drop_it(held);
             Step::Write(())
         });
         assert_eq!(refused, None, "a write whose delivery the store refused");
@@ -1952,7 +1959,7 @@ mod tests {
             .store
             .before_next_write(move || *at_write.lock().unwrap() = delivery_keys(&local));
         let written = engine.update(&id, |held| {
-            held.ends.push(code());
+            drop_it(held);
             Step::Write(())
         });
         assert_eq!(written, Some(()));
@@ -1983,13 +1990,13 @@ mod tests {
     #[test]
     fn a_write_made_again_commits_one_delivery() {
         // drive-stores' "A write read again after a moved version": a write
-        // that records a code end commits its delivery, finds its version
+        // that records the end of a dropped place commits its delivery, finds its version
         // moved, and is made again; the store holds one `v4.Delivery`
         // under the end's key, and the log names it once
         // (a-delivery-is-recorded-once-per-key-and-never-changes).
         let (engine, fakes) = engine();
         let (id, held) = live(&fakes);
-        let key = held.place.delivery_key(&code().of).unwrap();
+        let key = held.place.delivery_key(&dropped().of).unwrap();
         let (moving, at) = (fakes.store.clone(), id.clone());
         fakes.store.before_next_write(move || {
             let mut moved = moving.held(&at).unwrap();
@@ -1997,9 +2004,7 @@ mod tests {
             moving.put(&at, moved);
         });
         let written = engine.update(&id, |held| {
-            if !held.ends.iter().any(|end| end.same(&code().of)) {
-                held.ends.push(code());
-            }
+            drop_it(held);
             Step::Write(())
         });
         assert_eq!(written, Some(()));
@@ -2296,14 +2301,14 @@ mod tests {
     /// the store of `local`, and that delivery's key.
     fn owed_end(fakes: &Fakes) -> String {
         let id = PlaceId::new("/r/places/fix--one");
-        let mut held = document(&id.0, Phase::Live);
+        let over = flume_seams::Over::Done;
+        let mut held = document(&id.0, Phase::Over { over, kept: None });
         let mut nothing = end(EndOf::Nothing {
             words: "nothing left to do".into(),
-            head: None,
+            head: Some(commit(1)),
         });
         nothing.delivery_recorded = true;
         held.ends = vec![nothing];
-        let held = crate::tests::seeded(&fakes.local, held);
         let key = held.place.delivery_key(&held.ends[0].of).unwrap();
         fakes.store.put(&id, held);
         delivered(&fakes.local, &key, &["ops"]);
@@ -2469,11 +2474,11 @@ mod tests {
             &id.0,
             Phase::Tidied {
                 over: Over::Done,
-                at: 5,
+                at: 1_000_000,
                 pending_for: vec!["ops".into()],
             },
         );
-        let mut held = crate::tests::seeded(&fakes.local, held);
+        let mut held = held;
         let mut done = end(EndOf::Over {
             over: Over::Done,
             words: None,
@@ -2486,7 +2491,9 @@ mod tests {
         assert!(engine.confirm("ops", &[key]).refusal().is_none());
         fakes.local.unreadable(Some("the store is shut"));
         engine.settle_tidied(&id);
+        fakes.local.unreadable(None);
         assert!(fakes.store.held(&id).is_some(), "removed while unread");
+        fakes.local.unreadable(Some("the store is shut"));
         let status = crate::EndStatus::of(&held.ends[0], &held.place, &engine.owing());
         assert_eq!(
             (status.delivery, status.pending_for),

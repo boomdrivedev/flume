@@ -36,7 +36,7 @@ pub use claims::FakeClaims;
 pub use drive::{every_version_but, FakeDriveStore, FakeDriveStores};
 pub use fetcher::FakeFetcher;
 pub use gate::Gate;
-pub use git::{FakeGit, FakeHistory};
+pub use git::{commit, FakeGit, FakeHistory};
 pub use host::{source_file, FakeHost, FAKE_MACHINE, HOST_LOCK, LAUNCHER, SOURCES};
 pub use inbox::FakeInbox;
 pub use kinds::{kind_identity, package_dir, packaged, FakeKinds};

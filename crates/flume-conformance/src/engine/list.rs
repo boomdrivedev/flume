@@ -467,7 +467,7 @@ fn landed_and_dropped_places_left_out_unless_every_place_is_asked(_: &()) -> Out
     let world = World::new();
     let live = begun_fix(&world, "live")?;
     let landed = || Over::Landed {
-        commit: Revision::new("c1"),
+        commit: flume_fakes::commit(1),
     };
     for (name, phase) in [
         (

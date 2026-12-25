@@ -344,13 +344,15 @@ impl Joined {
         if self.registered()?.iter().any(|of| of.place == next.place.id) {
             return Err(format!("the place {} already stands", next.place.id));
         }
+        self.speaks(crate::drive::drive_of(&next.place))?;
         let params = next.place.params.as_ref();
         let params = params.and_then(|path| self.store.read_file(&next.place.id, path));
         let materials = self.materials(&id);
         let given = self.given(&materials, next, &writes);
         let turn = changes::launch(next, lease, params.as_deref(), given)?;
-        let (state, written) = turn.done();
+        let (mut state, written) = turn.done();
         self.commit(&id, crate::drive::drive_of(&next.place), written, writes.with)?;
+        changes::unsaid(next, &mut state.held);
         let version = state.written;
         self.kept.keep(&id, version, state);
         Ok(version)
@@ -367,6 +369,15 @@ impl Joined {
         let fixes = next.place.fix_of.as_ref().map(|of| &of.place);
         let notes = next.place.notes_of.as_ref().map(|of| &of.place);
         self.id_of(fixes.or(notes)?)
+    }
+
+    fn speaks(&self, drive: &str) -> Result<(), String> {
+        match self.drives.store(drive).speaks(DECIDED) {
+            true => Ok(()),
+            false => Err(format!(
+                "the store of the drive {drive} does not take version {DECIDED} of flume's events"
+            )),
+        }
     }
 
     fn given<'a>(
@@ -398,12 +409,7 @@ impl Joined {
         let Some(of) = self.find(place) else {
             return Ok(Written::Moved);
         };
-        if !self.drives.store(&of.drive).speaks(DECIDED) {
-            return Err(format!(
-                "the store of the drive {} does not take version {DECIDED} of flume's events",
-                of.drive
-            ));
-        }
+        self.speaks(&of.drive)?;
         let turns = self.kept.turn_of(&of.id);
         let _turn = turns.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(of) = self.find(place) else {
@@ -450,6 +456,63 @@ impl Joined {
         crate::machine::writer::write(&*self.drives.store(drive), &events).map(|_| ())
     }
 
+    /// Writes `next` as it stands, whatever stood at its path before: a
+    /// place that a test needs in a state that acts would reach. Its trace
+    /// is made from its path where it names none.
+    pub fn put(&self, next: &HeldState, mut writes: Writes) -> Result<(), String> {
+        let place = &next.place.id;
+        // What each launch records, where the state names none, and the
+        // time of the act that the state is at.
+        let mut first = next.clone();
+        let trace = materials::fingerprint(&place.0)[..32].to_string();
+        let record = &mut first.place;
+        record.token.get_or_insert_with(|| trace[..8].to_string());
+        record.base_from.get_or_insert(BaseFrom::NoOrigin);
+        record.recipients_from.get_or_insert(RecipientsFrom::Launch);
+        if first.stages.iter().all(|stage| stage.starts == 0 && stage.start.is_none()) {
+            first.current = None;
+        }
+        writes.now = match &first.phase {
+            Phase::Gone { at, .. } => at.unwrap_or(writes.now),
+            Phase::Tidied { at, .. } => *at,
+            _ => writes.now,
+        };
+        let stream = first.place.stream.name.clone();
+        for stage in &mut first.stages {
+            let Some(start) = &mut stage.start else {
+                continue;
+            };
+            start.stream.get_or_insert_with(|| stream.clone());
+            start.session.get_or_insert(SessionHeld {
+                name: None,
+                from: SessionFrom::Own,
+            });
+            if !matches!(stage.state, StageState::Delivered | StageState::Finished) {
+                stage.counts.get_or_insert_with(|| start.counted());
+            }
+            if let Some(begun) = start.begun_at {
+                stage.since.get_or_insert(begun);
+                start.prompt.received_at.get_or_insert(begun);
+            }
+        }
+        let next = &first.clone();
+        let Some(read) = self.read(place) else {
+            let trace = materials::fingerprint(&place.0)[..32].to_string();
+            first.trace.get_or_insert_with(|| TraceHeld {
+                span: crate::machine::state::span_id(&trace),
+                trace,
+                from: writes.now,
+                ended: None,
+            });
+            self.launch(&first, None, writes)?;
+            return Ok(());
+        };
+        match self.write(place, read.version, next, writes)? {
+            Written::Written { .. } => Ok(()),
+            Written::Moved => Err(format!("the place {place} moved while it was put")),
+        }
+    }
+
     /// Ends the launch of the place as refused, for `why`, once. The place
     /// stands until what was made of it is removed.
     pub fn refuse(&self, place: &PlaceId, why: &str, writes: Writes) -> Result<(), String> {
@@ -487,7 +550,7 @@ impl Joined {
     /// for `why`, this computer registers it no more, and its folders go.
     pub fn remove(&self, place: &PlaceId, why: Option<&str>, writes: Writes) -> Result<(), String> {
         let Some(of) = self.find(place) else {
-            self.store.write(place, None, None);
+            self.store.remove(place);
             return Ok(());
         };
         let turns = self.kept.turn_of(&of.id);
@@ -504,14 +567,14 @@ impl Joined {
             self.commit(&of.id, &of.drive, written, vec![])?;
         }
         self.kept.lock().remove(&of.id);
-        self.store.write(place, None, None);
-        self.store.write(&PlaceId::new(of.id), None, None);
+        self.store.remove(place);
+        self.store.remove(&PlaceId::new(of.id));
         Ok(())
     }
 
     /// Removes the folder of a place that was not made.
     pub fn forget(&self, place: &PlaceId) {
-        self.store.write(place, None, None);
+        self.store.remove(place);
     }
 
     pub fn folder(&self, place: &PlaceId) -> String {

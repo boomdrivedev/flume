@@ -160,6 +160,9 @@ pub struct PlaceState {
     /// Whether the launch ended as refused, with what it made still to
     /// remove.
     pub refused: bool,
+    /// The id of the place's repository on this computer, as its starts name
+    /// it.
+    pub repository: String,
 }
 
 /// A launch's lease by its launch and its number.
@@ -559,6 +562,7 @@ impl PlaceState {
             promotion: spelled(&of.promotion_policy),
             written: 1,
             refused: false,
+            repository: String::new(),
         }
     }
 
@@ -852,7 +856,6 @@ impl PlaceState {
                 if let Some(start) = self.start_of(&of.run_id) {
                     start.opening = None;
                 }
-                self.stand(&of.run_id, StageState::Started, at(&of.at));
                 at(&of.at)
             }
             PromptSent(of) => {
@@ -880,6 +883,7 @@ impl PlaceState {
                 if let Some(stage) = self.running(&of.run_id) {
                     stage.untaken = None;
                     stage.sent_back = None;
+                    stage.end = None;
                 }
                 self.stand(&of.run_id, StageState::Begun, at(&of.at));
                 at(&of.at)
@@ -938,7 +942,13 @@ impl PlaceState {
                         start.first_quiet = None;
                     }
                 }
-                self.stand(&of.run_id, StageState::Begun, at(&of.at));
+                // A start read never begun goes on as it was before that.
+                let begun = self.start_of(&of.run_id).is_some_and(|of| of.begun_at.is_some());
+                let state = match begun {
+                    true => StageState::Begun,
+                    false => StageState::Starting,
+                };
+                self.stand(&of.run_id, state, at(&of.at));
                 at(&of.at)
             }
             StageStopped(of) => {
@@ -1542,6 +1552,33 @@ impl PlaceState {
         self.held.current = Some(target);
     }
 
+    /// The count that a wait for room of the stage at `index` begins at
+    /// `began`: from the last head that the place's events name, and past
+    /// the lines that its ends hold. None for a stage that proposes, whose
+    /// count needs an entry of Boom's that no event of a wait names.
+    fn entered(&self, index: usize, began: Seconds) -> Option<Counted> {
+        let held = &self.held;
+        let stage = &held.stages[index];
+        if held.declared(index).proposes() {
+            return None;
+        }
+        let of = |stage: &StageHeld| {
+            let (start, end) = (stage.start.as_ref()?, stage.end.as_ref()?);
+            let made_from = start.made_from + end.made.len();
+            Some((start.started_at, end.head.clone()?, made_from))
+        };
+        let last = held.stages.iter().filter_map(of).max_by_key(|(at, ..)| *at);
+        let (_, head, made_from) =
+            last.unwrap_or_else(|| (0, held.place.base_revision.clone(), 0));
+        Some(Counted {
+            start: stage.start.as_ref().map_or(0, |start| start.n) + 1,
+            at: began,
+            head,
+            made_from,
+            boom: None,
+        })
+    }
+
     fn room_began(&mut self, of: &v10::RoomWaitBegan, files: Files) -> Seconds {
         let began = at(&of.at);
         let Some(index) = self.stage_at(&of.stage) else {
@@ -1549,8 +1586,8 @@ impl PlaceState {
         };
         let carry = of.carry.as_ref().map(|carry| CarryFrom {
             start: Identity {
-                repository: self.held.place.repository.clone(),
-                place: self.held.place.name.clone(),
+                repository: self.repository.clone(),
+                place: self.held.place.short(),
                 stage: of.stage.to_string(),
                 start: self.runs.get(&*carry.run_id).map_or(0, |run| run.n),
                 resume: count(*carry.resume),
@@ -1561,7 +1598,11 @@ impl PlaceState {
             resumed_by: carry.resumed_by.as_deref().and_then(word),
         });
         self.held.current = Some(index);
+        let entered = self.entered(index, began);
         let stage = &mut self.held.stages[index];
+        if carry.is_none() && stage.counts.is_none() {
+            stage.counts = entered;
+        }
         put(stage, StageState::WaitingForRoom, began);
         stage.wait_recorded = Some(began);
         stage.room = Some(RoomWait {
@@ -1827,9 +1868,17 @@ impl PlaceState {
         let counts = of.counted.as_ref().map(counted);
         let head = revision(&of.start_head);
         self.held.current = Some(index);
+        self.repository.clone_from(&file.repository);
+        let own = Counted {
+            start: n,
+            at: began,
+            head: head.clone(),
+            made_from: size(*of.made_count),
+            boom: of.boom_entry.map(boom_entry),
+        };
         let identity = Identity {
-            repository: self.held.place.repository.clone(),
-            place: self.held.place.name.clone(),
+            repository: self.repository.clone(),
+            place: self.held.place.short(),
             stage: of.stage.to_string(),
             start: n,
             resume: 0,
@@ -1844,7 +1893,8 @@ impl PlaceState {
         stage.wait_recorded = None;
         stage.round = None;
         stage.made_from = None;
-        stage.counts = counts.clone();
+        // The stage counts from its first start since it last delivered.
+        stage.counts = stage.counts.take().or_else(|| counts.clone()).or(Some(own));
         stage.start = Some(StartHeld {
             command: *of.command,
             n,
@@ -1971,6 +2021,9 @@ impl PlaceState {
             no_round_on: of.no_round_on.0.clone(),
             ran,
         });
+        if matches!(state, StageState::Delivered | StageState::Finished) {
+            stage.counts = None;
+        }
         put(stage, state, ended);
         ended
     }
@@ -2147,18 +2200,6 @@ impl PlaceState {
                 place.id = PlaceId(of.path.to_string());
                 place.repository = of.repository_path.to_string();
                 place.location = of.location_path.to_string();
-                let repository = place.repository.clone();
-                for stage in &mut self.held.stages {
-                    if let Some(carry) = stage.room.as_mut().and_then(|room| room.carry.as_mut()) {
-                        carry.start.repository = repository.clone();
-                    }
-                    if let Some(start) = &mut stage.start {
-                        start.identity.repository = repository.clone();
-                        for resume in &mut start.resumes {
-                            resume.identity.repository = repository.clone();
-                        }
-                    }
-                }
             }
             PlaceUnregistered(_) => self.registered = false,
             CheckoutRegistered(of) => {
@@ -2213,8 +2254,8 @@ impl PlaceState {
                     return;
                 };
                 let identity = Identity {
-                    repository: self.held.place.repository.clone(),
-                    place: self.held.place.name.clone(),
+                    repository: self.repository.clone(),
+                    place: self.held.place.short(),
                     stage: self.held.stages[run.stage].name.clone(),
                     start: run.n,
                     resume: count(*of.resume),

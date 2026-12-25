@@ -187,7 +187,7 @@ fn kind_from() -> KindFrom {
         source_file: Some("/config/flume/sources/acme.toml".into()),
         kind_dir: Some("/kinds/acme/fix@1".into()),
         declaration_file: Some(".config/flume.toml".into()),
-        revision: Some(Revision::new("c1")),
+        revision: Some(flume_fakes::commit(1)),
         hash: Some(format!("sha256:{}", "0".repeat(64))),
         lock_file: Some(".config/flume.lock".into()),
     }
@@ -230,7 +230,7 @@ fn place_status() -> PlaceStatus {
         lands: true,
         phase: Phase::Over {
             over: Over::Landed {
-                commit: Revision::new("c9"),
+                commit: flume_fakes::commit(9),
             },
             kept: Some(Kept::Holds {
                 holds: Holds {
@@ -263,13 +263,13 @@ fn place_status() -> PlaceStatus {
                     ended_at: None,
                     left_in_pane: true,
                 }),
-                head: Some(Revision::new("c3")),
+                head: Some(flume_fakes::commit(3)),
                 report: Some("/s/conclusion.md".into()),
                 words: Some("which design?".into()),
                 needs: Some(StopKind::NeedsAnswer),
                 addressee: Some("east/design".into()),
                 last_words: Some("I need the design".into()),
-                commits: vec![Revision::new("c3")],
+                commits: vec![flume_fakes::commit(3)],
                 screen: None,
                 made: made(),
                 group: Some(Box::new(GroupHeld {
@@ -405,7 +405,7 @@ fn place_status() -> PlaceStatus {
             since: None,
             outlives_since: Some(1_200),
         }),
-        head: Some(Revision::new("c3")),
+        head: Some(flume_fakes::commit(3)),
         delivered: Some(false),
         tasks: Some(vec![Task {
             text: "1.1 do it".into(),
@@ -664,7 +664,7 @@ noticed_at: None,
                     of: EndOf::Submission {
                         submit: 2,
                         verdict: Verdict::Landed {
-                            commit: Revision::new("c9"),
+                            commit: flume_fakes::commit(9),
                             place_removed: false,
                             branch_removed: false,
                         },
@@ -735,7 +735,7 @@ noticed_at: None,
                 source_file: None,
                 kind_dir: None,
                 declaration_file: Some(".config/flume.toml".into()),
-                revision: Some(Revision::new("c1")),
+                revision: Some(flume_fakes::commit(1)),
                 hash: None,
                 lock_file: None,
             },
@@ -1289,7 +1289,7 @@ fn tidied() -> Tidied {
             BranchKept {
                 place: place.clone(),
                 branch: "fix/one".into(),
-                commits: vec![Revision::new("c4")],
+                commits: vec![flume_fakes::commit(4)],
                 reason: None,
             },
             BranchKept {
@@ -1483,7 +1483,7 @@ pub fn full() -> Vec<(&'static str, Answer)> {
                         place: "0af7651916cd43dd8448eb211c80319c".into(),
                         facts: LaunchOrEnd::End(EndedFacts {
                             outcome: "landed".into(),
-                            commit: Some("c9".into()),
+                            commit: Some(flume_fakes::commit(9).0),
                             ended_at: "2026-12-12T10:15:00Z".into(),
                         }),
                     },

@@ -2162,7 +2162,7 @@ fn one_reading_of_the_places(_: &()) -> Outcome {
         let given = places(world.engine.status(asked))?;
         ensure_eq!(
             (
-                world.store.log.count("read_every"),
+                world.drives.host().log.count("registered"),
                 world.drive.log.count("places_of")
             ),
             (1, 1),

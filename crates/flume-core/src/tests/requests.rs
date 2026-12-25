@@ -13,7 +13,7 @@ const PLACE: &str = "/r/places/fix--one";
 
 struct Fakes {
     engine: Engine,
-    store: Arc<FakeStore>,
+    store: Arc<crate::kept::Kept>,
     drives: Arc<FakeDriveStores>,
     local: Arc<FakeDriveStore>,
     host: Arc<FakeHost>,
@@ -23,10 +23,11 @@ struct Fakes {
 /// `code` runs.
 fn world() -> Fakes {
     let host = Arc::new(FakeHost::default());
-    let store = Arc::new(FakeStore::default());
     let local = Arc::new(FakeDriveStore::default());
     local.speak(VERSIONS);
     let drives = Arc::new(FakeDriveStores::with_local(local.clone()));
+    let kept = crate::kept::Kept::new(FakeStore::default(), drives.clone(), host.clone());
+    let store = Arc::new(kept);
     let engine = Engine::new(
         Arc::new(FakeResolver::new(Arc::new(FakeKinds::default()))),
         Arc::new(FakeTerminal::new(host.clone())),
@@ -38,7 +39,8 @@ fn world() -> Fakes {
             settings: Settings::default(),
             send_backs: 2,
         },
-    );
+    )
+    .with_held_states(store.states());
     let mut place = crate::tests::record(Binding::default());
     place.id = PlaceId::new(PLACE);
     place.token = Some("0a1b2c3d".into());
@@ -56,7 +58,6 @@ fn world() -> Fakes {
         "unsettled": [],
     }))
     .unwrap();
-    let held = crate::tests::seeded(&local, held);
     store.put(&PlaceId::new(PLACE), held);
     Fakes {
         engine,

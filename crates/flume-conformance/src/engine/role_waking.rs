@@ -30,7 +30,8 @@ use flume_core::{
     AddressStatus, Answer, Answering, Engine, PendingEnd, PlaceStatus, Retry, StandingFound,
     StandingStatus, Woke,
 };
-use flume_fakes::{FakeAgent, FakeHistory, FakeStore};
+use crate::kept::Kept;
+use flume_fakes::{FakeAgent, FakeHistory, };
 use flume_seams::*;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -638,7 +639,7 @@ fn the_runs_session(_: &()) -> Outcome {
 /// Runs `then` at the first write after the history has been asked
 /// whether a branch is valid, as a launch asks just before it creates its
 /// place's document; re-armed at each write before that.
-fn at_the_create(store: Arc<FakeStore>, history: Arc<FakeHistory>, then: Box<dyn FnOnce() + Send>) {
+fn at_the_create(store: Arc<Kept>, history: Arc<FakeHistory>, then: Box<dyn FnOnce() + Send>) {
     let again = store.clone();
     store.before_next_write(move || {
         if history.log.count("valid_branch") > 0 {
@@ -1572,7 +1573,7 @@ fn a_run_not_yet_given_its_prompt(_: &()) -> Outcome {
 /// Runs `then` at the first write after the run's agent was read for
 /// whether its prompt was received, as a settle writes that it was; re-armed
 /// at each write before that.
-fn at_the_receipt(store: Arc<FakeStore>, agent: Arc<FakeAgent>, then: Box<dyn FnOnce() + Send>) {
+fn at_the_receipt(store: Arc<Kept>, agent: Arc<FakeAgent>, then: Box<dyn FnOnce() + Send>) {
     let again = store.clone();
     store.before_next_write(move || {
         if agent.log.count("received") > 0 {

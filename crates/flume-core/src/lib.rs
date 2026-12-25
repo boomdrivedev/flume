@@ -90,7 +90,7 @@ pub use deliveries::DeliveriesRead;
 pub use ends::{carried_item, confirm_command, end_words, notice, notice_of, what_ended};
 pub use fixes::cause_words;
 pub use held::Step;
-pub use joined::HeldStates;
+pub use joined::{HeldStates, Joined, Read, SharedState, Standing, Writes};
 pub use kinds_lock::{KindsLock, LockOf};
 pub use launch::{Lack, Lacking, PARAMS_FILE};
 pub use line::{notes_words, wait_word, NOT_ITS_AGENT};
@@ -580,119 +580,20 @@ impl Engine {
     }
 }
 
+/// This crate by the name that the file of the tests' places knows it by.
+#[cfg(test)]
+extern crate self as flume_core;
+
+#[cfg(test)]
+#[path = "../../flume-conformance/src/kept.rs"]
+pub(crate) mod kept;
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use flume_fakes::*;
-    use flume_seams::{Binding, Declared, Kind, KindSettings, PlaceId, Readiness, Revision};
+    use flume_seams::{Binding, Declared, Kind, KindSettings, PlaceId, Readiness};
     use std::collections::BTreeMap;
-
-    /// `held` as a launch leaves it in flume's store `drive`: a trace
-    /// named, of its id's digest where it names none, and its launch, its
-    /// end where its work is over, and its stages' runs and their ends
-    /// committed to the store where it lacks them, so a test that puts its
-    /// document directly reads it as a place.
-    pub(crate) fn seeded(
-        drive: &FakeDriveStore,
-        mut held: flume_seams::HeldState,
-    ) -> flume_seams::HeldState {
-        use flume_seams::{Over, Phase, TraceHeld};
-        use sha2::{Digest, Sha256};
-        if held.trace.is_none() {
-            let digest = Sha256::digest(held.place.id.0.as_bytes());
-            let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
-            held.trace = Some(TraceHeld {
-                trace: hex[..32].to_string(),
-                span: hex[32..48].to_string(),
-                from: 1_000_000,
-                ended: None,
-            });
-        }
-        let mut events = vec![crate::drive::launched_of(&held).expect("a launch")];
-        if let Phase::Over { over, .. } | Phase::Gone { over, .. } | Phase::Tidied { over, .. } =
-            &held.phase
-        {
-            let commit = match over {
-                Over::Landed { commit } => Some(commit),
-                Over::Dropped | Over::Done => None,
-            };
-            events.extend(crate::drive::ended_of(
-                &held,
-                over.word(),
-                commit,
-                1_000_000,
-            ));
-        }
-        events.extend(runs_of(&held));
-        drive.seed(&events);
-        held
-    }
-
-    /// The events of `held`'s runs and their ends, as the starts and the
-    /// writes that record them commit them: for each stage, its runs from
-    /// 1 to the most of its count of starts, its start's number and the
-    /// starts its ends name, each under an id of its place, stage and
-    /// number; then each end of a run, numbered in order within its run,
-    /// at its time.
-    pub(crate) fn runs_of(held: &flume_seams::HeldState) -> Vec<flume_seams::Event> {
-        use flume_seams::EndOf;
-        let trace = held
-            .trace
-            .as_ref()
-            .map(|trace| trace.trace.clone())
-            .unwrap_or_default();
-        let run_id = |stage: &str, run: u32| {
-            crate::drive::run_id_of(&format!("{trace}/{stage}/{run}"), 1_000_000)
-        };
-        let ended = |end: &flume_seams::EndHeld| match &end.of {
-            EndOf::Stage {
-                stage,
-                start,
-                state,
-                ..
-            } if state.ends_a_run() => Some((stage.clone(), *start, *state, end.read_at)),
-            _ => None,
-        };
-        let mut events = vec![];
-        for stage in &held.stages {
-            let runs = held
-                .ends
-                .iter()
-                .filter_map(ended)
-                .filter(|(name, ..)| name == &stage.name)
-                .map(|(_, start, ..)| start)
-                .chain(stage.start.as_ref().map(|start| start.n))
-                .fold(stage.starts, u32::max);
-            for run in 1..=runs {
-                let at = stage
-                    .start
-                    .as_ref()
-                    .filter(|start| start.n == run)
-                    .map_or(1_000_000, |start| start.started_at);
-                events.extend(crate::drive::started_of(
-                    held,
-                    &stage.name,
-                    run,
-                    &run_id(&stage.name, run),
-                    at,
-                ));
-            }
-        }
-        let mut numbered: std::collections::BTreeMap<(String, u32), u32> =
-            std::collections::BTreeMap::new();
-        for (stage, start, state, read_at) in held.ends.iter().filter_map(ended) {
-            let end = numbered.entry((stage.clone(), start)).or_default();
-            *end += 1;
-            events.extend(crate::drive::stage_ended_of(
-                held,
-                &run_id(&stage, start),
-                *end,
-                state,
-                read_at,
-            ));
-        }
-        events
-    }
 
     pub(crate) fn record(binding: Binding) -> PlaceRecord {
         PlaceRecord {
@@ -720,7 +621,7 @@ mod tests {
             name: "one".into(),
             branch: "fix/one".into(),
             base: "main".into(),
-            base_revision: Revision::new("c1"),
+            base_revision: flume_fakes::commit(1),
             base_from: None,
             location: "/r/places/fix--one".into(),
             binding,

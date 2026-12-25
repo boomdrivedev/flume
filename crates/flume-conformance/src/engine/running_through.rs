@@ -20,7 +20,7 @@ use super::world::*;
 use crate::seams::kinds::entry;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{Act, Retry, Waits};
-use flume_fakes::FakeStore;
+use crate::kept::Kept;
 use flume_fakes::Plan;
 use flume_seams::*;
 use std::collections::BTreeMap;
@@ -1416,7 +1416,7 @@ fn owed_once_begun_again(
     location: &str,
 ) -> Arc<Mutex<Vec<SubmissionOutcome>>> {
     fn arm(
-        store: Arc<FakeStore>,
+        store: Arc<Kept>,
         queue: Arc<flume_fakes::FakeMergeQueue>,
         id: PlaceId,
         location: String,
@@ -1456,7 +1456,7 @@ fn request(then: Plan, to_place: bool) -> Plan {
 /// store: read just before each write, as another command reading the
 /// place at that moment reads it.
 fn read_between_writes(world: &World, id: &PlaceId) -> Arc<Mutex<Vec<SubmissionHeld>>> {
-    fn arm(store: Arc<FakeStore>, id: PlaceId, seen: Arc<Mutex<Vec<SubmissionHeld>>>) {
+    fn arm(store: Arc<Kept>, id: PlaceId, seen: Arc<Mutex<Vec<SubmissionHeld>>>) {
         let hook = store.clone();
         hook.before_next_write(move || {
             if let Some(read) = store.versioned(&id) {

@@ -1,7 +1,7 @@
 //! The store seam's answers, and the host's own documents it keeps
 //! beside the places' held state.
 
-use crate::{HeldDocument, HeldState, PlaceId, Revision, Seconds, SentNote};
+use crate::{HeldState, PlaceId, Revision, Seconds, SentNote};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -11,15 +11,6 @@ use std::collections::BTreeMap;
 pub struct Versioned {
     pub version: u64,
     pub state: HeldState,
-}
-
-/// A place's held document as the store seam reads it, with the version
-/// it was read at: no held state until it is joined with flume's store
-/// (a-read-document-gives-no-fact-of-flumes-store-before-its-join).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HeldRead {
-    pub version: u64,
-    pub document: HeldDocument,
 }
 
 /// write: done at a new version, or refused because the place's version
@@ -36,18 +27,9 @@ pub enum Written {
 /// same store
 /// (flume-keeps-its-held-state-on-its-host-outside-every-repository).
 pub trait Store: Send + Sync {
-    /// The place's held document and the version it was read at.
-    fn read(&self, place: &crate::PlaceId) -> Option<HeldRead>;
-
-    /// Every place's held document.
-    fn read_every(&self) -> Vec<HeldRead>;
-
-    /// The place's next held state, kept as its document, all or nothing,
-    /// only if its held state is still at `at`; `at` none is a new place's
-    /// first write, which succeeds only if it has none. `next` none removes
-    /// the held state and the place's folder
+    /// Removes the place's folder with all that it holds
     /// (flume-keeps-only-the-live-state-of-its-places).
-    fn write(&self, place: &crate::PlaceId, at: Option<u64>, next: Option<&HeldState>) -> Written;
+    fn remove(&self, place: &crate::PlaceId);
 
     /// The place's own folder beside its held state, for what its stages
     /// write for flume

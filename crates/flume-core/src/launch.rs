@@ -2601,7 +2601,7 @@ mod tests {
             "nothing is made"
         );
         assert!(
-            flume_seams::Store::read_every(world.store.as_ref()).is_empty(),
+            world.engine.every_held().is_empty(),
             "no place is held"
         );
         assert!(world.fetcher.log.calls().is_empty());

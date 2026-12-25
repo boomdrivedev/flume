@@ -9,6 +9,7 @@ pub mod clauses;
 pub mod coverage;
 pub mod engine;
 pub mod fake_harness;
+pub mod kept;
 pub mod no_tool;
 pub mod scenario;
 pub mod seams;

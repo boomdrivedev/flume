@@ -92,6 +92,12 @@ impl Engine {
         }
     }
 
+    /// Writes the place `held` as it stands, for a test that needs it in a
+    /// state that acts would reach ([`crate::joined::Joined::put`]).
+    pub fn put(&self, held: &HeldState) -> Result<(), String> {
+        self.store.put(held, self.writes(vec![]))
+    }
+
     /// Refuses a launch that made no place, and answers its words: the
     /// launch ends as refused, for them, and the place goes
     /// (a-launch-makes-one-place-whole-or-leaves-nothing). Where the store
@@ -130,7 +136,10 @@ impl Engine {
         place: &PlaceId,
         decide: impl FnMut(&mut HeldState) -> Step<T>,
     ) -> Option<T> {
-        self.update_or_why(place, decide).ok().flatten()
+        self.update_or_why(place, decide).unwrap_or_else(|why| {
+            self.log(&why);
+            None
+        })
     }
 
     /// [`Engine::update`], which answers the store's words where flume's

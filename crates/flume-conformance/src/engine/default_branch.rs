@@ -297,7 +297,7 @@ fn a_lack_the_takes_launch_finds_ends_refused(_: &()) -> Outcome {
         "the place's events"
     );
     ensure!(
-        world.store.read_every().is_empty(),
+        world.store.places().is_empty(),
         "a place stands on the host"
     );
     Ok(())

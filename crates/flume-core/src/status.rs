@@ -1534,8 +1534,7 @@ mod tests {
         let id = world.launch("one");
         let engine = world.engine();
         engine.update(&id, |held| {
-            held.stages[0].state = StageState::Delivered;
-            held.stages[0].start = None;
+            crate::telemetry::tests::delivered(&mut held.stages[0]);
             Step::Write(())
         });
         let delivered_at = world.host.now();
@@ -1611,21 +1610,22 @@ mod tests {
             folder: folder.into(),
             base: "main".into(),
             binding: binding(merge_queue),
-            revision: Revision::new("c1"),
-            base_from: None,
+            revision: flume_fakes::commit(1),
+            base_from: Some(flume_seams::BaseFrom::NoOrigin),
             moved_at: None,
             unmoved: None,
         };
-        world.engine().update(&desk, |held| {
-            held.place.checkouts =
-                vec![checkout("queued", Some("queue")), checkout("fetched", None)];
-            Step::Write(())
-        });
+        let read = world.store.versioned(&desk).expect("the desk");
+        world.store.write(&desk, Some(read.version), None);
+        let mut held = read.state;
+        held.trace = None;
+        held.place.checkouts = vec![checkout("queued", Some("queue")), checkout("fetched", None)];
+        world.store.put(&desk, held);
         world.kinds.set_binding_held(
             "/named",
             BindingHeld::Read {
                 branch: "main".into(),
-                revision: Revision::new("c1"),
+                revision: flume_fakes::commit(1),
                 from: HeldFrom::Origin,
                 declaration: None,
                 binding: binding(Some("queue")),

@@ -241,7 +241,7 @@ fn a_host_takes_an_offer_it_can_run(_: &()) -> Outcome {
     ensure_eq!(store.unsettled().len(), 1, "the takes unsettled");
     ensure_eq!(store.places()?, vec![], "the places of the store");
     ensure!(
-        world.store.read_every().is_empty(),
+        world.store.places().is_empty(),
         "a place was launched from an unsettled take"
     );
     Ok(())
@@ -688,7 +688,7 @@ fn a_take_settled_second_launches_nothing(_: &()) -> Outcome {
     ensure!(decided.launched.is_empty(), "launched: {decided:?}");
     ensure!(launches(&world).is_empty(), "a place was launched");
     ensure!(
-        world.store.read_every().is_empty(),
+        world.store.places().is_empty(),
         "a place stands on the host"
     );
     ensure_eq!(store.events().len(), held, "the events of the store");
@@ -928,7 +928,7 @@ fn a_refused_take_ends_refused(stream: Option<&str>, priority: i64, held: &str) 
         "the events of the last commit"
     );
     ensure!(
-        world.store.read_every().is_empty(),
+        world.store.places().is_empty(),
         "a place stands on the host"
     );
     let again = world.decide_offers()?;

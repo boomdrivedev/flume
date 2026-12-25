@@ -1087,6 +1087,7 @@ impl Host for FakeHost {
     }
 
     fn log(&self, line: &str) {
+        eprintln!("flume host logs: {line}");
         self.logged.push(line);
     }
 

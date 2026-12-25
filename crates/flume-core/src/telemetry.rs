@@ -712,7 +712,7 @@ pub(crate) mod tests {
     use crate::Step;
     use flume_seams::{
         AccountFrom, AccountHeld, Act, Binding, Dialog, Host, Identity, Policy, Prompt, Readiness,
-        Revision, Secret, Settings, StageEnd, StageHeld, StartRecord, SubmissionHeld, Waiting,
+        Secret, Settings, StageEnd, StageHeld, StartRecord, SubmissionHeld, Waiting,
         WaitingOn, STALL_AFTER,
     };
     use std::collections::BTreeMap;
@@ -799,12 +799,30 @@ pub(crate) mod tests {
 
     /// Start `n` of `code`, made at `at`, its words and prompt holding
     /// [`PHRASE`] and a path, under the account `work/work-1`.
+    /// The stage delivered at its current start, else at its first, whose
+    /// agent exited.
+    pub(crate) fn delivered(stage: &mut StageHeld) {
+        let mut start = stage.start.take().unwrap_or_else(|| start(1, 1_000_000));
+        start.opening = None;
+        start.begun_at.get_or_insert(1_000_000);
+        start.observed = Some(flume_seams::Observed {
+            observation: flume_seams::Observation::Exited {
+                exit: flume_seams::Exit::Code { code: 0 },
+            },
+            at: 1_000_000,
+        });
+        stage.starts = stage.starts.max(start.n);
+        stage.start = Some(start);
+        stage.state = StageState::Delivered;
+        stage.end = Some(StageEnd::default());
+    }
+
     pub(crate) fn start(n: u32, at: Seconds) -> StartHeld {
         StartHeld {
             command: false,
             n,
             started_at: at,
-            start_head: Revision::new("c1"),
+            start_head: flume_fakes::commit(1),
             made_from: 0,
             words: Some(format!("{PHRASE}: see /home/someone/notes")),
             identity: Identity {
@@ -832,7 +850,7 @@ pub(crate) mod tests {
             },
             begun_at: Some(at),
             first_quiet: None,
-            last_head: Revision::new("c1"),
+            last_head: flume_fakes::commit(1),
             last_head_move: at,
             past_limit: false,
             printed: None,
@@ -914,16 +932,30 @@ pub(crate) mod tests {
         now: Seconds,
         id: &mut dyn FnMut(usize) -> String,
     ) -> Vec<Signal> {
+        // The trace and the spans are what the events of the write make.
+        next.trace.get_or_insert_with(|| flume_seams::TraceHeld {
+            trace: id(32),
+            span: id(16),
+            from: now,
+            ended: None,
+        });
+        for start in next.stages.iter_mut().filter_map(|stage| stage.start.as_mut()) {
+            start.span.get_or_insert_with(|| id(16));
+        }
         let conversation = |start: &StartHeld| Some(format!("s-{}", start.n));
-        signals_between(
+        let (signals, waits) = signals_between(
             was,
             next,
             Tracing {
                 now,
-                id,
                 conversation: &conversation,
             },
-        )
+        );
+        next.waits = waits;
+        if let (Some(trace), true) = (&mut next.trace, place_over(&next.phase)) {
+            trace.ended.get_or_insert(now);
+        }
+        signals
     }
 
     /// Each signal's event, or `span <name>` for a span.
@@ -1362,13 +1394,13 @@ pub(crate) mod tests {
         assert_eq!(named(&signals), ["wait.begun"]);
         let mut landed = queued.clone();
         landed.submission.verdict = Some(Verdict::Landed {
-            commit: Revision::new("c9"),
+            commit: flume_fakes::commit(9),
             place_removed: false,
             branch_removed: false,
         });
         landed.phase = Phase::Over {
             over: Over::Landed {
-                commit: Revision::new("c9"),
+                commit: flume_fakes::commit(9),
             },
             kept: None,
         };
@@ -1380,7 +1412,7 @@ pub(crate) mod tests {
         let mut tidied = landed.clone();
         tidied.phase = Phase::Gone {
             over: Over::Landed {
-                commit: Revision::new("c9"),
+                commit: flume_fakes::commit(9),
             },
             at: Some(4100),
         };
@@ -1496,7 +1528,8 @@ pub(crate) mod tests {
         pub git: std::sync::Arc<flume_fakes::FakeGit>,
         pub queue: std::sync::Arc<flume_fakes::FakeMergeQueue>,
         pub host: std::sync::Arc<flume_fakes::FakeHost>,
-        pub store: std::sync::Arc<flume_fakes::FakeStore>,
+        pub store: std::sync::Arc<crate::kept::Kept>,
+        pub drives: std::sync::Arc<flume_fakes::FakeDriveStores>,
         pub drive: std::sync::Arc<flume_fakes::FakeDriveStore>,
         pub agent: std::sync::Arc<flume_fakes::FakeAgent>,
         pub terminal: std::sync::Arc<flume_fakes::FakeTerminal>,
@@ -1555,14 +1588,18 @@ pub(crate) mod tests {
             resolver.bind_merge_queue("queue", queue.clone());
             resolver.bind_agent("agent", agent.clone());
             resolver.with_terminal("fake", terminal.clone());
+            let drive = Arc::new(FakeDriveStore::default());
+            let drives = Arc::new(FakeDriveStores::with_local(drive.clone()));
+            let store = crate::kept::Kept::new(FakeStore::default(), drives.clone(), host.clone());
             World {
                 history: Arc::new(FakeHistory::new(git.clone())),
                 fetcher: Arc::new(FakeFetcher::new(git.clone(), host.clone())),
                 git,
                 queue,
                 host,
-                store: Arc::new(FakeStore::default()),
-                drive: Arc::new(FakeDriveStore::default()),
+                store: Arc::new(store),
+                drives,
+                drive,
                 agent,
                 terminal,
                 telemetry: Arc::new(FakeTelemetry::default()),
@@ -1578,7 +1615,7 @@ pub(crate) mod tests {
                 self.resolver.clone(),
                 self.terminal.clone(),
                 self.store.clone(),
-                std::sync::Arc::new(flume_fakes::FakeDriveStores::with_local(self.drive.clone())),
+                self.drives.clone(),
                 self.history.clone(),
                 self.host.clone(),
                 crate::Defaults {
@@ -1589,6 +1626,7 @@ pub(crate) mod tests {
                     send_backs: 2,
                 },
             )
+            .with_held_states(self.store.states())
             .with_fetcher(self.fetcher.clone())
             .with_telemetry(self.telemetry.clone())
         }
@@ -1978,7 +2016,6 @@ pub(crate) mod tests {
             on_it.place.branch = format!("fix/{n}");
             on_it.place.base = branch;
             for state in [base, on_it] {
-                let state = crate::tests::seeded(&world.drive, state);
                 world.store.put(&state.place.id.clone(), state);
             }
         }
@@ -2050,7 +2087,6 @@ pub(crate) mod tests {
             waits.place.name = name.into();
             waits.place.stream.name = "work".into();
             waits.stages[0].state = StageState::EndedShort;
-            let waits = crate::tests::seeded(&world.drive, waits);
             world.store.put(&waits.place.id.clone(), waits);
         }
         world.telemetry.clear();

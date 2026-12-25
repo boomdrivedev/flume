@@ -843,7 +843,7 @@ type Writes = std::sync::Arc<std::sync::Mutex<Vec<(usize, bool)>>>;
 /// Arms the world's store's next write to record [`Writes`], and the one
 /// after it.
 fn watch(
-    store: std::sync::Arc<flume_fakes::FakeStore>,
+    store: std::sync::Arc<crate::kept::Kept>,
     drive: std::sync::Arc<flume_fakes::FakeDriveStore>,
     id: PlaceId,
     seen: Writes,
@@ -1218,7 +1218,7 @@ fn the_runs_words(_: &()) -> Outcome {
     let id = launched_update(&world, "a")?;
     world.settle(&id);
     let held = world.held(&id).ok_or("the place holds no state")?;
-    let document = serde_json::to_string(&HeldDocument::of(&held)).unwrap_or_default();
+    let document = serde_json::to_string(&held).unwrap_or_default();
     let prompts: Vec<String> = held
         .stages
         .iter()
@@ -1276,7 +1276,7 @@ fn parameters_kept_whole(_: &()) -> Outcome {
         Some(path.as_str()),
         "the place records the file's path"
     );
-    let document = serde_json::to_string(&HeldDocument::of(&held)).unwrap_or_default();
+    let document = serde_json::to_string(&held).unwrap_or_default();
     for line in text.lines() {
         ensure!(
             !document.contains(line),

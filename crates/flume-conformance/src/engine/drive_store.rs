@@ -22,9 +22,10 @@ use super::selected::{
 use super::settling::{fix_begun, write_change};
 use super::world::{kind, launch, launched, refused, stage, World, CALLER, REPOSITORY};
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::drive::{self, held_places};
+use flume_core::drive;
 use flume_core::{Answer, Answering, PlaceStatus, Retry};
-use flume_fakes::{FakeAgent, FakeDriveStore, FakeDriveStores, FakeStore, FakeTerminal, Plan};
+use crate::kept::Kept;
+use flume_fakes::{FakeAgent, FakeDriveStore, FakeDriveStores, FakeTerminal, Plan};
 use flume_seams::*;
 use std::sync::{Arc, Mutex};
 
@@ -241,11 +242,6 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_sessions_start_the_store_refuses,
         },
         Scenario {
-            name: "drive store: a run committed whose start was never written leaves the stall's stop-short and the line's run those of the stage's current start",
-            cites: &["48", "102", "130"],
-            run: a_run_never_written,
-        },
-        Scenario {
             name: "drive store: a resume of a hibernated stage goes on with its run, and the store holds one run of it",
             cites: &["48", "213"],
             run: a_resume_holds_one_run,
@@ -456,6 +452,27 @@ fn names(committed: &[Vec<Event>]) -> Vec<&'static str> {
     committed.iter().flatten().map(Event::name).collect()
 }
 
+/// A place's end as its phase gives it. For a phase that is over, gone or
+/// tidied, it gives why the work is over and the commit that landed. It is
+/// none for a phase that is making or live. A phase holds no time of its
+/// end, so the end's time is blank
+/// (each-place-is-a-state-machine-built-from-its-events).
+fn ended_of_phase(phase: &Phase) -> Option<EndedFacts> {
+    let over = match phase {
+        Phase::Making { .. } | Phase::Live => return None,
+        Phase::Over { over, .. } | Phase::Gone { over, .. } | Phase::Tidied { over, .. } => over,
+    };
+    let commit = match over {
+        Over::Landed { commit } => Some(commit.0.clone()),
+        Over::Dropped | Over::Done => None,
+    };
+    Some(EndedFacts {
+        outcome: over.word().to_string(),
+        commit,
+        ended_at: String::new(),
+    })
+}
+
 /// What status gives of a place, read for the store: the facts its
 /// answer gives of the place, by its `store_id`, so a reader of `flume
 /// status` and of the store can hold the two alike: each stage with a run
@@ -485,7 +502,7 @@ pub fn facts_of_status(status: &PlaceStatus) -> Option<(String, PlaceFacts)> {
     };
     let mut facts = PlaceFacts::launched(id, None, launch);
     facts.stream = Some(status.stream.name.clone());
-    facts.ended = drive::ended_of_phase(&status.phase);
+    facts.ended = ended_of_phase(&status.phase);
     facts.priority = Some(status.priority);
     if matches!(status.phase, Phase::Making { .. } | Phase::Live) {
         facts.waits = status
@@ -715,9 +732,8 @@ fn status_places(world: &World) -> Result<Vec<(String, PlaceFacts)>, String> {
         .map(|(_, (drive, facts))| (facts.id.clone(), drive.clone()))
         .collect();
     Ok(
-        held_places(read.into_iter().map(|(phase, (_, facts))| (phase, facts)))
-            .into_values()
-            .map(|facts| (drives[&facts.id].clone(), facts))
+        read.into_iter()
+            .map(|(_, (_, facts))| (drives[&facts.id].clone(), facts))
             .collect(),
     )
 }
@@ -1577,7 +1593,7 @@ fn arm(world: &World, id: PlaceId, name: &'static str, seen: Seen) {
 
 /// [`arm`] over the fakes it was armed over.
 fn rearm(
-    fakes: (Arc<FakeStore>, Arc<FakeDriveStore>, Arc<FakeTerminal>),
+    fakes: (Arc<Kept>, Arc<FakeDriveStore>, Arc<FakeTerminal>),
     id: PlaceId,
     name: &'static str,
     seen: Seen,
@@ -2258,43 +2274,6 @@ fn a_sessions_start_the_store_refuses(_: &()) -> Outcome {
     world.drive.refuse_holding(V8_STAGE_STARTED, None);
     world.settle(&id);
     started_again(&world, 0, &one_place(&world.drive)?, "main.work#1/1", &[])
-}
-
-fn a_run_never_written(_: &()) -> Outcome {
-    let world = World::new();
-    let id = fix_asking(&world, "one")?;
-    let held = world.held(&id).ok_or("the place holds no state")?;
-    // Run 2 of code committed, as a start does before a write that never
-    // lands, by a moved version or a crash.
-    let at = world.host.now();
-    let run = drive::run_id_of("a start never written", at);
-    let started = drive::started_of(&held, "code", 2, &run, at).ok_or("no trace")?;
-    world.drive.commit(&[started])?;
-    let status = world.status(&id)?;
-    ensure_eq!(
-        status.stages.first().map(|stage| stage.starts),
-        Some(2),
-        "code's count of runs, as status joins it"
-    );
-    let line = world.engine().line(&id, None).ok_or("no line")?;
-    ensure_eq!(line.run, Some(1), "the line's run");
-    world.host.advance(held.stall_after + 1);
-    world.settle(&id);
-    let held = world.held(&id).ok_or("the place holds no state")?;
-    let stop_short = held
-        .ends
-        .iter()
-        .find_map(|end| match &end.of {
-            EndOf::Stall { stop_short, .. } => Some(stop_short.clone()),
-            _ => None,
-        })
-        .ok_or("the place did not stall")?;
-    ensure_eq!(
-        stop_short.and_then(|stop_short| stop_short.words),
-        Some(ASKED.to_string()),
-        "the stop-short the stall waits on"
-    );
-    Ok(())
 }
 
 fn a_resume_holds_one_run(_: &()) -> Outcome {
