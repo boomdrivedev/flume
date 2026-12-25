@@ -48,7 +48,7 @@ Flume SHALL write each event of a drive's store and of the store of the host thr
 
 ### Requirement: The writer refuses a host path
 
-The writer SHALL refuse a turn whose event of a drive holds an absolute path of a computer or a path from a home folder, and SHALL name the event and the field. An event of the store of the host SHALL hold a path only in a field that its schema types as a host path.
+From version 10 on, the writer SHALL refuse a turn whose event of a drive holds an absolute path of a computer or a path from a home folder, and SHALL name the event and the field. An event of the store of the host SHALL hold a path only in a field that its schema types as a host path.
 
 #### Scenario: A path in an event of a drive
 - **WHEN** the unit test `the_writer_refuses_a_path` writes events whose fields hold `/Users/a/atlas`, `~/atlas` and `file:///srv/atlas`
@@ -60,7 +60,7 @@ The writer SHALL refuse a turn whose event of a drive holds an absolute path of 
 
 ### Requirement: The writer refuses a secret
 
-The writer SHALL refuse a turn whose event holds the secret of a start or a value shaped as a credential, in either store. The refusal SHALL name the event and the field and SHALL NOT repeat the value.
+From version 10 on, the writer SHALL refuse a turn whose event holds the secret of a start or a value shaped as a credential, in either store. The refusal SHALL name the event and the field and SHALL NOT repeat the value.
 
 #### Scenario: A secret in an event
 - **WHEN** the unit test `the_writer_refuses_a_secret` writes an event with a live start's secret in its words, and one with a token of a known form
@@ -76,11 +76,27 @@ The writer SHALL refuse a turn whose cause, the id of what the turn comes from, 
 
 ### Requirement: Outside words are cleaned before they are decided on
 
-Flume SHALL replace each host path and each secret in words that come from a person, an agent or a tool before it decides on them. Where that changed the words, or they are over 8000 characters, it SHALL keep the whole text: an event of version 10 SHALL name a file of the place by its fingerprint, and for an event of an earlier version the place's document SHALL hold it. Words so cleaned SHALL always pass the writer.
+Flume SHALL replace each host path and each secret in words that come from a person, an agent or a tool before it decides on them for an event of version 10. Where that changed the words, or they are over 8000 characters, the event SHALL name a file of the place that holds the whole text by its fingerprint. Words so cleaned SHALL always pass the writer.
 
 #### Scenario: Any words
 - **WHEN** the property test `cleaned_words_always_pass_the_writer` draws texts that hold paths, secrets and long lines
 - **THEN** the writer takes each text once cleaned
+
+### Requirement: An event of an earlier version keeps its words
+
+An event of an earlier version, `v4.Delivery` among them, SHALL keep its words as they were written, and the place's document SHALL keep no second copy for it.
+
+#### Scenario: A message with a path
+- **WHEN** the unit test `a_message_with_a_path_arrives_as_it_was_sent` messages a place with words that hold a path of the computer
+- **THEN** its `v4.Delivery` holds the words byte for byte
+
+### Requirement: A request with a secret is refused
+
+Flume SHALL refuse a launch, a message, a retry and an answer whose words hold the secret of a start or a value shaped as a credential, before it writes anything. The refusal SHALL reach the asker and SHALL NOT repeat the value. Flume SHALL never refuse the end of a stage for its words.
+
+#### Scenario: Words with a token
+- **WHEN** the unit test `a_request_with_a_secret_is_refused_and_nothing_is_written` asks each of these with a token of a known form in its words, and a message with a start's secret
+- **THEN** each is refused, no refusal holds the value, and no store and no document changed
 
 ### Requirement: A material is written once
 

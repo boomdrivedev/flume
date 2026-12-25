@@ -104,17 +104,17 @@ It checks a turn in this order, and writes all of it or nothing:
 
 1. **Repeat.** The store that the turn writes last holds the turn's `cause` already: the asker gets the first turn's events, and nothing is written or started. A launch, an act's end, a run and a question have an id of their own too, which today's guard `Places::admit` holds.
 2. **Store.** Each event belongs to the store that it goes to.
-3. **Path.** No string of a drive's event is or holds an absolute path, a path from `~` or a `file:` address. In an event of the host's store only a field of the type `host_path` may.
-4. **Secret.** No string holds a live start's secret, or is shaped as a credential by the check that own settings use today (`shaped_as_credential`). A revision, an id and a fingerprint are checked by their own type and pass over this one, since a long id can look like a token.
+3. **Path**, from version 10 on. No string of a drive's event is or holds an absolute path, a path from `~` or a `file:` address. In an event of the host's store only a field of the type `host_path` may.
+4. **Secret**, from version 10 on. No string holds a live start's secret, or is shaped as a credential by the check that own settings use today (`shaped_as_credential`). A revision, an id and a fingerprint are checked by their own type and pass over this one, since a long id can look like a token.
 5. **Shape.** The event fits its generated type.
 
 A turn that records an end holds the end's delivery event too, as today's write does, in the newest form that Flume writes by then.
 
 An outcome must be recorded, so it must not meet a refusal. For that, all words from outside go through `clean` before `decide` sees them. It replaces the place's folder with `<place>`, the clone's with `<repository>`, the home folder with `<home>`, each other absolute path with `<path>`, and each secret with `<secret>`. `clean` and the writer's check use one pattern, and a property test holds that cleaned words always pass.
 
-The words of a person or an agent may be needed as written, for instance in a prompt. The type `text` of version 10 holds the cleaned words, and the fingerprint of a material with the whole text where the two differ. An event that is still written in today's form, such as `v1.QuestionAsked`, holds the cleaned words alone, and the document keeps the whole text until that fact moves.
+The words of a person or an agent may be needed as written, for instance in a prompt. The type `text` of version 10 holds the cleaned words, and the fingerprint of a material with the whole text where the two differ. An event of an earlier version, such as `v1.QuestionAsked`, keeps its words as they were written, byte for byte, and the document keeps no second copy for it. So does `v4.Delivery` for good: version 10 does not replace it, and it is a message's one home.
 
-A request whose words hold a secret is refused before it reaches the queue, so that the secret reaches no file either.
+A request whose words hold a secret is refused before it reaches the queue, so that the secret reaches no file either. A message is such a request, and so are a launch's brief, a retry's words and an answer. The refusal tells the asker, and does not repeat the value. The end of a stage is never refused for its words.
 
 ### 4. Materials
 
@@ -204,7 +204,7 @@ Each act has one kind, one event before it and one after it. The event before it
 | `run_setup` | runs the repository's setup steps | 60 min | says not done: the steps run again, which each step must stand |
 | `open_agent` | opens a terminal and starts an agent or a command | 150 s | the terminal seam reads the tab by the start's name and secret |
 | `close_agent` | ends an agent | 60 s | the agent seam reads whether it lives |
-| `hand_words` | gives an agent words | the asker's limit, else 10 min | the agent's own record says whether it received them |
+| `hand_words` | hands an agent its prompt or an answer | the asker's limit, else 10 min | the agent's own record says whether it received them |
 | `end_processes` | ends what a start left running | 60 s | the host reads the processes of the start's scope |
 | `submit` | gives the branch to the merge queue | 10 min | the merge queue's entries for the branch, by request |
 | `withdraw` | takes the submission back | 60 s | the merge queue's entry |
@@ -454,7 +454,7 @@ What `decide` does with an act's end. "Tried again" and "sent once more" begin a
 | `run_setup` | `ReadinessStepFinished` for each step, room | the steps, and a wait on the caller | does it again |
 | `open_agent` | `AgentOpened`, `hand_words` | `StageEnded` as never begun, room given back | as above |
 | `close_agent` | what asked for it: `StageStopped`, `StageHibernated`, a fresh run, or the tidy | the stage stays as it is, and the asker gets the words | as above |
-| `hand_words` | `PromptReceived`, `MessageReceived` or `AnswerReceived` | sent once more, then `StageEnded` as never begun for a prompt, else the asker gets the words | "cannot tell" sends nothing again |
+| `hand_words` | `PromptReceived` or `AnswerReceived` | sent once more, then `StageEnded` as never begun for a prompt, else the asker gets the words | "cannot tell" sends nothing again |
 | `submit` | `SubmissionQueued` | `SubmissionBlocked`, and a wait on the caller | as above |
 | `take_base` | `TakeQueued` | `TakeEnded` as failed | as above |
 | `launch_place` | `FixLaunched` | tried again at the next settle | as above |
@@ -808,9 +808,9 @@ Tests with the prefix `reads_back_` commit the event to a scratch store, build t
 | 332 | `SubmissionHeld.earlier` | event of the drive's store | SubmissionQueued.submission, .entry; SubmissionEnded.submission | 4 | `reads_back_submission_queued` |
 | 333 | `SubmissionHeld.request_read` | worked out at the read | SubmissionQueued.at, and the time of the last look, which flume host keeps while it runs | 4 | `works_out_submission_held_request_read` |
 | 334 | `EndOf.Submission.earlier` | worked out at the read | a SubmissionQueued after the one that ended | 4 | `works_out_end_of_submission_earlier` |
-| 335 | `EndOf.BranchHeld.branch` | event of the drive's store | WaitBegan.branch_hold (its branch) | 6 | `reads_back_wait_began` |
-| 336 | `EndOf.BranchHeld.check` | event of the drive's store | WaitBegan.branch_hold (its check) | 6 | `reads_back_wait_began` |
-| 337 | `EndOf.BranchHeld.file` | event of the drive's store | WaitBegan.branch_hold (its file) | 6 | `reads_back_wait_began` |
+| 335 | `EndOf.BranchHeld.branch` | event of the drive's store | WaitBegan.blocked_branch (its branch) | 6 | `reads_back_wait_began` |
+| 336 | `EndOf.BranchHeld.check` | event of the drive's store | WaitBegan.blocked_branch (its check) | 6 | `reads_back_wait_began` |
+| 337 | `EndOf.BranchHeld.file` | event of the drive's store | WaitBegan.blocked_branch (its path) | 6 | `reads_back_wait_began` |
 | 338 | `EndOf.BranchHeld.since` | event of the drive's store | WaitBegan.since_at | 6 | `reads_back_wait_began` |
 | 322 | `HeldState.named_work` | event of the drive's store | WaitBegan.wait, .on (work); WaitEnded.wait | 6 | `reads_back_a_wait_on_work` |
 | 323 | `NamedWork.work` | event of the drive's store | WaitBegan.work | 6 | `reads_back_a_wait_on_work` |
@@ -948,7 +948,7 @@ The last column is only for the group's branch. Main gets the group whole, so a 
 | `WorkSentBack` | `stage: stage?`, `source: sent_back_source`, `count: int`, `words: text?` | 2 | no | It counts too few rounds of fixes, and goes past the limit. |
 | `RoomWaitBegan` | `stage: stage`, `words: text`, `carry: carry?` | 2 | no | It shows a stage that waits for room as one that does nothing, and drops the conversation that it carries. |
 | `RoomWaitEnded` | `stage: stage` | 2 | no | It keeps the stage in the line for room, and gives it room twice. |
-| `WaitBegan` | `wait: wait_id`, `on: wait_on`, `work: work?`, `question: question_id?`, `stage: stage?`, `run_id: run_id?`, `move: move?`, `since_at: time`, `words: text?`, `tasks: [own_task]`, `entries: [entry]`, `contest: contest?`, `round_from: int?`, `origin: name?` | 4 | no | It shows a place that waits as one that does nothing, and cannot say on what it waits. |
+| `WaitBegan` | `wait: wait_id`, `on: wait_on`, `work: work?`, `question: question_id?`, `stage: stage?`, `run_id: run_id?`, `move: move?`, `since_at: time`, `words: text?`, `tasks: [own_task]`, `entries: [entry]`, `contest: contest?`, `blocked_branch: blocked_branch?`, `round_from: int?`, `origin: name?` | 4 | no | It shows a place that waits as one that does nothing, and cannot say on what it waits. |
 | `WaitChanged` | `wait: wait_id`, `words: text?`, `waiting: int?`, `entries: [entry]` | 6 | no | It names the wrong work as what the place waits on. |
 | `WaitEnded` | `wait: wait_id`, `work_end: work_end?`, `taken: int?` | 4 | no | It shows a wait that is over, and does not move the place on. |
 | `StageRefused` | `stage: stage`, `part: name?`, `setting: name?`, `words: text` | 2 | no | It tries a start again and again that cannot begin. |
@@ -974,8 +974,6 @@ The last column is only for the group's branch. Main gets the group whole, so a 
 | `SessionClosed` | `run_id: run_id`, `by: closed_by` | 2 | no | It sends an answer to an agent that is gone. |
 | `StageHibernated` | `run_id: run_id`, `why: hibernated_by` | 2 | no | It shows a kept conversation as lost. |
 | `StageResumed` | `run_id: run_id`, `resume: int`, `by: resumed_by` | 2 | no | It shows a conversation that works as one that sleeps, and resumes it twice. |
-| `MessageSent` | `message: message_id`, `run_id: run_id`, `resume: int`, `words: text`, `by: address?` | 2 | no | It cannot say what the agent was told. |
-| `MessageReceived` | `message: message_id` | 2 | no | It sends the message again. |
 | `AnswerReceived` | `question: question_id`, `run_id: run_id`, `act: answer_act`, `key: end_key?`, `words: text`, `waits: [work]`, `by: address?`, `sent_at: time?`, `counted: counted` | 2 | no | It holds the stage as waiting on an answer that the agent has. |
 | `SubmissionRequested` | none of its own | 4 | no | It never hands the work to the merge queue. |
 | `SubmissionQueued` | `act: act_id`, `submission: int`, `entry: entry_id?`, `request: name?`, `previous_entry: entry_id?` | 4 | no | It submits the same work again. |
@@ -1052,10 +1050,6 @@ After a restart the telemetry goes on with the same ids, so no trace has a gap. 
 
 An id that a place's document holds is not carried over: a span that is open at the switch ends there.
 
-### What version 10 still needs
-
-Rows 335 to 337 read a field that the list above does not have: `WaitBegan.branch_hold`, optional, an object of `branch: branch`, `check: name` and `file: text`, the file's path in its repository. It says which branch the merge queue holds, and on which check and file, for a wait `on` `merge_queue`. Change 6 is the first to write it.
-
 ### The types of the fields
 
 | type | form | in |
@@ -1071,6 +1065,7 @@ Rows 335 to 337 read a field that the list above does not have: `WaitBegan.branc
 | `answered_by` | one of `person`, `agent` | drive |
 | `base_source` | one of `merge_queue`, `origin`, `no_origin`, `origin_lacks` | drive |
 | `binding` | object: `place: name?`, `change: name?`, `merge_queue: name?`, `claims: name?` | drive |
+| `blocked_branch` | object of `branch: branch`, `check: name`, `path: text` | drive |
 | `bool` | true or false | both |
 | `branch` | string, 1 to 300, `^[^/\r\n][^\r\n]*$`; in the store of the host `^[^\r\n]+$` | both |
 | `carry` | object: `run_id: run_id`, `resume: int`, `cause: carry_cause`, `carried: bool`, `words: text?`, `resumed_by: resumed_by?` | drive |
@@ -1106,7 +1101,6 @@ Rows 335 to 337 read a field that the list above does not have: `WaitBegan.branc
 | `landing_of` | one of `submission`, `take` | both |
 | `launch_id` | string, 1 to 64, `^[A-Za-z0-9_-]+$` | drive |
 | `lease` | object: `launch: launch_id`, `number: count` | drive |
-| `message_id` | string, `^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$` | drive |
 | `move` | one of `answer`, `retry`, `drop` | both |
 | `move_id` | string, `^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$` | drive |
 | `name` | string, 1 to 200, `^[^/\r\n][^\r\n]*$`; in the store of the host `^[^\r\n]+$` | both |
@@ -1158,6 +1152,7 @@ Rows 335 to 337 read a field that the list above does not have: `WaitBegan.branc
 
 `x?` is `x` or null. "Drive" is version 10 of `flume`, "computer" is `flume-host-store`. What the forms do not say:
 
+- `blocked_branch` says which branch the merge queue holds, and on which check and which file, by its path in its repository. It is null for each wait that is not `on` `merge_queue`. Change 6 is the first to write it (rows 335 to 337).
 - `file` is a material's fingerprint. A material that an event of no place names is in `materials/` of the state folder, and goes once no event that stands names it.
 - `text` holds cleaned words, and `file` where the whole text differs. `words` alone is cleaned too.
 - `token` is the random part of the place's delivery keys. It opens nothing.
