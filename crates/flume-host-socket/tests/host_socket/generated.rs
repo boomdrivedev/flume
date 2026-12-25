@@ -1,5 +1,5 @@
-//! The generated Rust is what weir's generator writes from the version
-//! folders of the pinned copy of the published schemas, decided by the one
+//! The generated Rust is what weir's generator writes from the socket's
+//! folder of the pinned copy of the published schemas, decided by the one
 //! check `host-socket:schema-generated` runs in the gate, which this test
 //! takes from the example's own file, so the gate needs no `weir` binary
 //! and no Node (each-stores-events-have-one-schema-and-one-generator,
@@ -22,12 +22,10 @@ fn scratch(name: &str) -> PathBuf {
 }
 
 /// Each file of `rust` that differs from what weir writes from the pinned
-/// copy that the devenv shell names, by its name, with how; the version
-/// folders copied into the scratch folder `name`.
-fn differences(rust: &Path, name: &str) -> Vec<String> {
+/// copy that the devenv shell names, by its name, with how.
+fn differences(rust: &Path) -> Vec<String> {
     let value = std::env::var_os(check::VARIABLE);
-    let into = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
-    check::differences(value.as_deref(), rust, &into).unwrap_or_else(|why| panic!("{why}"))
+    check::differences(value.as_deref(), rust).unwrap_or_else(|why| panic!("{why}"))
 }
 
 /// host-socket-schema's "weir reads the schema", "Alike", "A file changed
@@ -35,10 +33,7 @@ fn differences(rust: &Path, name: &str) -> Vec<String> {
 #[test]
 fn the_generated_rust_is_what_weir_writes() {
     let generated = check::generated();
-    assert_eq!(
-        differences(&generated, "host-socket-generated-schema"),
-        Vec::<String>::new()
-    );
+    assert_eq!(differences(&generated), Vec::<String>::new());
 
     let mut files: Vec<String> = std::fs::read_dir(&generated)
         .expect("the generated folder")
@@ -70,7 +65,7 @@ fn the_generated_rust_is_what_weir_writes() {
         let last = bytes.len() - 1;
         bytes[last] = if bytes[last] == b'\n' { b' ' } else { b'\n' };
         std::fs::write(copy.join(changed), bytes).expect("a file changed");
-        let named = differences(&copy, &format!("host-socket-generated-schema-{changed}"));
+        let named = differences(&copy);
         assert_eq!(named.len(), 1, "{changed}: {named:?}");
         assert!(
             named[0].contains(changed) && named[0].contains("differs"),
@@ -81,24 +76,20 @@ fn the_generated_rust_is_what_weir_writes() {
 
 /// host-socket-schema's "No pinned copy named": the check, with
 /// `FLUME_PUBLISHED_SCHEMAS` given as unset and then as empty, fails
-/// naming the variable and the devenv shell, and copies and checks
-/// nothing.
+/// naming the variable and the devenv shell, and checks nothing; and so
+/// does the write, which writes nothing.
 #[test]
 fn the_check_names_the_variable_where_it_is_unset() {
     let generated = check::generated();
     for (case, value) in [("unset", None), ("empty", Some(OsStr::new("")))] {
-        let into = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-            .join(format!("host-socket-generated-variable-{case}"));
-        let _ = std::fs::remove_dir_all(&into);
-        let why = check::differences(value, &generated, &into)
+        let why = check::differences(value, &generated)
             .expect_err("a check with no pinned copy named fails");
         assert!(
             why.contains("FLUME_PUBLISHED_SCHEMAS") && why.contains("devenv shell"),
             "{case}: {why}"
         );
-        assert!(!into.exists(), "{case}: the check copied the schema");
-        let why = check::write(value, &into.join("rust"), &into)
-            .expect_err("a write with no pinned copy named fails");
+        let into = scratch(&format!("host-socket-generated-variable-{case}")).join("rust");
+        let why = check::write(value, &into).expect_err("a write with no pinned copy named fails");
         assert!(why.contains("FLUME_PUBLISHED_SCHEMAS"), "{case}: {why}");
         assert!(!into.exists(), "{case}: the write wrote");
     }

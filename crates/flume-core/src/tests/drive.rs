@@ -133,14 +133,25 @@ fn a_places_facts_are_its_held_states() {
     );
 }
 
+/// The place's facts launched in `default` at priority 0, which the facts
+/// of a held state leave out of its launch.
+fn streamed(mut place: PlaceFacts) -> PlaceFacts {
+    place.launch.stream = Some(DEFAULT_STREAM.into());
+    place.launch.priority = Some(0);
+    place
+}
+
 /// Every event that makes `place` in a store: its launch, its end, its
 /// stages' runs with their ends, and its questions with their answers.
 fn events_of(place: &PlaceFacts) -> Vec<Event> {
-    let mut events = vec![place.launched_event()];
+    let mut events: Vec<Event> = streamed(place.clone())
+        .launched_event()
+        .into_iter()
+        .collect();
     events.extend(place.ended_event());
     for stage in &place.stages {
         for run in &stage.runs {
-            events.push(place.started_event(&stage.name, run));
+            events.push(place.started_event(&stage.name, run, Runs::Agent));
             events.extend(run.ends.iter().map(|end| place.run_ended_event(run, end)));
         }
     }
@@ -377,7 +388,7 @@ fn stage_end(start: u32, state: StageState, end: StageEnd, read_at: Seconds) -> 
 
 /// The store holding the place of `document` as its launch made it.
 fn launched_store(document: &HeldState) -> Vec<PlaceFacts> {
-    Places::of(&[launched_of(document, false).expect("a launch")]).places()
+    Places::of(&[launched_of(document).expect("a launch")]).places()
 }
 
 #[test]
@@ -444,7 +455,7 @@ fn a_run_id_is_a_uuid_version_7() {
     let mut document = held();
     document.trace = Some(a_trace(ONE));
     let drive = flume_fakes::FakeDriveStore::default();
-    let mut events = vec![launched_of(&document, false).expect("a launch")];
+    let mut events = vec![launched_of(&document).expect("a launch")];
     events.extend(started_of(&document, "code", 1, &first, 1_764_494_400));
     events.extend(started_of(&document, "code", 2, &second, 1_764_494_500));
     assert_eq!(drive.commit(&events), Ok(3));
@@ -482,7 +493,7 @@ fn a_failed_end_is_committed_as_version_two() {
     // The fake drive store holds each to its version's schema, and takes
     // the run's start and its failed end.
     let drive = flume_fakes::FakeDriveStore::default();
-    let mut events = vec![launched_of(&document, false).expect("a launch")];
+    let mut events = vec![launched_of(&document).expect("a launch")];
     events.extend(started_of(
         &document,
         "main.move#1/1",
@@ -652,7 +663,7 @@ fn a_questions_id_is_a_uuid_version_7_of_its_time() {
     lost.key = key.into();
     assert_eq!(
         drive.commit(&[
-            place.launched_event(),
+            launched_of(&document).expect("the place's launch"),
             place.asked_event(stop_short),
             place.asked_event(&lost),
         ]),
@@ -802,7 +813,7 @@ fn a_hold_on_a_question_is_an_event_of_its_own() {
     let mut document = waiting(Waits::Lost, None);
     document.stages[0].state = StageState::Lost;
     let store = flume_fakes::FakeDriveStore::default();
-    store.seed(&[launched_of(&document, store.speaks(WAITS)).expect("a launch")]);
+    store.seed(&[launched_of(&document).expect("a launch")]);
     let first = asked_of(&bring_into_line(&store, &document));
     let (_, id, _, _) = first[0].clone();
     // A hold on the wait: its hold, by the question's id, and the moves
@@ -887,7 +898,7 @@ fn a_hold_on_a_question_is_an_event_of_its_own() {
 fn a_waits_new_words_are_an_event_of_their_own() {
     let mut document = waiting(Waits::Unready, Some("install: exit 1"));
     let store = flume_fakes::FakeDriveStore::default();
-    store.seed(&[launched_of(&document, store.speaks(WAITS)).expect("a launch")]);
+    store.seed(&[launched_of(&document).expect("a launch")]);
     let first = asked_of(&bring_into_line(&store, &document));
     let (_, id, _, _) = first[0].clone();
     // The same wait, read failing at another step: one change of its
@@ -1045,7 +1056,7 @@ fn a_questions_id_is_kept_as_its_moves_change() {
     let key = "stage/code/1/ended-short";
     let mut document = stopped_short();
     let store = flume_fakes::FakeDriveStore::default();
-    store.seed(&[launched_of(&document, store.speaks(WAITS)).expect("a launch")]);
+    store.seed(&[launched_of(&document).expect("a launch")]);
     let first = bring_into_line(&store, &document);
     let asked = asked_of(&first);
     assert_eq!(asked.len(), 1, "{first:?}");
@@ -1099,7 +1110,7 @@ fn a_wait_that_moved_on_takes_no_move() {
     let mut document = waiting(Waits::Lost, None);
     document.stages[0].state = StageState::Lost;
     let store = flume_fakes::FakeDriveStore::default();
-    store.seed(&[launched_of(&document, store.speaks(WAITS)).expect("a launch")]);
+    store.seed(&[launched_of(&document).expect("a launch")]);
     let first = asked_of(&bring_into_line(&store, &document));
     assert_eq!(first.len(), 1);
     let (_, id, _, _) = first[0].clone();
@@ -1136,7 +1147,6 @@ fn a_leased_places_events_name_its_lease() {
     let host = Arc::new(FakeHost::default());
     let drives = Arc::new(FakeDriveStores::default());
     let store = drives.open("drv-a");
-    store.speak(VERSIONS);
     let engine = crate::Engine::new(
         Arc::new(FakeResolver::new(Arc::new(FakeKinds::default()))),
         Arc::new(FakeTerminal::new(host.clone())),
@@ -1149,13 +1159,13 @@ fn a_leased_places_events_name_its_lease() {
     let mut document = held();
     document.place.drive = "drv-a".into();
     document.trace = Some(a_trace("0af7651916cd43dd8448eb211c80319c"));
-    let mut launched = facts_of_held(&document).expect("a place with a trace");
+    let mut launched = streamed(facts_of_held(&document).expect("a place with a trace"));
     let lease = LeaseFacts {
         launch: "c0ffee00-1234-4abc-9def-0123456789ab".into(),
         number: 3,
     };
     launched.lease = Some(lease.clone());
-    store.seed(&[launched.launched_event()]);
+    store.seed(&[launched.launched_event().expect("a launch in a stream")]);
     let named = serde_json::json!({ "launch": lease.launch, "number": 3 });
 
     let at = 1_764_494_400;
@@ -1199,7 +1209,7 @@ fn a_leased_places_events_name_its_lease() {
     // A place the store launched under no lease names none.
     let mut unleased = document.clone();
     unleased.trace = Some(a_trace("4bf92f3577b34da6a3ce929d0e0e4736"));
-    store.seed(&[facts_of_held(&unleased).expect("a place").launched_event()]);
+    store.seed(&[launched_of(&unleased).expect("a place")]);
     let events = engine.leased(&unleased, made.clone());
     assert!(leases_of(&events).iter().all(serde_json::Value::is_null));
 
@@ -1210,4 +1220,82 @@ fn a_leased_places_events_name_its_lease() {
     let events = engine.leased(&local, made);
     assert!(leases_of(&events).iter().all(serde_json::Value::is_null));
     assert_eq!(drives.local().log.calls().len(), reads);
+}
+
+/// drive-stores' "An agent's run" and "A command's run": a start of a stage
+/// whose session holds a command says it runs a command, and every other
+/// one that it runs an agent.
+#[test]
+fn a_runs_start_says_what_it_runs() {
+    let mut document = held();
+    document.trace = Some(a_trace("0af7651916cd43dd8448eb211c80319c"));
+    let runs = |document: &HeldState| {
+        let run_id = run_id_of("a secret", 1_764_494_400);
+        let started = started_of(document, "code", 1, &run_id, 1_764_494_400)
+            .expect("a start of a place with a trace");
+        assert_eq!(started.name(), name_of::<v8::StageStarted>());
+        started.args()["runs"].clone()
+    };
+    assert_eq!(runs(&document), "agent", "a stage of no session");
+    let session = |command: &[&str]| ChartSession {
+        stage: "main.move".into(),
+        entry: 1,
+        n: 1,
+        file: None,
+        declared: document.place.kind.stages[0].clone(),
+        command: command.iter().map(|word| word.to_string()).collect(),
+    };
+    let (agent, command) = (session(&[]), session(&["/repo/bin/move", "--level"]));
+    document.stages[0].session = Some(agent);
+    assert_eq!(runs(&document), "agent", "a session of an agent");
+    document.stages[0].session = Some(command);
+    assert_eq!(runs(&document), "command", "a session of a command");
+}
+
+/// drive-stores' "A launch refused before its place holds its stream and
+/// priority": the refused take's launch holds the offer's priority, and the
+/// offer's stream, else its drive's own, else `default`.
+#[test]
+fn a_refused_take_names_the_stream_it_would_have_asked() {
+    let world = crate::telemetry::tests::World::new();
+    world.host.set_attached_drives(&["drv-a"]);
+    world.host.name_drive("drv-a", "atlas");
+    let engine = world.engine();
+    let lease = LeaseFacts {
+        launch: "c0ffee00-1234-4abc-9def-0123456789ab".into(),
+        number: 1,
+    };
+    let asked = |drive: &str, stream: Option<&str>| {
+        let offer = OfferFacts {
+            launch: lease.launch.clone(),
+            offer: OfferedFacts {
+                lease: 1,
+                expires_at: "2026-12-24T10:00:00Z".into(),
+                repository: "acme/atlas".into(),
+                kind: "acme/review@1".into(),
+                name: "one".into(),
+                brief: "Review it.".into(),
+                base: None,
+                stream: stream.map(str::to_string),
+                priority: 4,
+                intent: None,
+                hold_submission: false,
+            },
+            lease: 1,
+            leases: vec![],
+        };
+        let place = "0af7651916cd43dd8448eb211c80319c";
+        let events = engine.refused_take(drive, &offer, place, &lease);
+        let names: Vec<&str> = events.iter().map(Event::name).collect();
+        assert_eq!(
+            names,
+            [name_of::<v3::PlaceLaunched>(), name_of::<v1::PlaceEnded>()]
+        );
+        let launch = events[0].args();
+        assert_eq!(launch["priority"], 4, "the offer's priority");
+        launch["stream"].clone()
+    };
+    assert_eq!(asked("drv-a", Some("work")), "work", "the offer's stream");
+    assert_eq!(asked("drv-a", None), "atlas", "the drive's own stream");
+    assert_eq!(asked("drv-b", None), "default", "no stream asked");
 }

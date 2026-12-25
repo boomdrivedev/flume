@@ -5164,7 +5164,6 @@ fn priority_of(world: &World, id: &PlaceId) -> Result<(i64, PriorityHeld), Strin
 
 fn a_priority_from_each_source(_: &()) -> Outcome {
     let world = World::new();
-    world.drive.speak(VERSIONS);
     let at = |name: &str, priority| -> Result<PlaceId, String> {
         launched(&world.engine.launch(&Launch {
             priority,

@@ -16,7 +16,6 @@
 //! holds is planned no more, so a settle repeated performs nothing twice
 //! (flume-runs-a-statechart-kind-on-the-familys-engine-and-decides-no-transition).
 
-use crate::start::Start;
 use crate::{atoms, Act, Answer, Engine, Step};
 use flume_seams::*;
 use std::collections::BTreeMap;
@@ -69,8 +68,9 @@ impl Engine {
     /// stepped, by its index: its prompt delivered, its beginning read, its
     /// end read, and its stop-short's agent let go once quiet, through the
     /// one dispatch by state, [`Engine::close_step`]; a session of a stage
-    /// that no longer works ended once quiet instead. A command stage's
-    /// session whose start flume's store refused starts again, and so does
+    /// that no longer works ended once quiet instead. A session, an agent's
+    /// or a command's, whose start flume's store refused with nothing
+    /// written of it starts again, and so does
     /// a session waiting on readiness a retry has since passed. True when
     /// it changed something.
     fn step_session(&self, id: &PlaceId, held: &HeldState, index: usize) -> bool {
@@ -81,15 +81,12 @@ impl Engine {
             .as_ref()
             .is_some_and(|session| !session.command.is_empty());
         let starts = match (stage.state, command) {
-            (StageState::NotReached, true) => stage.start.is_none(),
+            (StageState::NotReached, _) => stage.start.as_ref().is_none_or(StartHeld::exited),
             (StageState::WaitingOnReadiness, false) => held.readiness.failed().is_none(),
             _ => false,
         };
         if goes_on && starts {
-            return !matches!(
-                self.start_stage(id, index, crate::acts::untaken_words(stage)),
-                Start::NoPlace | Start::Lapsed(_) | Start::Holds(_)
-            );
+            return self.start_due(id, index, crate::start::due_words(stage));
         }
         if goes_on
             && !command

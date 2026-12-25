@@ -1897,6 +1897,7 @@ fn changes_held_state(event: &notify::Event, roots: &[PathBuf]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flume_conformance::seams::drive::launch_of;
     use weir_resident::kit::{self, Setup};
 
     /// Reads that give the answer that the test holds, and count themselves.
@@ -2746,7 +2747,7 @@ mod tests {
             };
             let local = Arc::new(flume_fakes::FakeDriveStore::new("flume_local"));
             local.seed(&[
-                place.launched_event(),
+                launch_of(&place),
                 pause.asked_event(),
                 pause.answered_event(&answer),
             ]);
@@ -2978,8 +2979,8 @@ mod tests {
                 branch: branch.into(),
                 base: "main".into(),
                 launched_at: "2026-11-30T09:15:00Z".into(),
-                stream: None,
-                priority: None,
+                stream: Some(flume_seams::DEFAULT_STREAM.into()),
+                priority: Some(0),
             },
         )
     }
@@ -2994,7 +2995,7 @@ mod tests {
         places: &[PlaceFacts],
     ) -> (Served, Arc<flume_fakes::FakeDriveStore>) {
         let store = Arc::new(flume_fakes::FakeDriveStore::new("flume_local"));
-        let launches: Vec<Event> = places.iter().map(PlaceFacts::launched_event).collect();
+        let launches: Vec<Event> = places.iter().map(launch_of).collect();
         store.seed(&launches);
         let held = Arc::new(Held::default());
         held.hold("local", store.clone());
@@ -3065,7 +3066,7 @@ mod tests {
     fn a_commit_ask_commits_through_the_open_store() {
         kit::run(Setup::default(), |kit| async move {
             let (served, store) = over_a_store(&kit, &[]);
-            let launch = a_place(ONE, "fix/one").launched_event();
+            let launch = launch_of(&a_place(ONE, "fix/one"));
             let ask = json!({"ask": "commit", "drive": "local", "events": [launch]});
             assert_eq!(answer(&served, &ask).await, Some(json!({ "committed": 1 })));
             assert_eq!(answer(&served, &ask).await, Some(json!({ "committed": 0 })));
@@ -3089,7 +3090,6 @@ mod tests {
     fn a_deliveries_ask_gives_the_stores_delivery_events() {
         kit::run(Setup::default(), |kit| async move {
             let (served, store) = over_a_store(&kit, &[a_place(ONE, "fix/one")]);
-            store.speak(flume_seams::VERSIONS);
             let weir_delivery::Recorded::Add(delivery) = weir_delivery::record(
                 &[],
                 "fix--one/0a1b2c3d/over/dropped",
@@ -3151,7 +3151,7 @@ mod tests {
         kit::run(Setup::default(), |kit| async move {
             let (served, store) = over_a_store(&kit, &[]);
             let mut place = a_place(ONE, "fix/one");
-            let launched = place.launched_event();
+            let launched = launch_of(&place);
             place.ended = Some(flume_seams::EndedFacts {
                 outcome: "dropped".into(),
                 commit: None,
@@ -3280,7 +3280,7 @@ mod tests {
                 started_at: "2026-12-05T09:20:00Z".into(),
                 ends: vec![],
             };
-            let started = place.started_event("main.move#1/1", &run);
+            let started = place.started_event("main.move#1/1", &run, flume_seams::Runs::Command);
             let failed = flume_seams::RunEndFacts {
                 end: 1,
                 outcome: "failed".into(),
@@ -3334,7 +3334,7 @@ mod tests {
                 .tasks()
                 .core(move || {
                     let drive = drives.store("local");
-                    let launch = [place.launched_event()];
+                    let launch = [launch_of(&place)];
                     (
                         drive.id().to_string(),
                         drive.commit(&launch),
@@ -3534,7 +3534,7 @@ mod tests {
                     ended_at: "2026-11-30T10:00:00Z".into(),
                 });
                 local.seed(&[
-                    place.launched_event(),
+                    launch_of(&place),
                     place.ended_event().expect("the place's end"),
                 ]);
             }

@@ -27,7 +27,7 @@ use super::stage_runs::east_and_west;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{Act, Answer, EndStatus, WaitFor, WaitingPlace, Waits};
-use flume_fakes::Plan;
+use flume_fakes::{every_version_but, Plan};
 use flume_seams::*;
 use std::sync::{Arc, Mutex};
 
@@ -429,7 +429,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_place_launched_twice,
         },
         Scenario {
-            name: "end delivery: a code end delivered while the store of its drive speaks versions 1 and 2 is given by status pending for ops with no delivery key and no expiry, the store taking no delivery's event, and once the store speaks version 4 and the place's next write commits its delivery status names its key and ops's confirmation of that key is taken (43, 56; weir 101, 102)",
+            name: "end delivery: a code end delivered while the store of its drive speaks every version but 4 is given by status pending for ops with no delivery key and no expiry, the store taking no delivery's event, and once the store speaks version 4 and the place's next write commits its delivery status names its key and ops's confirmation of that key is taken (43, 56; weir 101, 102)",
             cites: &["43", "56"],
             run: a_delivery_not_yet_recorded,
         },
@@ -4462,7 +4462,7 @@ fn logged(world: &World, start: &str) -> Vec<String> {
 fn a_delivery_not_yet_recorded(_: &()) -> Outcome {
     let world = World::new();
     world.queue.plan_submits(vec![Plan::Hold]);
-    world.drive.speak(&[1, 2]);
+    world.drive.speak(&every_version_but(DELIVERIES));
     let id = fix_for_ops(&world, "one")?;
     deliver_fix(&world, &id);
     world.settle(&id);
@@ -4490,7 +4490,7 @@ fn a_delivery_not_yet_recorded(_: &()) -> Outcome {
     );
     ensure_eq!(end.delivery, None, "the key status names, unrecorded");
     ensure_eq!(end.expires_at, None, "the expiry, unrecorded");
-    world.drive.speak(SPOKEN);
+    world.drive.speak(VERSIONS);
     world.settle(&id);
     let key = world
         .delivery_key("fix--one", "stage/code/1/delivered")

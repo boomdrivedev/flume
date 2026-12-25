@@ -228,7 +228,7 @@ impl Engine {
         {
             let _room = self.host.room();
             let order = self.queue().next_order();
-            self.update(id, |held| {
+            self.wait_or_due(id, index, |held| {
                 let Some(at) = held.index_of(identity) else {
                     return Step::Keep(());
                 };

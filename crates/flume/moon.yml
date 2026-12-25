@@ -23,8 +23,8 @@ tasks:
   # whole suite.
   test:
     script: 'cargo test -p flume'
-    inputs: ['/crates/flume/**/*', '/crates/flume-events/**/*', '/crates/flume-host-socket/**/*', '/crates/flume-seams/**/*', '/crates/flume-core/**/*', '/crates/flume-fakes/**/*', '/crates/flume-conformance/**/*', '/.config/flume.toml', '/plugins/claude/**/*', '/tests/git-fence.gitconfig', '/nix/tests/files/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast]
+    inputs: ['/crates/flume/**/*', '/crates/flume-events/**/*', '/crates/flume-host-socket/**/*', '/crates/flume-seams/**/*', '/crates/flume-core/**/*', '/crates/flume-fakes/**/*', '/crates/flume-conformance/**/*', '/.config/flume.toml', '/plugins/claude/**/*', '/tests/git-fence.gitconfig', '/nix/tests/files/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.yaml', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    tags: [check-fast, devenv]
     options: {runFromWorkspaceRoot: true}
   calls:
     command: 'cargo test -p flume --test calls'

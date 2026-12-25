@@ -7,7 +7,7 @@
 //! Each scenario runs update@1, the update ladder's kind: its move a
 //! command, and its fix a stage of one agent.
 
-use super::selected::{V1_STAGE_STARTED, V2_STAGE_ENDED};
+use super::selected::{V2_STAGE_ENDED, V8_STAGE_STARTED};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_seams::*;
@@ -237,7 +237,57 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["49", "51", "224"],
             run: a_stop_and_a_retry,
         },
+        Scenario {
+            name: "command stages: a command's start says it runs a command",
+            cites: &["102", "224"],
+            run: a_commands_start_says_it_runs_a_command,
+        },
     ]
+}
+
+/// drive-stores' "A command's run": a place whose first stage runs a
+/// command that exits 0 and whose second runs an agent holds the first's
+/// start `command` and the second's `agent`.
+fn a_commands_start_says_it_runs_a_command(_: &()) -> Outcome {
+    let world = World::new();
+    let on_to_the_fix = UPDATE.replacen(
+        r#"{ when = { final = "passed" }, to = "passed" }"#,
+        r#"{ when = { final = "passed" }, to = "fix" }"#,
+        1,
+    );
+    world.kinds.set_kinds(
+        REPOSITORY,
+        vec![update_of(
+            &on_to_the_fix,
+            command_stage(CommandProgram::Repository(MOVE.into()), &[], None),
+        )],
+    );
+    launched(&world.engine.launch(&update_launch("a", None)))?;
+    let id = World::id("update", "a");
+    launcher_says(&world, "a", 1, 1, true);
+    world.settle(&id);
+    exits(&world, "a", 1, 1, 0);
+    super::statecharts::settles(&world, &id, 3);
+    let starts: Vec<(String, String)> = world
+        .drive
+        .events()
+        .iter()
+        .filter(|event| event.name() == V8_STAGE_STARTED)
+        .map(|event| event.args())
+        .map(|start| {
+            let word = |field: &str| start[field].as_str().unwrap_or_default().to_string();
+            (word("stage"), word("runs"))
+        })
+        .collect();
+    ensure_eq!(
+        starts,
+        vec![
+            ("main.move#1/1".to_string(), "command".to_string()),
+            ("main.fix#1/1".to_string(), "agent".to_string()),
+        ],
+        "each run's start, with what it runs"
+    );
+    Ok(())
 }
 
 /// Each run of `main.move#1/1` the fake drive store took, by its number.
@@ -246,7 +296,7 @@ fn runs_committed(world: &World) -> Vec<i64> {
         .drive
         .events()
         .iter()
-        .filter(|event| event.name() == V1_STAGE_STARTED)
+        .filter(|event| event.name() == V8_STAGE_STARTED)
         .map(|event| event.args())
         .filter(|json| json["stage"] == "main.move#1/1")
         .filter_map(|json| json["run"].as_i64())
@@ -961,7 +1011,7 @@ fn the_runs_start(_: &()) -> Outcome {
         let started = drive
             .events()
             .iter()
-            .filter(|event| event.name() == V1_STAGE_STARTED)
+            .filter(|event| event.name() == V8_STAGE_STARTED)
             .count();
         *at_run.lock().expect("the count") = Some(started);
     });
@@ -1083,7 +1133,7 @@ fn the_runs_place_id(_: &()) -> Outcome {
         .drive
         .events()
         .iter()
-        .filter(|event| event.name() == V1_STAGE_STARTED)
+        .filter(|event| event.name() == V8_STAGE_STARTED)
         .filter(|event| event.args()["stage"] == "main.move#1/1")
         .filter_map(|event| event.place().map(str::to_string))
         .collect();

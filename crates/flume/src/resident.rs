@@ -2514,6 +2514,7 @@ fn hosted<Q: Subscribes>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flume_conformance::seams::drive::launch_of;
     use std::sync::Mutex;
 
     /// The order in which the host's start, each settle and each hold of
@@ -3455,8 +3456,7 @@ mod tests {
             let run = "019ad4a2-7c3e-7b10-8f2a-3c5d6e7f8a9b";
             let open = Arc::new(flume_fakes::FakeDriveStore::default());
             open.seed(&[
-                flume_core::drive::launched_of(&held, open.speaks(flume_core::drive::WAITS))
-                    .expect("a launch"),
+                flume_core::drive::launched_of(&held).expect("a launch"),
                 flume_core::drive::started_of(&held, "code", 1, run, 1_764_494_200).expect("a run"),
                 flume_core::drive::stage_ended_of(
                     &held,
@@ -3513,7 +3513,7 @@ mod tests {
                 from: 1_764_494_100,
                 ended: None,
             });
-            let launch = flume_core::drive::launched_of(&held, false).expect("a launch");
+            let launch = flume_core::drive::launched_of(&held).expect("a launch");
             let store = Arc::new(flume_fakes::FakeStore::default());
             store.put(&id, held);
             // Each status read builds the core once.
@@ -3592,8 +3592,8 @@ mod tests {
                 branch: "fix/one".into(),
                 base: "main".into(),
                 launched_at: "2026-12-03T09:15:00Z".into(),
-                stream: None,
-                priority: None,
+                stream: Some(flume_seams::DEFAULT_STREAM.into()),
+                priority: Some(0),
             },
         )
     }
@@ -3640,12 +3640,7 @@ mod tests {
             let asked = place.clone();
             let (committed, read) = kit
                 .tasks()
-                .core(move || {
-                    (
-                        drive.commit(&[asked.launched_event()]),
-                        drive.place(&asked.id),
-                    )
-                })
+                .core(move || (drive.commit(&[launch_of(&asked)]), drive.place(&asked.id)))
                 .await;
             assert_eq!(committed, Ok(1));
             assert_eq!(read, Ok(Some(place)));
@@ -4321,7 +4316,7 @@ mod tests {
                 .tasks()
                 .core(move || {
                     (
-                        store.commit(&[asked_place.launched_event()]),
+                        store.commit(&[launch_of(&asked_place)]),
                         store.place(&asked_place.id),
                     )
                 })
@@ -4378,7 +4373,7 @@ mod tests {
             let (launching, store) = (place.clone(), opened.store("drv-a"));
             let committed = kit
                 .tasks()
-                .core(move || store.commit(&[launching.launched_event()]))
+                .core(move || store.commit(&[launch_of(&launching)]))
                 .await;
             assert_eq!(committed, Ok(1));
 
@@ -4937,7 +4932,6 @@ mod tests {
         use weir_resident::kit::{self, Setup};
         kit::run(Setup::default(), |kit| async move {
             let (world, _, place) = a_lost_fix();
-            world.drive.speak(flume_seams::VERSIONS);
             let opened = Arc::new(Opened::default());
             opened.fill(flume_core::drive::LOCAL_DRIVE, Ok(world.drive.clone()));
             let lead = DriveLead::new(

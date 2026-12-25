@@ -5,32 +5,13 @@ The schema of flume host's socket: the public JSON Schema of the messages that f
 
 ## Requirements
 
-### Requirement: The socket's schema is one folder in a store's form
-
-The schema of flume host's socket SHALL be `sockets/flume-host/` of the copy of `boomdrivedev/schemas` that flume's devenv shell pins, the folder `FLUME_PUBLISHED_SCHEMAS` names: one folder for each version, each message one file `<Name>.schema.json` named `v<N>.<Name>` with its one permission, in weir's store form, and `marks.json`. flume SHALL hold no schema folder of the socket's own (`a-tool-builds-each-schema-only-from-its-pinned-set`).
-
-#### Scenario: weir reads the schema
-
-- **WHEN** the test `the_generated_rust_is_what_weir_writes` reads the version folders of the pinned copy's `sockets/flume-host/` through `weir_schema` in a store's form
-- **THEN** weir refuses nothing, and reads versions 1 to 8
-
-#### Scenario: No schema folder of flume's own
-
-- **WHEN** the test `the_crate_holds_no_schema_of_its_own` reads `crates/flume-host-socket/`
-- **THEN** it holds no `schema/` folder and no file whose name ends `.schema.json`
-
-#### Scenario: Each version the crate gives is marked stable
-
-- **WHEN** the test `each_version_the_crate_gives_is_marked_stable` reads `marks.json` of the pinned copy's `sockets/flume-host/`
-- **THEN** it marks each of versions 1 to 8 `stable` (`each-tool-offers-only-schema-versions-the-cloud-speaks`)
-
 ### Requirement: The socket's Rust is what weir's generator writes from its schema
 
-`crates/flume-host-socket/src/generated/` SHALL hold the Rust that `weir schema gen` writes from the pinned copy's version folders, byte for byte, at the revision of weir that flume's other weir crates take. `host-socket:schema-generated`, in the gate, SHALL fail naming each file that differs, is missing or names no version, and SHALL fail naming `FLUME_PUBLISHED_SCHEMAS` where it is unset (`each-stores-events-have-one-schema-and-one-generator`).
+`crates/flume-host-socket/src/generated/` SHALL hold the Rust that `weir schema gen` writes from the pinned copy's `sockets/flume-host/`, byte for byte, at the revision of weir that flume's other weir crates take. `host-socket:schema-generated`, in the gate, SHALL fail naming each file that differs, is missing or names no version, and SHALL fail naming `FLUME_PUBLISHED_SCHEMAS` where it is unset (`each-stores-events-have-one-schema-and-one-generator`).
 
 #### Scenario: Alike
 
-- **WHEN** the test `the_generated_rust_is_what_weir_writes` runs `weir_schema::check` with the pinned copy's version folders and the crate's Rust folder
+- **WHEN** the test `the_generated_rust_is_what_weir_writes` runs `weir_schema::check` with that folder and the crate's Rust folder
 - **THEN** it finds no difference
 
 #### Scenario: A file changed by hand
@@ -413,3 +394,17 @@ Version 8 SHALL hold two messages, which the cloud sends, each naming `boomdrive
 
 - **WHEN** the test `each_example_reads_through_its_type_and_its_schema` runs over the pinned copy
 - **THEN** `v8.DrivePhases` and `v8.Drives` each give an example, each passes its JSON Schema, and each comes back from its Rust type as the same JSON
+
+### Requirement: The socket's schema is the pinned set's folder
+
+The schema of flume host's socket SHALL be `sockets/flume-host/` of the copy of `boomdrivedev/schemas` that flume's devenv shell pins, the folder `FLUME_PUBLISHED_SCHEMAS` names: one folder for each version, each message one file `<Name>.schema.json` with its one permission, in weir's store form. weir SHALL read that folder as it stands. flume SHALL read no version's mark, and SHALL hold no schema folder of the socket's own (`a-tool-builds-each-schema-only-from-its-pinned-set`).
+
+#### Scenario: weir reads the schema
+
+- **WHEN** the test `the_generated_rust_is_what_weir_writes` reads the pinned copy's `sockets/flume-host/` through `weir_schema` in a store's form
+- **THEN** weir refuses nothing, and reads versions 1 to 8
+
+#### Scenario: No schema folder of flume's own
+
+- **WHEN** the test `the_crate_holds_no_schema_of_its_own` reads `crates/flume-host-socket/`
+- **THEN** it holds no `schema/` folder and no file whose name ends `.schema.json`

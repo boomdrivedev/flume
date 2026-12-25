@@ -1,0 +1,18 @@
+# A file of the published schemas gives each event and each message its one
+# permission under the key `x-permission`, and no other JSON file has the key.
+# So a JSON file of the tree that holds it is a schema of flume's own, which
+# flume keeps none of: it builds from the pinned copy that
+# FLUME_PUBLISHED_SCHEMAS names, and cloud owns each schema.
+id: own-schema
+language: Json
+severity: error
+message: a JSON file holds the key x-permission, as a schema of a store or a socket does
+note: |-
+  flume builds each schema only from its pinned copy of the published schemas
+  (a-tool-builds-each-schema-only-from-its-pinned-set). Read the schema from the
+  folder that FLUME_PUBLISHED_SCHEMAS names, and propose a change to it in cloud.
+rule:
+  kind: pair
+  has:
+    field: key
+    regex: '^"x-permission"$'

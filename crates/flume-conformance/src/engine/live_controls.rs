@@ -781,11 +781,10 @@ pub(super) fn reprioritised(world: &World, id: &str, place: &PlaceId, priority: 
     Ok(())
 }
 
-/// On a host of one agent whose store of local speaks every version, a fix
+/// On a host of one agent, a fix
 /// that runs and a fix `two` that waits for room, and a reprioritise of
 /// `two` to 7 asked: `two` and its id in flume's store.
 fn waiting_reprioritised(world: &World) -> Result<(PlaceId, String), String> {
-    world.drive.speak(VERSIONS);
     world.host.set_bound(Some(1));
     super::settling::fix_begun(world, "one")?;
     let two = super::settling::fix_begun(world, "two")?;
@@ -1059,14 +1058,13 @@ fn a_move_to_the_places_own_stream(_: &()) -> Outcome {
 }
 
 /// live-controls' "A waiting stage moved": `work` and `personal` at one
-/// agent each, the store speaking versions 1, 2 and 3; a fix's code runs
+/// agent each; a fix's code runs
 /// in `work` while a second fix's code waits for room in `work`, and a move
 /// of the second fix to `personal` is done. Its code starts in
 /// `personal`'s session while the first's runs on, and the store holds one
 /// wait of it, begun before the move and ended at its start.
 fn a_waiting_stage_moved_waits_in_the_new_stream(_: &()) -> Outcome {
     let world = World::new();
-    world.drive.speak(VERSIONS);
     work_and_personal(&world, Some(1));
     world.host.set_stream(
         "personal",
@@ -1252,10 +1250,9 @@ fn a_move_to_a_draining_stream(_: &()) -> Outcome {
 /// gives the place `work`.
 fn a_move_of_a_place_this_host_does_not_hold(_: &()) -> Outcome {
     let world = World::new();
-    world.drive.speak(VERSIONS);
     work_and_personal(&world, None);
     let place = "4bf92f3577b34da6a3ce929d0e0e4736";
-    elsewhere(&world, place, Some("work"), false)?;
+    elsewhere(&world, place, "work", false)?;
     ask(&world.drive, &[&move_to("ctl-move", place, "personal")])?;
     let done = answer(&world, LOCAL_DRIVE)?;
     ensure_eq!(done.left, vec!["ctl-move".to_string()], "the controls left");
@@ -1419,8 +1416,8 @@ fn a_moved_agents_stop_short_names_its_own_streams_role(_: &()) -> Outcome {
 
 /// A place that another host launched in flume's store of local, under the
 /// id `place`, which no document of this host's names: in `stream` at
-/// priority 0 where one is given, a launch of version 3, else of version 1.
-fn elsewhere(world: &World, place: &str, stream: Option<&str>, ended: bool) -> Outcome {
+/// priority 0.
+fn elsewhere(world: &World, place: &str, stream: &str, ended: bool) -> Outcome {
     let mut facts = PlaceFacts::launched(
         place,
         None,
@@ -1431,11 +1428,11 @@ fn elsewhere(world: &World, place: &str, stream: Option<&str>, ended: bool) -> O
             branch: "fix/elsewhere".into(),
             base: "main".into(),
             launched_at: "2026-12-11T08:00:00Z".into(),
-            stream: stream.map(str::to_string),
-            priority: stream.map(|_| 0),
+            stream: Some(stream.to_string()),
+            priority: Some(0),
         },
     );
-    let mut events = vec![facts.launched_event()];
+    let mut events: Vec<Event> = facts.launched_event().into_iter().collect();
     if ended {
         facts.ended = Some(EndedFacts {
             outcome: "dropped".into(),
@@ -1451,7 +1448,7 @@ fn elsewhere(world: &World, place: &str, stream: Option<&str>, ended: bool) -> O
 fn a_place_this_host_does_not_hold(_: &()) -> Outcome {
     let world = World::new();
     let place = "4bf92f3577b34da6a3ce929d0e0e4736";
-    elsewhere(&world, place, None, false)?;
+    elsewhere(&world, place, DEFAULT_STREAM, false)?;
     ask(
         &world.drive,
         &[&control(
@@ -1484,7 +1481,7 @@ fn a_place_whose_work_is_over(_: &()) -> Outcome {
     let world = World::new();
     work_and_personal(&world, None);
     let place = "4bf92f3577b34da6a3ce929d0e0e4736";
-    elsewhere(&world, place, None, true)?;
+    elsewhere(&world, place, DEFAULT_STREAM, true)?;
     ask(&world.drive, &[&move_to("ctl-move", place, "personal")])?;
     answer(&world, LOCAL_DRIVE)?;
     let answered = answer_of(&world.drive, "ctl-move", None)?;

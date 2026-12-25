@@ -587,8 +587,7 @@ mod tests {
                 ended: None,
             });
         }
-        let speaks = flume_seams::DriveStore::speaks(drive, crate::drive::WAITS);
-        let mut events = vec![crate::drive::launched_of(&held, speaks).expect("a launch")];
+        let mut events = vec![crate::drive::launched_of(&held).expect("a launch")];
         if let Phase::Over { over, .. } | Phase::Gone { over, .. } | Phase::Tidied { over, .. } =
             &held.phase
         {

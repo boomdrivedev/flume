@@ -298,8 +298,8 @@ impl World {
                 facts.launch
             })
         };
-        // A launch of version 3 holds the place's stream and priority, which
-        // the document's launch facts leave out.
+        // The store's launch holds the place's stream and priority, which the
+        // document's launch facts leave out.
         let unstreamed = |launch: &LaunchFacts| LaunchFacts {
             launched_at: String::new(),
             stream: None,
@@ -328,10 +328,7 @@ impl World {
         }
         let mut events = vec![];
         if stored.is_none() {
-            events.extend(flume_core::drive::launched_of(
-                &held,
-                drive.speaks(flume_core::drive::WAITS),
-            ));
+            events.extend(flume_core::drive::launched_of(&held));
         }
         if let (
             Phase::Over { over, .. } | Phase::Gone { over, .. } | Phase::Tidied { over, .. },

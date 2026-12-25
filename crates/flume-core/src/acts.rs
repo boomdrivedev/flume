@@ -795,7 +795,7 @@ impl Engine {
             .as_ref()
             .or(left.as_ref())
             .map(|_| self.queue().next_order());
-        self.update(place, |held| {
+        self.wait_or_due(place, index, |held| {
             match (&lost, &left, order) {
                 // A lost conversation's start waits to carry its
                 // conversation, as a spent agent's does.
@@ -2116,11 +2116,12 @@ pub(crate) fn asked(question: &str, answer: &str) -> String {
 /// kept open for its answer let go ended, or an agent the terminal brought
 /// back bare left in its pane, either lost with its terminal or its host.
 /// So does one that waits already to carry its last start's conversation
-/// as a lost one's, its earlier retry's.
+/// as a lost one's, its earlier retry's, or that stands not reached with
+/// that wait refused by the store.
 fn carries_lost(stage: &StageHeld) -> bool {
     match stage.state {
         StageState::Lost => true,
-        StageState::WaitingForRoom => stage
+        StageState::WaitingForRoom | StageState::NotReached => stage
             .room
             .as_ref()
             .and_then(|room| room.carry.as_ref())

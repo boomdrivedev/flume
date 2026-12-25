@@ -1822,9 +1822,25 @@ impl Engine {
         kind: &str,
         drive: &str,
     ) -> Result<StreamHeld, String> {
-        let stream = match &launch.stream {
+        self.stream_taken(
+            self.stream_asked(launch.stream.as_deref(), name, kind, drive),
+            drive,
+        )
+    }
+
+    /// The stream that a launch naming `asked`, or none, asks for, in
+    /// [`Engine::stream_of`]'s order, whether or not a place can take it: a
+    /// take that flume refuses holds it too.
+    pub(crate) fn stream_asked(
+        &self,
+        asked: Option<&str>,
+        name: &RepositoryName,
+        kind: &str,
+        drive: &str,
+    ) -> StreamHeld {
+        match asked {
             Some(name) => StreamHeld {
-                name: name.clone(),
+                name: name.to_string(),
                 from: StreamFrom::Launch,
                 selector: None,
                 control: None,
@@ -1849,8 +1865,7 @@ impl Engine {
                     selector: None,
                     control: None,
                 }),
-        };
-        self.stream_taken(stream, drive)
+        }
     }
 
     /// `stream`, where a place of the drive `drive` can take it: the one

@@ -42,7 +42,8 @@ tasks:
     inputs: ['/deny.toml', '/Cargo.toml', '/Cargo.lock', '/crates/*/Cargo.toml', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static, devenv]
     options: {runFromWorkspaceRoot: true}
-  # Only the files that the ast-grep rules list run git's calls to a remote.
+  # Only the files that the ast-grep rules list run git's calls to a remote,
+  # and no JSON file is a schema of flume's own.
   fence:
     command: 'sh check-fence.sh'
     inputs:
@@ -59,6 +60,7 @@ tasks:
       - '/**/*.js'
       - '/**/*.mjs'
       - '/**/*.py'
+      - '/**/*.json'
       - '!/**/.devenv/**/*'
       - '!/**/.devenv.flake.nix'
       - '!/**/devenv.local.nix'

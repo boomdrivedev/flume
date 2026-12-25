@@ -33,7 +33,7 @@ pub use agent::FakeAgent;
 pub use change::FakeChange;
 pub use claim_store::{FakeClaimStore, CLAIMS_REPOSITORY, KEPT_KINDS};
 pub use claims::FakeClaims;
-pub use drive::{FakeDriveStore, FakeDriveStores};
+pub use drive::{every_version_but, FakeDriveStore, FakeDriveStores};
 pub use fetcher::FakeFetcher;
 pub use gate::Gate;
 pub use git::{FakeGit, FakeHistory};

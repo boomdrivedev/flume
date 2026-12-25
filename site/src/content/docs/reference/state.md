@@ -118,7 +118,8 @@ and it holds no change against its base. Each
 
 A start commits its run, `StageStarted`, before flume opens its agent:
 its `run_id`, a UUID version 7, the stage's name, the run's number
-within its stage, and `started_at`. A resume goes on with its run and
+within its stage, `started_at`, and `runs`: `agent`, or `command` where
+the stage runs its kind's command. A resume goes on with its run and
 commits none. The write that records an end of a run commits the end,
 `StageEnded`, first: the run's id, the end's number within its run, its
 `outcome`, `delivered`, `ended-short`, `finished`, `lost` or
@@ -130,9 +131,9 @@ nothing, and the next settle reads the end again. The
 tables `stage_starts` and `stage_ends` hold them. A stuck stage, a
 submission, a stall, a drop and a done make no end of a run.
 
-Once flume's store speaks version 3 of its schema, it also holds each
-place's stream and priority. A launch's `PlaceLaunched` holds the
-place's `stream` and `priority`, whoever launched it. A caller's change
+The store also holds each place's stream and priority. A launch's
+`PlaceLaunched` holds the place's `stream` and `priority`, whoever
+launched it. A caller's change
 of a place's priority commits `PlacePriorityChanged`, the new
 `priority` and `changed_at`, before flume writes it. Where the store
 refuses the change, flume changes nothing and answers the store's
@@ -158,7 +159,7 @@ stopped with, and the retry's `words`. It leaves the document once a
 start of the stage began, or the stage is sent back or run again from an
 earlier one.
 
-The store of version 3 holds each wait for room of a stage too. The
+The store holds each wait for room of a stage too. The
 write that leaves a stage waiting for room commits `RoomWaitBegan`
 first: the stage, and `began_at`, when flume first read the wait. The
 write that takes the stage out of the wait commits `RoomWaitEnded`
@@ -170,29 +171,25 @@ or end, flume writes nothing, and the next settle reads the wait again.
 The table `room_waits` holds each wait, with its place, stage, begin and
 end.
 
-Until flume's store speaks version 3, a host commits none of these
-events: a launch commits `PlaceLaunched` of version 1, with no stream
-and no priority, a change of priority commits nothing, and no wait for
-room reaches the store.
-
-flume's store speaks versions 1, 2, 4 and 5 of its schema, as the cloud
-does. The cloud speaks version 3 too, but flume writes no event of it. So
-every host records each end's delivery, its hand-overs and its confirms in
-its drive's store, and each decline of an offer. Version 4 holds every
-delivery of an end, each hand-over of it, each confirm and each name a
-recipient has confirmed under, as the events `Delivery`, `Handover`,
-`Confirmation` and `Known`, each holding the fields that weir's delivery
-form spells and no other, `format` first, and none of them a number: a
-`Delivery` an end's or a message's delivery, under its `key`,
-`<kind>--<name>/<token>/<end key>` or `message/<address>/<token>`, to
-its `readers`, with its `message`, the end's one line as the inbox gives
-it but the command that confirms it, or the words sent, `recorded_at`
-and `expires_at`; a `Handover` one hand-over of it to a
-`reader`, `by` `notice`, `wait`, `inbox`, `session-start` or `message`,
-`at` a time; a `Confirmation` a reader's confirm of a delivery by its
-`key`, `at` a time; and a `Known` a `reader` that has confirmed under that
-name, with `known_at`. Times are RFC 3339 in UTC. They go into the store's
-event log and into no table.
+flume builds its store's schema from the published schemas of the
+Boomdrive cloud, their `stores/flume/`, at the commit that its release
+pins, and its store speaks every version that the commit holds. So every
+host records each launch, run and wait for room, each end's delivery,
+its hand-overs and its confirms in its drive's store, and each decline
+of an offer. Version 4 holds every delivery of an end, each hand-over of
+it, each confirm and each name a recipient has confirmed under, as the
+events `Delivery`, `Handover`, `Confirmation` and `Known`, each holding
+the fields that weir's delivery form spells and no other, `format`
+first, and none of them a number: a `Delivery` an end's or a message's
+delivery, under its `key`, `<kind>--<name>/<token>/<end key>` or
+`message/<address>/<token>`, to its `readers`, with its `message`, the
+end's one line as the inbox gives it but the command that confirms it,
+or the words sent, `recorded_at` and `expires_at`; a `Handover` one
+hand-over of it to a `reader`, `by` `notice`, `wait`, `inbox`,
+`session-start` or `message`, `at` a time; a `Confirmation` a reader's
+confirm of a delivery by its `key`, `at` a time; and a `Known` a
+`reader` that has confirmed under that name, with `known_at`. Times are
+RFC 3339 in UTC. They go into the store's event log and into no table.
 
 An end's delivery is an event of the store of its place's drive: the
 write that records the end commits its `Delivery` first, with the run's
@@ -388,22 +385,20 @@ not done, naming it.
 
 A control of a place is done by the host that holds the place's
 document, and answered once. A `reprioritise` sets the place's priority
-as `flume priority` does, committing `PlacePriorityChanged` first where
-the store speaks version 3. A `move` gives the place the stream asked
-for its later agents, from `move` and naming the control, and commits no
-event: the control and its done answer hold the move. The place's next
-stage starts in that stream, and its agent that runs stays where it
-opened. The move takes the check a launch's stream takes: one to a
-stream the host does not run, or to one that drains for the place's
-drive, is not done, naming the stream and why, and changes and records
-nothing. A move to the stream the place runs in is done, saying that
-nothing changed. A host leaves a control
-of a place that the store holds live and of which it holds no document
-for the host that holds it. Any host
-answers not done a control of a place whose work is over. A control of
-a place the store does not hold is the store's error, and flume host
-says it once while it stands. Where the act refuses, the control is not
-done, with the act's words.
+as `flume priority` does, committing `PlacePriorityChanged` first. A
+`move` gives the place the stream asked for its later agents, from
+`move` and naming the control, and commits no event: the control and its
+done answer hold the move. The place's next stage starts in that stream,
+and its agent that runs stays where it opened. The move takes the check
+a launch's stream takes: one to a stream the host does not run, or to
+one that drains for the place's drive, is not done, naming the stream
+and why, and changes and records nothing. A move to the stream the place
+runs in is done, saying that nothing changed. A host leaves a control of
+a place that the store holds live and of which it holds no document for
+the host that holds it. Any host answers not done a control of a place
+whose work is over. A control of a place the store does not hold is the
+store's error, and flume host says it once while it stands. Where the
+act refuses, the control is not done, with the act's words.
 
 The act records the control in the write that changes what it asks: a
 stream's marks in the host's document of the drive's controls,
