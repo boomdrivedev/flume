@@ -4,7 +4,7 @@
 //! so cleaned words always pass the writer
 //! (each-event-of-a-place-holds-its-own-facts).
 
-use crate::shaped_as_credential;
+use crate::credential_in;
 
 /// The most characters of words an event holds.
 pub const MOST: usize = 8000;
@@ -67,7 +67,16 @@ pub fn clean(words: &str, known: &Known) -> Cleaned {
 /// Whether `words` hold one of `known`'s secrets, or a value shaped as a
 /// credential.
 pub fn holds_secret(words: &str, known: &Known) -> bool {
-    secrets(known).any(|secret| words.contains(secret)) || shaped_as_credential("", words)
+    secret_in(words, known).is_some()
+}
+
+/// Where `words` first hold one of `known`'s secrets, or a value shaped as a
+/// credential.
+pub fn secret_in(words: &str, known: &Known) -> Option<(usize, usize)> {
+    secrets(known)
+        .find_map(|secret| Some((words.find(secret)?, secret.len())))
+        .map(|(at, length)| (at, at + length))
+        .or_else(|| credential_in(words))
 }
 
 /// Whether `words` are or hold a host path: an absolute one, one from `~`,
@@ -86,40 +95,10 @@ fn secrets(known: &Known) -> impl Iterator<Item = &str> {
 
 fn without_secrets(words: &str, known: &Known) -> String {
     let mut clean = words.to_string();
-    for secret in secrets(known) {
-        clean = clean.replace(secret, SECRET);
+    while let Some((from, to)) = secret_in(&clean, known) {
+        clean.replace_range(from..to, SECRET);
     }
-    while let Some(from) = clean.find("-----BEGIN") {
-        let rest = &clean[from..];
-        if !rest.contains("PRIVATE KEY-----") {
-            break;
-        }
-        let end = rest.find("-----END").map_or(rest.len(), |at| {
-            let closing = &rest[at + "-----END".len()..];
-            closing
-                .find("-----")
-                .map_or(rest.len(), |dashes| at + "-----END".len() + dashes + 5)
-        });
-        clean.replace_range(from..from + end, SECRET);
-    }
-    // Each run of a token's characters and the dots of a web token.
-    let of_a_run = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.');
-    let mut out = String::with_capacity(clean.len());
-    let mut rest = clean.as_str();
-    while let Some(at) = rest.find(of_a_run) {
-        out.push_str(&rest[..at]);
-        rest = &rest[at..];
-        let end = rest.find(|c| !of_a_run(c)).unwrap_or(rest.len());
-        let run = &rest[..end];
-        out.push_str(if shaped_as_credential("", run) {
-            SECRET
-        } else {
-            run
-        });
-        rest = &rest[end..];
-    }
-    out.push_str(rest);
-    out
+    clean
 }
 
 fn without_paths(words: &str, known: &Known) -> String {

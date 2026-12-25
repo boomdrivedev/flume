@@ -4,7 +4,7 @@
 //! what an agent says as its stage ends is recorded as it said it
 //! (each-event-of-a-place-holds-its-own-facts).
 
-use crate::machine::words::{holds_secret, Known};
+use crate::machine::words::{secret_in, Known};
 use crate::{Answer, Engine};
 
 impl Engine {
@@ -32,14 +32,14 @@ impl Engine {
                 .collect(),
             ..Known::default()
         };
-        words
-            .iter()
-            .any(|words| holds_secret(words, &known))
-            .then(|| {
-                Answer::refused(format!(
-                    "the words of {what} hold a secret, or a value shaped as one: name where it is kept in place of the value; nothing was recorded"
-                ))
-            })
+        words.iter().find_map(|words| {
+            let (from, to) = secret_in(words, &known)?;
+            let line = words[..from].matches('\n').count() + 1;
+            let length = words[from..to].chars().count();
+            Some(Answer::refused(format!(
+                "the words of {what} hold a secret, or a value shaped as one, in line {line}, {length} characters long: name where it is kept in place of the value; nothing was recorded"
+            )))
+        })
     }
 }
 

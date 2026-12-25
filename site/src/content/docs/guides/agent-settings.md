@@ -909,7 +909,9 @@ layer and its file and never its value, that:
 - holds a private key's opening, `-----BEGIN` and `PRIVATE KEY-----`;
 - is a JSON web token;
 - holds, outside any `$VAR` or `${VAR}`, a run of 32 or more letters,
-  digits, `_` and `-` that mixes upper case, lower case and digits;
+  digits, `_` and `-` that mixes upper case, lower case and digits, where
+  a whole `sha256-`, `sha384-` or `sha512-` hash and the date and time that
+  opens a name, `20261225T070447Z-`, are not counted;
 - is the value of a key named as a secret, such as `token`, `secret`,
   `password`, `apiKey` or `Authorization`, and is not empty and names
   no variable.

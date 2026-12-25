@@ -92,11 +92,19 @@ An event of an earlier version, `v4.Delivery` among them, SHALL keep its words a
 
 ### Requirement: A request with a secret is refused
 
-Flume SHALL refuse a launch, a message, a retry and an answer whose words hold the secret of a start or a value shaped as a credential, before it writes anything. The refusal SHALL reach the asker and SHALL NOT repeat the value. Flume SHALL never refuse the end of a stage for its words.
+Flume SHALL refuse a launch, a message, a retry and an answer whose words hold the secret of a start or a value shaped as a credential, before it writes anything. The refusal SHALL reach the asker, SHALL name the line that holds the value and the value's length, and SHALL NOT repeat the value. A whole `sha256-`, `sha384-` or `sha512-` hash, and a date and time that opens a run, SHALL NOT count as one. Flume SHALL never refuse the end of a stage for its words.
 
 #### Scenario: Words with a token
 - **WHEN** the unit test `a_request_with_a_secret_is_refused_and_nothing_is_written` asks each of these with a token of a known form in its words, and a message with a start's secret
 - **THEN** each is refused, no refusal holds the value, and no store and no document changed
+
+#### Scenario: The place of the secret in a long message
+- **WHEN** the unit test `a_refused_request_says_the_line_and_the_length_of_the_secret` sends a message of three lines whose second holds a token of a known form
+- **THEN** the refusal names line 2 and the token's length, and not the token
+
+#### Scenario: A hash and a date and time
+- **WHEN** the unit test `a_public_form_is_no_credential` reads a whole hash and a name that opens with a date and time, and then each with a secret after it
+- **THEN** the first two pass, and the two with a secret are shaped as a credential
 
 ### Requirement: A material is written once
 

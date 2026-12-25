@@ -53,6 +53,8 @@ fn each_path_and_secret_is_replaced_by_what_stands_for_it() {
 fn what_is_no_host_path_stays() {
     for words in [
         "crates/flume-core/src/lib.rs and/or ./run.sh",
+        // The path of a branch that the merge queue holds, in its repository.
+        "docs/drives.md",
         "https://flume.boomdrive.dev/guides/kinds/#stages",
         "yes / no, 3/4, a//b",
         "about ~5 minutes, ~1/2 of it",

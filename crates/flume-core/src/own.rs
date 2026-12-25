@@ -114,20 +114,68 @@ fn variables(text: &str) -> Vec<(usize, usize)> {
     found
 }
 
-/// `text` with each variable it names put out of every run.
+/// `text` with each variable it names put out of every run, every other
+/// byte where it was.
 fn without_variables(text: &str) -> String {
-    let mut out = String::new();
+    blanked(text, variables(text))
+}
+
+/// `text` with each of `spans` made blanks of the same length.
+fn blanked(text: &str, spans: Vec<(usize, usize)>) -> String {
+    let mut out = String::with_capacity(text.len());
     let mut from = 0;
-    for (start, end) in variables(text) {
+    for (start, end) in spans {
         if start < from {
             continue;
         }
         out.push_str(&text[from..start]);
-        out.push(' ');
+        out.extend(std::iter::repeat_n(' ', end - start));
         from = end;
     }
     out.push_str(&text[from..]);
     out
+}
+
+/// Each whole hash of a file's content: its name, the characters of its
+/// base64 and the `=` that fill it up.
+const HASHES: [(&str, usize, usize); 3] =
+    [("sha256-", 43, 1), ("sha384-", 64, 0), ("sha512-", 86, 2)];
+
+/// Where `text` holds a public form that mixes cases and digits: a whole
+/// hash of exactly its length, or a date and time, `20261225T070447Z`,
+/// that opens a run and is followed by `-`, the time alone.
+fn public_forms(text: &str) -> Vec<(usize, usize)> {
+    let of_a_hash = |c: char| c.is_ascii_alphanumeric() || c == '+' || c == '/';
+    let mut found = vec![];
+    for (name, characters, fill) in HASHES {
+        for (at, _) in text.match_indices(name) {
+            let hash = &text[at + name.len()..];
+            let length = hash.find(|c| !of_a_hash(c)).unwrap_or(hash.len());
+            let after = &hash[length..];
+            let filled = after.len() - after.trim_start_matches('=').len();
+            let on = after[filled..].starts_with(|c| token(c) || of_a_hash(c));
+            if opens_a_run(text, at) && length == characters && filled == fill && !(on && fill == 0)
+            {
+                found.push((at, at + name.len() + length + filled));
+            }
+        }
+    }
+    let digits = |from: usize, to: usize| {
+        text.as_bytes()
+            .get(from..to)
+            .is_some_and(|part| part.iter().all(u8::is_ascii_digit))
+    };
+    for (t, _) in text.match_indices('T') {
+        let Some(at) = t.checked_sub(8) else {
+            continue;
+        };
+        let opens = digits(at, t) && !text[..at].ends_with(token);
+        if opens && digits(t + 1, t + 7) && text[t + 7..].starts_with("Z-") {
+            found.push((at, t + 8));
+        }
+    }
+    found.sort_unstable();
+    found
 }
 
 /// Whether a run opening at `at` of `text` stands on its own, not the
@@ -144,46 +192,73 @@ fn run(text: &str) -> usize {
     text.find(|c: char| !token(c)).unwrap_or(text.len())
 }
 
-/// Whether `text` holds a JSON web token at `at`: three runs of
-/// base64url joined by dots, the first opening `eyJ`.
-fn web_token_at(text: &str, at: usize) -> bool {
+/// The length of the JSON web token that `text` holds at `at`: three runs
+/// of base64url joined by dots, the first opening `eyJ`.
+fn web_token_at(text: &str, at: usize) -> Option<usize> {
     let rest = &text[at..];
     let first = run(rest);
-    let Some(rest) = rest[first..].strip_prefix('.') else {
-        return false;
-    };
-    let second = run(rest);
-    if second == 0 {
-        return false;
-    }
-    rest[second..]
-        .strip_prefix('.')
-        .is_some_and(|rest| run(rest) > 0)
+    let after = rest[first..].strip_prefix('.')?;
+    let second = run(after);
+    let last = run(after[second..].strip_prefix('.')?);
+    (second > 0 && last > 0).then_some(first + second + last + 2)
 }
 
-/// Whether `text`, the value of the key `name`, is shaped as a
-/// credential: a token's known prefix followed by sixteen or more of its
-/// characters, a private key's opening, a JSON web token, a run of 32 or
-/// more mixing upper case, lower case and digits apart from any variable
-/// it names, or the value of a key named as a secret's that names no
-/// variable.
-pub fn shaped_as_credential(name: &str, text: &str) -> bool {
-    let prefixed = PREFIXES.iter().any(|prefix| {
-        text.match_indices(prefix)
-            .any(|(at, _)| opens_a_run(text, at) && run(&text[at + prefix.len()..]) >= 16)
+/// Where `text` first holds a value shaped as a credential, by its shape
+/// alone: a token's known prefix followed by sixteen or more of its
+/// characters, a private key, a JSON web token, or a run of 32 or more
+/// mixing upper case, lower case and digits apart from any variable it
+/// names, a whole hash of a file's content and a date and time.
+pub fn credential_in(text: &str) -> Option<(usize, usize)> {
+    let prefixed = PREFIXES.iter().find_map(|prefix| {
+        text.match_indices(prefix).find_map(|(at, _)| {
+            let after = run(&text[at + prefix.len()..]);
+            (opens_a_run(text, at) && after >= 16).then_some((at, at + prefix.len() + after))
+        })
     });
-    let private_key = text.contains("-----BEGIN") && text.contains("PRIVATE KEY-----");
-    let web_token = text
-        .match_indices("eyJ")
-        .any(|(at, _)| opens_a_run(text, at) && web_token_at(text, at));
-    let mixed = without_variables(text)
-        .split(|c: char| !token(c))
-        .filter(|run| run.len() >= 32)
-        .any(|run| {
-            run.chars().any(|c| c.is_ascii_uppercase())
-                && run.chars().any(|c| c.is_ascii_lowercase())
-                && run.chars().any(|c| c.is_ascii_digit())
+    let private_key = || {
+        let at = text.find("-----BEGIN")?;
+        let key = text.contains("PRIVATE KEY-----").then_some(&text[at..])?;
+        let end = key.find("-----END").map_or(key.len(), |end| {
+            let closing = end + "-----END".len();
+            key[closing..]
+                .find("-----")
+                .map_or(key.len(), |dashes| closing + dashes + 5)
         });
+        Some((at, at + end))
+    };
+    let web_token = || {
+        text.match_indices("eyJ")
+            .filter(|(at, _)| opens_a_run(text, *at))
+            .find_map(|(at, _)| Some((at, at + web_token_at(text, at)?)))
+    };
+    let mixed = || {
+        let apart = without_variables(&blanked(text, public_forms(text)));
+        let mut at = 0;
+        while at < apart.len() {
+            let length = run(&apart[at..]);
+            let run = &apart[at..at + length];
+            if length >= 32
+                && run.contains(|c: char| c.is_ascii_uppercase())
+                && run.contains(|c: char| c.is_ascii_lowercase())
+                && run.contains(|c: char| c.is_ascii_digit())
+            {
+                return Some((at, at + length));
+            }
+            at += length;
+            at += apart[at..].chars().next().map_or(0, char::len_utf8);
+        }
+        None
+    };
+    prefixed
+        .or_else(private_key)
+        .or_else(web_token)
+        .or_else(mixed)
+}
+
+/// Whether `text`, the value of the key `name`, is shaped as a credential:
+/// it holds one ([`credential_in`]), or it is the value of a key named as a
+/// secret's that names no variable.
+pub fn shaped_as_credential(name: &str, text: &str) -> bool {
     let named: String = name
         .to_lowercase()
         .chars()
@@ -192,7 +267,7 @@ pub fn shaped_as_credential(name: &str, text: &str) -> bool {
     let secret_named = SECRET_NAMES.iter().any(|secret| named.ends_with(secret))
         && !text.is_empty()
         && variables(text).is_empty();
-    prefixed || private_key || web_token || mixed || secret_named
+    secret_named || credential_in(text).is_some()
 }
 
 /// The path of the first string under `value`, the value of the key
@@ -438,7 +513,7 @@ mod tests {
         }
     }
 
-    /// The cases of the three tests below, one table that flume's module
+    /// The cases of the four tests below, one table that flume's module
     /// holds its own port of the shapes to as well: each a key's `name`,
     /// its `text`, whether it is `shaped` as a credential, the `test`
     /// that holds it, and, where the case needs one, `why`.
@@ -476,6 +551,11 @@ mod tests {
     #[test]
     fn a_value_that_passes() {
         holds_its_cases("a_value_that_passes");
+    }
+
+    #[test]
+    fn a_public_form_is_no_credential() {
+        holds_its_cases("a_public_form_is_no_credential");
     }
 
     #[test]

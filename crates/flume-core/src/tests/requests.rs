@@ -141,3 +141,17 @@ fn a_request_with_a_secret_is_refused_and_nothing_is_written() {
         "{logged}"
     );
 }
+
+#[test]
+fn a_refused_request_says_the_line_and_the_length_of_the_secret() {
+    let world = world();
+    let words = format!("the first line\nuse {TOKEN} for it\nthe last");
+    let answer = world.engine.message(&PlaceId::new(PLACE), &words);
+    let reason = answer.refusal().unwrap_or_else(|| panic!("{answer:?}"));
+    let length = TOKEN.len();
+    assert!(
+        reason.contains(&format!("in line 2, {length} characters long")),
+        "{reason}"
+    );
+    assert!(!reason.contains(TOKEN), "{reason}");
+}
