@@ -2,9 +2,9 @@
 
 ## ADDED Requirements
 
-### Requirement: A command asks flume host for each act
+### Requirement: A launch, a drop, a done and a tidy are asked of flume host
 
-A command that acts on a place SHALL send its request, with an id that it makes, to `flume host` and SHALL act on nothing itself. Where no `flume host` answers, it SHALL refuse before it does anything, naming the socket (`each-command-of-flume-asks-flume-host`).
+`flume launch`, `flume drop`, `flume done` and `flume tidy` SHALL send their request, with an id that the command makes, to `flume host` and SHALL act on nothing themselves. `flume launch` SHALL resolve the launch first, in its own process and environment. Where no `flume host` answers, it SHALL refuse before it does anything, naming the socket (`each-command-of-flume-asks-flume-host`).
 
 #### Scenario: A drop from the command line
 - **WHEN** the test `a_command_asks_flume_host_and_acts_on_nothing` runs `flume drop` over fakes of the outside with flume host's socket served in the test
@@ -16,12 +16,12 @@ A command that acts on a place SHALL send its request, with an id that it makes,
 
 ### Requirement: A command waits for the end of what it asked
 
-A command SHALL print its answer once each act that its request began has ended, or once its own time limit passes. At the limit it SHALL say that the request is taken and what still runs. A command that is cut off SHALL leave the request as it stands.
+A command that asks `flume host` so SHALL print its answer once each act that its request began has ended, or once its own time limit passes. At the limit it SHALL say that the request is taken and what still runs. A command that is cut off SHALL leave the request as it stands.
 
 #### Scenario: A command that is cut off
-- **WHEN** the test `a_request_goes_on_when_its_command_ends` ends a retry's command while the agent opens
-- **THEN** the agent opens, and the act's end is in the store
+- **WHEN** the test `a_request_goes_on_when_its_command_ends` ends a launch's command while the setup runs
+- **THEN** the setup ends, the first stage starts, and the act's end is in the store
 
 #### Scenario: A limit that passes
-- **WHEN** the test `a_command_says_what_still_runs` asks for a stop whose close does not answer in the command's limit
-- **THEN** the command says that the stop is taken and that the close of the agent still runs
+- **WHEN** the test `a_command_says_what_still_runs` asks for a drop whose close does not answer in the command's limit
+- **THEN** the command says that the drop is taken and that the close of the agent still runs
