@@ -308,7 +308,7 @@ impl Engine {
                 let ended = if launched {
                     String::new()
                 } else {
-                    match drive.commit(&self.refused_take(offer, place, &lease)) {
+                    match drive.commit(&self.refused_take(of, offer, place, &lease)) {
                         Ok(_) => String::new(),
                         Err(why) => {
                             format!("; flume's store {} refused its end: {why}", drive.id())
@@ -330,21 +330,46 @@ impl Engine {
     /// place `place` under `lease`, that flume refused before its
     /// `PlaceLaunched`: the place's `PlaceLaunched`, with the offer's name,
     /// kind and repository, the base offered, else the clone's default
-    /// branch, else `HEAD`, and no branch, then its `PlaceEnded`
-    /// `refused`, both at the host's time, to commit as one
+    /// branch, else `HEAD`, no branch, the offer's priority and the stream
+    /// that the launch would have asked in the drive `of`
+    /// ([`Engine::stream_asked`]), then its `PlaceEnded` `refused`, both at
+    /// the host's time, to commit as one
     /// (a-places-end-reaches-the-cloud-as-an-event-in-flumes-store).
-    fn refused_take(&self, offer: &OfferFacts, place: &str, lease: &LeaseFacts) -> Vec<Event> {
+    pub(crate) fn refused_take(
+        &self,
+        of: &str,
+        offer: &OfferFacts,
+        place: &str,
+        lease: &LeaseFacts,
+    ) -> Vec<Event> {
         let offered = &offer.offer;
         let at = rfc3339_of(self.host.now());
+        let folder = self.host.clone_of(&offered.repository);
         let base = offered
             .base
             .clone()
             .or_else(|| {
-                self.host
-                    .clone_of(&offered.repository)
-                    .and_then(|folder| self.history.default_branch(&folder).ok())
+                folder
+                    .as_deref()
+                    .and_then(|folder| self.history.default_branch(folder).ok())
             })
             .unwrap_or_else(|| "HEAD".to_string());
+        // A host that keeps no clone of the repository knows it by the
+        // address the offer gives, and a kind that does not read names no
+        // selector's kind but its own words.
+        let repository = match &folder {
+            Some(folder) => self.repository_name(folder),
+            None => RepositoryName {
+                address: Some(offered.repository.clone()),
+                folder: offered.repository.clone(),
+            },
+        };
+        let kind = self
+            .resolver
+            .kinds()
+            .read_named(&offered.kind)
+            .map_or_else(|_| offered.kind.clone(), |named| named.name);
+        let stream = self.stream_asked(offered.stream.as_deref(), &repository, &kind, of);
         let mut facts = PlaceFacts::launched(
             place,
             Some(lease.clone()),
@@ -355,8 +380,8 @@ impl Engine {
                 branch: String::new(),
                 base,
                 launched_at: at.clone(),
-                stream: None,
-                priority: None,
+                stream: Some(stream.name),
+                priority: Some(offered.priority),
             },
         );
         facts.ended = Some(EndedFacts {
@@ -364,9 +389,11 @@ impl Engine {
             commit: None,
             ended_at: at,
         });
-        let mut events = vec![facts.launched_event()];
-        events.extend(facts.ended_event());
-        events
+        facts
+            .launched_event()
+            .into_iter()
+            .chain(facts.ended_event())
+            .collect()
     }
 
     /// Why the place `held` starts no stage run and submits nothing now:

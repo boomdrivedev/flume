@@ -1286,13 +1286,12 @@ mod tests {
         host: Arc<FakeHost>,
     }
 
-    /// An engine over fresh fakes whose store of `local` speaks every
-    /// version of flume's store.
+    /// An engine over fresh fakes, whose stores speak every version of
+    /// flume's store.
     fn engine() -> (Engine, Fakes) {
         let host = Arc::new(FakeHost::default());
         let store = Arc::new(FakeStore::default());
         let local = Arc::new(FakeDriveStore::default());
-        local.speak(flume_seams::VERSIONS);
         let drives = Arc::new(FakeDriveStores::with_local(local.clone()));
         let engine = built(&store, &drives, &host);
         (
@@ -2028,7 +2027,6 @@ mod tests {
         // (a-message-to-a-roles-address-is-a-delivery-of-flumes-store-of-the-host).
         let (engine, fakes) = engine();
         let attached = fakes.drives.open("east");
-        attached.speak(flume_seams::VERSIONS);
         let key = engine
             .record_message("east/planner", Some("ops"), "the nightly job failed")
             .unwrap();
@@ -2058,7 +2056,7 @@ mod tests {
         );
 
         let (unspoken, fakes) = self::engine();
-        fakes.drives.host().speak(&[1, 2]);
+        fakes.drives.host().speak(&every_version_but(DELIVERIES));
         let refused = unspoken
             .record_message("east/planner", None, "look")
             .unwrap_err();
@@ -2084,7 +2082,6 @@ mod tests {
         // (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
         let (engine, fakes) = engine();
         let attached = fakes.drives.open("east");
-        attached.speak(flume_seams::VERSIONS);
         let end = "fix--one/0a1b2c3d/stage/code/1/delivered".to_string();
         let message = "message/east/ops/1b2c3d4e".to_string();
         let host = fakes.drives.host();
@@ -2324,7 +2321,6 @@ mod tests {
         watched(&fakes);
         let read = owed_end(&fakes);
         let east = fakes.drives.open("east");
-        east.speak(flume_seams::VERSIONS);
         delivered(&east, "message/east/ops/1b2c3d4e", &["ops"]);
         east.unreadable(Some("the store is shut"));
         let answers = [1, 0].map(|ends| (ends, engine.inbox("ops", None, true)));
@@ -2441,7 +2437,6 @@ mod tests {
         );
         assert_eq!(last, 1);
         let attached = fakes.drives.open("east");
-        attached.speak(flume_seams::VERSIONS);
         delivered(&attached, "fix--two/1b2c3d4e/over/dropped", &["runner"]);
         let refused = engine.read_after("runner", None, 0);
         let why = refused.refusal().expect("refused").to_string();
