@@ -14,6 +14,9 @@
 //! usage windows, which it keeps beside the start's record and has the
 //! core take as the account's reading ([`windows`];
 //! an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
+//! SessionStart and UserPromptSubmit keep the inbox their session names,
+//! where flume posts its notices ([`inbox`];
+//! each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
 //! StopFailure records the failed turn, which the next prompt's received
 //! ack clears, and asks flume host to settle the place at once.
 //! Outside such an agent every hook does nothing but SessionStart, which
@@ -38,7 +41,8 @@
 //! through the JSON Claude Code reads, a refused command's reason, a
 //! blocked prompt's or a stop's.
 
-use super::record::{self, Asking, Failure, Record, Started};
+use super::inbox;
+use super::record::{self, Asking, Failure, Inbox, Record, Started};
 use super::{
     as_received, collapsed, digest, guard, mode, status_line, transcript, windows, wrapper, AGENT,
     BRANCH, PLACE, SECRET, STAGE,
@@ -57,12 +61,6 @@ use std::time::Duration;
 /// The variable Claude Code gives a hook naming the plugin's own
 /// directory.
 pub const PLUGIN_ROOT: &str = "CLAUDE_PLUGIN_ROOT";
-
-/// The word `flume hook` takes from the deliver part of the plugin's hooks module, which
-/// runs it at the session's start, at each turn's end and on an idle
-/// clock: no event of Claude Code's, and it reads no input
-/// (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
-pub const DELIVER: &str = "deliver";
 
 /// The hooks' events, by the word `flume hook` takes for each and the
 /// event Claude Code names.
@@ -305,6 +303,25 @@ pub fn compare_mode(recorded: &StartRecord, began: Option<&str>) -> Option<ModeB
     })
 }
 
+/// The inbox the session names in the hook's environment kept in the
+/// start's record, the last report standing: called only once the start's
+/// secret is read to be its own, and keeping nothing of the token beside
+/// the address. An address that cannot be written leaves the notice to the
+/// pane, and holds up nothing
+/// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+fn keep_inbox(start: &Start, record: &Record) {
+    if let Some(address) = start
+        .env
+        .get(inbox::VARIABLE)
+        .filter(|address| !address.is_empty())
+    {
+        let _ = record.set_inbox(&Inbox {
+            address: address.clone(),
+            at: now(),
+        });
+    }
+}
+
 /// The started ack: the start's session, its transcript, how it began, the
 /// plugin's version and the transcript's length now, which an ack already
 /// written keeps ([`Record::ack_started`]), taken only with the start's
@@ -330,6 +347,7 @@ pub fn ack_started(
     };
     let (folder, recorded) = recorded(start, agent, secret, build)?;
     let record = Record::named(&folder, agent);
+    keep_inbox(start, &record);
     let unsettled = compare(
         &recorded,
         &Secret(secret.clone()),
@@ -408,6 +426,7 @@ pub fn ack_received(
     };
     let (folder, recorded) = recorded(start, agent, secret, build).map_err(Unacked::Failed)?;
     let record = Record::named(&folder, agent);
+    keep_inbox(start, &record);
     let first = !record.received_any() && record.unsettled().is_none();
     if let Some(mode) = first.then(|| compare_mode(&recorded, began)).flatten() {
         let started = record.started();
@@ -476,23 +495,6 @@ fn began_otherwise(
         "{agent} began {}, not as its start recorded, so it is not its stage's agent",
         unsettled.words()
     )
-}
-
-/// `flume hook deliver`: the words the core's take answers for the
-/// agent `FLUME_AGENT` names, under the secret `FLUME_SECRET` gives, in
-/// the place `FLUME_PLACE` names, which the deliver part submits as the
-/// user's; nothing where it answers none, is refused, or the environment
-/// names no start
-/// (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
-fn deliver(start: &Start, build: &dyn Fn() -> Result<Engine, String>) -> String {
-    let (Some(agent), Some(secret), Some(place)) = (&start.agent, &start.secret, &start.place)
-    else {
-        return String::new();
-    };
-    match build().map(|core| core.take(&PlaceId::new(place.clone()), agent, secret)) {
-        Ok(Answer::Taken { words: Some(words) }) => words,
-        _ => String::new(),
-    }
 }
 
 /// The words a refused command is answered with
@@ -570,9 +572,6 @@ pub fn hook(
 ) -> String {
     if event == status_line::EVENT {
         return status_line::line(start.place.as_deref(), start.agent.as_deref(), build);
-    }
-    if event == DELIVER {
-        return deliver(start, build);
     }
     if event == windows::EVENT {
         if let (Some(agent), Some(secret)) = (&start.agent, &start.secret) {

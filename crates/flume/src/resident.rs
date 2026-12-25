@@ -5911,7 +5911,13 @@ mod tests {
                 "the readiness's end started no stage: {:?}",
                 world.stage_state(&b, "one")
             );
-            assert_eq!(world.held(&b).map(|held| held.phase), Some(Phase::Live));
+            // The conclusion writes the place live after its stage's start,
+            // in a write of its own.
+            assert!(
+                until(|| world.held(&b).map(|held| held.phase) == Some(Phase::Live)).await,
+                "the readiness's end left the place not live: {:?}",
+                world.held(&b).map(|held| held.phase)
+            );
         });
     }
 

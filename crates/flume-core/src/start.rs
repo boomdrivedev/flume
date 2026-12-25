@@ -11,6 +11,7 @@
 //! file outside that folder is not opened.
 
 use crate::accounts::{Choice, Programs};
+use crate::batch::Carries;
 use crate::live::LiveRead;
 use crate::open_sessions::told;
 use crate::prompt::{
@@ -298,6 +299,17 @@ fn then_words(first: String, words: Option<&str>) -> String {
     }
 }
 
+/// The words of a fresh start of `stage`: what the stage was sent back
+/// with, then `words`, the start's own. Each fresh start is given the first
+/// from the held stage alone, so no start and no wait for room keeps it
+/// (a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound).
+pub(crate) fn fresh_words(stage: &StageHeld, words: Option<&str>) -> Option<String> {
+    match &stage.sent_back {
+        Some(sent_back) => Some(then_words(sent_back.clone(), words)),
+        None => words.map(str::to_string),
+    }
+}
+
 /// Why a start after a spent agent carries no conversation when its
 /// agent profile offers no carry.
 pub(crate) const CARRIES_NONE: &str = "its agent profile carries no conversation";
@@ -502,9 +514,9 @@ impl Engine {
     /// name, come last, after every part the stage's repetitions share,
     /// and after them the kinds `kinds` that a role's entry names
     /// (a-repetitions-prompt-differs-from-the-others-only-in-its-last-parts).
-    /// A role's run's start's `batch`, every delivery pending at its
-    /// address, comes after the kind's template and before the way to
-    /// stop short.
+    /// The start's `batch`, what waits at the address of the place's agent,
+    /// comes just before the way to stop short, wherever its template puts
+    /// that way.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn fill(
         &self,
@@ -540,10 +552,11 @@ impl Engine {
             .map(|origin| crate::prompt::proposing_text(origin, &stage.proposes));
         let stop_short = agent.map(|agent| {
             let way = way_to_stop_short(agent, identity);
-            match &proposing {
-                Some(proposing) => format!("{proposing}\n\n{way}"),
-                None => way,
-            }
+            [batch, proposing.as_deref(), Some(&way)]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join("\n\n")
         });
         let fill = |part: PromptPart| -> Option<String> {
             match part {
@@ -575,10 +588,6 @@ impl Engine {
             }
         };
         let mut text = render(&stage.prompt, fill)?;
-        if let Some(batch) = batch {
-            text.push_str("\n\n");
-            text.push_str(batch);
-        }
         if !asks(&stage.prompt, PromptPart::Needs) {
             text.push_str("\n\n");
             text.push_str(&stop_short.clone().ok_or(PromptPart::Needs)?);
@@ -980,24 +989,26 @@ impl Engine {
         // its claim, so a claim written again reads no file again.
         let listed = self.may_name(&read.state);
         let kinds = self.kinds_named(&read.state);
-        // A role's run's start whose prompt is filled carries its
-        // address's batch, claimed under the start's identity before the
-        // start is written, and let go of when the start is not made
-        // with it.
-        // A resume by a delivery claims the batch under the resume's own
-        // identity, its prompt the batch's words.
-        let batched = match (&read.state.role, &resume, &resolution, &resumes) {
-            (Some(address), None, Ok(_), _) => {
-                self.claim_for_start(address, &self.next_identity(&read.state, index))
-            }
-            (Some(address), Some(_), Ok(_), Some(from)) if resumed_by == ResumedBy::Delivery => {
-                self.claim_for_start(
-                    address,
-                    &Identity {
+        // Every start's prompt carries what waits at the address of the
+        // place's agent, claimed under the start's own identity before the
+        // start is written, and let go of when the start is not made with
+        // it: a fresh session everything unconfirmed, and one that goes on
+        // with a conversation what that has not read
+        // (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+        let batched = match (Self::address_of(&read.state), &resolution) {
+            (Some(address), Ok(_)) => {
+                let identity = match &resumes {
+                    Some(from) => Identity {
                         resume: from.identity.resume + 1,
                         ..from.identity.clone()
                     },
-                )
+                    None => self.next_identity(&read.state, index),
+                };
+                let carries = match resume {
+                    Some(_) => Carries::Unread,
+                    None => Carries::Unconfirmed,
+                };
+                self.claim_for_start(&address, &identity, carries)
             }
             _ => None,
         };
@@ -1111,7 +1122,9 @@ impl Engine {
             // a lost conversation's retry's words after them, and the way
             // to stop short, nothing of the stage's prompt filled; a lost
             // conversation's fresh start is given flume's words before the
-            // retry's as its words. A lost carried start keeps the retry's
+            // retry's as its words. A fresh start's prompt has the words
+            // its stage was sent back with before all of them, and its
+            // record has them not. A lost carried start keeps the retry's
             // words, so a fresh start after it that did not begin is given
             // them again.
             let stream = &held.place.stream.name;
@@ -1122,42 +1135,46 @@ impl Engine {
                     None => way,
                 }
             };
+            let batch = batched
+                .as_ref()
+                .filter(|batched| batched.identity == identity)
+                .map(|batched| batched.words.as_str());
+            let then_batch = |first: String| match batch {
+                Some(batch) => format!("{first}\n\n{batch}"),
+                None => first,
+            };
             let (text, started_with) = match &resume {
                 Some(_) if lost => {
                     let resumed = then_words(StartReason::Resumed.words(), words.as_deref());
-                    (way(resumed), words.clone())
+                    (way(then_batch(resumed)), words.clone())
                 }
                 // A resume of a hibernated start is sent the resume's words,
-                // a resume by a delivery its batch's, else flume's for a
-                // bare resume, and the way to stop short, and keeps the
-                // words its start was given.
+                // then what is unread at its agent's address, or flume's
+                // for a bare resume where neither is, and the way to stop
+                // short, and keeps the words its start was given.
                 Some(_) if hibernated => {
-                    let resumed = batched
-                        .as_ref()
-                        .filter(|batched| batched.identity == identity)
-                        .map(|batched| batched.words.clone())
-                        .or_else(|| words.clone())
-                        .unwrap_or_else(|| StartReason::Woken.words());
+                    let resumed = match (&words, batch) {
+                        (Some(words), _) => then_batch(words.clone()),
+                        (None, Some(batch)) => batch.to_string(),
+                        (None, None) => StartReason::Woken.words(),
+                    };
                     let given = resumes.as_ref().and_then(|from| from.words.clone());
                     (way(resumed), given)
                 }
                 Some(_) => {
                     let words = StartReason::Carried.words();
-                    (way(words.clone()), Some(words))
+                    (way(then_batch(words.clone())), Some(words))
                 }
                 None => match self.fill(
                     held,
                     index,
                     &identity,
-                    fresh.as_deref(),
+                    fresh_words(&held.stages[index], fresh.as_deref()).as_deref(),
                     Some(agent),
                     group.as_ref().map(Option::as_ref),
                     &listed,
                     &kinds,
-                    batched
-                        .as_ref()
-                        .filter(|batched| batched.identity == identity)
-                        .map(|batched| batched.words.as_str()),
+                    batch,
                 ) {
                     Err(part) => {
                         let stage = &mut held.stages[index];
@@ -1392,7 +1409,6 @@ impl Engine {
                 hibernated: None,
                 resumes: resumed,
                 handing: None,
-                messages: vec![],
                 counts,
                 boom: match &resumes {
                     Some(from) => from.boom.clone(),
@@ -1602,7 +1618,6 @@ impl Engine {
                 hibernated: None,
                 resumes: vec![],
                 handing: None,
-                messages: vec![],
                 counts,
                 boom: None,
                 asked: None,
@@ -2061,7 +2076,8 @@ impl Engine {
         self.record_of(id, Some(identity));
     }
 
-    /// Changes the start under `identity`, if it is still the stage's.
+    /// Changes the start under `identity`, if it is still the stage's. A
+    /// start read begun has read what its stage's retry gave it.
     pub(crate) fn with_start(
         &self,
         id: &PlaceId,
@@ -2073,6 +2089,9 @@ impl Engine {
                 let stage = &mut held.stages[index];
                 if let Some(start) = stage.start.as_mut() {
                     change(start, &mut stage.state);
+                }
+                if stage.state == StageState::Begun {
+                    stage.begun();
                 }
             }
             Step::Write(())
