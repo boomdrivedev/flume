@@ -175,6 +175,7 @@ fn store(world: &World, drive: &str) -> Result<std::sync::Arc<FakeDriveStore>, S
 fn events_of(world: &World, drive: &str, key: &str) -> Result<Vec<String>, String> {
     Ok(store(world, drive)?
         .delivery_events(0)?
+        .events
         .into_iter()
         .filter_map(|numbered| match &numbered.event {
             weir_delivery::Event::Delivery(delivery) if delivery.key().as_str() == key => {
@@ -233,7 +234,7 @@ fn an_end_of_an_attached_drive(_: &()) -> Outcome {
         "the attached drive's store"
     );
     ensure!(
-        store(&world, LOCAL_DRIVE)?.delivery_events(0)?.is_empty(),
+        store(&world, LOCAL_DRIVE)?.delivery_events(0)?.events.is_empty(),
         "the store of local holds a delivery's event"
     );
     ensure_eq!(

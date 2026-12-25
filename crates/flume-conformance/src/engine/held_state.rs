@@ -57,10 +57,8 @@ fn a_refused_write_is_decided_again(_: &()) -> Outcome {
         .drive
         .events()
         .into_iter()
-        .filter_map(|event| match event {
-            flume_events::Event::V10PlacePriorityChanged(changed) => Some(changed.priority.0),
-            _ => None,
-        })
+        .filter(|event| event.name() == "v10.PlacePriorityChanged")
+        .filter_map(|event| event.args()["priority"].as_i64())
         .collect();
     ensure_eq!(set, vec![5, 7], "the priorities the two acts wrote");
     ensure_eq!(

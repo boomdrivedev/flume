@@ -107,6 +107,7 @@ pub(crate) fn records(world: &World) -> Result<Vec<Record>, String> {
         .drives
         .host()
         .delivery_events(0)?
+        .events
         .into_iter()
         .map(|numbered| numbered.event)
         .collect())
@@ -267,7 +268,7 @@ fn a_message_recorded(_: &()) -> Outcome {
         "its expiry"
     );
     ensure_eq!(
-        world.drive.delivery_events(0)?.len(),
+        world.drive.delivery_events(0)?.events.len(),
         0,
         "the deliveries of the store of local"
     );

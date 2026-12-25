@@ -90,7 +90,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
 }
 
 /// The fix named `name`, launched under the id `id`.
-fn fix_of(id: &str, name: &str) -> Launch {
+pub(super) fn fix_of(id: &str, name: &str) -> Launch {
     Launch {
         id: Some(id.into()),
         ..launch("fix", name, Some("x"))

@@ -28,7 +28,7 @@ use tokio::sync::watch;
 use weir_resident::queues::{
     Act, Acts, Checked, Confirm, Queues, Records, Running, Stores, Tables, Unanswered,
 };
-use weir_resident::store::{Logged, OpenStore};
+use weir_resident::store::Logged;
 use weir_resident::tasks::Tasks;
 
 /// What reads the places of the drive `drive` for their queues.

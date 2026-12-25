@@ -18,6 +18,7 @@ pub mod caller_waits;
 pub mod calls;
 pub mod carried_conversations;
 pub mod clones;
+pub mod cloud_order;
 pub mod command_stages;
 pub mod conflict_commands;
 pub mod default_branch;
@@ -147,6 +148,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     every.extend(nothing_left::told());
     every.extend(nothing_left::kept_after_the_end());
     every.extend(question_moves::scenarios());
+    every.extend(cloud_order::scenarios());
     every.extend(clones::scenarios());
     every
 }

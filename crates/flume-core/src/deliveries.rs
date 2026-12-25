@@ -61,20 +61,32 @@ pub fn seconds(time: &str) -> Option<Seconds> {
 }
 
 /// One store's delivery events as they were read: each event of
-/// version 4 its host's copy committed, in the store's settled order, each
-/// with its number there, and the last number read, 0 where it gave none
-/// (a-reader-keeps-its-own-position).
+/// version 4 that this computer's own copy committed, in the order in which
+/// it committed them, each with its number, and the number up to which that
+/// order is settled, 0 where nothing is
+/// (a-reader-keeps-its-own-position). An event past it waits for the cloud,
+/// which can give it a higher number, so each read reads those again.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StoreEvents {
     pub events: Vec<Numbered>,
-    pub last: u64,
+    pub settled: u64,
 }
 
 impl StoreEvents {
+    /// The events whose order is settled.
+    pub fn settled(&self) -> &[Numbered] {
+        settled(&self.events, self.settled)
+    }
+
     /// Whether a delivery under `key` is among the events.
     pub fn holds(&self, key: &str) -> bool {
         holds(&self.events, key)
     }
+}
+
+/// Those of `events` that are numbered up to `last`.
+fn settled(events: &[Numbered], last: u64) -> &[Numbered] {
+    &events[..events.partition_point(|numbered| numbered.number.get() <= last)]
 }
 
 /// Whether `events` hold a delivery under `key`.
@@ -121,7 +133,7 @@ impl weir_delivery::Store for DriveDeliveries {
     type Error = String;
 
     fn read(&self) -> Result<Vec<Numbered>, String> {
-        self.store.deliveries(0)
+        Ok(self.store.deliveries(0)?.events)
     }
 
     fn add(&mut self, events: &[weir_delivery::Event]) -> Result<(), String> {
@@ -290,10 +302,11 @@ impl DeliveriesRead {
         self.read_after(drives, drive, &store, held)
     }
 
-    /// The events of `store`, an opening of `drive`'s store, read after
-    /// `held`, its reading so far. The reading is kept where the opening is
-    /// still the drive's, and never in place of a newer one, which it then
-    /// joins.
+    /// The events of `store`, an opening of `drive`'s store: the settled
+    /// ones of `held`, its reading so far, with each after them read now.
+    /// The reading is kept where the opening is still the drive's, and never
+    /// in place of one that another task made meanwhile: that one is read
+    /// on from.
     fn read_after(
         &self,
         drives: &dyn DriveStores,
@@ -301,25 +314,26 @@ impl DeliveriesRead {
         store: &Arc<dyn DriveStore>,
         mut held: Option<Arc<StoreEvents>>,
     ) -> Result<Arc<StoreEvents>, String> {
-        let after = held.as_ref().map_or(0, |held| held.last);
-        let given = store.deliveries(after).map_err(|why| {
-            format!(
-                "the deliveries of {} could not be read: {why}",
-                store_named(drive, store.id())
-            )
-        })?;
         loop {
-            let (before, last) = held
-                .as_ref()
-                .map_or((&[][..], 0), |held| (&held.events[..], held.last));
-            let new = &given[given.partition_point(|numbered| numbered.number.get() <= last)..];
-            if let (Some(held), true) = (&held, new.is_empty()) {
-                return Ok(held.clone());
+            let after = held.as_ref().map_or(0, |held| held.settled);
+            let given = store.deliveries(after).map_err(|why| {
+                format!(
+                    "the deliveries of {} could not be read: {why}",
+                    store_named(drive, store.id())
+                )
+            })?;
+            let before = held.as_ref().map_or(&[][..], |held| held.settled());
+            if let Some(held) = &held {
+                let tail = &held.events[before.len()..];
+                if given.settled.max(after) == held.settled && given.events == tail {
+                    return Ok(held.clone());
+                }
             }
-            let read = Arc::new(StoreEvents {
-                events: [before, new].concat(),
-                last: new.last().map_or(last, |numbered| numbered.number.get()),
-            });
+            let read = StoreEvents {
+                events: [before, &given.events[..]].concat(),
+                settled: given.settled.max(after),
+            };
+            let read = Arc::new(read);
             let mut stores = lock(&self.stores);
             if !std::ptr::addr_eq(Arc::as_ptr(store), Arc::as_ptr(&drives.store(drive))) {
                 return Ok(read);
@@ -561,7 +575,7 @@ pub fn owing(read: &Read, now: Seconds, own: &[String]) -> Owing {
                 continue;
             }
         };
-        owes.lasts.insert(drive.clone(), store.last);
+        owes.lasts.insert(drive.clone(), store.settled);
         owes.known.extend(known);
         for (reader, position) in positions {
             owes.positions.insert((drive.clone(), reader), position);
@@ -1272,7 +1286,7 @@ mod tests {
     use crate::{Defaults, Step};
     use flume_fakes::*;
     use flume_seams::{
-        Binding, DriveStore, EndHeld, Host, Over, Phase, PlaceId, Readiness, Settings, StageState,
+        Binding, DriveStore, EndHeld, Host, Over, Phase, PlaceId, Readiness, Settings,
         SubmissionHeld,
     };
     use proptest::prelude::*;
@@ -1752,6 +1766,52 @@ mod tests {
         );
     }
 
+    #[test]
+    fn an_end_the_cloud_has_not_confirmed_is_handed_over_once() {
+        // With the cloud away, an end of this computer is pending from its
+        // commit; its confirm ends that, and a second confirm writes nothing.
+        // Then the cloud puts another computer's events before both: the end
+        // has a higher number, is the same end, and is pending for nobody
+        // (a-host-acts-only-on-the-deliveries-its-own-copy-of-a-store-committed).
+        let (engine, fakes) = engine();
+        fakes.local.hold_settling();
+        delivered(&fakes.local, &key(1), &["ops"]);
+        let pending = |read: &Owing| -> Vec<(String, u64)> {
+            unconfirmed(read, "ops")
+                .into_iter()
+                .map(|end| (end.key.clone(), end.number))
+                .collect()
+        };
+        assert_eq!(pending(&engine.owing()), [(key(1), 1)]);
+        // A reader with storage of its own waits for the settled order.
+        let settled = |engine: &Engine| match engine.read_after("ops", Some("local"), 0) {
+            Answer::ReadAfter { deliveries, .. } => deliveries.len(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(settled(&engine), 0);
+        assert!(engine.confirm("ops", &[key(1)]).refusal().is_none());
+        assert_eq!(pending(&engine.owing()), []);
+        let held = fakes.local.unsettled().len();
+        assert!(engine.confirm("ops", &[key(1)]).refusal().is_none());
+        engine.owing();
+        assert_eq!(fakes.local.unsettled().len(), held, "the store grew");
+
+        let other = FakeDriveStore::default();
+        delivered(&other, "fix--9/0a1b2c3d/stage/code/1/delivered", &["ops"]);
+        fakes.local.commit_as_another_host(&other.events());
+        assert_eq!(pending(&engine.owing()), []);
+        fakes.local.settle();
+        let read = engine.owing();
+        assert_eq!(pending(&read), []);
+        assert_eq!(read.deliveries.get(&key(1)).map(|end| end.number), Some(2));
+        assert_eq!(settled(&engine), 1);
+
+        // The next end is handed over, whatever number the first had.
+        delivered(&fakes.local, &key(2), &["ops"]);
+        let next: Vec<String> = pending(&engine.owing()).into_iter().map(|end| end.0).collect();
+        assert_eq!(next, [key(2)]);
+    }
+
     /// The key of the code end of the fix `n`.
     fn key(n: usize) -> String {
         format!("fix--{n}/0a1b2c3d/stage/code/1/delivered")
@@ -1772,7 +1832,7 @@ mod tests {
     /// The numbers of the events `engine` reads of the store of `local`.
     fn numbers(engine: &Engine) -> Vec<u64> {
         let read = engine.read_store("local").expect("the store read");
-        assert_eq!(read.last, read.events.last().map_or(0, |e| e.number.get()));
+        assert_eq!(read.settled, read.events.last().map_or(0, |e| e.number.get()));
         read.events.iter().map(|e| e.number.get()).collect()
     }
 

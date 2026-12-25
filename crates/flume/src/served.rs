@@ -95,10 +95,11 @@
 //! - `{"ask":"drives"}`: flume host answers `{"drives": [<id>, ...]}`, each
 //!   drive whose store is open, in order of its id, never `host`.
 //! - `{"ask":"deliveries","drive":<id>,"after":<n>}`: flume host answers
-//!   `{"deliveries": [{"number": <n>, "name": "v4.<Name>", "args": {...}}, ...]}`,
-//!   the events of version 4 that its own copy of that drive's store
-//!   committed after the number, each with its number in the store's
-//!   settled order, read from the open store
+//!   `{"deliveries": [{"number": <n>, "name": "v4.<Name>", "args": {...}}, ...],
+//!   "settled": <n>}`, the events of version 4 that its own copy of that
+//!   drive's store committed after the number, each with its number, read
+//!   from the open store, and the number up to which that order is settled.
+//!   An event past it waits for the cloud, and its number can still rise
 //!   (a-reader-keeps-its-own-position).
 //! - `{"ask":"launches","drive":<id>,"after":<n>}`: flume host answers
 //!   `{"launches": [{"number": <n>, "name": "v<N>.<Name>", "args": {...}}, ...]}`,
@@ -196,7 +197,9 @@ use crate::line::{Bounds, Lines, Until};
 use crate::resident::LeadAsk;
 use crate::resident::{Say, GATHER};
 use flume_core::{Answer, Engine};
-use flume_seams::{DriveStore, DriveStores, Event, HostRecords, NotMade, PlaceFacts, PlaceId};
+use flume_seams::{
+    CommittedDeliveries, DriveStore, DriveStores, Event, HostRecords, NotMade, PlaceFacts, PlaceId,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -800,7 +803,7 @@ impl DriveStore for SocketDrive {
         ))
     }
 
-    fn deliveries(&self, after: u64) -> Result<Vec<weir_delivery::Numbered>, String> {
+    fn deliveries(&self, after: u64) -> Result<CommittedDeliveries, String> {
         let answer = self.ask(&Ask::Deliveries {
             drive: self.drive.clone(),
             after,
@@ -809,7 +812,11 @@ impl DriveStore for SocketDrive {
             .get("deliveries")
             .and_then(Value::as_array)
             .ok_or_else(|| format!("flume host gave no deliveries: {answer}"))?;
-        deliveries.iter().map(numbered_of).collect()
+        let events = deliveries.iter().map(numbered_of).collect::<Result<_, _>>()?;
+        let settled = answer.get("settled").and_then(Value::as_u64);
+        let settled = settled
+            .ok_or_else(|| format!("flume host gave no settled number: {answer}"))?;
+        Ok(CommittedDeliveries { events, settled })
     }
 
     /// The store's launch and end events after `after`, from flume host's
@@ -1172,7 +1179,7 @@ const ASKS: usize = 3;
 
 /// The flume host that a command was given to, by the `pid` and the `since`
 /// of its hello.
-type Given = Option<(Value, Value)>;
+type Host = Option<(Value, Value)>;
 
 /// Asks the flume host on `socket` to run the command `ask`, and gives what
 /// the command said, or the words that say why flume host ran none. Where
@@ -1187,7 +1194,7 @@ pub fn command_at(socket: &Path, ask: &CommandAsk) -> Result<Outcome, String> {
 
 /// Asks as [`command_at`] does, each line waited for at most `within`.
 fn command_within(socket: &Path, ask: &CommandAsk, within: Duration) -> Result<Outcome, String> {
-    let mut given: Given = None;
+    let mut given: Host = None;
     let mut unanswered = String::new();
     for _ in 0..ASKS {
         match command_once(socket, ask, within, &mut given) {
@@ -1215,7 +1222,7 @@ fn command_once(
     socket: &Path,
     ask: &CommandAsk,
     within: Duration,
-    given: &mut Given,
+    given: &mut Host,
 ) -> Result<Said, NotMade> {
     let mut host = Lines::connect(socket, PEER, Bounds::each(within), |error| {
         unanswered(socket, error)
@@ -1434,7 +1441,7 @@ pub trait Drives: Send + Sync + 'static {
         &self,
         drive: &str,
         after: u64,
-    ) -> impl Future<Output = Result<Vec<weir_delivery::Numbered>, String>> + Send;
+    ) -> impl Future<Output = Result<CommittedDeliveries, String>> + Send;
     /// The launch and end events of the open store of `drive` after
     /// `after`, of every writer, or the words that say why the store cannot
     /// be read (a-reader-keeps-its-own-position).
@@ -1633,7 +1640,7 @@ impl Drives for CoreReads {
         &self,
         drive: &str,
         after: u64,
-    ) -> Result<Vec<weir_delivery::Numbered>, String> {
+    ) -> Result<CommittedDeliveries, String> {
         let drive = self.store_of(drive).await?;
         crate::resident::core(&self.tasks, move || drive.deliveries(after)).await?
     }
@@ -2158,9 +2165,9 @@ async fn connection<R: Reads + Settles + Drives>(
             Err(words) => send(&mut writer, &json!({ "error": words })).await,
         },
         Ask::Deliveries { drive, after } => match reads.deliveries(&drive, after).await {
-            Ok(deliveries) => {
-                let lines: Vec<Value> = deliveries.iter().map(numbered_line).collect();
-                send(&mut writer, &json!({ "deliveries": lines })).await
+            Ok(CommittedDeliveries { events, settled }) => {
+                let lines: Vec<Value> = events.iter().map(numbered_line).collect();
+                send(&mut writer, &json!({ "deliveries": lines, "settled": settled })).await
             }
             Err(words) => send(&mut writer, &json!({ "error": words })).await,
         },
@@ -2557,7 +2564,7 @@ mod tests {
             &self,
             drive: &str,
             after: u64,
-        ) -> Result<Vec<weir_delivery::Numbered>, String> {
+        ) -> Result<CommittedDeliveries, String> {
             self.open(drive)?.deliveries(after)
         }
 
@@ -3461,7 +3468,7 @@ mod tests {
                     (
                         host.id().to_string(),
                         drives.drives(),
-                        host.deliveries(0).map(|given| given.len()),
+                        host.deliveries(0).map(|given| given.events.len()),
                     )
                 })
                 .await;
@@ -3670,16 +3677,16 @@ mod tests {
             let ask = json!({"ask": "commit", "drive": "local", "events": [event]});
             assert_eq!(answer(&served, &ask).await, Some(json!({ "committed": 1 })));
             let given = store.deliveries(0).expect("the open store's deliveries");
-            assert_eq!(given.len(), 1);
-            assert_eq!(given[0].number.get(), 2, "the store's number");
-            let lines: Vec<Value> = given.iter().map(numbered_line).collect();
+            assert_eq!((given.events.len(), given.settled), (1, 2));
+            assert_eq!(given.events[0].number.get(), 2, "the store's number");
+            let lines: Vec<Value> = given.events.iter().map(numbered_line).collect();
             assert_eq!(
                 answer(
                     &served,
                     &json!({"ask": "deliveries", "drive": "local", "after": 0})
                 )
                 .await,
-                Some(json!({ "deliveries": lines }))
+                Some(json!({ "deliveries": lines, "settled": 2 }))
             );
             assert_eq!(
                 answer(
@@ -3687,7 +3694,7 @@ mod tests {
                     &json!({"ask": "deliveries", "drive": "local", "after": 2})
                 )
                 .await,
-                Some(json!({ "deliveries": [] }))
+                Some(json!({ "deliveries": [], "settled": 2 }))
             );
             assert_eq!(
                 lines.iter().map(numbered_of).collect::<Result<Vec<_>, _>>(),

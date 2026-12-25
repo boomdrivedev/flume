@@ -4259,13 +4259,19 @@ fn the_fake_store_of_the_host_is_no_drive() {
     )
     .expect("a delivery");
     assert_eq!(host.commit(std::slice::from_ref(&delivery)), Ok(1));
-    let given = host.deliveries(0).expect("the store of the host reads");
+    let given = host
+        .deliveries(0)
+        .expect("the store of the host reads")
+        .events;
     assert_eq!(given.len(), 1);
     let weir_delivery::Event::Delivery(message) = &given[0].event else {
         panic!("the store of the host gives no delivery")
     };
     assert_eq!(message.key().as_str(), "message/east/planner/0a1b2c3d");
-    assert_eq!(stores.store(LOCAL_DRIVE).deliveries(0), Ok(vec![]));
+    assert_eq!(
+        stores.store(LOCAL_DRIVE).deliveries(0),
+        Ok(CommittedDeliveries::default())
+    );
     assert_eq!(stores.drives(), Ok(vec!["local".to_string()]));
     assert_eq!(stores.host().events(), vec![delivery]);
     let open: Vec<String> = stores

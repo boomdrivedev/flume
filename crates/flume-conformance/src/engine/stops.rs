@@ -7,13 +7,14 @@
 use super::base_places::{spring_mended, take, takes};
 use super::carried_conversations::{talk, talking};
 use super::hibernation::closed;
+use super::launch_ids::fix_of;
 use super::open_sessions::asking;
 use super::settling::{deliver_fix, fix_begun};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::Retry;
 use flume_fakes::ActKind;
-use flume_fakes::{Carry, FakeAgent, Plan, StopAt, STOPS};
+use flume_fakes::{FakeAgent, Plan, StopAt, STOPS};
 use flume_seams::*;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
@@ -49,6 +50,19 @@ struct Act {
 }
 
 const ACTS: &[Act] = &[
+    Act {
+        name: "a worktree made",
+        kind: ActKind::CreatePlace,
+        before: |_| Ok(World::id("fix", "one")),
+        act: |world, _| {
+            world.engine().launch(&fix_of("nightly-7", "one"));
+        },
+        ask_again: |world, _| {
+            world.engine().launch(&fix_of("nightly-7", "one"));
+        },
+        again: Again::Flume,
+        done: |world, _| world.place.log.count("make"),
+    },
     Act {
         name: "an agent opened",
         kind: ActKind::OpenAgent,

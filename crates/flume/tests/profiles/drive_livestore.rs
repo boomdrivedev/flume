@@ -294,17 +294,19 @@ fn the_profile_reads_its_delivery_events_after_a_number() {
                 }
                 let first = drive.deliveries(0).expect("read after 0");
                 let after = drive
-                    .deliveries(first[0].number.get())
+                    .deliveries(first.events[0].number.get())
                     .expect("read after the delivery");
                 (first, after)
             })
             .await;
-        let read: Vec<&str> = first.iter().map(|numbered| numbered.event.name()).collect();
+        let events = &first.events;
+        let read: Vec<&str> = events.iter().map(|numbered| numbered.event.name()).collect();
         assert_eq!(read, ["Delivery", "Confirmation"]);
-        assert!(first[0].number < first[1].number, "{first:?}");
+        assert!(events[0].number < events[1].number, "{first:?}");
+        assert_eq!(first.settled, events[1].number.get(), "the settled order");
         assert_eq!(
-            after,
-            first[1..].to_vec(),
+            (after.events, after.settled),
+            (events[1..].to_vec(), first.settled),
             "read after the delivery's number"
         );
         opened.stop().await;

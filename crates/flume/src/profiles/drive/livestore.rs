@@ -65,12 +65,12 @@
 use flume_core::machine::words::LiveSecrets;
 use flume_events::name_of;
 use flume_seams::{
-    CloudSync, ControlFacts, Controls, DriveStore, Event, HostRecords, MoveAnswerFacts, MoveFacts,
+    CloudSync, CommittedDeliveries, ControlFacts, Controls, DriveStore, Event, HostRecords, MoveAnswerFacts, MoveFacts,
     NumberedEvent, OfferFacts, Offers, PlaceFacts, Places, StoreSync, SyncFailure,
     LAUNCH_AND_END_EVENTS,
 };
 use livestore::live_queries::Decoder;
-use livestore::{query_db, DbQueryDef, QueryInput, Store};
+use livestore::{query_db, DbQueryDef, QueryInput};
 use livestore_schema::{
     Column, MaterializeError, Schema, SchemaBuilder, SqlStatement, SqlValue, Table,
 };
@@ -81,6 +81,7 @@ use tokio::runtime::Handle;
 use tokio_util::sync::CancellationToken;
 use weir_resident::check::{Fault, Fields, OwnCheck};
 use weir_resident::health::SyncHealth;
+use weir_resident::queues::Tables;
 use weir_resident::store::OpenStore;
 use weir_resident::wait::Watch;
 
@@ -143,9 +144,9 @@ impl LiveStoreDrive {
             .open
             .watch(rows)
             .map_err(|ended| format!("flume's store {}: {ended}", self.open.id()))?;
-        let confirmed = match (self.open.backend(), self.open.leader()) {
-            (weir_resident::sync::Backend::Cloud { .. }, Some(leader)) => {
-                let heads = leader.sync_state();
+        let confirmed = match (self.open.backend(), self.open.log()) {
+            (weir_resident::sync::Backend::Cloud { .. }, Some(log)) => {
+                let heads = log.sync_state();
                 let seen = heads.borrow().upstream_head;
                 let offered = move |since: livestore_core::SeqNum,
                                     until: livestore_core::SeqNum| {
@@ -166,11 +167,7 @@ impl LiveStoreDrive {
                     };
                     // A log that cannot be read wakes the lead, whose run
                     // reads it again and says why.
-                    leader
-                        .db()
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .query_events(&query)
+                    log.events(&query)
                         .map_or(true, |events| !events.is_empty())
                 };
                 Some(Confirmed {
@@ -249,8 +246,8 @@ impl LiveStoreDrive {
         self.open.shut().await.map_err(|error| error.to_string())
     }
 
-    /// Writes `events`, each held to its version's file, into LiveStore's
-    /// store as the store's sync brings another's events from the cloud.
+    /// Writes `events`, each held to its version's file, into the store as
+    /// the store's sync brings another's events from the cloud.
     /// They pass by weir-resident's commit, which holds the host's own
     /// events to their maker. The cloud's object took them from their maker
     /// already (an-event-that-names-its-maker-is-pushed-by-its-maker). A
@@ -271,9 +268,7 @@ impl LiveStoreDrive {
                 event.input().map_err(|refused| refused.to_string())
             })
             .collect::<Result<Vec<_>, String>>()?;
-        self.store()?
-            .commit(inputs)
-            .map_err(|error| error.to_string())
+        weir_resident::kit::brought(&self.open, inputs)
     }
 
     /// The events named `names` of the store's leader's log, of every
@@ -303,13 +298,13 @@ impl LiveStoreDrive {
         #[cfg(test)]
         let settled = settled && !self.brought.load(std::sync::atomic::Ordering::SeqCst);
         let id = self.open.id();
-        let leader = self
+        let log = self
             .open
-            .leader()
+            .log()
             .ok_or_else(|| format!("flume's store {id} is shut"))?;
         let until = match self.open.backend() {
             weir_resident::sync::Backend::Cloud { .. } if settled => {
-                Some(leader.sync_state().borrow().upstream_head)
+                Some(log.sync_state().borrow().upstream_head)
             }
             _ => None,
         };
@@ -324,11 +319,8 @@ impl LiveStoreDrive {
             batch_size: Some(usize::MAX),
             include_client_only: false,
         };
-        let events = leader
-            .db()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .query_events(&query)
+        let events = log
+            .events(&query)
             .map_err(|error| format!("flume's store {id}'s log could not be read: {error}"))?;
         events
             .into_iter()
@@ -346,10 +338,10 @@ impl LiveStoreDrive {
             .collect()
     }
 
-    /// LiveStore's store, or words that say the store is shut.
-    fn store(&self) -> Result<Store, String> {
+    /// The store's tables, or words that say the store is shut.
+    fn tables(&self) -> Result<Tables, String> {
         self.open
-            .store()
+            .tables()
             .ok_or_else(|| format!("flume's store {} is shut", self.open.id()))
     }
 }
@@ -520,7 +512,7 @@ impl ControlsWait {
 impl HostRecords for LiveStoreDrive {
     fn registered(&self) -> Result<Vec<String>, String> {
         rows(
-            &self.store()?,
+            &self.tables()?,
             REGISTERED,
             &[text(PLACED), text(PLACED), text(UNPLACED)],
         )?
@@ -530,7 +522,7 @@ impl HostRecords for LiveStoreDrive {
     }
 
     fn records_of(&self, place: &str) -> Result<Vec<flume_events::host::Event>, String> {
-        place_events(&self.store()?, place)?
+        place_events(&self.tables()?, place)?
             .into_iter()
             .map(|(name, args)| {
                 flume_events::host::Event::read(&name, args)
@@ -542,7 +534,7 @@ impl HostRecords for LiveStoreDrive {
     fn own_records(&self, after: u64) -> Result<Vec<(u64, flume_events::host::Event)>, String> {
         let after = i64::try_from(after).unwrap_or(i64::MAX);
         rows(
-            &self.store()?,
+            &self.tables()?,
             r#"select "n", "name", "args" from "own_events" where "n" > ? order by "n""#,
             &[number(after)],
         )?
@@ -581,11 +573,11 @@ impl DriveStore for LiveStoreDrive {
     }
 
     fn places(&self) -> Result<Vec<PlaceFacts>, String> {
-        places(&self.store()?, None)
+        places(&self.tables()?, None)
     }
 
     fn places_of(&self, ids: &BTreeSet<String>) -> Result<Vec<PlaceFacts>, String> {
-        places(&self.store()?, Some(ids))
+        places(&self.tables()?, Some(ids))
     }
 
     fn place(&self, id: &str) -> Result<Option<PlaceFacts>, String> {
@@ -597,7 +589,7 @@ impl DriveStore for LiveStoreDrive {
     /// query.
     fn events_of(&self, place: &str) -> Result<Vec<Event>, String> {
         let mut events = vec![];
-        for (name, args) in place_events(&self.store()?, place)? {
+        for (name, args) in place_events(&self.tables()?, place)? {
             let event = Event::read(&name, args)
                 .map_err(|refused| format!("flume's store {} holds {refused}", self.open.id()))?;
             if event.version() == DECIDED
@@ -614,7 +606,7 @@ impl DriveStore for LiveStoreDrive {
 
     /// Each move with no answer, in one query of the moves.
     fn unanswered(&self) -> Result<Vec<MoveFacts>, String> {
-        rows(&self.store()?, UNANSWERED, &[])?
+        rows(&self.tables()?, UNANSWERED, &[])?
             .iter()
             .map(move_of)
             .collect()
@@ -665,7 +657,7 @@ impl DriveStore for LiveStoreDrive {
             .committing
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let store = self.store()?;
+        let tables = self.tables()?;
         let mut named: BTreeSet<String> = events
             .iter()
             .filter_map(Event::place)
@@ -683,9 +675,9 @@ impl DriveStore for LiveStoreDrive {
                 Event::MoveMade(made) => &made.id,
                 _ => continue,
             };
-            named.extend(places_of_id(&store, id)?);
+            named.extend(places_of_id(&tables, id)?);
         }
-        let held = places(&store, Some(&named))?;
+        let held = places(&tables, Some(&named))?;
         let mut taken = Places::admit(events, &held)?;
         // An answer of a live control is held against the controls of the
         // store's whole log, the host's own unconfirmed events among them,
@@ -722,33 +714,35 @@ impl DriveStore for LiveStoreDrive {
     }
 
     /// The events of version 4 that the open store's own client committed
-    /// after `after`, read from its leader's log in the store's settled
-    /// order, each with its number there: up to the upstream head that the
-    /// cloud confirmed where the store has a backend, and the whole log
-    /// where it has none. Each is read through weir-delivery's JSON. Where
+    /// after `after`, read from its leader's log in order, each with its
+    /// number there. The order is settled up to the upstream head that the
+    /// cloud confirmed where the store has a backend, and whole where it has
+    /// none. Each is read through weir-delivery's JSON. Where
     /// the store is shut, or its log cannot be read, the call gives why.
     /// The log is read whole past `after`: LiveStore's query left to its
     /// own batch gives the first 100 events alone, and a reader that reads
     /// once, as a command's confirm does, would miss every delivery past
     /// them (a-reader-keeps-its-own-position).
-    fn deliveries(&self, after: u64) -> Result<Vec<weir_delivery::Numbered>, String> {
+    fn deliveries(&self, after: u64) -> Result<CommittedDeliveries, String> {
         let id = self.open.id();
-        let leader = self
+        let log = self
             .open
-            .leader()
+            .log()
             .ok_or_else(|| format!("flume's store {id} is shut"))?;
-        let until = match self.open.backend() {
+        // Read before the log, so no event of an order that settles between
+        // the two reads is taken as settled.
+        let head = match self.open.backend() {
             weir_resident::sync::Backend::None => None,
             weir_resident::sync::Backend::Cloud { .. }
             | weir_resident::sync::Backend::Given { .. } => {
-                Some(leader.sync_state().borrow().upstream_head)
+                Some(log.sync_state().borrow().upstream_head.global)
             }
         };
         let since = i64::try_from(after)
             .map_err(|_| format!("the number {after} is past flume's store {id}'s order"))?;
         let query = livestore_sqlite::EventQuery {
             since: Some(livestore_core::SeqNum::new(since, 0, 0)),
-            until,
+            until: None,
             filter: Some(
                 DELIVERY_EVENTS
                     .iter()
@@ -760,13 +754,10 @@ impl DriveStore for LiveStoreDrive {
             batch_size: Some(usize::MAX),
             include_client_only: false,
         };
-        let events = leader
-            .db()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .query_events(&query)
+        let events = log
+            .events(&query)
             .map_err(|error| format!("flume's store {id}'s log could not be read: {error}"))?;
-        events
+        let events = events
             .into_iter()
             .map(|event| {
                 let number = u64::try_from(event.seq_num.global)
@@ -785,7 +776,10 @@ impl DriveStore for LiveStoreDrive {
                     event: read,
                 })
             })
-            .collect()
+            .collect::<Result<Vec<_>, String>>()?;
+        let last = events.last().map_or(after, |last| last.number.get());
+        let settled = head.map_or(last, |head| u64::try_from(head).unwrap_or_default());
+        Ok(CommittedDeliveries { events, settled })
     }
 
     /// Each launch and end of every writer, read from the store's log
@@ -1737,9 +1731,9 @@ pub fn host_schema() -> SchemaBuilder {
 
 // ---- the places and the moves, read from the tables ----
 
-fn rows(store: &Store, sql: &str, binds: &[SqlValue]) -> Result<Vec<Map<String, Value>>, String> {
-    store
-        .query_raw(sql, binds)
+fn rows(tables: &Tables, sql: &str, binds: &[SqlValue]) -> Result<Vec<Map<String, Value>>, String> {
+    tables
+        .rows(sql, binds)
         .map_err(|error| format!("flume's store could not be read: {error}"))
 }
 
@@ -1761,9 +1755,9 @@ fn event_in(row: &Map<String, Value>) -> Result<(String, Value), String> {
 
 /// Each event that the table `place_events` keeps of `place`, its name with
 /// its arguments, in the store's order.
-fn place_events(store: &Store, place: &str) -> Result<Vec<(String, Value)>, String> {
+fn place_events(tables: &Tables, place: &str) -> Result<Vec<(String, Value)>, String> {
     rows(
-        store,
+        tables,
         r#"select "name", "args" from "place_events" where "place" = ? order by "n""#,
         &[text(place)],
     )?
@@ -1774,9 +1768,9 @@ fn place_events(store: &Store, place: &str) -> Result<Vec<(String, Value)>, Stri
 
 /// The id of each place whose event makes the run, the question or the move
 /// of the id `id`: one place, or none where the store holds no such event.
-fn places_of_id(store: &Store, id: &str) -> Result<Vec<String>, String> {
+fn places_of_id(tables: &Tables, id: &str) -> Result<Vec<String>, String> {
     rows(
-        store,
+        tables,
         r#"select distinct "place" from "place_events" where "makes" = ?"#,
         &[text(id)],
     )?
@@ -1819,19 +1813,19 @@ fn move_of(row: &Map<String, Value>) -> Result<MoveFacts, String> {
 /// The read makes one query for all of its places, however many they are, so
 /// no commit comes between two of them. The ids are bound as one text, a JSON
 /// list, so the query's text is the same however many ids it is asked for.
-fn places(store: &Store, ids: Option<&BTreeSet<String>>) -> Result<Vec<PlaceFacts>, String> {
+fn places(tables: &Tables, ids: Option<&BTreeSet<String>>) -> Result<Vec<PlaceFacts>, String> {
     let kept = match ids {
         Some(ids) => {
             let ids: Vec<Value> = ids.iter().cloned().map(Value::from).collect();
             rows(
-                store,
+                tables,
                 r#"select "name", "args" from "place_events"
                     where "place" in (select value from json_each(?)) order by "n""#,
                 &[text(&Value::from(ids).to_string())],
             )?
         }
         None => rows(
-            store,
+            tables,
             r#"select "name", "args" from "place_events" order by "n""#,
             &[],
         )?,

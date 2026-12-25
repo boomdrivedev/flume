@@ -165,7 +165,7 @@ fn refusals(held: &Held) -> Vec<String> {
             Err(Refused::Unknown { name }) => {
                 words.push(format!("the socket's schema holds no message {name}"));
             }
-            Err(refused @ (Refused::Unbuilt { .. } | Refused::Unread { .. })) => {
+            Err(refused @ (Refused::Lacking { .. } | Refused::Unbuilt { .. } | Refused::Unread { .. })) => {
                 words.push(format!("a fault of the socket's schema: {refused}"));
             }
             Err(Refused::Failed { failures, .. }) => {

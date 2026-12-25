@@ -874,8 +874,8 @@ pub struct Owing {
     /// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position,
     /// a-reader-keeps-its-own-position).
     pub positions: BTreeMap<(String, String), Position>,
-    /// Each store's last number read, by its drive: the number of the
-    /// last delivery event its store gave, 0 when it gave none
+    /// The number up to which each store that was read has a settled order,
+    /// by its drive, 0 where nothing in it is settled
     /// (a-reader-keeps-its-own-position).
     pub lasts: BTreeMap<String, u64>,
     /// Each drive whose store could not be read for this reading, so

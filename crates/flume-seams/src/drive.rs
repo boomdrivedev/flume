@@ -20,6 +20,18 @@ pub use flume_events::{
     VERSIONS,
 };
 
+/// The delivery events that a computer's own copy of a store committed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CommittedDeliveries {
+    /// In their order, each with its number.
+    pub events: Vec<weir_delivery::Numbered>,
+    /// The number up to which the store's order is settled. An event past it
+    /// waits for the cloud, and gets a higher number where the cloud puts
+    /// another computer's events before it. So no reader keeps the number of
+    /// such an event (a-reader-keeps-its-own-position).
+    pub settled: u64,
+}
+
 /// The drive store seam. Like the store seam, it belongs to the host and to
 /// no repository. Every host binds one profile, and only flume host opens it
 /// (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed).
@@ -70,16 +82,17 @@ pub trait DriveStore: Send + Sync {
     fn controls(&self) -> Result<Vec<ControlFacts>, String>;
 
     /// The events of version 4, a delivery's, that the host's own copy of
-    /// the store committed after the number `after`, in the store's
-    /// settled order, each read through weir-delivery's JSON with its
-    /// number in that order, the numbers rising
+    /// the store committed after the number `after`, in the order in which
+    /// it committed them, each read through weir-delivery's JSON with its
+    /// number, the numbers rising. Those that the cloud has not confirmed
+    /// are among them, so an end reaches its recipient with the cloud away
     /// (a-reader-keeps-its-own-position,
     /// a-host-acts-only-on-the-deliveries-its-own-copy-of-a-store-committed).
     /// No event of another version, and none that another host's copy
     /// committed, is among them. It answers why when the store cannot be
     /// read. A store that wraps another forwards it, and the socket's
     /// client asks flume host for it (each-command-of-flume-asks-flume-host).
-    fn deliveries(&self, after: u64) -> Result<Vec<weir_delivery::Numbered>, String>;
+    fn deliveries(&self, after: u64) -> Result<CommittedDeliveries, String>;
 
     /// The events of [`LAUNCH_AND_END_EVENTS`], a place's launch and its
     /// end, that the store's settled order holds after the number `after`,
@@ -341,8 +354,8 @@ mod tests {
         fn controls(&self) -> Result<Vec<ControlFacts>, String> {
             Ok(vec![])
         }
-        fn deliveries(&self, _after: u64) -> Result<Vec<weir_delivery::Numbered>, String> {
-            Ok(vec![])
+        fn deliveries(&self, _after: u64) -> Result<CommittedDeliveries, String> {
+            Ok(CommittedDeliveries::default())
         }
         fn launches(&self, _after: u64) -> Result<Vec<NumberedEvent>, String> {
             Ok(vec![])

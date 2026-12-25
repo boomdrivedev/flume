@@ -2604,7 +2604,6 @@ mod tests {
         git: Arc<FakeGit>,
         place: Arc<FakePlace>,
         fetcher: Arc<FakeFetcher>,
-        store: Arc<FakeStore>,
     }
 
     fn world(fetcher: bool) -> World {
@@ -2616,12 +2615,11 @@ mod tests {
         let resolver = Arc::new(FakeResolver::new(kinds));
         let place = Arc::new(FakePlace::new(git.clone()));
         resolver.bind_no_tool_place(place.clone());
-        let store = Arc::new(FakeStore::default());
         let fake_fetcher = Arc::new(FakeFetcher::new(git.clone(), host.clone()));
         let engine = Engine::new(
             resolver,
             Arc::new(FakeTerminal::new(host.clone())),
-            store.clone(),
+            Arc::new(FakeStore::default()),
             Arc::new(FakeDriveStores::default()),
             Arc::new(FakeHistory::new(git.clone())),
             host,
@@ -2640,7 +2638,6 @@ mod tests {
             git,
             place,
             fetcher: fake_fetcher,
-            store,
         }
     }
 

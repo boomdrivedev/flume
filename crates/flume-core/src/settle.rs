@@ -967,7 +967,6 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use crate::telemetry::tests::{World, REPOSITORY};
-    use crate::Step;
     use flume_seams::*;
 
     /// The place `fix--<name>` launched and settled until its stage began,

@@ -445,7 +445,7 @@ impl World {
     pub fn numbered(&self) -> Vec<(String, Vec<weir_delivery::Numbered>)> {
         self.stores()
             .into_iter()
-            .filter_map(|(drive, store)| Some((drive, store.delivery_events(0).ok()?)))
+            .filter_map(|(drive, store)| Some((drive, store.delivery_events(0).ok()?.events)))
             .collect()
     }
 
@@ -493,11 +493,13 @@ impl World {
                 continue;
             }
             match store.delivery_events(0) {
-                Ok(events) => {
-                    let last = events.last().map_or(0, |numbered| numbered.number.get());
+                Ok(given) => {
                     read.stores.insert(
                         drive,
-                        Arc::new(flume_core::deliveries::StoreEvents { events, last }),
+                        Arc::new(flume_core::deliveries::StoreEvents {
+                            events: given.events,
+                            settled: given.settled,
+                        }),
                     );
                 }
                 Err(why) => {
@@ -520,7 +522,7 @@ impl World {
         readers: &[&str],
     ) -> Result<(), String> {
         let store = self.drives.open(drive);
-        let events = store.delivery_events(0)?;
+        let events = store.delivery_events(0)?.events;
         let at = flume_core::deliveries::time(self.host.now());
         match weir_delivery::record(&events, key, message, readers, &at, 604_800)
             .map_err(|refusal| refusal.to_string())?

@@ -105,7 +105,8 @@
 
 use crate::commands::{Build, BuildOver};
 use flume_seams::{
-    DriveStore, DriveStores, Halted, HostRecords, NoHostRecords, Seconds, HOST_STORE,
+    CommittedDeliveries, DriveStore, DriveStores, Halted, HostRecords, NoHostRecords, Seconds,
+    HOST_STORE,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
@@ -1283,7 +1284,7 @@ impl DriveStore for Moving {
         self.drive.controls()
     }
 
-    fn deliveries(&self, after: u64) -> Result<Vec<weir_delivery::Numbered>, String> {
+    fn deliveries(&self, after: u64) -> Result<CommittedDeliveries, String> {
         self.drive.deliveries(after)
     }
 
@@ -1376,7 +1377,7 @@ impl DriveStore for Shut {
         self.refused()
     }
 
-    fn deliveries(&self, _: u64) -> Result<Vec<weir_delivery::Numbered>, String> {
+    fn deliveries(&self, _: u64) -> Result<CommittedDeliveries, String> {
         self.refused()
     }
 
@@ -1785,7 +1786,7 @@ impl DriveLead {
     /// Opens the queues of the places of `drive` over its open store
     /// ([`crate::profiles::PlaceQueues`]). Each act that the last run of
     /// flume host began there and did not see end ends as they open.
-    async fn queue(&self, drive: &str, store: &OpenDrive) -> Result<(), String> {
+    async fn queue(&self, drive: &str, store: &crate::profiles::OpenDrive) -> Result<(), String> {
         let host = self.host.lock().await.clone();
         let host = host.ok_or("flume host has not opened its own store")?;
         let states = self.opened.held_states.clone();
@@ -3276,7 +3277,7 @@ mod tests {
             panic!("a store that panics")
         }
 
-        fn deliveries(&self, _: u64) -> Result<Vec<weir_delivery::Numbered>, String> {
+        fn deliveries(&self, _: u64) -> Result<CommittedDeliveries, String> {
             panic!("a store that panics")
         }
 
@@ -3795,7 +3796,7 @@ mod tests {
                     let host = crate::served::SocketDrive::new(Ok(asking.clone()), HOST_STORE);
                     (
                         host.commit(&[message]),
-                        host.deliveries(0).map(|given| given.len()),
+                        host.deliveries(0).map(|given| given.events.len()),
                         crate::served::store_at(&asking),
                     )
                 })
@@ -4159,8 +4160,8 @@ mod tests {
                 .core(move |_| {
                     (
                         host.commit(&[message]),
-                        host.deliveries(0).map(|given| given.len()),
-                        d1.deliveries(0).map(|given| given.len()),
+                        host.deliveries(0).map(|given| given.events.len()),
+                        d1.deliveries(0).map(|given| given.events.len()),
                     )
                 })
                 .await;
@@ -4816,7 +4817,7 @@ mod tests {
             self.drive.controls()
         }
 
-        fn deliveries(&self, after: u64) -> Result<Vec<weir_delivery::Numbered>, String> {
+        fn deliveries(&self, after: u64) -> Result<CommittedDeliveries, String> {
             self.drive.deliveries(after)
         }
 

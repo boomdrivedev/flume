@@ -2,7 +2,7 @@ use crate::{lock, Log};
 use flume_events::v10::ActKind;
 use flume_seams::host_store as host;
 use flume_seams::{
-    delivery_of, unanswered_of, ControlFacts, Controls, DriveStore, DriveStores, Event, Halted,
+    delivery_of, unanswered_of, CommittedDeliveries, ControlFacts, Controls, DriveStore, DriveStores, Event, Halted,
     HostRecords, MoveFacts, NumberedEvent, OfferFacts, Offers, PlaceFacts, Places, StoreSync,
     HOST_STORE, LAUNCH_AND_END_EVENTS, LOCAL_DRIVE,
 };
@@ -351,15 +351,16 @@ impl FakeDriveStore {
     }
 
     /// The events of version 4 the store's own copy took after `after`,
-    /// each with its number, as `deliveries` gives them, logging no call;
-    /// why where the store cannot be read.
-    pub fn delivery_events(&self, after: u64) -> Result<Vec<weir_delivery::Numbered>, String> {
+    /// each with its number, as `deliveries` gives them, logging no call:
+    /// the settled ones, then its own unsettled commits, numbered after
+    /// every settled event. Why where the store cannot be read.
+    pub fn delivery_events(&self, after: u64) -> Result<CommittedDeliveries, String> {
         let state = lock(&self.state);
         if let Some(reason) = &state.unreadable {
             return Err(reason.clone());
         }
         let mut given = vec![];
-        for (at, event) in state.events.iter().enumerate() {
+        for (at, event) in state.copy().enumerate() {
             let number = at as u64 + 1;
             if number <= after || state.others.contains(&at) {
                 continue;
@@ -373,7 +374,10 @@ impl FakeDriveStore {
                 event: read?,
             });
         }
-        Ok(given)
+        Ok(CommittedDeliveries {
+            events: given,
+            settled: state.events.len() as u64,
+        })
     }
 
     /// Every event the store's copy holds, in order, another host's among
@@ -503,7 +507,7 @@ impl DriveStore for FakeDriveStore {
         Ok(Controls::of(&state.events, state.copy()).controls())
     }
 
-    fn deliveries(&self, after: u64) -> Result<Vec<weir_delivery::Numbered>, String> {
+    fn deliveries(&self, after: u64) -> Result<CommittedDeliveries, String> {
         self.log.push(format!("deliveries {after}"));
         let given = self.delivery_events(after);
         let acts = std::mem::take(&mut *lock(&self.after_deliveries));
@@ -976,7 +980,7 @@ impl DriveStore for Unopened {
         self.refused()
     }
 
-    fn deliveries(&self, _: u64) -> Result<Vec<weir_delivery::Numbered>, String> {
+    fn deliveries(&self, _: u64) -> Result<CommittedDeliveries, String> {
         self.refused()
     }
 
@@ -1137,7 +1141,7 @@ mod tests {
                 }),
             )])
             .expect("the confirmation taken");
-        let given = store.deliveries(0).expect("read");
+        let given = store.deliveries(0).expect("read").events;
         let numbers: Vec<(u64, &str)> = given
             .iter()
             .map(|numbered| (numbered.number.get(), numbered.event.name()))
@@ -1153,6 +1157,7 @@ mod tests {
         let after: Vec<u64> = store
             .deliveries(2)
             .expect("read")
+            .events
             .iter()
             .map(|numbered| numbered.number.get())
             .collect();
@@ -1166,7 +1171,7 @@ mod tests {
             .commit(&[delivery("fix--a/0a1b2c3d/over/dropped")])
             .expect_err("refused");
         assert!(refused.contains("version 4"), "{refused}");
-        assert_eq!(unspoken.deliveries(0), Ok(vec![]));
+        assert_eq!(unspoken.deliveries(0).expect("read").events, []);
 
         // A store that cannot be read says why.
         store.unreadable(Some("the store is shut"));

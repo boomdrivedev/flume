@@ -451,7 +451,7 @@ impl Engine {
             Ok(store) => store,
             Err(why) => return Answer::refused(why),
         };
-        let read = match weir_delivery::read_after(&store.events, after, Some(recipient)) {
+        let read = match weir_delivery::read_after(store.settled(), after, Some(recipient)) {
             Ok(read) => read,
             Err(refusal) => {
                 return Answer::refused(format!(

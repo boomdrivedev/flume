@@ -1135,7 +1135,7 @@ fn last_number(world: &World) -> u64 {
         .drive
         .delivery_events(0)
         .ok()
-        .and_then(|events| events.last().map(|numbered| numbered.number.get()))
+        .and_then(|given| given.events.last().map(|numbered| numbered.number.get()))
         .unwrap_or(0)
 }
 
