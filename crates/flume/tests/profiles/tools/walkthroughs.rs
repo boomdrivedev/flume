@@ -20,8 +20,6 @@
 //! flume's launcher and its terminal.
 
 use super::walk::*;
-use flume::profiles::store::state_dir::StateDir;
-use flume_seams::{PlaceId, Store};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
@@ -1432,9 +1430,13 @@ fn relayed_through_the_binary(host: &Walk, place: &str) {
     use std::sync::mpsc::channel;
     use std::time::{Duration, Instant};
     host.flume_host();
-    let store = StateDir::at(host.home().join("state/flume"));
-    let id = PlaceId::new(place);
-    let before = store.read(&id).expect("the place's held state").version;
+    let state = host.home().join("state");
+    let stores = crate::common::held::stores_of(&state, &crate::common::resident::user_scratch_of(&state));
+    let held = || {
+        let held = crate::common::held::held_in(&state.join("flume"), stores.clone(), place);
+        held.expect("the place")
+    };
+    let before = held();
 
     let mut relay = host
         .command(env!("CARGO_BIN_EXE_flume"), &host.repository.dir)
@@ -1492,7 +1494,7 @@ fn relayed_through_the_binary(host: &Walk, place: &str) {
     );
     assert!(exit.success(), "{exit:?}");
     assert_eq!(
-        store.read(&id).expect("the place's held state").version,
+        held(),
         before,
         "the relay wrote the held state"
     );

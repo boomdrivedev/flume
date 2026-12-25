@@ -885,7 +885,7 @@ fn a_watch_with_a_place_named_or_no_bound_is_refused_settling_nothing() {
     let world = World::new();
     launched(&world.engine.launch(&launch("fix", "one", Some("x")))).expect("the fix");
     let id = World::id("fix", "one");
-    let version = world.store.read(&id).expect("the fix's document").version;
+    let before = world.held(&id).expect("the fix");
     assert_eq!(
         refused(&world, &["settle", &id.0, "--every", "2m", "--json"]),
         format!("--every settles the places where something is pending as a caller's watch over the host, and takes no place: {} was named", id.0)
@@ -895,9 +895,9 @@ fn a_watch_with_a_place_named_or_no_bound_is_refused_settling_nothing() {
         assert!(reason.contains(bound), "--every {bound}: {reason}");
     }
     assert_eq!(
-        world.store.read(&id).map(|read| read.version),
-        Some(version),
-        "the fix's document after the refusals"
+        world.held(&id),
+        Some(before),
+        "the fix after the refusals"
     );
     assert!(
         world.store.read_host(&HostKey::Watch).is_none(),

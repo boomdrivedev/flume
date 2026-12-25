@@ -505,6 +505,56 @@ fn the_times_of_notices_stand_in_memory_alone() {
 }
 
 #[test]
+fn documents_of_one_name_under_two_keys_lie_apart() {
+    let world = World::new();
+    let of = |repository: &str| HostKey::Kept {
+        repository: repository.into(),
+        branch: "fix/one".into(),
+    };
+    let times = |again| {
+        HostDocument::Notices(NoticeTimes {
+            at: NOW,
+            again,
+            turn_ended: Some(NOW + 20),
+        })
+    };
+    let to = |recipient: &str| HostKey::Notices {
+        recipient: recipient.into(),
+    };
+    let on = |drive: &str| HostKey::Notes {
+        drive: drive.into(),
+    };
+    let mut other = notes();
+    other.launches.clear();
+    let read = |key: &HostKey| world.read(key).map(|read| read.document);
+    for (one, two, first, second) in [
+        (
+            of("/r/one"),
+            of("/r/two"),
+            HostDocument::Kept(kept('a')),
+            HostDocument::Kept(kept('b')),
+        ),
+        (to("east/ops"), to("ops"), times(0), times(3)),
+        (
+            on("local"),
+            on("drv/a"),
+            HostDocument::Notes(notes()),
+            HostDocument::Notes(other),
+        ),
+    ] {
+        world.write(&one, Some(&first));
+        world.write(&two, Some(&second));
+        assert_eq!(read(&one), Some(first), "{one}");
+        // The notes of a drive are never removed.
+        if !matches!(one, HostKey::Notes { .. }) {
+            world.write(&one, None);
+            assert_eq!(read(&one), None, "{one}");
+        }
+        assert_eq!(read(&two), Some(second), "{two}");
+    }
+}
+
+#[test]
 fn of_two_writers_at_one_version_the_later_moved() {
     let world = World::new();
     let first = HostDocument::Account(spent());

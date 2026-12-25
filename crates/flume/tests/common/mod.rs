@@ -12,6 +12,7 @@ pub mod checkouts;
 pub mod engine;
 pub mod flume_host;
 pub mod git_fence;
+pub mod held;
 pub mod own_home;
 pub mod refresh_host;
 pub mod resident;

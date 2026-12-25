@@ -21,6 +21,7 @@ use flume_conformance::engine::world::{kind, stage, World};
 use flume_conformance::scenario::pass_all_side_by_side;
 use flume_conformance::seams::terminal::{self, TerminalHarness};
 use flume_core::{Answer, Engine};
+use flume_fakes::FakeTerminalRecords;
 use flume_seams::*;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -96,10 +97,12 @@ fn state_folder(named: &str) -> PathBuf {
 }
 
 /// A state folder of the test's own, as flume's is, its Rex profile's
-/// records and sockets under `terminal/rex`; every Rex server listening
-/// under it stopped, and the folder removed, when it is dropped.
+/// sockets under `terminal/rex`, and the records the profile keeps; every
+/// Rex server listening under it stopped, and the folder removed, when it
+/// is dropped.
 struct RexState {
     root: PathBuf,
+    records: Arc<FakeTerminalRecords>,
 }
 
 impl RexState {
@@ -109,11 +112,12 @@ impl RexState {
             std::process::id(),
             FOLDERS.fetch_add(1, Ordering::Relaxed)
         ));
-        RexState { root }
+        let records = Arc::default();
+        RexState { root, records }
     }
 
-    /// Where the profile keeps its records and its sessions' sockets.
-    fn records(&self) -> PathBuf {
+    /// Where the profile keeps its sessions' sockets.
+    fn folder(&self) -> PathBuf {
         self.root.join("terminal/rex")
     }
 
@@ -124,12 +128,12 @@ impl RexState {
 
     /// The socket of the session `name`, as the profile names it.
     fn socket(&self, name: &str) -> PathBuf {
-        self.records().join(format!("{name}.sock"))
+        self.folder().join(format!("{name}.sock"))
     }
 
     /// The state folder of the session `name`'s server, beside its socket.
     fn server_state(&self, name: &str) -> PathBuf {
-        self.records().join(format!("{name}.state"))
+        self.folder().join(format!("{name}.state"))
     }
 
     /// Starts the session `name`'s server as the profile does, restoring
@@ -596,7 +600,7 @@ impl Fixture {
     /// state's, the host user's login environment a scratch home, a UTF-8
     /// locale and `/bin/sh`.
     fn profile(&self) -> Rex {
-        Rex::new(self.state.records())
+        Rex::new(self.state.folder(), self.state.records.clone())
             .with_program(rex_program())
             .with_runtime_root(self.state.runtime())
             .with_bound(BOUND)
@@ -1312,8 +1316,9 @@ fn two_opens_of_one_identity_leave_one_block() {
             .count();
         assert_eq!(count, 1, "blocks labelled {label}: {view}");
     }
-    for entry in fs::read_dir(fixture.state.records().join("agents")).expect("the records") {
-        let text = fs::read_to_string(entry.expect("a record").path()).expect("a record");
+    let kept = fixture.state.records.every("agent/").expect("the records");
+    assert!(!kept.is_empty(), "no agent's record");
+    for (_, text) in kept {
         assert!(!text.contains("a-value-no-record-holds"), "{text}");
     }
 }
@@ -2637,7 +2642,8 @@ fn rex_session_child() {
     let Some(out) = std::env::var_os("FLUME_REX_SESSION_OUT") else {
         return;
     };
-    let session = Rex::new(PathBuf::from(&out).with_extension("records"))
+    let folder = PathBuf::from(&out).with_extension("rex");
+    let session = Rex::new(folder, Arc::new(FakeTerminalRecords::default()))
         .with_caller(caller())
         .session()
         .unwrap_or_default();
@@ -2746,17 +2752,8 @@ fn clues(who: &Identity, line: &str) -> Clues {
 
 /// Each record the profile keeps of its agents, its bases' Rex sessions
 /// and its places' windows, with what it holds.
-fn records(fixture: &Fixture) -> BTreeMap<PathBuf, Vec<u8>> {
-    ["agents", "bases", "windows"]
-        .iter()
-        .flat_map(|kind| {
-            fs::read_dir(fixture.state.records().join(kind))
-                .into_iter()
-                .flatten()
-        })
-        .flatten()
-        .map(|entry| (entry.path(), fs::read(entry.path()).unwrap_or_default()))
-        .collect()
+fn records(fixture: &Fixture) -> Vec<(String, String)> {
+    fixture.state.records.every("").expect("the records")
 }
 
 /// The label of each block of the Rex session `session` on the session

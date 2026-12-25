@@ -293,7 +293,7 @@ impl Engine {
             };
             let answer = MoveAnswerFacts {
                 done: done_it,
-                words: of_host(&words, self.host.login("HOME")),
+                words: words.map(|words| of_host(&words, self.host.login("HOME"))),
                 host: host.map(str::to_string),
                 at: rfc3339_of(self.host.now()),
             };

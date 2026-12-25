@@ -12,14 +12,15 @@ use crate::host::{self, RealHost};
 use flume_core::{Defaults, Engine};
 use flume_seams::{
     Agent, Binding, BranchRemoved, Change, Checkout, Fetcher, Host as _, Kinds, MakeOutcome,
-    MergeQueue, Moved, Place, PlaceRead, PlaceRef, Readiness, ReadyStep, Removed, Resolver,
-    Revision, Settings, TakenUp, Terminal, Window,
+    MergeQueue, Moved, Place, PlaceRead, PlaceRef, Readiness, ReadyStep, RecordsOf, Removed,
+    Resolver, Revision, Settings, TakenUp, Terminal, Window,
 };
 use place::git_worktree::{self, GitWorktree, Login, PlaceData, Step};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use terminal::records::beside_flume_host;
 use weir_bounded::Halt;
 
 /// The variables that name the terminal session a command runs in.
@@ -59,6 +60,7 @@ pub mod terminal {
     pub mod common;
     pub mod herdr;
     pub mod printed;
+    pub mod records;
     pub mod rex;
     pub mod unanswered;
 }
@@ -170,12 +172,14 @@ impl fmt::Debug for BuiltIn {
 /// The terminal profiles that a command built, by name. The command builds
 /// each profile at most once, so the host's own terminal is the same one
 /// that the core is built with. The struct also holds flume's state
-/// directory, where the terminals keep their records. The directory is
-/// unset until the core is built over the resolver
+/// directory, where a terminal keeps the files that another program holds,
+/// and the records that the terminals keep in the computer's own store. The
+/// directory is unset until the core is built over the resolver
 /// (each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened).
 #[derive(Default)]
 struct Terminals {
     state: OnceLock<PathBuf>,
+    records: OnceLock<RecordsOf>,
     built: Mutex<BTreeMap<String, Arc<dyn Terminal>>>,
 }
 
@@ -229,8 +233,17 @@ impl BuiltIn {
         &self.calls
     }
 
-    /// The same profiles, with the terminals' records under flume's state
-    /// directory `state`, where the core built over them keeps them. So a
+    /// The same profiles, with the terminals' records those that `records`
+    /// gives: flume host's own, which it alone writes, one for every core it
+    /// builds. Profiles given none read flume host's over its socket
+    /// ([`terminal::records`]).
+    pub fn with_terminal_records(self, records: RecordsOf) -> BuiltIn {
+        let _ = self.terminals.records.set(records);
+        self
+    }
+
+    /// The same profiles over flume's state directory `state`, where the
+    /// core built over them keeps its own. So a
     /// resolver that wraps these profiles gives terminals by name before
     /// [`core_with`] builds the core over it
     /// (each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened).
@@ -240,8 +253,8 @@ impl BuiltIn {
     }
 
     /// The terminal profile that `name` names, or the printed command where
-    /// `name` is none. The profile keeps its records under flume's state
-    /// directory `state`. The call gives the profile built before for this
+    /// `name` is none, over flume's state directory `state` and the
+    /// terminals' records. The call gives the profile built before for this
     /// command, or builds one now and keeps it. Where no profile has the
     /// name, the call gives a refusal that names the profiles there are
     /// (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed).
@@ -259,7 +272,8 @@ impl BuiltIn {
         if let Some(built) = built.get(name) {
             return Ok(built.clone());
         }
-        let profile = terminal(Some(name), state, self.login.as_deref())?;
+        let records = self.terminals.records.get_or_init(|| beside_flume_host(state));
+        let profile = terminal(Some(name), state, records, self.login.as_deref())?;
         built.insert(name.into(), profile.clone());
         Ok(profile)
     }
@@ -371,8 +385,8 @@ impl Resolver for BuiltIn {
     /// The terminal profile named `profile`, built at most once for the
     /// command. The host's own terminal is the same one that the core is
     /// built with. None for a name that the resolver does not hold. None
-    /// also before the core is built over the resolver, while no state
-    /// directory holds the records
+    /// also before the core is built over the resolver, while it names no
+    /// state directory
     /// (each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened).
     fn terminal(&self, profile: &str) -> Option<Arc<dyn Terminal>> {
         if !terminal_profiles().iter().any(|name| name == profile) {
@@ -618,24 +632,28 @@ pub fn terminal_profiles() -> Vec<String> {
 }
 
 /// The terminal profile that `name` binds for the host, or a refusal that
-/// names the profiles there are. The profile keeps its records under
-/// flume's state directory `state`. Where `login` is given, the profile's
+/// names the profiles there are. The profile keeps what it makes in the
+/// records that `records` gives by its name, and the files that another
+/// program holds, a server's socket among them, under flume's state
+/// directory `state`. Where `login` is given, the profile's
 /// panes get exactly `login` as the host user's login environment
 /// (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed).
 pub fn terminal(
     name: Option<&str>,
     state: &Path,
+    records: &RecordsOf,
     login: Option<&[(String, String)]>,
 ) -> Result<Arc<dyn Terminal>, String> {
     match name {
         None | Some(terminal::printed::NAME) => Ok(Arc::new(terminal::printed::Printed::new(
             flume_binary(),
-            state.join("terminal/printed"),
+            records(terminal::printed::NAME),
         ))),
         Some(terminal::herdr::NAME) => {
             let mut herdr = terminal::herdr::Herdr::new(
                 terminal::herdr::Server::Session(terminal::herdr::SESSION.into()),
                 state.join("terminal/herdr"),
+                records(terminal::herdr::NAME),
             )
             .with_caller(terminal::herdr::caller())
             .with_plugin(terminal::herdr::plugin_state(state));
@@ -645,7 +663,8 @@ pub fn terminal(
             Ok(Arc::new(herdr))
         }
         Some(terminal::rex::NAME) => {
-            let mut rex = terminal::rex::Rex::new(state.join("terminal/rex"))
+            let records = records(terminal::rex::NAME);
+            let mut rex = terminal::rex::Rex::new(state.join("terminal/rex"), records)
                 .with_caller(terminal::rex::caller());
             if let Some(login) = login {
                 rex = rex.with_login(login);
@@ -801,7 +820,7 @@ pub fn core_with(
     let named = config.terminal.as_deref();
     let own = match resolver.terminal(named.unwrap_or(terminal::printed::NAME)) {
         Some(own) => own,
-        None => terminal(named, state, login.as_deref())?,
+        None => terminal(named, state, &beside_flume_host(state), login.as_deref())?,
     };
     let halt = Halt::default();
     core_built(state, config, recipient, resolver, calls, halt, login, own)

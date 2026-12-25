@@ -40,7 +40,7 @@ impl World {
 }
 
 fn started(drives: &Arc<FakeDriveStores>, files: &Arc<FakeStore>) -> Terminals {
-    let clock = || (1_796_641_200, "test".to_string());
+    let clock = || (1_796_641_200, "test".to_string(), None);
     Terminals::new(drives.clone(), files.clone(), Arc::new(clock))
 }
 

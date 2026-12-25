@@ -294,14 +294,25 @@ impl Host {
     /// it before its command starts, so its watch hears it living
     /// (an-agent-lives-until-its-machine-sends-its-exit).
     pub fn hold_lease(&self, agent: &Agent) {
-        hold_lease(&lease_of(&self.store, &agent.place, &agent.identity));
+        hold_lease(&self.lease(agent));
     }
 
     /// The start's command ended with 0 where its session ends, as
     /// `flume ack leased` writes its lease ended at its command's exit, so
     /// its watch hears it exited.
     pub fn end_lease(&self, agent: &Agent) {
-        end_lease(&lease_of(&self.store, &agent.place, &agent.identity));
+        end_lease(&self.lease(agent));
+    }
+
+    /// Where `flume ack leased` keeps the start's lease.
+    fn lease(&self, agent: &Agent) -> PathBuf {
+        let drives = self.world.drives.clone();
+        lease_of(
+            &self.path("state/flume"),
+            drives,
+            &agent.place,
+            &agent.identity,
+        )
     }
 
     /// Every file under the state directory and its text.
@@ -350,9 +361,14 @@ impl Agent {
 }
 
 /// Where `flume ack leased` keeps the lease of the start of `place` whose
-/// identity is written `identity`, in the place's own folder in `store`:
-/// the identity read from the place's held state.
-pub fn lease_of(store: &StateDir, place: &str, identity: &str) -> PathBuf {
+/// identity is written `identity`, in the place's own folder under flume's
+/// state folder `state`: the identity as the stores of `drives` hold it.
+pub fn lease_of(
+    state: &Path,
+    drives: Arc<dyn DriveStores>,
+    place: &str,
+    identity: &str,
+) -> PathBuf {
     fn find(value: &Value, written: &str) -> Option<Identity> {
         match value {
             Value::Object(fields) => fields
@@ -364,12 +380,14 @@ pub fn lease_of(store: &StateDir, place: &str, identity: &str) -> PathBuf {
             _ => None,
         }
     }
-    let id = PlaceId::new(place);
-    let read = store.read(&id).expect("the place's held state");
-    let document = serde_json::to_value(&read.document).expect("the held state as JSON");
+    let held = crate::common::held::held_in(state, drives, place).expect("the place");
+    let document = serde_json::to_value(&held).expect("the held state as JSON");
     let start = find(&document, identity)
         .unwrap_or_else(|| panic!("no start under {identity} in {document}"));
-    flume::profiles::terminal::printed::lease_path(&store.folder(&id), &start)
+    flume::profiles::terminal::printed::lease_path(
+        &StateDir::at(state).folder(&PlaceId::new(place)),
+        &start,
+    )
 }
 
 /// The lease at `path` written renewed now, lasting the holder's sixty

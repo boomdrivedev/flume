@@ -1565,12 +1565,10 @@ fn the_clone_through_the_command_line_and_the_core() {
     );
 }
 
-/// The place's document as the store holds it, as JSON.
+/// The place's state as flume's stores hold it, as JSON.
 fn held_of(host: &Host, place: &str) -> Value {
-    let read = StateDir::at(host.state())
-        .read(&PlaceId::new(place))
-        .expect("the place's held state");
-    serde_json::to_value(read.document).expect("the document as JSON")
+    let held = common::held::held_in(&host.state(), host.drives(), place);
+    serde_json::to_value(held.expect("the place")).expect("the state as JSON")
 }
 
 /// A wait's or an inbox's answer, its exit and its JSON as one value.
@@ -3164,7 +3162,7 @@ fn two_drives_places_go_to_their_own_stores() {
 fn a_place_launches_and_ends_from_its_own_events() {
     // A launch and a drop through flume host: the place's launch, its end, its
     // code stage's run and the run's end are flume's store's, committed
-    // through flume host, and its document holds none of them while it stands
+    // through flume host, and no file of the place's state is written
     // (each-event-of-a-place-holds-its-own-facts,
     // each-command-of-flume-asks-flume-host,
     // a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone).
@@ -3181,20 +3179,14 @@ fn a_place_launches_and_ends_from_its_own_events() {
     );
     assert_eq!(launched.code, 0, "{}", launched.text);
     let place = host.place_of(&repository, "fix--one");
-    let file = StateDir::at(host.state()).places().join(format!(
-        "{}.json",
-        place.trim_start_matches('/').replace('/', "%")
-    ));
-    let text = std::fs::read_to_string(&file).expect("the place's document");
-    let document: Value = serde_json::from_str(&text).expect("the document's JSON");
-    for gone in [
-        "/state/place/name",
-        "/state/place/branch",
-        "/state/place/base",
-    ] {
-        assert!(document.pointer(gone).is_none(), "{gone} in {text}");
-    }
-    assert!(!text.contains("fix/one"), "the branch in {text}");
+    let files = || -> Vec<PathBuf> {
+        std::fs::read_dir(StateDir::at(host.state()).places())
+            .expect("the places' folder")
+            .map(|entry| entry.expect("an entry").path())
+            .filter(|path| !path.is_dir())
+            .collect()
+    };
+    assert_eq!(files(), Vec::<PathBuf>::new(), "a file of a place's state");
     // The code stage started: its run 1 under an id of version 7.
     let stored = host.flume(dir, &["store", "--json"], &[]);
     assert_eq!(stored.code, 0, "{}", stored.text);
@@ -3228,12 +3220,7 @@ fn a_place_launches_and_ends_from_its_own_events() {
         (&json!(1), &json!(state), &Value::Null),
         "{stored}"
     );
-    let text = std::fs::read_to_string(&file).expect("the place's document");
-    let document: Value = serde_json::from_str(&text).expect("the document's JSON");
-    assert!(
-        document.pointer("/state/stages/0/starts").is_none(),
-        "the count of code's starts in {text}"
-    );
+    assert_eq!(files(), Vec::<PathBuf>::new(), "a file of a place's state");
     let dropped = host.stand_in(dir, &["drop", "fix--one", "--json"], &[]);
     assert_eq!(dropped.code, 0, "{}", dropped.text);
     let store = host.flume(dir, &["store", "--json"], &[]);
@@ -3775,9 +3762,7 @@ fn a_launch_keeps_its_params_file_whole() {
     );
     let other = host.place_of(&repository, "update--b");
     assert!(
-        StateDir::at(host.state())
-            .read(&PlaceId::new(&other))
-            .is_none(),
+        common::held::held_in(&host.state(), host.drives(), &other).is_none(),
         "a place was held"
     );
     assert!(!Path::new(&other).exists(), "a worktree was made");

@@ -20,7 +20,7 @@
 //! opens it on its own, and ends with their stop, as flume host's does.
 
 use flume::profiles::drive::livestore::LiveStoreDrive;
-use flume::profiles::drive_store;
+use flume::profiles::{drive_store, host_store as open_host};
 use flume_conformance::scenario::pass_all;
 use flume_conformance::seams::drive::{self, launch_of, runs_of, DriveStoreHarness, RUN};
 use flume_seams::*;
@@ -903,6 +903,67 @@ fn a_store_opened_again_keeps_its_places() {
             .core(move |_| again.places().expect("the places again"))
             .await;
         assert_eq!(after, before);
+    });
+}
+
+#[test]
+fn the_store_of_the_host_gives_the_computers_own_records_after_a_number() {
+    // Each event of the computer's own, never a place's, in the order
+    // recorded and under a number that stands once the store opens again,
+    // so a read after a number gives those that came since
+    // (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
+    kit::run(Setup::default(), |kit| async move {
+        let kept = |head: char| {
+            host_store::Event::from(host_store::v1::BranchKept {
+                at: "2026-11-30T09:55:00Z".to_string().into(),
+                branch: "fix/one".to_string().into(),
+                cause: "test".to_string().into(),
+                head: head.to_string().repeat(40).into(),
+                kind: "fix".to_string().into(),
+                name: "one".to_string().into(),
+                repository_path: "/r".to_string().into(),
+            })
+        };
+        let gone = host_store::Event::from(host_store::v1::PlaceUnregistered {
+            at: "2026-11-30T09:55:00Z".to_string().into(),
+            cause: "test".to_string().into(),
+            place: "0".repeat(32).into(),
+        });
+        let args = |read: Vec<(u64, host_store::Event)>| -> Vec<(u64, String)> {
+            let read = read.into_iter();
+            read.map(|(number, event)| (number, event.args().to_string()))
+                .collect()
+        };
+        let tasks = Tasks::new();
+        let folders = folders(kit.state());
+        let store = open_host(&folders, &tasks, Arc::default()).await;
+        let store = Arc::new(store.expect("the store of the host opens"));
+        let (first, later) = (kept('a'), kept('b'));
+        let before = kit
+            .tasks()
+            .core(move |_| {
+                store
+                    .record(&[first, gone])
+                    .expect("the first records");
+                let first = store.own_records(0).expect("the records");
+                assert_eq!(first.len(), 1, "the place's record is among them");
+                let last = first[0].0;
+                store.record(&[later]).expect("the later record");
+                let since = store.own_records(last).expect("the records since");
+                assert_eq!(since.len(), 1);
+                assert!(since[0].0 > last);
+                store.own_records(0).expect("every record")
+            })
+            .await;
+        assert_eq!(before.len(), 2);
+        tasks.stop().await;
+        let store = open_host(&folders, kit.tasks(), Arc::default()).await;
+        let store = store.expect("the store of the host opens again");
+        let after = kit
+            .tasks()
+            .core(move |_| store.own_records(0).expect("the records again"))
+            .await;
+        assert_eq!(args(after), args(before));
     });
 }
 

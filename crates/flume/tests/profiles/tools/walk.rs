@@ -1900,8 +1900,8 @@ impl UnderRex {
 
 impl Drop for UnderRex {
     fn drop(&mut self) {
-        let records = self.home().join("state/flume/terminal/rex");
-        for entry in std::fs::read_dir(&records).into_iter().flatten().flatten() {
+        let sockets = self.home().join("state/flume/terminal/rex");
+        for entry in std::fs::read_dir(&sockets).into_iter().flatten().flatten() {
             let path = entry.path();
             if path.extension().is_some_and(|ext| ext == "sock") {
                 let name = path

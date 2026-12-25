@@ -1345,7 +1345,8 @@ fn survey_under(name: &str, config: &str, files: &[(&str, Value)]) -> (Repositor
                 ("PATH", &path),
                 ("LANG", "C"),
             ],
-        ),
+        )
+        .with_terminal_records(flume_fakes::FakeTerminalRecords::of_each()),
     )
     .expect("the core")
     // No flume host runs, so the core reaches a fake of flume's store.

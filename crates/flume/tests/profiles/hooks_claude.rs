@@ -444,7 +444,8 @@ impl Host {
     /// Where `flume ack leased` keeps the start's lease.
     fn lease(&self, agent: &Agent) -> PathBuf {
         super::hooks::lease_of(
-            &StateDir::at(self.path("state/flume")),
+            &self.path("state/flume"),
+            crate::common::held::stores_of(&self.path("state"), &self.user),
             &agent.place,
             &agent.identity,
         )
@@ -681,10 +682,15 @@ fn with_no_flume_host_the_stop_leaves_no_process() {
         json!({ "prompt": agent.prompt }),
     );
     commit_in(&agent.place, "parser.rs");
-    let store = StateDir::at(host.path("state/flume"));
-    let id = PlaceId::new(&agent.place);
-    let before = store.read(&id).expect("the place's held state");
     host.end_flume_host();
+    let stores = || -> Vec<(PathBuf, Vec<u8>)> {
+        let of_a_store = |path: &Path| path.components().any(|part| part.as_os_str() == "stores");
+        let mut files = host.state();
+        files.retain(|(path, _)| of_a_store(path));
+        files
+    };
+    let before = stores();
+    assert!(!before.is_empty(), "no store lies in the state folder");
     let (ran, left) = host.hook_leaving(&agent, "stop", json!({ "stop_hook_active": false }));
     assert_eq!(ran.code, 0, "{}", ran.err);
     assert_eq!(decision(&ran), None, "the stop let through");
@@ -695,11 +701,7 @@ fn with_no_flume_host_the_stop_leaves_no_process() {
         "the refusal said once: {}",
         ran.err
     );
-    assert_eq!(
-        store.read(&id).expect("the place's held state"),
-        before,
-        "the place's held state as it was"
-    );
+    assert!(stores() == before, "the hook wrote a store");
 }
 
 /// The record in the place's own folder that the hooks of `agent` write.

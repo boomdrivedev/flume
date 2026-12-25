@@ -3340,6 +3340,7 @@ impl RexRuns for Process {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flume_fakes::FakeTerminalRecords;
 
     mod unanswered;
 
@@ -3441,13 +3442,12 @@ mod tests {
     #[test]
     fn a_rex_watch_on_another_machines_server_is_out_of_reach() {
         let (rex, scratch, answers) = over_records("elsewhere");
-        let record = rex.agent_record(&identity());
-        fs::create_dir_all(record.parent().expect("a folder")).expect("the records' folder");
-        write_json(
-            &record,
-            &json!({"block": "block:7", "socket": "tcp://host:7777", "session": "flume"}),
-        )
-        .expect("the agent's record");
+        recorded(
+            &rex,
+            &rex.agent_key(&identity()),
+            json!({"block": "block:7", "socket": "tcp://host:7777", "session": "flume"}),
+            1,
+        );
         let watch = rex.watch(&identity(), Arc::new(|| {}));
         let Heard::Lost { why } = watch.heard() else {
             panic!("the watch heard {:?}", watch.heard());
@@ -3483,7 +3483,7 @@ mod tests {
         );
     }
 
-    /// The profile over records in a scratch folder of its own, short
+    /// The profile over records and a scratch folder of its own, short
     /// enough for its sockets, its rex a script that marks it was run;
     /// and the folder and that mark.
     fn over_records(name: &str) -> (Rex, PathBuf, Arc<RexAnswers>) {
@@ -3497,7 +3497,7 @@ mod tests {
                 ..RexRan::default()
             })
         });
-        let rex = Rex::new(scratch.join("terminal/rex"))
+        let rex = rex_at(&scratch)
             .with_program(scratch.join("no-rex"))
             .with_runs(answers.clone());
         (rex, scratch, answers)
@@ -3549,7 +3549,8 @@ mod tests {
         };
         assert_eq!(refused(&rex), format!("no agent runs under {}", identity()));
         recorded(
-            &rex.agent_record(&identity()),
+            &rex,
+            &rex.agent_key(&identity()),
             json!({"identity": identity(), "claimed_by": std::process::id()}),
             1,
         );
@@ -3558,7 +3559,7 @@ mod tests {
         let _ = fs::remove_dir_all(scratch);
     }
 
-    /// The profile over records in a scratch folder of its own, its calls
+    /// The profile over records and a scratch folder of its own, its calls
     /// of Rex answered by `answer`; the agent `identity()` recorded in the
     /// block `block:b1` of the Rex session `s1` on the server at the socket
     /// `<scratch>/s.sock`. The profile, the scratch, its answers and the
@@ -3569,12 +3570,13 @@ mod tests {
     ) -> (Rex, PathBuf, Arc<RexAnswers>, PathBuf) {
         let (_, scratch, _) = over_records(name);
         let answers = RexAnswers::new(answer);
-        let rex = Rex::new(scratch.join("terminal/rex"))
+        let rex = rex_at(&scratch)
             .with_program(scratch.join("no-rex"))
             .with_runs(answers.clone());
         let socket = scratch.join("s.sock");
         recorded(
-            &rex.agent_record(&identity()),
+            &rex,
+            &rex.agent_key(&identity()),
             json!({
                 "identity": identity(),
                 "name": rex_name(&identity()),
@@ -3954,20 +3956,20 @@ mod tests {
 
     #[test]
     fn a_session_name_the_socket_cannot_hold_is_refused() {
-        // A session's socket and its state folder under the records'
+        // A session's socket and its state folder under the profile's
         // folder, flume's own named `flume`; a name that puts the socket
         // past 104 bytes, or outside the folder, refused naming it, and an
         // open in it refused with no server started.
         let (rex, scratch, ran) = over_records("names");
-        let records = scratch.join("terminal/rex");
-        assert_eq!(rex.socket(None), Ok(records.join("flume.sock")));
-        assert_eq!(rex.socket(Some("work")), Ok(records.join("work.sock")));
+        let folder = scratch.join("terminal/rex");
+        assert_eq!(rex.socket(None), Ok(folder.join("flume.sock")));
+        assert_eq!(rex.socket(Some("work")), Ok(folder.join("work.sock")));
         assert_eq!(
             rex.socket(Some("work"))
                 .map(|socket| socket.with_extension("state")),
-            Ok(records.join("work.state"))
+            Ok(folder.join("work.state"))
         );
-        let room = SOCKET_LIMIT.saturating_sub(records.join(".sock").as_os_str().len());
+        let room = SOCKET_LIMIT.saturating_sub(folder.join(".sock").as_os_str().len());
         if room > 0 {
             let longest = "w".repeat(room);
             assert!(rex.socket(Some(&longest)).is_ok(), "a name that fits");
@@ -3994,7 +3996,7 @@ mod tests {
         }
         assert!(ran.none(), "a rex command was run");
         assert!(
-            !records.join("agents").exists(),
+            !rex.records.every("").is_ok_and(|kept| !kept.is_empty()),
             "an identity was claimed for a refused open"
         );
         let _ = fs::remove_dir_all(scratch);
@@ -4612,7 +4614,80 @@ mod tests {
             }
         }
         assert!(ran.none(), "a rex command was run");
-        assert!(!scratch.join("terminal").exists(), "something was recorded");
+        assert!(!scratch.join("terminal").exists(), "a file was written");
+        assert_eq!(rex.records.every(""), Ok(vec![]), "something was recorded");
+        let _ = fs::remove_dir_all(scratch);
+    }
+
+    /// Records that cannot be read are never read as none: nothing is
+    /// opened, closed or heard gone by them, and what reads them says why.
+    #[test]
+    fn records_that_cannot_be_read_are_said_and_never_none() {
+        let (rex, scratch, ran) = over_records("unreadable");
+        let records = Arc::new(FakeTerminalRecords::default());
+        let rex = Rex {
+            records: Records(records.clone()),
+            ..rex.with_login(&[])
+        };
+        let socket = scratch.join("s.sock");
+        window_recorded(&rex, "w1", "s1", &socket, 1, false);
+        let why = "the store is shut";
+        records.unreadable(Some(why));
+        let folder = scratch.join("state");
+        let folder = folder.to_string_lossy();
+        let (at, agent) = (OpenIn::Own, identity());
+        for opened in [
+            rex.open(&place(), &folder, &command("claude"), &agent, &at, None),
+            Terminal::run(&rex, &place(), &folder, &command("claude"), &agent, &at, None),
+        ] {
+            assert!(
+                matches!(&opened, Opened::Refused { reason } if reason == why),
+                "{opened:?}"
+            );
+        }
+        assert_eq!(rex.state(&agent), AgentState::Unknown);
+        let closed = rex.close(&agent);
+        assert!(
+            matches!(&closed, Closed::Refused { reason } if reason == why),
+            "{closed:?}"
+        );
+        assert_eq!(
+            rex.watch(&agent, Arc::new(|| {})).heard(),
+            Heard::Lost { why: why.into() }
+        );
+        let sent = rex.send_to("east/ops", "a notice");
+        assert!(
+            matches!(&sent, ToSession::Refused { reason } if reason == why),
+            "{sent:?}"
+        );
+        assert_eq!(rex.relay(&agent).err(), Some(why.to_string()));
+        let tidied = rex.tidy(&place());
+        assert_eq!(tidied.closed, Vec::<String>::new());
+        for kept in [tidied.kept, Terminal::kept(&rex)] {
+            assert!(kept.len() == 1 && kept[0].contains(why), "{kept:?}");
+        }
+        assert!(ran.none(), "Rex was asked with no record read");
+        records.unreadable(None);
+        assert_eq!(rex.window(&place()), Some(("w1".to_string(), socket)));
+        let _ = fs::remove_dir_all(scratch);
+    }
+
+    /// Of two claims of one identity made at once, one alone stands.
+    #[test]
+    fn one_of_two_claims_made_at_once_stands() {
+        let (rex, scratch, _) = over_records("claims");
+        let key = rex.agent_key(&identity());
+        let made: Vec<bool> = std::thread::scope(|scope| {
+            let claims: Vec<_> = (0..8)
+                .map(|n| {
+                    let (rex, key) = (&rex, &key);
+                    scope.spawn(move || rex.create(key, &json!({ "claimed_by": n })))
+                })
+                .collect();
+            let made = claims.into_iter().map(|claim| claim.join().expect("a claim"));
+            made.map(|made| made.expect("the records")).collect()
+        });
+        assert_eq!(made.iter().filter(|made| **made).count(), 1, "{made:?}");
         let _ = fs::remove_dir_all(scratch);
     }
 
@@ -4627,7 +4702,8 @@ mod tests {
         let window = "the window fix--one (w1), held by the block b9 flume did not open";
         let session = "the Rex session acme main (s1), held by the block b9 flume did not open";
         recorded(
-            &rex.window_record(&place(), &socket),
+            &rex,
+            &rex.window_key(&place(), &socket),
             json!({
                 "window": "w1",
                 "session": "s1",
@@ -4642,7 +4718,8 @@ mod tests {
             1,
         );
         recorded(
-            &rex.base_record(&place(), &socket),
+            &rex,
+            &rex.base_key(&place(), &socket),
             json!({
                 "session": "s1",
                 "socket": socket,
@@ -4660,7 +4737,8 @@ mod tests {
             ..place()
         };
         recorded(
-            &rex.base_record(&other, &socket),
+            &rex,
+            &rex.base_key(&other, &socket),
             json!({
                 "session": "s2",
                 "socket": socket,
@@ -4672,7 +4750,8 @@ mod tests {
             3,
         );
         recorded(
-            &rex.window_record(&other, &socket),
+            &rex,
+            &rex.window_key(&other, &socket),
             json!({
                 "window": "w2",
                 "session": "s2",
@@ -4707,7 +4786,7 @@ mod tests {
             }
             printed("{}")
         });
-        let rex = Rex::new(scratch.join("terminal/rex"))
+        let rex = rex_at(&scratch)
             .with_program(scratch.join("no-rex"))
             .with_runs(ran.clone());
         let socket = scratch.join("s.sock");
@@ -4719,7 +4798,8 @@ mod tests {
         };
         let words = "the window fix--three (w3), held by the block b9 flume did not open";
         recorded(
-            &rex.window_record(&still, &socket),
+            &rex,
+            &rex.window_key(&still, &socket),
             json!({
                 "window": "w3",
                 "session": "s1",
@@ -4762,7 +4842,7 @@ mod tests {
             }
             printed("{}")
         });
-        let rex = Rex::new(scratch.join("terminal/rex"))
+        let rex = rex_at(&scratch)
             .with_program(scratch.join("no-rex"))
             .with_runs(ran.clone());
         let socket = scratch.join("s.sock");
@@ -4773,11 +4853,11 @@ mod tests {
             Shown::Shown
         );
         assert!(
-            !rex.window_record(&place(), &socket).exists(),
+            rex.window(&place()).is_none(),
             "the window Rex answered not found is still recorded"
         );
         assert!(
-            rex.base_record(&place(), &socket).exists(),
+            rex.base_session(&place()).is_some(),
             "the base's Rex session's record went"
         );
         let calls = ran.calls(&socket);
@@ -4812,24 +4892,26 @@ mod tests {
         }
     }
 
-    /// `value` written as the record at `path`, its file's time `age`
-    /// seconds past a fixed moment, so the newest is the one the test
-    /// says.
-    fn recorded(path: &Path, value: Value, age: u64) {
-        write_json(path, &value).expect("a record");
-        let when = std::time::UNIX_EPOCH + Duration::from_secs(1_800_000_000 + age);
-        fs::File::options()
-            .write(true)
-            .open(path)
-            .and_then(|file| file.set_modified(when))
-            .expect("the record's time");
+    /// `value` kept as the record under `key`, made as the `made`th of its
+    /// kind, so the newest is the one the test says.
+    fn recorded(rex: &Rex, key: &str, mut value: Value, made: u64) {
+        value["made"] = json!(made);
+        write_record(&*rex.records, key, &value).expect("a record");
+    }
+
+    /// The profile whose sessions listen under `scratch`, over records in
+    /// memory.
+    fn rex_at(scratch: &Path) -> Rex {
+        let records = Arc::new(FakeTerminalRecords::default());
+        Rex::new(scratch.join("terminal/rex"), records)
     }
 
     /// The base's Rex session `session` on the server at `socket`, as open
     /// records it.
     fn base_recorded(rex: &Rex, place: &PlaceRef, session: &str, socket: &Path, age: u64) {
         recorded(
-            &rex.base_record(place, socket),
+            rex,
+            &rex.base_key(place, socket),
             json!({
                 "session": session,
                 "socket": socket,
@@ -4863,7 +4945,7 @@ mod tests {
         if tidied {
             value["tidied"] = Value::Bool(true);
         }
-        recorded(&rex.window_record(&place(), socket), value, age);
+        recorded(rex, &rex.window_key(&place(), socket), value, age);
     }
 
     /// Every file under `folder` with what it holds.
@@ -4883,7 +4965,7 @@ mod tests {
         found
     }
 
-    /// The profile over records in a scratch folder of its own, its calls
+    /// The profile over records and a scratch folder of its own, its calls
     /// of Rex logged to `log` as the words a process of Rex is given, and
     /// answering `server.status`, `client.list`, `session.list` and `do
     /// session.select` with what the test writes in `answers` under the
@@ -4934,7 +5016,7 @@ mod tests {
             }
             refused(format!("Error: the stand-in answers no {words}\n"))
         });
-        let rex = Rex::new(scratch.join("terminal/rex"))
+        let rex = rex_at(&scratch)
             .with_program(scratch.join("no-rex"))
             .with_runs(runs);
         (rex, scratch, answers, log)
@@ -5027,7 +5109,8 @@ mod tests {
             );
         }
         assert!(ran.none(), "a rex command was run");
-        assert!(!scratch.join("terminal").exists(), "something was recorded");
+        assert!(!scratch.join("terminal").exists(), "a file was written");
+        assert_eq!(rex.records.every(""), Ok(vec![]), "something was recorded");
         let _ = fs::remove_dir_all(scratch);
     }
 
@@ -5072,7 +5155,8 @@ mod tests {
         };
         base_recorded(&rex, &other, "session:dev", &w, 6);
         recorded(
-            &rex.agent_record(&identity()),
+            &rex,
+            &rex.agent_key(&identity()),
             json!({
                 "identity": identity(),
                 "name": rex_name(&identity()),
@@ -5137,7 +5221,8 @@ mod tests {
             listed(&["session:older", "session:theirs", "session:newer"]),
         )
         .expect("the sessions");
-        let before = contents(&scratch.join("terminal"));
+        let kept = || (contents(&scratch.join("terminal")), rex.records.every(""));
+        let before = kept();
         let select = |session: &str| {
             format!(
                 "--autostart=false -S unix://{} -C client:app do session.select session_id={session}",
@@ -5167,11 +5252,7 @@ mod tests {
             said.lines().any(|line| line == select("session:older")),
             "{said}"
         );
-        assert_eq!(
-            contents(&scratch.join("terminal")),
-            before,
-            "attach recorded something"
-        );
+        assert_eq!(kept(), before, "attach recorded something");
         let _ = fs::remove_dir_all(scratch);
     }
 

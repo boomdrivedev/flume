@@ -13,6 +13,7 @@ use flume::host::config::{self, HostConfig};
 use flume::profiles::kinds::weir::{Weir, OWN_SOURCE};
 use flume::profiles::{core_over, terminal, BuiltIn, DEFAULT_PROGRAM, SEND_BACKS};
 use flume_core::Answer;
+use flume_fakes::FakeTerminalRecords;
 use flume_seams::*;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -203,10 +204,11 @@ fn the_built_in_resolver_binds_every_entry() {
 fn a_terminal_the_host_names_is_bound_or_refused() {
     let scratch = Scratch::new("terminal");
     let state = scratch.path("state");
+    let records = FakeTerminalRecords::of_each();
     for name in [None, Some("printed"), Some("herdr")] {
-        assert!(terminal(name, &state, None).is_ok(), "{name:?}");
+        assert!(terminal(name, &state, &records, None).is_ok(), "{name:?}");
     }
-    let Err(reason) = terminal(Some("tmux"), &state, None) else {
+    let Err(reason) = terminal(Some("tmux"), &state, &records, None) else {
         panic!("a terminal no profile is named was bound");
     };
     assert!(

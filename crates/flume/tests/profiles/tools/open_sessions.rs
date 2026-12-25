@@ -15,8 +15,6 @@
 //! carries the question and the answer.
 
 use super::walk::*;
-use flume::profiles::store::state_dir::StateDir;
-use flume_seams::{AccountDocument, AccountSpent, HostDocument, HostKey, Store, Written};
 use serde_json::{json, Value};
 use std::time::Duration;
 
@@ -399,9 +397,8 @@ fn s105_the_agents_session_ended_within_the_hour_and_a_retry_answers() {
 #[test]
 fn s105_the_agents_account_spent_within_the_hour_and_a_retry_answers() {
     // On a pool of two accounts, code's first start stops short under the
-    // first, and the walkthrough writes that account spent into the host's
-    // documents, as another agent reaching its limit leaves it. The settle
-    // records the agent let go by its account and ends it. A retry with the
+    // first, and another place's agent then reaches that account's limit.
+    // The settle records the agent let go by its account and ends it. A retry with the
     // answer starts code on the pool's second account with the question and
     // the answer, and the place lands
     // (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
@@ -421,38 +418,30 @@ fn s105_the_agents_account_spent_within_the_hour_and_a_retry_answers() {
     let go = host.signal("go");
     let mut acts = vec![json!({ "wait_for": go })];
     acts.extend(commits("notes.md\n").as_array().cloned().expect("the acts"));
-    host.script("code", 2, Value::Array(acts));
     let place = host.launch("fix", "one", &["--brief", "write the notes"]);
     let status = host.until(&place, "code waiting on its answer", |status| {
         waits_on(status, WHICH) && status["waiting_on"]["open_until"].is_u64()
     });
     assert_eq!(status["agent"]["account"]["name"], "stand-in-1", "{status}");
 
-    let now = now();
-    let key = HostKey::Account {
-        pool: "stand-in".into(),
-        account: "stand-in-1".into(),
-    };
-    let spent = HostDocument::Account(AccountDocument {
-        spent: Some(AccountSpent {
-            until: now + 3600,
-            words: Some("You've hit your session limit".into()),
-            recorded_at: now,
-            unread: false,
-            again: false,
-            window: None,
-        }),
-        reading: None,
-    });
-    let store = StateDir::at(host.home().join("state/flume"));
-    let at = store.read_host(&key).map(|read| read.version);
-    assert!(
-        matches!(
-            store.write_host(&key, at, Some(&spent)),
-            Written::Written { .. }
-        ),
-        "the account written spent"
+    // Another place's code runs on the same account and reaches its limit,
+    // so it goes on under the second one, and is dropped once it has.
+    host.script(
+        "code",
+        1,
+        json!([{ "fail": {
+            "error": "rate_limit",
+            "words": "You've hit your session limit",
+        } }]),
     );
+    host.script("code", 2, json!([{ "wait_for": host.signal("never") }]));
+    let other = host.launch("fix", "two", &["--brief", "write other notes"]);
+    let status = host.until(&other, "the other's second start", |status| {
+        stage(status, "code")["starts"] == 2 && !status["agent"].is_null()
+    });
+    assert_eq!(status["agent"]["account"]["name"], "stand-in-2", "{status}");
+    host.flume(&["drop", "fix--two", "--force"]);
+    host.script("code", 2, Value::Array(acts));
     let status = host.until(&place, "its agent let go by its account", |status| {
         let_go(status, "account_spent")
     });
@@ -467,9 +456,12 @@ fn s105_the_agents_account_spent_within_the_hour_and_a_retry_answers() {
     until_landed(&host, &place);
     assert_eq!(host.on_remote("notes.md").as_deref(), Some("notes.md\n"));
     let prompts = host.prompts("code", 2);
-    assert_eq!(prompts.len(), 1, "{prompts:?}");
-    assert!(
-        prompts[0].contains(&asked(WHICH, "notes.md")),
+    let answered = prompts
+        .iter()
+        .filter(|prompt| prompt.contains(&asked(WHICH, "notes.md")));
+    assert_eq!(
+        answered.count(),
+        1,
         "the question then the answer: {prompts:?}"
     );
 }

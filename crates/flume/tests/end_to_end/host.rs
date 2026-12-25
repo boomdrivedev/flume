@@ -1926,55 +1926,46 @@ fn the_host_reads_both_layers_and_writes_neither() {
     assert!(!local.exists(), "a read made the local file");
 }
 
-const CHILD_STATE: &str = "FLUME_TEST_ROOM_STATE";
-const CHILD_TAKEN: &str = "FLUME_TEST_ROOM_TAKEN";
-const CHILD_FREED: &str = "FLUME_TEST_ROOM_FREED";
-const CHILD: &str = "host::a_child_process_holds_the_room";
-
-/// The child's half of the room-lock test: takes the room, says so,
-/// holds it a second and says when it lets it go. Run by the test below
-/// as a process of its own; it does nothing otherwise.
+/// Two readings of one host share the lock over its room, as flume host
+/// builds one for each core: the second waits until the first lets go, and
+/// another host's room is free meanwhile. No lock writes a file.
 #[test]
-fn a_child_process_holds_the_room() {
-    let Some(state) = std::env::var_os(CHILD_STATE) else {
-        return;
-    };
-    let host = RealHost::new(state, HostConfig::default(), None);
-    let guard = host.room();
-    std::fs::write(std::env::var_os(CHILD_TAKEN).unwrap(), "").unwrap();
-    std::thread::sleep(Duration::from_millis(1000));
-    std::fs::write(std::env::var_os(CHILD_FREED).unwrap(), "").unwrap();
-    drop(guard);
-}
-
-#[test]
-fn the_room_lock_is_exclusive_between_processes() {
+fn the_room_is_taken_by_one_at_a_time() {
     let scratch = Scratch::new("room");
     let state = scratch.path("state/flume");
-    let taken = scratch.path("taken");
-    let freed = scratch.path("freed");
-    let mut child = Command::new(std::env::current_exe().unwrap())
-        .args([CHILD, "--exact", "--nocapture", "--test-threads=1"])
-        .env(CHILD_STATE, &state)
-        .env(CHILD_TAKEN, &taken)
-        .env(CHILD_FREED, &freed)
-        .stdout(std::process::Stdio::null())
-        .spawn()
-        .expect("a child process");
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while !taken.exists() {
-        assert!(Instant::now() < deadline, "the child never took the room");
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    let host = RealHost::new(&state, HostConfig::default(), None);
-    let guard = host.room();
-    assert!(
-        freed.exists(),
-        "the room was taken while another process held it"
-    );
+    let reading = |state: &Path| RealHost::new(state, HostConfig::default(), None);
+    let freed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let guard = reading(&state).room();
+    let waiting = {
+        let (host, freed) = (reading(&state), freed.clone());
+        std::thread::spawn(move || {
+            let _guard = host.room();
+            freed.load(std::sync::atomic::Ordering::SeqCst)
+        })
+    };
+    drop(reading(&scratch.path("state/other")).room());
+    std::thread::sleep(Duration::from_millis(50));
+    freed.store(true, std::sync::atomic::Ordering::SeqCst);
     drop(guard);
-    assert!(child.wait().unwrap().success());
-    assert!(Path::new(&host.room_lock()).is_file());
+    assert!(
+        waiting.join().expect("the second reading"),
+        "the room was taken while another held it"
+    );
+    assert!(!state.exists(), "a lock wrote a file");
+}
+
+/// The settles of two places run side by side, and those of one place one
+/// at a time.
+#[test]
+fn a_places_settle_is_taken_by_one_at_a_time() {
+    let scratch = Scratch::new("settle");
+    let host = RealHost::new(scratch.path("state/flume"), HostConfig::default(), None);
+    let (one, two) = (PlaceId::new("/p/one"), PlaceId::new("/p/two"));
+    let held = host.settle_lock(&one, false).expect("free");
+    assert!(host.settle_lock(&one, false).is_none());
+    assert!(host.settle_lock(&two, false).is_some());
+    drop(held);
+    assert!(host.settle_lock(&one, true).is_some());
 }
 
 /// The sources the flake's module renders from `nix/tests/sources.nix`,

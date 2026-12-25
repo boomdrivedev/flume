@@ -166,7 +166,7 @@ impl TerminalRecords for OfTerminal {
                 return Ok(());
             }
         }
-        let (now, cause) = (self.of.clock)();
+        let (now, cause, _) = (self.of.clock)();
         let event: Event = v1::TerminalRecordChanged {
             at: rfc3339_of(now).into(),
             cause: cause.into(),
@@ -194,7 +194,7 @@ impl TerminalRecords for OfTerminal {
         if !every.records.contains_key(&self.key(key)) {
             return Ok(());
         }
-        let (now, cause) = (self.of.clock)();
+        let (now, cause, _) = (self.of.clock)();
         let event = v1::TerminalRecordRemoved {
             at: rfc3339_of(now).into(),
             cause: cause.into(),

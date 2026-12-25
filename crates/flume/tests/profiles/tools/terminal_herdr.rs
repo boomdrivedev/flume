@@ -32,8 +32,7 @@
 //! unattended by the host's watch alone, whatever the plugin's state, no
 //! herdr command run to decide it. Under a scratch home of herdr's named
 //! sessions: two streams' sessions, a session name herdr refuses, a place
-//! tidied in two sessions, records written before they were kept by server,
-//! and attach: a stream's session started for a window's command, a client
+//! tidied in two sessions, and attach: a stream's session started for a window's command, a client
 //! that command runs, the own session by its name or refused by its socket,
 //! a name herdr refuses, and herdr's app refused; and runs: a session not
 //! listed left so, a running session and the own session, a herdr that does
@@ -50,13 +49,13 @@ use flume::profiles::agent::claude::trust_forms;
 use flume::profiles::store::state_dir::StateDir;
 use flume::profiles::terminal::common::quoted;
 use flume::profiles::terminal::herdr::{
-    herdr_name, Herdr, Pane, Server, NAME, SESSION, SESSION_HOME, START_TIMEOUT,
+    caller, herdr_name, Herdr, Pane, Server, NAME, SESSION, SESSION_HOME, START_TIMEOUT,
 };
 use flume_conformance::engine::world::{kind, stage, World};
 use flume_conformance::scenario::pass_all_side_by_side;
 use flume_conformance::seams::terminal::{self, TerminalHarness};
 use flume_core::{Answer, Engine, Retry};
-use flume_fakes::FakeChange;
+use flume_fakes::{FakeChange, FakeTerminalRecords};
 use flume_seams::*;
 use serde_json::Value;
 use std::cell::RefCell;
@@ -255,6 +254,10 @@ struct TestServer {
     shell: PathBuf,
     /// The herdr configuration the server reads, where not its home's.
     config: Option<PathBuf>,
+    /// What the profiles on the server keep, one store for them all.
+    records: Arc<FakeTerminalRecords>,
+    /// What the profiles over a session of the test's own keep.
+    records_own: Arc<FakeTerminalRecords>,
 }
 
 /// What the set's herdr configuration holds of a pane's shell on every
@@ -350,7 +353,7 @@ impl TestServer {
 
     fn made(label: &str, under: Under<'_>) -> Option<TestServer> {
         let scratch = Scratch::new(label);
-        for dir in ["home", "bin", "other", "zdot", "log", "records", "state"] {
+        for dir in ["home", "bin", "other", "zdot", "log", "state"] {
             fs::create_dir_all(scratch.path(dir)).expect("a scratch directory");
         }
         let executable = |path: PathBuf, text: &str| {
@@ -470,6 +473,8 @@ impl TestServer {
             stood,
             shell,
             config,
+            records: Arc::default(),
+            records_own: Arc::default(),
         };
         server.run();
         // The operator's own workspace holds the focus, as on a host
@@ -611,7 +616,8 @@ impl TestServer {
         );
         Herdr::new(
             Server::Socket(self.socket.clone()),
-            self.scratch.path("records"),
+            self.scratch.path("herdr"),
+            self.records.clone(),
         )
         .with_bound(BOUND)
         .with_login(&login)
@@ -1487,7 +1493,8 @@ fn herdr_starts_omp_once_its_integration_is_installed() {
     let herdr = herdr_program();
     let profile = Herdr::new(
         Server::Socket(scratch.path("h.sock")),
-        scratch.path("records"),
+        scratch.path("herdr"),
+        Arc::new(FakeTerminalRecords::default()),
     )
     .with_program(&herdr)
     .with_login(&[("HOME".into(), other.display().to_string())]);
@@ -2471,11 +2478,10 @@ fn a_herdr_name_taken_refuses_the_open() {
     let profile = server.profile();
     let who = identity(1);
     opened(&server, &profile, &who, &server.command(&[]));
-    let record = server
-        .scratch
-        .path("records")
-        .join(format!("{}.json", who.to_string().replace('/', "%")));
-    fs::remove_file(record).expect("the agent's record");
+    server
+        .records
+        .remove(&agent_key(&who))
+        .expect("the agent's record");
     let answer = profile.open(
         &server.place("fix--one"),
         &server.folder(),
@@ -2790,8 +2796,10 @@ fn session_child() {
     let Some(out) = std::env::var_os("FLUME_HERDR_SESSION_OUT") else {
         return;
     };
-    let session = Herdr::of_host()
-        .expect("the host's herdr")
+    let folder = PathBuf::from(&out).with_extension("herdr");
+    let records = Arc::new(FakeTerminalRecords::default());
+    let session = Herdr::new(Server::Session(SESSION.into()), folder, records)
+        .with_caller(caller())
         .session()
         .unwrap_or_default();
     fs::write(out, session).expect("the session written");
@@ -2998,14 +3006,15 @@ fn herdrs_watch_hears_its_agents_exit() {
     assert_eq!(woken.load(std::sync::atomic::Ordering::SeqCst), 1, "wakes");
 }
 
-/// The agent's record as the profile wrote it under the scratch state.
+/// The key the profile keeps the agent's record under.
+fn agent_key(who: &Identity) -> String {
+    format!("agent/{}", digest(&who.to_string()))
+}
+
+/// The agent's record as the profile keeps it.
 fn record_of(server: &TestServer, who: &Identity) -> Value {
-    let record = server
-        .scratch
-        .path("records")
-        .join(format!("{}.json", who.to_string().replace('/', "%")));
-    serde_json::from_str(&fs::read_to_string(&record).expect("the agent's record"))
-        .expect("the record's JSON")
+    let record = server.records.get(&agent_key(who)).expect("the records");
+    serde_json::from_str(&record.expect("the agent's record")).expect("the record's JSON")
 }
 
 /// The terminal-profiles spec's scenario "The open keeps the agent's
@@ -3073,7 +3082,7 @@ fn herdrs_watch_never_takes_a_process_its_open_did_not_keep() {
 }
 
 /// The terminal-profiles spec's scenarios "A pane closed" and "A pane
-/// already gone": an agent whose record, written before, names no program
+/// already gone": an agent whose record names no program
 /// is watched by its pane's exit.
 #[test]
 fn herdrs_watch_hears_its_pane_where_it_reads_no_process() {
@@ -3081,20 +3090,17 @@ fn herdrs_watch_hears_its_pane_where_it_reads_no_process() {
     let profile = server.profile();
     let who = identity(1);
     let pane = opened(&server, &profile, &who, &server.command(&[]));
-    let record = server
-        .scratch
-        .path("records")
-        .join(format!("{}.json", who.to_string().replace('/', "%")));
-    let mut written: Value =
-        serde_json::from_str(&fs::read_to_string(&record).expect("the agent's record"))
-            .expect("the record's JSON");
+    let mut written = record_of(&server, &who);
     for field in ["program", "pid", "started"] {
         written
             .as_object_mut()
             .expect("the record's fields")
             .remove(field);
     }
-    fs::write(&record, written.to_string()).expect("the record written as before");
+    server
+        .records
+        .put(&agent_key(&who), &written.to_string())
+        .expect("the record without its program");
     let (wake, woken) = counted_wake();
     let watch = profile.watch(&who, wake);
     assert_eq!(
@@ -3442,7 +3448,8 @@ fn herdr_finds_what_an_unanswered_open_left() {
     let command = server.command(&[("FLUME_SECRET", "the-late-starts-secret")]);
     let asked = server.scratch.path("late.sock");
     freezing_at(&server, "workspace.create", &asked);
-    let profile = Herdr::new(Server::Socket(asked), server.scratch.path("records"))
+    let folder = server.scratch.path("herdr");
+    let profile = Herdr::new(Server::Socket(asked), folder, server.records.clone())
         .with_bound(Duration::from_secs(2))
         .with_login(&[("SHELL".to_string(), "/bin/sh".to_string())]);
     let opened = profile.open(
@@ -4870,69 +4877,6 @@ fn a_place_tidied_in_two_sessions_closes_its_tab_and_workspace_in_each() {
     assert_eq!(profile.kept(), Vec::<String>::new(), "kept");
 }
 
-#[test]
-fn a_place_recorded_before_records_were_kept_by_server_is_tidied_as_before() {
-    // A tab and a workspace at the keys flume used before are the records
-    // of the server they name.
-    let server = TestServer::start("herdr-before");
-    let profile = server.profile();
-    let place = server.place("fix--one");
-    opened_in(
-        &server,
-        &profile,
-        &place,
-        &identity(1),
-        &server.command(&[]),
-    );
-    let records = server.scratch.path("records");
-    let socket = server.socket.display().to_string();
-    let moves = [
-        (
-            records.join("tabs").join(format!(
-                "{}.json",
-                digest(&format!("{}\n{socket}", place.location))
-            )),
-            records
-                .join("tabs")
-                .join(format!("{}.json", digest(&place.location))),
-        ),
-        (
-            records.join("workspaces").join(format!(
-                "{}.json",
-                digest(&format!("{socket}\n{}\n{}", place.repository, place.base))
-            )),
-            records.join("workspaces").join(format!(
-                "{}.json",
-                digest(&format!("{}\n{}", place.repository, place.base))
-            )),
-        ),
-    ];
-    for (now, before) in &moves {
-        fs::rename(now, before).unwrap_or_else(|error| panic!("{} moved: {error}", now.display()));
-    }
-    assert_eq!(
-        profile.tab(&place).map(|(_, socket)| socket),
-        Some(server.socket.clone()),
-        "the tab written before"
-    );
-    let tidy = profile.tidy(&place);
-    assert_eq!(
-        tidy.closed,
-        vec![
-            "the tab fix--one".to_string(),
-            "the workspace repository main".to_string()
-        ],
-        "{tidy:?}"
-    );
-    assert!(
-        !server.workspaces().contains(&"repository main".to_string()),
-        "the workspace stands"
-    );
-    for (_, before) in &moves {
-        assert!(!before.exists(), "{} is kept", before.display());
-    }
-}
-
 /// The pinned herdr's full path, as attach is to give it, the links on
 /// the way read.
 fn pinned_herdr(command: &ViewCommand) -> (PathBuf, PathBuf) {
@@ -5096,7 +5040,8 @@ fn the_own_session_is_attached_by_its_name_or_refused_by_its_socket() {
     let home = SessionHome::new(&[SESSION]);
     let own = Herdr::new(
         Server::Session(SESSION.into()),
-        server.scratch.path("records-own"),
+        server.scratch.path("herdr-own"),
+        server.records_own.clone(),
     )
     .with_bound(BOUND)
     .with_session_home(home.path());
@@ -5149,7 +5094,8 @@ fn herdrs_app_is_refused_and_starts_no_server() {
 fn own_session(server: &TestServer, home: &SessionHome) -> Herdr {
     Herdr::new(
         Server::Session(SESSION.into()),
-        server.scratch.path("records-own"),
+        server.scratch.path("herdr-own"),
+        server.records_own.clone(),
     )
     .with_bound(BOUND)
     .with_login(&[
@@ -5287,7 +5233,9 @@ fn runs_of_a_herdr_that_does_not_answer_is_unread_within_two_seconds() {
         .expect("the stand-in herdr");
     fs::set_permissions(&silent, fs::Permissions::from_mode(0o755))
         .expect("the stand-in herdr made executable");
-    let profile = Herdr::new(Server::Session(SESSION.into()), scratch.path("records"))
+    let folder = scratch.path("herdr");
+    let records = Arc::new(FakeTerminalRecords::default());
+    let profile = Herdr::new(Server::Session(SESSION.into()), folder, records)
         .with_program(&silent)
         .with_session_home(scratch.path("home"));
     let began = Instant::now();
@@ -5316,7 +5264,9 @@ fn runs_of_an_own_server_held_by_its_socket_reads_the_session_listed_there() {
             .attach(Some("w"), View::Terminal),
     );
     let socket = home.running().get("w").cloned().expect("w running");
-    let held = Herdr::new(Server::Socket(socket), server.scratch.path("records-w"))
+    let folder = server.scratch.path("herdr-w");
+    let records = Arc::new(FakeTerminalRecords::default());
+    let held = Herdr::new(Server::Socket(socket), folder, records)
         .with_bound(BOUND)
         .with_session_home(home.path());
     assert_eq!(
@@ -5326,7 +5276,8 @@ fn runs_of_an_own_server_held_by_its_socket_reads_the_session_listed_there() {
     let unlisted = server.scratch.path("none.sock");
     let none = Herdr::new(
         Server::Socket(unlisted.clone()),
-        server.scratch.path("records-none"),
+        server.scratch.path("herdr-none"),
+        Arc::new(FakeTerminalRecords::default()),
     )
     .with_bound(BOUND)
     .with_session_home(home.path());
@@ -5582,7 +5533,9 @@ esac
     .expect("the stand-in herdr");
     fs::set_permissions(&scripted, fs::Permissions::from_mode(0o755))
         .expect("the stand-in herdr made executable");
-    let profile = Herdr::new(Server::Session(SESSION.into()), scratch.path("records"))
+    let folder = scratch.path("herdr");
+    let records = Arc::new(FakeTerminalRecords::default());
+    let profile = Herdr::new(Server::Session(SESSION.into()), folder, records)
         .with_program(&scripted)
         .with_bound(Duration::from_secs(1))
         .with_session_home(scratch.path("home"));
