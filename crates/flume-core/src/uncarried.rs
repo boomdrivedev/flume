@@ -10,8 +10,9 @@
 //! No end is delivered of it, no caller is waited on and no bound of the
 //! kind's counted.
 
-use crate::start::{StartReason, Starts};
-use crate::{Engine, Step};
+use crate::machine::asks::runs::{UncarriedRead, WaitsAgain};
+use crate::start::StartReason;
+use crate::Engine;
 use flume_seams::*;
 
 /// What happened to a carried start whose agent stopped before it said it
@@ -105,19 +106,14 @@ impl Engine {
         start: &StartHeld,
         words: &str,
     ) -> bool {
-        let now = self.host.now();
-        let Some(words) = self.update(id, |held| {
-            if let Some(read) = uncarried(held, start) {
-                return Step::Keep(read.to_string());
-            }
-            held.uncarried.push(UncarriedStart {
-                stage: held.stages[index].name.clone(),
-                start: start.n,
-                at: now,
+        let Some(words) = self.ask(
+            id,
+            UncarriedRead {
+                index,
+                start: start.clone(),
                 words: words.to_string(),
-            });
-            Step::Write(words.to_string())
-        }) else {
+            },
+        ) else {
             return false;
         };
         let reading = self.read_agent(id, start);
@@ -136,25 +132,17 @@ impl Engine {
         {
             let _room = self.host.room();
             let order = self.queue().next_order();
-            self.wait_or_due(id, index, |held| {
-                let Some(at) = held.index_of(identity) else {
-                    return Step::Keep(());
-                };
-                let stage = &mut held.stages[at];
-                if let Some(start) = stage.start.as_mut() {
-                    start.first_quiet = None;
-                    start.past_limit = false;
-                }
-                stage.state = StageState::WaitingForRoom;
-                stage.end = None;
-                stage.room = Some(RoomWait {
+            self.wait_or_due(
+                id,
+                index,
+                WaitsAgain {
+                    identity: identity.clone(),
+                    limit_over: true,
                     order,
                     words: again.clone(),
-                    carry: carry.clone(),
-                    ..RoomWait::default()
-                });
-                Step::Write(())
-            });
+                    carry,
+                },
+            );
         }
         // The ended agent's exit its watch heard is written once its stage
         // no longer runs it, so it holds no room and no place.

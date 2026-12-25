@@ -5,6 +5,7 @@
 pub(crate) mod asks;
 pub mod changes;
 pub mod decide;
+pub(crate) mod queue;
 pub mod files;
 pub mod materials;
 pub mod state;

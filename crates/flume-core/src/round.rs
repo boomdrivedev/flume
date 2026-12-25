@@ -28,7 +28,10 @@
 //! stuck stage ends (a-stuck-stage-ends-short-in-flumes-words-with-one-notice,
 //! every-act-of-flume-is-safe-to-repeat).
 
-use crate::{Engine, Step};
+use crate::machine::asks::charts::{NoRoundOfItsOwn, RoundFound, RoundNoted};
+use crate::machine::asks::merges::OverWith;
+use crate::machine::asks::runs::Resuming;
+use crate::Engine;
 use flume_seams::*;
 
 /// The index of the place's current stage where it hibernates by the
@@ -66,14 +69,23 @@ impl Engine {
         };
         match read {
             RoundRead::Waiting { versions } if !versions.is_empty() => {
-                self.round_noted(id, index, |round| {
-                    round.waiting = versions.clone();
-                    round.unread = None;
-                });
+                self.ask(
+                    id,
+                    RoundNoted {
+                        index,
+                        found: RoundFound::Waiting(versions),
+                    },
+                );
                 false
             }
             RoundRead::CouldNotRead { reason } => {
-                self.round_noted(id, index, |round| round.unread = Some(reason.clone()));
+                self.ask(
+                    id,
+                    RoundNoted {
+                        index,
+                        found: RoundFound::Unread(reason),
+                    },
+                );
                 false
             }
             RoundRead::Ended { end, acts } => {
@@ -130,16 +142,8 @@ impl Engine {
             no_round_on: Some(origin),
             ..self.read_out(held, &start, false)
         };
-        self.update(id, |held| {
-            if waits_on_round(held) != Some(index) {
-                return Step::Keep(false);
-            }
-            let stage = &mut held.stages[index];
-            stage.state = StageState::EndedShort;
-            stage.end = Some(end.clone());
-            Step::Write(true)
-        })
-        .unwrap_or(false)
+        self.ask(id, NoRoundOfItsOwn { index, end })
+            .unwrap_or(false)
     }
 
     /// The round on the stage at `index` ended accepted, its newest act in
@@ -166,9 +170,7 @@ impl Engine {
             let state = crate::end::delivered_state(held, index, &facts);
             (state, facts.head, facts.report)
         };
-        self.ended_with(id, &start.identity, state, head, report, |held| {
-            take(held, index, entry)
-        })
+        self.ended_with(id, &start.identity, state, head, report, Some(entry))
     }
 
     /// The round on the stage at `index` ended sent back by `acts`, its
@@ -185,9 +187,8 @@ impl Engine {
     ) -> bool {
         let origin = held.place.claims_origin.as_deref().unwrap_or_default();
         let words = sent_back_words(origin, acts);
-        match self.resume_stage(id, index, ResumedBy::Round, Some(words), &|held| {
-            take(held, index, entry)
-        }) {
+        let taken = Resuming::Round { entry };
+        match self.resume_stage(id, index, ResumedBy::Round, Some(words), taken) {
             Ok(()) => true,
             Err(why) => {
                 self.log(&format!(
@@ -219,36 +220,15 @@ impl Engine {
             id,
             Over::Dropped,
             Some(dropped_words(origin, acts)),
-            |held| take(held, index, entry),
+            OverWith::RoundTaken { index, entry },
         )
-    }
-
-    /// Notes what a read found on the round the stage at `index` waits on,
-    /// in one write that changes nothing else, where it still waits on it
-    /// and the note changes it.
-    fn round_noted(&self, id: &PlaceId, index: usize, note: impl Fn(&mut RoundHeld)) {
-        self.update(id, |held| {
-            if waits_on_round(held) != Some(index) {
-                return Step::Keep(());
-            }
-            let Some(round) = held.stages[index].round.as_mut() else {
-                return Step::Keep(());
-            };
-            let before = round.clone();
-            note(round);
-            if *round == before {
-                Step::Keep(())
-            } else {
-                Step::Write(())
-            }
-        });
     }
 }
 
 /// Takes the round the stage at `index` waits on, its newest act in
 /// `entry`, where it still waits on it and has not taken it: true once
 /// recorded taken.
-fn take(held: &mut HeldState, index: usize, entry: u64) -> bool {
+pub(crate) fn take(held: &mut HeldState, index: usize, entry: u64) -> bool {
     if waits_on_round(held) != Some(index) {
         return false;
     }

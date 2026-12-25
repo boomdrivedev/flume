@@ -8,8 +8,9 @@
 //! builds is read from the profile alone, never from the terminal
 //! (flume-runs-every-program-its-terminal-can-start-under-a-profile).
 
+use crate::machine::asks::runs::AgentsWaiting;
 use crate::start::Starts;
-use crate::{Bound, Engine, Step, OWN_WORK_AFTER};
+use crate::{Bound, Engine, OWN_WORK_AFTER};
 use flume_seams::*;
 
 /// The facts of a place read at one head.
@@ -710,35 +711,7 @@ impl Engine {
         if readings.is_empty() {
             return;
         }
-        let now = self.host.now();
-        self.update(id, |held| {
-            let mut changed = false;
-            for (identity, waiting) in &readings {
-                let Some(index) = held.index_of(identity) else {
-                    continue;
-                };
-                let Some(start) = held.stages[index]
-                    .start
-                    .as_mut()
-                    .filter(|start| !start.exited())
-                else {
-                    continue;
-                };
-                let read = waiting.then(|| WaitingRead {
-                    since: start.waiting_read.map_or(now, |kept| kept.since),
-                    at: now,
-                });
-                if read != start.waiting_read {
-                    start.waiting_read = read;
-                    changed = true;
-                }
-            }
-            if changed {
-                Step::Write(())
-            } else {
-                Step::Keep(())
-            }
-        });
+        self.ask(id, AgentsWaiting { readings });
     }
 
     /// The agent's last words: its profile's answer from its own record

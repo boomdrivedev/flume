@@ -31,6 +31,7 @@
 //! (every-step-of-a-start-reads-whether-its-agent-lives-first,
 //! places-are-independent).
 
+use crate::machine::asks::runs::ObservationsRecorded;
 use crate::{lock, Engine, QUIET_LIMIT};
 use flume_seams::*;
 use std::collections::BTreeMap;
@@ -111,14 +112,6 @@ impl Watches {
         };
         drop(dropped);
     }
-}
-
-/// Whether a step of a settle still reads the exit of `stage`'s start to
-/// take the close it implies, so the record does not hold it yet: while the
-/// stage runs, read lost, delivered or never begun by the step that reads
-/// its exit.
-fn awaits_close(stage: &StageHeld) -> bool {
-    stage.state.running()
 }
 
 /// The room a start's agent holds while it lives, in words: its stream,
@@ -517,44 +510,8 @@ impl Engine {
         if seen.is_empty() {
             return;
         }
-        let now = self.host.now();
         let written = self
-            .update(id, |held| {
-                let mut written = vec![];
-                for (identity, observation) in &seen {
-                    let Some(index) = held.index_of(identity) else {
-                        continue;
-                    };
-                    // An exit a step still reads to take its close is that
-                    // step's to write: the record holds it once no step does.
-                    if observation.exited() && awaits_close(&held.stages[index]) {
-                        continue;
-                    }
-                    let Some(start) = held.stages[index]
-                        .start
-                        .as_mut()
-                        .filter(|start| !start.exited())
-                    else {
-                        continue;
-                    };
-                    if start
-                        .observed
-                        .as_ref()
-                        .is_none_or(|kept| kept.observation.differs(observation))
-                    {
-                        start.observed = Some(Observed {
-                            observation: observation.clone(),
-                            at: now,
-                        });
-                        written.push((identity.clone(), observation.clone()));
-                    }
-                }
-                if written.is_empty() {
-                    crate::Step::Keep(written)
-                } else {
-                    crate::Step::Write(written)
-                }
-            })
+            .ask(id, ObservationsRecorded { seen })
             .unwrap_or_default();
         for (identity, observation) in written {
             match &observation {

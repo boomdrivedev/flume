@@ -14,7 +14,6 @@ use crate::machine::turn::{Given, Turn};
 use crate::machine::words::Known;
 use flume_events::v10;
 use flume_seams::*;
-use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -101,6 +100,8 @@ const DECIDED: u32 = 10;
 pub struct HeldStates {
     kept: Mutex<BTreeMap<String, Kept>>,
     turns: Mutex<BTreeMap<String, Arc<Mutex<()>>>>,
+    /// What a queue's turn decided of a place, until its events stand.
+    expected: Mutex<BTreeMap<String, Arc<PlaceState>>>,
 }
 
 #[derive(Clone)]
@@ -118,6 +119,26 @@ impl HeldStates {
     fn turn_of(&self, id: &str) -> Arc<Mutex<()>> {
         let mut turns = self.turns.lock().unwrap_or_else(PoisonError::into_inner);
         turns.entry(id.to_string()).or_default().clone()
+    }
+
+    /// Remembers `state`, which a turn decided on the place at the version
+    /// `at` and whose events go to the stores after this. Until they stand,
+    /// a read finds the place at that version, as it was.
+    pub(crate) fn expect(&self, id: &str, at: u64, state: PlaceState) {
+        if state.written == at {
+            self.keep(id, at, state);
+            return;
+        }
+        let mut expected = self.expected.lock().unwrap_or_else(PoisonError::into_inner);
+        expected.insert(id.to_string(), Arc::new(state));
+    }
+
+    /// The state that a turn expected of the place at `version`.
+    fn came(&self, id: &str, version: u64) -> Option<Arc<PlaceState>> {
+        let mut expected = self.expected.lock().unwrap_or_else(PoisonError::into_inner);
+        let state = expected.get(id).filter(|state| state.written == version)?.clone();
+        expected.remove(id);
+        Some(state)
     }
 
     fn keep(&self, id: &str, version: u64, state: PlaceState) -> Kept {
@@ -156,32 +177,34 @@ fn over(events: &[Event]) -> bool {
 }
 
 /// The materials of one place, which its events name.
-struct Materials<'a> {
-    store: &'a dyn Store,
+struct Materials {
+    store: Arc<dyn Store>,
     folder: PlaceId,
-    standing: &'a Standing,
+    standing: Standing,
     /// Why the first material that an event names could not be read.
-    unread: RefCell<Option<String>>,
+    unread: Mutex<Option<String>>,
 }
 
-impl Materials<'_> {
+impl Materials {
     /// Or why a material could not be read: a place is never built with one
     /// of them taken as empty
     /// (a-document-flume-cannot-read-is-never-taken-as-absent-or-written-over).
     fn whole(&self) -> Result<(), String> {
-        self.unread.borrow().clone().map_or(Ok(()), Err)
+        let unread = self.unread.lock().unwrap_or_else(PoisonError::into_inner);
+        unread.clone().map_or(Ok(()), Err)
     }
 }
 
-impl Reads for Materials<'_> {
+impl Reads for Materials {
     fn file(&self, fingerprint: &str) -> Option<String> {
-        let read = materials::read(self.store, &self.folder, fingerprint);
+        let read = materials::read(&*self.store, &self.folder, fingerprint);
         let why = match read {
             Ok(Some(text)) => return Some(text),
             Ok(None) => format!("the material {fingerprint} of the place {} is missing", self.folder),
             Err(why) => why,
         };
-        self.unread.borrow_mut().get_or_insert(why);
+        let mut unread = self.unread.lock().unwrap_or_else(PoisonError::into_inner);
+        unread.get_or_insert(why);
         None
     }
 
@@ -197,6 +220,73 @@ struct Registered {
     drive: String,
     place: PlaceId,
     records: Vec<host_store::Event>,
+}
+
+/// A place as one turn finds it.
+pub(crate) struct At {
+    pub(crate) id: String,
+    pub(crate) drive: String,
+    kept: Kept,
+    materials: Materials,
+    /// The id of the place that it fixes, or whose notes it is made from.
+    of_place: Option<String>,
+}
+
+/// What a turn makes of a place: its next state, and what is to be written.
+pub(crate) struct Changed {
+    pub(crate) state: PlaceState,
+    pub(crate) written: crate::machine::turn::Written,
+}
+
+impl At {
+    pub(crate) fn held(&self) -> &SharedState {
+        &self.kept.held
+    }
+
+    pub(crate) fn state(&self) -> &PlaceState {
+        &self.kept.state
+    }
+
+    pub(crate) fn version(&self) -> u64 {
+        self.kept.version
+    }
+
+    /// What `turn` writes of the place itself.
+    pub(crate) fn turned(&self, writes: &Writes, turn: impl FnOnce(&mut Turn)) -> Changed {
+        let held = &self.kept.held;
+        let given = given(&self.materials, held, writes, self.of_place.clone());
+        let mut of = Turn::new((*self.kept.state).clone(), given);
+        turn(&mut of);
+        let (state, written) = of.done();
+        Changed { state, written }
+    }
+
+    /// The events that make `next` of the place, and the state that they
+    /// give. Or why no events make it. Nothing is written.
+    pub(crate) fn changed(&self, next: &HeldState, writes: &Writes) -> Result<Changed, String> {
+        let given = given(&self.materials, next, writes, self.of_place.clone());
+        let mut turn = Turn::new((*self.kept.state).clone(), given);
+        changes::write(&mut turn, next)?;
+        let (mut state, written) = turn.done();
+        changes::unsaid(next, &mut state.held);
+        Ok(Changed { state, written })
+    }
+}
+
+fn given<'a>(
+    materials: &'a Materials,
+    next: &HeldState,
+    writes: &Writes,
+    of_place: Option<String>,
+) -> Given<'a> {
+    Given {
+        now: writes.now,
+        cause: writes.cause.clone(),
+        known: known(next, writes.home.clone()),
+        reads: materials,
+        of_place,
+        random: writes.random.clone(),
+    }
 }
 
 /// The folders and the secrets that no event of the place `held` may hold.
@@ -252,12 +342,12 @@ impl Joined {
         }
     }
 
-    fn materials(&self, id: &str) -> Materials<'_> {
+    fn materials(&self, id: &str) -> Materials {
         Materials {
-            store: &*self.store,
+            store: self.store.clone(),
             folder: PlaceId::new(id),
-            standing: &self.standing,
-            unread: RefCell::default(),
+            standing: self.standing.clone(),
+            unread: Mutex::default(),
         }
     }
 
@@ -310,8 +400,12 @@ impl Joined {
         let Some(mut state) = built else {
             return Ok(None);
         };
-        if let Some(before) = before {
-            changes::unsaid(&before.held, &mut state.held);
+        // What the process remembers of the place, from the turn whose events
+        // now stand, or from the last read.
+        match (self.kept.came(&of.id, version), before) {
+            (Some(came), _) => changes::unsaid(&came.held, &mut state.held),
+            (None, Some(before)) => changes::unsaid(&before.held, &mut state.held),
+            (None, None) => {}
         }
         Ok(Some(self.kept.keep(&of.id, version, state)))
     }
@@ -392,7 +486,7 @@ impl Joined {
         let params = next.place.params.as_ref();
         let params = params.and_then(|path| self.store.read_file(&next.place.id, path));
         let materials = self.materials(&id);
-        let given = self.given(&materials, next, &writes);
+        let given = given(&materials, next, &writes, self.of_place(next));
         let turn = changes::launch(next, lease, params.as_deref(), given)?;
         let (mut state, written) = turn.done();
         self.commit(&id, crate::drive::drive_of(&next.place), written, writes.with)?;
@@ -460,53 +554,51 @@ impl Joined {
         }
     }
 
-    fn given<'a>(
-        &self,
-        materials: &'a Materials<'a>,
-        next: &HeldState,
-        writes: &Writes,
-    ) -> Given<'a> {
-        Given {
-            now: writes.now,
-            cause: writes.cause.clone(),
-            known: known(next, writes.home.clone()),
-            reads: materials,
-            of_place: self.of_place(next),
-            random: writes.random.clone(),
+    /// The place at `place` as its events stand, for one turn of it. None
+    /// where [`Joined::read`] gives none.
+    pub(crate) fn at(&self, place: &PlaceId) -> Result<Option<At>, String> {
+        match self.find(place)? {
+            Some(of) => self.at_of(&of),
+            None => Ok(None),
         }
     }
 
-    /// Writes the change from the place's state at the version `at` to
-    /// `next`: the events that make it, or none where they moved on since.
-    /// Or why a store refused it, and nothing of the change stands.
-    pub fn write(
+    fn at_of(&self, of: &Registered) -> Result<Option<At>, String> {
+        let Some(kept) = self.state_of(of)? else {
+            return Ok(None);
+        };
+        Ok(Some(At {
+            id: of.id.clone(),
+            drive: of.drive.clone(),
+            of_place: self.of_place(&kept.held),
+            materials: self.materials(&of.id),
+            kept,
+        }))
+    }
+
+    /// Writes `changed`, which was decided on the place `at`: its events, and
+    /// `with` after them in the same write. Nothing is written where the
+    /// place moved on since. Or why a store refused it, and nothing of the
+    /// change stands.
+    pub(crate) fn write(
         &self,
-        place: &PlaceId,
-        at: u64,
-        next: &HeldState,
-        writes: Writes,
+        at: &At,
+        changed: Changed,
+        with: Vec<Event>,
     ) -> Result<Written, String> {
-        let Some(of) = self.find(place)? else {
-            return Ok(Written::Moved);
-        };
-        self.speaks(&of.drive)?;
-        let turns = self.kept.turn_of(&of.id);
+        self.speaks(&at.drive)?;
+        let turns = self.kept.turn_of(&at.id);
         let _turn = turns.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some(of) = self.find(place)? else {
-            return Ok(Written::Moved);
+        let stands = match self.find(&at.kept.held.place.id)? {
+            Some(of) => self.state_of(&of)?,
+            None => None,
         };
-        let Some(kept) = self.state_of(&of)?.filter(|kept| kept.version == at) else {
+        if stands.map(|kept| kept.version) != Some(at.kept.version) {
             return Ok(Written::Moved);
-        };
-        let materials = self.materials(&of.id);
-        let given = self.given(&materials, next, &writes);
-        let mut turn = Turn::new((*kept.state).clone(), given);
-        changes::write(&mut turn, next)?;
-        let (mut state, written) = turn.done();
-        self.commit(&of.id, &of.drive, written, writes.with)?;
-        changes::unsaid(next, &mut state.held);
-        let version = state.written;
-        self.kept.keep(&of.id, version, state);
+        }
+        self.commit(&at.id, &at.drive, changed.written, with)?;
+        let version = changed.state.written;
+        self.kept.keep(&at.id, version, changed.state);
         Ok(Written::Written { version })
     }
 
@@ -576,7 +668,7 @@ impl Joined {
             }
         }
         let next = &first.clone();
-        let Some(read) = self.read(place) else {
+        let Some(at) = self.at(place)? else {
             let trace = materials::fingerprint(&place.0)[..32].to_string();
             first.trace.get_or_insert_with(|| TraceHeld {
                 span: crate::machine::state::span_id(&trace),
@@ -587,7 +679,8 @@ impl Joined {
             self.launch(&first, None, writes)?;
             return Ok(());
         };
-        match self.write(place, read.version, next, writes)? {
+        let changed = at.changed(next, &writes)?;
+        match self.write(&at, changed, writes.with)? {
             Written::Written { .. } => Ok(()),
             Written::Moved => Err(format!("the place {place} moved while it was put")),
         }
@@ -605,7 +698,7 @@ impl Joined {
             return Ok(());
         };
         let materials = self.materials(&of.id);
-        let given = self.given(&materials, &kept.held, &writes);
+        let given = given(&materials, &kept.held, &writes, None);
         let mut turn = Turn::new((*kept.state).clone(), given);
         turn.refuse(why);
         let (_, written) = turn.done();

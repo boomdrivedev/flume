@@ -335,8 +335,8 @@ impl Block {
 /// socket; none otherwise.
 pub fn caller() -> Option<Block> {
     caller_of(
-        std::env::var("REX_BLOCK").ok().as_deref(),
-        std::env::var("REX_SERVER").ok().as_deref(),
+        crate::commands::asked::var("REX_BLOCK").as_deref(),
+        crate::commands::asked::var("REX_SERVER").as_deref(),
     )
 }
 

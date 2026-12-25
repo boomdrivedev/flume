@@ -22,6 +22,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use weir_bounded::Halt;
 
+/// The variables that name the terminal session a command runs in.
+pub fn session_variables() -> Vec<&'static str> {
+    vec!["HERDR_PANE_ID", "HERDR_SOCKET_PATH", "REX_BLOCK", "REX_SERVER"]
+}
+
 // ---- the place seam's profiles: a profile unit appends its module line below ----
 pub mod place {
     pub mod git_worktree;

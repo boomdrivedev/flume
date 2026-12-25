@@ -16,7 +16,9 @@
 //! holds is planned no more, so a settle repeated performs nothing twice
 //! (flume-runs-a-statechart-kind-on-the-familys-engine-and-decides-no-transition).
 
-use crate::{atoms, Engine, Step};
+use crate::machine::asks::charts::{ChartFailed, ChartTicked, SessionStopped};
+use crate::machine::asks::runs::StartEnds;
+use crate::{atoms, Engine};
 use flume_seams::*;
 use std::collections::BTreeMap;
 use toml::Value;
@@ -104,34 +106,19 @@ impl Engine {
     /// stopped where it had not ended, and stays as it ended otherwise.
     /// True when it changed something.
     pub(crate) fn end_left(&self, id: &PlaceId, held: &HeldState, index: usize) -> bool {
-        let unstarted = |state: StageState| {
-            matches!(
-                state,
-                StageState::NotReached
-                    | StageState::WaitingOnCaller
-                    | StageState::WaitingForRoom
-                    | StageState::WaitingOnReadiness
-            )
-        };
         let stage = &held.stages[index];
         let Some(start) = stage.start.clone().filter(|start| !start.exited()) else {
             if !unstarted(stage.state) {
                 return false;
             }
-            let name = stage.name.clone();
             return self
-                .update(id, |held| {
-                    let Some(stage) = held
-                        .stages
-                        .get_mut(index)
-                        .filter(|stage| stage.name == name && unstarted(stage.state))
-                    else {
-                        return Step::Keep(false);
-                    };
-                    stage.state = StageState::Stopped;
-                    stage.room = None;
-                    Step::Write(true)
-                })
+                .ask(
+                    id,
+                    SessionStopped {
+                        index,
+                        name: stage.name.clone(),
+                    },
+                )
                 .unwrap_or(false);
         };
         // A command's run whose open went unanswered closed its stage
@@ -152,11 +139,7 @@ impl Engine {
             self.end_start(
                 id,
                 &start.identity,
-                |_, state| {
-                    if *state == StageState::Starting || state.running() {
-                        *state = StageState::Stopped;
-                    }
-                },
+                StartEnds::Stopped,
                 None,
             );
             return true;
@@ -176,11 +159,7 @@ impl Engine {
         self.end_start(
             id,
             &start.identity,
-            |_, state| {
-                if *state == StageState::Starting || state.running() {
-                    *state = StageState::Stopped;
-                }
-            },
+            StartEnds::Stopped,
             None,
         );
         true
@@ -402,170 +381,22 @@ impl Engine {
         let decisions = weir_engine::decisions(&charts.chart, &charts.templates, &tick.next)
             .map(|standing| DecisionHeld::of(&standing))
             .unwrap_or_default();
-        let from = chart.state.clone();
-        let next = ObjectHeld::of(&tick.next);
-        let started = self.update(id, |held| {
-            if held.phase != Phase::Live {
-                return Step::Keep(None);
-            }
-            // A settle beside this one ticked first: its tick stands, and
-            // this one's is not taken.
-            if held.chart.as_ref().is_none_or(|chart| chart.state != from) {
-                return Step::Keep(None);
-            }
-            // A role's run is done at its run's end, with no caller's word,
-            // its end committed before the write; where the store refuses
-            // it, nothing of the tick is written, and the next settle ticks
-            // again.
-            let done = over
-                && held.chart.as_ref().is_some_and(|chart| !chart.over)
-                && !held.place.kind.lands
-                && held.role.is_some();
-            // The merge queue's words of the conflict the newest submission
-            // stands in, read before this tick makes another due.
-            let conflict = held
-                .submission
-                .conflict_revision()
-                .and_then(|_| failure_words(&held.submission));
-            let Some(chart) = held.chart.as_mut() else {
-                return Step::Keep(None);
-            };
-            // They are held only until an agent is given them.
-            let untold = conflict.filter(|conflict| {
-                chart
-                    .words
-                    .as_ref()
-                    .is_some_and(|words| words.starts_with(conflict.as_str()))
-            });
-            // A command that passed took the conflict in: a failure this
-            // tick takes beside it stands alone.
-            let untold = if command_passed && untold.is_some() {
-                chart.words = None;
-                None
-            } else {
-                untold
-            };
-            chart.state = next.clone();
-            chart.decisions = decisions.clone();
-            let turned = over && !chart.over;
-            chart.over = over;
-            if turned && held.place.kind.lands {
-                // Submitted once no session of it is live.
-                held.submission.due = true;
-                held.submission.cut_off = false;
-                held.submission.waiting = None;
-            } else if turned && held.role.is_some() {
-                held.phase = Phase::Over {
-                    over: Over::Done,
-                    kept: None,
-                };
-            }
-            if let Some(words) = &untaken {
-                held.submission.waiting = Some(words.clone());
-                held.submission.waiting_since = Some(now);
-            }
-            if sent_back_by_submission {
-                held.submission.send_backs += 1;
-            }
-            for (path, words) in &sent_back {
-                chart.stages.entry(path.clone()).or_default().send_backs += 1;
-                if let Some(words) = words {
-                    chart.words = Some(match &untold {
-                        Some(conflict) if commands.contains(path) => {
-                            format!("{conflict}\n\n{words}")
-                        }
-                        _ => words.clone(),
-                    });
-                }
-            }
-            let mut started = vec![];
-            for (path, entry, sessions) in &planned {
-                let recorded = chart.stages.entry(path.clone()).or_default();
-                if recorded.entry == *entry {
-                    continue;
-                }
-                let last = std::mem::replace(&mut recorded.entry, *entry);
-                if sessions.is_empty() {
-                    // A rule that matched no file ends its stage stopped at
-                    // the next tick, and status says so.
-                    if let Some(ChartAgents::Rule { rule, pattern }) = held
-                        .place
-                        .kind
-                        .statechart
-                        .as_ref()
-                        .and_then(|statechart| statechart.stages.get(path))
-                        .map(|stage| &stage.agents)
-                    {
-                        held.failures.push(format!(
-                            "the stage {path}'s rule {rule} matched no file of {} at {head}, so it gave no session (175)",
-                            pattern.as_deref().unwrap_or_default()
-                        ));
-                    }
-                }
-                // The words go to the first entry whose sessions run agents,
-                // never to a command's run, which takes no prompt. A stage
-                // entered again with no newer words, its last entry not
-                // passed, keeps that entry's: the work it was sent back for
-                // is not done. Each session holds them, an unready one
-                // too, and each fresh agent of it gets them
-                // (a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound).
-                let agents = sessions.iter().any(|session| session.command.is_empty());
-                let passed = next
-                    .set_aside
-                    .get(&format!("{path}#{last}"))
-                    .and_then(|regions| regions.get(atoms::TEMPLATE_REGION))
-                    .is_some_and(|state| state == atoms::PASSED);
-                let sent_back = agents
-                    .then(|| {
-                        chart.words.take().or_else(|| {
-                            held.stages
-                                .iter()
-                                .filter(|_| !passed)
-                                .find(|stage| {
-                                    stage.session.as_ref().is_some_and(|session| {
-                                        session.stage == *path && session.entry == last
-                                    })
-                                })?
-                                .sent_back
-                                .clone()
-                        })
-                    })
-                    .flatten();
-                for session in sessions {
-                    let name = session.name();
-                    // A place whose readiness failed starts no session, as a
-                    // simple kind's first stage waits on it.
-                    let unready =
-                        held.readiness.failed().is_some() && !held.place.kind.starts_unready;
-                    if !unready {
-                        started.push(held.stages.len());
-                    }
-                    held.stages.push(StageHeld {
-                        name,
-                        state: if unready {
-                            StageState::WaitingOnReadiness
-                        } else {
-                            StageState::NotReached
-                        },
-                        starts: 0,
-                        refused_part: None,
-                        refused_setting: None,
-                        end: None,
-                        start: None,
-                        since: None,
-                        room: None,
-                        wait_recorded: None,
-                        made_from: None,
-                        counts: None,
-                        session: Some(session.clone()),
-                        round: None,
-                        sent_back: sent_back.clone(),
-                        untaken: None,
-                    });
-                }
-            }
-            Step::Write(Some(started))
-        });
+        let started = self.ask(
+            id,
+            ChartTicked {
+                from: chart.state.clone(),
+                next: ObjectHeld::of(&tick.next),
+                over,
+                decisions,
+                untaken,
+                sent_back_by_submission,
+                sent_back,
+                command_passed,
+                commands,
+                planned,
+                head,
+            },
+        );
         // Nothing of this tick was written where another settle's tick
         // stands, or the store refused its write: the next settle ticks
         // again.
@@ -702,13 +533,19 @@ impl Engine {
     /// failures.
     fn chart_failed(&self, id: &PlaceId, failure: String) {
         self.log(&failure);
-        self.update(id, |held| {
-            if held.failures.last() != Some(&failure) {
-                held.failures.push(failure.clone());
-            }
-            Step::Write(())
-        });
+        self.ask(id, ChartFailed { failure });
     }
+}
+
+/// Whether a session in `state` has no start made yet.
+pub(crate) fn unstarted(state: StageState) -> bool {
+    matches!(
+        state,
+        StageState::NotReached
+            | StageState::WaitingOnCaller
+            | StageState::WaitingForRoom
+            | StageState::WaitingOnReadiness
+    )
 }
 
 /// The session `n` of the stage at `path` for its entry `entry`: its

@@ -65,7 +65,7 @@ impl Decides for PlaceLive {
 /// from another state than the one decided is read again.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct PromptOf {
-    place: PlaceRecord,
+    pub place: PlaceRecord,
     priority: i64,
     readiness: Readiness,
     session: Option<ChartSession>,

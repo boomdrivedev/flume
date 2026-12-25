@@ -771,8 +771,9 @@ impl<'a> OwnCalls<'a> {
 /// Runs the command `args` give in this process, the core built by `build`
 /// once it is needed, each build after `reach` answers, `flume host`
 /// building the profiles' own: the command code that flume host runs for an
-/// ask, for a caller that brings a core of its own. Its reads of a repository run their git through the command's own child
-/// call on flume's state folder.
+/// ask, for a caller that brings a core of its own. Its reads of a
+/// repository run their git through the command's own child call on flume's
+/// state folder.
 pub fn run<I, T>(
     args: I,
     env: &Env<'_>,
@@ -1547,7 +1548,8 @@ const WAIT_PART: flume_seams::Seconds = 10;
 /// the time it is given. In the command's own process it is one wait. In
 /// flume host it goes in parts of [`WAIT_PART`], so a wait whose client
 /// left, or that flume host's stop finds, ends at the next part with a
-/// refusal that says so, having handed nothing over.
+/// refusal that says so. An end that comes in the part in which the client
+/// left is handed over, and is the answer of a later ask of the same id.
 fn wait(
     caller: &Caller<'_>,
     timeout: Option<flume_seams::Seconds>,

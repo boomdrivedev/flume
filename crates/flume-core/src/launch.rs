@@ -60,11 +60,12 @@
 //! made, the branch and its record left as they stood
 //! (one-live-place-for-each-repository-kind-and-name).
 
+use crate::machine::asks::runs::{PlaceLive, PlaceReadied, ReadyAndLive};
 use crate::own::Table;
 use crate::reading::reads_change;
 use crate::settings::{cannot_run, kind_started, no_stage_lacking, refused};
 use crate::standing::{Standing, StandingHere};
-use crate::{atoms, Answer, Bound, Engine, Step};
+use crate::{atoms, Answer, Bound, Engine};
 use flume_seams::*;
 use std::collections::BTreeMap;
 
@@ -1589,11 +1590,7 @@ impl Engine {
             // A statechart place's first stage starts at its first tick, in
             // the one settle that its launch runs
             // (flume-runs-a-statechart-kind-on-the-familys-engine-and-decides-no-transition).
-            self.update(&id, |held| {
-                held.readiness = readiness.clone();
-                held.phase = Phase::Live;
-                Step::Write(())
-            });
+            self.ask(&id, ReadyAndLive { readiness });
             self.settle_place(&id);
             return self
                 .store
@@ -1601,21 +1598,12 @@ impl Engine {
                 .map(|read| read.state.into_owned())
                 .ok_or_else(|| format!("the place {id} was removed while it was launched"));
         }
-        let first = &kind.stages[0];
-        self.update(&id, |held| {
-            held.readiness = readiness.clone();
-            if failed && !kind.starts_unready {
-                held.stages[0].state = StageState::WaitingOnReadiness;
-            }
-            Step::Write(())
-        });
+        let waits = failed && !kind.starts_unready;
+        self.ask(&id, PlaceReadied { readiness, waits });
         if !failed || kind.starts_unready {
             self.start_stage(&id, 0, None);
         }
-        self.update(&id, |held| {
-            held.phase = Phase::Live;
-            Step::Write(())
-        });
+        self.ask(&id, PlaceLive);
         self.store
             .read(&id)
             .map(|read| read.state.into_owned())

@@ -18,6 +18,7 @@ use crate::machine::asks::requests::{
     MoveTaken, ReadinessRead, RetryTaken, SessionStopped, StageRetried,
     WordsSent,
 };
+use crate::machine::asks::merges::OverWith;
 use crate::machine::asks::runs::{Resuming, StartEnds};
 use crate::open_sessions::{answer_index, waits_on_answer};
 use crate::question_moves::{take_move, MemberMove};
@@ -947,10 +948,7 @@ impl Engine {
                 return Answer::refused(why);
             }
             // The place's end and the caller's move are one write.
-            let ended = self.over_or_why(place, over, None, |held| {
-                take_move(held, made);
-                true
-            });
+            let ended = self.over_or_why(place, over, None, OverWith::MoveTaken(made.cloned()));
             if let Err(why) = ended {
                 return Answer::refused(why);
             }

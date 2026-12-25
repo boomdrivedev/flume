@@ -24,9 +24,10 @@
 //! is, and no other agent on the account is ended for it.
 
 use crate::accounts::{full_until, spent_until, Reading, Readings};
+use crate::machine::asks::runs::WaitsAgain;
 use crate::reading::AgentReading;
-use crate::start::{StartReason, Starts};
-use crate::{Engine, Step};
+use crate::start::StartReason;
+use crate::Engine;
 use flume_seams::*;
 
 /// How long an account stays spent when its agent's record names no
@@ -228,18 +229,12 @@ impl Engine {
         {
             let _room = self.host.room();
             let order = self.queue().next_order();
-            self.wait_or_due(id, index, |held| {
-                let Some(at) = held.index_of(identity) else {
-                    return Step::Keep(());
-                };
-                let stage = &mut held.stages[at];
-                if let Some(start) = stage.start.as_mut() {
-                    start.first_quiet = None;
-                    start.past_limit = false;
-                }
-                stage.state = StageState::WaitingForRoom;
-                stage.end = None;
-                stage.room = Some(RoomWait {
+            self.wait_or_due(
+                id,
+                index,
+                WaitsAgain {
+                    identity: identity.clone(),
+                    limit_over: true,
                     order,
                     words: Some(words.clone()),
                     carry: Some(CarryFrom {
@@ -249,10 +244,8 @@ impl Engine {
                         why: None,
                         resumed_by: None,
                     }),
-                    ..RoomWait::default()
-                });
-                Step::Write(())
-            });
+                },
+            );
         }
         // The ended agent's exit its watch heard is written once its stage
         // no longer runs it, so it holds no room and no place.

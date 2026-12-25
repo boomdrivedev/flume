@@ -25,8 +25,9 @@
 //! in a checkout. `standing.rs` keeps its own meaning, a standing agent
 //! flume did not open.
 
+use crate::machine::asks::charts::{CheckoutsMoved, RoleMade};
 use crate::prompt::asks;
-use crate::{Bound, Engine, Step};
+use crate::{Bound, Engine};
 use flume_seams::*;
 
 /// Whether `kind` is a standing role's kind: one stage, a conversation
@@ -184,10 +185,7 @@ impl Engine {
             return Err(self.refuse_launch(id, reason));
         }
         self.start_stage(id, 0, None);
-        self.update(id, |held| {
-            held.phase = Phase::Live;
-            Step::Write(())
-        });
+        self.ask(id, RoleMade);
         self.store
             .read(id)
             .map(|read| read.state.into_owned())
@@ -256,20 +254,7 @@ impl Engine {
                 }
             })
             .collect();
-        self.update(id, |held| {
-            for (checkout, outcome) in held.place.checkouts.iter_mut().zip(&outcomes) {
-                match outcome {
-                    Ok((revision, from)) => {
-                        checkout.revision = revision.clone();
-                        checkout.base_from = Some(*from);
-                        checkout.moved_at = Some(now);
-                        checkout.unmoved = None;
-                    }
-                    Err(unmoved) => checkout.unmoved = Some(unmoved.clone()),
-                }
-            }
-            Step::Write(())
-        });
+        self.ask(id, CheckoutsMoved { at: now, outcomes });
     }
 }
 

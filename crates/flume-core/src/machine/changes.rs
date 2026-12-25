@@ -1131,6 +1131,11 @@ pub fn unsaid(held: &HeldState, told: &mut HeldState) {
             told.on = held.on.clone();
         }
     }
+    // The next look reads again a forecast that could not be read.
+    let unread = |of: &ForecastHeld| matches!(of.forecast, Forecast::CouldNotRead { .. });
+    if held.forecast.as_ref().is_some_and(unread) {
+        told.forecast.clone_from(&held.forecast);
+    }
     if let (Some(held), Some(told)) = (&held.forecast, &mut told.forecast) {
         if held.forecast == told.forecast {
             told.at = held.at;

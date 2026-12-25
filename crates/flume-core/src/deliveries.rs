@@ -729,6 +729,60 @@ pub(crate) struct ToRecord {
     pub delivery: Option<weir_delivery::Delivery>,
 }
 
+/// Whether `held` holds an end with a delivery to record.
+pub(crate) fn owes(held: &HeldState) -> bool {
+    (0..held.ends.len()).any(|at| to_record(held, at).is_some())
+}
+
+/// What [`owed_deliveries`] gives.
+#[derive(Default)]
+pub(crate) struct ToOwe {
+    pub records: Vec<ToRecord>,
+    /// Why weir refused a delivery, each as flume's log says it.
+    pub refused: Vec<String>,
+}
+
+/// The deliveries that the write of `next` records, through weir's `record`
+/// over `store`, the deliveries of the store of its place's drive: one for
+/// each end that [`to_record`] gives, under its key. Its readers are the
+/// end's recipients. Its message is the end's notice as `next` stands but
+/// the way to confirm it, which a start's prompt adds for its recipient
+/// ([`crate::ends::carried_item`]). It stands from the time that the end was
+/// read, for `span`. A key that the store holds records nothing again
+/// (a-delivery-is-recorded-once-per-key-and-never-changes).
+pub(crate) fn owed_deliveries(next: &HeldState, store: &StoreEvents, span: Seconds) -> ToOwe {
+    let mut owed = ToOwe::default();
+    let mut events = None;
+    for at in 0..next.ends.len() {
+        let Some((key, readers)) = to_record(next, at) else {
+            continue;
+        };
+        let events = events.get_or_insert_with(|| store.events.clone());
+        let readers: Vec<&str> = readers.iter().map(String::as_str).collect();
+        let end = &next.ends[at];
+        let said = notice(next, &end.of);
+        match weir_delivery::record(events, &key, &said, &readers, &time(end.read_at), span) {
+            Ok(Recorded::Add(delivery)) => {
+                append(events, &[delivery.clone().into()]);
+                owed.records.push(ToRecord {
+                    at,
+                    key,
+                    delivery: Some(delivery),
+                });
+            }
+            Ok(Recorded::Held { .. }) => owed.records.push(ToRecord {
+                at,
+                key,
+                delivery: None,
+            }),
+            Err(refusal) => owed
+                .refused
+                .push(format!("an end's delivery was not recorded: {key}: {refusal}")),
+        }
+    }
+    owed
+}
+
 /// Whether the end `at` of `held` has a delivery to record: an end with
 /// recipients whose delivery the held state does not mark recorded, of a
 /// place that holds a token, but a stall an earlier flume recorded, which
@@ -849,67 +903,6 @@ impl Engine {
             self.log(&why);
         }
         Ok(())
-    }
-
-    /// Whether a write of `held` has a delivery of an end to record: an
-    /// end [`to_record`] gives, of a place whose drive's store speaks the
-    /// version of deliveries.
-    pub(crate) fn owes_deliveries(&self, held: &HeldState) -> bool {
-        (0..held.ends.len()).any(|at| to_record(held, at).is_some())
-            && self.drive_of(&held.place).speaks(DELIVERIES)
-    }
-
-    /// The deliveries the write of `next` records, through weir's `record`
-    /// over the events of the store of its place's drive read again before
-    /// it: one for each end [`to_record`] gives, under its key, its readers
-    /// the end's recipients, its message the end's notice as `next` stands
-    /// but the way to confirm it, which a start's prompt adds for its recipient
-    /// ([`crate::ends::carried_item`]), at the time the end was read, expiring
-    /// the host's span after it; none where the store does not speak the
-    /// version of deliveries. A key the store holds records nothing again
-    /// (a-delivery-is-recorded-once-per-key-and-never-changes). Why where
-    /// the store could not be read.
-    pub(crate) fn end_deliveries(&self, next: &HeldState) -> Result<Vec<ToRecord>, String> {
-        let wanted: Vec<(usize, String, Vec<String>)> = (0..next.ends.len())
-            .filter_map(|at| to_record(next, at).map(|(key, readers)| (at, key, readers)))
-            .collect();
-        if wanted.is_empty() || !self.drive_of(&next.place).speaks(DELIVERIES) {
-            return Ok(vec![]);
-        }
-        let drive = crate::drive::drive_of(&next.place);
-        let mut events = self.read_store(drive)?.events.clone();
-        let span = self.host.ends_expire();
-        let mut recorded = vec![];
-        for (at, key, readers) in wanted {
-            let readers: Vec<&str> = readers.iter().map(String::as_str).collect();
-            let end = &next.ends[at];
-            match weir_delivery::record(
-                &events,
-                &key,
-                &notice(next, &end.of),
-                &readers,
-                &time(end.read_at),
-                span,
-            ) {
-                Ok(Recorded::Add(delivery)) => {
-                    append(&mut events, &[delivery.clone().into()]);
-                    recorded.push(ToRecord {
-                        at,
-                        key,
-                        delivery: Some(delivery),
-                    });
-                }
-                Ok(Recorded::Held { .. }) => recorded.push(ToRecord {
-                    at,
-                    key,
-                    delivery: None,
-                }),
-                Err(refusal) => self.log(&format!(
-                    "an end's delivery was not recorded: {key}: {refusal}"
-                )),
-            }
-        }
-        Ok(recorded)
     }
 
     /// Names in flume's log each delivery of `keys` the store of `drive`

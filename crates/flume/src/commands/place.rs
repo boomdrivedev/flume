@@ -142,7 +142,10 @@ pub(super) fn absolute(path: &Path, folder: &Folder) -> Result<PathBuf, String> 
     if path.is_absolute() {
         return Ok(path.to_path_buf());
     }
-    folder.as_ref().map(|folder| folder.join(path)).map_err(Clone::clone)
+    folder
+        .as_ref()
+        .map(|folder| folder.join(path))
+        .map_err(Clone::clone)
 }
 
 /// `path` with every link resolved as far as it exists, so a location is

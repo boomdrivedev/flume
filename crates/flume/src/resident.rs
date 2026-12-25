@@ -2172,6 +2172,7 @@ pub async fn serves<Q: Subscribes>(
     socket: &std::path::Path,
     accounts: crate::host::attach::Accounts,
     checkouts: crate::host::checkouts::ReadKeeping,
+    calls: crate::git::ChildCall,
     tasks: &Tasks,
     lines: Say,
 ) -> Result<(), String> {
@@ -2261,7 +2262,10 @@ pub async fn serves<Q: Subscribes>(
                 opened.clone(),
             )
             .stamping(state)
-            .saying(say.clone()),
+            .saying(say.clone())
+            // A command answers once what it began has ended, its launch's
+            // readiness among it.
+            .commanding(opened.cores(build.clone()), calls),
         );
         let served = tasks.clone();
         let say = say.clone();
@@ -2504,9 +2508,9 @@ fn hosted<Q: Subscribes>(
                 }
             };
             let lines: Say = Arc::new(|line| eprintln!("{line}"));
-            let checkouts = crate::host::keeping_of_host(calls);
+            let checkouts = crate::host::keeping_of_host(calls.clone());
             let served = serves(
-                build, queue, every, &folders, &socket, accounts, checkouts, &tasks, lines,
+                build, queue, every, &folders, &socket, accounts, checkouts, calls, &tasks, lines,
             );
             if let Err(why) = served.await {
                 end(&tasks).await;
@@ -3594,6 +3598,7 @@ mod tests {
                 &socket,
                 no_accounts(kit.state()),
                 no_checkouts(kit.state()),
+                crate::git::ChildCall::of(Arc::new(kit::Scripted::default())),
                 &tasks,
                 quiet(),
             )
@@ -3634,6 +3639,7 @@ mod tests {
                 &socket,
                 no_accounts(kit.state()),
                 no_checkouts(kit.state()),
+                crate::git::ChildCall::of(Arc::new(kit::Scripted::default())),
                 &tasks,
                 quiet(),
             )
@@ -3679,6 +3685,7 @@ mod tests {
                 &socket,
                 no_accounts(kit.state()),
                 no_checkouts(kit.state()),
+                crate::git::ChildCall::of(Arc::new(kit::Scripted::default())),
                 &tasks,
                 quiet(),
             )

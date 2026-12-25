@@ -2194,8 +2194,8 @@ fn kept_among(workspaces: &[Record], tabs: &[Record]) -> Vec<String> {
 /// The pane the calling command runs in, as herdr's environment names it.
 pub fn caller() -> Option<Pane> {
     caller_of(
-        std::env::var("HERDR_PANE_ID").ok().as_deref(),
-        std::env::var("HERDR_SOCKET_PATH").ok().as_deref(),
+        crate::commands::asked::var("HERDR_PANE_ID").as_deref(),
+        crate::commands::asked::var("HERDR_SOCKET_PATH").as_deref(),
     )
 }
 

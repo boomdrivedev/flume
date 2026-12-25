@@ -26,11 +26,11 @@
 
 use crate::base::{base_place, on_branch_in};
 use crate::fixes::fix_standing_in;
-use crate::held::read_stall;
 use crate::hibernate::hibernation_claimed;
+use crate::machine::asks::runs::{CluesShown, NextStage, RoleRunOver, StallRead};
 use crate::pending::{forecasts, pending, waits_on_a_wake, BaseRead};
 use crate::start::Starts;
-use crate::{Answer, BaseSettles, Engine, Step, Tidied};
+use crate::{Answer, BaseSettles, Engine, Tidied};
 use flume_seams::*;
 use std::collections::BTreeSet;
 
@@ -559,18 +559,25 @@ impl Engine {
     /// (a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes).
     /// A base place's wait is read now, from the live places on its branch.
     fn stall(&self, id: &PlaceId) {
-        let now = self.host.now();
         let Some(read) = self.store.read(id) else {
             return;
         };
         let on_branch = self.on_branch_count(&read.state);
-        self.update(id, |held| {
-            if held.phase != Phase::Live {
-                return Step::Keep(());
-            }
-            read_stall(held, now, on_branch, &|held| self.stall_answerer(held));
-            Step::Write(())
-        });
+        let unread = StallRead {
+            on_branch,
+            answerer: None,
+        };
+        // The sources are read only for a stall that reaches the answerer.
+        if self.ask(id, unread) == Some(true) {
+            let answerer = Some(self.stall_answerer(&read.state));
+            self.ask(
+                id,
+                StallRead {
+                    on_branch,
+                    answerer,
+                },
+            );
+        }
     }
 
     /// Whom a stall of the place reaches besides its recipients and the
@@ -629,10 +636,7 @@ impl Engine {
                 self.log(&format!("the clues of {id} did not show: {reason}"));
             }
             Shown::Shown | Shown::ShowsNone => {
-                self.update(id, |held| {
-                    held.shown = Some(key.clone());
-                    Step::Write(())
-                });
+                self.ask(id, CluesShown { key });
             }
         }
     }
@@ -824,16 +828,11 @@ impl Engine {
             return false;
         }
         let words = crate::start::due_words(&held.stages[index]);
-        let starts = self.update(id, |held| {
-            if !due(held) {
-                return Step::Keep(None);
-            }
-            Step::Keep(Some(()))
-        });
-        match starts.flatten() {
-            Some(()) => self.start_due(id, index, words),
-            None => false,
+        // The place may have moved since `held` was read.
+        if !self.store.read(id).is_some_and(|read| due(&read.state)) {
+            return false;
         }
+        self.start_due(id, index, words)
     }
 
     /// After a stage delivered and its agent ended, starts the next stage,
@@ -842,7 +841,7 @@ impl Engine {
     /// (a-delivered-stage-ends-once-its-agent-is-quiet-and-the-next-stage-follows).
     /// After a repetition delivered its group with a task still unticked,
     /// starts the same stage again, waiting for room like any start
-    /// (a-repeating-stage-works-one-task-group-at-a-time). The update reads
+    /// (a-repeating-stage-works-one-task-group-at-a-time). The ask reads
     /// the current stage again, and nothing starts unless it still stands
     /// delivered, finished or repeating there. A settle beside this one may
     /// have moved the place on since this one read it, with its next stage
@@ -852,31 +851,7 @@ impl Engine {
         // The ended stage's agent's exit its watch heard is written first:
         // the next stage starts once it is recorded.
         self.record(id);
-        let next = self.update(id, |held| {
-            let Some(index) = held.current else {
-                return Step::Keep(None);
-            };
-            let ended = &held.stages[index];
-            let ends = matches!(
-                ended.state,
-                StageState::Delivered | StageState::Finished | StageState::Repeating
-            );
-            if !ends || ended.start.as_ref().is_some_and(|start| !start.exited()) {
-                return Step::Keep(None);
-            }
-            if ended.state == StageState::Repeating {
-                return Step::Keep(Some(index));
-            }
-            let next = index + 1;
-            if next >= held.stages.len() || held.stages[next].state != StageState::NotReached {
-                return Step::Keep(None);
-            }
-            if held.declared(index).waits_for_word() {
-                held.stages[next].state = StageState::WaitingOnCaller;
-                return Step::Write(None);
-            }
-            Step::Keep(Some(next))
-        });
+        let next = self.ask(id, NextStage);
         match next.flatten() {
             // A place past its lease's expiry starts nothing, and this
             // settle takes no further step for it.
@@ -892,35 +867,13 @@ impl Engine {
     /// ended, declared done with no caller's word, as its caller's done
     /// would declare it, so the steps after tidy it and the next end
     /// pending for its address wakes another run. A role's run whose kind
-    /// lands is submitted as any place's. The update reads the place
+    /// lands is submitted as any place's. The ask reads the place
     /// again, so a settle beside this one that moved it on is not undone.
     fn run_over(&self, id: &PlaceId) -> bool {
         self.record(id);
-        self.update(id, |held| {
-            let last = held.stages.len().checked_sub(1);
-            let delivered = last
-                .filter(|last| held.current == Some(*last))
-                .is_some_and(|last| {
-                    let stage = &held.stages[last];
-                    matches!(stage.state, StageState::Delivered | StageState::Finished)
-                        && !stage.start.as_ref().is_some_and(|start| !start.exited())
-                });
-            if held.role.is_none()
-                || held.place.kind.lands
-                || held.phase != Phase::Live
-                || !delivered
-            {
-                return Step::Keep(false);
-            }
-            // Where the store refuses the write, the run stays live, and
-            // the next settle reads it again.
-            held.phase = Phase::Over {
-                over: Over::Done,
-                kept: None,
-            };
-            Step::Write(true)
-        })
-        .unwrap_or(false)
+        // Where the store refuses the write, the run stays live, and the
+        // next settle reads it again.
+        self.ask(id, RoleRunOver).unwrap_or(false)
     }
 
     /// A place whose launching command is gone while it was made: what

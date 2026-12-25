@@ -14,9 +14,10 @@
 //! begins so, a fresh start follows, after the start it carried from and
 //! for the same cause, and carries nothing.
 
-use crate::start::{StartReason, Starts};
+use crate::machine::asks::runs::{StartEnds, UnsettledRead, WaitsAgain};
+use crate::start::StartReason;
 use crate::uncarried::{after_uncarried, carries, words_after};
-use crate::{Engine, Step};
+use crate::Engine;
 use flume_seams::*;
 
 impl Engine {
@@ -37,28 +38,14 @@ impl Engine {
         start: &StartHeld,
         unsettled: Unsettled,
     ) -> bool {
-        let now = self.host.now();
-        let Some(written) = self.update(id, |held| {
-            let stage = held.stages[index].name.clone();
-            let again = held
-                .unsettled
-                .iter()
-                .any(|read| read.stage == stage && read.start + 1 == start.n);
-            if held
-                .unsettled
-                .iter()
-                .any(|read| read.stage == stage && read.start == start.n)
-            {
-                return Step::Keep((held.clone(), again));
-            }
-            held.unsettled.push(UnsettledStart {
-                stage,
+        let Some(written) = self.ask(
+            id,
+            UnsettledRead {
+                index,
                 start: start.n,
-                at: now,
                 unsettled: unsettled.clone(),
-            });
-            Step::Write((held.clone(), again))
-        }) else {
+            },
+        ) else {
             return false;
         };
         let (held, again) = written;
@@ -79,9 +66,7 @@ impl Engine {
             self.end_start(
                 id,
                 identity,
-                |_, state| {
-                    *state = StageState::NeverBegun;
-                },
+                StartEnds::Unsettled,
                 Some(end),
             );
             return true;
@@ -98,24 +83,17 @@ impl Engine {
         {
             let _room = self.host.room();
             let order = self.queue().next_order();
-            self.wait_or_due(id, index, |held| {
-                let Some(at) = held.index_of(identity) else {
-                    return Step::Keep(());
-                };
-                let stage = &mut held.stages[at];
-                if let Some(start) = stage.start.as_mut() {
-                    start.first_quiet = None;
-                }
-                stage.state = StageState::WaitingForRoom;
-                stage.end = None;
-                stage.room = Some(RoomWait {
+            self.wait_or_due(
+                id,
+                index,
+                WaitsAgain {
+                    identity: identity.clone(),
+                    limit_over: false,
                     order,
                     words: words.clone(),
-                    carry: carry.clone(),
-                    ..RoomWait::default()
-                });
-                Step::Write(())
-            });
+                    carry,
+                },
+            );
         }
         // The ended agent's exit its watch heard is written once its stage
         // no longer runs it, so it holds no room and no place.

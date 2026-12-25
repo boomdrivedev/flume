@@ -311,7 +311,7 @@ impl Engine {
         let owes = self
             .store
             .read(id)
-            .is_some_and(|read| self.owes_deliveries(&read.state));
+            .is_some_and(|read| crate::deliveries::owes(&read.state));
         if owes {
             self.ask(id, DeliveriesOwed);
         }

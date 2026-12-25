@@ -11,8 +11,8 @@
 //! since it may wait on processes to end, and asking it again finds nothing
 //! and returns at once (every-act-of-flume-is-safe-to-repeat).
 
-use crate::start::Starts;
-use crate::{Engine, Step};
+use crate::machine::asks::runs::{HoldsDue, HoldsEnded};
+use crate::Engine;
 use flume_seams::*;
 use std::collections::BTreeSet;
 
@@ -52,49 +52,13 @@ impl Engine {
         asked: &mut BTreeSet<Identity>,
     ) -> Vec<String> {
         let due = self
-            .update(id, |held| {
-                // A tidied place's tidy ended every hold of it.
-                if matches!(held.phase, Phase::Tidied { .. })
-                    || (live_only && held.phase != Phase::Live)
-                {
-                    return Step::Keep(vec![]);
-                }
-                let written_before: Vec<HoldHeld> = held
-                    .stages
-                    .iter()
-                    .filter_map(|stage| stage.start.as_ref())
-                    .filter(|start| {
-                        start.exited()
-                            && !held
-                                .start_holds
-                                .iter()
-                                .any(|hold| hold.identity == start.identity)
-                    })
-                    .map(|start| HoldHeld {
-                        identity: start.identity.clone(),
-                        secret: start.secret.clone(),
-                        scope: None,
-                        unscoped: None,
-                        ended_at: None,
-                    })
-                    .collect();
-                held.start_holds.extend(written_before);
-                let live: Vec<Identity> = held
-                    .live_starts()
-                    .map(|(_, start)| start.identity.clone())
-                    .collect();
-                let due: Vec<(Identity, Secret)> = held
-                    .start_holds
-                    .iter()
-                    .filter(|hold| {
-                        hold.ended_at.is_none()
-                            && !live.contains(&hold.identity)
-                            && !asked.contains(&hold.identity)
-                    })
-                    .map(|hold| (hold.identity.clone(), hold.secret.clone()))
-                    .collect();
-                Step::Write(due)
-            })
+            .ask(
+                id,
+                HoldsDue {
+                    live_only,
+                    asked: asked.clone(),
+                },
+            )
             .unwrap_or_default();
         if due.is_empty() {
             return vec![];
@@ -107,29 +71,12 @@ impl Engine {
                 (identity, ended)
             })
             .collect();
-        let now = self.host.now();
-        self.update(id, |held| {
-            for (identity, ended) in &answered {
-                match ended {
-                    HoldEnded::Ended => {
-                        if let Some(hold) = held
-                            .start_holds
-                            .iter_mut()
-                            .find(|hold| &hold.identity == identity && hold.ended_at.is_none())
-                        {
-                            hold.ended_at = Some(now);
-                        }
-                    }
-                    HoldEnded::Left { words } => {
-                        let failure = left_words(identity, words);
-                        if held.failures.last() != Some(&failure) {
-                            held.failures.push(failure);
-                        }
-                    }
-                }
-            }
-            Step::Write(())
-        });
+        self.ask(
+            id,
+            HoldsEnded {
+                answered: answered.clone(),
+            },
+        );
         answered
             .iter()
             .filter_map(|(identity, ended)| match ended {
@@ -141,6 +88,6 @@ impl Engine {
 }
 
 /// What an end of `identity`'s hold left, in the host's words.
-fn left_words(identity: &Identity, words: &str) -> String {
+pub(crate) fn left_words(identity: &Identity, words: &str) -> String {
     format!("the processes of {identity} did not all end: {words}")
 }
