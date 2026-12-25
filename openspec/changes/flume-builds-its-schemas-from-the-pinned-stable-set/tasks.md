@@ -18,7 +18,7 @@
 
 ## 3. The gate refuses a schema file of flume's own
 
-- [ ] 3.1 `.config/ast-grep/rules/own-schema.yml` refuses the key `x-permission` in any JSON file, with its cases in `.config/ast-grep/tests/own-schema-test.yml`. The root's `fence` takes `/**/*.json` as an input, and `check-fence.sh`'s opening comment names the rule. Check: `sluice exec <base> -- moon run root:fence`
+- [x] 3.1 `.config/ast-grep/rules/own-schema.yml` refuses the key `x-permission` in any JSON file, with its cases in `.config/ast-grep/tests/own-schema-test.yml`. The root's `fence` takes `/**/*.json` as an input, and `check-fence.sh`'s opening comment names the rule. Check: `sluice exec <base> -- moon run root:fence`
 
 ## 4. The seam and the fakes speak the pinned set
 
