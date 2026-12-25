@@ -2,12 +2,16 @@
 //! each version with its one permission and the fields it requires
 //! (a-stores-schema-holds-one-file-for-each-event-with-its-permission).
 
-use std::path::PathBuf;
+// The example's check, whole: this test reads the pinned copy through it.
+#[allow(dead_code)]
+#[path = "../examples/schema-generated/check.rs"]
+mod pinned;
+
 use weir_schema::{check_schema, read_schema, Event, Form};
 
 /// The events of version `number` of the schema, as weir reads it whole.
 fn version(number: u32) -> Vec<Event> {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("schema");
+    let dir = pinned::pinned().unwrap_or_else(|why| panic!("{why}"));
     let tree = read_schema(&dir).unwrap_or_else(|error| panic!("the schema: {error}"));
     let schema = check_schema(&tree, Form::Store).unwrap_or_else(|refusals| {
         let lines: Vec<String> = refusals.iter().map(ToString::to_string).collect();
@@ -18,7 +22,11 @@ fn version(number: u32) -> Vec<Event> {
         .iter()
         .map(|version| version.number)
         .collect();
-    assert_eq!(numbers, [1, 2, 3, 4, 5], "the schema's versions");
+    assert_eq!(
+        numbers,
+        [1, 2, 3, 4, 5, 6, 7, 8, 9],
+        "the schema's versions"
+    );
     schema
         .versions
         .into_iter()
@@ -29,6 +37,20 @@ fn version(number: u32) -> Vec<Event> {
 
 fn version_one() -> Vec<Event> {
     version(1)
+}
+
+/// The number of each version folder of the pinned copy, rising.
+fn folders() -> Vec<u32> {
+    let schema = pinned::pinned().unwrap_or_else(|why| panic!("{why}"));
+    let mut versions: Vec<u32> = std::fs::read_dir(&schema)
+        .expect("the schema's folder")
+        .filter_map(|entry| {
+            let name = entry.expect("an entry").file_name();
+            name.to_str()?.strip_prefix('v')?.parse().ok()
+        })
+        .collect();
+    versions.sort_unstable();
+    versions
 }
 
 /// The fields an event's file requires.
@@ -302,31 +324,24 @@ fn version_five_holds_a_hosts_decline() {
 }
 
 /// drive-store-schema's "The spoken versions and the maker of a move":
-/// flume writes versions 1, 2, 4 and 5, each one of the schema's and each
-/// one that the cloud speaks, the version of a delivery's events and the
-/// version of a decline among them and version 3 not, the version of a
-/// host's decline is 5, and the one event that names its maker is
-/// `v1.MoveMade`, by its field `by`, which its schema requires
-/// (each-schema-the-cloud-reads-is-defined-in-the-cloud-and-published,
+/// flume writes each version whose folder the pinned copy holds, the
+/// version of a delivery's events and that of a decline among them, and
+/// the events that name their maker are `v1.MoveMade` and `v9.MoveSigned`,
+/// each by its field `by`, which its schema requires
+/// (a-tool-builds-each-schema-only-from-its-pinned-set,
 /// flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds,
 /// an-event-that-names-its-maker-is-pushed-by-its-maker).
 #[test]
 fn the_store_as_the_cloud_speaks_it() {
-    assert_eq!(flume_events::SPOKEN, [1, 2, 4, 5]);
+    assert_eq!(flume_events::VERSIONS, folders().as_slice());
     assert_eq!(flume_events::DELIVERIES, 4);
     assert!(flume_events::VERSIONS.contains(&flume_events::DELIVERIES));
-    assert!(flume_events::SPOKEN.contains(&flume_events::DELIVERIES));
-    assert!(!flume_events::SPOKEN.contains(&3));
     assert_eq!(flume_events::DECLINES, 5);
     assert!(flume_events::VERSIONS.contains(&flume_events::DECLINES));
-    assert!(flume_events::SPOKEN.contains(&flume_events::DECLINES));
-    for spoken in flume_events::SPOKEN {
-        assert!(
-            flume_events::VERSIONS.contains(spoken),
-            "the schema holds no version {spoken}"
-        );
-    }
-    assert_eq!(flume_events::MAKERS, [("v1.MoveMade", "by")]);
+    assert_eq!(
+        flume_events::MAKERS,
+        [("v1.MoveMade", "by"), ("v9.MoveSigned", "by")]
+    );
     for (name, field) in flume_events::MAKERS {
         let (number, event) = name
             .strip_prefix('v')
@@ -345,37 +360,32 @@ fn the_store_as_the_cloud_speaks_it() {
     }
 }
 
-/// drive-store-schema's "The makers held to the definition": the one maker
-/// is `v1.MoveMade`'s field `by`, and the check of the makers' events as
-/// read answers nothing
+/// drive-store-schema's "The makers held to the definition": the makers
+/// are the field `by` of `v1.MoveMade` and of `v9.MoveSigned`, and the check
+/// of the makers' events as read answers nothing
 /// (an-event-that-names-its-maker-is-pushed-by-its-maker,
 /// a-reader-names-each-event-by-its-stores-generated-definition).
 #[test]
 fn the_makers_are_held_to_the_definition() {
-    assert_eq!(flume_events::MAKERS, [("v1.MoveMade", "by")]);
+    assert_eq!(
+        flume_events::MAKERS,
+        [("v1.MoveMade", "by"), ("v9.MoveSigned", "by")]
+    );
     let read: Vec<&str> = flume_events::MAKERS.iter().map(|(name, _)| *name).collect();
     assert_eq!(flume_events::unclassed(&read, &[]), Vec::<&str>::new());
 }
 
 /// drive-store-schema's "The versions and the names": the versions that
-/// flume-events gives are the folders of `schema/`, 1, 2, 3, 4 and 5, and
-/// its names are `v<N>.<Name>` of each file of each version but its shared
+/// flume-events gives are the version folders of the pinned copy, 1 to 9,
+/// and its names are `v<N>.<Name>` of each file of each version but its shared
 /// definitions, by version and then by name, as weir's generator writes
-/// them, version 3's and version 4's four events and version 5's decline
-/// among them
+/// them
 /// (each-stores-events-have-one-schema-and-one-generator).
 #[test]
 fn the_schemas_versions_and_names_are_weirs() {
-    let schema = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("schema");
-    let mut versions: Vec<u32> = std::fs::read_dir(&schema)
-        .expect("the schema's folder")
-        .filter_map(|entry| {
-            let name = entry.expect("an entry").file_name();
-            name.to_str()?.strip_prefix('v')?.parse().ok()
-        })
-        .collect();
-    versions.sort_unstable();
-    assert_eq!(versions, [1, 2, 3, 4, 5]);
+    let schema = pinned::pinned().unwrap_or_else(|why| panic!("{why}"));
+    let versions = folders();
+    assert_eq!(versions, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
     assert_eq!(flume_events::VERSIONS, versions.as_slice());
     let mut names = vec![];
     for version in versions {
@@ -402,6 +412,10 @@ fn the_schemas_versions_and_names_are_weirs() {
         "v4.Handover",
         "v4.Known",
         "v5.LaunchDeclined",
+        "v6.ReadingTaken",
+        "v7.LaunchOffered",
+        "v8.StageStarted",
+        "v9.MoveSigned",
     ] {
         assert!(flume_events::NAMES.contains(&name), "{name}");
     }

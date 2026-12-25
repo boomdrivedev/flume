@@ -5,15 +5,24 @@
 //! (a-tools-store-carries-only-the-fields-its-schema-names,
 //! a-tools-store-holds-no-repository-content).
 
-use flume_events::{v1, v2, v3, v4, v5, Failure, Refused};
+// The example's check, whole: this test reads the pinned copy through it.
+#[allow(dead_code)]
+#[path = "../examples/schema-generated/check.rs"]
+mod pinned;
+
+use flume_events::{v1, v2, v3, v4, v5, v6, v7, v8, v9, Failure, Refused};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
-/// The folder of version `version` of the schema.
+/// The folder of version `version` of the schema, `stores/flume/` of the
+/// pinned copy that the devenv shell names
+/// (a-tool-builds-each-schema-only-from-its-pinned-set).
 fn version_folder(version: u32) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("schema/v{version}"))
+    pinned::pinned()
+        .unwrap_or_else(|why| panic!("{why}"))
+        .join(format!("v{version}"))
 }
 
 /// A file of version `version`'s folder, read as JSON.
@@ -192,6 +201,44 @@ fn each_example_reads_through_its_type_and_its_schema() {
     )];
     let names: Vec<String> = held.iter().map(|(name, _)| name.to_string()).collect();
     assert_eq!(event_files(5), names);
+
+    // And every event file of versions 6, 7 and 8, one each.
+    let held = [
+        (
+            6,
+            "ReadingTaken",
+            holds_in::<v6::ReadingTaken>(6, "ReadingTaken"),
+        ),
+        (
+            7,
+            "LaunchOffered",
+            holds_in::<v7::LaunchOffered>(7, "LaunchOffered"),
+        ),
+        (
+            8,
+            "StageStarted",
+            holds_in::<v8::StageStarted>(8, "StageStarted"),
+        ),
+    ];
+    for (version, name, _) in held {
+        assert_eq!(event_files(version), [name]);
+    }
+
+    // And every event file of version 9.
+    let held = [
+        (
+            "Confirmation",
+            holds_in::<v9::Confirmation>(9, "Confirmation"),
+        ),
+        ("Delivery", holds_in::<v9::Delivery>(9, "Delivery")),
+        ("Handover", holds_in::<v9::Handover>(9, "Handover")),
+        ("Known", holds_in::<v9::Known>(9, "Known")),
+        ("MoveSigned", holds_in::<v9::MoveSigned>(9, "MoveSigned")),
+    ];
+    let names: Vec<String> = held.iter().map(|(name, _)| name.to_string()).collect();
+    assert_eq!(event_files(9), names);
+
+    assert_eq!(flume_events::VERSIONS, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
 }
 
 /// drive-store-schema's "Each example passes the check, and a value past
