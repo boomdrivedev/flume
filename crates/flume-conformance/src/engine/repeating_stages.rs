@@ -363,6 +363,7 @@ fn one_notice_for_the_stage(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session("ops", AgentState::Waiting);
     let id = code_begun(&world, "plan", &["ops"])?;
+    world.reads("ops");
     world.tick_groups(&branch("plan"), "plan", GROUPS, 2);
     world.settle(&id);
     world.tick_groups(&branch("plan"), "plan", GROUPS, 4);
@@ -377,7 +378,7 @@ fn one_notice_for_the_stage(_: &()) -> Outcome {
             .into_iter()
             .filter(code)
             .collect::<Vec<_>>(),
-        vec![world.confirming(
+        vec![world.told_of(
             "flume: change--plan (plan it) code delivered [stage/code/3/delivered]; read: flume status change--plan", "ops"
         )],
         "code's notices to ops"
@@ -681,6 +682,7 @@ fn a_retry_after_a_stop_short(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session("ops", AgentState::Waiting);
     let id = code_begun(&world, "plan", &["ops"])?;
+    world.reads("ops");
     world.tick_groups(&branch("plan"), "plan", GROUPS, 2);
     world.settle(&id);
     let second = code_start(&world, &id)?;
@@ -710,7 +712,7 @@ fn a_retry_after_a_stop_short(_: &()) -> Outcome {
         "the group the end names"
     );
     ensure!(
-        world.terminal.notices("ops").contains(&world.confirming(&format!(
+        world.terminal.notices("ops").contains(&world.told_of(&format!(
             "flume: change--plan (plan it) code on group 2. Two needs an answer, its agent kept open for the answer until {} [stage/code/2/ended-short]; read: flume inbox",
             asked + flume_core::KEEP_OPEN
         ), "ops")),

@@ -228,15 +228,15 @@ fn handing(held: &HeldState, end: &EndHeld, owing: &Owing) -> bool {
 }
 
 /// Whether a role's address an end of `held` stands pending for waits on
-/// a wake, as the settle's wake step reads it: an address nothing handed
-/// that end to, of a place not being made. The settle of the pending
+/// a wake, as the settle's wake step reads it: an address that has not
+/// read that end, a notice aside, of a place not being made. The settle of the pending
 /// places wakes these for the places it did not read.
 pub(crate) fn waits_on_a_wake(held: &HeldState, owing: &Owing) -> bool {
     !matches!(held.phase, Phase::Making { .. })
         && held.ends.iter().any(|end| {
             end.pending(&held.place, owing)
                 .iter()
-                .any(|address| is_address(address) && !end.handed_to(&held.place, owing, address))
+                .any(|address| is_address(address) && !end.read_by(&held.place, owing, address))
         })
 }
 

@@ -932,7 +932,6 @@ pub(crate) mod tests {
             hibernated: None,
             resumes: vec![],
             handing: None,
-            messages: vec![],
             counts: None,
             boom: None,
             asked: None,

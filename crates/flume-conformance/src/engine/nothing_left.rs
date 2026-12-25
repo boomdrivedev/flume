@@ -910,10 +910,7 @@ fn a_launcher_in_a_pane(_: &()) -> Outcome {
     world.engine().settle(None);
     let notices = world.terminal.notices("ops");
     ensure_eq!(
-        notices
-            .iter()
-            .filter(|notice| notice.contains("[over/nothing]") && notice.contains(&words))
-            .count(),
+        world.noticed("ops", &format!("{words} [over/nothing]")),
         1,
         format!("ops's notices of the end, of {notices:?}")
     );

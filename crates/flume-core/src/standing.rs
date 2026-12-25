@@ -123,6 +123,11 @@ impl Standing {
             asked: vec![],
         }
     }
+
+    /// Whether the entries give `address` a standing agent.
+    pub(crate) fn holds(&self, address: &str) -> bool {
+        self.entries.contains_key(address)
+    }
 }
 
 /// What the standing agent a command runs in holds: nothing, where the
@@ -308,59 +313,26 @@ impl Engine {
         }
     }
 
-    /// Where a notice for `recipient` goes: the one standing agent the
-    /// entries give it, when they give it one, and otherwise the first
-    /// terminal the host binds that holds a session of its name. None when
-    /// neither is found. None also while the session is a role's run whose
-    /// current start has not taken its prompt, since a notice typed now
-    /// would come before the prompt
-    /// (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt),
-    /// or whose stage waits on its answer. Which agent holds an address is
-    /// the configuration's at each delivery, so a standing agent takes an
-    /// address's ends over a live run of an earlier entry.
-    pub(crate) fn reached(&self, standing: &mut Standing, recipient: &str) -> Option<Reached> {
-        match self.reach(standing, recipient) {
-            Some(Reach {
+    /// Where a notice for the standing address `address` goes: the one agent
+    /// the entries give it, in its stream's terminal; none where none is
+    /// found, several are, or its part is not read. Which agent holds an
+    /// address is the configuration's at each notice, so a standing agent
+    /// is told in place of a live run of an earlier entry.
+    pub(crate) fn reached(&self, standing: &mut Standing, address: &str) -> Option<Reached> {
+        match self.reach(standing, address)? {
+            Reach {
                 terminal: Some(terminal),
                 status:
                     StandingStatus {
                         found: StandingFound::One { at, state },
                         ..
                     },
-            }) => Some(Reached {
+            } => Some(Reached {
                 terminal,
                 state,
                 at,
             }),
-            Some(_) => None,
-            None if is_address(recipient) && self.holds_back(recipient) => None,
-            None => self
-                .recipient_terminal(recipient)
-                .map(|(terminal, state)| Reached {
-                    terminal,
-                    state,
-                    at: recipient.to_string(),
-                }),
+            _ => None,
         }
-    }
-
-    /// Whether the address's run stands taking nothing into its session:
-    /// its current start live and its prompt not yet received, starting,
-    /// started with its prompt sent or still to send, or read never begun,
-    /// whose agent would take what is typed now as its prompt, its
-    /// stage's own then never received; or its stage ended short and
-    /// waiting on its answer, so a delivery is never taken for the answer.
-    fn holds_back(&self, address: &str) -> bool {
-        self.store.read_every().into_iter().any(|read| {
-            let held = read.state;
-            held.role.as_deref() == Some(address)
-                && !matches!(held.phase, Phase::Tidied { .. })
-                && (crate::open_sessions::waits_on_answer(&held).is_some()
-                    || held.current.is_some_and(|index| {
-                        held.stages[index].start.as_ref().is_some_and(|start| {
-                            !start.exited() && start.prompt.received_at.is_none()
-                        })
-                    }))
-        })
     }
 }

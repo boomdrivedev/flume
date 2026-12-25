@@ -1900,6 +1900,7 @@ fn a_stalls_time_comes(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session(CALLER, AgentState::Waiting);
     let id = fix_waiting_on_an_answer(&world, "one")?;
+    world.reads(CALLER);
     world.host.advance(4 * 60);
     clear_seams(&world);
     world.engine.settle_every(60);
@@ -1982,6 +1983,7 @@ fn s109_a_submitted_place_with_no_agent_moves_under_a_watch(_: &()) -> Outcome {
     world.queue.plan_submits(vec![Plan::Hold]);
     world.engine.settle_every(120);
     let id = chore_submitted(&world, "one")?;
+    world.reads("ops");
     for pass in 1..=3 {
         world.host.advance(120);
         world.queue.log.clear();
@@ -2027,6 +2029,7 @@ fn a_queue_that_moves_on_its_own(_: &()) -> Outcome {
     world.queue.plan_submits(vec![Plan::Land]);
     world.engine.settle_every(120);
     let id = chore_submitted(&world, "one")?;
+    world.reads("ops");
     for pass in 1..=2 {
         let before = world.held(&id).ok_or("no chore")?;
         world.host.advance(120);
@@ -2088,6 +2091,7 @@ fn s118_a_host_with_no_watch_runs_attended(_: &()) -> Outcome {
     world.settle(&id);
     ensure_eq!(world.queue.log.count("submit"), 1, "the chore submitted");
     ensure!(no_agent_live(&world, &id), "an agent of the chore is live");
+    world.reads("ops");
     world.queue.log.clear();
     world.host.advance(10 * 60);
     ensure_eq!(
@@ -2543,6 +2547,7 @@ fn a_held_landing_stalls(_: &()) -> Outcome {
     world.host.advance(60);
     let since = world.host.now();
     world.settle(&id);
+    world.reads("ops");
     world.host.advance(STALL_AFTER);
     world.settle(&id);
     for _ in 0..2 {

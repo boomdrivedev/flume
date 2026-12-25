@@ -97,7 +97,66 @@ pub fn scenarios<H: StoreHarness>() -> Vec<Scenario<H>> {
             cites: &["102", "103"],
             run: a_kept_branchs_record::<H>,
         },
+        Scenario {
+            name: "store: the times of a recipient's notices are read and written by recipient",
+            cites: &["75", "43"],
+            run: the_times_of_a_recipients_notices::<H>,
+        },
     ]
+}
+
+/// The seam-contracts spec's scenario "Two recipients' times": each
+/// recipient's are its own, a write at a moved version is refused, and
+/// removing one leaves the other
+/// (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
+fn the_times_of_a_recipients_notices<H: StoreHarness>(harness: &H) -> Outcome {
+    let key = |recipient: &str| HostKey::Notices {
+        recipient: recipient.into(),
+    };
+    let (ops, fix) = (key("east/ops"), key("place/fix--one/0a1b2c3d"));
+    let times = |at, again, turn_ended| {
+        HostDocument::Notices(NoticeTimes {
+            at,
+            again,
+            turn_ended,
+        })
+    };
+    let read = |key: &HostKey| harness.seam().read_host(key).map(|read| read.document);
+    ensure_eq!(read(&ops), None, "the times on a host that holds none");
+    let first = written(
+        harness
+            .seam()
+            .write_host(&ops, None, Some(&times(600, 0, None))),
+    )?;
+    written(
+        harness
+            .seam()
+            .write_host(&fix, None, Some(&times(700, 3, Some(720)))),
+    )?;
+    let second = written(harness.another().write_host(
+        &ops,
+        Some(first),
+        Some(&times(1200, 1, None)),
+    ))?;
+    ensure_eq!(
+        harness
+            .seam()
+            .write_host(&ops, Some(first), Some(&times(1201, 1, None))),
+        Written::Moved,
+        "the write at a version that moved"
+    );
+    ensure_eq!(
+        (read(&ops), read(&fix)),
+        (Some(times(1200, 1, None)), Some(times(700, 3, Some(720)))),
+        "each recipient's times"
+    );
+    written(harness.seam().write_host(&ops, Some(second), None))?;
+    ensure_eq!(
+        (read(&ops), read(&fix)),
+        (None, Some(times(700, 3, Some(720)))),
+        "each recipient's times once the first's are removed"
+    );
+    Ok(())
 }
 
 /// The seam-contracts spec's scenario "A kept branch's record by its

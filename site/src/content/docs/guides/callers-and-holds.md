@@ -1,6 +1,6 @@
 ---
 title: Callers, holds and ends
-description: Who answers a place and is told how its stages end, how flume delivers an end once or keeps it pending, flume wait and flume inbox, holds with words and the hold on the waiting move, stops short and a question put to a role, the agent kept open for its answer, the answer taken once by its key, retries and stalls.
+description: Who answers a place and is told how its stages end, how one notice says what waits, a message to an agent or a role, flume wait and flume inbox, holds with words and the hold on the waiting move, stops short and a question put to a role, the agent kept open for its answer, the answer taken once by its key, retries and stalls.
 sidebar:
   order: 4
 ---
@@ -76,7 +76,7 @@ happens:
 | `<stage> never begun` | the agent never said it started, or never took its prompt; one that says so later goes on, its stage begun |
 | `<stage> agent outlives its start` | the start closed never begun, and past the stage's limit its agent is not quiet, or the terminal has not answered whether it runs; it holds its room, and flume does not end it ([an agent that outlives its start](#an-agent-that-outlives-its-start)) |
 | `<stage> lost` | the agent stopped with nothing delivered; a conversation's goes on in its session at a retry ([a lost conversation](#a-lost-conversation)) |
-| `<stage> idle, ended short by flume` | the agent stayed quiet past the stage's limit with nothing delivered and nothing said, so flume ended the stage short needing an answer, in its words; its notice adds `clear: flume retry <place>`, the one command that clears it, and the agent is kept open for an answer as for a stop-short |
+| `<stage> idle, ended short by flume` | the agent stayed quiet past the stage's limit with nothing delivered and nothing said, so flume ended the stage short needing an answer, in its words; the inbox adds `clear: flume retry <place>`, the one command that clears it, and the agent is kept open for an answer as for a stop-short |
 | `<stage> stuck` | the agent stayed quiet past the stage's limit with nothing delivered, an end an earlier flume recorded |
 | `submission landed <commit>` | the merge queue landed the place's work |
 | `submission failed` | the merge queue's checks failed, or the work conflicts with its base, with the merge queue's words and any contested files |
@@ -89,49 +89,65 @@ happens:
 Each end is a **delivery** to each of its recipients, recorded once in
 the store of its place's drive by the write that records the end, and
 **pending** for each recipient until that recipient confirms it by its
-key. flume hands it over: once,
-as a one-line notice into the recipient's own session at its next wait,
-and again by a wait or the inbox whenever asked. A hand-over
-delivers nothing. A recipient that was handed an end and stopped before
-it acted on it is handed it again by its next inbox, and the end stays
-pending until it confirms it. The notice to the recipient `me` reads,
-for example,
-`flume: fix--the-parser-reads-tabs (The parser drops a tab after a quote.) code delivered [stage/code/1/delivered]; read: flume status fix--the-parser-reads-tabs; confirm: flume confirm --recipient me fix--the-parser-reads-tabs/0a1b2c3d/stage/code/1/delivered`.
-It names the place, the first line of its brief cut at 60 characters,
-what ended, the end's key, the command that reads it whole, and how to
-confirm it: as the recipient it was sent to, by name, and by its
-delivery's key. The agent in a pane runs under its pane's own name,
-which is not the recipient's name when the end was owed to a role's
-address or to a session by its name, so the command names the
-recipient. The command that reads it is
-`flume inbox` where the place now waits on a move of its caller's,
-which gives the question and how to answer it, and
-`flume status <place>` otherwise. flume records each hand-over, to whom,
-when and by what. A notice goes into a session only while it waits:
-a recipient at work, asking a question, or one the terminal cannot read
-or find, gets nothing typed into its pane, and a later settle hands it
-the notice once it waits. At its wait, a recipient takes every end and
-message pending for it, and handed to it by nothing, as **one prompt**,
-in the order they were recorded, each with how to confirm it, the items
-a blank line apart, so two tasks never meet in one turn. flume claims
-each at flume host before it sends, so two settles at once hand it once; a send the terminal refuses leaves nothing claimed,
-and the next settle hands it again. A notice goes to a recipient once,
-while nothing else has handed it the end. Under the printed command
-nothing is ever typed.
+key. A hand-over delivers nothing: a recipient that was handed an end
+and stopped before it acted on it is handed it again by its next inbox,
+and the end stays pending until it confirms it.
 
-Where the recipient's program takes words by its own channel at its
-wait, as flume's Claude Code plugin can, flume types nothing: the agent
-takes what is pending for it itself
-([the deliver part](/guides/claude-code/#the-deliver-part)). Status shows each end, whom it was handed to,
-and whom it is pending for, each recipient under it:
+A **notice** tells a recipient that something waits for it. It is one
+line in the recipient's session, whatever waits, ends and messages
+together, and it names the oldest of them and the command that reads
+them all:
+
+```text
+flume: 2 wait for me. fix--the-parser-reads-tabs (The parser drops a tab after a quote.) code delivered. Read them: flume inbox --recipient me
+```
+
+The recipient reads each whole by [`flume inbox`](#flume-inbox), which
+gives an end with the command that shows its place, a question with how
+to answer it, and each with the command that confirms it.
+
+One notice stands at a time. What comes while it stands waits for the
+next one, and once the recipient has read its inbox, the next end or
+message is told at once. A notice nobody read is posted again after ten
+minutes, then after twice as long each time, a day at most. Something
+new sets the wait back to ten minutes, counted from the last notice. An
+agent at work gets no second line until it ends its turn, and one that
+asks a person a question gets none until its question is answered.
+
+How the line gets in depends on the recipient:
+
+- **An agent flume started whose program takes a line by a channel of
+  its own**, as Claude Code does by [its session's
+  inbox](/guides/claude-code/#how-a-notice-gets-in), reads it at work
+  or at rest, and what you typed into its pane stays as you left it.
+- **Any other agent flume started** has the line typed into its pane by
+  the multiplexer, only while it waits and asks nothing. A conversation's
+  pane is a person's, so flume types nothing there: what waits is in the
+  prompt of its next session.
+- **A session of your own, or a standing agent**, has the line typed
+  into its pane by the multiplexer while it waits. A recipient at work,
+  asking a question, or one the multiplexer cannot read or find gets
+  nothing typed, and a later settle tells it.
+
+Under the printed command flume types nothing. flume claims each end and
+message at flume host before it posts, so two settles at once post one
+line.
+
+A fresh agent's prompt carries everything still pending at its address,
+each item with when it was recorded, how long ago, and the command that
+confirms it, so an agent can judge an old message for what it is. A
+resumed session's prompt carries what it has not read.
+
+Status shows each end, whom it was handed to, and whom it is pending
+for, each recipient under it with when its last notice was posted:
 
 ```text
   ended stage/code/1/delivered: code delivered; handed to me; pending for me
-    me: pending
+    me: pending, noticed at 14:22
 ```
 
-A recipient confirms an end by its delivery's key, which the notice,
-the inbox, a wait and status each give with the command that confirms
+A recipient confirms an end by its delivery's key, which the inbox, a
+wait and status each give with the command that confirms
 it as that recipient:
 
 ```console
@@ -466,7 +482,7 @@ Its stage still reads ended short, waiting on its answer. Its notice
 says until when:
 
 ```text
-flume: chore--tidy-the-readme (Say what the parser reads.) code needs an answer, its agent kept open for the answer until 1793291441 [stage/code/1/ended-short]; read: flume inbox
+flume: 1 waits for me. chore--tidy-the-readme (Say what the parser reads.) code needs an answer, its agent kept open for the answer until 1793291441. Read it: flume inbox --recipient me
 ```
 
 While it is kept open, the agent holds the host's room, its stream's
@@ -479,8 +495,8 @@ as before.
 
 While the agent is kept open, a retry with `--words` naming its stage,
 or a message to the place, is the stage's answer. flume hands it to the
-agent that asked, as a message is handed: once the agent waits, read
-back as received, or sent once more. The agent reads the question and the
+agent that asked, typed at its prompt once the agent waits, read back
+as received, or sent once more. The agent reads the question and the
 answer:
 
 ```text
@@ -505,9 +521,8 @@ the stage's start took in its session beneath the stage:
     answered by retry, received at 1793288012: asked Which README, the root's or the parser's?; answered The root's README.
 ```
 
-An answer the agent does not take within the act's bound, ten minutes
-or a message's `--within`, is refused with nothing more typed, and the
-stage still waits on its answer.
+An answer the agent does not take within ten minutes is refused with
+nothing more typed, and the stage still waits on its answer.
 
 The stage then runs as any running stage does. Its quiet limit runs
 from the answer. It may stop short again: that is an end of its own,
@@ -664,25 +679,25 @@ say whether it runs, it holds its room. Past the stage's working limit
 the place's recipients get one end of it, `outlives/<stage>/<start>`.
 
 The end clears by itself once the agent exits. To end the agent sooner,
-run the command its notice gives:
+run the command the inbox gives with it:
 
 ```sh
 flume stop change--plan --force
 ```
 
-Where the start is that of a statechart's session at work, the notice
+Where the start is that of a statechart's session at work, the inbox
 gives `flume retry <place> --stage <stage> --force`, which ends that
 agent alone.
 
 While the terminal has not answered for a start whose open it gave no
 answer, flume refuses a stop, a retry or a drop of the place, forced or
-not. The notice then names no command and says there is nothing to run,
+not. The inbox then names no command and says there is nothing to run,
 even where another agent of the place is the one that outlives its start.
 
 ## The answer's key
 
-Every end has a key, which every notice, every collected end, every
-waiting place the inbox gives and status give:
+Every end has a key, which every collected end, every waiting place the
+inbox gives and status give:
 
 | End | Key |
 |---|---|
@@ -755,6 +770,54 @@ An answer with no `--answers` is taken as before, so two answerers
 naming no key can both act. Name the key wherever more than one
 recipient, role or answerer may see the question.
 
+## A message to an agent
+
+`flume message <place> <words>` leaves your words for a place's agent,
+and `flume message <stream>/<role> <words>` leaves them for a role. Both
+wait at an **address**. A role's is `<stream>/<role>`. A place's agent
+has one of its own, `place/<kind>--<name>/<token>`, which stays the same
+through every stage and every fresh agent of the place, and a role's
+place uses the role's.
+
+flume records the message at once, whatever the agent does: at work,
+asking a person, between two stages or not running. A notice then tells
+the agent ([ends](#ends)), and `flume inbox`, run in the agent's
+session, reads the message whole. You wait for nothing, and no bound
+passes on it. `flume message` answers with the place's status, which
+gives each message at the agent's address with its state:
+
+```console
+$ flume message fix--the-parser-reads-tabs "Leave the lexer as it is."
+```
+
+| State | What it says |
+|---|---|
+| `waiting` | no notice covered it yet, with what it waits on: the next settle, when the next notice is due, the agent's next session, its prompt, the answer its stage waits on, its work, or its question to a person |
+| `noticed` | a notice covered it, or the agent read it, with when, and by what it was read |
+| `confirmed` | the agent confirmed it, with when |
+
+An agent that reads a message and never confirms it is told no more of
+it, and its next fresh agent's prompt carries it. A message to a place
+whose stage hibernates resumes it at once. A stage does not hibernate on
+its own while an end at its address is unread or a message there is
+unconfirmed, and `flume hibernate` is refused, naming the key, unless
+forced or the place waits on an answer.
+
+Where the place's work ends with a message unconfirmed, flume tells the
+sender: a message from `flume` at the sender's address names the place,
+how it ended, the message's first line and its key. A message that
+named no sender, or whose sender's own place ended, tells no one, and
+`flume.log` says so. Status lists the
+message under the host as `undelivered`, with the command that confirms
+it, until someone does. A message to a place whose work is over is
+refused, recording nothing.
+
+A message never answers a question your stage left, unless its agent is
+kept open for the answer ([the answer in its
+session](#the-answer-in-its-session)). Once that agent is let go, the
+stage waits on a retry, which status names, and the message waits for
+the session the retry starts.
+
 ## A message to a role
 
 `flume message <stream>/<role> <words>` leaves your words at a role's
@@ -772,16 +835,15 @@ messaged east/planner: message/east/planner/0a1b2c3d
 ```
 
 The message waits at the address, with no bound, until the address's
-session takes it at its next wait, in one prompt with every other end
-and message pending for it, and confirms it by its key. Where no run of
-the address stands, the message wakes one, and the run's first prompt
-carries what is pending for it after the kind's words; a run that
-waits on the answer to its own question takes nothing until it has its
-answer. The run's `flume inbox` gives the messages pending at its
-address under `messages`, beside its ends, and `flume confirm` takes a
-message's key as it takes an end's. An address no source declares,
-two declare, or whose stream the host does not declare is refused,
-recording nothing.
+session, told by a notice, reads it and confirms it by its key. Where
+no run of the address stands, the message wakes one, and the run's
+first prompt carries what is pending for it after the kind's words; a
+run that waits on the answer to its own question takes nothing until it
+has its answer. The run's `flume inbox` gives the messages pending at
+its address under `messages`, beside its ends, and `flume confirm`
+takes a message's key as it takes an end's. An address no source
+declares, two declare, or whose stream the host does not declare is
+refused, recording nothing.
 
 A place a role's run launches naming no recipient reports to the
 run's address, so its ends join the role's other deliveries. Status
@@ -791,7 +853,7 @@ place whose work is not over that reports to it:
 ```text
   0 ends pending for east/ops, its run /places/ops--east-ops
     messages:
-      message/east/ops/0a1b2c3d from ops: The nightly job failed.; handed to none
+      message/east/ops/0a1b2c3d from ops: The nightly job failed.; waiting: the next settle gives the notice
     reporting: fix--one, fix--two
 ```
 
@@ -840,7 +902,7 @@ stalls.
 | `flume done <place>` | declares the work of a kind that does not land complete, and tidies the place |
 | `flume finish <place>` | ends a conversation's agent; the conversation counts as delivered |
 | `flume priority <place> <n>` | sets the place's priority in the host's queue |
-| `flume message <target> <words>` | hands a place's agent your words as a prompt, once it waits, or leaves them at a role's address as a delivery its session takes at its next wait ([a message to a role](#a-message-to-a-role)); to a stage whose agent is kept open, they are its answer, `--answers <key>` naming the stop-short they answer; `flume tell` runs it too |
+| `flume message <target> <words>` | leaves your words at the address of a place's agent or at a role's, where a notice tells the agent and it reads them by `flume inbox` ([a message to an agent](#a-message-to-an-agent)); to a stage whose agent is kept open, they are its answer, `--answers <key>` naming the stop-short they answer; `flume tell` runs it too |
 
 `stop`, `drop`, `done` and `finish` end an agent only once it is
 quiet, unless you pass `--force`. Under the printed command flume
