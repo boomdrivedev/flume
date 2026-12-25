@@ -89,6 +89,12 @@ pub trait Store: Send + Sync {
     /// (a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it).
     fn read_file(&self, place: &crate::PlaceId, path: &str) -> Option<String>;
 
+    /// Whether anything stands at `path`, an absolute path under the
+    /// place's own folder, readable or not, so that a file `read_file`
+    /// cannot read is not taken as absent
+    /// (a-document-flume-cannot-read-is-never-taken-as-absent-or-written-over).
+    fn file_stands(&self, place: &crate::PlaceId, path: &str) -> bool;
+
     /// The host's own document under `key` and the version it was read
     /// at; none when there is none.
     fn read_host(&self, key: &HostKey) -> Option<HostVersioned>;

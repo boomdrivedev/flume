@@ -5,6 +5,7 @@
 
 use crate::scenario::sample_held;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
+use flume_core::machine::{materials, words::Known};
 use flume_seams::*;
 use std::sync::Arc;
 
@@ -91,6 +92,11 @@ pub fn scenarios<H: StoreHarness>() -> Vec<Scenario<H>> {
             name: "store: a file of a place's folder is written once: a second write gives the first text and writes nothing, and a path outside the folder is refused",
             cites: &["62", "223"],
             run: a_file_written_once::<H>,
+        },
+        Scenario {
+            name: "store: a place's material stands once under its fingerprint, one with a secret under another at each write, and one that does not give its name is refused and left",
+            cites: &["62", "223"],
+            run: a_material_written_once::<H>,
         },
         Scenario {
             name: "store: a kept branch's record is read and written by its repository and branch",
@@ -225,6 +231,84 @@ fn a_kept_branchs_record<H: StoreHarness>(harness: &H) -> Outcome {
     Ok(())
 }
 
+/// A place's material through the seam: one text written two times stands
+/// once under its fingerprint, and one with a secret under another each time.
+fn a_material_written_once<H: StoreHarness>(harness: &H) -> Outcome {
+    let (id, held) = place(harness, "material");
+    written(harness.seam().write(&id, None, Some(&held)))?;
+    let words = "the whole text\n";
+    let first = materials::write(harness.seam(), &id, words)?;
+    ensure_eq!(first, materials::fingerprint(words), "the fingerprint");
+    ensure_eq!(
+        materials::write(&*harness.another(), &id, words),
+        Ok(first.clone()),
+        "a second write, by another process"
+    );
+    ensure_eq!(
+        materials::read(&*harness.another(), &id, &first),
+        Ok(Some(words.to_string())),
+        "the material read back"
+    );
+    let hidden = |random: &str| {
+        materials::write_hidden(harness.seam(), &id, "s3cret", &Secret(random.into()))
+    };
+    let (one, two) = (hidden("aa")?, hidden("bb")?);
+    ensure!(one != two, "one fingerprint for a secret written two times");
+    ensure!(
+        one != materials::fingerprint("s3cret"),
+        "a secret's fingerprint is its own"
+    );
+    ensure_eq!(
+        materials::read(harness.seam(), &id, &one),
+        Ok(Some("s3cret".to_string())),
+        "the secret read back"
+    );
+    let known = Known {
+        secrets: vec!["s3cret".into()],
+        ..Known::default()
+    };
+    for (said, words, kept) in [
+        ("all is well", "all is well", false),
+        ("read /etc/hosts", "read <path>", true),
+        ("it is s3cret", "it is <secret>", true),
+    ] {
+        let text = materials::text(harness.seam(), &id, said, &known, || Secret("cc".into()))?;
+        ensure_eq!(text.words, words, "the cleaned words");
+        ensure_eq!(text.file.is_some(), kept, "whether the whole text is kept");
+        if let Some(file) = &text.file {
+            ensure_eq!(
+                materials::read(harness.seam(), &id, file),
+                Ok(Some(said.to_string())),
+                "the whole text"
+            );
+        }
+    }
+    let unwritten = materials::fingerprint("never written");
+    ensure_eq!(
+        materials::read(harness.seam(), &id, &unwritten),
+        Ok(None),
+        "a material this host has not"
+    );
+    let path = materials::path_of(harness.seam(), &id, &unwritten);
+    harness.seam().write_file(&id, &path, "another text")?;
+    for refused in [
+        materials::read(harness.seam(), &id, &unwritten).err(),
+        materials::write(harness.seam(), &id, "never written").err(),
+    ] {
+        let refused = refused.ok_or("a damaged material was taken")?;
+        ensure!(
+            refused.contains(&path),
+            "the refusal names not {path}: {refused}"
+        );
+    }
+    ensure_eq!(
+        harness.seam().read_file(&id, &path),
+        Some("another text".to_string()),
+        "the damaged material, left as it is"
+    );
+    Ok(())
+}
+
 /// The seam-contracts spec's scenario "A file written once".
 fn a_file_written_once<H: StoreHarness>(harness: &H) -> Outcome {
     let (id, held) = place(harness, "once");
@@ -246,6 +330,14 @@ fn a_file_written_once<H: StoreHarness>(harness: &H) -> Outcome {
         harness.seam().read_file(&id, &word),
         Some(first.to_string()),
         "the file read back"
+    );
+    ensure!(
+        harness.seam().file_stands(&id, &word),
+        "the file does not stand"
+    );
+    ensure!(
+        !harness.seam().file_stands(&id, &format!("{word}.other")),
+        "a file never written stands"
     );
     let outside = format!("{}/outside.json", harness.repository());
     ensure!(

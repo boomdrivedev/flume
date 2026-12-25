@@ -118,7 +118,7 @@ A request whose words hold a secret is refused before it reaches the queue, so t
 
 ### 4. Materials
 
-`materials/<sha256>` in the place's folder, mode 0600, written to a temporary name and renamed, before the turn that names it. One that stands and does not give its fingerprint is refused by its path, and is neither read as absent nor written over (`a-document-flume-cannot-read-is-never-taken-as-absent-or-written-over@a2c50bd779be`). A file with no event that names it does no harm, and goes with the folder. A file that holds a secret or environment values starts with a line of 32 random bytes, so its fingerprint tells nothing about a short value.
+`materials/<sha256>` in the place's folder, mode 0600, written to a temporary name and renamed, before the turn that names it. One that stands and does not give its fingerprint is refused by its path, and is neither read as absent nor written over (`a-document-flume-cannot-read-is-never-taken-as-absent-or-written-over@a2c50bd779be`). A file with no event that names it does no harm, and goes with the folder. A file that holds a secret or environment values starts with a line of `random ` and 32 random bytes in hexadecimal, so its fingerprint tells nothing about a short value. The reader of a material leaves that line out.
 
 On another computer the material is not there. `flume status` then says that the text is on the host that runs the place.
 

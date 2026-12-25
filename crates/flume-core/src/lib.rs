@@ -42,6 +42,7 @@ mod line;
 mod list;
 mod live;
 mod live_controls;
+pub mod machine;
 pub mod message;
 mod notes;
 mod observe;

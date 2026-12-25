@@ -14,10 +14,10 @@
 
 ## 2. One writer for every event
 
-- [ ] 2.1 Materials are written once, for the host's user alone, under their fingerprint, through the store seam, its fake and the state directory's profile. A file that holds a secret or an environment value starts with a random line. Check: `sluice exec <base> -- moon run flume:test-files -- a_material_is_written_once_for_its_user_alone`.
-- [ ] 2.2 `clean` replaces host paths and secrets in words and says where the whole text is kept. Check: `sluice exec <base> -- moon run core:test-files -- cleaned_words_always_pass_the_writer`, a property test.
+- [x] 2.1 Materials are written once, for the host's user alone, under their fingerprint, through the store seam, its fake and the state directory's profile. A file that holds a secret or an environment value starts with a random line. Check: `sluice exec <base> -- moon run flume:test-files -- a_material_is_written_once_for_its_user_alone`.
+- [x] 2.2 `clean` replaces host paths and secrets in words and says where the whole text is kept. Check: `sluice exec <base> -- moon run core:test-files -- cleaned_words_always_pass_the_writer`, a property test.
 - [ ] 2.3 The event writer stands in `crates/flume-core/src/machine/writer.rs` and refuses a host path in an event of a drive, and in an event of the host outside a field for it. Check: `sluice exec <base> -- moon run core:test-files -- machine::writer::tests::path`, which runs `the_writer_refuses_a_path` and `a_host_event_holds_a_path_only_in_its_path_field`, both in the module `path`.
-- [ ] 2.4 It refuses a secret, and no refusal repeats the value. A revision, an id and a fingerprint pass. Check: `sluice exec <base> -- moon run core:test-files -- the_writer_refuses_a_secret`.
+- [x] 2.4 It refuses a secret, and no refusal repeats the value. A revision, an id and a fingerprint pass. Check: `sluice exec <base> -- moon run core:test-files -- the_writer_refuses_a_secret`.
 - [ ] 2.5 It answers a repeat with the first turn's events. The fake drive store and the LiveStore profile both give a turn's events by its cause. Check: `sluice exec <base> -- moon run core:test-files -- the_writer_answers_a_repeat_as_the_first`.
 - [ ] 2.6 An event goes only to its own store. Check: `sluice exec <base> -- moon run core:test-files -- an_event_goes_only_to_its_own_store`.
 - [ ] 2.7 Each caller of a store's `commit` in flume-core and flume goes through the writer: offers, live controls, moves, deliveries, runs, the launch and the end. An ast-grep rule, `.config/ast-grep/rules/one-event-writer.yml`, refuses any other caller, with the tests' own as its one exception. Words from outside in an event of today's form are cleaned first, and the document keeps them whole. Check: `sluice exec <base> -- moon run root:fence`.

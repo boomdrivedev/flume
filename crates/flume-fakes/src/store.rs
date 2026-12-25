@@ -459,6 +459,14 @@ impl Store for FakeStore {
             .map(|(text, _)| text.clone())
     }
 
+    fn file_stands(&self, place: &PlaceId, path: &str) -> bool {
+        self.log.push(format!("file_stands {place} {path}"));
+        lock(&self.state)
+            .files
+            .get(place)
+            .is_some_and(|files| files.contains_key(path))
+    }
+
     fn read_host(&self, key: &HostKey) -> Option<HostVersioned> {
         self.log.push(format!("read_host {key}"));
         lock(&self.state).host.get(key).cloned()

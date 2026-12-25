@@ -473,6 +473,11 @@ impl Store for StateDir {
         fs::read_to_string(real).ok()
     }
 
+    fn file_stands(&self, place: &PlaceId, path: &str) -> bool {
+        let file = Path::new(path);
+        file.starts_with(self.folder_path(place)) && file.symlink_metadata().is_ok()
+    }
+
     fn read_host(&self, key: &HostKey) -> Option<HostVersioned> {
         read_json(&self.host_path(key).0)
     }

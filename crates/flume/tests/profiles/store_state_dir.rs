@@ -842,6 +842,69 @@ fn a_name_reaches_nothing_outside_its_directory() {
 }
 
 #[test]
+fn a_material_is_written_once_for_its_user_alone() {
+    // One text written two times is one file, named by its fingerprint and
+    // readable by the host's user alone, which gives that fingerprint. One
+    // with a secret starts with a random line. One that is not text is
+    // refused, neither taken as absent nor written over.
+    use flume_core::machine::materials;
+    use std::os::unix::fs::PermissionsExt;
+    let harness = Harness::new();
+    let id = PlaceId::new("/repository/places/fix--own");
+    let held = sample_held(&id, "/repository");
+    assert!(matches!(
+        harness.seam.write(&id, None, Some(&held)),
+        Written::Written { .. }
+    ));
+    let words = "the whole text of a question\n";
+    let fingerprint = materials::write(&harness.seam, &id, words).expect("written");
+    assert_eq!(
+        materials::write(&harness.seam, &id, words),
+        Ok(fingerprint.clone())
+    );
+    let path = materials::path_of(&harness.seam, &id, &fingerprint);
+    let folder = Path::new(&path).parent().expect("the materials' folder");
+    let standing = || -> Vec<String> {
+        std::fs::read_dir(folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect()
+    };
+    assert_eq!(standing(), vec![fingerprint.clone()]);
+    let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600, "the material's mode");
+    let content = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(content, words);
+    assert_eq!(materials::fingerprint(&content), fingerprint);
+
+    let state = std::env::temp_dir().display().to_string();
+    let host = flume::host::RealHost::new(state, Default::default(), None);
+    let hidden = materials::write_hidden(&harness.seam, &id, "s3cret", &host.secret())
+        .expect("the secret written");
+    let kept = std::fs::read_to_string(materials::path_of(&harness.seam, &id, &hidden)).unwrap();
+    let (random, secret) = kept.split_once('\n').expect("a random line");
+    assert_eq!(
+        (random.len(), secret),
+        ("random ".len() + 64, "s3cret"),
+        "32 bytes, then the secret"
+    );
+    assert_eq!(
+        materials::read(&harness.seam, &id, &hidden),
+        Ok(Some("s3cret".into()))
+    );
+
+    std::fs::write(&path, [0xff, 0xfe]).unwrap();
+    for refused in [
+        materials::read(&harness.seam, &id, &fingerprint).map(|_| ()),
+        materials::write(&harness.seam, &id, words).map(|_| ()),
+    ] {
+        let refused = refused.expect_err("a damaged material is refused");
+        assert!(refused.contains(&path), "{refused}");
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), [0xff, 0xfe], "left as it is");
+}
+
+#[test]
 fn a_file_of_a_places_folder_is_written_whole_for_the_hosts_user_alone() {
     use std::os::unix::fs::PermissionsExt;
     let harness = Harness::new();
