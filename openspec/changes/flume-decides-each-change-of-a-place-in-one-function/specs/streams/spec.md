@@ -4,12 +4,7 @@
 
 ### Requirement: Status gives what waits on its caller in each stream
 
-Status SHALL give, for each stream, each stage of its live places that
-waits to start on its caller's word, as its kind says or on its place's
-failed readiness, with its place, stage, label, priority and `waits`, earliest
-first. The person's form SHALL give, under the stream, each stage that
-waits in it, its queue's and then these, each with `waits:` and its
-reason (56, 143).
+Status SHALL give, for each stream, each stage of its live places that waits to start on its caller's word, as its kind says or on its place's failed readiness, with its place, stage, label, priority and `waits`, earliest first. The person's form SHALL give, under the stream, each stage that waits in it, its queue's and then these, each with `waits:` and its reason (56, 143).
 
 #### Scenario: A stage that waits on its caller and one that waits for room
 
@@ -26,4 +21,5 @@ reason (56, 143).
 ### Requirement: Status gives each stage of a stream that waits on its caller
 
 **Reason**: It names a hold, and work has none.
+
 **Migration**: Its text with no hold is the requirement "Status gives what waits on its caller in each stream".

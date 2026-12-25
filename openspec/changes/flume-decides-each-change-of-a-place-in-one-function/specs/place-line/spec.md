@@ -51,9 +51,31 @@ The state SHALL be the first of: being made; landed, dropped or done; stalled; h
 - **WHEN** a place's begun code agent's state cannot be read at the settles of an hour, and a later settle reads it waiting
 - **THEN** its line's state is `agent unread`, and after that settle `working` (31, 90)
 
+## MODIFIED Requirements
+
+### Requirement: A place's line holds its parts
+
+The core SHALL give every place one line: `<kind>--<name>`, `<kind>@<version>`, its current stage as its label gives it, a repeating stage's group with it, `run <n>` for that stage's starts, `tasks <t>/<n>` for its change's tasks at the head, and its state, joined by ` · `, a part it has none of left out; and the same line less its name and kind as its short form (48, 56, 139, 142).
+
+#### Scenario: A change@2 place at its code stage's first group
+
+- **WHEN** a change@2 place named parser runs its code stage's first repetition, its change holding two task groups and three tasks, none ticked, its agent started
+- **THEN** its line is `change--parser · change@2 · code 1/2 · run 1 · tasks 0/3 · working` and its short form `code 1/2 · run 1 · tasks 0/3 · working` (142)
+
+#### Scenario: A fix with no change
+
+- **WHEN** a fix place named parser runs its code stage's second start, its agent started
+- **THEN** its line is `fix--parser · fix@1 · code · run 2 · working`, with no tasks part (48)
+
+#### Scenario: A landed place
+
+- **WHEN** a fix place named parser landed and was tidied, kept for an end pending
+- **THEN** its line is `fix--parser · fix@1 · landed`, with no stage, run or tasks part (63)
+
 ## REMOVED Requirements
 
 ### Requirement: A place's state in one word
 
 **Reason**: It names a hold, and work has none.
+
 **Migration**: Its text with no hold is the requirement "The line gives a place's state in one word".

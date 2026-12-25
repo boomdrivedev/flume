@@ -9,46 +9,9 @@
 
 ## ADDED Requirements
 
-### Requirement: A launch goes on from the branch of its own unit
-
-A launch of the drive that names no head SHALL take up a branch that flume kept for its own launch, or for an earlier launch of its unit, at the head where the branch stands. A launch that knows no unit SHALL take only its own launch's branch for its own (`one-live-place-for-each-repository-kind-and-name`).
-
-#### Scenario: The branch of the launch's own unit
-
-- **WHEN** the engine scenario `a_launch_goes_on_from_its_own_units_branch` drops a place of a launch of the drive with a commit that its base lacks, and then brings the same launch at its next lease, and in a second run another launch that names the same unit
-- **THEN** each new place takes the branch up at its head with no head named, and starts at its kind's first stage (`one-live-place-for-each-repository-kind-and-name`)
-
-### Requirement: A kept branch of a unit that ended moves aside
-
-Where a launch of the drive names a unit and no head, and flume kept the branch of its kind and name for another unit or another bolt, flume SHALL rename that branch to `<branch>--<launch>-<lease number>` of the launch it was kept for, with every commit and with its record, and SHALL make the new place from its base. The launch's answer SHALL name the moved branch and its head (`one-live-place-for-each-repository-kind-and-name`).
-
-#### Scenario: A new unit of an old name
-
-- **WHEN** the engine scenario `a_kept_branch_of_an_ended_unit_moves_aside` keeps `change/rows` for a dropped place of one unit, and launches the change `rows` for another unit with no head named
-- **THEN** the old branch stands under its new name at the same head, its record names it so, the new place's branch is cut from the base, and the answer names the moved branch and its head
-
-#### Scenario: A stop in the middle
-
-- **WHEN** the test `a_branch_moved_aside_is_moved_once` stops flume host after the rename and before the worktree is made, and starts it again
-- **THEN** the branch is renamed once, no commit is lost, and the place is made
-
-### Requirement: A base place's branch moves aside by the merge queue alone
-
-flume SHALL ask the merge queue seam to rename a base place's kept branch. Where the merge queue cannot, flume SHALL refuse the launch, naming the branch and its head (`a-base-places-branch-is-the-merge-queues-to-make-and-close`).
-
-#### Scenario: A merge queue that renames nothing
-
-- **WHEN** the engine scenario `a_base_places_kept_branch_that_cannot_move_refuses` launches a base place for another bolt over a kept `train/spring`, and the fake merge queue renames no branch
-- **THEN** the launch is refused naming `train/spring` and its head, and the branch stands as it was
-
 ### Requirement: A launch makes one place and answers without waiting on an agent
 
-A launch SHALL name a repository, a kind, a name and a base, a brief
-where a stage asks for one, and may carry a priority and recipients; it SHALL resolve its kind to one declaration,
-the launch's over the repository's over flume's (19). It SHALL make one
-place on `<prefix>/<name>` at the base's current revision, record it,
-ready it, and answer once its first stage is started, waiting on its caller, waiting
-on readiness or waiting for room, never on an agent (2, 6, 8, 9, 70).
+A launch SHALL name a repository, a kind, a name and a base, a brief where a stage asks for one, and may carry a priority and recipients; it SHALL resolve its kind to one declaration, the launch's over the repository's over flume's (19). It SHALL make one place on `<prefix>/<name>` at the base's current revision, record it, ready it, and answer once its first stage is started, waiting on its caller, waiting on readiness or waiting for room, never on an agent (2, 6, 8, 9, 70).
 
 #### Scenario: A fix launched
 
@@ -67,10 +30,7 @@ on readiness or waiting for room, never on an agent (2, 6, 8, 9, 70).
 
 ### Requirement: A head with no branch refuses the launch
 
-A launch that names a head SHALL be refused, with nothing made, where
-no branch of its kind and name stands. A branch that stands with no
-record that flume kept it SHALL refuse a launch that names no head
-(`one-live-place-for-each-repository-kind-and-name`).
+A launch that names a head SHALL be refused, with nothing made, where no branch of its kind and name stands. A branch that stands with no record that flume kept it SHALL refuse a launch that names no head (`one-live-place-for-each-repository-kind-and-name`).
 
 #### Scenario: A branch flume did not keep
 
@@ -82,14 +42,81 @@ record that flume kept it SHALL refuse a launch that names no head
 - **WHEN** a fix named `one` is launched naming a head, and no branch `fix/one` stands
 - **THEN** the launch is refused naming the head and the branch, no branch is cut, and nothing is made (`one-live-place-for-each-repository-kind-and-name`)
 
+### Requirement: A launch with an id is one launch
+
+A launch that its caller gave an id SHALL make one place for that id, at whatever moment and however often it is asked. A second ask SHALL make nothing, and SHALL be answered with the place that the id has, or with how it ended, and with each fact of the ask that differs from the first (`every-act-of-flume-is-safe-to-repeat`).
+
+#### Scenario: The place stands
+
+- **WHEN** the engine scenario `a_second_ask_answers_with_the_place_that_stands` launches twice with one id
+- **THEN** one place is made, and the second answer names it
+
+#### Scenario: The place ended
+
+- **WHEN** the engine scenario `a_second_ask_answers_with_how_it_ended` asks again after the end
+- **THEN** nothing is made, and the answer says how the place ended
+
+#### Scenario: Two asks at once
+
+- **WHEN** the engine scenario `two_asks_with_one_id_make_one_place` asks two times at one moment
+- **THEN** one place is made
+
+#### Scenario: An ask that differs
+
+- **WHEN** the engine scenario `an_ask_that_differs_changes_nothing` asks again with another name and brief
+- **THEN** the first place stands as it was, and the answer names what differs
+
+### Requirement: A refused launch leaves its id free
+
+A launch refused before its events are committed SHALL leave its id free for the next ask. After any end of its place the id SHALL be spent.
+
+#### Scenario: A refused ask
+
+- **WHEN** the engine scenario `a_refused_ask_leaves_its_id_free` launches with an id, is refused, and launches again with it
+- **THEN** the second makes its place
+
+### Requirement: An id is for a drive of this host alone
+
+A launch with an id on an attached drive SHALL be refused, since another host can hold the id, and nothing SHALL be made. An id given before the drive was attached SHALL still be found.
+
+#### Scenario: An attached drive
+
+- **WHEN** the engine scenario `an_id_on_an_attached_drive_is_refused` launches with an id on an attached drive
+- **THEN** the launch is refused, and nothing is made
+
+#### Scenario: A drive attached later
+
+- **WHEN** the engine scenario `an_id_is_found_after_its_drive_is_attached` attaches the drive after the launch and asks again
+- **THEN** the answer names the first place
+
+### Requirement: A launch with an id is finished by flume host
+
+Where flume host stopped while it made the place of a launch with an id, it SHALL finish that place after its start, or end it refused with why where it cannot. A launch with no id SHALL be undone and ended refused (`a-launch-makes-one-place-whole-or-leaves-nothing`).
+
+#### Scenario: Finished
+
+- **WHEN** the engine scenario `a_launch_with_an_id_is_finished` leaves a launch half made, and settles
+- **THEN** the place is whole, made once, and its first stage starts
+
+#### Scenario: One with no id
+
+- **WHEN** the engine scenario `a_launch_that_died` leaves a launch with no id half made, and settles
+- **THEN** the store holds it ended `refused`, and no worktree of it stands
+
+### Requirement: A place's folder stands before its first stage
+
+A launch SHALL make the place's own folder before its first stage starts, and SHALL first remove what stands there of a place that was tidied or whose making was cut off, but never where a place stands.
+
+#### Scenario: A folder with files of an earlier place
+
+- **WHEN** the engine scenario `a_launch_clears_what_stands_at_its_folder` launches over such a folder
+- **THEN** the new place's folder holds its own files alone
+
 ## MODIFIED Requirements
 
 ### Requirement: A recipient a launch names
 
-A recipient the launch names SHALL be a session's name, whether or not
-a pane holds it, or a role's address of any stream written whole,
-`<stream>/<role>`, and SHALL be recorded as from the launch, whatever
-the place's own stream (7, 132, 193).
+A recipient the launch names SHALL be a session's name, whether or not a pane holds it, or a role's address of any stream written whole, `<stream>/<role>`, and SHALL be recorded as from the launch, whatever the place's own stream (7, 132, 193).
 
 #### Scenario: Another stream's role named
 
@@ -103,14 +130,7 @@ the place's own stream (7, 132, 193).
 
 ### Requirement: A launch is refused whole
 
-A launch SHALL be refused, naming why, and SHALL leave no worktree,
-branch or held state that it made, when its place, branch or location
-already stands, but for a branch that it takes up or a kept branch that it moves
-aside, when its kind
-reads a change whose name its base or a live place already holds, or
-when its base's revision cannot be read. No refusal SHALL remove or rename
-a branch that the launch did not make, and no launch SHALL be refused
-for want of room (3, 9, 70).
+A launch SHALL be refused, naming why, and SHALL leave no worktree, branch or place that it made, when its place, branch or location already stands, but for a branch that it takes up, when its kind reads a change whose name its base or a live place already holds, or when its base's revision cannot be read. No refusal SHALL remove or rename a branch that the launch did not make, and no launch SHALL be refused for want of room (3, 9, 70).
 
 #### Scenario: Two launches of one place at once
 
@@ -124,12 +144,7 @@ for want of room (3, 9, 70).
 
 ### Requirement: A launch takes up the branch that its kind and name give
 
-A launch that names a head SHALL take up the branch that its kind and
-name give where the branch stands at that head, whoever made the branch: the place SHALL be a
-worktree on that branch at that head, holding the change the branch
-holds, no branch cut, and the record of a kept branch SHALL go where there is one. The place SHALL run its
-kind from its first stage as any launch's place does
-(`one-live-place-for-each-repository-kind-and-name`).
+A launch that names a head SHALL take up the branch that its kind and name give where the branch stands at that head, whoever made the branch: the place SHALL be a worktree on that branch at that head, holding the change the branch holds, no branch cut, and the record of a kept branch SHALL go where there is one. The place SHALL run its kind from its first stage as any launch's place does (`one-live-place-for-each-repository-kind-and-name`).
 
 #### Scenario: A kept branch taken up at its head
 
@@ -148,31 +163,61 @@ kind from its first stage as any launch's place does
 
 ### Requirement: A launch over a branch that stands names its head or is refused
 
-A launch whose branch stands SHALL be refused where it names a head that
-is not the branch's head now, and where it names none and neither takes
-the branch up as its own unit's nor moves it aside. The refusal
-SHALL name the branch and its head,
-and SHALL leave the branch, its record and everything else as they
-stood (`one-live-place-for-each-repository-kind-and-name`).
+A launch whose branch stands SHALL be refused where it names a head that is not the branch's head now, and where it names none. The refusal SHALL name the branch and its head, and SHALL leave the branch, its record and everything else as they stood (`one-live-place-for-each-repository-kind-and-name`).
 
 #### Scenario: No head named
 
 - **WHEN** a fix whose branch holds a commit its base lacks is dropped and tidied, and a fix of the same repository and name is launched naming no head
-- **THEN** the launch is refused naming `fix/<name>` and its head, no held state, worktree or branch is made, the branch stands at its head, and its record stands (`one-live-place-for-each-repository-kind-and-name`)
+- **THEN** the launch is refused naming `fix/<name>` and its head, no place, worktree or branch is made, the branch stands at its head, and its record stands (`one-live-place-for-each-repository-kind-and-name`)
 
 #### Scenario: A head the branch no longer holds
 
 - **WHEN** a fix's branch is kept at one commit, a commit is then made on the branch, and a fix of the same repository and name is launched naming the first commit
 - **THEN** the launch is refused naming the branch and the head it stands at now, and nothing is made (`one-live-place-for-each-repository-kind-and-name`)
 
+### Requirement: A place keeps its drive
+
+A place SHALL keep the drive its launch gave it for its whole life, and nothing after the launch SHALL change it. A launch that names no drive SHALL make a place of `local`.
+
+#### Scenario: The drive after a restart
+
+- **WHEN** a fix is launched over the fakes naming an attached drive, the fake host's attachments then name no drive, and a core built afresh over the same held state starts its next stage
+- **THEN** the stage's `StageStarted` is committed in the fake store of the place's drive
+
+#### Scenario: A place of local
+
+- **WHEN** a fix is launched over the fakes naming no drive
+- **THEN** status gives its drive as `local`
+
+### Requirement: A launch carries parameters
+
+A launch MAY give parameters, a caller's text. flume SHALL keep them whole in the place's own folder as `params` before its first stage starts, read and rewrite no word of them, and let them go with the folder at the tidy. A kind with no command stage SHALL be launched with parameters or without (`a-launch-carries-parameters-that-flume-never-reads`, `a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it`).
+
+#### Scenario: Parameters kept whole
+
+- **WHEN** update@1 is launched with parameters that hold quotes, `{{brief}}`, `$HOME` and a line that is not JSON
+- **THEN** the fake store holds the place's `params` file with that text byte for byte, and no event of the place holds any of it
+
+#### Scenario: A kind with no command stage
+
+- **WHEN** fix@1 is launched with no parameters, and again under another name with parameters
+- **THEN** both launches are taken, and only the second place's folder holds `params`
+
+#### Scenario: A launch refused after its parameters were read
+
+- **WHEN** update@1 is launched with parameters on a repository whose binding names no merge queue
+- **THEN** the launch is refused, and the fake store holds no `params` file and no folder of the place
+
 ## REMOVED Requirements
 
 ### Requirement: A launch makes one place and answers
 
 **Reason**: It names a hold, and work has none.
+
 **Migration**: Its text with no hold is the requirement "A launch makes one place and answers without waiting on an agent".
 
 ### Requirement: A head no kept branch has refuses the launch
 
 **Reason**: It names a hold, and work has none.
+
 **Migration**: Its text with no hold is the requirement "A head with no branch refuses the launch".

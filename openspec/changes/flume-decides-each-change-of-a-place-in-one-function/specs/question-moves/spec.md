@@ -1,5 +1,70 @@
 # Spec Delta
 
+## ADDED Requirements
+
+### Requirement: A question names the moves that it takes
+
+Each question SHALL take, in the order `answer`, `retry`, `drop`: `answer` where it is a stop-short the place waits on with no answer, or a decision standing with none given; `retry` where it is the move the place waits on and that move is a retry; and `drop` where it is the move the place waits on, or takes another. Every other question SHALL take none.
+
+#### Scenario: A stop-short waited on
+
+- **WHEN** a fix's code stage stops short needing an answer over the fakes
+- **THEN** the stop-short's question takes `answer`, `retry` and `drop`
+
+#### Scenario: A decision
+
+- **WHEN** a statechart place's decision waits on a person over the fakes
+- **THEN** the decision's question takes `answer` and `drop`
+
+#### Scenario: A lost agent
+
+- **WHEN** a fix's code stage is read lost over the fakes
+- **THEN** the lost wait's question takes `retry` and `drop`
+
+#### Scenario: A stage that its kind has wait
+
+- **WHEN** the stage before one that its kind has wait for its caller delivers over the fakes
+- **THEN** the wait's question takes `retry` and `drop`
+
+#### Scenario: A kind that does not land, delivered
+
+- **WHEN** the last stage of a place whose kind does not land delivers over the fakes
+- **THEN** the question of its wait on done takes `drop`
+
+#### Scenario: Answered
+
+- **WHEN** the stop-short of a fix's code stage is answered by `flume retry` with words
+- **THEN** its question takes no move
+
+### Requirement: A member's move runs the act of flume's own command
+
+flume host SHALL do a move through the act its own command runs: `answer` as `flume retry <place> <stage> --words <words> --answers <key>` for a stop-short and as `flume answer <place> <region> <words>` for a decision, each given by the move's `by`; `retry` as `flume retry` naming the wait's stage, or its submission; and `drop` as `flume drop <place>`, unforced.
+
+#### Scenario: A member's answer to a stop-short
+
+- **WHEN** a member's `answer` with words is made on the question of a fix's code stage that stopped short needing an answer, and flume host does it over the fakes
+- **THEN** the stop-short holds the answer with the words and the member as who gave it, the store's `QuestionAnswered` names the member in `by`, and the move is answered done
+
+#### Scenario: A member's answer to a decision
+
+- **WHEN** a member's `answer` with words is made on the question of a statechart place's decision, and flume host does it over the fakes
+- **THEN** the decision holds the answer given by the member, the store's `QuestionAnswered` names the member in `by`, and the move is answered done
+
+#### Scenario: A member's retry of a lost stage
+
+- **WHEN** a member's `retry` is made on the question of a fix's code stage read lost, and flume host does it over the fakes
+- **THEN** the code stage starts its run 2 as `flume retry` starts it, the question takes no move, and the move is answered done
+
+#### Scenario: A member's drop
+
+- **WHEN** a member's `drop` is made on the question of a lost code stage, and flume host does it over the fakes
+- **THEN** the store holds the place ended `dropped`, and the move is answered done
+
+#### Scenario: A drop flume drop refuses
+
+- **WHEN** a member's `drop` is made on the question of a place whose agent is not quiet, and flume host does it over the fakes
+- **THEN** the place stays live, and the move is answered not done with the words that `flume drop` unforced answers
+
 ## MODIFIED Requirements
 
 ### Requirement: A move is done only while its question takes it
@@ -38,7 +103,7 @@ A move of a question the store does not hold, of a place whose work is over, who
 
 ### Requirement: Each move is answered once
 
-flume host SHALL answer each move once, by its id, with `MoveAnswered`: its place, the place's lease as the store holds it, whether it was done, what flume says of it, the host's own id for the store's drive, as the attachment of the account that holds the drive names it, or none, and the time. It SHALL commit the answer once the act has answered and the move's place alone is brought into line.
+flume host SHALL answer each move once, by its id, with `MoveAnswered`: its place, the place's lease as the store holds it, whether it was done, what flume says of it, the host's own id for the store's drive, as the attachment of the account that holds the drive names it, or none, and the time. It SHALL commit the answer once the act has answered and its events are committed.
 
 #### Scenario: The question's moves before the answer
 
@@ -62,7 +127,7 @@ flume host SHALL answer each move once, by its id, with `MoveAnswered`: its plac
 
 ### Requirement: A move's record decides its answer
 
-The act's claim SHALL reserve the move in the place's held state, and the act's first write that changes the place SHALL mark it taken. A move taken SHALL be done, with the words of a later refusal of the act, kept with the record, and no act run again. A claim never taken SHALL be let go, and its move answered not done with the act's words, after a restart too. A record SHALL go once the store holds its move's answer. The tidy SHALL keep a document that records a move.
+The act's claim SHALL reserve the move in the place, and the act's first write that changes the place SHALL mark it taken. A move taken SHALL be answered done, with the words of a later refusal of the act, and no act run again. A claim never taken SHALL stand until its move's answer, not done with the act's words, ends it, after a restart too. A tidied place that records a move SHALL stay on the host.
 
 #### Scenario: A restart before the answer
 
@@ -77,7 +142,7 @@ The act's claim SHALL reserve the move in the place's held state, and the act's 
 #### Scenario: An act that refuses before it changes the place
 
 - **WHEN** a member's `answer` to a stop-short whose agent is kept open for it is done over the fakes while the terminal sends nothing and the store refuses each `MoveAnswered`, and a core built afresh reads the moves again once the store takes it
-- **THEN** the claim is let go, the move is answered not done with the terminal's words, and the store's question holds no answer and still takes `answer`, `retry` and `drop`
+- **THEN** the move is answered not done with the terminal's words, the answer ends the claim, and the store's question holds no answer and still takes `answer`, `retry` and `drop`
 
 #### Scenario: A record goes with its answer
 
@@ -87,81 +152,41 @@ The act's claim SHALL reserve the move in the place's held state, and the act's 
 #### Scenario: A drop's record outlives its tidy
 
 - **WHEN** flume host does a member's `drop` of a place whose code stage was read lost over the fakes while the store refuses each `MoveAnswered`
-- **THEN** the place's tidy runs once, its worktree removed and its document moved to the one the tidy keeps, which records the move and stays at the next settle; once the store takes the answer and the moves are read again, the move is answered done and its record goes, and the kept document stands only for pending ends
+- **THEN** the place is tidied once, its worktree removed, and stays on the host with its record of the move at the next settle; once the store takes the answer and the moves are read again, the move is answered done, and the place stays only for its pending ends
 
-## ADDED Requirements
+#### Scenario: A stop before the answer of an act that refused
 
-### Requirement: A question names the moves that it takes
+- **WHEN** a move is taken, its act then refuses, and flume host stops before the answer
+- **THEN** the move is answered done after the start, without the act's words, which memory alone held
 
-Each question SHALL take, in the order `answer`, `retry`, `drop`: `answer` where it is a stop-short the place waits on with no answer, or a decision standing with none given; `retry` where it is the move the place waits on and that move is a retry; and `drop` where it is the move the place waits on, or takes another. Every other question SHALL take none.
+### Requirement: A move of a place another host holds is left to it
 
-#### Scenario: A stop-short waited on
+flume host SHALL leave a move unanswered where the store holds its place with its work not over and this host did not register the place, for the host that holds it.
 
-- **WHEN** a fix's code stage stops short needing an answer over the fakes, and the core brings the store into line
-- **THEN** the stop-short's question takes `answer`, `retry` and `drop`
+#### Scenario: A place this host does not hold
 
-#### Scenario: A decision
+- **WHEN** a member's move names a place that the fake drive store holds launched and not ended, and that this host did not register, and flume host reads the moves over the fakes
+- **THEN** it does nothing for the move, and commits no answer of it
 
-- **WHEN** a statechart place's decision waits on a person over the fakes, and the core brings the store into line
-- **THEN** the decision's question takes `answer` and `drop`
+### Requirement: A read never acts
 
-#### Scenario: A lost agent
+A `read` ask's run of flume host's lead SHALL do no member's move. The lead SHALL answer a read only after each run that a change heard before it calls for, which does the moves.
 
-- **WHEN** a fix's code stage is read lost over the fakes, and the core brings the store into line
-- **THEN** the lost wait's question takes `retry` and `drop`
+#### Scenario: A read ask
 
-#### Scenario: A stage that its kind has wait
-
-- **WHEN** the stage before one that its kind has wait for its caller delivers over the fakes, and the core brings the store into line
-- **THEN** the wait's question takes `retry` and `drop`
-
-#### Scenario: A kind that does not land, delivered
-
-- **WHEN** the last stage of a place whose kind does not land delivers over the fakes, and the core brings the store into line
-- **THEN** the question of its wait on done takes `drop`
-
-#### Scenario: Answered
-
-- **WHEN** the stop-short of a fix's code stage is answered by `flume retry` with words, and the core brings the store into line
-- **THEN** its question takes no move
-
-### Requirement: A member's move runs the act of flume's own command
-
-flume host SHALL do a move through the act its own command runs: `answer` as `flume retry <place> <stage> --words <words> --answers <key>` for a stop-short and as `flume answer <place> <region> <words>` for a decision, each given by the move's `by`; `retry` as `flume retry` naming the wait's stage, or its submission; and `drop` as `flume drop <place>`, unforced.
-
-#### Scenario: A member's answer to a stop-short
-
-- **WHEN** a member's `answer` with words is made on the question of a fix's code stage that stopped short needing an answer, and flume host does it over the fakes
-- **THEN** the stop-short holds the answer with the words and the member as who gave it, the store's `QuestionAnswered` names the member in `by`, and the move is answered done
-
-#### Scenario: A member's answer to a decision
-
-- **WHEN** a member's `answer` with words is made on the question of a statechart place's decision, and flume host does it over the fakes
-- **THEN** the decision holds the answer given by the member, the store's `QuestionAnswered` names the member in `by`, and the move is answered done
-
-#### Scenario: A member's retry of a lost stage
-
-- **WHEN** a member's `retry` is made on the question of a fix's code stage read lost, and flume host does it over the fakes
-- **THEN** the code stage starts its run 2 as `flume retry` starts it, the question takes no move, and the move is answered done
-
-#### Scenario: A member's drop
-
-- **WHEN** a member's `drop` is made on the question of a lost code stage, and flume host does it over the fakes
-- **THEN** the store holds the place ended `dropped`, and the move is answered done
-
-#### Scenario: A drop flume drop refuses
-
-- **WHEN** a member's `drop` is made on the question of a place whose agent is not quiet, and flume host does it over the fakes
-- **THEN** the place stays live, and the move is answered not done with the words that `flume drop` unforced answers
+- **WHEN** the unit test `a_read_of_every_place_runs_no_lead` reads every place of a store
+- **THEN** no run of the lead begins, so no member's move is done
 
 ## REMOVED Requirements
 
 ### Requirement: A question names the moves it takes now
 
 **Reason**: It names a hold, and work has none.
+
 **Migration**: Its text with no hold is the requirement "A question names the moves that it takes".
 
 ### Requirement: A member's move runs flume's own act
 
 **Reason**: It names a hold, and work has none.
+
 **Migration**: Its text with no hold is the requirement "A member's move runs the act of flume's own command".

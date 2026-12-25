@@ -26,13 +26,7 @@ Flume SHALL have no command, option, tool or move that puts work on hold (`each-
 
 ### Requirement: A command names a place by its location or by its kind and name
 
-A command SHALL name a place by its location or by `<kind>--<name>` of
-the repository it runs in, the repository being the directory holding a
-bare repository and its worktrees, or the main worktree; a place named
-by `<kind>--<name>` SHALL be the one at the location the place profile
-gives it, or, where the host's store holds none there and holds one at
-`<repository>/places/<kind>--<name>`, as an earlier flume made it, that
-one (C.1; record 0027).
+A command SHALL name a place by its location or by `<kind>--<name>` of the repository it runs in, the repository being the directory holding a bare repository and its worktrees, or the main worktree; a place named by `<kind>--<name>` SHALL be the one at the location the place profile gives it, or, where the host's store holds none there and holds one at `<repository>/places/<kind>--<name>`, as an earlier flume made it, that one (C.1; record 0027).
 
 #### Scenario: Recipients at the launch
 
@@ -61,12 +55,7 @@ one (C.1; record 0027).
 
 ### Requirement: needs --to, retry --answers and message --answers
 
-The command line SHALL take `flume needs [--found] --to <role or
-address> "<words>"`, `flume retry
-<place> --answers <key>` and `flume message <place> --answers <key>
-"<words>"`, each answering from the one core in the JSON form and the
-person's, and each key as the inbox and status give it (41, 42, 49, 53,
-61, 130).
+The command line SHALL take `flume needs [--found] --to <role or address> "<words>"`, `flume retry <place> --answers <key>` and `flume message <place> --answers <key> "<words>"`, each answering from the one core in the JSON form and the person's, and each key as the inbox and status give it (41, 42, 49, 53, 61, 130).
 
 #### Scenario: The forms
 
@@ -98,6 +87,15 @@ person's, and each key as the inbox and status give it (41, 42, 49, 53,
 - **WHEN** `flume retry change--x --answers construct` runs
 - **THEN** it is refused naming the forms a key takes, and no agent is ended
 
+### Requirement: A launch takes the id that its caller gives
+
+`flume launch --id <id>` SHALL give the launch its caller's id, 1 to 64 letters, digits, `_` or `-`, and SHALL refuse any other, naming the form. The answer SHALL say where the launch was made before, with its place (`every-act-of-flume-is-safe-to-repeat`).
+
+#### Scenario: An id the store cannot hold
+
+- **WHEN** the engine scenario `an_id_the_store_cannot_hold_is_refused` launches with an id of another form
+- **THEN** the launch is refused naming the form, and nothing is made
+
 ## MODIFIED Requirements
 
 ### Requirement: A hook that finds no flume host acts on nothing
@@ -107,16 +105,60 @@ A hook of flume's plugin that finds no `flume host` on its socket SHALL do nothi
 #### Scenario: A stop with no flume host
 
 - **WHEN** the end-to-end test `with_no_flume_host_the_stop_leaves_no_process` runs `flume hook stop` in an agent that flume started, where nothing answers on flume host's socket
-- **THEN** it exits 0, its error stream names the socket and the service manager, it leaves no process, and the place's held state is as it was
+- **THEN** it exits 0, its error stream names the socket and the service manager, it leaves no process, and the place's state is as it was
+
+### Requirement: list needs no repository and runs no tool
+
+`flume list` SHALL take no argument but `--all`, need no repository and ask the core's list, of every place where `--all` is given and otherwise leaving out a place that landed or was dropped, settling nothing first, running no tool but each stream's terminal's runs, writing nothing and exiting 0 (57, 63, 200; core.52).
+
+#### Scenario: A fix under the printed command, outside any repository
+
+- **WHEN** a fix named one is launched over a scratch repository under the printed command, its code agent not yet said started, and `flume list` then runs outside any repository with `PATH` set to an empty scratch folder
+- **THEN** it exits 0 having printed the fix's line, and writes nothing (57, 200, 201)
+
+#### Scenario: Fifty places within a second
+
+- **WHEN** a scratch host holds fifty places in three repositories and `flume list --json` runs
+- **THEN** it answers fifty places' lines within a second of its start and exits 0 (200, S108)
+
+#### Scenario: A dropped place listed only with --all
+
+- **WHEN** a scratch host holds the fix named one, launched under the printed command, and the fix named gone, dropped, and `flume list --json` and then `flume list --all --json` run outside any repository
+- **THEN** the first gives `fix--one · code · starting` alone, the second `fix--gone · dropped` and then `fix--one · code · starting`, and each exits 0 (63, 200)
+
+### Requirement: flume host answers a read ask
+
+flume host's socket SHALL take `{"ask":"read"}`, open each store that its drives name, answer one `{"document": {"stores": [...], "closed": [...]}}` line, each open store with its id, its drive and its places, in order of its drive's id, and each store that is not open with its id, its drive and why, and close the connection. A store that is not open SHALL hold back no other store's places (`reads-go-through-the-resident`, `flume-host-serves-status-and-its-subscription-on-its-socket`).
+
+#### Scenario: A read
+
+- **WHEN** the unit test `a_read_gives_the_stores_document` asks `read` of flume host's socket, served in the kit over the store of `local` that holds one place and the empty store of one attached drive
+- **THEN** it reads one document line with both stores in order of their drives' ids, the place in the store of `local`, and the connection closes
+
+#### Scenario: A store that is not open
+
+- **WHEN** `read` is asked of flume host's lead while a store does not open
+- **THEN** the answer is the stores' document, which names the store that is not open and why
+
+### Requirement: Every process reaches flume's store through flume host
+
+Each process of flume's but flume host SHALL read a place's launch and end, and commit a place's events, through flume host's `place`, `places`, `places-of`, `unanswered` and `commit` asks, each naming the place's drive. flume host SHALL read and commit through the open store of that drive, and while that store is not open, its reads and commits SHALL be refused, naming why.
+
+#### Scenario: A launch and a drop through flume host
+
+- **WHEN** the end-to-end test `a_place_launches_and_ends_from_its_own_events` launches a place on a scratch host whose flume host the kit serves, drops it, and asks `flume store --json`
+- **THEN** the store `flume_local` gives the place with its launch's name, kind, branch and base and its end `dropped`, and no file of the place's state stood
 
 ## REMOVED Requirements
 
 ### Requirement: A place named by its location or its kind and name
 
 **Reason**: It names a hold, and work has none.
+
 **Migration**: Its text with no hold is the requirement "A command names a place by its location or by its kind and name".
 
 ### Requirement: needs --to, hold --waiting, retry --answers and message --answers
 
 **Reason**: It names a hold, and work has none.
+
 **Migration**: Its text with no hold is the requirement "needs --to, retry --answers and message --answers".

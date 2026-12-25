@@ -2,35 +2,39 @@
 
 ## ADDED Requirements
 
-### Requirement: A base place waits on its units by name
+### Requirement: Each take of a base place's branch is read from the merge queue's record
 
-A base place SHALL have one wait for each live place on its branch, which names that place, and SHALL never be stalled while one is open. A wait SHALL end once its place's work is over, and SHALL ask nothing (`each-wait-names-whom-or-what-it-waits-on`).
+Each settle of a live base place SHALL read the newest take of its base into its branch from the merge queue seam's read-taken, never from an inbox, whoever made it: a take its caller asked, or one the merge queue made after a landing on its base. It SHALL act on each take once, and SHALL follow every take of its branch from its launch on (99, 133, 203, 212).
 
-#### Scenario: Two units, one after the other
+#### Scenario: Read under test, then landed
 
-- **WHEN** the unit test `a_base_place_waits_on_its_units_by_name` gives the function a base place with two live places on its branch, of which one lands and one is dropped, and lets an hour pass after each
-- **THEN** each wait names its place and ends by itself, no question is asked, and nothing is stalled while one is open
+- **WHEN** the caller asks `train--spring` to take its base in, a settle runs while the fake merge queue holds the take under test, the fake merge queue then lands it, and two settles run
+- **THEN** the first settle reads the take open, the second reads it landed, the third acts on nothing, and no inbox was asked for `train--spring` (99, 133, 212)
 
-### Requirement: A base place that the drive launched waits for the ask of its merge
+#### Scenario: A take the merge queue made after a landing
 
-With no live place on its branch, a base place whose launch has a lease SHALL wait for the ask of its merge and SHALL NOT be stalled, SHALL end that wait by a merge asked for in the drive's store or by a retry of its submission, and one that a caller launched by hand SHALL wait on that caller (`a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes`).
+- **WHEN** no caller asked `train--spring` a take, and the fake merge queue's record holds a take of `main` into `train/spring` that it made, found in conflict on `README.md` against `main` at `d00d`, and two settles run
+- **THEN** the first settle holds it as take 1, its revision `d00d`, and launches `mend--spring-1`, its cause the take's conflict; the second launches nothing more (203, 212)
 
-#### Scenario: After the last unit
+### Requirement: An open take is followed by the entry that it holds
 
-- **WHEN** the same test lets an hour pass after the last of those places is over
-- **THEN** the base place with a lease is not stalled, each of the two asks ends its wait, and one that was launched by hand waits on its caller and is stalled
+Where the newest entry is another than the one an open take holds, the settle SHALL read the held entry by its id and act on its outcome, and the newer entry SHALL be a new take from the next settle on. Where the merge queue no longer holds that entry, the take SHALL be held refused, saying so, and its caller can ask again. Where it could not be read, the settle SHALL act on nothing (`a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask`).
+
+#### Scenario: A newer take landed over a withdrawn one
+
+- **WHEN** the entry of `train--spring`'s open take is withdrawn, a newer take of `main` lands, and two settles run
+- **THEN** the first settle holds take 1 withdrawn, and the second counts the newer entry as take 2, landed (99, 212)
+
+#### Scenario: A take whose entry is gone
+
+- **WHEN** the fake merge queue no longer holds the entry of `train--spring`'s open take, a settle runs while the merge queue cannot be read, and another once it can
+- **THEN** the first settle leaves the take open, the second holds it refused saying that the merge queue no longer holds its entry and launches nothing, and the caller's second ask is taken as take 2 (212)
 
 ## MODIFIED Requirements
 
 ### Requirement: Status says what a base place waits on
 
-Status SHALL give a base place `worktree` false, its head as the merge
-queue's held base reads its branch in the host's copy, reading nothing
-at its location, asking the host's fetcher for no head and making no
-call to a remote, and the live places whose base is its branch as
-`on_branch`, both fields left out for every other place. It SHALL give
-its wait as each wait on places, the merge queue or its caller is given
-(56, 58, 61, 80, 126, 130, 203, 212).
+Status SHALL give a base place `worktree` false, its head as the merge queue's held base reads its branch in the host's copy, reading nothing at its location, asking the host's fetcher for no head and making no call to a remote, and the live places whose base is its branch as `on_branch`, both fields left out for every other place. It SHALL give its wait as each wait on places, the merge queue or its caller is given (56, 58, 61, 80, 126, 130, 203, 212).
 
 #### Scenario: Waiting on its places
 
@@ -46,3 +50,50 @@ its wait as each wait on places, the merge queue or its caller is given
 
 - **WHEN** no place on `train/spring` is live, the caller asked `train--spring` to take its base in, the fake merge queue holds the take under test, and six minutes pass
 - **THEN** status gives `train--spring` `waits_on` `merge_queue`, not stalled, and no stall is delivered; once the take lands it waits on its caller again (130, 212)
+
+### Requirement: A base place's launch is refused whole
+
+A base place's launch whose open is refused SHALL be refused with the merge queue's words and leave nothing it made. A launch of a base place that gives points SHALL be refused, naming them. A launch whose command died while making SHALL be undone by the next settle, closing the branch open made (2, 8, 17, 165, 205, 206; core.8).
+
+#### Scenario: The merge queue refuses the branch
+
+- **WHEN** the fake merge queue refuses `open train/spring from main` with `the policy names no table for train/spring`
+- **THEN** the launch is refused with those words, and no place of it stands on the host (2, 8, 205)
+
+#### Scenario: Points given to a base place
+
+- **WHEN** a launch of `train--spring` gives points 3 on a stream that bounds points
+- **THEN** it is refused naming the points, and nothing is made (165)
+
+#### Scenario: A launch that died while making
+
+- **WHEN** a launch's command dies after open made `train/spring` and before the place went live, and a settle runs
+- **THEN** the fake merge queue logs `close train/spring into main`, and no held state of the place stays (17, 206)
+
+### Requirement: A base place's launch is refused for a fix kind flume could not launch
+
+A base place's launch SHALL be refused whole, naming its kind's fix field and why, before the merge queue opens anything, where the name resolves to no kind, to a kind that does not land, to a kind with no stages, to a kind flume does not run, or to a kind that reads a change while the repository binds no change profile (4, 23, 203; core.8).
+
+#### Scenario: A fix kind that resolves to nothing
+
+- **WHEN** `train` names `mend` the kind of its fixes, no declaration holds a kind `mend`, and `train--spring` is launched
+- **THEN** the launch is refused naming `train`'s fix kind and that no kind `mend` resolves, the fake merge queue logs no open, and no place of it stands on the host (4, 154; core.8)
+
+#### Scenario: A fix kind with no stages
+
+- **WHEN** `train` names `train` itself the kind of its fixes, and `train--spring` is launched
+- **THEN** the launch is refused naming `train`'s fix kind and that a kind with no stages runs no fix, and nothing is made (4, 23)
+
+## REMOVED Requirements
+
+### Requirement: A take's outcome is read from the merge queue's record
+
+**Reason**: No store holds a place of an older flume, so no reader meets one.
+
+**Migration**: The requirement "Each take of a base place's branch is read from the merge queue's record".
+
+### Requirement: An open take is followed by its own entry
+
+**Reason**: No store holds a place of an older flume, so no reader meets one.
+
+**Migration**: The requirement "An open take is followed by the entry that it holds".

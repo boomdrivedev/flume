@@ -2,93 +2,141 @@
 
 ## Purpose
 
-How Flume decides the changes of a place: one function that answers events or a refusal, one writer that every event goes through, one queue for each place, and the acts that run beside it.
+How Flume decides each change of a place: one function that answers the events or a refusal, one queue for each place, the fold of a place's events that is its state, and the acts that run beside the queue.
 
 ## ADDED Requirements
 
-### Requirement: One function decides a place's making, end and tidy
+### Requirement: One function decides each change of a place
 
-Flume SHALL decide the making of a place, its drop, its done, its tidy, the claim and the answer of a member's move, and each act's end in one function (`the-state-of-each-thing-comes-from-its-events-and-one-function-decides-it`).
+Flume SHALL decide each change of a place in one function. It SHALL take the place's state, one typed ask and the time, and SHALL answer the change with its answer, or that nothing changes. It SHALL make no call and read nothing outside (`the-state-of-each-thing-comes-from-its-events-and-one-function-decides-it`).
 
 #### Scenario: Each request in each state
-- **WHEN** the unit test `each_request_in_each_state_follows_the_table` gives the function a launch, a drop and a done in each state of a place
-- **THEN** each answer is the events or the refusal that the design's table names
 
-### Requirement: The function takes a state and one message
+- **WHEN** the engine scenario `today_answers_each_request_as_the_table_says` asks a launch, a drop, a done and each other request of a place in each state
+- **THEN** each answer is the one that the design's table names, and a refused request changes nothing and calls nothing outside
 
-The function SHALL take the place's state and one message: a request, an act's end, an act with no recorded end, an event that another writer's store sent, or news, which holds no content. It SHALL answer the events to write with the acts to start, or a refusal with its reason, and SHALL make no call that waits.
+### Requirement: An ask holds what was read outside
 
-#### Scenario: One message twice
-- **WHEN** the unit test `the_same_state_and_message_give_the_same_answer` gives the function one state and one message two times
-- **THEN** both answers are the same
+Where a decision needs a fact of the outside, as a branch's head or a terminal's answer, Flume SHALL read the fact before it asks, and the ask SHALL hold it. Where the place's version moved since the read, the ask SHALL be read and decided again.
+
+#### Scenario: A version that moved
+
+- **WHEN** the engine scenario "held state: a write refused because the version moved is read and decided again" moves a place between a read and its write
+- **THEN** the ask is decided again on the state as it now stands
+
+### Requirement: A place's state is the fold of its events
+
+A place's state SHALL be the fold of its events in its drive's store and in the store of the host, whole. Flume SHALL keep no document of a place. A material or a file that an event names SHALL be read by its fingerprint, and a place with one that is gone or damaged SHALL read as no place, with why (`the-state-of-each-thing-comes-from-its-events-and-one-function-decides-it`).
+
+#### Scenario: A place read back
+
+- **WHEN** the unit test `a_place_reads_back_from_its_events` takes a place through its life and folds its events after each step
+- **THEN** each fold gives the state that the step decided
+
+#### Scenario: After a restart
+
+- **WHEN** the unit test `a_place_reads_the_same_after_flume_host_starts_again` reads a place through a core built anew over the same stores
+- **THEN** the place reads as before
+
+#### Scenario: A store that cannot be read
+
+- **WHEN** the unit test `a_store_that_cannot_be_read_gives_no_place_and_names_its_drive` reads a place while its drive's store gives no answer
+- **THEN** no place is given, and the words name the drive
+
+### Requirement: A change with no event is refused
+
+Flume SHALL fold the events that it made for a change before it commits them. Where they do not give the state that was decided, it SHALL refuse the change, naming the fact that no event says, and SHALL write nothing.
+
+#### Scenario: A change with no reason
+
+- **WHEN** the unit test `a_change_with_no_reason_is_refused` changes a state in a way that no act explains
+- **THEN** the change is refused, and neither store holds a new event
+
+### Requirement: An event guesses no reason
+
+An event SHALL say who asked, why, and for which act only as the decision gives it. Where the decision gives none, Flume SHALL refuse the change. A fact that Flume does not know SHALL be null in the event, never a value made up.
+
+#### Scenario: A launch that lacks a source
+
+- **WHEN** a launch names recipients and not where they come from, or a base and not where it was read
+- **THEN** it is refused, naming the fact, and no store holds an event of it
+
+### Requirement: What no event says is read again
+
+One list SHALL name each fact of a place that no event says, with where Flume reads it again: from the outside, or from the deliveries of a store. Flume SHALL hold such a fact in memory alone, and SHALL read it again after a start. No other fact SHALL differ after a start.
+
+#### Scenario: A fact of the list
+
+- **WHEN** the unit test `a_fact_that_no_event_says_is_told_as_lost` starts flume host again
+- **THEN** each fact that memory alone held is told as lost, and every other fact reads as before
+
+### Requirement: An event has the time of its write
+
+Each event SHALL have the time at which Flume wrote it. Where the decision read a time after the place's last event, and the event says what was read then, the event SHALL have that time.
+
+#### Scenario: An end read earlier in a pass
+
+- **WHEN** a settle reads a run's end at one second and writes it at a later one
+- **THEN** the run's end has the time of the read, which is after the place's event before it
 
 ### Requirement: A request that no state takes is refused
 
-The function SHALL refuse a request that the place's state does not take. The refusal SHALL name the place and say why, and Flume SHALL write no event and start no act for it.
+Flume SHALL refuse a request that the place's state does not take. The refusal SHALL name the place and say why, and Flume SHALL write no event and start no act for it.
 
 #### Scenario: A done of a kind that lands
-- **WHEN** the unit test `a_refused_request_writes_nothing` declares a place done whose kind lands
+
+- **WHEN** the engine scenario `today_answers_each_request_as_the_table_says` declares a place done whose kind lands
 - **THEN** the answer names the place and says that its kind lands, the store holds no new event, and the fakes record no call
 
-### Requirement: An outcome is always recorded
+### Requirement: An act's end is always recorded
 
 Flume SHALL record what an act's end says happened, whatever was decided since the act began, and SHALL decide what follows on the place's state at that time (`an-act-is-done-only-after-its-event-is-committed`).
 
-#### Scenario: A drop before the setup ends
-- **WHEN** the unit test `an_outcome_after_a_drop_is_recorded` drops a place while its setup runs, and the setup then passes
+#### Scenario: A drop during an act
+
+- **WHEN** a place is dropped while an act of it runs, and the act then ends
 - **THEN** the store holds the act's end after the place's end, and the tidy removes the place only after it
 
-### Requirement: Every event goes through one writer
+### Requirement: The store's commit alone checks an event
 
-Flume SHALL write each event of a drive's store and of the store of the host through one function. A file outside it that commits to a store SHALL fail the repository's checks.
+Only the commit of the store SHALL check an event against its schema and refuse its contents. Flume SHALL hold no second check, and SHALL give the asker the commit's refusal.
 
-#### Scenario: A second way to a store
-- **WHEN** `root:fence` runs on a tree where a file other than the writer calls a store's commit
-- **THEN** it fails and names the file and the line
+#### Scenario: Each event of the definition
 
-### Requirement: The writer refuses a host path
+- **WHEN** the test `the_fields_are_read_from_the_schemas` reads which fields the commit checks
+- **THEN** each comes from the schemas, and none from a list of Flume's
 
-From version 10 on, the writer SHALL refuse a turn whose event of a drive holds an absolute path of a computer or a path from a home folder, and SHALL name the event and the field. An event of the store of the host SHALL hold a path only in a field that its schema types as a host path.
+### Requirement: A store refuses a secret and a path
 
-#### Scenario: A path in an event of a drive
-- **WHEN** the unit test `the_writer_refuses_a_path` writes events whose fields hold `/Users/a/atlas`, `~/atlas` and `file:///srv/atlas`
-- **THEN** each turn is refused naming its event and field, and the store holds none of its events
+The commit SHALL refuse an event that holds the secret of a live start or a value shaped as a credential, in either store, and an event of a drive that holds a path of the computer. The refusal SHALL name the event and the field and SHALL NOT repeat the value.
 
-#### Scenario: A path in the store of the host
-- **WHEN** the unit test `a_host_event_holds_a_path_only_in_its_path_field` writes `PlaceRegistered` with its folder, and `CluesShown` with a path in its clues
-- **THEN** the first is written and the second is refused
+#### Scenario: Each store
 
-### Requirement: The writer refuses a secret
-
-From version 10 on, the writer SHALL refuse a turn whose event holds the secret of a start or a value shaped as a credential, in either store. The refusal SHALL name the event and the field and SHALL NOT repeat the value.
-
-#### Scenario: A secret in an event
-- **WHEN** the unit test `the_writer_refuses_a_secret` writes an event with a live start's secret in its words, and one with a token of a known form
-- **THEN** both turns are refused, and no refusal holds the value
-
-### Requirement: The writer refuses a repeat
-
-The writer SHALL refuse a turn whose cause, the id of what the turn comes from, the store already holds, and SHALL answer it with the events of the first turn. A repeat SHALL start no act (`every-act-of-flume-is-safe-to-repeat`).
-
-#### Scenario: One request asked twice
-- **WHEN** the unit test `the_writer_answers_a_repeat_as_the_first` drops a place two times with one request id
-- **THEN** both answers are the same, the store holds one `PlaceEnded`, and the fakes record one close
+- **WHEN** the test `each_store_refuses_a_secret_and_a_path` commits events with a secret and with a path to a store of a drive and to the store of the host
+- **THEN** each secret is refused in both, each path in the drive's store, and no refusal holds the value
 
 ### Requirement: Outside words are cleaned before they are decided on
 
-Flume SHALL replace each host path and each secret in words that come from a person, an agent or a tool before it decides on them for an event of version 10. Where that changed the words, or they are over 8000 characters, the event SHALL name a file of the place that holds the whole text by its fingerprint. Words so cleaned SHALL always pass the writer.
+Flume SHALL replace each host path and each secret in words that come from a person, an agent or a tool before it decides on them for an event of a drive. Where that changed the words, or they are over 8000 characters, the event SHALL name a file of the place that holds the whole text by its fingerprint. Words so cleaned SHALL always pass the commit.
 
 #### Scenario: Any words
+
 - **WHEN** the property test `cleaned_words_always_pass_the_writer` draws texts that hold paths, secrets and long lines
-- **THEN** the writer takes each text once cleaned
+- **THEN** each text passes once cleaned
 
-### Requirement: An event of an earlier version keeps its words
+#### Scenario: Words over the most
 
-An event of an earlier version, `v4.Delivery` among them, SHALL keep its words as they were written, and the place's document SHALL keep no second copy for it.
+- **WHEN** the unit test `words_over_the_most_are_cut_and_say_so` cleans words of more than 8000 characters
+- **THEN** the event holds the first of them and says that they are cut, and names the file of the whole
+
+### Requirement: A message keeps its words
+
+The words of a message to an agent or a role SHALL be in the store of the host exactly as they were sent, a path among them. Only a secret SHALL refuse them (`a-message-is-a-delivery-of-flumes-store-of-the-host`).
 
 #### Scenario: A message with a path
+
 - **WHEN** the unit test `a_message_with_a_path_arrives_as_it_was_sent` messages a place with words that hold a path of the computer
-- **THEN** its `v4.Delivery` holds the words byte for byte
+- **THEN** its delivery holds the words byte for byte
 
 ### Requirement: A request with a secret is refused
 
@@ -96,7 +144,7 @@ Flume SHALL refuse a launch, a message, a retry and an answer whose words hold t
 
 #### Scenario: Words with a token
 - **WHEN** the unit test `a_request_with_a_secret_is_refused_and_nothing_is_written` asks each of these with a token of a known form in its words, and a message with a start's secret
-- **THEN** each is refused, no refusal holds the value, and no store and no document changed
+- **THEN** each is refused, no refusal holds the value, and no store changed
 
 #### Scenario: The place of the secret in a long message
 - **WHEN** the unit test `a_refused_request_says_the_line_and_the_length_of_the_secret` sends a message of three lines whose second holds a token of a known form
@@ -116,148 +164,119 @@ Flume SHALL write each text that an event names by its fingerprint as a material
 
 ### Requirement: Each place has one queue
 
-`flume host` SHALL decide the messages of one place one at a time, each on the state that the message before it left. The queues of two places SHALL run side by side (`flume-host-decides-each-places-events-in-turn`).
+`flume host` SHALL decide the asks of one place one at a time, each on the state that the ask before it left. The queues of two places SHALL run side by side, and no act SHALL hold a queue while it runs (`flume-host-decides-each-places-events-in-turn`).
 
-#### Scenario: A drop and a retry at once
-- **WHEN** the unit test `two_requests_at_once_are_decided_in_turn` asks for a drop and a retry of one place at one time
-- **THEN** the second is decided on the state that the first left, and the place ends dropped with no agent
+#### Scenario: A slow merge queue
 
-#### Scenario: A slow act of another place
-- **WHEN** the unit test `a_slow_act_holds_no_queue` lets one place's setup wait, and asks for a change of priority of that place and of another
-- **THEN** both are answered while the setup still runs
+- **WHEN** the test `a_place_held_at_its_merge_queue_holds_no_other_place` holds one place at its merge queue and settles another
+- **THEN** the other place is settled while the first is held
 
-### Requirement: Each write of a place is a message of its queue
+#### Scenario: An act beside another place's settle
 
-Flume SHALL make each commit of a place's events and each write of its document as a message of the place's queue, also where other code than the one function decided it. A write that such code decided SHALL name the version of the document that it read. The queue SHALL refuse it where the version has moved, and the code SHALL read and decide again. A file outside the listed ones that decides so SHALL fail the repository's checks.
+- **WHEN** the test `an_act_on_a_place_settles_it_while_another_places_settle_runs` asks an act of a place while the settle of another runs
+- **THEN** the act is answered before that settle ends
 
-#### Scenario: A write on a moved version
-- **WHEN** the unit test `an_old_write_on_a_moved_version_is_decided_again` lets a drop be decided between the read and the write of a change of priority
-- **THEN** the write is refused as moved, its second read finds the place's work over, and the place's priority stays as it was
+### Requirement: A write's events are committed together
 
-#### Scenario: A new file that decides beside the function
-- **WHEN** `root:fence` runs on a tree where a file that the rule does not list changes a place by a closure of its own
-- **THEN** it fails and names the file and the line
+The events of one write for the store of the host SHALL be committed first and those for the drive's store last, with the delivery of each end that the write records. The write SHALL count once the drive's store holds its events: before that no asker SHALL be answered yes and no act SHALL start.
+
+#### Scenario: An end and its delivery
+
+- **WHEN** the unit test `an_ends_delivery_is_committed_with_the_write_that_records_it` delivers a stage
+- **THEN** one commit of the drive's store holds the run's end and then its delivery
+
+#### Scenario: A write the store refuses
+
+- **WHEN** the engine scenario "drive store: a settle's commit of a lost stage that the store refuses leaves nothing of it, the refusal in flume host's log, and the next settle commits it whole" refuses a commit
+- **THEN** the place reads as before, no act starts, and the next settle commits the whole
 
 ### Requirement: A host acts only for the places that it registered
 
-`flume host` SHALL run a queue, take up an unfinished act, start a stage and give room only for the places that its own store of the host registers. A launch SHALL register its place in its first turn. Of any other place in a drive's store it SHALL read the state alone: it SHALL write no event of it, start no act for it and not count its runs against the host's room.
+`flume host` SHALL run a queue, do an unfinished act, start a stage and give room only for the places that its own store of the host registers. Of any other place in a drive's store it SHALL write no event and start no act, and SHALL not count its runs against the host's room.
 
-#### Scenario: Two hosts on one drive
-- **WHEN** the unit test `a_host_touches_no_place_of_another_host` runs two hosts on one drive, stops the first once an act of its place has begun and not ended, and starts the second, whose copy of the drive's store holds that place and that act
-- **THEN** the second host's fakes record no call, not a look either, the drive's store holds no new event of the place, and the second host reads the place's state
+#### Scenario: A place this host does not hold
 
-#### Scenario: The first host comes back
-- **WHEN** the same test then starts the first host again
-- **THEN** it looks at the act and ends it once
+- **WHEN** a member's move names a place that the drive's store holds live and that this host does not register
+- **THEN** flume host does nothing for the move, and commits no answer of it
 
 ### Requirement: Each act has an event before it and one after it
 
-For each act that the function begins, Flume SHALL write the event that begins it before it starts the act, and SHALL write the act's end, a failure and a reached time limit among them. Each act SHALL have a time limit. An act that only reads SHALL need no event.
+For each act that changes the outside, Flume SHALL commit `ActStarted` before it starts the act, and `ActEnded` with how it ended: done, failed, at its time limit, or not known. Each act SHALL have a time limit. An act that only reads SHALL have no event (`an-act-is-done-only-after-its-event-is-committed`).
 
-#### Scenario: An act that fails
-- **WHEN** the unit test `each_act_that_waits_records_how_it_ended` makes each kind of act slow, failed and late in turn
-- **THEN** the store holds one start and one end for each, and the end says which it was
+#### Scenario: A start of an agent
+
+- **WHEN** the engine scenario "drive store: a start commits StageStarted of its run in the write of the start, before the terminal's open" starts a stage
+- **THEN** the store holds the run's start and the act's start before the terminal is called
+
+#### Scenario: A teardown that is refused
+
+- **WHEN** the engine scenario "tidy: a teardown the fake place refuses keeps the place, after its one remove" refuses a remove
+- **THEN** the act ends failed with the words of the refusal, and the place stands
 
 ### Requirement: Each try of an act has an id of its own
 
-Where the function tries an act again after the act's end was recorded, it SHALL begin an act with a new id, and SHALL NOT use the id of an earlier try. The earlier end SHALL stay as it was. An act that a restart finds with no recorded end is the same act, and SHALL keep its id.
+Where Flume tries an act again after its end was recorded, it SHALL begin an act with a new id. The earlier end SHALL stay as it was.
 
-#### Scenario: A second try
-- **WHEN** the unit test `a_second_try_of_an_act_has_an_id_of_its_own` lets each act that the function tries again fail once, such as `remove_place`, and lets the next try pass
-- **THEN** the store holds two ids, each with its own `ActStarted` and `ActEnded`, and the first end still says that the act failed
+#### Scenario: A remove tried again
 
-#### Scenario: An act taken up after a restart
-- **WHEN** the unit test `an_act_taken_up_after_a_restart_keeps_its_id` stops `flume host` between an act's start and its end, and starts it again
-- **THEN** the store holds one id, with one `ActStarted` and one `ActEnded`
+- **WHEN** the engine scenario "tidy: a place read gone is removed through the place seam all the same, kept while that remove is refused and removed by the next settle" refuses a remove once
+- **THEN** the store holds two acts, each with its own start and end, the first failed and the second done
 
-### Requirement: A restart loses no request, act or news
+### Requirement: An act that a stop cut off is looked at first
 
-When `flume host` stops at any point, it SHALL lose no request that the function took and it answered, no act that the function began and no news of a place. For an act that began and has no end it SHALL first look at what the act changes, and SHALL do the act again only where it did not happen (`an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated`).
+For an act that began and has no recorded end, `flume host` SHALL first look, after a start, at what the act changes, and SHALL record the end that it reads. An act SHALL be done again only where it did not happen, by Flume or by its asker as the next requirement says (`an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated`).
 
-#### Scenario: A stop before the event
-- **WHEN** the unit test `a_stop_with_a_request_in_the_queue` stops `flume host` with a drop in the queue and no event of it
-- **THEN** the asker is told that the request was not taken, and the same request asked again is taken once
+#### Scenario: Each act at each stop
 
-#### Scenario: A stop before the act
-- **WHEN** the unit test `a_stop_after_the_event_and_before_the_act` stops it once an act's start is written and its call is not made
-- **THEN** the act is looked at after the restart, and is done once
+- **WHEN** the engine scenario "stops: each act of a place that a stop of flume host cuts off is looked at when it comes back, done once, and leaves the place as the act with no stop does" stops flume host before the event, before the run and before the end of each kind of act
+- **THEN** each act is done once, and the place ends as it does with no stop
 
-#### Scenario: A stop before the outcome
-- **WHEN** the unit test `a_stop_after_the_act_and_before_its_end` stops it once the call took effect and its end is not written
-- **THEN** the act is not done again, and its end is written
+### Requirement: Who does a cut-off act again
 
-#### Scenario: A stop before news is read
-- **WHEN** the unit test `a_stop_with_news_not_read` stops it with an agent's message in the place's folder that it did not read
-- **THEN** the message is read after the restart, and its change is written once
+Flume SHALL do again by itself the making of a launch with an id, a hibernation's close, a submission and a removal. For an agent's open, words handed over and a take of the base it SHALL wait for the asker, since Flume cannot tell that the act never ran, and the place SHALL say so.
+
+#### Scenario: An open that may have run
+
+- **WHEN** flume host stops after the event of an agent's open and before its end, and the terminal holds no agent when it starts again
+- **THEN** no agent is opened by itself, the place waits on its caller, and a retry opens one
 
 ### Requirement: An event of the cloud's between a decision and its sync changes no act
 
 An act SHALL wait for its event to be written on the host, and SHALL NOT wait for the cloud. Where the cloud orders another event before it, the place's state after the sync SHALL be what the events in that order give, and no act SHALL be done twice.
 
 #### Scenario: A move answered while a drop syncs
-- **WHEN** the test `an_event_of_the_clouds_before_a_sync_repeats_no_act` puts a member's move in the store's order between a drop's decision and its sync
-- **THEN** the place reads dropped, the move is answered as not taken, and the fakes record one close
+
+- **WHEN** the engine scenario `an_event_of_the_clouds_before_a_sync_repeats_no_act` puts a member's move in the store's order before a drop's own events
+- **THEN** the place reads dropped, the move is answered not done, and the agent is closed once
 
 ### Requirement: What a hook leaves in the place's folder is taken once
 
-`flume host` SHALL take each message that a hook or a run's wrapper left in a place's folder as news of that place, and SHALL commit what it says once, under the message's id. At its start it SHALL take those that were left while it was stopped. It SHALL remove a message once its events are written or `decide` refused it. A message that does not read SHALL stay as it is, and SHALL be named with its path and why.
+`flume host` SHALL take in each message that a hook or a run's wrapper left in a place's `messages/` folder, and SHALL commit what it says once, under the message's id. At its start it SHALL take in those left while it was stopped. It SHALL remove a message once its events are written or it is refused.
 
 #### Scenario: Messages left while flume host was stopped
-- **WHEN** the unit test `a_message_left_while_flume_host_was_stopped_is_committed_at_its_start` leaves each kind of message in a place's folder with no flume host, starts it, and starts it again
-- **THEN** each message's change is in the store or the state once, and no message stands
 
-#### Scenario: A message that does not read
-- **WHEN** the same test leaves a file that is no message
-- **THEN** the file stands byte for byte, and flume's log and `flume status` name its path and why
+- **WHEN** the test `a_message_left_while_flume_host_was_stopped_is_committed_at_its_start` leaves each kind of message with no flume host, and starts it
+- **THEN** each message's change is in the store once, and no message stands
 
-### Requirement: A member's move is answered after its act
+#### Scenario: A message taken in again
 
-Flume SHALL claim a member's move in the turn that decides it, SHALL record it as taken in the turn that first changes the place for it, and SHALL answer it once, in the turn that ends its last act. It SHALL answer done only a move that was taken, after a restart too (`flume-host-does-a-members-move-once-while-its-question-takes-it`).
+- **WHEN** the test `a_message_taken_in_again_after_a_stop_changes_nothing` puts a message back that was taken in
+- **THEN** nothing changes
 
-#### Scenario: A close that fails
-- **WHEN** the unit test `a_move_is_answered_after_its_act` makes a member's retry of a stage whose agent must first be closed, and the close fails
-- **THEN** the store holds the move claimed and not taken, and answered not done with the close's words
+### Requirement: A message that does not read is named
 
-#### Scenario: A stop after the move was taken
-- **WHEN** the same test stops flume host once the move is taken and before its answer, and starts it again
-- **THEN** the move is answered done once, and its act ran once
+A message in a place's folder that does not read, or that waits since its events could not be written, SHALL stay as it is, and status SHALL name it in the place's `cannot_read` with its path and why, read again at each look.
 
-### Requirement: A place that waits on work goes on by itself
+#### Scenario: A file that is no message
 
-Where an answer to a place's question named work that comes first, the function SHALL keep the place waiting on that work, and SHALL go on with the answer's words once each named piece merged, or runs where the answer says. A look that finds the work not done SHALL write nothing. A place that waits so SHALL never be stalled (`a-members-move-on-a-places-question-is-an-event-in-flumes-store`, `each-wait-names-whom-or-what-it-waits-on`).
+- **WHEN** a file that is no message stands in a place's `messages/` folder, and status is asked
+- **THEN** the file stands byte for byte, and the place's `cannot_read` names its path and why
 
-#### Scenario: Two pieces of work
-- **WHEN** the unit test `a_place_goes_on_once_each_named_work_ended` gives the function a place that waits on two pieces of work, and looks that find neither done, then one merged, then both
-- **THEN** the first look gives no event, the second ends one wait and starts nothing, and the third ends the other and goes on with the answer's words once
+### Requirement: One table says where each fact of a place lives
 
-#### Scenario: A lease that was replaced
-- **WHEN** the unit test `a_replaced_lease_ends_no_wait` lets the named work's place end as dropped because its lease was replaced, while its launch goes on in another place
-- **THEN** the wait stays open, and it ends once the other place landed
+Flume SHALL hold one table, to read by, that names for each fact of a place's state the event and the field, the material or the value worked out at a read that it comes from.
 
-### Requirement: A place asks again where the named work does not come
+#### Scenario: Every fact has a home
 
-Where named work was dropped or came back, the function SHALL end that wait and ask the place's question again in one turn, with a new id and a new key. The other waits of the answer SHALL stay open until a newer answer ends them as replaced.
-
-#### Scenario: Named work that is dropped
-- **WHEN** the unit test `work_that_was_dropped_asks_the_question_again` drops one of two named pieces of work
-- **THEN** the turn ends its wait as dropped and asks the question under a new id, nothing starts, and the other wait is open
-
-### Requirement: An answer names only work that has a place
-
-The function SHALL refuse an answer that names work with no place in the drive's store, live or ended, naming that work, and SHALL write no event for it (`each-wait-names-whom-or-what-it-waits-on`).
-
-#### Scenario: Three names
-- **WHEN** the unit test `an_answer_names_only_work_with_a_place` answers a question with a live place, then with a place that landed, then with a name that no place of the store has
-- **THEN** the first two are taken, the third is refused naming it, no event is written for it, and the question stays open
-
-### Requirement: No circle of waits stands
-
-The function SHALL refuse an answer that names work whose own waits lead back to the place, naming the places on the way, and SHALL write no event for it. Where two computers closed a circle while out of touch, the wait that is later in the store's order SHALL end as a circle, and its place SHALL ask again.
-
-#### Scenario: An answer that closes a circle
-- **WHEN** the unit test `a_circle_of_waits_is_found` asks for a wait on a place that waits on a third, which waits on the first
-- **THEN** the answer is refused naming the three, and no event is written
-
-#### Scenario: A circle after a sync
-- **WHEN** the unit test `the_later_wait_of_a_circle_ends` gives the function two places that wait on each other
-- **THEN** only the later wait ends, as a circle, and its place asks its question again
+- **WHEN** the test `each_fact_of_a_place_has_one_home` compares the table with every field of a place's state
+- **THEN** each field has one row and each row names a field: 320 rows for the facts of a state, and 8 for facts that events alone say
