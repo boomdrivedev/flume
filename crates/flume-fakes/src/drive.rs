@@ -10,6 +10,16 @@ use std::sync::{Arc, Mutex};
 /// The id of the store the fake is unless a test names another.
 const LOCAL: &str = "flume_local";
 
+/// Each version of flume's store but `version`, for a test that needs a
+/// store that does not speak it.
+pub fn every_version_but(version: u32) -> Vec<u32> {
+    flume_seams::VERSIONS
+        .iter()
+        .copied()
+        .filter(|held| *held != version)
+        .collect()
+}
+
 /// The drive store seam: its events kept in order in memory, each
 /// numbered by its place among every event it took, from 1, its places the
 /// fold of them, each commit logged with the names of its events, each
@@ -64,7 +74,7 @@ struct DriveState {
     /// Whether a test holds the store's settling.
     holding: bool,
     /// The versions of flume's store the store speaks, where a test gave
-    /// them; flume-events' spoken versions otherwise.
+    /// them; every version flume-events gives otherwise.
     spoken: Option<Vec<u32>>,
     /// The words the next commit is refused in, where a test scripted it.
     refuse_next: Option<String>,
@@ -105,8 +115,9 @@ impl FakeDriveStore {
     }
 
     /// The store speaks the versions `versions` of flume's store from now,
-    /// and refuses a commit holding an event of any other; it speaks
-    /// flume-events' spoken versions until a test calls it.
+    /// and refuses a commit holding an event of any other; it speaks every
+    /// version flume-events gives until a test calls it. A test that needs
+    /// a store without a version gives it [`every_version_but`] that one.
     pub fn speak(&self, versions: &[u32]) {
         lock(&self.state).spoken = Some(versions.to_vec());
     }
@@ -123,7 +134,7 @@ impl FakeDriveStore {
     }
 
     /// Every commit from now holding an event named `name`, as
-    /// `v1.StageStarted`, is refused in `words`, or taken again where none;
+    /// `v8.StageStarted`, is refused in `words`, or taken again where none;
     /// the store takes every other commit.
     pub fn refuse_holding(&self, name: &str, words: Option<&str>) {
         lock(&self.state).refuse_holding = words.map(|words| (name.to_string(), words.to_string()));
@@ -451,7 +462,7 @@ impl DriveState {
     fn speaks(&self, version: u32) -> bool {
         match &self.spoken {
             Some(spoken) => spoken.contains(&version),
-            None => flume_seams::SPOKEN.contains(&version),
+            None => flume_seams::VERSIONS.contains(&version),
         }
     }
 
@@ -487,7 +498,8 @@ pub struct FakeDriveStores {
     /// The fake store of the host, which no list of the drives holds.
     host: Arc<FakeDriveStore>,
     /// The versions each store speaks that a test gave them all, those
-    /// opened later among them; flume-events' spoken versions otherwise.
+    /// opened later among them; every version flume-events gives
+    /// otherwise.
     spoken: Mutex<Option<Vec<u32>>>,
     /// Why the list of the drives cannot be read, while a test has it so.
     unlisted: Mutex<Option<String>>,
@@ -679,7 +691,7 @@ mod tests {
 
     fn launched() -> Event {
         event(
-            "v1.PlaceLaunched",
+            "v3.PlaceLaunched",
             json!({
                 "place": "0af7651916cd43dd8448eb211c80319c",
                 "lease": null,
@@ -688,7 +700,9 @@ mod tests {
                 "repository": "madswan/atlas",
                 "branch": "fix/store-drives",
                 "base": "main",
-                "launched_at": "2026-11-30T09:15:00Z"
+                "launched_at": "2026-11-30T09:15:00Z",
+                "stream": "work",
+                "priority": 5
             }),
         )
     }
@@ -792,7 +806,6 @@ mod tests {
     #[test]
     fn the_fake_drive_store_numbers_each_event_it_takes() {
         let store = FakeDriveStore::default();
-        store.speak(&[1, 2, 4]);
         store.commit(&[launched()]).expect("the launch taken");
         store
             .commit(&[delivery(
@@ -835,7 +848,7 @@ mod tests {
 
         // A store that speaks no version 4 refuses a delivery's event.
         let unspoken = FakeDriveStore::default();
-        unspoken.speak(&[1, 2]);
+        unspoken.speak(&every_version_but(4));
         let refused = unspoken
             .commit(&[delivery("fix--a/0a1b2c3d/over/dropped")])
             .expect_err("refused");

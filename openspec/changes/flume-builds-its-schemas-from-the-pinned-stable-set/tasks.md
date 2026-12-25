@@ -23,7 +23,7 @@
 ## 4. The seam and the fakes speak the pinned set
 
 - [x] 4.1 `crates/flume-seams/src/drive.rs` exports no `SPOKEN`, and `DriveStore::speaks` answers from `VERSIONS`. The comments of `speaks`, `LAUNCH_AND_END_EVENTS` and `delivery_of` say so. Check: `sluice exec <base> -- moon run seams:test-files -- --lib the_launch_and_end_events_are_held_to_the_definition`
-- [ ] 4.2 The fake drive store speaks every version where a test gives none. The tests in its crate that need a store without a version give it every version but that one. Check: `sluice exec <base> -- moon run fakes:test-files -- --test fakes the_fake_drive_store_speaks_the_versions_a_test_gives_it`
+- [x] 4.2 The fake drive store speaks every version where a test gives none. The tests in its crate that need a store without a version give it every version but that one. Check: `sluice exec <base> -- moon run fakes:test-files -- --test fakes the_fake_drive_store_speaks_the_versions_a_test_gives_it`
 
 ## 5. The core writes one form of each event
 
