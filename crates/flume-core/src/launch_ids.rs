@@ -294,6 +294,8 @@ impl Engine {
     /// (an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated).
     pub(crate) fn setup_goes_on(&self, id: &PlaceId, held: &HeldState) -> Option<bool> {
         held.readiness.failed()?;
+        // A setup that cannot run does not begin.
+        self.bound(&held.place).ok()?;
         let waits = |stage: &StageHeld| stage.state == StageState::WaitingOnReadiness;
         let waiting = held.stages.iter().position(waits);
         let index = waiting.or(held.current).unwrap_or(0);

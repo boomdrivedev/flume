@@ -30,6 +30,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_setup_across_a_sleep,
         },
         Scenario {
+            name: "stops: a setup that a stop cut off begins no more while its place's seams do not bind, and once they bind",
+            cites: &["77"],
+            run: a_cut_off_setup_with_no_seams,
+        },
+        Scenario {
             name: "stops: a retry of a later stage of a place whose setup failed sets the place up before it starts",
             cites: &["77"],
             run: a_retry_of_a_later_stage,
@@ -359,6 +364,31 @@ fn a_setup_across_a_sleep(_: &()) -> Outcome {
     let refused = second.refusal().ok_or("the second retry was taken")?;
     ensure!(refused.contains(RUNS), "the second retry: {refused}");
     ensure_eq!(opened, 0, "the agents opened in a place that was dropped");
+    Ok(())
+}
+
+fn a_cut_off_setup_with_no_seams(_: &()) -> Outcome {
+    let world = World::new();
+    let id = waits_on_setup(&world)?;
+    world
+        .drive
+        .stop_beside(ActKind::RunSetup, StopAt::BeforeItsRun);
+    let retry = || world.engine().retry(&id, construct(), None, false);
+    ensure_eq!(halted(retry)?, STOPS, "why it ended");
+    world.restart_after_a_halt();
+    let begun = || {
+        let events = world.drive.events();
+        let setup = |event: &&Event| matches!(event, Event::ActStarted(of) if matches!(of.kind, ActKind::RunSetup));
+        events.iter().filter(setup).count()
+    };
+    let before = begun();
+    world.resolver.unbind_place("trees");
+    rests(&world, &id);
+    ensure_eq!(begun(), before, "the setups begun with no seams");
+    world.resolver.bind_place("trees", world.place.clone());
+    rests(&world, &id);
+    ensure_eq!(begun(), before + 1, "the setups begun once they bind");
+    ensure_eq!(world.terminal.log.count("open"), 1, "the agents opened");
     Ok(())
 }
 
