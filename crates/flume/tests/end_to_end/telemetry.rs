@@ -324,8 +324,15 @@ impl Host {
 
     /// The host's flume host, served where none is served yet.
     fn flume_host(&self) {
+        self.flume_host_with(&[]);
+    }
+
+    /// The host's flume host, served with `env` in its own environment where
+    /// none is served yet: it runs each command, so its environment is the
+    /// one that OpenTelemetry's variables are read in.
+    fn flume_host_with(&self, env: &[(&str, &str)]) {
         if self.flume_host.borrow().is_none() {
-            let mut command = self.command(&[]);
+            let mut command = self.command(env);
             command.args(["host", "--every", common::flume_host::EVERY]);
             *self.flume_host.borrow_mut() = Some(common::flume_host::FlumeHost::serve(
                 command,
@@ -603,32 +610,35 @@ fn a_callers_collector_is_never_flumes() {
 
 #[test]
 fn otels_variables_turn_signals_off_and_never_on() {
-    // OpenTelemetry's variables turn signals off, and a variable never
-    // turns a signal on
+    // OpenTelemetry's variables, in flume host's environment, turn signals
+    // off, and a variable never turns a signal on
     // (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
     let host = Host::new("telemetry-off");
     let collector = Collector::new(Answers::Takes);
     host.sending_to(&collector, "");
-    host.launch(&[("OTEL_TRACES_EXPORTER", "none")]);
+    host.flume_host_with(&[("OTEL_TRACES_EXPORTER", "none")]);
+    host.launch(&[]);
     let place = host.place();
     collector.clear();
-    host.retry(&place, &[("OTEL_TRACES_EXPORTER", "none")]);
+    host.retry(&place, &[]);
     assert_eq!(collector.paths(), ["/v1/logs", "/v1/metrics"]);
 
     let host = Host::new("telemetry-disabled");
     host.sending_to(&collector, "");
     collector.clear();
-    host.launch(&[("OTEL_SDK_DISABLED", "true")]);
+    host.flume_host_with(&[("OTEL_SDK_DISABLED", "true")]);
+    host.launch(&[]);
     let place = host.place();
-    host.retry(&place, &[("OTEL_SDK_DISABLED", "true")]);
+    host.retry(&place, &[]);
     assert!(collector.requests().is_empty(), "{:?}", collector.paths());
 
     let host = Host::new("telemetry-never-on");
     host.sending_to(&collector, "traces = false\n");
     collector.clear();
-    host.launch(&[("OTEL_TRACES_EXPORTER", "otlp")]);
+    host.flume_host_with(&[("OTEL_TRACES_EXPORTER", "otlp")]);
+    host.launch(&[]);
     let place = host.place();
-    host.retry(&place, &[("OTEL_TRACES_EXPORTER", "otlp")]);
+    host.retry(&place, &[]);
     assert!(!collector.paths().contains(&"/v1/traces".to_string()));
     assert!(!collector.paths().is_empty());
 }
