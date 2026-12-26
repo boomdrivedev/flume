@@ -29,12 +29,12 @@ Where `FLUME_RECORD` names a start's record, the SessionStart and UserPromptSubm
 #### Scenario: flume host is silent
 
 - **WHEN** flume host is stopped in its tracks, its socket open and answering nothing, and the SessionStart hook and then the UserPromptSubmit hook run for a start whose agent matches its record
-- **THEN** each exits 0 within the 20 seconds Claude Code gives it, says nothing on its error stream, and the messages of the started ack and the received ack stand while flume host is still silent
+- **THEN** each exits 0 within the 20 seconds Claude Code gives it, says in one line on its error stream that flume host did not give its hello within its bound, and the messages of the started ack and the received ack stand while flume host is still silent
 
 #### Scenario: No flume host
 
 - **WHEN** no flume host answers on the socket, and the SessionStart hook runs for a start whose agent matches its record
-- **THEN** it exits 0, says nothing on its error stream, and the message of the started ack stands
+- **THEN** it exits 0, says in one line on its error stream the socket where no flume host answers, and the message of the started ack stands
 
 ### Requirement: hook usage keeps the windows and has the core take them
 
