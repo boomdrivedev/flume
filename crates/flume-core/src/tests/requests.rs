@@ -87,6 +87,13 @@ fn a_message_with_a_path_arrives_as_it_was_sent() {
         .collect();
     assert_eq!(said.len(), 1, "{said:?}");
     assert!(said[0].ends_with(&format!(":\n{words}")), "{said:?}");
+    // No event of a drive's store holds any of it, as it was sent or cleaned.
+    for event in world.local.events() {
+        let held = format!("{event:?}");
+        for part in ["/etc/hosts", "notes.md", "/srv/a", "then "] {
+            assert!(!held.contains(part), "{held}");
+        }
+    }
 }
 
 #[test]

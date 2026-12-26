@@ -120,7 +120,7 @@ fn each_event_reads_back_from_its_name_and_its_json() {
         let again = Event::read(event.name(), event.args()).expect("read again");
         assert_eq!(again, event, "{name}");
         let input = event.input().unwrap_or_else(|why| panic!("{why}"));
-        assert_eq!((input.name(), input.args()), (name.as_str(), &json));
+        assert_eq!((input.name(), input.args()), (name.as_str(), &args));
         let written = serde_json::to_value(&event).expect("written whole");
         assert_eq!(written["name"], Value::from(name.as_str()));
         let whole: Event = serde_json::from_value(written).expect("read whole");

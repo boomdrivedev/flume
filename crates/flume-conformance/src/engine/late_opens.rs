@@ -225,7 +225,9 @@ fn an_open_whose_end_the_store_refused_is_ended_by_a_settle(_: &()) -> Outcome {
         Some(Observation::ComingUp),
         "the start while the store refuses its end"
     );
-    // One settle writes it, with no start of flume host between.
+    // One settle writes it, with no start of flume host between. The agent
+    // works, so nothing ends it.
+    world.terminal.set_state(&code, AgentState::Working);
     world.drive.refuse_holding("v10.ActEnded", None);
     world.settle(&one);
     ensure!(

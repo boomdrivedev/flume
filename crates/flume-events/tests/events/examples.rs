@@ -350,11 +350,12 @@ fn the_schema_refuses_what_no_event_may_carry() {
     launched["repository"] = json!("madswan/atlas");
     assert_eq!(fails("PlaceLaunched", &launched), Vec::<Failure>::new());
 
-    // A field the schema does not name is refused, by the schema and by the
-    // event's reader alike.
+    // A field that the schema does not name is refused by the schema, and
+    // the event's reader reads past it
+    // (a-reader-ignores-properties-its-pinned-set-lacks).
     launched["path"] = json!("/Users/a/atlas/places/fix--a");
     assert!(!fails("PlaceLaunched", &launched).is_empty());
-    assert!(Event::read("v1.PlaceLaunched", launched).is_err());
+    assert!(Event::read("v1.PlaceLaunched", launched).is_ok());
 }
 
 /// The fields the event `name`'s schema requires, sorted.
