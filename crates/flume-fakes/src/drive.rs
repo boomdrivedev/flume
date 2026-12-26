@@ -67,6 +67,9 @@ pub struct FakeDriveStore {
     /// What runs once just before the next write of a place, which first asks
     /// whether the store speaks the version that places are decided in.
     before_write: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
+    /// What runs once just before the next write that holds an event of the
+    /// computer's own of a name.
+    before_record: Mutex<Vec<BeforeRecord>>,
     /// What runs after each read of a place's events, before it answers,
     /// until it says that it is done.
     after_events: Mutex<Option<Box<dyn FnMut() -> bool + Send>>>,
@@ -152,7 +155,7 @@ pub enum StopAt {
     BeforeItsEvent,
     /// The event that begins it stands, and it has not run.
     BeforeItsRun,
-    /// It has run, and its end is not written.
+    /// It has run, and nothing of how it came is written.
     BeforeItsEnd,
 }
 
@@ -171,8 +174,11 @@ impl DriveState {
         });
         let stops = match (*at, taken) {
             (StopAt::BeforeItsEvent, false) | (StopAt::BeforeItsRun, true) => begins.is_some(),
-            (StopAt::BeforeItsEnd, false) => events.iter().any(|event| {
-                matches!(event, Event::ActEnded(of) if began.as_deref() == Some(of.act_id.as_str()))
+            (StopAt::BeforeItsEnd, false) => events.iter().any(|event| match event {
+                Event::ActEnded(of) => began.as_deref() == Some(of.act_id.as_str()),
+                // A removal's worktree is written gone before the act ends.
+                Event::WorktreeRemoved(of) => began.as_deref() == Some(of.act_id.as_str()),
+                _ => false,
             }),
             _ => false,
         };
@@ -186,6 +192,10 @@ impl DriveState {
         stops
     }
 }
+
+/// The name of an event of the computer's own, and what runs once just
+/// before the next write that holds one.
+type BeforeRecord = (String, Box<dyn FnOnce() + Send>);
 
 impl Default for FakeDriveStore {
     fn default() -> Self {
@@ -201,6 +211,7 @@ impl FakeDriveStore {
             state: Mutex::default(),
             before_commit: Mutex::default(),
             before_write: Mutex::default(),
+            before_record: Mutex::default(),
             after_registered: Mutex::default(),
             after_events: Mutex::default(),
             after_records: Mutex::default(),
@@ -269,6 +280,12 @@ impl FakeDriveStore {
             Some(words) => refused.insert(place.to_string(), words.to_string()),
             None => refused.remove(place),
         };
+    }
+
+    /// `act` runs once, just before the next write of an event named `name`
+    /// of the computer's own, as `v1.PlaceUnregistered`.
+    pub fn before_next_record(&self, name: &str, act: impl FnOnce() + Send + 'static) {
+        lock(&self.before_record).push((name.to_string(), Box::new(act)));
     }
 
     /// The next write of the computer's own events is refused in `words`.
@@ -799,6 +816,14 @@ impl HostRecords for FakeDriveStore {
     }
 
     fn record(&self, events: &[host::Event]) -> Result<(), String> {
+        let acts: Vec<_> = lock(&self.before_record)
+            .extract_if(.., |(name, _)| {
+                events.iter().any(|event| event.name() == name.as_str())
+            })
+            .collect();
+        for (_, act) in acts {
+            act();
+        }
         let mut state = lock(&self.state);
         if let Some(words) = state.refuse_records.take() {
             return Err(words);

@@ -78,6 +78,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_remove_tried_again,
         },
         Scenario {
+            name: "decisions: a launch registers its place with its drive before the drive's store holds the launch, and lets go of it once the place's end stands in that store and its folder went, while an end that nobody confirmed is still found",
+            cites: &["66", "81"],
+            run: a_registration_around_a_place,
+        },
+        Scenario {
+            name: "decisions: a launch that the drive's store refused is let go of at once, and one that a stop cut off between the two stores at flume host's next start",
+            cites: &["7"],
+            run: a_registration_with_no_launch,
+        },
+        Scenario {
             name: "decisions: an agent's open that a stop cut off is not made again by itself, its place waits on its caller, and a retry opens one agent",
             cites: &["77"],
             run: an_open_that_may_have_run,
@@ -100,6 +110,9 @@ const ACT_STARTED: &str = "v10.ActStarted";
 const ACT_ENDED: &str = "v10.ActEnded";
 const PLACE_ENDED: &str = "v10.PlaceEnded";
 const PLACE_REMOVED: &str = "v10.WorktreeRemoved";
+const PLACE_LAUNCHED: &str = "v10.PlaceLaunched";
+const REGISTERED: &str = "v1.PlaceRegistered";
+const UNREGISTERED: &str = "v1.PlaceUnregistered";
 const STAGE_ENDED: &str = "v10.StageEnded";
 const STAGE_STARTED: &str = "v10.StageStarted";
 
@@ -629,6 +642,131 @@ fn a_remove_tried_again(_: &()) -> Outcome {
     );
     ensure!(both[0].id != both[1].id, "the two tries are one act");
     ensure_eq!(both[..1], first[..], "the first act after the second");
+    Ok(())
+}
+
+/// The events of the computer's own store that register a place or let go of
+/// one, each by its name.
+fn registrations(world: &World) -> Vec<String> {
+    let records = world.drives.host().records().into_iter();
+    let names = records.map(|event| event.name().to_string());
+    names
+        .filter(|name| [REGISTERED, UNREGISTERED].contains(&name.as_str()))
+        .collect()
+}
+
+fn a_registration_around_a_place(_: &()) -> Outcome {
+    let world = World::new();
+    let at_launch = Arc::new(Mutex::new(None));
+    {
+        let (seen, drives) = (at_launch.clone(), world.drives.clone());
+        world.drive.before_next_commit(move || {
+            let registered = drives.host().records().into_iter().find_map(|event| {
+                (event.name() == REGISTERED).then(|| event.args()["drive"].clone())
+            });
+            let launched = drives.local().events().len();
+            *seen.lock().expect("what the launch met") = Some((registered, launched));
+        });
+    }
+    let id = fix_begun(&world, "one")?;
+    ensure_eq!(
+        at_launch.lock().expect("what the launch met").take(),
+        Some((Some(LOCAL_DRIVE.into()), 0)),
+        "the registration's drive and the drive's events before the launch"
+    );
+    ensure_eq!(
+        world.drive.events().first().map(Event::name),
+        Some(PLACE_LAUNCHED),
+        "the drive's first event"
+    );
+
+    let folder = world.store.files.folder(&id);
+    let made = format!("{folder}/made.jsonl");
+    ensure!(world.store.file(&made).is_some(), "no folder of the place");
+    let at_the_end = Arc::new(Mutex::new(None));
+    {
+        let (seen, id) = (at_the_end.clone(), id.clone());
+        let (place, files) = (world.place.clone(), world.store.files.clone());
+        let drive = world.drive.clone();
+        world
+            .drives
+            .host()
+            .before_next_record(UNREGISTERED, move || {
+                let ended = drive
+                    .events()
+                    .iter()
+                    .any(|event| event.name() == PLACE_ENDED);
+                let stands = (ended, place.exists(&id.0), files.file(&made).is_some());
+                *seen.lock().expect("what the end met") = Some(stands);
+            });
+    }
+    // The first remove is refused until the caller has read the drop's end,
+    // so no end that waits keeps the place after the second.
+    world.place.fail_teardown(&id.0, "stop", REFUSED);
+    let dropped = world.engine().drop_place(&id, true);
+    ensure!(dropped.refusal().is_none(), "the drop: {dropped:?}");
+    world.reads(CALLER);
+    ensure_eq!(registrations(&world), [REGISTERED], "while it is kept");
+    world.place.mend_teardown(&id.0);
+    world.settle(&id);
+    ensure_eq!(
+        at_the_end.lock().expect("what the end met").take(),
+        Some((true, false, false)),
+        "whether the place's end, its worktree and its folder stand when it is let go of"
+    );
+    ensure_eq!(
+        registrations(&world),
+        [REGISTERED, UNREGISTERED],
+        "the registrations"
+    );
+    let removes = acts(&world.drive.events(), "remove_place");
+    let ends: Vec<_> = removes
+        .iter()
+        .map(|act| act.ended.as_ref().map(|(outcome, _)| outcome.as_str()))
+        .collect();
+    let (last, before) = ends.split_last().ok_or("no remove began")?;
+    ensure!(
+        *last == Some("done") && before.iter().all(|end| *end == Some("failed")),
+        "how the removes ended: {ends:?}"
+    );
+
+    // The end of another drop waits for its caller through a start of flume
+    // host, whatever this computer registers by then.
+    let two = fix_begun(&world, "two")?;
+    let dropped = world.engine().drop_place(&two, true);
+    ensure!(dropped.refusal().is_none(), "the second drop: {dropped:?}");
+    world.restart();
+    world.engine().let_go_left(LOCAL_DRIVE);
+    world.engine().settle(None);
+    let waits = format!("{:?}", world.engine().inbox(CALLER, None, false));
+    ensure!(
+        waits.contains("fix--two") && waits.contains("over/dropped"),
+        "the end that nobody confirmed: {waits}"
+    );
+    Ok(())
+}
+
+fn a_registration_with_no_launch(_: &()) -> Outcome {
+    let world = World::new();
+    let no = "the disk is full";
+    world.drive.refuse_holding(PLACE_LAUNCHED, Some(no));
+    let why = refused(&world.engine().launch(&launch("fix", "one", Some("x"))))?;
+    ensure!(why.contains(no), "the launch's refusal: {why}");
+    let gone = [REGISTERED, UNREGISTERED];
+    ensure_eq!(registrations(&world), gone, "after the refusal");
+
+    let world = World::new();
+    world
+        .drive
+        .before_next_commit(|| Halted::end("flume host stops between the stores"));
+    let cut = halted(|| world.engine().launch(&launch("fix", "one", Some("x"))));
+    ensure!(cut.is_ok(), "the launch was not cut off: {cut:?}");
+    ensure_eq!(registrations(&world), [REGISTERED], "after the stop");
+    world.restart();
+    world.engine().let_go_left(LOCAL_DRIVE);
+    ensure_eq!(registrations(&world), gone, "after flume host's next start");
+    ensure_eq!(world.drive.events().len(), 0, "the drive's events");
+    ensure_eq!(world.place.log.count("make"), 0, "the worktrees made");
     Ok(())
 }
 
