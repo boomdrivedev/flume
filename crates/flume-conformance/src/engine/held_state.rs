@@ -41,8 +41,10 @@ pub fn scenarios() -> Vec<Scenario<()>> {
 
 fn a_refused_write_is_decided_again(_: &()) -> Outcome {
     let world = World::new();
-    let id = World::id("fix", "one");
-    world.engine.create(&sample_held(&id, REPOSITORY))?;
+    let id = super::settling::fix_begun(&world, "one")?;
+    // Nothing is left for a settle to write, so the next write is the
+    // priority's own.
+    world.settle(&id);
     let other = world.engine();
     let other_id = id.clone();
     world.store.before_next_write(move || {
