@@ -4,7 +4,7 @@
 
 ### Requirement: Each command is asked whole of flume host
 
-Each command of flume SHALL send flume host its words, its folder, its environment and the files that it names, with an id that the command makes, and SHALL print the output and take the exit that flume host answers. It SHALL act on nothing itself. Where no flume host answers, it SHALL be refused, naming the socket. `flume host` and the hooks alone SHALL run in their own process (`each-command-of-flume-asks-flume-host`).
+Each command of flume SHALL send flume host its words, folder, environment and the files that it names, with an id that it makes, and SHALL print the output and take the exit that flume host answers. It SHALL act on nothing itself. Where no flume host answers, it SHALL be refused, naming the socket. `flume host`, the hooks, and `relay` and `open`, which are the person's screen and keys and write no event, alone SHALL run in their own process (`each-command-of-flume-asks-flume-host`).
 
 #### Scenario: A command
 

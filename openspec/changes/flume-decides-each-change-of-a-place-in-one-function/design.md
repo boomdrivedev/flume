@@ -269,6 +269,8 @@ A command that builds a core sends itself to `flume host`'s socket as one ask: a
 
 An id runs once. The newest 256 answers are kept, so a command that got no answer asks again with its id and gets the first one. While the command runs, its client gets a line each ten seconds. A client that leaves ends only its `flume wait`; anything else runs on. The hooks and `flume host` itself run in their own process.
 
+`relay` and `open` do too: they are the person's screen and keys, and no act of Flume's on a place. They refuse where no `flume host` answers, before they do anything. They read the place through its socket and write no event. What they type or open is the person's own, asked for at that moment.
+
 No line of the log and no refusal holds the command's environment or a secret of it.
 
 The service manager starts `flume host` (`the-service-manager-starts-each-resident@ee06cbb8fdaa`). A read starts none, and a hook never does.
