@@ -16,7 +16,7 @@ Each task names the narrowest check that shows it done, run as written. `<base>`
 
 ## 2. The fake's change@14 and the scenarios
 
-- [ ] 2.1 `flumes_own` in `crates/flume-conformance/src/fake_harness.rs` pushes change@14, the fake's change@13 at version 14 whose apply adds one line, that each task is one commit with its tick, naming no tool. `seams/kinds.rs` and `engine/world.rs` name change@14 beside change@13. Check: `sluice exec <base> -- moon run conformance:test-files -- the_fake_kinds_pass_the_kinds_scenarios`.
+- [x] 2.1 `flumes_own` in `crates/flume-conformance/src/fake_harness.rs` pushes change@14, the fake's change@13 at version 14 whose apply adds one line, that each task is one commit with its tick, naming no tool. `seams/kinds.rs` and `engine/world.rs` name change@14 beside change@13. Check: `sluice exec <base> -- moon run conformance:test-files -- the_fake_kinds_pass_the_kinds_scenarios`.
 - [ ] 2.2 The engine's scenarios hold the deltas of `launching`, `running-through`, `kind-sources` and `statechart-kinds`: a bare change runs change@14 and through, change@13 runs where it is named or a lock records it, change@15 is refused naming the versions 1 to 14, and the one settle that enters the next stage runs for change@10 to change@14. Check: `sluice exec <base> -- moon run conformance:test-files -- the_engine_passes_its_scenarios`.
 
 ## 3. The walkthrough and the site
