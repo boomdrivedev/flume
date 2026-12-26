@@ -204,7 +204,7 @@ pub const NEVER: &[Never] = &[
     never("StageStarted", "/stream", &["past"]),
     never("WaitBegan", "/blocked_branch/branch", &["past"]),
     never("WaitBegan", "/contest/queue_branch", &["past"]),
-    // A request is a number (sluice, `request`).
+    // A request is a number of the merge queue.
     never("SubmissionQueued", "/queue_request_id", &["past"]),
     never("TakeQueued", "/queue_request_id", &["past"]),
     // The name of a scope is flume's own (host/hold.rs).
