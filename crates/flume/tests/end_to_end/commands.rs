@@ -511,6 +511,8 @@ struct Host {
     flume_host: std::cell::RefCell<Option<common::flume_host::FlumeHost>>,
     /// What the host's service manager runs flume host by.
     serves: Serves,
+    /// The bound of flume host's own watch.
+    every: &'static str,
     scratch: Scratch,
     user: PathBuf,
 }
@@ -570,6 +572,7 @@ impl Host {
         Host {
             scratch,
             serves,
+            every: common::flume_host::EVERY,
             user,
             flume_host: std::cell::RefCell::new(None),
         }
@@ -581,7 +584,7 @@ impl Host {
         if self.flume_host.borrow().is_some() {
             return;
         }
-        let words = ["host", "--every", common::flume_host::EVERY];
+        let words = ["host", "--every", self.every];
         let command = match self.serves {
             Serves::Nothing => return,
             Serves::StandIn => {
@@ -946,22 +949,22 @@ fn the_same_answer_through_the_command_line_and_the_core() {
 #[test]
 fn a_watch_over_a_scratch_repository() {
     // Over a scratch repository, a caller's settle with a bound steps the
-    // submitted place's base once, and status gives the host's watch with
-    // its bound, when that settle began and when it ended, and says the
+    // submitted place's base, and status gives the host's watch with its
+    // bound, when its newest settle began and when it ended, and says the
     // places where something is pending settle
     // (a-settle-reads-only-the-places-where-something-is-pending). flume
     // host hears the code agent's exit and settles the place by itself,
-    // submitting it and stepping the base, so the test runs no settle of
-    // the place while that settle runs, as flume host passes over a place
-    // whose settle another command runs (settling's "flume host settles
-    // each pending place in its own task"). The submission has flume host
-    // follow the place's repository, and each such move has it settle again
-    // once its gather passed, which steps the base and keeps flume host's
-    // own watch, the newest. So the steps are counted, and the caller's
-    // watch begins, only once flume host says that settle ended, the place
-    // is submitted and flume host settles it no more
-    // (an-agent-lives-until-its-machine-sends-its-exit).
-    let host = Host::new("settle-every");
+    // submitting it and stepping the base, so the caller's settle begins
+    // only once that settle ended, as flume host passes over a place whose
+    // settle another command runs (settling's "flume host settles each
+    // pending place in its own task"). flume host follows the submitted
+    // place's repository, so it can settle again at any moment, before or
+    // after the caller: the bound of its own watch is the caller's, the
+    // steps are counted at least, and status is read once it rests. That
+    // one settle steps each base once is the engine's scenario "one settle
+    // of a caller's watch".
+    let mut host = Host::new("settle-every");
+    host.every = "2m";
     let repository = repository("settle-every", Some(HOLDING_QUEUE));
     let kinds = kinds_file(&host, true);
     let log = host.scratch.path("queue.log");
@@ -986,7 +989,6 @@ fn a_watch_over_a_scratch_repository() {
         || record().lines().any(|line| line == "submit fix/one"),
         Duration::from_secs(30),
     );
-    host.until_flume_host_rests(&place, Duration::from_secs(30));
     let steps = || {
         record()
             .lines()
@@ -1004,8 +1006,9 @@ fn a_watch_over_a_scratch_repository() {
         &env,
     );
     assert_eq!(watched.code, 0, "{}", watched.text);
-    assert_eq!(steps(), before + 1, "the watch's steps: {}", record());
+    assert!(steps() > before, "the watch's steps: {}", record());
     assert!(record().ends_with("step main\n"), "{}", record());
+    host.until_flume_host_rests(&place, Duration::from_secs(30));
     let status = host.stand_in(&repository.dir, &["status", "--json"], &env);
     assert_eq!(status.code, 0, "{}", status.text);
     let watch = &status.json()["status"]["host"];
