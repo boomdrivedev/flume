@@ -103,7 +103,7 @@ A move of a question the store does not hold, of a place whose work is over, who
 
 ### Requirement: Each move is answered once
 
-flume host SHALL answer each move once, by its id, with `MoveAnswered`: its place, the place's lease as the store holds it, whether it was done, what flume says of it, the host's own id for the store's drive, as the attachment of the account that holds the drive names it, or none, and the time. It SHALL commit the answer once the act has answered and its events are committed.
+flume host SHALL answer each move once, by its id, with `MoveAnswered`: its place, the place's lease as the store holds it, whether it was done, what flume says of it, the host's own id for the store's drive, as the attachment of the account that holds the drive names it, or none, and the time. While the place stands, its queue SHALL write the answer: in the turn that does the move where the act ends with it, else in a turn after the act.
 
 #### Scenario: The question's moves before the answer
 
@@ -161,12 +161,17 @@ The act's claim SHALL reserve the move in the place, and the act's first write t
 
 ### Requirement: A move of a place another host holds is left to it
 
-flume host SHALL leave a move unanswered where the store holds its place with its work not over and this host did not register the place, for the host that holds it.
+The host whose own store registered a place SHALL answer each move of it, also after it let the place go. Every other host SHALL leave the move unanswered, also where the place's work is over.
 
 #### Scenario: A place this host does not hold
 
 - **WHEN** a member's move names a place that the fake drive store holds launched and not ended, and that this host did not register, and flume host reads the moves over the fakes
 - **THEN** it does nothing for the move, and commits no answer of it
+
+#### Scenario: An ended place of another host
+
+- **WHEN** the test `an_ended_place_of_two_hosts_gets_one_answer_from_the_host_that_registered_it` has a host drop a place and let it go, a move and a `reprioritise` of the place are asked, and two hosts, each with its own real stores and queues, do the moves and the controls twice each
+- **THEN** the host that registered the place answers each not done, once, and the other leaves both and writes nothing
 
 ### Requirement: A read never acts
 
