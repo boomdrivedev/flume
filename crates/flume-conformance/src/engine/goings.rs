@@ -44,6 +44,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_place_that_does_not_read_is_dropped_by_force,
         },
         Scenario {
+            name: "goings: a base place's fix that landed and then stops reading has landed on its base place",
+            cites: &["203"],
+            run: a_landed_fix_that_stops_reading_has_landed,
+        },
+        Scenario {
             name: "goings: a close whose end the store refuses is recorded after a retry began the next start",
             cites: &["77", "31"],
             run: a_closes_end_said_after_the_next_start,
@@ -357,6 +362,49 @@ fn a_place_that_does_not_read_is_dropped_by_force(_: &()) -> Outcome {
     ensure!(submitted.refusal().is_none(), "the submit: {submitted:?}");
     world.settle(&spring);
     ensure_eq!(world.queue.log.count("submit"), submits + 1, "the submits");
+    Ok(())
+}
+
+/// The landing of a base place's fix stands in its drive's store, and the fix
+/// stops reading before its base place is told.
+fn a_landed_fix_that_stops_reading_has_landed(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring_mended(&world, None)?;
+    world.commit("main", &["README.md"]);
+    forecast_conflict(&world, &[])?;
+    world.settle(&spring);
+    let held = world.held(&mend_fix(1)).ok_or("no fix")?;
+    let one = held.trace.ok_or("no trace")?.trace;
+    let commit = flume_fakes::commit(7);
+    let ended = Event::read(
+        "v10.PlaceEnded",
+        serde_json::json!({
+            "place_id": one,
+            "lease": null,
+            "launch_id": null,
+            "outcome": "landed",
+            "landed_revision": commit.0,
+            "branch_head": null,
+            "is_branch_kept": false,
+            "had_nothing_to_land": false,
+            "reason": null,
+            "cause": "0a".repeat(16),
+            "at": rfc3339_of(world.host.now()),
+        }),
+    );
+    let ended = ended.map_err(|why| why.to_string())?;
+    world.drive.commit_as_another_host(&[ended]);
+    let host = world.drives.host();
+    host.unreadable_place(&one, Some("an event of a later flume"));
+    world.settle(&spring);
+    let base = world.held(&spring).ok_or("no base place")?;
+    let due = FixEnded::Landed { commit };
+    ensure_eq!(base.fixes[0].ended, due, "how the fix ended");
+    ensure_eq!(
+        base.submission.waiting,
+        None,
+        "what the base place waits on"
+    );
     Ok(())
 }
 

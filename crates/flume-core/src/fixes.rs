@@ -768,18 +768,23 @@ impl Engine {
             self.launch_fix(id, fix.number, None);
             return true;
         }
-        // Its caller dropped it while it did not read, which its drive says.
+        // It landed before it stopped reading, or its caller dropped it since,
+        // which its drive says.
         let of = self.store.id_of(id);
         let unread = of.map(|of| self.store.facts_of(&fix_place(&of, fix.number)));
         if let Some(unread) = unread.and_then(Result::ok) {
-            if unread.facts.ended.is_some() {
+            if let Some(end) = &unread.facts.ended {
                 let of = FixOf {
                     place: id.clone(),
                     number: fix.number,
                     cause: fix.cause.clone(),
                 };
                 let short = unread.short();
-                let (ended, how) = (FixEnded::Dropped, "was dropped");
+                let landed = end.commit.as_ref().filter(|_| end.outcome == "landed");
+                let ended = landed.map_or(FixEnded::Dropped, |commit| FixEnded::Landed {
+                    commit: Revision::new(commit),
+                });
+                let how = "was dropped";
                 self.ask(
                     id,
                     FixOver {
