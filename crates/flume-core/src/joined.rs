@@ -635,6 +635,35 @@ impl Joined {
             .collect()
     }
 
+    /// Every offer that the last look at each drive's left, and why.
+    pub(crate) fn waiting_offers(&self) -> Vec<crate::WaitingOffer> {
+        let left = self.kept.takes_left.lock();
+        let left = left.unwrap_or_else(PoisonError::into_inner);
+        let of_drive = |(drive, left): (&String, &Vec<LeftTake>)| {
+            let drive = drive.clone();
+            let of = left.clone().into_iter();
+            of.map(move |(launch_id, lease, reason)| crate::WaitingOffer {
+                drive: drive.clone(),
+                launch_id,
+                lease,
+                reason,
+            })
+        };
+        left.iter().flat_map(of_drive).collect()
+    }
+
+    /// What the offer of the launch `launch` in the drive `drive` waits on,
+    /// with its lease, as the last look at the drive's offers left it.
+    pub(crate) fn left_of(&self, drive: &str, launch: &str) -> Vec<(i64, String)> {
+        let left = self.kept.takes_left.lock();
+        let left = left.unwrap_or_else(PoisonError::into_inner);
+        let of_drive = left.get(drive).into_iter().flatten();
+        of_drive
+            .filter(|(of, _, _)| of == launch)
+            .map(|(_, lease, words)| (*lease, words.clone()))
+            .collect()
+    }
+
     /// The place whose id is `id`, where this computer registers it. Or why
     /// its own store cannot be read.
     fn registered_as(&self, id: &str) -> Result<Option<Registered>, String> {

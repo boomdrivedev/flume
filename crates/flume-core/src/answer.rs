@@ -580,7 +580,8 @@ pub struct PlaceStatus {
     pub refused_acts: Vec<String>,
     /// What flume could not read, by what it is.
     pub cannot_read: Vec<String>,
-    /// Each end flume asked for that the agent did not take.
+    /// Each end flume asked for that the agent did not take, a make of the
+    /// place that was cut off, and what a newer lease of its launch waits on.
     pub failures: Vec<String>,
     /// The recipients of the place's ends, as its launch fixed them
     /// (a-launch-carries-its-callers-settings-holds-recipients-and-mark).
@@ -1459,6 +1460,19 @@ pub struct HostStatus {
     /// on, and why.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unread_places: Vec<UnreadPlace>,
+    /// Each offer of a launch that the last look at its drive left for a
+    /// later one, and why.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waiting_offers: Vec<WaitingOffer>,
+}
+
+/// An offer of planning's that this host left for a later look.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WaitingOffer {
+    pub drive: String,
+    pub launch_id: String,
+    pub lease: i64,
+    pub reason: String,
 }
 
 /// A place that the host registers and cannot read.
@@ -1566,6 +1580,7 @@ impl Default for HostStatus {
             undelivered: vec![],
             notes: vec![],
             unread_places: vec![],
+            waiting_offers: vec![],
         }
     }
 }

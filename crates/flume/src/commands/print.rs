@@ -2477,6 +2477,12 @@ fn host_lines(host: &HostStatus) -> Vec<String> {
     for UnreadPlace { place, reason } in &host.unread_places {
         lines.push(format!("  the place {place} cannot be read: {reason}"));
     }
+    for offer in &host.waiting_offers {
+        lines.push(format!(
+            "  lease {} of the launch {} waits: {}",
+            offer.lease, offer.launch_id, offer.reason
+        ));
+    }
     // Each drive's notes, after the host's queue
     // (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work).
     for notes in &host.notes {

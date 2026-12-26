@@ -89,6 +89,21 @@ fn landing_of<'a>(launch: &str, places: &'a [PlaceFacts]) -> Option<&'a EndedFac
         .find(|ended| ended.outcome == "landed")
 }
 
+/// What the worktree that holds `holds` holds, in words.
+fn holds_words(holds: &Holds) -> String {
+    let named = |what: &str, files: &[String]| {
+        (!files.is_empty()).then(|| format!("{what}: {}", files.join(", ")))
+    };
+    let lock = holds.lock.as_ref().map(|lock| format!("a lock: {lock}"));
+    let words = [
+        named("files changed and not committed", &holds.uncommitted),
+        named("files neither committed nor ignored", &holds.untracked),
+        lock,
+    ];
+    let words: Vec<String> = words.into_iter().flatten().collect();
+    format!("it holds {}", words.join("; "))
+}
+
 impl Engine {
     /// Decides each open offer of flume's store of the drive `of`, as the
     /// host `host`, which the `host.toml` that the drive's store syncs
@@ -157,7 +172,21 @@ impl Engine {
                 continue;
             }
             match self.offer_resolves(of, offer) {
-                Ok(()) => {
+                Ok(new) => {
+                    // The branch of a dropped place stays where its base lacks
+                    // a change of it, and no launch adopts it.
+                    let older = |place: &PlaceFacts| {
+                        let lease = place.lease.as_ref();
+                        lease.is_some_and(|of| of.launch == offer.launch && of.number < number)
+                    };
+                    if places.iter().any(older) && self.branch_stands(&new) {
+                        let words = format!(
+                            "the branch {} of an earlier place of the launch is kept in {}, and the launch would be refused while it stands",
+                            new.branch, new.repository
+                        );
+                        decided.left.push((offer.launch.clone(), number, words));
+                        continue;
+                    }
                     let place = self.new_id(32);
                     let take = lease_taken_event(
                         &offer.launch,
@@ -238,9 +267,10 @@ impl Engine {
     /// the place tidied
     /// (a-host-has-no-runner, a-launch-granted-again-starts-from-its-base).
     /// A place that this computer does not register is another host's, and
-    /// is left. False where a place cannot be read or dropped here, which is
-    /// said: the offer waits for a decision that drops it, so no new place is
-    /// launched beside one that stands.
+    /// is left. False while one cannot be read or dropped here, or stands
+    /// untidied, one with an end too, as where it holds files that are not
+    /// committed. The offer then waits for a decision that finds it gone, so
+    /// no new place is refused where the old one stands, and it says why.
     fn drop_replaced(
         &self,
         of: &str,
@@ -253,59 +283,87 @@ impl Engine {
             offer.launch, offer.lease
         );
         let mut clear = true;
-        for place in working_on(&offer.launch, places) {
-            if !place
-                .lease
-                .as_ref()
-                .is_some_and(|lease| lease.number < offer.lease)
-            {
+        for place in places {
+            let lease = place.lease.as_ref();
+            if !lease.is_some_and(|of| of.launch == offer.launch && of.number < offer.lease) {
                 continue;
             }
-            let id = match self.stands_here(of, &place.id) {
-                Ok(Some(held)) => held.place.id.clone(),
-                Ok(None) => continue,
-                Err(why) => {
-                    decided.left.push((
-                        offer.launch.clone(),
-                        offer.lease,
-                        format!("a place whose lease was replaced was not dropped: {why}"),
-                    ));
-                    clear = false;
-                    continue;
-                }
+            let waits = match self.drop_older(of, place, &words, decided) {
+                Ok(()) => self.untidied(of, &place.id),
+                Err(why) => Some(why),
             };
-            let answer = self.drop_for(&id, true, None, &words);
-            // A place in the making is dropped once it was made, so the newer
-            // lease is not taken beside it.
-            let makes = self.store.read(&id);
-            if makes.is_some_and(|read| matches!(read.state.phase, Phase::Making { .. })) {
-                decided.left.push((
-                    offer.launch.clone(),
-                    offer.lease,
-                    format!("the place {id}, whose lease was replaced, is still being made"),
-                ));
+            if let Some(why) = waits {
+                decided.left.push((offer.launch.clone(), offer.lease, why));
                 clear = false;
-                continue;
-            }
-            match answer.refusal() {
-                None => {
-                    self.log(&format!(
-                        "dropped the place {id}: planning offers its launch {} at lease {}",
-                        offer.launch, offer.lease
-                    ));
-                    decided.dropped.push(place.id.clone());
-                }
-                Some(why) => {
-                    decided.left.push((
-                        offer.launch.clone(),
-                        offer.lease,
-                        format!("the place {id}, whose lease was replaced, was not dropped: {why}"),
-                    ));
-                    clear = false;
-                }
             }
         }
         clear
+    }
+
+    /// Drops `place`, whose lease was replaced, where it stands here with its
+    /// work not over, for `words`. Or why it was not dropped.
+    fn drop_older(
+        &self,
+        of: &str,
+        place: &PlaceFacts,
+        words: &str,
+        decided: &mut OffersDecided,
+    ) -> Result<(), String> {
+        if place.ended.is_some() {
+            return Ok(());
+        }
+        let held = self
+            .stands_here(of, &place.id)
+            .map_err(|why| format!("a place whose lease was replaced was not dropped: {why}"))?;
+        let Some(held) = held else {
+            return Ok(());
+        };
+        let id = held.place.id.clone();
+        let answer = self.drop_for(&id, true, None, words);
+        // A place in the making is dropped once it was made, so the newer
+        // lease is not taken beside it.
+        let makes = self.store.read(&id);
+        if makes.is_some_and(|read| matches!(read.state.phase, Phase::Making { .. })) {
+            return Err(format!(
+                "the place {id}, whose lease was replaced, is still being made"
+            ));
+        }
+        if let Some(why) = answer.refusal() {
+            return Err(format!(
+                "the place {id}, whose lease was replaced, was not dropped: {why}"
+            ));
+        }
+        self.log(&format!("dropped the place {id}: {words}"));
+        decided.dropped.push(place.id.clone());
+        Ok(())
+    }
+
+    /// Why the place `id` of the drive `of`, whose work is over, still stands
+    /// at its location; none where it is tidied or not here.
+    fn untidied(&self, of: &str, id: &str) -> Option<String> {
+        let held = match self.held_here(of, id) {
+            Ok(held) => held?,
+            Err(why) => return Some(why),
+        };
+        let kept = match &held.phase {
+            Phase::Tidied { .. } => return None,
+            Phase::Over { kept, .. } => kept.as_ref(),
+            _ => None,
+        };
+        let why = match kept {
+            Some(Kept::Holds { holds }) => holds_words(holds),
+            Some(Kept::Teardown { step, words }) => {
+                format!("its teardown failed at {step}: {words}")
+            }
+            Some(Kept::Unreadable { reason }) => format!("it cannot be read: {reason}"),
+            Some(Kept::AgentLive { identity }) => format!("its agent {identity} runs"),
+            Some(Kept::SessionRuns { .. }) => "a process runs its conversation".into(),
+            None => "it is not removed yet".into(),
+        };
+        Some(format!(
+            "an earlier place of the launch still stands at {}: {why}",
+            held.place.location
+        ))
     }
 
     /// Drops each place of this host's in the drive `of` that `places`, the
@@ -685,13 +743,32 @@ impl Engine {
     /// default branch as every launch does
     /// (a-host-fetches-only-for-an-act-even-under-load,
     /// flumes-reads-start-no-git-process).
-    fn offer_resolves(&self, of: &str, offer: &OfferFacts) -> Result<(), Lacking> {
+    fn offer_resolves(&self, of: &str, offer: &OfferFacts) -> Result<PlaceRecord, Lacking> {
         let launch = self.offered_launch(of, offer, Resolving::Offered)?;
         let resolution =
             self.resolve_launch(&launch, None, None, None, None, Resolving::Offered)?;
         match self.room_lacking(&resolution.held.place) {
             Some(lacking) => Err(lacking),
-            None => Ok(()),
+            None => Ok(resolution.held.place),
+        }
+    }
+
+    /// Whether the branch of `place`, a place not made yet, stands: a base
+    /// place's where its merge queue holds it.
+    fn branch_stands(&self, place: &PlaceRecord) -> bool {
+        if place.branch.is_empty() {
+            return false;
+        }
+        let queue = self.bound(place).ok().and_then(|bound| bound.merge_queue);
+        match queue.filter(|_| crate::base::base_place(&place.kind)) {
+            Some(queue) => matches!(
+                queue.base_held(&place.repository, &place.branch),
+                BaseRevision::At { .. }
+            ),
+            None => self
+                .history
+                .head(&place.repository, &place.branch)
+                .is_some(),
         }
     }
 

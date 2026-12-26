@@ -12,6 +12,30 @@ flume SHALL refuse an offer whose `hold_submission` is true, with the words that
 
 ## MODIFIED Requirements
 
+### Requirement: A replaced lease drops its place
+
+Where the store's settled order offers a place's launch at a newer lease's number, flume host SHALL drop the place as a drop does, committing its `PlaceEnded` `dropped` under its own lease first (`a-host-has-no-runner`, `a-launch-granted-again-starts-from-its-base`). While an older place of the launch cannot be dropped or stands untidied, or its branch is kept, flume host SHALL leave the newer lease, and SHALL say in its log and in status what it waits on.
+
+#### Scenario: An offer at the next number
+
+- **WHEN** the engine scenario `a_replaced_lease_drops_its_place` launches a place from a take of lease 1, then brings an offer of the same launch at lease 2 and settles
+- **THEN** the store holds the place ended `dropped` under lease 1, before any take of lease 2, and its agent is ended and its place removed as a drop removes them
+
+#### Scenario: An old place that holds files
+
+- **WHEN** the engine scenario `a_newer_lease_waits_for_an_old_place_with_files` offers a launch at lease 2 while its place holds a file that is not committed, with its end and without, and then the file goes
+- **THEN** lease 2 is not taken while the place stands, its status names the folder and the file, and the launch is launched once the place is gone
+
+#### Scenario: An old place that had commits
+
+- **WHEN** the engine scenario `a_newer_lease_waits_for_a_kept_branch` offers a launch at lease 2 whose place at lease 1 committed work that its base lacks, and then the branch goes
+- **THEN** the old place is dropped and tidied and its branch is kept, lease 2 waits and status names the branch and the launch, and the launch is launched once the branch is gone
+
+#### Scenario: A place on the old one's branch that does not read
+
+- **WHEN** the engine scenario `a_newer_lease_waits_for_a_place_that_does_not_read` offers the launch of a base place again while a place on its branch does not read, and a caller then drops that place by force
+- **THEN** the base place stands and lease 2 waits, and it is taken after the forced drop
+
 ### Requirement: A place from an offer runs the offer's launch under its lease
 
 A place launched from a take SHALL have the take's place id and run in the host's clone of the offer's repository, in the offer's drive, with the offer's kind, name, brief, base, stream, priority and intent, where the offer gives each. Its `PlaceLaunched` and each later event of the place SHALL name the lease (`each-leased-event-names-its-lease-and-each-act-runs-once`, `a-places-drive-is-the-one-its-launch-names`).

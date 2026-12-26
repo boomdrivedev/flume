@@ -148,6 +148,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_replaced_lease_drops_its_place,
         },
         Scenario {
+            name: "launch offers: a newer lease waits while the branch of an older place of its launch is kept with its commits, and is launched once the branch is gone",
+            cites: &["52", "81"],
+            run: a_newer_lease_waits_for_a_kept_branch,
+        },
+        Scenario {
+            name: "launch offers: a newer lease waits while an older place of its launch stands with files not committed, says so in status, and is launched once they are gone",
+            cites: &["52", "81"],
+            run: a_newer_lease_waits_for_an_old_place_with_files,
+        },
+        Scenario {
             name: "launch offers: An offer's priority and a role's: an offer at priority 4, taken and settled, launches its place at 4, which status gives from an offer",
             cites: &["56", "70"],
             run: an_offers_priority_from_the_offer,
@@ -1207,6 +1217,101 @@ fn a_place_past_its_leases_expiry_submits_nothing(_: &()) -> Outcome {
         1,
         "the submissions once renewed"
     );
+    Ok(())
+}
+
+/// launch-offers' "An old place that holds files".
+fn a_newer_lease_waits_for_an_old_place_with_files(_: &()) -> Outcome {
+    for ended in [false, true] {
+        let world = World::new();
+        world.keep_clone();
+        let offer = Offer::new("launch-a", 1, half_an_hour(&world));
+        let id = launched_from(&world, &offer)?;
+        let holds = Holds {
+            uncommitted: vec!["notes.md".into()],
+            ..Holds::default()
+        };
+        world.place.set_holds(&id.0, holds);
+        if ended {
+            let dropped = world.engine().drop_place(&id, true);
+            ensure!(dropped.refusal().is_none(), "the drop: {dropped:?}");
+        }
+        world.bring_offer(&Offer {
+            lease: 2,
+            expires_at: half_an_hour(&world),
+            ..offer
+        });
+        for _ in 0..2 {
+            let decided = world.decide_offers()?;
+            world.offers_drive().settle();
+            ensure!(decided.taken.is_empty(), "taken beside it: {decided:?}");
+            let why = &decided.left.first().ok_or("nothing was left")?.2;
+            ensure!(why.contains(&id.0) && why.contains("notes.md"), "{why}");
+        }
+        let failures = world.status(&id)?.failures;
+        ensure!(
+            failures
+                .iter()
+                .any(|of| of.contains("lease 2") && of.contains("notes.md")),
+            "status says not what waits: {failures:?}"
+        );
+        ensure!(world.place.exists(&id.0), "the files went");
+
+        world.place.set_holds(&id.0, Holds::default());
+        world.engine().settle(None);
+        let mut launched = 0;
+        for _ in 0..4 {
+            launched += world.decide_offers()?.launched.len();
+            world.offers_drive().settle();
+        }
+        ensure_eq!(launched, 1, "the places launched at lease 2");
+    }
+    Ok(())
+}
+
+/// launch-offers' "An old place that had commits".
+fn a_newer_lease_waits_for_a_kept_branch(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_clone();
+    let offer = Offer::new("launch-a", 1, half_an_hour(&world));
+    let id = launched_from(&world, &offer)?;
+    let branch = "fix/store-drives";
+    world.commit(branch, &["mend.rs"]);
+    world.bring_offer(&Offer {
+        lease: 2,
+        expires_at: half_an_hour(&world),
+        ..offer
+    });
+    let mut refused = vec![];
+    for _ in 0..4 {
+        let decided = world.decide_offers()?;
+        world.offers_drive().settle();
+        world.engine().settle(None);
+        refused.extend(decided.refused);
+        let why = decided.left.first().map(|of| of.2.clone());
+        let named = why.clone().is_some_and(|why| why.contains(branch));
+        ensure!(named, "what waits: {why:?}; refused: {refused:?}");
+    }
+    ensure!(refused.is_empty(), "the launch was lost: {refused:?}");
+    let waiting = match world.engine().status(None) {
+        flume_core::Answer::Status { host, .. } => host.waiting_offers,
+        other => return Err(format!("status answered {other:?}")),
+    };
+    let named = |of: &flume_core::WaitingOffer| {
+        of.lease == 2 && of.launch_id == "launch-a" && of.reason.contains(branch)
+    };
+    ensure!(waiting.iter().any(named), "status says not: {waiting:?}");
+    ensure!(!world.place.exists(&id.0), "the old place stands");
+    let head = world.git.branch_head(REPOSITORY, branch);
+    ensure!(head.is_some(), "the branch went with its commit");
+
+    world.git.delete_branch(REPOSITORY, branch);
+    let mut launched = 0;
+    for _ in 0..4 {
+        launched += world.decide_offers()?.launched.len();
+        world.offers_drive().settle();
+    }
+    ensure_eq!(launched, 1, "the places launched at lease 2");
     Ok(())
 }
 

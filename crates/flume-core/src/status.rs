@@ -419,6 +419,15 @@ impl Engine {
         let with_start = current
             .filter(|index| held.stages[*index].start.is_some() && !held.declared(*index).talk());
         let base = base_place(&place.kind);
+        let mut failures = held.failures.clone();
+        // The newer lease of its launch that waits for the place to go.
+        if let Some(launch) = &place.launch_id {
+            for (lease, words) in self.store.left_of(&place.drive, launch) {
+                failures.push(format!(
+                    "lease {lease} of the launch {launch} waits: {words}"
+                ));
+            }
+        }
         let facts = bound
             .as_ref()
             .filter(|_| read_facts && !base)
@@ -726,7 +735,7 @@ impl Engine {
             submission,
             refused_acts,
             cannot_read,
-            failures: held.failures.clone(),
+            failures,
             recipients: place.recipients.clone(),
             recipients_from: place.recipients_from.clone(),
             waiting_on: waiting.as_ref().map(|waiting| waiting.on.clone()),
