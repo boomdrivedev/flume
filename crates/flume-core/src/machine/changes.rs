@@ -676,7 +676,7 @@ fn outcomes(turn: &mut Turn, next: &HeldState) {
     // end alone counts it.
     let refused = match &ours.verdict {
         Some(Verdict::Refused { reason }) if ours.id.is_none() && ours.request.is_none() => {
-            Some(reason.as_str()).filter(|_| counted)
+            counted.then_some(reason.as_str())
         }
         _ => None,
     };
@@ -742,7 +742,7 @@ fn outcomes(turn: &mut Turn, next: &HeldState) {
     let counted = take.takes > turn.take.takes;
     let refused = match &take.verdict {
         Some(Verdict::Refused { reason }) if take.id.is_none() && take.request.is_none() => {
-            Some(reason.as_str()).filter(|_| counted)
+            counted.then_some(reason.as_str())
         }
         _ => None,
     };

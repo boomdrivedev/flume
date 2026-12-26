@@ -2179,6 +2179,7 @@ impl Engine {
                 made: answering.made.clone(),
                 stage: Some(index),
                 words: None,
+                by: answering.by.clone(),
                 forced: force,
                 answer: None,
                 wait: None,
