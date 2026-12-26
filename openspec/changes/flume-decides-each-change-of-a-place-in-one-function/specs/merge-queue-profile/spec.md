@@ -42,3 +42,17 @@ Where the merge queue has a submission's number for another commit than the bran
 
 - **WHEN** the test `a_commit_after_a_cut_off_submit_is_submitted_under_the_next_number` stops flume host after the merge queue made a submit's entry, adds a commit to the branch, and starts flume host again, once with the entry queued and once with it landed
 - **THEN** the submits carry the numbers 1, 1 and 2, the place's submission has the new commit, `SubmissionQueued` holds 2, and the place is live
+
+### Requirement: A cut-off submit's entry waits for a head that cannot be read
+
+While the branch's head cannot be read, flume SHALL submit nothing and end nothing for an entry that a cut-off submit made, and SHALL read both again at the next settle. A base place's branch that its remote no longer holds has no later commit.
+
+#### Scenario: The head unread after a submit that a stop cut off
+
+- **WHEN** the engine's scenario "submit: the landing of a submit that a stop cut off" adds a commit after such a submit, whose entry has landed, and settles three times while git gives no head of the branch, then once it does
+- **THEN** the place stays live with nothing submitted while the head is unread, and the next settle submits the new commit
+
+#### Scenario: A base place's branch gone after its landing
+
+- **WHEN** the engine's scenario "submit: a base place's landing after a submit that a stop cut off" settles three times with the branch in no copy of the host's while the fetcher refuses it, then once with the remote holding it no more
+- **THEN** the base place stays live while the branch cannot be read, and the next settle ends it landed with no other submit

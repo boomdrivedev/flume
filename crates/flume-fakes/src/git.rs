@@ -44,6 +44,8 @@ struct GitState {
     copies: BTreeMap<(String, String, String), Revision>,
     /// The commits whose files no read gives.
     unread: BTreeSet<Revision>,
+    /// The branches whose head no read of the core's gives.
+    heads_unread: BTreeSet<(String, String)>,
 }
 
 /// A remote's branches, or why a fetch of it fails.
@@ -224,6 +226,17 @@ impl FakeGit {
     /// The files of `commit` made such that no read gives them.
     pub fn files_unread(&self, commit: &Revision) {
         lock(&self.state).unread.insert(commit.clone());
+    }
+
+    /// Whether no read of the core's gives the head of `branch`, as git that
+    /// cannot be read now.
+    pub fn head_unread(&self, repository: &str, branch: &str, unread: bool) {
+        let mut state = lock(&self.state);
+        let key = (repository.to_string(), branch.to_string());
+        match unread {
+            true => state.heads_unread.insert(key),
+            false => state.heads_unread.remove(&key),
+        };
     }
 
     /// `branch` made to point at `revision`, made or moved.
@@ -515,6 +528,9 @@ impl FakeGit {
     fn read_head(&self, repository: &str, branch: &str) -> Option<Revision> {
         let mut state = lock(&self.state);
         let key = (repository.to_string(), branch.to_string());
+        if state.heads_unread.contains(&key) {
+            return None;
+        }
         let head = state.branches.get(&key).cloned();
         if let Some((reads, revision)) = state.moves.remove(&key) {
             if reads <= 1 {

@@ -810,9 +810,9 @@ impl Engine {
     /// that flume host's end cut off goes on from
     /// the records: an entry of the place's there, which the cut-off submit
     /// made, becomes the place's submission, and nothing is submitted;
-    /// where there is none, the place is submitted again; and where they
-    /// cannot be read, nothing is done, and the next settle reads them
-    /// again
+    /// where there is none, the place is submitted again; and where they,
+    /// or the head that the entry is compared with, cannot be read, nothing
+    /// is done, and the next settle reads them again
     /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
     ///
     /// The error is why nothing was submitted, or the store's words where
@@ -885,13 +885,19 @@ impl Engine {
             .filter(|newest| held.submission.before.as_ref() != Some(&newest.id));
         // A submit that a stop cut off made an entry of the head as it was.
         // Work committed since is in no entry, so that one stands neither
-        // for the place's submission nor for the end of its work.
-        let outdated = cut_off
-            && own.as_ref().is_some_and(|own| {
-                let made_at = own.head.as_ref();
-                let now = self.head_held(&held.place, queue.as_ref());
-                made_at.is_some_and(|made_at| now.is_some_and(|now| now != *made_at))
-            });
+        // for the place's submission nor for the end of its work. While the
+        // head cannot be read, nobody knows which it is, and nothing is done.
+        let made_at = own.as_ref().and_then(|own| own.head.as_ref());
+        let outdated = match made_at.filter(|_| cut_off) {
+            Some(made_at) => self
+                .head_held(&held.place, queue.as_ref())
+                .map_err(|reason| {
+                    let branch = &held.place.branch;
+                    unread(format!("the head of {branch} could not be read: {reason}"))
+                })?
+                .is_some_and(|now| now != *made_at),
+            None => false,
+        };
         if let Some(commit) = own
             .as_ref()
             .and_then(|own| landed_on(own, &held.place.base))
@@ -1055,12 +1061,37 @@ impl Engine {
     }
 
     /// The head of `place`'s branch, as the host's copy holds it: a base
-    /// place's where its merge queue says it lives; none where it cannot be
-    /// read.
-    fn head_held(&self, place: &PlaceRecord, queue: &dyn MergeQueue) -> Option<Revision> {
-        match base_place(&place.kind) {
-            true => self.base_place_held(place, queue).ok(),
-            false => self.history.head(&place.repository, &place.branch),
+    /// place's where its merge queue says it lives, or why it cannot be read.
+    /// A base place's branch can be gone from its remote once it landed, which
+    /// the copy cannot tell from a failed read. So the remote is asked where
+    /// the copy gives none, and none is answered where it lacks the branch.
+    /// The branch of any other place is checked out in its worktree.
+    fn head_held(
+        &self,
+        place: &PlaceRecord,
+        queue: &dyn MergeQueue,
+    ) -> Result<Option<Revision>, String> {
+        let (repository, branch) = (&place.repository, &place.branch);
+        if !base_place(&place.kind) {
+            let head = self.history.head(repository, branch);
+            let words = || format!("git gives no commit of it in {repository}");
+            return head.map(Some).ok_or_else(words);
+        }
+        let reason = match self.base_place_held(place, queue) {
+            Ok(head) => return Ok(Some(head)),
+            Err(reason) => reason,
+        };
+        let BaseLives::Remote { remote } = queue.base_lives(repository, branch) else {
+            return Err(reason);
+        };
+        let head = self
+            .fetcher()?
+            .head(repository, &remote, branch, HeadFor::Submit);
+        match head {
+            RemoteHead::At { revision } => Ok(Some(revision)),
+            RemoteHead::Lacks => Ok(None),
+            RemoteHead::NoRemote => Err(reason),
+            RemoteHead::Refused { reason } => Err(reason),
         }
     }
 

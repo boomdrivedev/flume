@@ -166,6 +166,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_submit_cut_off,
         },
         Scenario {
+            name: "submit: the landing of a submit that a stop cut off ends nothing while the head of its place's branch cannot be read, and the commit made since is submitted once it can",
+            cites: &["124", "120", "77"],
+            run: a_cut_off_landing_with_the_head_unread,
+        },
+        Scenario {
             name: "submit: an entry the merge queue gives back stays the place's submission",
             cites: &["124", "111", "117"],
             run: an_entry_given_back,
@@ -1014,6 +1019,41 @@ fn a_submit_cut_off(_: &()) -> Outcome {
         "its submits, its mark and its verdict"
     );
     ensure_eq!(ours.waiting, None, "its wait on its caller");
+    Ok(())
+}
+
+/// merge-queue-profile's "The head unread after a submit that a stop cut
+/// off".
+fn a_cut_off_landing_with_the_head_unread(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    deliver_fix(&world, &id);
+    stopped_at_its_submit(&world, &id, true)?;
+    world.queue.decide(REPOSITORY, "fix/one", Plan::Land);
+    let head = world.commit("fix/one", &["src/later.rs"]);
+    world.queue.plan_submits(vec![Plan::Hold]);
+    world.git.head_unread(REPOSITORY, "fix/one", true);
+    for _ in 0..3 {
+        world.settle(&id);
+        let held = world.held(&id).ok_or("the place ended, its head unread")?;
+        ensure_eq!(held.phase, Phase::Live, "the place, its head unread");
+        world.host.advance(60);
+    }
+    ensure_eq!(world.queue.log.count("submit"), 1, "the submits meanwhile");
+
+    world.git.head_unread(REPOSITORY, "fix/one", false);
+    world.settle(&id);
+    let held = world.held(&id).ok_or("the landing ended the place")?;
+    let entries = world.queue.submissions(REPOSITORY, "fix/one");
+    let own = entries
+        .iter()
+        .find(|of| Some(&of.id) == held.submission.id.as_ref());
+    ensure_eq!(entries.len(), 2, "the entries");
+    ensure_eq!(
+        own.and_then(|own| own.head.clone()),
+        Some(head),
+        "its commit"
+    );
     Ok(())
 }
 

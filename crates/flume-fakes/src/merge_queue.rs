@@ -6,7 +6,7 @@ use flume_seams::{
     Submission, SubmissionOf, SubmissionOutcome, SubmissionRead, SubmissionState, SubmitHead,
     Submitted, WorktreeClaimed, WorktreeReleased,
 };
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -263,6 +263,8 @@ struct Whole {
 #[derive(Default)]
 struct QueueState {
     bases: BTreeMap<(String, String), BaseRevision>,
+    /// The bases that the host's copy lacks, wherever they live.
+    copy_lacks: BTreeSet<(String, String)>,
     submits: VecDeque<Plan>,
     /// The place each submit was given, in order, its drive among it.
     given: Vec<PlaceRef>,
@@ -374,6 +376,12 @@ impl FakeMergeQueue {
         lock(&self.state)
             .bases
             .insert((repository.into(), base.into()), held);
+    }
+
+    /// The host's copy holds no `base`, which its remote may still hold.
+    pub fn copy_lacks(&self, repository: &str, base: &str) {
+        let key = (repository.into(), base.into());
+        lock(&self.state).copy_lacks.insert(key);
     }
 
     /// Where `base` lives, as `base_lives` and `base_held` answer it: at
@@ -1167,6 +1175,12 @@ impl FakeMergeQueue {
 
     /// Where `base`'s revision is, as `base_held` answers it, unlogged.
     fn where_base(&self, repository: &str, base: &str) -> BaseRevision {
+        let key = (repository.to_string(), base.to_string());
+        if lock(&self.state).copy_lacks.contains(&key) {
+            return BaseRevision::Refused {
+                reason: format!("the host's copy of {repository} holds no {base}"),
+            };
+        }
         if let Some(answer) = lock(&self.state)
             .bases
             .get(&(repository.to_string(), base.to_string()))

@@ -338,6 +338,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_take_cut_off,
         },
         Scenario {
+            name: "submit: a base place's landing after a submit that a stop cut off, its branch in no copy of the host's: it waits while the fetcher refuses the branch, and ends the place where the remote holds the branch no more",
+            cites: &["124", "120", "77"],
+            run: a_cut_off_landing_whose_branch_is_gone,
+        },
+        Scenario {
             name: "base places: a take held under test is read open by the settle after it, landed by the settle after the merge queue lands it, and the next settle acts on nothing, no inbox asked for the base place",
             cites: &["99", "133", "212"],
             run: a_take_read_under_test_then_landed,
@@ -3280,6 +3285,47 @@ fn a_take_cut_off(_: &()) -> Outcome {
         );
         ensure_eq!(takes(&world).len(), 1, "takes given");
     }
+    Ok(())
+}
+
+/// merge-queue-profile's "A base place's branch gone after its landing".
+fn a_cut_off_landing_whose_branch_is_gone(_: &()) -> Outcome {
+    const STOPPED: &str = "submit: flume host stops";
+    let world = World::new();
+    let id = spring(&world)?;
+    world.commit("train/spring", &["src/spring.rs"]);
+    world.base_on_the_queues_remote("train/spring")?;
+    world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
+    world.queue.halted_makes_its_entry(true);
+    world.queue.hold_submits().halt(STOPPED);
+    let words = halted(|| {
+        world
+            .engine()
+            .retry(&id, flume_core::Retry::Submission, None, false)
+    })?;
+    ensure_eq!(words, STOPPED, "the words the submit ended with");
+    world.restart_after_a_halt();
+    world
+        .queue
+        .decide(REPOSITORY, "train/spring", flume_fakes::Plan::Land);
+    world.queue.copy_lacks(REPOSITORY, "train/spring");
+    let remote = flume_fakes::QUEUE_REMOTE;
+    world
+        .fetcher
+        .refuse(REPOSITORY, remote, "the fetcher is away");
+    for _ in 0..3 {
+        world.settle(&id);
+        ensure!(world.held(&id).is_some(), "it ended, its branch unread");
+        world.host.advance(60);
+    }
+
+    world.fetcher.answer(REPOSITORY, remote);
+    world
+        .git
+        .drop_remote_branch(REPOSITORY, remote, "train/spring");
+    world.settle(&id);
+    ensure!(world.held(&id).is_none(), "the landed base place is kept");
+    ensure_eq!(world.queue.log.count("submit"), 1, "the submits");
     Ok(())
 }
 
