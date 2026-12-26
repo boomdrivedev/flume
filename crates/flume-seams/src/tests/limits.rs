@@ -312,8 +312,8 @@ fn numbers_and_times_stay_within_their_bounds() {
 fn what_is_read_back_is_held_to_the_form_too() {
     assert_eq!(serde_json::from_str::<Name>("\"a\"").expect("a name"), "a");
     assert!(serde_json::from_str::<Name>("\"/a\"").is_err());
-    assert!(serde_json::from_str::<List<u8>>(&format!("{:?}", vec![0; 512])).is_ok());
-    assert!(serde_json::from_str::<List<u8>>(&format!("{:?}", vec![0; 513])).is_err());
+    assert!(serde_json::from_str::<List<u8>>(&format!("{:?}", vec![0; 500])).is_ok());
+    assert!(serde_json::from_str::<List<u8>>(&format!("{:?}", vec![0; 501])).is_err());
     assert!(serde_json::from_str::<Priority>("9007199254740992").is_err());
     assert!(serde_json::from_str::<Words>("\"see /home/someone/a.txt\"").is_err());
     assert!(serde_json::from_str::<Words>(&format!("{:?}", long(8001))).is_err());
