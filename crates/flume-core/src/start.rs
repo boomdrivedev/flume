@@ -410,7 +410,7 @@ impl Engine {
 
     /// The identity of the stage's next start, its repository named by
     /// its id: a fresh run numbered one past the stage's last start in the
-    /// held document, from 1. A run that flume's store took while its
+    /// held state, from 1. A run that flume's store took while its
     /// start's write did not land is numbered again so, and committed again
     /// as a repeat (a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone).
     pub(crate) fn next_identity(&self, held: &HeldState, index: usize) -> Identity {

@@ -1249,7 +1249,7 @@ fn the_runs_words(_: &()) -> Outcome {
         .map(|session| session.command)
         .unwrap_or_default();
     for text in ["\"level\"", "patch", "weir\"]"] {
-        ensure!(!document.contains(text), "the held document holds {text}");
+        ensure!(!document.contains(text), "the held state holds {text}");
         ensure!(
             prompts.iter().all(|prompt| !prompt.contains(text)),
             "a prompt holds {text}"
@@ -1293,7 +1293,7 @@ fn parameters_kept_whole(_: &()) -> Outcome {
     for line in text.lines() {
         ensure!(
             !document.contains(line),
-            "the held document holds the parameters' line {line:?}"
+            "the held state holds the parameters' line {line:?}"
         );
     }
     Ok(())

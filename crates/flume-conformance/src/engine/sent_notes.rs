@@ -1079,7 +1079,7 @@ fn a_launch_made_before_its_owed_entry_was_cleared(_: &()) -> Outcome {
     if let Some(version) = world.store.versioned(&id).map(|read| read.version) {
         world.store.write(&id, Some(version), None);
     }
-    ensure!(world.held(&id).is_none(), "the place's document stands");
+    ensure!(world.held(&id).is_none(), "the place's held state stands");
     ensure!(
         world.drive.places().is_ok_and(|places| places
             .iter()

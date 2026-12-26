@@ -113,13 +113,13 @@ pub const LOCAL_DRIVE: &str = "local";
 /// a-hosts-own-bookkeeping-stays-apart-from-every-drive).
 pub const HOST_STORE: &str = "host";
 
-/// The drive `local`, which a place's document that names no drive reads
-/// as (a-places-drive-is-the-one-its-launch-names).
+/// The drive `local`, which the held state of a place that names no drive
+/// reads as (a-places-drive-is-the-one-its-launch-names).
 pub fn local_drive() -> String {
     LOCAL_DRIVE.to_string()
 }
 
-/// Whether `drive` is `local`, which a place's document does not write.
+/// Whether `drive` is `local`, which a place's held state leaves out as JSON.
 pub fn is_local_drive(drive: &str) -> bool {
     drive == LOCAL_DRIVE
 }

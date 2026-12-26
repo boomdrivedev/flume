@@ -1351,7 +1351,7 @@ fn a_notice_confirmed_once_told(_: &()) -> Outcome {
     let owed = || world.queue.pending(&location).len();
     let told = vec!["branch-held/main/100".to_string()];
 
-    // Neither flume's store nor the place's document takes a write.
+    // Neither flume's store nor the place's held state takes a write.
     world.store.refuse_writes_of(&id, true);
     world
         .drive

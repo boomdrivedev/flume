@@ -446,9 +446,11 @@ fn a_start_of_an_agent(_: &()) -> Outcome {
     });
     fix_begun(&world, "one")?;
     let seen = seen.lock().expect("the events").clone();
-    one_at(&seen, "the run's start, as the terminal is asked", |event| {
-        event.name() == STAGE_STARTED
-    })?;
+    one_at(
+        &seen,
+        "the run's start, as the terminal is asked",
+        |event| event.name() == STAGE_STARTED,
+    )?;
     let opening = acts(&seen, "open_agent");
     ensure!(
         opening.len() == 1 && opening[0].ended.is_none(),
@@ -552,9 +554,10 @@ fn an_open_that_may_have_run(_: &()) -> Outcome {
     // A launch that is cut off leaves no place, so a retry opens the agent.
     let id = fix_begun(&world, "one")?;
     let opened = world.terminal.log.count("open");
-    world
-        .terminal
-        .set_state(&World::identity("fix", "one", "code", 1), AgentState::Stopped);
+    world.terminal.set_state(
+        &World::identity("fix", "one", "code", 1),
+        AgentState::Stopped,
+    );
     world.settle(&id);
     world
         .drive

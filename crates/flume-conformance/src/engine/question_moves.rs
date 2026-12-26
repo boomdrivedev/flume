@@ -783,7 +783,7 @@ fn a_move_read_again(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The moves a document of the place `id` records done, by their ids.
+/// The moves the held state of the place `id` records done, by their ids.
 fn recorded(world: &World, id: &PlaceId) -> Vec<String> {
     world
         .held(id)

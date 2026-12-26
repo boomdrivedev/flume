@@ -2091,7 +2091,10 @@ fn two_settles_at_once(world: &World, id: &PlaceId) -> Outcome {
         *seen.lock().unwrap() = Some((before, version()));
     });
     world.settle(id);
-    let met = met.lock().unwrap().ok_or("the first settle wrote nothing")?;
+    let met = met
+        .lock()
+        .unwrap()
+        .ok_or("the first settle wrote nothing")?;
     ensure!(
         met.0 != met.1,
         "the second settle wrote nothing beside the first's write: {met:?}"
@@ -2304,7 +2307,7 @@ fn a_fix_runs_unattended(_: &()) -> Outcome {
         world.host.advance(30);
         world.engine().settle_every(30);
     }
-    ensure!(world.held(&id).is_none(), "the place's document stands");
+    ensure!(world.held(&id).is_none(), "the place's held state stands");
     ensure!(!world.place.exists(&id.0), "the place's worktree stands");
     ensure!(
         world.queue.log.count("submit") == 1,

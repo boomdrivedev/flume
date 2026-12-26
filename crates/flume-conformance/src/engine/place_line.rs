@@ -405,6 +405,7 @@ fn nothing_called_and_nothing_written(_: &()) -> Outcome {
     world.queue.log.clear();
     world.host.log.clear();
     world.store.log.clear();
+    let written = world.written();
     let line = line(&world, &id)?;
     ensure_eq!(line.state.as_str(), "working", "the state");
     ensure_eq!(
@@ -432,6 +433,7 @@ fn nothing_called_and_nothing_written(_: &()) -> Outcome {
         "the store was asked more than a read: {:?}",
         world.store.log.calls()
     );
+    ensure_eq!(world.written(), written, "what the line wrote");
     ensure_eq!(version(&world), before, "the place's version");
     Ok(())
 }

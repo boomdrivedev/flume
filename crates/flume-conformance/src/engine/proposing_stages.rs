@@ -1061,7 +1061,7 @@ pub fn over_end(world: &World, id: &PlaceId) -> Result<(String, Option<String>),
         .into_iter()
         .filter_map(|place| world.held(&place))
         .find(|held| held.place.location == id.0 && held.phase != Phase::Live)
-        .ok_or("no document of the place over")?;
+        .ok_or("no held state of the place over")?;
     let outcome = world
         .ended(&held)
         .ok_or("flume's store holds no end of the place")?;

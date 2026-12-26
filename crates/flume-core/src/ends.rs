@@ -471,7 +471,7 @@ fn take_words(take: u32, verdict: &Verdict) -> String {
 }
 
 impl Engine {
-    /// The document of a place whose worktree and branch are gone, kept
+    /// The held state of a place whose worktree and branch are gone, kept
     /// apart from a live place's under its id and the tidy's time while
     /// an end of it stands pending, naming the recipients it waits on, or
     /// while it records a member's move or a live control whose answer
@@ -515,11 +515,10 @@ impl Engine {
         }
     }
 
-    /// A tidied place's document: removed once no end of it stands
+    /// A tidied place's held state: let go of once no end of it stands
     /// pending, as each store reads it, and it records no member's move
     /// and no live control, and otherwise kept naming the recipients it
-    /// waits on, so a document
-    /// whose store cannot be read stays; true when it changed something.
+    /// waits on, so one whose store cannot be read stays; true when it changed something.
     /// The store's log keeps every delivery of its ends
     /// (flume-host-does-a-members-move-once-while-its-question-takes-it,
     /// a-prune-keeps-each-readers-position-and-the-logs-last-number).

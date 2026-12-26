@@ -4638,7 +4638,7 @@ fn the_preview_of_a_stage_on_the_strategys_pick(_: &()) -> Outcome {
     other.stop_short_as("to stop short, tell `other` so");
     let id = of_the_surfaces(&world, "pair", "a")?;
     world.store.log.clear();
-    let records = world.drives.host().records().len();
+    let before = world.written();
     let text = match world.engine().prompt(&id, "review") {
         Answer::Prompt { text, .. } => text,
         other => return Err(format!("the prompt answered {other:?}")),
@@ -4653,16 +4653,12 @@ fn the_preview_of_a_stage_on_the_strategys_pick(_: &()) -> Outcome {
         .calls()
         .into_iter()
         .filter(|call| {
-            ["write", "remove", "made", "write_file"]
+            ["remove", "made", "write_file", "create_file"]
                 .contains(&call.split(' ').next().unwrap_or_default())
         })
         .collect();
-    ensure_eq!(written, Vec::<String>::new(), "what the preview wrote");
-    ensure_eq!(
-        world.drives.host().records().len(),
-        records,
-        "what the preview recorded"
-    );
+    ensure_eq!(written, Vec::<String>::new(), "the files the preview wrote");
+    ensure_eq!(world.written(), before, "what the preview recorded");
     Ok(())
 }
 

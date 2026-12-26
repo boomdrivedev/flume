@@ -2963,7 +2963,7 @@ fn a_drop_for_a_role_alone(_: &()) -> Outcome {
     );
     world.place.set_holds(&id.0, Holds::default());
     world.engine().settle(None);
-    ensure!(world.held(&id).is_none(), "the dropped place's document");
+    ensure!(world.held(&id).is_none(), "the dropped place's held state");
     ensure!(tidied(&world).is_empty(), "a document kept");
     ensure!(
         world.terminal.every_notice().is_empty(),
@@ -3983,7 +3983,7 @@ fn a_recipient_that_is_a_reader_with_storage(_: &()) -> Outcome {
 }
 
 /// A reader with storage alone: a fix for `runner` alone lands, no notice
-/// is sent, the tidy keeps no document of the place, and the host's
+/// is sent, the tidy keeps no held state of the place, and the host's
 /// deliveries keep the landing's delivery
 /// (a-reader-keeps-its-own-position).
 fn a_reader_with_storage_alone(_: &()) -> Outcome {
@@ -4191,7 +4191,7 @@ fn an_end_whose_place_is_gone(_: &()) -> Outcome {
     world.engine().settle(None);
     ensure!(
         world.held(&id).is_none() && tidied(&world).is_empty(),
-        "a document of the place stands"
+        "a held state of the place stands"
     );
     let landing = world
         .delivery_key("fix--one", "submission/1/landed")
@@ -4233,7 +4233,7 @@ fn a_delivery_that_names_a_reader_with_storage(_: &()) -> Outcome {
     world.engine().tidy(None);
     ensure!(
         world.held(&id).is_none() && tidied(&world).is_empty(),
-        "a document of the place stands"
+        "a held state of the place stands"
     );
     let keys: Vec<String> = ["stage/code/1/delivered", "submission/1/landed"]
         .iter()

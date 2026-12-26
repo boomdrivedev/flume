@@ -443,7 +443,7 @@ fn after_the_tidy(_: &()) -> Outcome {
     );
     ensure!(world.store.holds_made(&id), "no line recorded");
     world.settle(&id);
-    ensure!(world.held(&id).is_none(), "the landed place's document");
+    ensure!(world.held(&id).is_none(), "the landed place's held state");
     ensure!(!world.store.holds_made(&id), "the store keeps the lines");
     ensure!(
         world.store.every_versioned().iter().all(|read| read

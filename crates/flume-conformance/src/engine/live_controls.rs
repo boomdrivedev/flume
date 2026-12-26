@@ -959,13 +959,13 @@ fn answered_once(store: &FakeDriveStore, id: &str, done: bool, words: &[&str]) -
     Ok(())
 }
 
-/// Whether the document of the place `id` records no control.
+/// Whether the held state of the place `id` records no control.
 fn records_none(world: &World, id: &PlaceId) -> Outcome {
     ensure!(
         world
             .held(id)
             .is_some_and(|held| held.done_controls.is_empty()),
-        "the place's document records a control"
+        "the place's held state records a control"
     );
     Ok(())
 }

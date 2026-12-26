@@ -283,6 +283,17 @@ impl World {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Arc::new(Watches::default());
     }
 
+    /// How many events the store of `local` and the store of the host took,
+    /// and how many records the host's took.
+    pub fn written(&self) -> (usize, usize, usize) {
+        let host = self.drives.host();
+        (
+            self.drive.events().len(),
+            host.events().len(),
+            host.records().len(),
+        )
+    }
+
     /// flume host starts again after a stop that ended a call at a gate of
     /// the fake merge queue's: the gates are gone, and what the last run
     /// left unanswered ends as not known, as it does where flume host opens

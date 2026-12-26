@@ -679,14 +679,10 @@ fn a_settle_repeated(_: &()) -> Outcome {
     world.settle(&id);
     world.settle(&id);
     let held = world.held(&id).ok_or("no place")?;
-    let writes = world.store.log.count("write");
+    let written = world.written();
     world.settle(&id);
     ensure_eq!(world.held(&id), Some(held), "the held state a repeat left");
-    ensure_eq!(
-        world.store.log.count("write"),
-        writes,
-        "writes a repeat made"
-    );
+    ensure_eq!(world.written(), written, "what a repeat wrote");
     ensure_eq!(world.terminal.log.count("open"), 2, "agents opened");
     Ok(())
 }

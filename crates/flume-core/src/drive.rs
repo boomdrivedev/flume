@@ -460,7 +460,7 @@ impl crate::Engine {
         streams
     }
 
-    /// Each drive that a held place's document names, in order of id. With
+    /// Each drive that a held place names, in order of id. With
     /// the drives of the host's attachments and `local`, these are the
     /// drives that flume host serves
     /// (flume-host-serves-each-drive-an-attachment-or-a-held-place-names).

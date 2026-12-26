@@ -134,7 +134,7 @@ impl Engine {
         })
     }
 
-    /// The place's documents as status reads them: its own, else each
+    /// The place's held states as status reads them: its own, else each
     /// tidied one kept for its pending ends.
     fn held_for_line(&self, place: &PlaceId) -> Vec<SharedState> {
         match self.store.read(place) {

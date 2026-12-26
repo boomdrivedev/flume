@@ -291,7 +291,7 @@ impl Engine {
     }
 
     /// The drives flume host serves: each its attachments name, each of
-    /// `held`, those a held place's document names, and `local`
+    /// `held`, those the held places name, and `local`
     /// (flume-host-serves-each-drive-an-attachment-or-a-held-place-names).
     fn served_drives(&self, held: &BTreeSet<String>) -> BTreeSet<String> {
         let mut drives: BTreeSet<String> = self

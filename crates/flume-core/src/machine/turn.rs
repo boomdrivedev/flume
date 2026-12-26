@@ -841,9 +841,7 @@ impl<'a> Turn<'a> {
         let limit = 60 * 60;
         match act {
             PlaceAct::Setup => self.act_of("run_setup", None, v10::ActKind::RunSetup, limit),
-            PlaceAct::Remove => {
-                self.act_of("remove_place", None, v10::ActKind::RemovePlace, limit)
-            }
+            PlaceAct::Remove => self.act_of("remove_place", None, v10::ActKind::RemovePlace, limit),
         }
     }
 

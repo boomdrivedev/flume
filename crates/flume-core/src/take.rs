@@ -7,8 +7,8 @@
 //! agent started. The merge queue forms the merge, runs the branch's
 //! checks and lands it or says why not; flume forms no merge
 //! (flume-never-commits-merges-rebases-or-lands). The take is a fact of
-//! the place's document alone: claimed before the merge queue is called
-//! and counted in the write that records its answer, as a submit is.
+//! the place's own events: claimed before the merge queue is called
+//! and counted in the commit that records its answer, as a submit is.
 //!
 //! An ask is refused, naming why, for a place that is no base place, a
 //! base place whose submission is open, one whose work is over and one

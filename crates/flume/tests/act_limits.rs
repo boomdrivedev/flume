@@ -142,11 +142,7 @@ fn an_act_past_its_limit_ends_timed_out_and_the_next_try_is_an_act_of_its_own() 
             past = read().await;
         }
         let words = format!("it took more than {LIMIT} s");
-        let timed_out = (
-            first.clone(),
-            LIMIT,
-            Some(("timed_out".to_string(), words)),
-        );
+        let timed_out = (first.clone(), LIMIT, Some(("timed_out".to_string(), words)));
         assert_eq!(past, vec![timed_out.clone()], "the submit past its limit");
 
         // The merge queue answers again.

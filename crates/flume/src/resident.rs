@@ -3587,7 +3587,8 @@ mod tests {
             let (kept, drives, _) = a_kept_place();
             let launch = drives.local().events();
             let launched = launch.len() as u64;
-            // Each status read builds the core once.
+            // Each status ask builds a core to take in the messages that
+            // stand, and each read of the status builds one more.
             let reads = Arc::new(AtomicUsize::new(0));
             let build: Build = {
                 let (core, reads) = (fake_core(kept.files.clone(), Arc::default()), reads.clone());
@@ -3636,7 +3637,11 @@ mod tests {
             let before = status(socket.clone()).await;
             assert!(!before.contains("fix--one"), "{before}");
             assert_eq!(status(socket.clone()).await, before, "the kept status");
-            assert_eq!(reads.load(Ordering::SeqCst), 1, "no change, so one read");
+            assert_eq!(
+                reads.load(Ordering::SeqCst),
+                3,
+                "two asks, and no change, so one read"
+            );
             // A commit through flume host, then a status that shows it.
             let drive = crate::served::SocketDrive::new(Ok(socket.clone()), "local");
             let committed = kit.tasks().core(move |_| drive.commit(&launch)).await;
@@ -3645,11 +3650,22 @@ mod tests {
             assert!(after.contains("fix--one"), "{after}");
             assert_eq!(
                 reads.load(Ordering::SeqCst),
-                2,
-                "read again after the commit"
+                5,
+                "a third ask, and read again after the commit"
             );
             end(&tasks).await;
         });
+    }
+
+    /// Opens the store of the host and then the drives' stores, in the order
+    /// in which flume host opens them, and gives the drives whose store did
+    /// not open.
+    async fn opens(keeps: &DriveLead) -> Vec<String> {
+        keeps
+            .open_host()
+            .await
+            .expect("the store of the host opens");
+        keeps.open().await
     }
 
     /// A launched place, as the store gives it.
@@ -3931,7 +3947,7 @@ mod tests {
                 kit.tasks().clone(),
                 opened.clone(),
             );
-            assert_eq!(keeps.open().await, Vec::<String>::new(), "the store opens");
+            assert_eq!(opens(&keeps).await, Vec::<String>::new(), "the store opens");
             // The open store holds the place's launch, its run and the
             // delivery of each of its ends, as the acts of the place
             // committed them.
@@ -4065,7 +4081,7 @@ mod tests {
                     "local".to_string()
                 ]
             );
-            assert_eq!(keeps.open().await, Vec::<String>::new(), "the stores open");
+            assert_eq!(opens(&keeps).await, Vec::<String>::new(), "the stores open");
             assert_eq!(
                 opened.drives(),
                 Ok(vec![
@@ -4139,7 +4155,7 @@ mod tests {
                 .open_host()
                 .await
                 .expect("the store of the host opens");
-            assert_eq!(keeps.open().await, Vec::<String>::new(), "the stores open");
+            assert_eq!(opens(&keeps).await, Vec::<String>::new(), "the stores open");
             assert_eq!(keeps.backend(HOST_STORE).await, Some(Backend::None));
             assert_eq!(
                 keeps.backend("d1").await,
@@ -4184,7 +4200,7 @@ mod tests {
                 .open_drive(HOST_STORE)
                 .await
                 .expect("the store of the host answers from its slot");
-            assert_eq!(keeps.open().await, Vec::<String>::new(), "the stores open");
+            assert_eq!(opens(&keeps).await, Vec::<String>::new(), "the stores open");
             assert_eq!(keeps.backend(HOST_STORE).await, Some(Backend::None));
             keeps.close().await;
             assert!(opened.host_store().is_none(), "the store of the host kept");
@@ -4240,7 +4256,7 @@ mod tests {
                 keeps.served().await,
                 vec!["d1".to_string(), "local".to_string()]
             );
-            assert_eq!(keeps.open().await, Vec::<String>::new(), "the stores open");
+            assert_eq!(opens(&keeps).await, Vec::<String>::new(), "the stores open");
             assert_eq!(
                 opened.drives(),
                 Ok(vec!["d1".to_string(), "local".to_string()])
@@ -4307,7 +4323,7 @@ mod tests {
                 opened.clone(),
             )
             .with_accounts(accounts);
-            let refused = keeps.open().await;
+            let refused = opens(&keeps).await;
             assert!(
                 refused.len() == 1
                     && refused[0].contains("flume_drv-a")
@@ -4332,7 +4348,7 @@ mod tests {
             assert!(words.contains("drv-a"), "{words}");
             // The file goes, and the next run opens drv-a's store.
             std::fs::remove_file(&file).expect("the file goes");
-            assert_eq!(keeps.open().await, Vec::<String>::new(), "the stores open");
+            assert_eq!(opens(&keeps).await, Vec::<String>::new(), "the stores open");
             assert_eq!(
                 opened.drives(),
                 Ok(vec!["drv-a".to_string(), "local".to_string()])
@@ -4366,7 +4382,7 @@ mod tests {
                 .with_accounts(accounts),
             );
             assert_eq!(
-                keeps.open().await,
+                opens(&keeps).await,
                 Vec::<String>::new(),
                 "local's store opens"
             );
@@ -4451,7 +4467,7 @@ mod tests {
                 opened.clone(),
             )
             .with_accounts(accounts);
-            assert_eq!(keeps.open().await, Vec::<String>::new(), "the stores open");
+            assert_eq!(opens(&keeps).await, Vec::<String>::new(), "the stores open");
             assert_eq!(keeps.backend("drv-a").await, Some(cloud.clone()));
             let place = launched("0af7651916cd43dd8448eb211c80319c");
             let (launching, store) = (place.clone(), opened.store("drv-a"));
@@ -4463,7 +4479,7 @@ mod tests {
 
             // Move the file aside. The next run stops the sync of the drive.
             std::fs::rename(&file, &aside).expect("the file moves aside");
-            assert_eq!(keeps.open().await, Vec::<String>::new(), "the stores open");
+            assert_eq!(opens(&keeps).await, Vec::<String>::new(), "the stores open");
             assert_eq!(keeps.backend("drv-a").await, Some(Backend::None));
             assert_eq!(
                 opened.drives(),
@@ -4475,7 +4491,7 @@ mod tests {
 
             // Put the file back. The next run syncs the drive again.
             std::fs::rename(&aside, &file).expect("the file comes back");
-            assert_eq!(keeps.open().await, Vec::<String>::new(), "the stores open");
+            assert_eq!(opens(&keeps).await, Vec::<String>::new(), "the stores open");
             assert_eq!(keeps.backend("drv-a").await, Some(cloud.clone()));
             let (reading, store) = (place.id.clone(), opened.store("drv-a"));
             let read = kit.tasks().core(move |_| store.place(&reading)).await;
@@ -4483,7 +4499,7 @@ mod tests {
 
             // A run with nothing changed opens nothing again.
             let before = opened.store("drv-a");
-            assert_eq!(keeps.open().await, Vec::<String>::new(), "the stores open");
+            assert_eq!(opens(&keeps).await, Vec::<String>::new(), "the stores open");
             assert!(
                 Arc::ptr_eq(&before, &opened.store("drv-a")),
                 "the store opened again with its attachment unchanged"
@@ -4545,7 +4561,7 @@ mod tests {
                 opened.clone(),
             )
             .with_accounts(accounts);
-            assert_eq!(keeps.open().await, Vec::<String>::new(), "the stores open");
+            assert_eq!(opens(&keeps).await, Vec::<String>::new(), "the stores open");
             assert_eq!(
                 opened.drives(),
                 Ok(vec!["drv-a".to_string(), "local".to_string()])
@@ -4676,7 +4692,7 @@ mod tests {
                 opened.clone(),
             )
             .with_accounts(accounts);
-            assert_eq!(keeps.open().await, Vec::<String>::new(), "the stores open");
+            assert_eq!(opens(&keeps).await, Vec::<String>::new(), "the stores open");
             let say: Say = Arc::new(|_| {});
             run_once(&keeps, &mut BTreeSet::new(), &say).await;
             let mut followed = keeps
@@ -4747,7 +4763,7 @@ mod tests {
                 opened.clone(),
             )
             .with_accounts(accounts);
-            assert_eq!(keeps.open().await, Vec::<String>::new(), "the stores open");
+            assert_eq!(opens(&keeps).await, Vec::<String>::new(), "the stores open");
             let mut followed = keeps
                 .follow_offers("drv-a")
                 .await
@@ -4995,7 +5011,7 @@ mod tests {
                 kit.tasks().clone(),
                 opened.clone(),
             );
-            assert_eq!(keeps.open().await, Vec::<String>::new(), "the store opens");
+            assert_eq!(opens(&keeps).await, Vec::<String>::new(), "the store opens");
             let drive = opened.store(flume_core::drive::LOCAL_DRIVE);
             let events = world.drive.events();
             let seeding = drive.clone();
