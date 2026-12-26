@@ -492,16 +492,28 @@ fn stand_in_flume() {
     std::process::exit(i32::from(outcome.code));
 }
 
+/// The program a scratch host's service manager runs flume host by.
+#[derive(Clone, Copy)]
+enum Serves {
+    /// None: the host has no flume host.
+    Nothing,
+    /// The stand-in flume, whose agent programs are the stand-ins alone.
+    StandIn,
+    /// flume's own binary over the profiles built in, which runs each agent
+    /// program an entry names and is itself the launcher its lines name.
+    Flume,
+}
+
 /// One host's scratch: flume's state, its configuration, a home, and
-/// its flume host, run as the stand-in flume and served through
-/// weir-resident's kit before the host's first command, where the host
-/// has one (flume-host-serves-status-and-its-subscription-on-its-socket,
+/// its flume host, served through weir-resident's kit before the host's
+/// first command, where the host has one
+/// (flume-host-serves-status-and-its-subscription-on-its-socket,
 /// each-command-of-flume-asks-flume-host).
 struct Host {
     /// Ends first, before its state is taken away.
     flume_host: std::cell::RefCell<Option<common::flume_host::FlumeHost>>,
-    /// Whether the host's service manager runs flume host.
-    serves: bool,
+    /// What the host's service manager runs flume host by.
+    serves: Serves,
     scratch: Scratch,
     user: PathBuf,
 }
@@ -532,19 +544,28 @@ impl Ran {
 }
 
 impl Host {
-    /// A host whose flume host is served before its first command.
+    /// A host whose flume host, the stand-in flume, is served before its
+    /// first command.
     fn new(label: &str) -> Host {
-        Host::serving(label, true, common::resident::user_scratch())
+        Host::serving(label, Serves::StandIn, common::resident::user_scratch())
+    }
+
+    /// A host whose flume host is flume's own binary, for a scenario of a
+    /// built-in agent program or of the launcher: flume host makes each
+    /// start, so its profiles bind the program and its binary is the one
+    /// the start's line runs (each-command-of-flume-asks-flume-host).
+    fn of_flume(label: &str) -> Host {
+        Host::serving(label, Serves::Flume, common::resident::user_scratch())
     }
 
     /// A host whose service manager runs no flume host, the folder of
     /// flume host's socket `user`: a kit's state folder, which goes at the
     /// kit's end.
     fn with_no_flume_host(label: &str, user: &Path) -> Host {
-        Host::serving(label, false, user.to_path_buf())
+        Host::serving(label, Serves::Nothing, user.to_path_buf())
     }
 
-    fn serving(label: &str, serves: bool, user: PathBuf) -> Host {
+    fn serving(label: &str, serves: Serves, user: PathBuf) -> Host {
         let scratch = Scratch::new(label);
         for dir in ["state", "config/flume", "home"] {
             std::fs::create_dir_all(scratch.path(dir)).expect("the host's directory");
@@ -560,21 +581,33 @@ impl Host {
     /// The host's flume host, served where the host has one and none is
     /// served yet, with `env` over the host's own.
     fn flume_host(&self, env: &[(&str, &str)]) {
-        if !self.serves || self.flume_host.borrow().is_some() {
+        if self.flume_host.borrow().is_some() {
             return;
         }
-        let me = std::env::current_exe().expect("the test binary");
         let words = ["host", "--every", common::flume_host::EVERY];
-        let mut command = self.command(&me, &self.scratch.root, env);
-        command
-            .env(AS_FLUME, serde_json::to_string(&words).expect("words"))
-            .args([
-                "--exact",
-                "commands::stand_in_flume",
-                "--nocapture",
-                "--test-threads=1",
-                "-q",
-            ]);
+        let command = match self.serves {
+            Serves::Nothing => return,
+            Serves::StandIn => {
+                let me = std::env::current_exe().expect("the test binary");
+                let mut command = self.command(&me, &self.scratch.root, env);
+                command
+                    .env(AS_FLUME, serde_json::to_string(&words).expect("words"))
+                    .args([
+                        "--exact",
+                        "commands::stand_in_flume",
+                        "--nocapture",
+                        "--test-threads=1",
+                        "-q",
+                    ]);
+                command
+            }
+            Serves::Flume => {
+                let flume = Path::new(env!("CARGO_BIN_EXE_flume"));
+                let mut command = self.command(flume, &self.scratch.root, env);
+                command.args(words);
+                command
+            }
+        };
         *self.flume_host.borrow_mut() = Some(common::flume_host::FlumeHost::serve(
             command,
             self.user.clone(),
@@ -2243,7 +2276,7 @@ fn a_launch_naming_amp_is_taken_and_refused_a_model() {
     // stage's program is amp from the launch. Then "The same program given
     // a model": refused naming amp, the stage, the launch and that its
     // entry names no way to give a model, and nothing is made.
-    let host = Host::new("amp-taken");
+    let host = Host::of_flume("amp-taken");
     let repository = repository("amp-taken", None);
     let ran = launched_with(&host, &repository, "one", &["program=amp"]);
     assert_eq!(ran.code, 0, "{}", ran.text);
@@ -3879,7 +3912,7 @@ fn the_launcher_becomes_the_command_once_its_start_matches() {
     // The launcher becomes the command once its start matches, and a
     // start that differs runs no program
     // (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
-    let host = Host::new("launcher");
+    let host = Host::of_flume("launcher");
     let repository = repository("launcher", None);
     let seen = host.scratch.path("seen");
     std::fs::create_dir_all(&seen).expect("the seen folder");
@@ -4126,7 +4159,7 @@ fn amp_runs_in_the_launchers_process() {
     // second launcher under one start": the line run again runs nothing,
     // exits non-zero naming the process the first became, and the word is
     // still the first's.
-    let host = Host::new("amp-launched");
+    let host = Host::of_flume("amp-launched");
     let repository = repository("amp-launched", None);
     let (bin, seen) = (host.scratch.path("bin"), host.scratch.path("seen"));
     scratch_amp(&bin, &seen);
@@ -4178,7 +4211,7 @@ fn a_launcher_that_finds_its_start_otherwise_runs_nothing() {
     // The agent-launcher spec's "A variable with another value", "Another
     // program" and "No start under its identity and secret", each over a
     // fix on amp under an account that gives AMP_HOME.
-    let host = Host::new("amp-otherwise");
+    let host = Host::of_flume("amp-otherwise");
     let repository = repository("amp-otherwise", None);
     let (bin, seen) = (host.scratch.path("bin"), host.scratch.path("seen"));
     scratch_amp(&bin, &seen);
@@ -4592,7 +4625,7 @@ fn a_leased_command_holds_and_ends_its_lease() {
     // the copy holds the lease renewed with sixty seconds to run, the lease
     // then holds its end with code 4, flume host settled the place, and
     // `ack leased` exits 4.
-    let host = Host::new("leased");
+    let host = Host::of_flume("leased");
     let repository = repository("leased", None);
     let launched = launched_with(&host, &repository, "one", &["program=amp"]);
     assert_eq!(launched.code, 0, "{}", launched.text);
@@ -4634,7 +4667,7 @@ fn a_leased_command_holds_its_lease_through_an_interrupt() {
     // and `ack leased` holds the lease on until the agent exits, then ends
     // it with the agent's code (an-agent-lives-until-its-machine-sends-its-exit).
     use std::os::unix::process::CommandExt;
-    let host = Host::new("leased-interrupt");
+    let host = Host::of_flume("leased-interrupt");
     let repository = repository("leased-interrupt", None);
     let launched = launched_with(&host, &repository, "one", &["program=amp"]);
     assert_eq!(launched.code, 0, "{}", launched.text);
@@ -4703,7 +4736,7 @@ fn a_leased_command_holds_its_lease_through_an_interrupt() {
 fn a_leased_command_with_another_secret_runs_nothing() {
     // The command-line spec's "Another start's secret": refused, naming the
     // secret, no lease written and `ran` not made.
-    let host = Host::new("leased-refused");
+    let host = Host::of_flume("leased-refused");
     let repository = repository("leased-refused", None);
     let launched = launched_with(&host, &repository, "one", &["program=amp"]);
     assert_eq!(launched.code, 0, "{}", launched.text);
