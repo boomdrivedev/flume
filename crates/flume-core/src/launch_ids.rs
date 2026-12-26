@@ -366,6 +366,7 @@ impl Engine {
         let place = &held.place;
         let read = self.bound(place).and_then(|bound| {
             let readiness = (bound.place).ready(&place.place_ref(), &place.base_revision);
+            let readiness = crate::launch::named_steps(readiness);
             let failed = readiness
                 .failed()
                 .map(|step| format!("{}: {}", step.step, step.words))

@@ -10,6 +10,10 @@ use flume_seams::{
     rfc3339_of, HeldState, LeaseFacts, OfferFacts, OfferedFacts, PlaceId, Written, LOCAL_DRIVE,
 };
 
+/// The words of a take whose entry the merge queue no longer holds, by which
+/// its end says that there is no record of it.
+pub const TAKE_GONE: &str = crate::machine::asks::merges::GONE;
+
 impl Engine {
     /// Has one turn of the place at `place` decide `change`, for a test that
     /// holds an event to what a decision can leave, beside [`Engine::put`],

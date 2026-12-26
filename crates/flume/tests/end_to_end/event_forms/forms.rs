@@ -224,7 +224,16 @@ impl Forms {
             Says::Given => !value.is_null(),
             Says::Word(word) => value == word.as_str(),
             Says::Full => sized(value) == of.most && !(text && value["full_text_file"].is_string()),
-            Says::Past => !text || sized(value) == of.most && value["full_text_file"].is_string(),
+            // Cut to what the form takes, with how much was left out at the end
+            // and the whole in its file.
+            Says::Past => {
+                let says_so = || {
+                    let words = value["text"].as_str().unwrap_or_default();
+                    words.ends_with(" characters left out]")
+                };
+                let whole = value["full_text_file"].is_string();
+                !text || sized(value) <= of.most && whole && says_so()
+            }
         })
     }
 }

@@ -1330,7 +1330,7 @@ impl Engine {
     /// when, or the move the place waits on now.
     pub fn message_answering(&self, place: &PlaceId, words: &str, answering: &Answering) -> Answer {
         let what = format!("the message to {place}");
-        if let Some(refused) = self.refused_secret(&what, [words]) {
+        if let Some(refused) = self.refused_token(&what, words) {
             return refused;
         }
         let over = |place: &PlaceId| {

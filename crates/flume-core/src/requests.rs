@@ -16,6 +16,25 @@ impl Engine {
         what: &str,
         words: impl IntoIterator<Item = &'a str>,
     ) -> Option<Answer> {
+        self.refused_where(what, words, |_, _| true)
+    }
+
+    /// As [`Engine::refused_secret`], for the words of a message, which may
+    /// name a place whose name looks like a secret. A value of a known form
+    /// and a live start's secret are refused all the same.
+    pub(crate) fn refused_token(&self, what: &str, words: &str) -> Option<Answer> {
+        self.refused_where(what, [words], |words, known| {
+            let own = |secret: &String| !secret.is_empty() && words.contains(secret.as_str());
+            known.secrets.iter().any(own) || weir_words::holds(words, weir_words::Held::Secret)
+        })
+    }
+
+    fn refused_where<'a>(
+        &self,
+        what: &str,
+        words: impl IntoIterator<Item = &'a str>,
+        refuses: impl Fn(&str, &Known) -> bool,
+    ) -> Option<Answer> {
         let words: Vec<&str> = words
             .into_iter()
             .filter(|words| !words.is_empty())
@@ -33,7 +52,7 @@ impl Engine {
             ..Known::default()
         };
         words.iter().find_map(|words| {
-            let (from, to) = secret_in(words, &known)?;
+            let (from, to) = secret_in(words, &known).filter(|_| refuses(words, &known))?;
             let line = words[..from].matches('\n').count() + 1;
             let length = words[from..to].chars().count();
             Some(Answer::refused(format!(

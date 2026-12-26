@@ -71,6 +71,15 @@ use crate::{atoms, Answer, Bound, Engine};
 use flume_seams::*;
 use std::collections::BTreeMap;
 
+/// `readiness` with each step by a name that its event holds, since a step
+/// may be a command with a path of the computer in it.
+pub(crate) fn named_steps(mut readiness: Readiness) -> Readiness {
+    for step in &mut readiness.steps {
+        step.step = limits::Name::told(&step.step).to_string();
+    }
+    readiness
+}
+
 impl Engine {
     /// Launches one place, or refuses naming why
     /// (a-launch-makes-one-place-whole-or-leaves-nothing). A launch that
@@ -1675,6 +1684,7 @@ impl Engine {
         id: &PlaceId,
         readiness: Readiness,
     ) -> Result<HeldState, String> {
+        let readiness = named_steps(readiness);
         let held = self
             .store
             .read(id)

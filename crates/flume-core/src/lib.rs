@@ -114,6 +114,7 @@ pub use start_record::{
     OF_ONE_START, PLACE_ID_VARIABLE, PLACE_VARIABLE, RECIPIENT_VARIABLE, RECORD_VARIABLE,
     STAGE_VARIABLE, TELEMETRYS_OWN, TERMINALS_OWN,
 };
+pub use turned::TAKE_GONE;
 pub use wait::{session_words, unread_lines, WaitFor, WAIT_POLL};
 pub use worktree_claims::WorktreeClaims;
 

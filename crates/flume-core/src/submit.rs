@@ -76,6 +76,7 @@ use crate::machine::asks::merges::{
     RequestReadAgain, StaysOpen, SubmissionClaimed, SubmitAnswered, TakenIn, UnheldEnded,
     VerdictGiven, WorkFound, WorkOver,
 };
+use crate::machine::words::{check_name, of_host};
 use crate::start::Starts;
 use crate::Engine;
 use flume_seams::*;
@@ -436,8 +437,9 @@ impl Engine {
     ) -> Option<bool> {
         let of = EndOf::BranchHeld {
             branch: branch.into(),
-            check: hold.check.clone(),
-            file: hold.file.clone(),
+            // As the event names them, so that the place holds what it says.
+            check: check_name(&hold.check),
+            file: of_host(&hold.file, self.host.login("HOME")),
             since: hold.since,
         };
         self.ask(id, BranchHoldRead { of }).flatten()

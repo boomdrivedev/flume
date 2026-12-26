@@ -16,6 +16,15 @@ pub(crate) fn name(name: &str) -> String {
     Name::told(name).to_string()
 }
 
+/// A check as a blocked branch names it: one line, which may open with a `/`.
+pub(crate) fn check_name(check: &str) -> String {
+    let rest = check.trim_start_matches('/');
+    match name(rest) == rest && check.chars().count() <= 200 {
+        true => check.to_string(),
+        false => name(check),
+    }
+}
+
 /// What stands for a secret in cleaned words.
 const SECRET: &str = "<secret>";
 
