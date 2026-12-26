@@ -3948,6 +3948,27 @@ fn printed_line(host: &Host, place: &str, session: &str) -> String {
         .to_string()
 }
 
+/// The identity of the start of the first stage of the place `place`,
+/// waited for at most `within`: a launch answers with its stage waiting
+/// where its start was not made at once. Panics with the place's whole
+/// state and what flume host said where `within` passes first.
+fn made_start(host: &Host, place: &str, within: Duration) -> Identity {
+    let until = std::time::Instant::now() + within;
+    loop {
+        let held = held_of(host, place);
+        let identity = &held["stages"][0]["start"]["identity"];
+        if !identity.is_null() {
+            return serde_json::from_value(identity.clone()).expect("the start's identity");
+        }
+        assert!(
+            std::time::Instant::now() < until,
+            "no start of {place} was made within {within:?}: {held}\nflume host said: {}",
+            host.flume_host_said()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 /// The run's folder of the start `start` of `session` in the place
 /// `place`, under its own folder.
 fn run_folder_of(
@@ -4379,8 +4400,7 @@ fn a_launcher_that_finds_its_start_otherwise_runs_nothing() {
     let ran = launched_with(&host, &repository, "three", &["program=amp"]);
     assert_eq!(ran.code, 0, "{}", ran.text);
     let three = host.place_of(&repository, "fix--three");
-    let identity = held_of(&host, &three)["stages"][0]["start"]["identity"].clone();
-    let identity: Identity = serde_json::from_value(identity).expect("the start's identity");
+    let identity = made_start(&host, &three, Duration::from_secs(20));
     let refused = run_with_bin(
         &host,
         &repository.dir,
