@@ -136,10 +136,32 @@ At the settle that writes a start's exit, a start still open SHALL close as its 
 
 An exit can be heard before `flume host` takes in what the agent left in its place's folder. Once a settle reads an agent exited, and before it judges the start, it SHALL take in each message that stands in the place's `messages/` folder and read the agent's record again: its word that it started, its prompt's receipt and its account's limit. A start whose agent received its prompt SHALL then be read as begun, and one whose account was spent SHALL go on under the pool's next account (`a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another`).
 
+A hook never holds its agent up, so what it says can also come once the exit was judged (`each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up`). `flume host` SHALL take it into that start's own record. Where it tells of the account's limit, the account SHALL be marked spent, also where a later start took the stage. A stage still closed never begun or lost by that start SHALL then go on under the pool's next account at the next settle, waiting on no caller. A stage that delivered, whose caller asked to stop that start, whose agent began without its settings, or whose pane holds an agent left for a person SHALL wait for its caller.
+
 #### Scenario: An exit heard before what the agent left
 
 - **WHEN** the test `an_exit_heard_before_what_the_agent_left_goes_on_under_the_next_account` has an agent under the first of two accounts take its prompt, stop at its account's limit and exit, with every message, all but its start's word, or all but its start's word and its prompt's receipt still standing when the settle reads its exit
 - **THEN** that settle starts the stage again under the second account, and the stage is not closed never begun or lost
+
+#### Scenario: A limit told in each order
+
+- **WHEN** the test `a_limit_and_an_exit_end_alike_in_each_order` has an agent's limit taken in before its exit, left after its exit and before it is judged, and left once its exit was judged
+- **THEN** each ends with the first account spent and the stage's second start under the second account
+
+#### Scenario: A limit told of a start read lost
+
+- **WHEN** the test `a_limit_told_of_a_begun_start_read_lost_goes_on` leaves the limit of a begun start once its exit was judged lost
+- **THEN** the account is spent, and the stage goes on under the second account
+
+#### Scenario: A limit told after a retry
+
+- **WHEN** the test `a_limit_told_after_a_retry_marks_the_account_alone` leaves the limit of a start that its caller's retry replaced
+- **THEN** the first account is spent, and nothing more is started
+
+#### Scenario: A limit told after a caller's stop
+
+- **WHEN** the engine scenario "account pools: a limit told of a start that its caller stopped before it began leaves the stage to its caller" has the limit told once the stopped agent exited
+- **THEN** the stage stays never begun, with its one start
 
 #### Scenario: An exit with nothing left
 

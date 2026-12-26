@@ -287,7 +287,7 @@ An act SHALL wait for its event to be written on the host, and SHALL NOT wait fo
 
 ### Requirement: What a hook leaves in the place's folder is taken once
 
-`flume host` SHALL take in each message that a hook or a run's wrapper left in a place's `messages/` folder, and SHALL commit what it says once, under the message's id. At its start it SHALL take in those left while it was stopped, and once a settle reads a place's agent exited it SHALL take in those of that place before it judges the start. It SHALL remove a message once its events are written or it is refused.
+`flume host` SHALL take in each message that a hook or a run's wrapper left in a place's `messages/` folder, and SHALL commit what it says once, under the message's id. At its start it SHALL take in those left while it was stopped, and once a settle reads a place's agent exited it SHALL take in those of that place before it judges the start. It SHALL remove a message once its events are written or it is refused. What a hook says of a start that is over SHALL go to that start's own record, and SHALL NOT be refused for that.
 
 #### Scenario: Messages left while flume host was stopped
 
@@ -315,4 +315,4 @@ Flume SHALL hold one table, to read by, that names for each fact of a place's st
 #### Scenario: Every fact has a home
 
 - **WHEN** the test `each_fact_of_a_place_has_one_home` compares the table with every field of a place's state
-- **THEN** each field has one row and each row names a field: 321 rows for the facts of a state, and 8 for facts that events alone say
+- **THEN** each field has one row and each row names a field: 322 rows for the facts of a state, and 8 for facts that events alone say

@@ -54,7 +54,7 @@ use super::{
 };
 use crate::commands::print::copies_lines;
 use crate::host::process::{parent_executable, program_path};
-use crate::messages::{self, Message, Untaken};
+use crate::messages::{self, Message, Took, Untaken};
 use flume_core::{
     read_record, variable_digest, Answer, CopiesStatus, Engine, Refresh, RECORD_VARIABLE,
 };
@@ -377,9 +377,9 @@ pub enum Word {
 
 /// Writes what the message `id` of the start `agent` says to the start's
 /// record in the place's own `folder`, as flume host takes the message in:
-/// written again, it changes nothing more. Whether the core is to take the
-/// account's reading from the record now.
-pub fn take(folder: &str, agent: &str, id: &str, said: &Value) -> Result<bool, Untaken> {
+/// written again, it changes nothing more. What the core is to look at in
+/// the record now.
+pub fn take(folder: &str, agent: &str, id: &str, said: &Value) -> Result<Took, Untaken> {
     let word: Word =
         serde_json::from_value(said.clone()).map_err(|error| Untaken::Unread(error.to_string()))?;
     let record = Record::named(folder, agent);
@@ -412,11 +412,15 @@ pub fn take(folder: &str, agent: &str, id: &str, said: &Value) -> Result<bool, U
         Word::Windows { windows } => {
             return record
                 .keep_windows(windows)
+                .map(|kept| if kept { Took::Windows } else { Took::Word })
                 .map_err(|error| Untaken::Failed(format!("{}: {error}", record.dir().display())));
         }
     };
     written
-        .map(|()| false)
+        .map(|()| match word {
+            Word::Failed { .. } => Took::Failure,
+            _ => Took::Word,
+        })
         .map_err(|error| Untaken::Failed(format!("{}: {error}", record.dir().display())))
 }
 

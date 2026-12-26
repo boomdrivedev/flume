@@ -75,6 +75,9 @@ impl Engine {
             reading = self.read_agent(id, &start);
         }
         if held.stages[index].state == StageState::Lost {
+            if self.limit_after(id, index) {
+                return true;
+            }
             // An agent a conversation's lost stage left in its pane is a
             // person's, sent nothing and never ended by a settle; its
             // caller's stop, drop or done ends it
@@ -100,6 +103,11 @@ impl Engine {
         let gone = reading.state == AgentState::Stopped || foreign;
         if gone && !declared.talk() {
             let facts = self.facts(&held, &bound, Some(index));
+            // What it delivered ends its stage, and the limit it stopped at
+            // is still its account's.
+            if facts.delivered && !foreign {
+                self.record_limit(id, &start);
+            }
             if facts.delivered && declared.proposes() {
                 return self
                     .wait_on_round(id, index, &start, false)

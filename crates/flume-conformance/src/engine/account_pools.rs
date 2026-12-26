@@ -263,6 +263,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: every_account_full,
         },
         Scenario {
+            name: "account pools: a limit told once its start's exit was judged never begun spends the account, and the stage goes on under the next one, waiting on no caller",
+            cites: &["146", "31"],
+            run: a_limit_told_after_the_exit_was_judged,
+        },
+        Scenario {
+            name: "account pools: a limit told of a start that its caller stopped before it began leaves the stage to its caller",
+            cites: &["146", "31"],
+            run: a_limit_told_after_a_callers_stop,
+        },
+        Scenario {
             name: "account pools: Working, though its record names a limit: a code agent whose record names a usage limit and whose terminal reads it working spends its account and is neither ended nor moved",
             cites: &["146", "31"],
             run: working_though_its_record_names_a_limit,
@@ -3250,6 +3260,70 @@ fn every_account_full(_: &()) -> Outcome {
         account_of(&world, &id, "code"),
         on("work", "work-2"),
         "code's start once 15:00 passed"
+    );
+    Ok(())
+}
+
+/// The fix `one` on work-1 of two accounts, its code agent opened and not
+/// yet started by its own word.
+fn code_starting(world: &World) -> Result<(PlaceId, Identity), String> {
+    fill_first_at_homes(world);
+    let who = World::identity("fix", "one", "code", 1);
+    world.agent.set_started(&who, Reading::No);
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    let id = World::id("fix", "one");
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Starting),
+        "code before its end"
+    );
+    Ok((id, who))
+}
+
+fn a_limit_told_after_the_exit_was_judged(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, who) = code_starting(&world)?;
+    world.terminal.send_exit(&who, Exit::Code { code: 0 });
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::NeverBegun),
+        "code once its exit is judged"
+    );
+    stops_at_limit(&world, "one", 1, Some(world.host.now() + 3600));
+    world.settle(&id);
+    ensure!(
+        spent_until(&world, "work", "work-1").is_some(),
+        "work-1 is not recorded spent"
+    );
+    let held = world.held(&id).ok_or("no held state")?;
+    ensure_eq!(
+        (held.stages[0].starts, account_of(&world, &id, "code")),
+        (2, on("work", "work-2")),
+        "code's start after the limit"
+    );
+    let waiting_on = world.status(&id)?.waiting_on;
+    ensure!(
+        waiting_on.is_none(),
+        "the place waits on its caller: {waiting_on:?}"
+    );
+    Ok(())
+}
+
+fn a_limit_told_after_a_callers_stop(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, who) = code_starting(&world)?;
+    let stopped = world.engine().stop(&id, true);
+    ensure!(stopped.refusal().is_none(), "the stop: {stopped:?}");
+    world.terminal.send_exit(&who, Exit::Code { code: 0 });
+    world.settle(&id);
+    stops_at_limit(&world, "one", 1, Some(world.host.now() + 3600));
+    world.settle(&id);
+    let held = world.held(&id).ok_or("no held state")?;
+    ensure_eq!(
+        (held.stages[0].starts, held.stages[0].state),
+        (1, StageState::NeverBegun),
+        "code after its caller's stop"
     );
     Ok(())
 }

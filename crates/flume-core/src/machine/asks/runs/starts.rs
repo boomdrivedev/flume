@@ -459,6 +459,7 @@ impl Decides for StageClaimed {
             observed: None,
             outlives_since: None,
             ended_quiet_at: None,
+            stop_asked: false,
         };
         live(held, index, start, &opening.terminal, &opening.hold);
         Step::Write(Claimed::Live)
@@ -631,6 +632,7 @@ impl Decides for RunClaimed {
             observed: None,
             outlives_since: None,
             ended_quiet_at: None,
+            stop_asked: false,
         };
         live(held, index, start, &opening.terminal, &opening.hold);
         Step::Write(Claimed::Live)
@@ -1169,8 +1171,11 @@ impl Decides for WaitsAgain {
                 start.past_limit = false;
             }
         }
+        // The end of a start already closed stands until the next start.
+        if !matches!(stage.state, StageState::NeverBegun | StageState::Lost) {
+            stage.end = None;
+        }
         stage.state = StageState::WaitingForRoom;
-        stage.end = None;
         stage.room = Some(RoomWait {
             order: self.order,
             words: self.words.clone(),

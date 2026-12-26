@@ -389,6 +389,12 @@ impl Decides for CallerAsked {
         if held.phase != Phase::Live {
             return Step::Keep(());
         }
+        if let CallerAsk::Stop {
+            stage: Some(index), ..
+        } = &self.ask
+        {
+            held.stages[*index].stop_asked();
+        }
         held.asks.push(self.ask.clone());
         Step::Write(())
     }

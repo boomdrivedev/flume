@@ -1960,6 +1960,111 @@ fn an_exit_heard_before_what_the_agent_left_goes_on_under_the_next_account() {
     }
 }
 
+/// Whether the host's documents hold work-1 spent.
+fn spent(host: &Host) -> bool {
+    host.work_1_document()
+        .is_some_and(|document| !document["until"].is_null())
+}
+
+/// Has the hooks of `agent` leave each of `said`, taking none of it in.
+fn leave_each(
+    host: &Host,
+    agent: &Agent,
+    env: &[(String, String)],
+    said: impl IntoIterator<Item = (&'static str, Value)>,
+) {
+    for (event, input) in said {
+        let input = whole(agent, event, input);
+        host.hook_leaves(event, &input, env, &|| Ok(host.engine()));
+    }
+}
+
+#[test]
+fn a_limit_and_an_exit_end_alike_in_each_order() {
+    // The agent-observation spec's "A limit told in each order": the word
+    // of the limit taken in and then the exit; the exit and then the word,
+    // before the exit is judged; and the exit judged, then the word. Each
+    // ends with work-1 spent and code's second start under work-2
+    // (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
+    for order in ["word-exit", "exit-word", "judged-word"] {
+        let host = Host::new(order);
+        let (agent, env) = leased_under_work_1(&host);
+        let said = stopped_at_its_limit(&agent);
+        match order {
+            "word-exit" => {
+                leave_each(&host, &agent, &env, said);
+                host.take_in();
+                host.end_lease(&agent);
+            }
+            "exit-word" => {
+                host.end_lease(&agent);
+                leave_each(&host, &agent, &env, said);
+            }
+            _ => {
+                host.end_lease(&agent);
+                host.settle(&agent.place);
+                assert_eq!(
+                    code_of(&host, &agent.place),
+                    (StageState::NeverBegun, 1, Some("work-1".into())),
+                    "code once its exit is judged"
+                );
+                leave_each(&host, &agent, &env, said);
+                host.take_in();
+            }
+        }
+        host.settle(&agent.place);
+        assert_eq!(
+            (code_of(&host, &agent.place), spent(&host)),
+            ((StageState::Starting, 2, Some("work-2".into())), true),
+            "{order}: code, and whether work-1 is spent"
+        );
+    }
+}
+
+#[test]
+fn a_limit_told_of_a_begun_start_read_lost_goes_on() {
+    // The same third order of a start whose stage had begun, so its exit
+    // was judged lost.
+    let host = Host::new("lost-word");
+    let (agent, env) = leased_under_work_1(&host);
+    let [started, received, failed, ended] = stopped_at_its_limit(&agent);
+    for (event, input) in [started, received] {
+        host.hook_in(&agent, event, input, &env);
+    }
+    host.settle(&agent.place);
+    host.end_lease(&agent);
+    host.settle(&agent.place);
+    assert_eq!(code_of(&host, &agent.place).0, StageState::Lost);
+    leave_each(&host, &agent, &env, [failed, ended]);
+    host.take_in();
+    host.settle(&agent.place);
+    assert_eq!(
+        (code_of(&host, &agent.place), spent(&host)),
+        ((StageState::Starting, 2, Some("work-2".into())), true)
+    );
+}
+
+#[test]
+fn a_limit_told_after_a_retry_marks_the_account_alone() {
+    // A limit is the account's: told of a start that its caller's retry
+    // replaced, it marks work-1 spent and starts nothing more.
+    let host = Host::new("late-retry");
+    let (agent, env) = leased_under_work_1(&host);
+    host.end_lease(&agent);
+    host.settle(&agent.place);
+    let id = PlaceId::new(&agent.place);
+    let again = host
+        .engine()
+        .retry(&id, flume_core::Retry::Current, None, false);
+    assert!(again.refusal().is_none(), "{again:?}");
+    assert_eq!(code_of(&host, &agent.place).1, 2, "code's retry");
+    leave_each(&host, &agent, &env, stopped_at_its_limit(&agent));
+    host.take_in();
+    assert!(spent(&host), "work-1 is not spent");
+    host.settle(&agent.place);
+    assert_eq!(code_of(&host, &agent.place).1, 2, "code's starts");
+}
+
 #[test]
 fn an_exit_of_an_agent_that_left_nothing_is_never_begun() {
     // The agent-observation spec's "An exit with nothing left": an agent
