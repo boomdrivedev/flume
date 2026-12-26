@@ -1,8 +1,7 @@
 //! An act that runs past its limit, over the queues that flume host gives
 //! the places of a drive and the stores that it opens. The conformance
 //! suite's engine has no queue, and only a queue counts an act's limit, so
-//! this stands here. It is a test program of its own, since it needs none of
-//! what the binary's other tests share.
+//! this stands here.
 //!
 //! It runs through weir-resident's kit, on a clock that is paused, so the
 //! limit's 600 seconds pass at once
