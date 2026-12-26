@@ -85,12 +85,17 @@ pub struct Read {
     pub state: SharedState,
 }
 
+/// A place that does not read, by its path, or by its id where that does not
+/// read either, and why.
+pub(crate) type Unread = (String, String);
+
 /// One reading of every place: each held state, as [`Joined::read_every`]
 /// gives them, and each drive that holds a place, one whose store could not
-/// be read among them.
+/// be read among them; and each place that does not read.
 pub(crate) struct EveryPlace {
     pub held: Vec<SharedState>,
     pub drives: BTreeSet<String>,
+    pub unread: Vec<Unread>,
 }
 
 /// The version of a drive's events that a place is decided in.
@@ -116,6 +121,8 @@ pub struct HeldStates {
     began: Mutex<BTreeMap<String, BTreeSet<String>>>,
     /// The opens whose opener is done and which no store holds an end of.
     left: Mutex<Vec<LeftOpen>>,
+    /// Each place that did not read as flume's log last said it, and why.
+    unread: Mutex<BTreeMap<String, String>>,
     /// The secrets of the starts of every place.
     secrets: Arc<LiveSecrets>,
     /// The computer's own documents.
@@ -550,15 +557,35 @@ impl Joined {
     }
 
     /// Each place that this computer's own store registers, in order of its
-    /// path. Or why that store cannot be read.
-    fn registered(&self) -> Result<Vec<Registered>, String> {
+    /// path; and each whose records do not read, by its id, and why, which
+    /// holds back no other. Or why that store cannot be read.
+    fn registry(&self) -> Result<(Vec<Registered>, Vec<Unread>), String> {
         let host = self.drives.host_records();
-        let mut places = vec![];
+        let (mut places, mut unread) = (vec![], vec![]);
         for id in host.registered()? {
-            places.extend(self.registered_as(&id)?);
+            match self.registered_as(&id) {
+                Ok(of) => places.extend(of),
+                Err(why) => unread.push((id, why)),
+            }
         }
         places.sort_by(|one, other| one.place.cmp(&other.place));
-        Ok(places)
+        Ok((places, unread))
+    }
+
+    /// The places of [`Joined::registry`] that read.
+    fn registered(&self) -> Result<Vec<Registered>, String> {
+        Ok(self.registry()?.0)
+    }
+
+    /// Those of `unread` that nobody was told of since they came to read so.
+    pub(crate) fn newly_unread(&self, unread: &[Unread]) -> Vec<Unread> {
+        let told = self.kept.unread.lock();
+        let mut told = told.unwrap_or_else(PoisonError::into_inner);
+        let was = std::mem::replace(&mut *told, unread.iter().cloned().collect());
+        let new = unread
+            .iter()
+            .filter(|(place, why)| was.get(place) != Some(why));
+        new.cloned().collect()
     }
 
     /// The place whose id is `id`, where this computer registers it. Or why
@@ -668,17 +695,26 @@ impl Joined {
             .collect()
     }
 
-    /// Every place's held state, and each drive that holds one, a drive
-    /// whose store cannot be read among them.
+    /// Every place's held state, each drive that holds one, a drive whose
+    /// store cannot be read among them, and each place that does not read. A
+    /// drive whose store does not open is no fault of a place of it.
     pub(crate) fn every_place(&self) -> EveryPlace {
-        let registered = self.registered().unwrap_or_default();
+        let (registered, mut unread) = self.registry().unwrap_or_default();
+        let mut held = vec![];
+        for of in &registered {
+            match self.state_of(of) {
+                Ok(kept) => held.extend(kept.map(|kept| kept.held)),
+                Err(why) => {
+                    if self.drives.store(&of.drive).events_of("").is_ok() {
+                        unread.push((of.place.0.clone(), why));
+                    }
+                }
+            }
+        }
         EveryPlace {
-            drives: registered.iter().map(|of| of.drive.clone()).collect(),
-            held: self
-                .read_each(&registered)
-                .into_iter()
-                .map(|read| read.state)
-                .collect(),
+            drives: registered.into_iter().map(|of| of.drive).collect(),
+            held,
+            unread,
         }
     }
 
@@ -748,7 +784,10 @@ impl Joined {
             let Ok(_one) = launch.try_lock() else {
                 continue;
             };
-            let events = self.drives.store(&of.drive).events_of(&of.id)?;
+            // A place whose events do not read is let go of by no guess.
+            let Ok(events) = self.drives.store(&of.drive).events_of(&of.id) else {
+                continue;
+            };
             if of.cut(&events) || over(&events) && self.lost(&of, &events) {
                 self.let_go(&of, writes)?;
             }

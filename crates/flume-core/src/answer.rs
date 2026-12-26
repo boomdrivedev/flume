@@ -1455,6 +1455,19 @@ pub struct HostStatus {
     /// (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<DriveNotesStatus>,
+    /// Each place of the host that does not read, so that no act of it goes
+    /// on, and why.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread_places: Vec<UnreadPlace>,
+}
+
+/// A place that the host registers and cannot read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnreadPlace {
+    /// The place's path, or its id in flume's store where the path does not
+    /// read either.
+    pub place: String,
+    pub reason: String,
 }
 
 /// A drive's notes as status gives them: its read of the sends through
@@ -1552,6 +1565,7 @@ impl Default for HostStatus {
             expired: vec![],
             undelivered: vec![],
             notes: vec![],
+            unread_places: vec![],
         }
     }
 }

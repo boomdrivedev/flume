@@ -939,6 +939,7 @@ fn host_status() -> HostStatus {
             expires_at: 605_220,
         }],
         notes: vec![],
+        unread_places: vec![],
         running: 2,
         holding: vec![holding_start(), holding_start()],
         bound: Some(2),

@@ -124,6 +124,8 @@ A message to an agent or a role goes to the store of the host with its exact wor
 
 `materials/<sha256>` in the place's folder, mode 0600, is written before the event that names it. One that is missing or does not give its fingerprint makes the place unreadable with the reason, and is neither read as absent nor written over (`a-document-flume-cannot-read-is-never-taken-as-absent-or-written-over@a2c50bd779be`). A file that no event names does no harm, and goes with the folder. A file that holds a secret or environment values starts with a line of `random ` and 32 random bytes in hexadecimal, so its fingerprint tells nothing about a short value.
 
+A place whose records do not read stands still by itself: its queue is set aside, the others open and go on, `flume host`'s log says it once, and `flume status` names it in `unread_places` with the reason. It goes on once it reads.
+
 The start's file holds its program whole. The event holds the program's name, or its fingerprint where it is a path.
 
 ### 7. One queue for each place, from weir

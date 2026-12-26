@@ -10,7 +10,8 @@ use flume_core::{
     MessageState, MessageWaits, OwnStatus, OwnTaskStatus, PlaceStatus, PoolStatus, Queued,
     ReadingStatus, RelayEnded, RepositoryStatus, Reserves, SessionAnswer, SessionWait,
     SourceStatus, StageStatus, StageWait, StandingFound, StandingStatus, StreamControls,
-    StreamOpened, StreamStatus, TakeState, Tidied, TitleFrom, WaitingPlace, WindowOutcome, Woke,
+    StreamOpened, StreamStatus, TakeState, Tidied, TitleFrom, UnreadPlace, WaitingPlace,
+    WindowOutcome, Woke,
 };
 use flume_seams::{
     AccountFrom, Act, AgentState, AnswerHeld, BaseFrom, BindingHeld, CarryCause, ClosedBy,
@@ -2472,6 +2473,9 @@ fn host_lines(host: &HostStatus) -> Vec<String> {
     }];
     for queued in &host.queue {
         lines.push(format!("  {}", queued_line(queued)));
+    }
+    for UnreadPlace { place, reason } in &host.unread_places {
+        lines.push(format!("  the place {place} cannot be read: {reason}"));
     }
     // Each drive's notes, after the host's queue
     // (flume-launches-an-elaboration-again-for-the-notes-sent-on-its-work).

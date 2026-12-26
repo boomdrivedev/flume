@@ -4,6 +4,7 @@
 
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
+use flume_core::Answer;
 use flume_seams::*;
 
 const FULL: &str = "the disk is full";
@@ -14,6 +15,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "goings: a removal whose end the store refuses keeps its place registered, and ends once the store takes it",
             cites: &["77", "81"],
             run: a_removals_end_that_the_store_refuses,
+        },
+        Scenario {
+            name: "goings: a place whose records do not read is named by status and holds back no other",
+            cites: &["77"],
+            run: a_place_whose_records_do_not_read,
         },
     ]
 }
@@ -65,5 +71,32 @@ fn a_removals_end_that_the_store_refuses(_: &()) -> Outcome {
     );
     let of = world.engine().places_of_drive(LOCAL_DRIVE)?;
     ensure_eq!(of, Vec::<String>::new(), "the places registered after");
+    Ok(())
+}
+
+fn a_place_whose_records_do_not_read(_: &()) -> Outcome {
+    let world = World::new();
+    world.begun("build", Some(Deliverable::Commits), "one")?;
+    let one = world.engine().places_of_drive(LOCAL_DRIVE)?.remove(0);
+    let two = world.begun("build", Some(Deliverable::Commits), "two")?;
+    let unread = "an event of a later flume";
+    world.drives.host().unreadable_place(&one, Some(unread));
+
+    let open = world.engine().places_of_drive(LOCAL_DRIVE)?;
+    ensure_eq!(open.len(), 1, "the places whose queues open");
+    ensure!(open[0] != one, "the place that does not read opens");
+    let Answer::Status { places, host, .. } = world.engine().status(None) else {
+        return Err("status gave no status".into());
+    };
+    let shown: Vec<_> = places.iter().map(|place| place.place.clone()).collect();
+    ensure_eq!(shown, vec![two.clone()], "the places that status shows");
+    let named: Vec<_> = host
+        .unread_places
+        .iter()
+        .map(|of| (of.place.as_str(), of.reason.as_str()))
+        .collect();
+    ensure_eq!(named, vec![(one.as_str(), unread)], "the unread places");
+    let stopped = world.engine().stop(&two, true);
+    ensure!(stopped.refusal().is_none(), "the other's stop: {stopped:?}");
     Ok(())
 }

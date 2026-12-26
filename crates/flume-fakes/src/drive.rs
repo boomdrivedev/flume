@@ -124,6 +124,8 @@ struct DriveState {
     refuse_delivery: Option<(String, String)>,
     /// Why the store cannot be read, where a test made it so.
     unreadable: Option<String>,
+    /// Why the records of each place do not read, by its id.
+    unreadable_places: BTreeMap<String, String>,
     /// The store's sync, where a test set one; a store with no backend
     /// otherwise.
     sync: Option<StoreSync>,
@@ -312,6 +314,18 @@ impl FakeDriveStore {
     /// The store cannot be read, for `reason`, or can again where none.
     pub fn unreadable(&self, reason: Option<&str>) {
         lock(&self.state).unreadable = reason.map(str::to_string);
+    }
+
+    /// What the computer records of the place `place` does not read, for
+    /// `reason`, or does again where none.
+    pub fn unreadable_place(&self, place: &str, reason: Option<&str>) {
+        let mut state = lock(&self.state);
+        match reason {
+            Some(reason) => state
+                .unreadable_places
+                .insert(place.to_string(), reason.to_string()),
+            None => state.unreadable_places.remove(place),
+        };
     }
 
     /// The store's sync is `sync` from now; it has no backend until a test
@@ -721,6 +735,9 @@ impl HostRecords for FakeDriveStore {
         self.log.push(format!("records_of {place}"));
         let state = lock(&self.state);
         if let Some(reason) = &state.unreadable {
+            return Err(reason.clone());
+        }
+        if let Some(reason) = state.unreadable_places.get(place) {
             return Err(reason.clone());
         }
         let of_place = state

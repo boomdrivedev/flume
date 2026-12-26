@@ -90,6 +90,8 @@ impl Records<Places> for PlaceRecords {
         input.map_err(|refused| refused.to_string())
     }
 
+    /// An event of a place that does not read stops this call, as weir takes
+    /// it: that place's queue stands aside until it reads, and no other's.
     fn stored(&self, logged: &Logged) -> Option<(String, PlaceEvent)> {
         let read = Event::read(&logged.name, logged.args.clone())
             .ok()
@@ -97,7 +99,15 @@ impl Records<Places> for PlaceRecords {
         let event = read.or_else(|| {
             let event = host_store::Event::read(&logged.name, logged.args.clone());
             event.ok().map(Stored::Host)
-        })?;
+        });
+        let Some(event) = event else {
+            let place = logged.args.get("place_id").or(logged.args.get("place"));
+            let standing = self.engine().ok()?.standing_of(place?.as_str()?);
+            match standing {
+                Ok(_) => return None,
+                Err(why) => std::panic::resume_unwind(Box::new(why)),
+            }
+        };
         let event = PlaceEvent {
             event,
             cause: cause_in(&logged.args),

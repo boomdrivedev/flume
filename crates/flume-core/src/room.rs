@@ -1628,6 +1628,9 @@ impl Engine {
             expired: expired(&every.held, owing),
             undelivered: Self::undelivered(&every.held, owing),
             notes: self.notes_status(&every.drives),
+            unread_places: (every.unread.iter().cloned())
+                .map(|(place, reason)| crate::UnreadPlace { place, reason })
+                .collect(),
         }
     }
 

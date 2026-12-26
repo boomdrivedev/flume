@@ -368,7 +368,13 @@ impl Engine {
         &self,
         bases: Option<(&BaseSettles, Seconds)>,
     ) -> (Vec<PlaceId>, Vec<PlaceId>) {
-        let every = self.every_held();
+        let every = self.store.every_place();
+        for (place, why) in self.store.newly_unread(&every.unread) {
+            self.log(&format!(
+                "the place {place} cannot be read, and stands still: {why}"
+            ));
+        }
+        let every = every.held;
         let owing = self.owing();
         let now = self.host.now();
         let live_base =
