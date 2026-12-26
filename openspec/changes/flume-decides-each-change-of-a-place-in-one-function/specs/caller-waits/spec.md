@@ -4,7 +4,7 @@
 
 ### Requirement: A place waiting on its caller is stalled
 
-A place waiting on its caller for five minutes, or for the launch's bound where it sets one, SHALL be stalled: status SHALL say so, and the settle that reads it SHALL deliver to each recipient, to the role the stop-short it waits on named, of whichever stream, and to the answerer behind the place's own stream where it is none of them, once each, that it is stalled, which move is theirs, and the words, key and addressee of the stop-short it waits on (43, 130, 193).
+A place waiting on its caller for five minutes, or for the launch's bound where it sets one, SHALL be stalled, but for one whose agent its caller stopped: status SHALL say so, and the settle that reads it SHALL deliver to each recipient, to the role the stop-short it waits on named, of whichever stream, and to the answerer behind the place's own stream where it is none of them, once each, that it is stalled, which move is theirs, and that stop-short's words, key and addressee (43, 130, 193).
 
 #### Scenario: Stalled after five minutes
 
