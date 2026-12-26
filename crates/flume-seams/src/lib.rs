@@ -24,6 +24,7 @@ mod host;
 pub mod inbox;
 mod kinds;
 mod launch;
+pub mod limits;
 mod merge_queue;
 mod place;
 mod prompt;
