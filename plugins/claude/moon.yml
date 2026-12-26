@@ -37,5 +37,5 @@ tasks:
   test:
     script: 'bash tests/hooks.sh && ../claude.sh plugin test .'
     inputs: ['**/*', '/plugins/claude.sh', '/tests/git-fence.sh', '/tests/git-fence.gitconfig', '/crates/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/plugin-claude'}
+    env: {CARGO_TARGET_DIR: '../../target/plugin-claude'}
     tags: [check-fast, devenv]

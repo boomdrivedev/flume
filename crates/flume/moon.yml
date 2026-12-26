@@ -29,7 +29,7 @@ tasks:
   calls:
     command: 'cargo test -p flume --test calls'
     inputs: ['/crates/flume/**/*', '/crates/flume-events/**/*', '/crates/flume-host-socket/**/*', '/crates/flume-seams/**/*', '/crates/flume-core/**/*', '/crates/flume-fakes/**/*', '/crates/flume-conformance/**/*', '/plugins/claude/**/*', '/tests/git-fence.gitconfig', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/calls'}
+    env: {CARGO_TARGET_DIR: 'target/calls'}
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   # In no layer: it runs the tests named after `--`, for a place at work.
@@ -42,7 +42,7 @@ tasks:
   tools:
     script: 'unset RUST_TEST_THREADS; cargo test -p flume --features tools --test tools'
     inputs: ['/crates/flume/**/*', '/crates/flume-events/**/*', '/crates/flume-seams/**/*', '/crates/flume-core/**/*', '/crates/flume-fakes/**/*', '/crates/flume-conformance/**/*', '/plugins/claude/**/*', '/tests/git-fence.gitconfig', '/plugins/herdr/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    env: {CARGO_TARGET_DIR: '$workspaceRoot/target/tools'}
+    env: {CARGO_TARGET_DIR: 'target/tools'}
     tags: [check-tools]
     options: {runFromWorkspaceRoot: true}
   live:
