@@ -867,7 +867,7 @@ impl DriveStore for SocketDrive {
 /// Commits the `events` of a `commit` ask, or answers why not: each event of
 /// a place is its queue's to write, but for a member's move, which no queue
 /// decides (flume-host-decides-each-places-events-in-turn).
-async fn committing<S: Settles>(reads: &S, drive: &str, events: Vec<Event>) -> Result<u64, String> {
+async fn committing<S: Drives>(reads: &S, drive: &str, events: Vec<Event>) -> Result<u64, String> {
     let queued = events.iter().find_map(|event| match event {
         Event::MoveMade(_) => None,
         _ => event.place().map(|place| (event.name(), place)),
