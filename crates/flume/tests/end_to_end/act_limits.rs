@@ -35,10 +35,10 @@ const NEVER_ANSWERS: &str = "the call never answers";
 
 /// An act: its id, its limit, and its end's result and words, or none while
 /// no end stands.
-type Acted = (String, u64, Option<(String, String)>);
+pub(super) type Acted = (String, u64, Option<(String, String)>);
 
 /// The acts of the kind `kind` that `events` begin, in order.
-fn acts(events: &[Event], kind: &str) -> Vec<Acted> {
+pub(super) fn acts(events: &[Event], kind: &str) -> Vec<Acted> {
     let named = |name: &str| {
         let named = events.iter().filter(move |event| event.name() == name);
         named.map(Event::args).collect::<Vec<_>>()
@@ -66,10 +66,11 @@ fn acts(events: &[Event], kind: &str) -> Vec<Acted> {
 
 /// A world whose places have their turns in flume host's queues, over the
 /// stores that flume host opens.
-struct Queued {
+pub(super) struct Queued {
     kit: Kit,
-    world: Arc<World>,
+    pub(super) world: Arc<World>,
     queues: Arc<PlaceQueues>,
+    opened: Arc<Opened>,
     reads: Build,
     states: Arc<HeldStates>,
     drive: Arc<OpenDrive>,
@@ -77,8 +78,17 @@ struct Queued {
     tasks: Tasks,
 }
 
+/// What gives an engine of `world` over the stores `opened`, which remembers
+/// in `states`.
+fn reads_of(world: Arc<World>, opened: Arc<Opened>, states: Arc<HeldStates>) -> Build {
+    Arc::new(move || {
+        let engine = world.engine().with_drives(opened.clone());
+        Ok(engine.with_held_states(states.clone()))
+    })
+}
+
 impl Queued {
-    async fn open(kit: Kit) -> Queued {
+    pub(super) async fn open(kit: Kit) -> Queued {
         let folders = Folders {
             data: kit.data().to_path_buf(),
             state: kit.state().to_path_buf(),
@@ -94,17 +104,12 @@ impl Queued {
         opened.fill_host(host.clone());
 
         let world = Arc::new(World::new());
-        let reads: Build = {
-            let (world, states) = (world.clone(), states.clone());
-            Arc::new(move || {
-                let engine = world.engine().with_drives(opened.clone());
-                Ok(engine.with_held_states(states.clone()))
-            })
-        };
+        let reads = reads_of(world.clone(), opened.clone(), states.clone());
         let queued = Queued {
             kit,
             world,
             queues: Arc::new(PlaceQueues::default()),
+            opened,
             reads,
             states,
             drive,
@@ -131,10 +136,28 @@ impl Queued {
         opened.await.expect("the queues");
     }
 
+    /// Another run of flume host over the same stores: it remembers nothing of
+    /// the acts that the one before began, and lets go of what a cut left
+    /// before its queues open, as flume host does.
+    pub(super) async fn starts_again(&mut self) {
+        self.queues.shut(LOCAL_DRIVE).await;
+        self.states = Arc::new(HeldStates::default());
+        let (world, opened, states) =
+            (self.world.clone(), self.opened.clone(), self.states.clone());
+        self.reads = reads_of(world, opened, states);
+        let reads = self.reads.clone();
+        let left = self
+            .kit
+            .tasks()
+            .core(move |_| reads().expect("an engine").let_go_left(LOCAL_DRIVE));
+        left.await;
+        self.open_queues().await;
+    }
+
     /// Runs `call` with the world and what gives an engine over the queues.
-    async fn core<T: Send + 'static>(
+    pub(super) async fn core<T: Send + 'static>(
         &self,
-        call: impl FnOnce(&World, &dyn Fn() -> Engine) -> T + Send + 'static,
+        call: impl FnOnce(&World, &(dyn Fn() -> Engine + Sync)) -> T + Send + 'static,
     ) -> T {
         let (world, queues, reads) = (self.world.clone(), self.queues.clone(), self.reads.clone());
         let engine = move || reads().expect("an engine").with_turns(queues.clone());
@@ -142,7 +165,7 @@ impl Queued {
     }
 
     /// The acts of the kind `kind` of the one place.
-    async fn acts(&self, kind: &'static str) -> Vec<Acted> {
+    pub(super) async fn acts(&self, kind: &'static str) -> Vec<Acted> {
         let drive = self.drive.clone();
         self.core(move |_, engine| {
             let places = engine().places_of_drive(LOCAL_DRIVE).expect("the places");
@@ -152,7 +175,7 @@ impl Queued {
         .await
     }
 
-    async fn shut(self) {
+    pub(super) async fn shut(self) {
         self.queues.shut(LOCAL_DRIVE).await;
         self.drive.shut().await.expect("the drive's store shuts");
         self.host.shut().await.expect("the store of the host shuts");

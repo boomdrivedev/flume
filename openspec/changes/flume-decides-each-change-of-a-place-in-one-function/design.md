@@ -134,7 +134,21 @@ The start's file holds its program whole. The event holds the program's name, or
 
 `trait Turns` is where `flume host` gives its queues to an engine. An engine with none, as the tests build one, takes each turn itself, by the same code.
 
-A turn that finds the place moved since it was read is decided again on the fresh state. An ask that changes nothing writes nothing.
+While a place stands, every event of it that Flume writes is decided in its queue. So nothing moves between a turn's read of the place and its write, and the queue checks no version. A look at an agent can come across a write, so what it asks for holds what it read: an end as never begun is not taken where the agent's open moved on since. A read takes the drive's events before the computer's own, since a write puts them the other way round. An engine with no queue checks the version instead, and decides again on the fresh state where the place moved. An ask that changes nothing writes nothing.
+
+How a place goes is asked of its queue too, in `machine/going.rs`:
+
+- **A launch that ends as refused.** The ask ends each act of the launch that is open and writes `PlaceEnded`, once. After it the queue takes no other change of the place but its letting go.
+- **The start of a removal.** The queue refuses it while another act of the place runs, and a later settle asks again. So a take, a submission or a setup that a caller asked for has its end recorded before anything of the place goes. An act that nobody does any more is ended in the same turn.
+- **The letting go.** Once the place's folders went, one turn ends the removal and writes `PlaceUnregistered`.
+
+A write beside the queue is allowed only where no place stands, which is before its first event and after its last:
+
+| write | why it can be beside |
+|---|---|
+| a launch | The place has no turn before it. The launch holds the lock over its path to the end. It leaves what it made in memory before it commits, so the first turn finds that state, and it never replaces a later turn's. The queue then takes up the act `create_place`, so its limit counts. |
+| the refusal of an offer after its take | `PlaceLaunched` and `PlaceEnded` are one commit, and no place was made. The host's lock over the launch's id is held from the look at the take until that commit. The host registers the place and lets go of it in its own store first, since the host that registered a place answers its moves and live controls. |
+| the clean-up of what a stop left between the two stores | It runs for a drive before the queues of its places open. It lets go of a launch that was cut off: the drive's store holds nothing of the place, and the computer's own store holds the events of one write alone. A place with more events there stands, since its drive's store can be one that another attachment opened. Before a launch it lets go only of such a launch at its path. |
 
 - Not taken: a file lock over each place. The room for a start and each place's settle are locks in `flume host`'s memory (`crates/flume/src/host/locks.rs`), since `flume host` is the one process that acts.
 
@@ -171,7 +185,7 @@ Each act has one kind, `ActStarted` before it and `ActEnded` after it (`an-act-i
 | `close_agent` | ends an agent | 60 s |
 | `submit` | gives the branch to the merge queue | 10 min |
 | `take_base` | asks for the base's changes in a base place | 10 min |
-| `remove_place` | runs the teardown, removes the worktree and the branch | 60 min |
+| `remove_place` | runs the teardown, removes the worktree, the branch and the place's folders | 60 min |
 
 Where a call has a shorter limit in its profile, that one ends the call. An act past its limit ends `timed_out`, but for an open, a close and a hand of words: whoever asked for one still makes its call, so at the limit nothing is written, and the asker writes the end once the call answers. Where the store refuses that write of an open, or the asker broke, the place's next settle writes the open as one with no answer. The published `act_kind` has more words, such as `end_processes` and `launch_place`. Flume writes the eight above alone.
 
@@ -181,7 +195,7 @@ The asker runs the act that its ask begins, since it waits for the answer. An ag
 
 Retry, stop and finish are recorded as requests, `RetryRequested`, `StopRequested` and `FinishRequested`, before the act that they ask for. So the agent's end that follows is read as asked for, and not as a loss.
 
-**A removal and a setup begin by their event.** The queue commits `ActStarted` in a turn of its own, and only then does the asker remove the worktree or run the steps. A removal that is refused ends as failed, naming its step and its words, and the next try is an act of its own.
+**A removal and a setup begin by their event.** The queue commits `ActStarted` in a turn of its own, and only then does the asker remove the worktree or run the steps. A removal ends with the turn that lets go of the place. Where a tidied place still owes an outcome, it ends with `PlaceTidied`, and the place is let go of once nothing is owed. A removal that is refused ends as failed, naming its step and its words, and the next try is an act of its own.
 
 ### 10. What happens to an act that a stop cut off
 

@@ -1230,9 +1230,11 @@ fn over(turn: &mut Turn, next: &HeldState) {
     if gone && matches!(turn.phase, Phase::Over { .. }) {
         let act = turn.place_act(PlaceAct::Remove);
         turn.removed(&act);
-        turn.act_ended(&act, v10::ActResult::Done, None);
     }
+    // A tidied place that still owes an outcome stands on, its removal over.
     if matches!(next.phase, Phase::Tidied { .. }) && !matches!(turn.phase, Phase::Tidied { .. }) {
+        let act = turn.place_act(PlaceAct::Remove);
+        turn.act_ended(&act, v10::ActResult::Done, None);
         turn.tidied();
     }
 }

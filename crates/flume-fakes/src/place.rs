@@ -42,6 +42,8 @@ pub struct FakePlace {
     ready_gate: Mutex<Option<Gate>>,
     /// The gate each removal waits at, where a test set one.
     remove_gate: Mutex<Option<Gate>>,
+    /// The gate each make of a worktree waits at.
+    make_gate: Mutex<Option<Gate>>,
     pub log: Log,
 }
 
@@ -77,6 +79,7 @@ impl FakePlace {
             state: Mutex::default(),
             ready_gate: Mutex::default(),
             remove_gate: Mutex::default(),
+            make_gate: Mutex::default(),
             log: Log::default(),
         }
     }
@@ -87,6 +90,14 @@ impl FakePlace {
     pub fn hold_readiness(&self) -> Gate {
         let gate = Gate::default();
         *lock(&self.ready_gate) = Some(gate.clone());
+        gate
+    }
+
+    /// Each make of a worktree from now on waits at a gate until the test
+    /// opens it, once it is logged; it answers the gate.
+    pub fn hold_makes(&self) -> Gate {
+        let gate = Gate::default();
+        *lock(&self.make_gate) = Some(gate.clone());
         gate
     }
 
@@ -253,6 +264,10 @@ impl Place for FakePlace {
     ) -> MakeOutcome {
         self.log
             .push(format!("make {repository} {revision} {branch} {location}"));
+        let gate = lock(&self.make_gate).clone();
+        if let Some(gate) = gate {
+            gate.pass();
+        }
         let mut state = lock(&self.state);
         if let Some(reason) = &state.refusal {
             return MakeOutcome::Refused {

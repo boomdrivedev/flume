@@ -382,10 +382,27 @@ impl Turns for PlaceQueues {
         let (Some(queues), Some(runtime)) = (queues, runtime) else {
             return Err(format!("the store of the drive {drive} is not open"));
         };
+        // weir begins the queue's task as the request is made, before anything
+        // waits for its answer, on whatever thread asks.
+        let _on = runtime.enter();
         match runtime.block_on(queues.request(id.to_string(), cause, asked)) {
             Ok(_) => Ok(()),
             Err(Unanswered::Refused(why)) => Err(why),
             Err(unanswered) => Err(unanswered.to_string()),
+        }
+    }
+
+    fn launched(&self, drive: &str, id: &str) {
+        let runtime = {
+            let runtime = self.runtime.lock();
+            runtime.unwrap_or_else(PoisonError::into_inner).clone()
+        };
+        // The acts run as tasks of the queues' runtime, whatever thread a
+        // launch runs on.
+        let _on = runtime.as_ref().map(Handle::enter);
+        let drives = self.drives.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(open) = drives.get(drive) {
+            open.queues.recover(id.to_string());
         }
     }
 }

@@ -2197,6 +2197,11 @@ impl<'a> Turn<'a> {
         );
     }
 
+    /// This computer lets go of the place.
+    pub fn unregistered(&mut self) {
+        local!(self, PlaceUnregistered {});
+    }
+
     pub fn checkout_registered(&mut self, checkout: usize, repository: &str, folder: &str) {
         local!(
             self,

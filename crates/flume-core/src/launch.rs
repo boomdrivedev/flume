@@ -60,7 +60,7 @@
 //! made, the branch and its record left as they stood
 //! (one-live-place-for-each-repository-kind-and-name).
 
-use crate::machine::asks::requests::ActBegins;
+use crate::machine::asks::requests::SetupBegins;
 use crate::machine::asks::runs::{PlaceLive, PlaceReadied, ReadyAndLive};
 use crate::machine::decide::Decides;
 use crate::own::Table;
@@ -1463,7 +1463,7 @@ impl Engine {
             known: Default::default(),
             with: vec![],
         };
-        self.store.let_go_left(Some(id), &writes)?;
+        self.store.let_go_unlaunched(id, &writes)?;
         if self.store.registered_at(id)?.is_some() {
             return self.create_under(held, lease).map(drop);
         }
@@ -1582,7 +1582,7 @@ impl Engine {
         if self.beside.is_some() {
             return Ok(held);
         }
-        self.making_written(id, ActBegins(PlaceAct::Setup))?;
+        self.making_written(id, SetupBegins)?;
         let readiness = seam.ready(&held.place.place_ref(), base);
         self.conclude_ready(id, readiness)
     }
@@ -1599,7 +1599,7 @@ impl Engine {
         if !matches!(read.state.phase, Phase::Making { .. }) {
             return;
         }
-        if let Err(why) = self.making_written(id, ActBegins(PlaceAct::Setup)) {
+        if let Err(why) = self.making_written(id, SetupBegins) {
             return self.log(&why);
         }
         let readiness = match self.bound(&read.state.place) {

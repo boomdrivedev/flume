@@ -100,13 +100,17 @@ const DECIDED: u32 = 10;
 /// id in the stores: flume host's one memory, which it gives every engine it
 /// builds, or an engine's own. It holds what no event says of a place while
 /// the process runs ([`changes::unsaid`]), and spares a read whose events
-/// did not grow from building the state again. Each write holds the lock of
-/// its place from its last look at the events until they are committed.
+/// did not grow from building the state again.
 #[derive(Default)]
 pub struct HeldStates {
     kept: Mutex<BTreeMap<String, Kept>>,
-    turns: Mutex<BTreeMap<String, Arc<Mutex<()>>>>,
-    /// What a queue's turn decided of a place, until its events stand.
+    /// The lock of each path that a launch makes a place at.
+    launches: Mutex<BTreeMap<String, Arc<Mutex<()>>>>,
+    /// Held by each write of an engine that has no queues, from its last look
+    /// at the events of a place until its own are committed.
+    writes: Mutex<()>,
+    /// What the last turn or launch of a place decided, by which a read of
+    /// that version knows what no event says of it.
     expected: Mutex<BTreeMap<String, Arc<PlaceState>>>,
     /// The open acts of each place that this process began, by their ids.
     began: Mutex<BTreeMap<String, BTreeSet<String>>>,
@@ -158,9 +162,27 @@ impl HeldStates {
         self.kept.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn turn_of(&self, id: &str) -> Arc<Mutex<()>> {
-        let mut turns = self.turns.lock().unwrap_or_else(PoisonError::into_inner);
-        turns.entry(id.to_string()).or_default().clone()
+    fn launch_at(&self, path: &PlaceId) -> Arc<Mutex<()>> {
+        let mut launches = self.launches.lock().unwrap_or_else(PoisonError::into_inner);
+        launches.entry(path.0.clone()).or_default().clone()
+    }
+
+    /// The acts of the place `id` that this process began and whose ends do
+    /// not stand.
+    pub(crate) fn begun(&self, id: &str) -> BTreeSet<String> {
+        let began = self.began.lock().unwrap_or_else(PoisonError::into_inner);
+        began.get(id).cloned().unwrap_or_default()
+    }
+
+    /// Forgets the place `id`, which this computer registers no more.
+    fn forget(&self, id: &str) {
+        self.secrets.hold(id, vec![]);
+        self.lock().remove(id);
+        let mut expected = self.expected.lock().unwrap_or_else(PoisonError::into_inner);
+        expected.remove(id);
+        drop(expected);
+        let mut began = self.began.lock().unwrap_or_else(PoisonError::into_inner);
+        began.remove(id);
     }
 
     /// Remembers `state`, which a turn decided on the place at the version
@@ -197,17 +219,15 @@ impl HeldStates {
 
     /// The state that a turn expected of the place at `version`.
     fn came(&self, id: &str, version: u64) -> Option<Arc<PlaceState>> {
-        let mut expected = self.expected.lock().unwrap_or_else(PoisonError::into_inner);
-        let state = expected
-            .get(id)
-            .filter(|state| state.written == version)?
-            .clone();
-        expected.remove(id);
-        Some(state)
+        let expected = self.expected.lock().unwrap_or_else(PoisonError::into_inner);
+        let state = expected.get(id);
+        state.filter(|state| state.written == version).cloned()
     }
 
+    /// Keeps `state`, which this process wrote. A later turn's state that is
+    /// kept already stands.
     fn keep(&self, id: &str, version: u64, state: PlaceState) -> Kept {
-        self.keep_over(id, version, state, |_| true)
+        self.keep_over(id, version, state, |kept| kept.version <= version)
     }
 
     /// Keeps `state`, which a read built with no lock on the place after it
@@ -260,11 +280,11 @@ pub struct Writes {
 }
 
 /// Whether nothing of the place is left but what this computer keeps of it:
-/// its launch was refused, or it was tidied.
+/// its launch was refused, or its worktree went.
 fn over(events: &[Event]) -> bool {
     events.iter().any(|event| match event {
         Event::V10PlaceEnded(ended) => matches!(ended.outcome, v10::Ended::Refused),
-        Event::PlaceTidied(_) => true,
+        Event::WorktreeRemoved(_) | Event::PlaceTidied(_) => true,
         _ => false,
     })
 }
@@ -274,8 +294,9 @@ struct Materials {
     store: Arc<dyn Store>,
     folder: PlaceId,
     standing: Standing,
-    /// Why the first material that an event names could not be read.
-    unread: Mutex<Option<String>>,
+    /// Why the first material that an event names could not be read, and
+    /// whether it is because it does not stand.
+    unread: Mutex<Option<(String, bool)>>,
 }
 
 impl Materials {
@@ -284,7 +305,13 @@ impl Materials {
     /// (a-document-flume-cannot-read-is-never-taken-as-absent-or-written-over).
     fn whole(&self) -> Result<(), String> {
         let unread = self.unread.lock().unwrap_or_else(PoisonError::into_inner);
-        unread.clone().map_or(Ok(()), Err)
+        unread.clone().map_or(Ok(()), |(why, _)| Err(why))
+    }
+
+    /// Whether a material that an event names does not stand.
+    fn lost(&self) -> bool {
+        let unread = self.unread.lock().unwrap_or_else(PoisonError::into_inner);
+        unread.as_ref().is_some_and(|(_, lost)| *lost)
     }
 }
 
@@ -293,11 +320,12 @@ impl Reads for Materials {
         let read = materials::read(&*self.store, &self.folder, fingerprint);
         let why = match read {
             Ok(Some(text)) => return Some(text),
-            Ok(None) => format!(
-                "the material {fingerprint} of the place {} is missing",
-                self.folder
-            ),
-            Err(why) => why,
+            Ok(None) => {
+                let folder = &self.folder;
+                let why = format!("the material {fingerprint} of the place {folder} is missing");
+                (why, true)
+            }
+            Err(why) => (why, false),
         };
         let mut unread = self.unread.lock().unwrap_or_else(PoisonError::into_inner);
         unread.get_or_insert(why);
@@ -316,6 +344,22 @@ struct Registered {
     drive: String,
     place: PlaceId,
     records: Vec<host_store::Event>,
+}
+
+impl Registered {
+    /// Whether a stop cut its launch off between the two stores: its drive's
+    /// store holds none of its `events`, and this computer's own holds those
+    /// of one write alone, the launch's. A place that did more stands,
+    /// though its drive's store shows nothing of it now, as one does that
+    /// another attachment opened.
+    fn cut(&self, events: &[Event]) -> bool {
+        let causes: BTreeSet<_> = self
+            .records
+            .iter()
+            .map(|record| record.args()["cause"].to_string())
+            .collect();
+        events.is_empty() && causes.len() <= 1
+    }
 }
 
 /// A place as one turn finds it.
@@ -605,7 +649,7 @@ impl Joined {
     /// The state of each of `registered`. A place that it lacks keeps its
     /// memory, since it may have been launched after the list was read: a
     /// place leaves the memory only as this computer registers it no more
-    /// ([`Joined::unregister`]).
+    /// ([`Joined::forget_place`]).
     fn read_each(&self, registered: &[Registered]) -> Vec<Read> {
         registered
             .iter()
@@ -651,9 +695,9 @@ impl Joined {
         let id = crate::drive::store_id(next.trace.as_ref())
             .ok_or_else(|| format!("the launch of {} named no trace", next.place.id))?;
         self.speaks(crate::drive::drive_of(&next.place))?;
-        let turns = self.kept.turn_of(&next.place.id.0);
-        let one = turns.lock().unwrap_or_else(PoisonError::into_inner);
-        self.let_go_left(Some(&next.place.id), &writes)?;
+        let launch = self.kept.launch_at(&next.place.id);
+        let one = launch.lock().unwrap_or_else(PoisonError::into_inner);
+        self.let_go_unlaunched(&next.place.id, &writes)?;
         if self.find(&next.place.id)?.is_some() {
             return Err(format!("the place {} already stands", next.place.id));
         }
@@ -663,57 +707,110 @@ impl Joined {
         let given = given(&materials, next, &writes, self.of_place(next));
         let turn = changes::launch(next, lease, params.as_deref(), given)?;
         let (mut state, written) = turn.done();
-        self.kept.secrets.hold(&id, secrets_of(&state.held));
-        self.commit(
-            &id,
-            crate::drive::drive_of(&next.place),
-            written,
-            writes.with,
-        )?;
         changes::unsaid(next, &mut state.held);
         let version = state.written;
+        // The first turn of the place, which can come before this launch goes
+        // on, finds what the launch made.
+        self.kept.forget(&id);
+        let begun = state.acts.iter().map(|act| act.id.clone()).collect();
+        self.kept.begin(&id, begun, &state.acts);
+        self.kept.expect(&id, 0, state.clone());
+        let with = writes.with.clone();
+        let drive = crate::drive::drive_of(&next.place);
+        if let Err(why) = self.commit(&id, drive, written, with) {
+            self.kept.forget(&id);
+            // What this leaves goes before the next launch or start.
+            let _ = self.let_go_unlaunched(&next.place.id, &writes);
+            return Err(why);
+        }
         self.kept.keep(&id, version, state);
         drop(one);
         self.prove(&id);
         Ok(version)
     }
 
-    /// Lets go of what a cut or a refusal left between the two stores, of
-    /// every place or of that at `only`: a place whose drive's store holds no
-    /// launch of it, and one whose launch was refused or whose work was
-    /// tidied and that lost its folders already
-    /// (a-launch-makes-one-place-whole-or-leaves-nothing). A place whose
-    /// drive's store cannot be read stands.
-    pub fn let_go_left(&self, only: Option<&PlaceId>, writes: &Writes) -> Result<(), String> {
-        let places = match only {
-            Some(place) => self.find(place)?.into_iter().collect(),
-            None => self.registered()?,
-        };
-        for of in places {
-            let Ok(events) = self.drives.store(&of.drive).events_of(&of.id) else {
+    /// Lets go of what a cut left of the places of `drive`, before a queue of
+    /// that drive runs: a place whose launch was cut off between the two stores,
+    /// and one whose launch was refused or whose worktree went and that lost
+    /// its folders already (a-launch-makes-one-place-whole-or-leaves-nothing).
+    /// A place that a launch of this process makes now stands.
+    pub fn let_go_left(&self, drive: &str, writes: &Writes) -> Result<(), String> {
+        for of in self.registered()? {
+            if of.drive != drive {
+                continue;
+            }
+            let launch = self.kept.launch_at(&of.place);
+            let Ok(_one) = launch.try_lock() else {
                 continue;
             };
-            let left = events.is_empty() || over(&events) && self.state_of(&of).is_err();
-            if left {
-                self.store.remove(&of.place);
-                self.store.remove(&PlaceId::new(of.id.clone()));
-                self.unregister(&of.id, writes)?;
+            let events = self.drives.store(&of.drive).events_of(&of.id)?;
+            if of.cut(&events) || over(&events) && self.lost(&of, &events) {
+                self.let_go(&of, writes)?;
             }
         }
         Ok(())
     }
 
-    /// Registers the place `id` no more.
-    fn unregister(&self, id: &str, writes: &Writes) -> Result<(), String> {
+    /// Lets go of the place at `place` where its launch was cut off between
+    /// the two stores. A store that cannot be read leaves it.
+    pub fn let_go_unlaunched(&self, place: &PlaceId, writes: &Writes) -> Result<(), String> {
+        let Some(of) = self.find(place)? else {
+            return Ok(());
+        };
+        match self.drives.store(&of.drive).events_of(&of.id) {
+            Ok(events) if of.cut(&events) => self.let_go(&of, writes),
+            Ok(_) | Err(_) => Ok(()),
+        }
+    }
+
+    /// Whether the folder that holds what `events` name does not stand.
+    fn lost(&self, of: &Registered, events: &[Event]) -> bool {
+        let materials = self.materials(&of.id);
+        PlaceState::build(&of.drive, events, &of.records, &materials);
+        materials.lost()
+    }
+
+    /// Lets go of `of`, which has no queue: its folders go, and this computer
+    /// registers it no more.
+    fn let_go(&self, of: &Registered, writes: &Writes) -> Result<(), String> {
+        self.remove_folders(&of.place, &of.id);
         let event = host_store::Event::from(host_store::v1::PlaceUnregistered {
             at: rfc3339_of(writes.now).into(),
             cause: writes.cause.clone().into(),
-            place: id.to_string().into(),
+            place: of.id.clone().into(),
         });
         self.drives.host_records().record(&[event])?;
-        self.kept.secrets.hold(id, vec![]);
-        self.kept.lock().remove(id);
+        self.kept.forget(&of.id);
         Ok(())
+    }
+
+    /// Removes the folders of the place `id` at `place`: its own, and that of
+    /// its materials.
+    pub(crate) fn remove_folders(&self, place: &PlaceId, id: &str) {
+        self.store.remove(place);
+        self.store.remove(&PlaceId::new(id));
+    }
+
+    /// Forgets the place `id`, which its queue let go of.
+    pub(crate) fn forget_place(&self, id: &str) {
+        self.kept.forget(id);
+    }
+
+    /// Removes the place at `place`, for a test that needs it gone with no
+    /// act that ends it.
+    pub fn remove(&self, place: &PlaceId, writes: &Writes) -> Result<(), String> {
+        match self.find(place)? {
+            Some(of) => self.let_go(&of, writes),
+            None => {
+                self.store.remove(place);
+                Ok(())
+            }
+        }
+    }
+
+    /// [`HeldStates::begun`].
+    pub(crate) fn begun(&self, id: &str) -> BTreeSet<String> {
+        self.kept.begun(id)
     }
 
     /// The secrets of the starts of every place that this process knows.
@@ -847,10 +944,10 @@ impl Joined {
         );
     }
 
-    /// Writes `changed`, which was decided on the place `at`: its events, and
-    /// `with` after them in the same write. Nothing is written where the
-    /// place moved on since. Or why a store refused it, and nothing of the
-    /// change stands.
+    /// Writes `changed`, which an engine with no queues decided on the place
+    /// `at`: its events, and `with` after them in the same write. Nothing is
+    /// written where the place moved on since. Or why a store refused it, and
+    /// nothing of the change stands.
     pub(crate) fn write(
         &self,
         at: &At,
@@ -858,8 +955,8 @@ impl Joined {
         with: Vec<Event>,
     ) -> Result<Written, String> {
         self.speaks(&at.drive)?;
-        let turns = self.kept.turn_of(&at.id);
-        let one = turns.lock().unwrap_or_else(PoisonError::into_inner);
+        let one = self.kept.writes.lock();
+        let one = one.unwrap_or_else(PoisonError::into_inner);
         let stands = match self.find(&at.kept.held.place.id)? {
             Some(of) => self.state_of(&of)?,
             None => None,
@@ -871,6 +968,11 @@ impl Joined {
             .secrets
             .hold(&at.id, secrets_of(&changed.state.held));
         self.commit(&at.id, &at.drive, changed.written, with)?;
+        let open = &changed.state.acts;
+        let was = &at.kept.state.acts;
+        let begun = open.iter().filter(|act| !was.contains(act));
+        let begun = begun.map(|act| act.id.clone()).collect();
+        self.kept.begin(&at.id, begun, open);
         let version = changed.state.written;
         self.kept.keep(&at.id, version, changed.state);
         drop(one);
@@ -989,32 +1091,6 @@ impl Joined {
         }
     }
 
-    /// Ends the launch of the place as refused, for `why`, once, with `head`,
-    /// that of the branch that flume keeps. The place stands until what was
-    /// made of it is removed.
-    pub fn refuse(
-        &self,
-        place: &PlaceId,
-        why: &str,
-        head: Option<&Revision>,
-        writes: Writes,
-    ) -> Result<(), String> {
-        let Some(of) = self.find(place)? else {
-            return Ok(());
-        };
-        let turns = self.kept.turn_of(&of.id);
-        let _turn = turns.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some(kept) = self.state_of(&of)?.filter(|kept| !kept.state.refused) else {
-            return Ok(());
-        };
-        let materials = self.materials(&of.id);
-        let given = given(&materials, &kept.held, &writes, None);
-        let mut turn = Turn::new((*kept.state).clone(), given);
-        turn.refuse(why, head);
-        let (_, written) = turn.done();
-        self.commit(&of.id, &of.drive, written, vec![])
-    }
-
     /// Keeps the waits of the place's trace that are open, while the process
     /// runs.
     pub(crate) fn keep_waits(&self, place: &PlaceId, waits: Vec<WaitHeld>) {
@@ -1048,41 +1124,6 @@ impl Joined {
         }
         one.held = state.held.clone().into();
         one.state = Arc::new(state);
-    }
-
-    /// Lets go of the place, in this order: its launch ends as refused where
-    /// it made none, for `refused`, why and the head of the branch that flume
-    /// keeps; its folders go; and this computer registers
-    /// it no more. So a cut between two of them leaves a place that is let
-    /// go of again, and no folder that the next place of its name would
-    /// take over.
-    pub fn remove(
-        &self,
-        place: &PlaceId,
-        refused: Option<(&str, Option<&Revision>)>,
-        writes: Writes,
-    ) -> Result<(), String> {
-        let Some(of) = self.find(place)? else {
-            self.store.remove(place);
-            return Ok(());
-        };
-        let unregister = Writes {
-            random: writes.random.clone(),
-            cause: writes.cause.clone(),
-            known: writes.known.clone(),
-            with: vec![],
-            now: writes.now,
-        };
-        let events = self.drives.store(&of.drive).events_of(&of.id)?;
-        let refused = refused.filter(|_| !events.is_empty() && !over(&events));
-        if let Some((why, head)) = refused {
-            self.refuse(place, why, head, writes)?;
-        }
-        let turns = self.kept.turn_of(&of.id);
-        let _turn = turns.lock().unwrap_or_else(PoisonError::into_inner);
-        self.store.remove(place);
-        self.store.remove(&PlaceId::new(of.id.clone()));
-        self.unregister(&of.id, &unregister)
     }
 
     /// Removes the folder of a place that was not made.

@@ -3,7 +3,9 @@
 //! with no queue take the same turn
 //! (the-state-of-each-thing-comes-from-its-events-and-one-function-decides-it).
 
+use super::asks::requests;
 use super::decide::{Ask, Step, Told};
+use super::going::Going;
 use super::materials::Material;
 use super::state::OpenAct;
 use super::turn::Turn;
@@ -12,6 +14,7 @@ use crate::held::{record_ends, refresh_waiting, room_waits};
 use crate::joined::{At, Changed, HeldStates, SharedState, Writes};
 use flume_events::v10::ActResult;
 use flume_seams::{host_store, HeldState, Phase, Seconds};
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use weir_decide::{Act, Decide, Decision, End, Message};
@@ -26,6 +29,8 @@ pub struct Standing {
     pub(crate) random: String,
     /// What no event names of this computer.
     pub(crate) known: crate::machine::words::Known,
+    /// The open acts of the place that this process began.
+    pub(crate) begun: BTreeSet<String>,
     /// How many places are being made or live on a base place's branch.
     pub(crate) on_branch: Option<usize>,
     /// The deliveries of the drive's store, and how long one for a new end
@@ -51,7 +56,45 @@ pub(crate) struct Change {
     pub refused: Vec<String>,
 }
 
+/// What is asked of a place: a change of its state, or a step of its going.
+#[derive(Clone, Debug)]
+pub(crate) enum Asks {
+    Of(Ask),
+    Going(Going),
+}
+
 impl Standing {
+    /// Decides `ask` for `cause`. Or why the place does not take it: nothing
+    /// but its going is asked of a place whose launch was refused, and no
+    /// setup begins once the place's work is over.
+    pub(crate) fn asked(&self, cause: &str, ask: &Asks) -> Result<Decided<Told>, String> {
+        let ask = match ask {
+            Asks::Of(ask) => ask,
+            Asks::Going(going) => {
+                let changed = self.going(cause, going)?;
+                return Ok(Decided {
+                    told: Box::new(()),
+                    change: changed.map(|changed| Change {
+                        changed,
+                        with: vec![],
+                        keys: vec![],
+                        refused: vec![],
+                    }),
+                });
+            }
+        };
+        let state = self.at.state();
+        let place = &state.held.place.id;
+        if state.refused {
+            return Err(format!("the launch of the place {place} was refused"));
+        }
+        let setup = matches!(ask, Ask::Requests(requests::Ask::SetupBegins(_)));
+        if setup && !matches!(state.held.phase, Phase::Making { .. } | Phase::Live) {
+            return Err(format!("the work of the place {place} is over"));
+        }
+        self.decided(cause, |held, now| super::decide::decide(held, ask, now))
+    }
+
     /// Decides by `decide` what becomes of the place, for `cause`. Or why its
     /// events cannot say it. Nothing is written.
     pub(crate) fn decided<T>(
@@ -127,9 +170,12 @@ impl Standing {
     /// place reads the truth of
     /// (an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated).
     fn act_ended(&self, cause: &str, id: &str, result: ActResult, words: &str) -> Changed {
-        self.at.turned(&self.writes(cause), |turn: &mut Turn| {
-            turn.act_ended(id, result, Some(words));
-        })
+        self.turned(cause, |turn| turn.act_ended(id, result, Some(words)))
+    }
+
+    /// What `turn` writes of the place for `cause`.
+    pub(crate) fn turned(&self, cause: &str, turn: impl FnOnce(&mut Turn)) -> Changed {
+        self.at.turned(&self.writes(cause), turn)
     }
 
     fn writes(&self, cause: &str) -> Writes {
@@ -176,7 +222,7 @@ impl Standing {
 
 /// What asks a turn of a place, and what its asker is told.
 pub struct Asked {
-    ask: Ask,
+    ask: Asks,
     told: Mutex<Option<Answered>>,
 }
 
@@ -192,7 +238,7 @@ pub(crate) struct Answered {
 }
 
 impl Asked {
-    pub(crate) fn new(ask: Ask) -> Arc<Asked> {
+    pub(crate) fn new(ask: Asks) -> Arc<Asked> {
         Arc::new(Asked {
             ask,
             told: Mutex::default(),
@@ -215,6 +261,10 @@ pub trait Turns: Send + Sync {
     /// holds, decide `asked` for `cause`, and returns once what it wrote
     /// stands. Or why there is no answer, and nothing is known to be written.
     fn turn(&self, drive: &str, id: &str, cause: &str, asked: Arc<Asked>) -> Result<(), String>;
+
+    /// Has the queue of the place `id` take up the acts that its launch
+    /// began in the store of `drive`, so their limits count from now on.
+    fn launched(&self, drive: &str, id: &str);
 }
 
 /// An event of a place as its queue writes it: one for the store of the
@@ -288,9 +338,7 @@ impl Decide for Places {
         };
         match message {
             Message::Request { id: cause, request } => {
-                let decided = standing.decided(cause, |held, now| {
-                    super::decide::decide(held, &request.ask, now)
-                })?;
+                let decided = standing.asked(cause, &request.ask)?;
                 let mut answered = Answered {
                     told: decided.told,
                     was: standing.at.held().clone(),

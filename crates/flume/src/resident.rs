@@ -1794,6 +1794,13 @@ impl DriveLead {
         let states = self.opened.held_states.clone();
         let build = self.opened.reads(self.build.clone());
         let changed = self.opened.changed.clone();
+        // What a cut left of a place between the two stores goes before any
+        // turn of a place (a-launch-makes-one-place-whole-or-leaves-nothing).
+        let (reads, of) = (build.clone(), drive.to_string());
+        core(&self.tasks, move || {
+            reads().map(|core| core.let_go_left(&of))
+        })
+        .await??;
         self.opened
             .queues
             .open(drive, (store, &host), states, build, changed, &self.tasks)
@@ -2265,17 +2272,6 @@ pub async fn serves<Q: Subscribes>(
     // closed in its slot with its words. The first run of the lead says
     // them as it opens the store again.
     keeps.open().await;
-    // What a cut left of a place between the two stores goes before any ask
-    // is served (a-launch-makes-one-place-whole-or-leaves-nothing).
-    let cores = opened.cores(build.clone());
-    if let Err(words) = core(tasks, move || cores().map(|core| core.let_go_left()))
-        .await
-        .and_then(|done| done)
-    {
-        say(&format!(
-            "what a cut left of places was not looked for: {words}"
-        ));
-    }
     // What the hooks left while no flume host ran is taken in before any
     // ask (each-command-of-flume-asks-flume-host).
     let (cores, said) = (opened.cores(build.clone()), say.clone());

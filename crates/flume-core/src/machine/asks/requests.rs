@@ -43,7 +43,7 @@ family!(Requests:
     DeliveriesOwed,
     WorktreeGone,
     TidyKept,
-    ActBegins,
+    SetupBegins,
     RolesUnwoken,
 );
 
@@ -382,7 +382,10 @@ impl Decides for ReadinessRead {
     fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
         held.readiness = self.readiness.clone();
         held.asks.push(CallerAsk::Ended(PlaceAct::Setup));
-        if self.waits {
+        if held.phase != Phase::Live {
+            // The work ended while the setup ran: how it ended is recorded,
+            // and no stage goes on.
+        } else if self.waits {
             crate::start::end_wait(&mut held.stages[self.stage]);
             held.stages[self.stage].state = StageState::WaitingOnReadiness;
         } else {
@@ -996,20 +999,16 @@ pub(crate) struct TidyKept {
     pub tried: bool,
 }
 
-/// An act of the place as a whole begins, by its event
+/// The setup of the place begins, by its event
 /// (an-act-is-done-only-after-its-event-is-committed).
 #[derive(Clone, Debug)]
-pub(crate) struct ActBegins(pub PlaceAct);
+pub(crate) struct SetupBegins;
 
-impl Decides for ActBegins {
+impl Decides for SetupBegins {
     type Told = ();
 
     fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
-        held.asks.push(CallerAsk::Begins(self.0));
-        // What kept the place before is read again by this remove.
-        if let (PlaceAct::Remove, Phase::Over { kept, .. }) = (self.0, &mut held.phase) {
-            *kept = None;
-        }
+        held.asks.push(CallerAsk::Begins(PlaceAct::Setup));
         Step::Write(())
     }
 }

@@ -147,11 +147,9 @@ impl Kept {
             return Written::Moved;
         }
         let written = match (at, next) {
-            (_, None) => joined
-                .remove(place, None, writes)
-                .map(|()| Written::Written {
-                    version: at.unwrap_or_default() + 1,
-                }),
+            (_, None) => joined.remove(place, &writes).map(|()| Written::Written {
+                version: at.unwrap_or_default() + 1,
+            }),
             (Some(at), Some(next)) => joined.write_state(place, at, next, writes),
             (None, Some(next)) => joined
                 .launch(next, None, writes)

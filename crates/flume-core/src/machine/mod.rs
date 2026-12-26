@@ -7,6 +7,7 @@ pub mod changes;
 pub mod computer;
 pub mod decide;
 pub mod files;
+pub(crate) mod going;
 pub mod materials;
 pub mod queue;
 pub mod state;

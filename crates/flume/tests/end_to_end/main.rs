@@ -20,6 +20,7 @@ mod command_line;
 mod commands;
 mod drive_workspaces;
 mod dropped;
+mod goings;
 mod host;
 mod scratch;
 mod socket;

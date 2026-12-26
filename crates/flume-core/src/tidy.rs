@@ -49,7 +49,8 @@
 //! teardown, and no branch is removed or kept for it.
 
 use crate::base::base_place;
-use crate::machine::asks::requests::{ActBegins, TidyKept, WorktreeGone};
+use crate::machine::asks::requests::{TidyKept, WorktreeGone};
+use crate::machine::going::Going;
 use crate::start::Starts;
 use crate::{Answer, BranchKept, Engine, KeptPlace, TerminalTidied, Tidied, WorktreeClaimKept};
 use flume_seams::*;
@@ -189,7 +190,7 @@ impl Engine {
             // A standing role's place is tidied by its checkouts, each read
             // through the place seam, and removed with no teardown.
             if place.standing_role() {
-                if let Some(why) = self.checkouts_kept(place, bound.place.as_ref()) {
+                if let Some(why) = self.checkouts_hold(place, bound.place.as_ref()) {
                     return self.keep(id, why, tidied);
                 }
             }
@@ -216,7 +217,19 @@ impl Engine {
             } else {
                 Some(bound.place.read(&at))
             } {
-                None => {}
+                None => {
+                    if !self.removal_begins(id) {
+                        return false;
+                    }
+                    if place.standing_role() {
+                        let checkouts = crate::standing_role::checkouts(place);
+                        if let Removed::Refused { step, words } =
+                            bound.place.remove_checkouts(&place.location, &checkouts)
+                        {
+                            return self.kept_for(id, Kept::Teardown { step, words }, true, tidied);
+                        }
+                    }
+                }
                 Some(PlaceRead::CouldNotRead { reason }) => {
                     return self.keep(id, Kept::Unreadable { reason }, tidied)
                 }
@@ -228,10 +241,10 @@ impl Engine {
                     // the place is removed; a refused release keeps no
                     // place, and the answer gives its words
                     // (a-worktree-names-its-one-submitter).
-                    let release = self.release_worktree(id);
-                    if self.ask(id, ActBegins(PlaceAct::Remove)).is_none() {
+                    if !self.removal_begins(id) {
                         return false;
                     }
+                    let release = self.release_worktree(id);
                     if let Removed::Refused { step, words } = bound.place.remove(&at) {
                         return self.kept_for(id, Kept::Teardown { step, words }, true, tidied);
                     }
@@ -243,7 +256,13 @@ impl Engine {
                     }
                 }
             }
-            self.ask(id, WorktreeGone { over: over.clone() });
+            let gone = WorktreeGone { over: over.clone() };
+            if self.ask(id, gone).is_none() {
+                return false;
+            }
+        } else if !self.removal_begins(id) {
+            // An earlier removal of it was cut off.
+            return false;
         }
         // The place tidied, no watch of its starts is kept
         // (an-agent-lives-until-its-machine-sends-its-exit).
@@ -277,11 +296,13 @@ impl Engine {
         match removed {
             BranchRemoved::Kept { commits } => {
                 if let Err(words) = self.record_kept(place) {
-                    self.log(&format!(
-                        "the place {id} was not removed: the record of its kept branch {} could not be written: {words}",
-                        place.branch
-                    ));
-                    return false;
+                    return self.removal_stopped(
+                        id,
+                        format!(
+                            "the record of its kept branch {} could not be written: {words}",
+                            place.branch
+                        ),
+                    );
                 }
                 tidied.branches_kept.push(BranchKept {
                     place: id.clone(),
@@ -324,10 +345,7 @@ impl Engine {
             .as_ref()
             .map(|read| self.keep_for_ends(&read.state, &over));
         let gone = match kept {
-            Some(Err(why)) => {
-                self.log(&format!("the place {id} was not removed: {why}"));
-                return false;
-            }
+            Some(Err(why)) => return self.removal_stopped(id, why),
             // The place is kept under the name that it already has.
             Some(Ok(Some(kept))) if kept == *id => true,
             _ => self.remove_held(id),
@@ -349,15 +367,30 @@ impl Engine {
         true
     }
 
+    /// Begins the removal of the place, by its event. False where it does not
+    /// begin, as while another act of the place runs: a later settle tries
+    /// again (an-act-is-done-only-after-its-event-is-committed).
+    fn removal_begins(&self, id: &PlaceId) -> bool {
+        let begun = self.go(id, Going::Begins);
+        begun.inspect_err(|why| self.log(why)).is_ok()
+    }
+
+    /// The removal of the place went no further, for `why`.
+    fn removal_stopped(&self, id: &PlaceId, why: String) -> bool {
+        self.log(&format!("the place {id} was not removed: {why}"));
+        if let Err(why) = self.go(id, Going::Stopped { why }) {
+            self.log(&why);
+        }
+        false
+    }
+
     /// Why the standing role's place `place` is kept, its checkouts read
-    /// through the place seam `seam`: one that cannot be read, named; any
+    /// through the place seam `seam`: one that cannot be read, named; or any
     /// holding a change not committed, a file neither committed nor
-    /// ignored, or a lock, its paths given under its checkout's folder; or
-    /// the seam's refusal to remove them, with its words. None where every
-    /// checkout and what stands at the location were removed, with no
-    /// teardown and no branch
+    /// ignored, or a lock, its paths given under its checkout's folder. None
+    /// where nothing holds them
     /// (flume-removes-only-places-it-made-once-their-work-is-over-and-nothing-holds-them).
-    pub(crate) fn checkouts_kept(&self, place: &PlaceRecord, seam: &dyn Place) -> Option<Kept> {
+    fn checkouts_hold(&self, place: &PlaceRecord, seam: &dyn Place) -> Option<Kept> {
         let mut held = Holds::default();
         for checkout in &place.checkouts {
             let under = |path: &String| format!("{}/{path}", checkout.folder);
@@ -378,13 +411,7 @@ impl Engine {
                 PlaceRead::Gone => {}
             }
         }
-        if held.any() {
-            return Some(Kept::Holds { holds: held });
-        }
-        match seam.remove_checkouts(&place.location, &crate::standing_role::checkouts(place)) {
-            Removed::Removed => None,
-            Removed::Refused { step, words } => Some(Kept::Teardown { step, words }),
-        }
+        held.any().then_some(Kept::Holds { holds: held })
     }
 
     /// The head of the branch that flume would keep of the place now, since

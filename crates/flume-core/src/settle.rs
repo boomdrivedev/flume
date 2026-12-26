@@ -663,6 +663,10 @@ impl Engine {
         };
         let held = read.state;
         match &held.phase {
+            // What a refused launch made is still to go.
+            Phase::Making { .. } if self.refused(id) => {
+                return self.undo(&held, "its launch was refused");
+            }
             Phase::Making { by } if self.host.alive(by) => return false,
             Phase::Making { .. } if self.finishes(&held) => return self.finish_launch(&held),
             Phase::Making { .. } => {
@@ -898,6 +902,13 @@ impl Engine {
         // Where the store refuses the write, the run stays live, and the
         // next settle reads it again.
         self.ask(id, RoleRunOver { head }).unwrap_or(false)
+    }
+
+    /// Whether the launch of the place ended as refused.
+    fn refused(&self, id: &PlaceId) -> bool {
+        self.store
+            .place_state(id)
+            .is_some_and(|state| state.refused)
     }
 
     /// A place whose launching command is gone while it was made, and that

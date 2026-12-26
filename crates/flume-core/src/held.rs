@@ -7,9 +7,10 @@
 use crate::answer_takes::answer_take;
 use crate::base::base_place;
 use crate::joined::{At, Writes};
-use crate::machine::decide::{decide, Ask, Decides, Told};
+use crate::machine::decide::{Decides, Told};
+use crate::machine::going::Going;
 use crate::machine::materials::Material;
-use crate::machine::queue::{Asked, Standing, Turns};
+use crate::machine::queue::{Asked, Asks, Decided, Standing, Turns};
 use crate::machine::state::OpenAct;
 use crate::status::waiting_on;
 use crate::telemetry::{signals_between, Tracing};
@@ -64,6 +65,11 @@ impl Engine {
             });
         }
         let version = self.store.launch(&first, lease, self.writes(vec![]))?;
+        if let Some(turns) = &self.turns {
+            if let Some((id, drive)) = self.store.registered_at(&first.place.id)? {
+                turns.launched(&drive, &id);
+            }
+        }
         if let Some(read) = self.store.read(&first.place.id) {
             self.trace(None, &read.state);
         }
@@ -144,10 +150,10 @@ impl Engine {
         }
     }
 
-    /// Lets go of what a cut left between the stores
-    /// ([`crate::joined::Joined::let_go_left`]), at flume host's start.
-    pub fn let_go_left(&self) {
-        if let Err(why) = self.store.let_go_left(None, &self.writes(vec![])) {
+    /// Lets go of what a cut left between the stores of the places of `drive`
+    /// ([`crate::joined::Joined::let_go_left`]), before their queues open.
+    pub fn let_go_left(&self, drive: &str) {
+        if let Err(why) = self.store.let_go_left(drive, &self.writes(vec![])) {
             self.log(&format!(
                 "what a cut left of places was not let go of: {why}"
             ));
@@ -157,8 +163,15 @@ impl Engine {
     /// Ends the launch of a place that was never made whole, for `why`, once.
     pub(crate) fn end_launch(&self, place: &PlaceId, why: &str) -> Result<(), String> {
         let head = self.head_kept(place);
-        self.store
-            .refuse(place, why, head.as_ref(), self.writes(vec![]))
+        let why = why.to_string();
+        self.go(place, Going::Refused { why, head })
+    }
+
+    /// Takes the step `going` of the place, in its queue. Or why the place
+    /// does not take it, and nothing is written. A place that does not stand
+    /// has gone.
+    pub(crate) fn go(&self, place: &PlaceId, going: Going) -> Result<(), String> {
+        self.told(place, Asks::Going(going)).map(drop)
     }
 
     /// The head of the branch that flume would keep of the place at `place`.
@@ -166,11 +179,27 @@ impl Engine {
         self.kept_head(&self.store.read(place)?.state.place)
     }
 
-    /// Lets go of a place: `refused` is why its launch made none.
+    /// Lets go of a place, in this order: its launch ends as refused where it
+    /// made none, for `refused`; its folders go; and this computer registers
+    /// it no more. So a cut between two of them leaves a place that is let go
+    /// of again, and no folder that the next place of its name would take
+    /// over.
     pub(crate) fn let_go_of(&self, place: &PlaceId, refused: Option<&str>) -> Result<(), String> {
-        let head = refused.and_then(|_| self.head_kept(place));
-        let refused = refused.map(|why| (why, head.as_ref()));
-        self.store.remove(place, refused, self.writes(vec![]))
+        let Some((id, _)) = self.store.registered_at(place)? else {
+            self.store.forget(place);
+            return Ok(());
+        };
+        if let Some(why) = refused {
+            self.end_launch(place, why)?;
+        }
+        match self.stands_now(place)? {
+            Some(standing) => standing.may_go()?,
+            None => return self.store.let_go_unlaunched(place, &self.writes(vec![])),
+        }
+        self.store.remove_folders(place, &id);
+        self.go(place, Going::LetGo)?;
+        self.store.forget_place(&id);
+        Ok(())
     }
 
     /// Asks `ask` of the place: one turn of the place, which decides it on
@@ -196,12 +225,16 @@ impl Engine {
         place: &PlaceId,
         ask: A,
     ) -> Result<Option<A::Told>, String> {
-        let ask: Ask = ask.into();
-        let told = match &self.turns {
-            Some(turns) => self.queued(&**turns, place, ask)?,
-            None => self.turn(place, |held, now| decide(held, &ask, now))?,
-        };
+        let told = self.told(place, Asks::Of(ask.into()))?;
         Ok(told.map(|told| *told.downcast().expect("an ask tells what it says it tells")))
+    }
+
+    /// What `ask` of the place tells its asker, in one turn of the place.
+    fn told(&self, place: &PlaceId, ask: Asks) -> Result<Option<Told>, String> {
+        match &self.turns {
+            Some(turns) => self.queued(&**turns, place, ask),
+            None => self.turn(place, |standing, cause| standing.asked(cause, &ask)),
+        }
     }
 
     /// Changes the place by a closure, for a test that needs it in a state
@@ -212,7 +245,9 @@ impl Engine {
         place: &PlaceId,
         mut change: impl FnMut(&mut HeldState) -> Step<T>,
     ) -> Option<T> {
-        let turned = self.turn(place, |held, _| change(held));
+        let turned = self.turn(place, |standing, cause| {
+            standing.decided(cause, |held, _| change(held))
+        });
         turned.unwrap_or_else(|why| {
             self.log(&why);
             None
@@ -220,7 +255,12 @@ impl Engine {
     }
 
     /// [`Engine::turn`] by the queue of the place, which flume host keeps.
-    fn queued(&self, turns: &dyn Turns, place: &PlaceId, ask: Ask) -> Result<Option<Told>, String> {
+    fn queued(
+        &self,
+        turns: &dyn Turns,
+        place: &PlaceId,
+        ask: Asks,
+    ) -> Result<Option<Told>, String> {
         let Some((id, drive)) = self.store.registered_at(place)? else {
             return Ok(None);
         };
@@ -279,14 +319,14 @@ impl Engine {
     fn turn<T>(
         &self,
         place: &PlaceId,
-        mut decide: impl FnMut(&mut HeldState, Seconds) -> Step<T>,
+        mut decide: impl FnMut(&Standing, &str) -> Result<Decided<T>, String>,
     ) -> Result<Option<T>, String> {
         let cause = self.new_id(32);
         for _ in 0..TRIES {
             let Some(standing) = self.stands_now(place)? else {
                 return Ok(None);
             };
-            let decided = standing.decided(&cause, &mut decide)?;
+            let decided = decide(&standing, &cause)?;
             let Some(change) = decided.change else {
                 return Ok(Some(decided.told));
             };
@@ -335,6 +375,7 @@ impl Engine {
             false => None,
         };
         Ok(Standing {
+            begun: self.store.begun(&at.id),
             on_branch: self.on_branch_count(at.held()),
             now: self.host.now(),
             random: self.host.secret().0,
