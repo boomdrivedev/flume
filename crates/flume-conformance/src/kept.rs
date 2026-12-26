@@ -135,9 +135,6 @@ impl Kept {
         change(&mut held);
         let id = self.joined().id_of(place).expect("the place stands");
         self.drives.forget(&id);
-        // The engines of the test share one memory of the places: this read
-        // lets go of the place that no store holds.
-        self.joined().read_every();
         self.put(place, held);
     }
 

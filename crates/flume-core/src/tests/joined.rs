@@ -154,3 +154,19 @@ fn a_change_with_no_reason_is_refused() {
     assert!(refused.contains("no event says"), "{refused}");
     assert_eq!(stores.held(&id), Some(was));
 }
+
+#[test]
+fn a_place_launched_while_every_place_is_read_still_names_its_maker() {
+    // The reader listed the places before the launch, so its list lacks the
+    // place. No event names the process that makes a place: were it
+    // forgotten, a settle would undo the launch under its running setup.
+    let (stores, _) = stores();
+    let stores = Arc::new(stores);
+    let mut making = held();
+    making.phase = Phase::Making { by: "7@1".into() };
+    let (id, phase) = (making.place.id.clone(), making.phase.clone());
+    let launches = stores.clone();
+    stores.during_next_read_every(move || launches.put(&making.place.id.clone(), making));
+    assert_eq!(stores.places(), vec![], "the list is older than the place");
+    assert_eq!(stores.held(&id).expect("the place").phase, phase);
+}

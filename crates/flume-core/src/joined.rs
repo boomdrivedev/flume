@@ -504,11 +504,11 @@ impl Joined {
         self.read_each(&self.registered().unwrap_or_default())
     }
 
-    /// The state of each of `registered`, every place of this computer.
+    /// The state of each of `registered`. A place that it lacks keeps its
+    /// memory, since it may have been launched after the list was read: a
+    /// place leaves the memory only as this computer registers it no more
+    /// ([`Joined::unregister`]).
     fn read_each(&self, registered: &[Registered]) -> Vec<Read> {
-        self.kept
-            .lock()
-            .retain(|id, _| registered.iter().any(|of| of.id == *id));
         registered
             .iter()
             .filter_map(|of| {
