@@ -1139,10 +1139,9 @@ impl PlaceState {
                 if let Some(end) = self.end_of(&of.run_id) {
                     let held = end.closed.get_or_insert(closed);
                     // A hibernated session that is closed again no longer
-                    // hibernates, and its agent ended when it did.
-                    stopped = held.by == ClosedBy::Hibernated
-                        && held.ended_at.is_some()
-                        && closed.by != ClosedBy::Hibernated;
+                    // hibernates, whether its agent ended then or has yet
+                    // to: when it ended stays as it is held.
+                    stopped = held.by == ClosedBy::Hibernated && closed.by != ClosedBy::Hibernated;
                     match stopped {
                         true => held.by = closed.by,
                         false => held.ended_at = closed.ended_at,

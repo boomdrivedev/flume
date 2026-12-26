@@ -88,6 +88,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_code_stage_kept_open_its_hour,
         },
         Scenario {
+            name: "hibernation: Stopped once let go: the same code agent still works when its hour is over, and its caller's stop ends it before its exit is heard; flume host starts anew, and a later answer resumes nothing",
+            cites: &["39", "212", "213"],
+            run: a_stop_of_an_agent_let_go,
+        },
+        Scenario {
             name: "hibernation: Let go otherwise first: the same code agent's account spent within its hour lets it go by its account spent, not hibernated",
             cites: &["146", "198", "212"],
             run: let_go_otherwise_first,
@@ -758,6 +763,58 @@ fn a_code_stage_kept_open_its_hour(_: &()) -> Outcome {
         "code's state, whether its start is live, and its hibernation"
     );
     waits_on_its_answer(&world, &id, "code", at)
+}
+
+fn a_stop_of_an_agent_let_go(_: &()) -> Outcome {
+    let world = World::new();
+    let who = patch_code("one", 1);
+    world.agent.set_session(&who, "s-1");
+    let carried = Carry::Yes {
+        session: "s-1".into(),
+    };
+    world.agent.carry_to(FakeAgent::LOGIN, carried);
+    let (id, _) = patch_asking(&world, "one")?;
+    world.terminal.set_state(&who, AgentState::Working);
+    world.host.advance(KEEP_OPEN);
+    world.settle(&id);
+    let closed_by = |when: &str| -> Result<(ClosedBy, bool), String> {
+        let end = stage_of(&world, &id, "code")?.end;
+        let closed = end.and_then(|end| end.closed);
+        let closed = closed.ok_or(format!("code has no close {when}"))?;
+        Ok((closed.by, hibernation(&world, &id, "code")?.is_some()))
+    };
+    ensure_eq!(
+        closed_by("once let go")?,
+        (ClosedBy::Hibernated, true),
+        "code's close and whether it hibernates, once let go"
+    );
+    world.terminal.hold_exit(&who);
+    taken(&world.engine().stop(&id, true))?;
+    let stopped = (ClosedBy::Stopped, false);
+    ensure_eq!(closed_by("once stopped")?, stopped, "once stopped");
+    world.terminal.send_exit(&who, Exit::Gone);
+    world.settle(&id);
+    ensure_eq!(closed_by("after the exit")?, stopped, "after its exit");
+    world.restart();
+    world.settle(&id);
+    ensure_eq!(closed_by("after a restart")?, stopped, "after a restart");
+    let answering = Answering {
+        key: Some(code_key()),
+        ..Answering::default()
+    };
+    let reason = refused(&world.engine().message_answering(&id, "yes", &answering))?;
+    ensure!(reason.contains("give the answer as a retry"), "{reason}");
+    taken(&world.engine().message(&id, "yes"))?;
+    world.settle(&id);
+    ensure_eq!(
+        (
+            start_now(&world, &id, "code")?.identity,
+            world.terminal.log.count("open")
+        ),
+        (who, 1),
+        "code's start and the agents opened, once it was answered"
+    );
+    Ok(())
 }
 
 fn let_go_otherwise_first(_: &()) -> Outcome {

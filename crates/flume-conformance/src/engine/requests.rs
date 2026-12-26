@@ -1382,8 +1382,6 @@ fn a_retry_unrecorded() -> Result<(), String> {
 
 /// A stop of an agent that was let go to hibernate and still works: the stop
 /// is recorded, the agent ends, and the stop of its hibernation is refused.
-/// By whom is not asked: the machine refuses that write before the store
-/// does, since its events do not give the close as the ask leaves it.
 fn a_second_stop_unrecorded() -> Result<(), String> {
     let (world, id) = standing(Of::Patch, State::Short)?;
     let agent = World::identity("patch", "one", "code", 1);
@@ -1395,6 +1393,7 @@ fn a_second_stop_unrecorded() -> Result<(), String> {
         drive.refuse_holding("v10.StopRequested", Some(FULL));
     });
     let why = asked(&world, &world.engine, &id, Of::Patch, "stop!");
+    in_the_stores_words(why.clone())?;
     names_the_end(why, &agent)
 }
 
