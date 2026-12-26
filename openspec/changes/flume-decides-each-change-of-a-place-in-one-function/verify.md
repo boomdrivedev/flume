@@ -34,6 +34,8 @@ Flume's site will describe the new tool while every computer still runs the old 
 - Moving open places from the old version to the new one.
 - A full run of the checks on the final commit. The one full run had failures. Their causes were found and removed, and the full run was not repeated here. The next section says which.
 
+The first landing came back with two tests that the load of the computer had failed, and both passed alone.
+
 **Outcome: holds, with known points.** None of the known points loses work, stops something for good, lets a failed check through or leaks, as the planner ruled. They stand below.
 
 ## The whole checks
@@ -58,7 +60,7 @@ At the planner's word, 7db3e7dca2 has the two files as treefmt writes them, and 
 
 ## OpenSpec
 
-- `openspec instructions apply --change … --json`: `all_done`, 63 of 63 tasks.
+- `openspec instructions apply --change … --json`: `all_done`, 64 of 64 tasks.
 - `openspec validate … --strict`: valid.
 - `openspec archive` was not run.
 
