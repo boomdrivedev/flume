@@ -804,9 +804,27 @@ fn a_notice_reaches_a_fixs_agent_at_work() {
         "two",
         &["--brief", "fix the lexer", "--recipient", "ops"],
     );
+    // Its agent ends with nothing delivered, since the printed command ends
+    // none and a drop waits for no other's.
+    walk.agent(&owes, json!([]));
+    walk.until(&owes, "its wait on its caller", |status| {
+        !status["waiting_on"].is_null()
+    });
     walk.flume(&["drop", "fix--two", "--force"]);
-    let owed = |status: &Value| status["ends"][0]["pending_for"].clone();
-    assert_eq!(owed(&walk.status(&owes)), json!(["ops"]));
+    // The tidied place stays while it owes, under its name and the time of
+    // its tidy.
+    let owed = || {
+        let everything = walk.everything();
+        let places = everything["places"].as_array().into_iter().flatten();
+        let tidied = format!("{owes}@");
+        let named = |status: &&Value| {
+            let place = status["place"].as_str();
+            place.is_some_and(|place| place.starts_with(&tidied))
+        };
+        let status = places.clone().find(named).cloned();
+        status.unwrap_or_default()["ends"][0]["pending_for"].clone()
+    };
+    assert_eq!(owed(), json!(["ops"]));
     let agent = walk.start_agent_with(
         &place,
         json!([
@@ -851,7 +869,7 @@ fn a_notice_reaches_a_fixs_agent_at_work() {
     );
     let messages = given["inbox"]["messages"].as_array().map(Vec::len);
     assert_eq!(messages, Some(1), "its own message alone: {given}");
-    assert_eq!(owed(&walk.status(&owes)), json!(["ops"]), "ops' outcome");
+    assert_eq!(owed(), json!(["ops"]), "ops' outcome");
     until_landed(&walk, &place);
     assert_eq!(
         walk.on_remote("parser.rs").as_deref(),

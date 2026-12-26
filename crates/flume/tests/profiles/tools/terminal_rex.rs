@@ -2982,7 +2982,7 @@ impl Agent for StandIn {
     }
 
     fn received(&self, _folder: &str, agent: &Identity, text: &str) -> Received {
-        let record = format!("stand-in:{agent}");
+        let record = format!("/stand-in/{agent}");
         match self.kept(agent, "got") {
             Some(got) if got.lines().any(|line| line == text) => Received::Received { record },
             _ => Received::NotReceived { record },
@@ -3048,6 +3048,8 @@ fn engine(fixture: &Fixture, world: &World) -> Engine {
         Arc::new(RealHost::new(&state, config, Some("caller".into()))),
         world.defaults.clone(),
     )
+    // One flume host runs the test's every step.
+    .with_held_states(world.store.states())
     .with_fetcher(world.fetcher.clone())
 }
 

@@ -3492,6 +3492,26 @@ mod tests {
         flume_seams::event_of_delivery(&delivery.into()).expect("a delivery's event")
     }
 
+    /// A member's control that pauses the stream `work`, as it was asked,
+    /// and this host's answer of it, which a store takes once.
+    fn an_answered_pause() -> (Event, Event) {
+        let asked = flume_seams::ControlFacts {
+            id: "ctl-pause".into(),
+            act: flume_seams::ControlActFacts::Pause {
+                stream: "work".into(),
+            },
+            at: "2026-12-11T09:00:00Z".into(),
+            answers: vec![],
+        };
+        let answer = flume_seams::ControlAnswerFacts {
+            done: true,
+            words: None,
+            host: Some("this".into()),
+            at: "2026-12-11T09:00:01Z".into(),
+        };
+        (asked.asked_event(), asked.answered_event(&answer))
+    }
+
     /// command-line's "A read of a host's stores": the document of a
     /// `read` gives the store of the host apart, under `host`, with its id
     /// and its sync, and its `stores` hold `local`'s store alone, with its
@@ -3749,13 +3769,14 @@ mod tests {
     fn a_commit_ask_commits_through_the_open_store() {
         kit::run(Setup::default(), |kit| async move {
             let (served, store) = over_a_store(&kit, &[]);
-            let message = a_message();
-            let ask = json!({"ask": "commit", "drive": "local", "events": [message]});
+            let (control, answered) = an_answered_pause();
+            store.seed(std::slice::from_ref(&control));
+            let ask = json!({"ask": "commit", "drive": "local", "events": [answered]});
             assert_eq!(answer(&served, &ask).await, Some(json!({ "committed": 1 })));
             assert_eq!(answer(&served, &ask).await, Some(json!({ "committed": 0 })));
-            assert_eq!(store.events(), vec![message.clone()]);
+            assert_eq!(store.events(), vec![control, answered.clone()]);
             // A commit that names no drive is refused, and commits nothing.
-            let refused = answer(&served, &json!({"ask": "commit", "events": [message]}))
+            let refused = answer(&served, &json!({"ask": "commit", "events": [answered]}))
                 .await
                 .expect("an answer");
             assert!(refused["error"].is_string(), "{refused}");
@@ -3981,16 +4002,17 @@ mod tests {
             served.held.hold("drv-a", attached.clone());
             let drives = SocketDrives::new(Ok(served.socket.clone()));
             let place = a_place(ONE, "fix/one");
-            local.seed(&[launch_of(&place)]);
+            let (control, answer) = an_answered_pause();
+            local.seed(&[launch_of(&place), control]);
             let answered = kit
                 .tasks()
                 .core(move |_| {
                     let drive = drives.store("local");
-                    let message = [a_message()];
+                    let answer = [answer];
                     (
                         drive.id().to_string(),
-                        drive.commit(&message),
-                        drive.commit(&message),
+                        drive.commit(&answer),
+                        drive.commit(&answer),
                         drive.places(),
                         drive.place(ONE),
                         drive.place(TWO),
@@ -4005,7 +4027,7 @@ mod tests {
             assert_eq!(places, Ok(vec![place.clone()]));
             assert_eq!((one, none), (Ok(Some(place)), Ok(None)));
             assert_eq!(other, Ok(vec![]), "the places of drv-a's store");
-            assert_eq!(local.events().len(), 2, "local's events");
+            assert_eq!(local.events().len(), 3, "local's events");
             assert_eq!(attached.events(), vec![], "drv-a's events");
             assert_eq!(*served.held.led.lock().unwrap(), 0, "the lead's runs");
             // A drive with no socket refuses each call with the words that say why.

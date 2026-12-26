@@ -102,8 +102,8 @@ flume host's socket SHALL take `{"ask":"commit","drive":<id>,"events":[...]}`, w
 
 #### Scenario: A commit
 
-- **WHEN** the unit test `a_commit_ask_commits_through_the_open_store` asks `commit` naming `local` of flume host's socket with a message's `v4.Delivery`, served in the kit over an open store, and asks the same again
-- **THEN** the first answer is `{"committed": 1}`, the second `{"committed": 0}`, and the store holds the delivery once
+- **WHEN** the unit test `a_commit_ask_commits_through_the_open_store` asks `commit` naming `local` of flume host's socket with this host's answer of a control that the store holds asked, served in the kit over an open store, and asks the same again
+- **THEN** the first answer is `{"committed": 1}`, the second `{"committed": 0}`, and the store holds the answer once
 
 ### Requirement: A commit ask that holds a place's event, or that the store refuses, commits nothing
 

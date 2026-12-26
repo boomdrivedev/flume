@@ -3561,7 +3561,7 @@ impl Agent for StandIn {
     }
 
     fn received(&self, _folder: &str, agent: &Identity, text: &str) -> Received {
-        let record = format!("stand-in:{agent}");
+        let record = format!("/stand-in/{agent}");
         match self.kept(agent, "got") {
             Some(got) if got.lines().any(|line| line == text) => Received::Received { record },
             _ => Received::NotReceived { record },
@@ -3701,6 +3701,8 @@ fn engine(server: &TestServer, world: &World) -> Engine {
         Arc::new(RealHost::new(&state, config, Some("caller".into()))),
         world.defaults.clone(),
     )
+    // One flume host runs the test's every step.
+    .with_held_states(world.store.states())
     .with_fetcher(world.fetcher.clone())
 }
 
@@ -3758,8 +3760,8 @@ fn the_row_follows_the_line() {
     );
     code.repeats = true;
     let repository = bound(&server, &world, vec![code]);
-    // Code waits for its caller, its change is written on its branch, then
-    // code is started at the head that holds it, at its first group.
+    // Its change is written on its branch, then code is ended and started
+    // again at the head that holds it, at its first group.
     let answer = engine(&server, &world).launch(&Launch {
         repository: repository.clone(),
         kind: "two".into(),
@@ -3776,6 +3778,8 @@ fn the_row_follows_the_line() {
     world
         .change
         .set(&repository, &at, "one", FakeChange::groups(FIVE, 2));
+    let stopped = engine(&server, &world).stop(&id, true);
+    assert!(stopped.refusal().is_none(), "the stop: {stopped:?}");
     let retried = engine(&server, &world).retry(&id, Retry::Stage("code".into()), None, false);
     assert!(retried.refusal().is_none(), "the retry: {retried:?}");
     let deadline = Instant::now() + Duration::from_secs(60);
@@ -3791,7 +3795,7 @@ fn the_row_follows_the_line() {
         repository: flume_core::repository_id(&format!("{repository}/.git")),
         place: "two--one".into(),
         stage: "code".into(),
-        start: 1,
+        start: 2,
         resume: 0,
     };
     let pane = server.profile().pane(&who).expect("the pane recorded");
@@ -3828,6 +3832,7 @@ fn the_row_follows_the_line() {
             )),
             world.defaults.clone(),
         )
+        .with_held_states(world.store.states())
         .with_fetcher(world.fetcher.clone())
         .settle(Some(&id));
         let reports: Vec<String> = fs::read_to_string(&calls)
@@ -3846,7 +3851,7 @@ fn the_row_follows_the_line() {
     world
         .change
         .set(&repository, &head, "one", FakeChange::groups(FIVE, 3));
-    let row = "code 1/2 · run 1 · tasks 3/5 · working";
+    let row = "code 1/2 · run 2 · tasks 3/5 · working";
     let reports = settle();
     assert!(
         reports.contains(&format!(
