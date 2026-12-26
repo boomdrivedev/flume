@@ -511,8 +511,6 @@ struct Host {
     flume_host: std::cell::RefCell<Option<common::flume_host::FlumeHost>>,
     /// What the host's service manager runs flume host by.
     serves: Serves,
-    /// The bound of flume host's own watch.
-    every: &'static str,
     scratch: Scratch,
     user: PathBuf,
 }
@@ -572,7 +570,6 @@ impl Host {
         Host {
             scratch,
             serves,
-            every: common::flume_host::EVERY,
             user,
             flume_host: std::cell::RefCell::new(None),
         }
@@ -584,7 +581,7 @@ impl Host {
         if self.flume_host.borrow().is_some() {
             return;
         }
-        let words = ["host", "--every", self.every];
+        let words = ["host", "--every", common::flume_host::EVERY];
         let command = match self.serves {
             Serves::Nothing => return,
             Serves::StandIn => {
@@ -796,6 +793,26 @@ impl Host {
             std::thread::sleep(Duration::from_millis(50));
         }
     }
+
+    /// Waits, at most `within`, until the host's flume host has said no
+    /// settle of `place` ended for twice the time that it gathers changes
+    /// in, so no pass that an earlier settle asked for is still to come.
+    fn until_flume_host_rests(&self, place: &str, within: Duration) {
+        let until = std::time::Instant::now() + within;
+        let (mut settles, mut since) = (0, std::time::Instant::now());
+        while since.elapsed() < flume::resident::GATHER * 2 {
+            assert!(
+                std::time::Instant::now() < until,
+                "flume host settled {place} on past {within:?}: {}",
+                self.flume_host_said()
+            );
+            std::thread::sleep(Duration::from_millis(50));
+            let now = self.flume_host_settles_of(place);
+            if now != settles {
+                (settles, since) = (now, std::time::Instant::now());
+            }
+        }
+    }
 }
 
 /// A scratch repository bound to `git-worktree` and the merge queue
@@ -937,14 +954,14 @@ fn a_watch_over_a_scratch_repository() {
     // submitting it and stepping the base, so the test runs no settle of
     // the place while that settle runs, as flume host passes over a place
     // whose settle another command runs (settling's "flume host settles
-    // each pending place in its own task"). The steps are counted, and the
-    // caller's watch begins, only once flume host says that settle ended
-    // and the place is submitted
-    // (an-agent-lives-until-its-machine-sends-its-exit). What the caller's
-    // settle steps can have flume host settle after it, and status gives the
-    // newest settle's bound, so flume host's own bound is the caller's.
-    let mut host = Host::new("settle-every");
-    host.every = "2m";
+    // each pending place in its own task"). The submission has flume host
+    // follow the place's repository, and each such move has it settle again
+    // once its gather passed, which steps the base and keeps flume host's
+    // own watch, the newest. So the steps are counted, and the caller's
+    // watch begins, only once flume host says that settle ended, the place
+    // is submitted and flume host settles it no more
+    // (an-agent-lives-until-its-machine-sends-its-exit).
+    let host = Host::new("settle-every");
     let repository = repository("settle-every", Some(HOLDING_QUEUE));
     let kinds = kinds_file(&host, true);
     let log = host.scratch.path("queue.log");
@@ -969,6 +986,7 @@ fn a_watch_over_a_scratch_repository() {
         || record().lines().any(|line| line == "submit fix/one"),
         Duration::from_secs(30),
     );
+    host.until_flume_host_rests(&place, Duration::from_secs(30));
     let steps = || {
         record()
             .lines()
@@ -4487,7 +4505,7 @@ fn an_exit_is_recorded_and_the_place_settled() {
     // records its exit, and flume host, asked to settle the place, reads
     // the run delivered; an exit told with another secret is refused and
     // writes nothing.
-    let host = Host::new("exited");
+    let host = Host::of_flume("exited");
     let repository = repository("exited", None);
     let kinds = moving_kinds(
         &host,
