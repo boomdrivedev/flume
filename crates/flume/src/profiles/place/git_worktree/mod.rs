@@ -388,8 +388,8 @@ pub fn branch_head(repository: &str, branch: &str) -> Option<Revision> {
 
 impl GitWorktree {
     /// The commits of `branch` that keep it, those whose change its base
-    /// lacks as `git cherry` judges, or none where the base holds each of
-    /// them. A base that cannot be read judges nothing: the branch is kept,
+    /// lacks as `git cherry` judges and the merges that hold a change of their
+    /// own, or none where the base holds each of them. A base that cannot be read judges nothing: the branch is kept,
     /// and no commit is named
     /// (a-branch-goes-only-when-its-base-holds-each-change-of-it).
     fn kept_for(&self, repository: &str, branch: &str, base: &str) -> Option<Vec<Revision>> {
@@ -398,7 +398,12 @@ impl GitWorktree {
             None => format!("refs/heads/{base}"),
         };
         let git = self.git(repository);
-        match git.cherry(&base, &format!("refs/heads/{branch}")) {
+        let branch = format!("refs/heads/{branch}");
+        let lacking = git.cherry(&base, &branch).and_then(|mut commits| {
+            commits.extend(git.merges_with_changes(&base, &branch)?);
+            Ok(commits)
+        });
+        match lacking {
             Ok(commits) if commits.is_empty() => None,
             Ok(commits) => Some(commits.into_iter().map(Revision::new).collect()),
             Err(_) => Some(vec![]),

@@ -411,6 +411,30 @@ impl Git {
             .collect())
     }
 
+    /// Each merge commit of `branch` that `base` lacks and that holds a change
+    /// of its own, such as the solving of a conflict, beside what git's own
+    /// merge of its parents gives: `git cherry` names no merge. Or why git
+    /// could not say.
+    pub fn merges_with_changes(&self, base: &str, branch: &str) -> Result<Vec<String>, String> {
+        let range = format!("{base}..{branch}");
+        let log = [
+            "-c",
+            "log.showSignature=false",
+            "log",
+            "--merges",
+            "--remerge-diff",
+            "--name-only",
+            "--format=%x00%H",
+            &range,
+        ];
+        let merges = self.text(&log)?;
+        let changed = merges.split('\0').filter_map(|merge| {
+            let (commit, files) = merge.split_once('\n')?;
+            (!files.trim().is_empty()).then(|| commit.trim().to_string())
+        });
+        Ok(changed.collect())
+    }
+
     /// The branch `branch` deleted, `git branch -D`; git's words where it
     /// refused.
     pub fn delete_branch(&self, branch: &str) -> Result<(), String> {

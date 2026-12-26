@@ -760,6 +760,46 @@ fn a_branch_reads_kept_where_its_removal_keeps_it() {
     );
 }
 
+/// A change that stands only in a merge, as the solving of a conflict does,
+/// keeps its branch where each other commit of it landed; a merge that changes
+/// nothing itself keeps none.
+#[test]
+fn a_change_that_a_merge_alone_holds_keeps_the_branch() {
+    let repository = Repository::new("merges");
+    let profile = profile(PlaceData::default(), &repository.scratch);
+    let (plain, solved) = (
+        made(&profile, &repository, "plain"),
+        made(&profile, &repository, "solved"),
+    );
+    let commits = [work(&plain, "plain.rs"), work(&solved, "solved.rs")];
+    repository.write("of-main", "main went on\n");
+    repository.commit("main goes on");
+    for (place, solves) in [(&plain, false), (&solved, true)] {
+        let dir = Path::new(&place.location);
+        git(dir, &["merge", "--quiet", "--no-commit", "--no-ff", "main"]);
+        if solves {
+            std::fs::write(dir.join("of-main"), "solved\n").expect("the solving");
+            git(dir, &["add", "of-main"]);
+        }
+        git(dir, &["commit", "--quiet", "-m", "main taken in"]);
+    }
+    let merge = git(Path::new(&solved.location), &["rev-parse", "HEAD"]);
+    for commit in &commits {
+        repository.git(&["cherry-pick", commit]);
+    }
+    let removed = |place: &PlaceRef| {
+        assert_eq!(profile.remove(place), Removed::Removed);
+        profile.remove_branch(&place.repository, &place.branch, &place.base, None)
+    };
+    assert_eq!(removed(&plain), BranchRemoved::Removed);
+    assert_eq!(
+        removed(&solved),
+        BranchRemoved::Kept {
+            commits: vec![Revision::new(merge)]
+        }
+    );
+}
+
 /// place-profile's "The branch made again from the commit": the branch of
 /// ended work, holding a commit its base lacks, goes at that commit, and
 /// `git branch` makes it again from it
