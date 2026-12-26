@@ -63,12 +63,15 @@ pub(crate) enum Asks {
     Of(Ask),
     Going(Going),
     Closing(Closing),
+    /// The setup that a stop cut off goes on.
+    SetupGoesOn,
 }
 
 impl Standing {
     /// Decides `ask` for `cause`. Or why the place does not take it: nothing
-    /// but its going is asked of a place whose launch was refused, and no
-    /// setup begins once the place's work is over.
+    /// but its going is asked of a place whose launch was refused, no setup
+    /// begins once the place's work is over, and nothing starts or is retried
+    /// while its setup runs.
     pub(crate) fn asked(&self, cause: &str, ask: &Asks) -> Result<Decided<Told>, String> {
         let step = |changed: Option<Changed>| Decided {
             told: Box::new(()) as Told,
@@ -87,12 +90,14 @@ impl Standing {
                 return Err(format!("the launch of the place {place} was refused"));
             }
             Asks::Closing(closing) => return Ok(step(self.closing(cause, closing))),
+            Asks::SetupGoesOn => return self.setup_goes_on(cause),
             Asks::Of(ask) => ask,
         };
         let setup = matches!(ask, Ask::Requests(requests::Ask::SetupBegins(_)));
         if setup && !matches!(state.held.phase, Phase::Making { .. } | Phase::Live) {
             return Err(format!("the work of the place {place} is over"));
         }
+        self.beside_setup(ask)?;
         self.decided(cause, |held, now| super::decide::decide(held, ask, now))
     }
 

@@ -226,10 +226,13 @@ Who does it again depends on whether Flume can tell that it never ran:
 
 | act | who does it again |
 |---|---|
-| a launch with an id, a hibernation's close, a submission, a removal | Flume, at the place's next settle |
+| a launch with an id, a hibernation's close, a submission | Flume, at the place's next settle |
 | an agent's open, words handed over, a base's take | the asker. The act may have run, so the place says so and waits. |
+| a setup, a removal | Flume, at the place's next settle, with no look first. A repeat of either changes nothing. |
 
-Weir's `restart_cases` cannot hold these acts, since an act's end is recorded by an ask of its caller, which that harness cannot send. So one table, `crates/flume-conformance/src/engine/stops.rs`, runs the whole engine over the fakes and stops `flume host` before the act's event, before its run and before its end, for each of `create_place`, `open_agent`, `hand_words`, `close_agent`, `submit`, `take_base` and `remove_place`. Weir's own tests hold the queue's part. An event that the cloud orders before a decision's own is held in `engine/cloud_order.rs`.
+**The setup and the removal are the exception.** A repeat of an act whose repeat changes nothing needs no look. The steps of a setup are made to be run again, and a removal of what is gone removes nothing. So a setup or a removal with no recorded end runs again, whole, also where it had run. One that is recorded as done never runs again. Neither does a setup whose failed step is recorded, or one that ran past its limit: its stage waits on a retry. A retry of any stage in a place whose setup failed sets the place up first, unless the kind starts unready: the retry and the start of its setup are one turn. Its stage waits meanwhile, and a stop that cuts the setup off has it run again before the stage starts. While a setup runs, the turn refuses another setup, a retry and the start of any stage. A setup whose end the store refused is refused to its asker, and the next settle runs it again. A removal that was refused is tried again as an act of its own.
+
+Weir's `restart_cases` cannot hold these acts, since an act's end is recorded by an ask of its caller, which that harness cannot send. So one table, `crates/flume-conformance/src/engine/stops.rs`, runs the whole engine over the fakes and stops `flume host` before the act's event, before its run and before its end, for each of `create_place`, `run_setup`, `open_agent`, `hand_words`, `close_agent`, `submit`, `take_base` and `remove_place`. It counts the second run of a setup and of a removal, and expects it only where the stop came before their end. Weir's own tests hold the queue's part. An event that the cloud orders before a decision's own is held in `engine/cloud_order.rs`.
 
 ### 11. Which computer a place belongs to
 

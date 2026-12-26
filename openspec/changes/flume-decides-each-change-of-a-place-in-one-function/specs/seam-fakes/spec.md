@@ -8,7 +8,7 @@ The fakes SHALL stop flume host, in a test, before the event of an act is writte
 
 #### Scenario: Each stop
 
-- **WHEN** the engine scenario "stops: each act of a place that a stop of flume host cuts off is looked at when it comes back, done once, and leaves the place as the act with no stop does" stops flume host at each of the three
+- **WHEN** the engine scenario "stops: each act of a place that a stop of flume host cuts off is looked at when it comes back, done once, or again where a repeat changes nothing, and leaves the place as the act with no stop does" stops flume host at each of the three
 - **THEN** the fakes count how often the outside had the act done
 
 ## MODIFIED Requirements

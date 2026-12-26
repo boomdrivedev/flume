@@ -664,6 +664,13 @@ fn stall_after() -> Seconds {
 }
 
 impl HeldState {
+    /// Whether no stage starts here before the place is set up again: its
+    /// readiness failed, and its kind starts no stage in an unready place
+    /// (a-failed-readiness-holds-the-first-stage-unless-its-kind-goes-on).
+    pub fn unready(&self) -> bool {
+        self.readiness.failed().is_some() && !self.place.kind.starts_unready
+    }
+
     /// The declaration of the stage at `index`: a session's own, else its
     /// kind's stage at that position.
     pub fn declared(&self, index: usize) -> &Stage {

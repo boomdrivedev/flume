@@ -414,10 +414,23 @@ pub(crate) struct RetryTaken {
     pub wait: Option<RoomWait>,
 }
 
-impl Decides for RetryTaken {
-    type Told = ();
+impl RetryTaken {
+    /// Whether the place is set up again before the stage at `index` runs:
+    /// its readiness failed, and its kind starts no stage in an unready
+    /// place, or the stage is the first of one that does.
+    fn sets_up(held: &HeldState, index: usize) -> bool {
+        let first = held.chart.is_none() && index == 0;
+        held.unready() || first && held.readiness.failed().is_some()
+    }
+}
 
-    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<()> {
+impl Decides for RetryTaken {
+    /// Whether the setup of the place begins in the same turn, for the
+    /// asker to run.
+    type Told = bool;
+
+    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<bool> {
+        let sets_up = self.stage.is_some_and(|index| Self::sets_up(held, index));
         take_move(held, self.made.as_ref());
         held.asks.push(CallerAsk::Retry {
             stage: self.stage,
@@ -426,7 +439,8 @@ impl Decides for RetryTaken {
         });
         if let Some(index) = self.stage {
             crate::acts::retry_due(held, index, self.words.clone());
-            if let Some(wait) = &self.wait {
+            // A stage that waits on the setup waits for no room meanwhile.
+            if let Some(wait) = self.wait.as_ref().filter(|_| !held.unready()) {
                 let stage = &mut held.stages[index];
                 stage.state = StageState::WaitingForRoom;
                 // Each retry's wait is one of its own.
@@ -443,7 +457,10 @@ impl Decides for RetryTaken {
                 answered(end, answer);
             }
         }
-        Step::Write(())
+        if sets_up {
+            held.asks.push(CallerAsk::Begins(PlaceAct::Setup));
+        }
+        Step::Write(sets_up)
     }
 }
 
@@ -457,15 +474,14 @@ pub(crate) fn answered(end: &mut EndHeld, answer: &AnswerHeld) {
     });
 }
 
-/// A retry made the place ready again, and its stage waits on readiness
-/// where `waits`
+/// The place was set up again, and its stage waits on readiness where that
+/// failed and the kind starts no stage in an unready place
 /// (a-failed-readiness-holds-the-first-stage-unless-its-kind-goes-on).
 #[derive(Clone, Debug)]
 pub(crate) struct ReadinessRead {
     /// The stage's index.
     pub stage: usize,
     pub readiness: Readiness,
-    pub waits: bool,
 }
 
 impl Decides for ReadinessRead {
@@ -474,12 +490,12 @@ impl Decides for ReadinessRead {
     fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
         held.readiness = self.readiness.clone();
         held.asks.push(CallerAsk::Ended(PlaceAct::Setup));
-        if self.waits {
-            // Where the work ended while the setup ran, no stage waits anew.
-            if held.phase == Phase::Live {
-                crate::start::end_wait(&mut held.stages[self.stage]);
-                held.stages[self.stage].state = StageState::WaitingOnReadiness;
-            }
+        if held.phase != Phase::Live {
+            // The work ended while the setup ran: how it ended is recorded,
+            // and no stage goes on.
+        } else if held.unready() {
+            crate::start::end_wait(&mut held.stages[self.stage]);
+            held.stages[self.stage].state = StageState::WaitingOnReadiness;
         } else {
             // Every session of a statechart that waited on it goes on.
             for stage in &mut held.stages {

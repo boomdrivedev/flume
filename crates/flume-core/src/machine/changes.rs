@@ -157,7 +157,8 @@ fn made(turn: &mut Turn, next: &HeldState) {
         was.state != stage.state && stage.state == StageState::WaitingOnReadiness
     });
     let ran = next.asks.contains(&CallerAsk::Ended(PlaceAct::Setup));
-    if ran || ((changed || held_again) && !next.readiness.steps.is_empty()) {
+    let begins = next.asks.contains(&CallerAsk::Begins(PlaceAct::Setup));
+    if ran || (!begins && (changed || held_again) && !next.readiness.steps.is_empty()) {
         let act = turn.place_act(PlaceAct::Setup);
         // A readiness that ran again gives all its steps again.
         let known = turn.readiness.steps.len();

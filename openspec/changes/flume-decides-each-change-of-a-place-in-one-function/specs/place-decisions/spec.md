@@ -242,12 +242,35 @@ For an act that began and has no recorded end, `flume host` SHALL first look, af
 
 #### Scenario: Each act at each stop
 
-- **WHEN** the engine scenario "stops: each act of a place that a stop of flume host cuts off is looked at when it comes back, done once, and leaves the place as the act with no stop does" stops flume host before the event, before the run and before the end of each kind of act
-- **THEN** each act is done once, and the place ends as it does with no stop
+- **WHEN** the engine scenario "stops: each act of a place that a stop of flume host cuts off is looked at when it comes back, done once, or again where a repeat changes nothing, and leaves the place as the act with no stop does" stops flume host before the event, before the run and before the end of each kind of act
+- **THEN** each act but a setup and a removal is done once, and the place ends as it does with no stop
+
+### Requirement: A setup and a removal that a stop cut off run again whole
+
+A setup or a removal with no recorded end SHALL run again, whole, with no look first, since a repeat of either changes nothing. A setup that a retry asked for SHALL do so before its stage starts. One recorded as done SHALL NOT run again. A setup whose failed step is recorded, or that ran past its limit, SHALL NOT run again by itself, and its stage SHALL wait on a retry unless its kind starts unready.
+
+#### Scenario: A setup cut off before its end
+
+- **WHEN** that scenario of the stops stops flume host before the end of a launch's setup, of a retry's setup and of a removal
+- **THEN** each is done twice, and the place ends as it does with no stop
+
+#### Scenario: A setup past its limit
+
+- **WHEN** the test `a_setup_past_its_limit_waits_on_a_retry_after_a_stop` lets a setup run past its limit, and starts flume host again
+- **THEN** no setup runs by itself, the first stage waits on readiness with the words of the limit, and a retry sets the place up and starts the stage
+
+### Requirement: Nothing of a place starts beside its setup
+
+While a setup of a place runs, Flume SHALL refuse another setup, a retry and the start of any stage. In a place whose setup failed and whose kind does not start unready, a retry of any stage, an agent's or a command's, SHALL set the place up first. Where the store refuses the end of a setup, its asker SHALL be told so, and the next settle SHALL run it again.
+
+#### Scenario: A second retry during a setup
+
+- **WHEN** the engine scenario "stops: a settle and a second retry of a place whose setup a retry runs start no agent and no second setup, the second retry refused, and the first starts one agent once the setup passed" asks both while the first retry's setup runs
+- **THEN** the second retry is refused, one setup runs, and one agent starts once it passed
 
 ### Requirement: Who does a cut-off act again
 
-Flume SHALL do again by itself the making of a launch with an id, a hibernation's close, a submission and a removal. For an agent's open, words handed over and a take of the base it SHALL wait for the asker, since Flume cannot tell that the act never ran, and the place SHALL say so.
+Flume SHALL do again by itself the making of a launch with an id, a setup, a hibernation's close, a submission and a removal. For an agent's open, words handed over and a take of the base it SHALL wait for the asker, since Flume cannot tell that the act never ran, and the place SHALL say so.
 
 #### Scenario: An open that may have run
 

@@ -686,6 +686,9 @@ impl Engine {
         if self.submission(&held) {
             return true;
         }
+        if let Some(changed) = self.setup_goes_on(id, &held) {
+            return changed;
+        }
         if held.chart.is_some() {
             return self.chart_step(id, &held, ticked);
         }

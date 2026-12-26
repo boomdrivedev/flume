@@ -11,6 +11,7 @@ pub mod files;
 pub(crate) mod going;
 pub mod materials;
 pub mod queue;
+pub(crate) mod setup;
 pub mod state;
 pub mod terminals;
 pub mod turn;

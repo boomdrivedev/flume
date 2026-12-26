@@ -152,7 +152,7 @@ impl Standing {
     /// Whether whoever asked for `act` still does it: this run of flume host
     /// began it, and its time is not over. A removal is the settle's own,
     /// which holds the place's settle.
-    fn runs(&self, act: &OpenAct) -> bool {
+    pub(super) fn runs(&self, act: &OpenAct) -> bool {
         act.kind != REMOVAL && self.begun.contains(&act.id) && !self.past(act)
     }
 

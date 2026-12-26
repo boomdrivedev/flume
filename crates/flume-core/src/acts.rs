@@ -16,8 +16,7 @@ use crate::launch::and_list;
 use crate::machine::asks::merges::OverWith;
 use crate::machine::asks::requests::{
     AnswerClaimed, CallerAsked, ClaimLetGo, DecisionAnswered, HandingEnded, HandingMarked,
-    HibernatedStopped, MoveTaken, ReadinessRead, RetryTaken, SessionStopped, SetupBegins,
-    WordsSent,
+    HibernatedStopped, MoveTaken, RetryTaken, SessionStopped, WordsSent,
 };
 use crate::machine::asks::runs::{Resuming, StartEnds};
 use crate::open_sessions::{answer_index, waits_on_answer};
@@ -784,9 +783,10 @@ impl Engine {
             },
         );
         drop(room);
-        if let Err(why) = taken {
-            return refused(why);
-        }
+        let sets_up = match taken {
+            Ok(taken) => taken == Some(true),
+            Err(why) => return refused(why),
+        };
         let Some(index) = index else {
             let made = self.submit(place, true);
             self.settle_place(place);
@@ -795,47 +795,25 @@ impl Engine {
                 answer => answer,
             };
         };
-        // A simple kind's first stage, or a statechart place's session,
-        // waiting on readiness runs it again
+        // The place is set up again before a stage of it runs
         // (a-failed-readiness-holds-the-first-stage-unless-its-kind-goes-on).
-        let unready = if held.chart.is_some() {
-            held.stages[index].state == StageState::WaitingOnReadiness
-        } else {
-            index == 0
-        };
-        if unready && held.readiness.failed().is_some() {
-            let Ok(bound) = self.bound(&held.place) else {
-                return refused(format!("the place {place}'s seams are not bound"));
-            };
-            if let Err(why) = self.ask_or_why(place, SetupBegins) {
-                return refused(why);
-            }
-            let readiness = bound
-                .place
-                .ready(&held.place.place_ref(), &held.place.base_revision);
-            let failed = readiness
-                .failed()
-                .map(|step| format!("{}: {}", step.step, step.words));
-            let waits = failed.is_some() && !held.place.kind.starts_unready;
-            let read = ReadinessRead {
-                stage: index,
-                readiness,
-                waits,
-            };
-            if let Err(why) = self.ask_or_why(place, read) {
-                return refused(format!("the place's readiness was not recorded: {why}"));
-            }
-            if let Some(failed) = failed.filter(|_| waits) {
-                if given {
+        if sets_up {
+            match self.set_up_again(place, &held, index) {
+                Ok(None) => {}
+                Ok(Some(failed)) if given => {
                     return refused(format!(
                         "readiness failed again, so no agent of {} read the retry's words: {failed}. The words are kept, and the next retry with none gives them",
                         held.stages[index].name
                     ));
                 }
-                return self.acted(Act::Retry, place);
+                Ok(Some(_)) => return self.acted(Act::Retry, place),
+                Err(why) => return refused(why),
             }
         }
         let start = self.start_stage(place, index, asked_words);
+        if sets_up && self.started_first(place, index, &start) {
+            return self.acted(Act::Retry, place);
+        }
         match came_to(start, place, &held.stages[index].name) {
             Ok(()) => self.acted(Act::Retry, place),
             Err(reason) => refused(reason),
@@ -1720,12 +1698,13 @@ pub(crate) fn retry_due(held: &mut HeldState, index: usize, words: Option<String
             crate::start::end_wait(stage);
         }
     }
-    // A stage that waits for the place to be ready waits until its setup is
-    // read again, so nothing starts beside the setup
+    // Nothing of a place that is not ready starts before its setup is read
+    // again, so nothing starts beside the setup
     // (a-failed-readiness-holds-the-first-stage-unless-its-kind-goes-on).
-    if held.stages[index].state != StageState::WaitingOnReadiness {
-        held.stages[index].state = StageState::NotReached;
-    }
+    held.stages[index].state = match held.unready() {
+        true => StageState::WaitingOnReadiness,
+        false => StageState::NotReached,
+    };
     held.current = Some(index);
     if chart {
         return;
@@ -2131,6 +2110,14 @@ fn latest_run(held: &HeldState, path: &str) -> Option<usize> {
 }
 
 impl Engine {
+    /// Whether a settle that came first once a retry's setup ended started
+    /// the stage at `index`, so that the retry's own `start` found it held.
+    fn started_first(&self, place: &PlaceId, index: usize, start: &Start) -> bool {
+        let held = matches!(start, Start::Holds(_));
+        let read = self.store.read(place).filter(|_| held);
+        read.is_some_and(|read| read.state.stages[index].state.running())
+    }
+
     /// A retry of the command stage's session at `index`. It is refused
     /// with `words`, naming the session as a command stage's, since a
     /// command takes no prompt
@@ -2170,13 +2157,38 @@ impl Engine {
             Err(reason) => return Answer::refused(reason),
         };
         let refused = |why| Answer::refused(after_ends(&ended, why));
-        let taken = MoveTaken {
-            made: answering.made.clone(),
-        };
-        if let Err(why) = self.ask_or_why(place, taken) {
-            return refused(why);
+        // Its command runs in no unready place either
+        // (a-failed-readiness-holds-the-first-stage-unless-its-kind-goes-on).
+        if held.unready() {
+            let retry = RetryTaken {
+                made: answering.made.clone(),
+                stage: Some(index),
+                words: None,
+                forced: force,
+                answer: None,
+                wait: None,
+            };
+            if let Err(why) = self.ask_or_why(place, retry) {
+                return refused(why);
+            }
+            match self.set_up_again(place, &held, index) {
+                Ok(None) => {}
+                Ok(Some(_)) => return self.acted(Act::Retry, place),
+                Err(why) => return refused(why),
+            }
+        } else {
+            let taken = MoveTaken {
+                made: answering.made.clone(),
+            };
+            if let Err(why) = self.ask_or_why(place, taken) {
+                return refused(why);
+            }
         }
-        match self.start_stage(place, index, None) {
+        let start = self.start_stage(place, index, None);
+        if held.unready() && self.started_first(place, index, &start) {
+            return self.acted(Act::Retry, place);
+        }
+        match start {
             Start::Opened(_) | Start::Held(_) | Start::NeverBegun(_) | Start::WaitingForRoom => {
                 self.settle_place(place);
                 self.acted(Act::Retry, place)

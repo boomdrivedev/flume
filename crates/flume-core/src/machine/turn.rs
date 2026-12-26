@@ -1942,6 +1942,16 @@ impl<'a> Turn<'a> {
                 forced,
             } => self.finish_asked(*stage, words.as_deref(), *forced),
             CallerAsk::Begins(act) => {
+                // One of an earlier run of flume host, or whose end the store
+                // refused: nobody runs it any more.
+                let named = match act {
+                    PlaceAct::Setup => "run_setup",
+                    PlaceAct::Remove => "remove_place",
+                };
+                while let Some(open) = self.state.open_act(named, None) {
+                    let (open, words) = (open.id.clone(), "nobody was left to say how it ended");
+                    self.act_ended(&open, v10::ActResult::Failed, Some(words));
+                }
                 self.place_act(*act);
             }
             // What the turn holds of it says how it ended.

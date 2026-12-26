@@ -10,6 +10,7 @@ use crate::machine::changes;
 use crate::machine::closing::Closing;
 use crate::machine::computer::{self, Documents};
 use crate::machine::materials::{self, Material};
+use crate::machine::setup::SETUP;
 use crate::machine::state::{OpenAct, PlaceState, Reads};
 use crate::machine::turn::{Given, Turn};
 use crate::machine::words::{Known, LiveSecrets};
@@ -1012,8 +1013,8 @@ impl Joined {
         let mut lost = changes::differences(&told.held, &kept.held);
         let beside = |of: &PlaceState| {
             format!(
-                "{:?} {:?} {:?} {:?} {:?}",
-                of.runs, of.acts, of.waits, of.run_ends, of.limits_told
+                "{:?} {:?} {:?} {:?} {:?} {:?}",
+                of.runs, of.acts, of.setup, of.waits, of.run_ends, of.limits_told
             )
         };
         if beside(&told) != beside(&kept.state) {
@@ -1182,6 +1183,22 @@ impl Joined {
     /// runs.
     pub(crate) fn keep_waits(&self, place: &PlaceId, waits: Vec<WaitHeld>) {
         self.remember(place, |held| held.waits = waits);
+    }
+
+    /// Nobody in this process runs the setup of the place any more, though its
+    /// act has no end: the store refused the write of that end. So the place's
+    /// next settle runs it again.
+    pub(crate) fn leave_setup(&self, place: &PlaceId) {
+        let kept = self.kept.lock();
+        let one = kept.iter().find(|(_, kept)| kept.held.place.id == *place);
+        let Some((id, one)) = one else {
+            return;
+        };
+        let others: Vec<_> = (one.state.acts.iter())
+            .filter(|act| act.kind != SETUP)
+            .cloned()
+            .collect();
+        self.kept.begin(id, vec![], &others);
     }
 
     /// Names no maker of the place any more, where it is still being made,

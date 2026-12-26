@@ -150,6 +150,21 @@ pub struct Work {
     pub soak_time: Option<String>,
 }
 
+/// The place's last setup, as its events say it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum LastSetup {
+    #[default]
+    None,
+    /// Its act has no end. It has the steps that ended.
+    Runs { stepped: bool },
+    /// It ran to its end, and is on record with each step that it ran.
+    Ended,
+    /// It ran past its limit, with these words.
+    PastLimit(String),
+    /// It ended with no word of its steps: nobody was left to say how.
+    CutOff,
+}
+
 /// A place's state: what flume's checks read, and beside it what its next
 /// events must name.
 #[derive(Clone, Debug, PartialEq)]
@@ -175,6 +190,7 @@ pub struct PlaceState {
     pub acts: Vec<OpenAct>,
     /// The act that made what the place stands on, once it ended done.
     pub made: Option<String>,
+    pub setup: LastSetup,
     pub waits: Vec<OpenWait>,
     /// Each question asked, by its key.
     pub questions: BTreeMap<String, Question>,
@@ -613,6 +629,7 @@ impl PlaceState {
             run_ends: BTreeMap::new(),
             acts: vec![],
             made: None,
+            setup: LastSetup::None,
             waits: vec![],
             questions: BTreeMap::new(),
             saved: None,
@@ -720,6 +737,7 @@ impl PlaceState {
             ActStarted(of) => self.act_started(of, files),
             ActEnded(of) => self.act_ended(of, files),
             ReadinessStepFinished(of) => {
+                self.setup = LastSetup::Runs { stepped: true };
                 let words = of.output_file.as_deref().and_then(|file| files.file(file));
                 let steps = &mut self.held.readiness.steps;
                 if steps.last().is_some_and(|step| !step.passed) {
@@ -730,7 +748,6 @@ impl PlaceState {
                     passed: *of.passed,
                     words: words.unwrap_or_default(),
                 });
-                self.stand_unready(at(&of.at));
                 at(&of.at)
             }
             WorktreeCreated(of) => {
@@ -1436,25 +1453,25 @@ impl PlaceState {
     }
 
     /// Puts each stage that a failed readiness holds back in its wait on
-    /// it, or lets it go once the readiness passed: a kind's first stage,
-    /// or each session of a statechart that has not run. While the setup
-    /// still runs, a step that passed lets none go.
+    /// it, or lets each go once the readiness passed: a kind's first stage,
+    /// the one that a retry runs again, or each session of a statechart that
+    /// has not run
     /// (a-failed-readiness-holds-the-first-stage-unless-its-kind-goes-on).
     fn stand_unready(&mut self, at: Seconds) {
-        let runs = self.open_act("run_setup", None).is_some();
         let held = &mut self.held;
-        let failed = held.readiness.failed().is_some() && !held.place.kind.starts_unready;
-        let first = if held.chart.is_some() {
-            held.stages.len()
-        } else {
-            1
-        };
-        for stage in held.stages.iter_mut().take(first) {
+        // No stage goes on once the work ended.
+        if !matches!(held.phase, Phase::Making { .. } | Phase::Live) {
+            return;
+        }
+        let failed = held.unready();
+        let (chart, current) = (held.chart.is_some(), held.current);
+        for (index, stage) in held.stages.iter_mut().enumerate() {
+            let due = chart || index == 0 || current == Some(index);
             match stage.state {
-                StageState::NotReached if failed => put(stage, StageState::WaitingOnReadiness, at),
-                StageState::WaitingOnReadiness if !failed && !runs => {
-                    put(stage, StageState::NotReached, at)
+                StageState::NotReached if failed && due => {
+                    put(stage, StageState::WaitingOnReadiness, at)
                 }
+                StageState::WaitingOnReadiness if !failed => put(stage, StageState::NotReached, at),
                 _ => {}
             }
         }
@@ -1544,6 +1561,7 @@ impl PlaceState {
                 submission.landing_refused = false;
                 submission.before = entry.before.or(submission.before.take());
             }
+            ("run_setup", _) => self.setup = LastSetup::Runs { stepped: false },
             ("take_base", _) => {
                 let take = &mut self.held.take;
                 take.asking = true;
@@ -1632,7 +1650,19 @@ impl PlaceState {
                 }
             }
             ("create_place", _) if done => self.made = Some(act.id),
-            ("run_setup", _) => self.stand_unready(at(&of.at)),
+            ("run_setup", _) => {
+                let stepped = self.setup == LastSetup::Runs { stepped: true };
+                self.setup = match of.outcome {
+                    v10::ActResult::TimedOut => {
+                        LastSetup::PastLimit(words.clone().unwrap_or_default())
+                    }
+                    _ if done || stepped => LastSetup::Ended,
+                    _ => LastSetup::CutOff,
+                };
+                if self.setup == LastSetup::Ended {
+                    self.stand_unready(at(&of.at));
+                }
+            }
             ("take_base", _) if done => self.held.take.asking = false,
             ("take_base", _) => self.held.take.cut_off = true,
             // The terminal took the prompt, or its bound passed with no

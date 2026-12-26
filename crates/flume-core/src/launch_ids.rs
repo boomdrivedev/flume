@@ -19,7 +19,11 @@
 //! work already.
 
 use crate::drive::LOCAL_DRIVE;
+use crate::machine::asks::requests::ReadinessRead;
 use crate::machine::asks::runs::{MakingClaimed, PlaceLive};
+use crate::machine::queue::Asks;
+use crate::machine::setup::SetupStands;
+use crate::machine::state::LastSetup;
 use crate::{Answer, Engine};
 use flume_seams::*;
 
@@ -206,7 +210,12 @@ impl Engine {
     /// stands: the place live where its first stage was started or waits on
     /// the readiness read, its worktree left as its agent has it and
     /// claimed; else the worktree made, taken up or found on the place's branch, then the
-    /// readiness and the first stage as a launch gives them. A worktree
+    /// readiness and the first stage as a launch gives them. A setup with
+    /// no recorded end runs again, whole, since a repeat of its steps
+    /// changes nothing. One with a recorded end never runs again, and one
+    /// that ended past its limit waits as a failed one does
+    /// (an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated).
+    /// A worktree
     /// that cannot stand ends the launch as refused, with its reason, and
     /// what was made is removed. What cannot be read is left to the next
     /// settle. True when it changed something.
@@ -245,11 +254,25 @@ impl Engine {
             return left(&why);
         }
         self.claim_worktree(id);
+        let state = self.store.place_state(id);
+        let Some(setup) = state.map(|state| state.setup.clone()) else {
+            return left("it could not be read");
+        };
         let by = self.host.command();
         if self.ask(id, MakingClaimed { by }) != Some(true) {
             return false;
         }
-        if let Err(why) = self.make_ready(id, &place.base_revision, seam.as_ref()) {
+        let made = match setup {
+            LastSetup::Ended => {
+                self.start_first(id);
+                return true;
+            }
+            LastSetup::PastLimit(words) => self.conclude_ready(id, past_limit(words)),
+            LastSetup::None | LastSetup::Runs { .. } | LastSetup::CutOff => {
+                self.make_ready(id, &place.base_revision, seam.as_ref())
+            }
+        };
+        if let Err(why) = made {
             // A making that the store refused is this settle's no more: the
             // next one goes on with it.
             self.log(&why);
@@ -262,6 +285,92 @@ impl Engine {
     pub(crate) fn stood_made(&self, id: &PlaceId) -> bool {
         let state = self.store.place_state(id);
         state.is_some_and(|state| state.made.is_some())
+    }
+
+    /// The setup of a live place that a retry asked for and a stop cut off,
+    /// before anything of the place starts: run again, whole. One that ended
+    /// past its limit is written as a failed step. None where nothing of it is
+    /// left to do, else whether something changed
+    /// (an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated).
+    pub(crate) fn setup_goes_on(&self, id: &PlaceId, held: &HeldState) -> Option<bool> {
+        held.readiness.failed()?;
+        let waits = |stage: &StageHeld| stage.state == StageState::WaitingOnReadiness;
+        let waiting = held.stages.iter().position(waits);
+        let index = waiting.or(held.current).unwrap_or(0);
+        let unwritten = |why: String| {
+            self.log(&format!("the place {id} was not set up again: {why}"));
+            Some(false)
+        };
+        let stands = match self.told(id, Asks::SetupGoesOn) {
+            Ok(Some(told)) => *told.downcast().expect("what stands of the setup"),
+            Ok(None) => return None,
+            Err(why) => return unwritten(why),
+        };
+        match stands {
+            SetupStands::Settled | SetupStands::Runs => None,
+            SetupStands::PastLimit(words) => {
+                let read = ReadinessRead {
+                    stage: index,
+                    readiness: past_limit(words),
+                };
+                match self.ask_or_why(id, read) {
+                    Ok(_) => Some(true),
+                    Err(why) => unwritten(why),
+                }
+            }
+            // It runs beside the place's task under flume host, as a
+            // launch's does (a-readiness-runs-beside-its-places-task).
+            SetupStands::Begun => {
+                if let Some(beside) = &self.beside {
+                    let id = id.clone();
+                    beside(Box::new(move |core: &Engine| {
+                        let Some(read) = core.store.read(&id) else {
+                            return;
+                        };
+                        match core.set_up_again(&id, &read.state, index) {
+                            Ok(_) => drop(core.settle_place(&id)),
+                            Err(why) => core.log(&why),
+                        }
+                    }));
+                } else if let Err(why) = self.set_up_again(id, held, index) {
+                    return unwritten(why);
+                }
+                Some(true)
+            }
+        }
+    }
+
+    /// Runs the setup of the place again, whose act began, for its stage at
+    /// `index`, and writes what came of it. It gives the failed step where
+    /// the stage waits on it. Or why there is none: its seams do not bind, or
+    /// the store refused the end of the setup. Nobody runs it then, and the
+    /// place's next settle runs it again.
+    pub(crate) fn set_up_again(
+        &self,
+        id: &PlaceId,
+        held: &HeldState,
+        index: usize,
+    ) -> Result<Option<String>, String> {
+        let place = &held.place;
+        let read = self.bound(place).and_then(|bound| {
+            let readiness = (bound.place).ready(&place.place_ref(), &place.base_revision);
+            let failed = readiness
+                .failed()
+                .map(|step| format!("{}: {}", step.step, step.words))
+                .filter(|_| !place.kind.starts_unready);
+            let read = ReadinessRead {
+                stage: index,
+                readiness,
+            };
+            match self.ask_or_why(id, read)? {
+                Some(()) => Ok(failed),
+                None => Err(format!("the place {id} did not take it")),
+            }
+        });
+        read.map_err(|why| {
+            self.store.leave_setup(id);
+            format!("the setup of the place {id} has no end on record, so its next settle runs it again: {why}")
+        })
     }
 
     /// The worktree of `place` on its branch, as the maker left it or made
@@ -310,6 +419,18 @@ impl Engine {
 fn first_stage_reached(held: &HeldState) -> bool {
     let first = held.stages.first();
     first.is_some_and(|stage| stage.state != StageState::NotReached)
+}
+
+/// The readiness of a setup that ran past its limit: one failed step, with
+/// the words of its end.
+fn past_limit(words: String) -> Readiness {
+    Readiness {
+        steps: vec![ReadyStep {
+            step: "setup".into(),
+            passed: false,
+            words,
+        }],
+    }
 }
 
 /// What became of a worktree that a settle finishes.

@@ -13,10 +13,10 @@ use flume::commands::Build;
 use flume::profiles::{drive_store, host_store, OpenDrive, PlaceQueues};
 use flume::resident::Opened;
 use flume_conformance::engine::settling::deliver_fix;
-use flume_conformance::engine::world::{halted, launch, launched, World};
+use flume_conformance::engine::world::{halted, launch, launched, World, REPOSITORY};
 use flume_core::{Engine, HeldStates, Retry};
 use flume_fakes::Plan;
-use flume_seams::{DriveStore, Event, Halted, HostRecords, StageState, LOCAL_DRIVE};
+use flume_seams::{DriveStore, Event, Halted, HostRecords, Launch, StageState, LOCAL_DRIVE};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -504,6 +504,79 @@ fn each_event_of_a_place_wakes_whoever_waits_for_it_to_change() {
         );
         queued.shut().await;
     });
+}
+
+/// The seconds that the queue gives a setup.
+const SETS_UP: u64 = 60 * 60;
+
+/// A setup that ran past its limit has its end on record, so it does not run
+/// again by itself once flume host starts again: its stage waits as one whose
+/// setup failed, whether a launch or a retry ran it.
+#[test]
+fn a_setup_past_its_limit_waits_on_a_retry_after_a_stop() {
+    for retried in [false, true] {
+        kit::run(Setup::default(), move |kit| async move {
+            let mut queued = Queued::open(kit).await;
+            let asked = queued.core(move |of, engine| {
+                let id = World::id("change", "plan");
+                let launch = Launch {
+                    id: Some("nightly-7".into()),
+                    ..launch("change", "plan", Some("x"))
+                };
+                if retried {
+                    let failed = [("toolchain", false, "offline")];
+                    of.place.set_readiness(REPOSITORY, &failed);
+                    launched(&engine().launch(&launch)).expect("the launch");
+                }
+                of.place.hold_readiness().halt(NEVER_ANSWERS);
+                halted(|| match retried {
+                    true => engine().retry(&id, Retry::Current, None, false),
+                    false => engine().launch(&launch),
+                })
+                .expect("the setup is asked")
+            });
+            assert_eq!(asked.await, NEVER_ANSWERS);
+            let open = |acts: &[Acted]| acts.last().is_some_and(|(_, _, end)| end.is_none());
+            assert!(open(&queued.acts("run_setup").await), "no setup runs");
+            tokio::time::sleep(Duration::from_secs(SETS_UP + 10)).await;
+            for _ in 0..100 {
+                if !open(&queued.acts("run_setup").await) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+            let ended = queued.acts("run_setup").await;
+            let words = format!("it took more than {SETS_UP} s");
+            let past = Some(("timed_out".to_string(), words.clone()));
+            assert_eq!(ended.last().map(|act| act.2.clone()), Some(past));
+
+            queued.world.host.restart();
+            queued.starts_again().await;
+            let after = queued.core(|of, engine| {
+                let id = World::id("change", "plan");
+                of.place
+                    .set_readiness(REPOSITORY, &[("toolchain", true, "")]);
+                of.place.hold_readiness().open();
+                let before = of.place.log.count("ready");
+                for _ in 0..3 {
+                    engine().settle(Some(&id));
+                    of.host.advance(1);
+                }
+                let held = engine().held(&id).expect("the place").state;
+                let ran = of.place.log.count("ready") - before;
+                let failed = held.readiness.failed().map(|step| step.words.clone());
+                let waits = (held.stages[0].state, failed);
+                let retried = engine().retry(&id, Retry::Current, None, false);
+                assert!(retried.refusal().is_none(), "the retry: {retried:?}");
+                (ran, waits, of.terminal.log.count("open"))
+            });
+            let (ran, waits, opened) = after.await;
+            assert_eq!(ran, 0, "the setups that flume ran by itself");
+            assert_eq!(waits, (StageState::WaitingOnReadiness, Some(words)));
+            assert_eq!(opened, 1, "the agents opened once it was retried");
+            queued.shut().await;
+        });
+    }
 }
 
 /// place-decisions' turn that a stop cut: flume host stops as the turn that

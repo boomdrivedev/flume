@@ -1644,7 +1644,11 @@ impl Engine {
     /// the kind waits on it, or the kind has the stage wait for its caller,
     /// and the place live. It gives the place's held state. Where a store
     /// refuses one of these writes, the place's settle takes the making over.
-    fn conclude_ready(&self, id: &PlaceId, readiness: Readiness) -> Result<HeldState, String> {
+    pub(crate) fn conclude_ready(
+        &self,
+        id: &PlaceId,
+        readiness: Readiness,
+    ) -> Result<HeldState, String> {
         let held = self
             .store
             .read(id)
@@ -1667,12 +1671,10 @@ impl Engine {
         }
         let waits = failed && !kind.starts_unready;
         self.making_written(&id, PlaceReadied { readiness, waits })?;
-        if !failed || kind.starts_unready {
-            self.start_stage(&id, 0, None);
-        }
-        // Its stage was started, so the launch stands, and a settle ends it.
-        if let Err(why) = self.making_written(&id, PlaceLive) {
-            self.log(&why);
+        if waits {
+            self.made_live(&id);
+        } else {
+            self.start_first(&id);
         }
         self.store
             .read(&id)
@@ -1686,6 +1688,21 @@ impl Engine {
     pub(crate) fn stands_made(&self, id: &PlaceId) -> Result<(), String> {
         let made = self.go(id, crate::machine::going::Going::Made);
         made.map_err(|why| self.making_left(id, &why))
+    }
+
+    /// Starts the first stage of the place `id`, whose setup ended, and the
+    /// place is live.
+    pub(crate) fn start_first(&self, id: &PlaceId) {
+        self.start_stage(id, 0, None);
+        self.made_live(id);
+    }
+
+    /// The place `id` made live. Its stage was started or waits, so the
+    /// launch stands, and a settle ends one that the store refused.
+    fn made_live(&self, id: &PlaceId) {
+        if let Err(why) = self.making_written(id, PlaceLive) {
+            self.log(&why);
+        }
     }
 
     /// Asks `ask`, a write of the making of the place `id`. Where it was not
@@ -1705,6 +1722,7 @@ impl Engine {
     /// to its settle, and says so.
     fn making_left(&self, id: &PlaceId, why: &str) -> String {
         self.store.let_go_making(id);
+        self.store.leave_setup(id);
         format!("the making of the place {id} was not written, and is left to its settle: {why}")
     }
 }
