@@ -10,7 +10,7 @@
 - [x] 1.4 weir's crates are pinned at one revision, which holds the queue of each thing, `weir-decide` with its types, `Records::confirm`, and one position for each writer of a delivery. flume-core gains no async runtime, network client, git or database binding. Check: `sluice exec <base> -- cargo tree -p flume-core -e normal`, whose list names none.
 - [x] 1.5 The store of the host opens with the events of `flume-host-store` beside the four delivery events, in the form that Flume writes by then. Check: `sluice exec <base> -- moon run flume:test-files -- the_host_store_holds_its_own_schema_and_deliveries`.
 - [x] 1.6 Only the schema `flume-host-store` types a host path. Check: `sluice exec <base> -- moon run events:test-files -- only_the_host_schema_types_a_path`.
-- [ ] 1.7 The whole checks of this group run with those of the whole branch, once, at its end. Check: `sluice exec <base>`, then `sluice exec <base> -- moon run :#check-tools`.
+- [x] 1.7 The whole checks of this group run with those of the whole branch, once, at its end. Check: `sluice exec <base>`, then `sluice exec <base> -- moon run :#check-tools`. Shown by the one whole run: `check-fast` with 2,291 tests and `check-tools` with 194 at 4b04e9a0c1, `check-static` and `check-openspec` with 32 tasks at e9ad3a57ef.
 
 ## 2. One writer for every event
 
@@ -22,7 +22,7 @@
 - [x] 2.6 An event goes only to its own store: each store registers the events of its own schema and the deliveries. Check: `sluice exec <base> -- moon run flume:test-files -- the_host_store_holds_its_own_schema_and_deliveries`, and `sluice exec <base> -- moon run flume:test-files -- the_store_registers_each_event_of_the_definition`.
 - [x] 2.7 The store's commit is the one check of an event, so no caller passes it by: offers, live controls, moves, deliveries, runs, the launch and the end. A message keeps its words as they were sent. A request whose words hold a secret is refused before anything is written, a message too. Check: `sluice exec <base> -- moon run core:test-files -- requests::tests`, which runs `a_message_with_a_path_arrives_as_it_was_sent` and `a_request_with_a_secret_is_refused_and_nothing_is_written`.
 - [x] 2.9 The refusal of a request says the line and the length of what is shaped as a secret, never the value. A whole hash and the date and time that opens a run are no secret, in Rust and in the flake's module, and a secret behind either is still found. Check: `sluice exec <base> -- moon run core:test-files -- own::tests::a_public_form_is_no_credential`, then `sluice exec <base> -- moon run core:test-files -- a_refused_request_says_the_line_and_the_length_of_the_secret`, and `sluice exec <base> -- moon run nix:test`.
-- [ ] 2.8 The whole checks of this group run with those of the whole branch, once, at its end. Check: `sluice exec <base>`, then `sluice exec <base> -- moon run :#check-tools`.
+- [x] 2.8 The whole checks of this group run with those of the whole branch, once, at its end. Check: `sluice exec <base>`, then `sluice exec <base> -- moon run :#check-tools`. Shown by the one whole run: `check-fast` with 2,291 tests and `check-tools` with 194 at 4b04e9a0c1, `check-static` and `check-openspec` with 32 tasks at e9ad3a57ef.
 
 ## 3. Work has no hold
 
@@ -33,7 +33,7 @@
 - [x] 3.5 The engine's scenarios that put a hold use what the specs of this change say in its place, those of a hold alone are gone, and no scenario cites a clause that is gone. Check: `sluice exec <base> -- moon run conformance:coverage`, and `sluice exec <base> -- moon run conformance:test-files -- --test conformance caller_waits`.
 - [x] 3.6 The site's pages, the help, the plugins' texts and the README name no hold of work, `guides/callers-and-holds.md` is `guides/callers-and-waits.md` with its links, and the Purpose of `openspec/specs/caller-waits/spec.md` names none. Check: `sluice exec <base> -- site-build`.
 - [x] 3.7 A search of Flume's Rust code, the help's texts among it, finds no hold of work. It passes over a start's own processes, a lock and the readers of version 1's events, each by its file. The search is an ast-grep rule, `.config/ast-grep/rules/no-hold-of-work.yml`. Check: `sluice exec <base> -- moon run root:fence`.
-- [ ] 3.8 The whole checks of this group run with those of the whole branch, once, at its end. Check: `sluice exec <base>`, then `sluice exec <base> -- moon run :#check-tools`.
+- [x] 3.8 The whole checks of this group run with those of the whole branch, once, at its end. Check: `sluice exec <base>`, then `sluice exec <base> -- moon run :#check-tools`. Shown by the one whole run: `check-fast` with 2,291 tests and `check-tools` with 194 at 4b04e9a0c1, `check-static` and `check-openspec` with 32 tasks at e9ad3a57ef.
 
 ## 4. The home of each fact
 
@@ -44,7 +44,7 @@
 - [x] 4.5 `PlaceLaunched` and `PlaceEnded` are written in version 10's form. An offer that is refused before its launch has its `PlaceEnded` alone. The reads of launches and ends take each older form that a store holds. Check: `sluice exec <base> -- moon run flume:test-files -- a_place_of_the_older_forms_takes_its_next_acts`.
 - [x] 4.6 The fold and the tables read the same events: a place read by the profile is the place that its events give. Check: `sluice exec <base> -- moon run flume:test-files -- a_place_reads_as_places_gives_it`.
 - [x] 4.7 A write of a place to a drive whose store does not take version 10 is refused, naming the drive and the version, and the other drives are served. Check: `sluice exec <base> -- moon run conformance:test`, whose scenarios "decisions: a launch on a drive whose store takes versions 1 to 9 alone …" and "decisions: a drop of a place whose drive's store no longer takes version 10 …" hold both.
-- [ ] 4.8 The whole checks of this group run with those of the whole branch, once, at its end. Check: `sluice exec <base>`, then `sluice exec <base> -- moon run :#check-tools`.
+- [x] 4.8 The whole checks of this group run with those of the whole branch, once, at its end. Check: `sluice exec <base>`, then `sluice exec <base> -- moon run :#check-tools`. Shown by the one whole run: `check-fast` with 2,291 tests and `check-tools` with 194 at 4b04e9a0c1, `check-static` and `check-openspec` with 32 tasks at e9ad3a57ef.
 
 ## 5. The function and the queue
 
@@ -62,7 +62,7 @@
 - [x] 5.12 flume host runs a queue, takes up an unfinished act and gives room only for the places that its own store of the host registers. Of any other place it reads the events and does nothing. Check: `sluice exec <base> -- moon run conformance:test`, whose scenario "decisions: a host reads the events of the places that another host made on its drive …" runs two hosts on one drive.
 - [x] 5.13 A slow act of one place holds neither its own queue nor another's. Check: `sluice exec <base> -- moon run flume:test-files -- a_launchs_readiness_runs_beside_its_places_task`, `sluice exec <base> -- moon run flume:test-files -- a_place_held_at_its_merge_queue_holds_no_other_place` and `sluice exec <base> -- moon run flume:test-files -- a_place_held_at_its_confirm_holds_no_other_place`.
 - [x] 5.17 A launch that names a head takes up the branch that its kind and its name give, where the branch stands at that head, whoever made it. The record of a kept branch goes with it where there is one. A head that the branch does not stand at, a head with no such branch, and a branch of nobody's that stands with no head named are each refused before anything is made. The words of `--take-up` and of the MCP tool's `take_up` say so. No launch begins at a later stage. Check: `sluice exec <base> -- moon run conformance:test-files -- --test conformance kept_branches::`, which gains `a_branch_made_by_git_alone_taken_up_at_its_head`.
-- [ ] 5.20 The whole checks of this group run with those of the whole branch, once, at its end. Check: `sluice exec <base>`, then `sluice exec <base> -- moon run :#check-tools`.
+- [x] 5.20 The whole checks of this group run with those of the whole branch, once, at its end. Check: `sluice exec <base>`, then `sluice exec <base> -- moon run :#check-tools`. Shown by the one whole run: `check-fast` with 2,291 tests and `check-tools` with 194 at 4b04e9a0c1, `check-static` and `check-openspec` with 32 tasks at e9ad3a57ef.
 
 Put off until Flume is on main, since no work that lands before then needs it:
 
@@ -85,7 +85,7 @@ One table of the engine's scenarios stops flume host beside each kind of act, an
 - [x] 6.7 Each hook that has something to say, and the wrapper of a command's run, finds the place's folder by `FLUME_RECORD` and leaves a message there whether or not flume host answers: both acks, a dialog's opening and end, a refused command, a failed turn, a session's end, the usage windows and an exit code. The test is in `crates/flume/tests/profiles/hooks_claude.rs`, and its cases in `crates/flume/tests/end_to_end/left_messages.rs`. Check: `sluice exec <base> -- moon run flume:test-files -- a_hook_leaves_its_message_with_no_flume_host`.
 - [x] 6.8 flume host commits each message once, at its start those left while it was stopped, and removes it after. One that does not read stays and is named. Check: `sluice exec <base> -- moon run flume:test-files -- --test end_to_end left_messages::`, and `sluice exec <base> -- moon run flume:test-files -- a_file_that_is_no_message_stays_and_holds_back_none`.
 - [x] 6.9 A status ask waits until each message that stands when it arrives is committed or refused, and for nothing else. The tests are in `crates/flume/tests/profiles/held_status.rs` and `crates/flume/src/served.rs`. Check: `sluice exec <base> -- moon run flume:test-files -- a_status_ask_takes_in_each_message_that_stands`.
-- [ ] 6.10 The whole checks of this group run with those of the whole branch, once, at its end. Check: `sluice exec <base>`, then `sluice exec <base> -- moon run :#check-tools`.
+- [x] 6.10 The whole checks of this group run with those of the whole branch, once, at its end. Check: `sluice exec <base>`, then `sluice exec <base> -- moon run :#check-tools`. Shown by the one whole run: `check-fast` with 2,291 tests and `check-tools` with 194 at 4b04e9a0c1, `check-static` and `check-openspec` with 32 tasks at e9ad3a57ef.
 
 ## 7. A place's life is read from its events
 
@@ -94,4 +94,4 @@ One table of the engine's scenarios stops flume host beside each kind of act, an
 - [x] 7.3 A member's move is claimed, taken and answered by its three events, and a live control is answered with the change that it makes. Check: `sluice exec <base> -- moon run core:test-files -- question_moves`, and `sluice exec <base> -- moon run core:test-files -- live_controls`.
 - [x] 7.4 A core built anew reads each step of a place's life. Check: `sluice exec <base> -- moon run core:test-files -- a_place_reads_the_same_after_flume_host_starts_again`, and `sluice exec <base> -- moon run flume:test-files -- a_place_launches_and_ends_from_its_own_events`.
 - [x] 7.5 An outcome that comes after a drop is recorded, and the removal begins only after it. Check: `sluice exec <base> -- moon run flume:test-files -- --test end_to_end goings::`, whose cases drop a place while a take and a setup that its caller asked for run, and `sluice exec <base> -- moon run conformance:test`, whose scenario "decisions: a fix dropped while the merge queue takes its branch …" holds a submission.
-- [ ] 7.6 The whole checks of this group run with those of the whole branch, once, at its end. Check: `sluice exec <base>`, then `sluice exec <base> -- moon run :#check-tools`.
+- [x] 7.6 The whole checks of this group run with those of the whole branch, once, at its end. Check: `sluice exec <base>`, then `sluice exec <base> -- moon run :#check-tools`. Shown by the one whole run: `check-fast` with 2,291 tests and `check-tools` with 194 at 4b04e9a0c1, `check-static` and `check-openspec` with 32 tasks at e9ad3a57ef.
