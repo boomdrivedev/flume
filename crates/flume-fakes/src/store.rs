@@ -7,6 +7,8 @@ use std::sync::Mutex;
 pub struct FakeStore {
     state: Mutex<StoreState>,
     root: String,
+    /// What runs once just before the next material of a place is written.
+    before_material: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     pub log: Log,
 }
 
@@ -32,8 +34,15 @@ impl FakeStore {
         FakeStore {
             state: Mutex::default(),
             root: root.into(),
+            before_material: Mutex::default(),
             log: Log::default(),
         }
+    }
+
+    /// `act` runs once, just before the next material of a place is written,
+    /// which a turn does after it decided and before it commits.
+    pub fn before_next_material(&self, act: impl FnOnce() + Send + 'static) {
+        *lock(&self.before_material) = Some(Box::new(act));
     }
 
     /// A line written to the place's `made.jsonl`, as a stage's run
@@ -141,6 +150,12 @@ impl Store for FakeStore {
         text: &str,
     ) -> Result<Option<String>, String> {
         self.log.push(format!("create_file {place} {path}"));
+        if path.contains("/materials/") {
+            let act = lock(&self.before_material).take();
+            if let Some(act) = act {
+                act();
+            }
+        }
         let under = format!("{}/", self.folder(place));
         if !path.starts_with(&under) || path.split('/').any(|part| part == "..") {
             return Err(format!("{path} lies outside the place's folder"));

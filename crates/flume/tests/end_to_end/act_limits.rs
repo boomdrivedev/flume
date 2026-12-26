@@ -1,7 +1,8 @@
-//! An act that runs past its limit, over the queues that flume host gives
-//! the places of a drive and the stores that it opens. The conformance
-//! suite's engine has no queue, and only a queue counts an act's limit, so
-//! this stands here.
+//! An act that runs past its limit, and a turn that a stop cuts, over the
+//! queues that flume host gives the places of a drive and the stores that it
+//! opens. The conformance suite's engine has no queue, and only a queue
+//! counts an act's limit and cuts a turn as flume host's does, so these stand
+//! here.
 //!
 //! It runs through weir-resident's kit, on a clock that is paused, so the
 //! limit's 600 seconds pass at once
@@ -16,6 +17,7 @@ use flume_conformance::engine::world::{halted, launch, launched, World};
 use flume_core::{Engine, HeldStates, Retry};
 use flume_fakes::Plan;
 use flume_seams::{DriveStore, Event, Halted, HostRecords, StageState, LOCAL_DRIVE};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::watch;
@@ -499,6 +501,77 @@ fn each_event_of_a_place_wakes_whoever_waits_for_it_to_change() {
             came,
             "of {events} events, {} were heard",
             *queued.changed.borrow() - heard
+        );
+        queued.shut().await;
+    });
+}
+
+/// place-decisions' turn that a stop cut: flume host stops as the turn that
+/// claims a submit has decided and commits, so nothing of the turn stands.
+/// The same request asked again of the next flume host is taken once.
+#[test]
+fn a_submits_turn_cut_before_its_commit_does_not_count() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut queued = Queued::open(kit).await;
+        queued
+            .core(|of, engine| {
+                let id = World::id("fix", "one");
+                of.queue
+                    .plan_submits(vec![Plan::Refuse("not now".into()), Plan::Hold]);
+                launched(&engine().launch(&launch("fix", "one", Some("x")))).expect("the launch");
+                engine().settle(Some(&id));
+                deliver_fix(of, &id);
+                engine().settle(Some(&id));
+            })
+            .await;
+        let before = queued.acts("submit").await;
+        assert_eq!(before.len(), 1, "the submit that was refused: {before:?}");
+
+        // The claim of a submit writes the one text that its act is given,
+        // and no turn before it in this retry writes any.
+        let cut = Arc::new(AtomicBool::new(false));
+        let reached = cut.clone();
+        let asked = queued.core(move |of, engine| {
+            of.store.files.before_next_material(move || {
+                reached.store(true, Ordering::SeqCst);
+                Halted::end("flume host stops in the turn")
+            });
+            let id = World::id("fix", "one");
+            engine()
+                .retry(&id, Retry::Submission, None, false)
+                .refusal()
+                .is_some()
+        });
+        assert!(asked.await, "the retry whose turn was cut was answered");
+        assert!(cut.load(Ordering::SeqCst), "no turn was cut");
+
+        queued.world.host.restart();
+        queued.starts_again().await;
+        assert_eq!(queued.acts("submit").await, before, "the turn that was cut");
+        assert_eq!(
+            queued.world.queue.log.count("submit"),
+            1,
+            "the submits asked"
+        );
+        queued
+            .core(|of, engine| {
+                let id = World::id("fix", "one");
+                let retried = engine().retry(&id, Retry::Submission, None, false);
+                assert!(retried.refusal().is_none(), "the retry: {retried:?}");
+                for _ in 0..3 {
+                    engine().settle(Some(&id));
+                    of.host.advance(1);
+                }
+            })
+            .await;
+        let after = queued.acts("submit").await;
+        assert_eq!(after.len(), 2, "the submits: {after:?}");
+        let result = after[1].2.as_ref().map(|(result, _)| result.as_str());
+        assert_eq!(result, Some("done"), "how the second submit ended");
+        assert_eq!(
+            queued.world.queue.log.count("submit"),
+            2,
+            "the submits asked"
         );
         queued.shut().await;
     });

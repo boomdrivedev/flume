@@ -15,6 +15,9 @@
 #[path = "../profiles/silent_queue.rs"]
 mod silent_queue;
 
+#[path = "cut_off.rs"]
+mod cut_off;
+
 use crate::common::{self, git, Repository, Scratch};
 use flume::commands;
 use flume::host::config::{self, HostConfig};
