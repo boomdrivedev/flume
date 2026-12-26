@@ -160,6 +160,8 @@ fn a_places_name_leaves_room_for_the_address_of_its_agent() {
     assert_eq!(PlaceName::made("fix", made.as_str()), Ok(made));
     let lines = PlaceName::made("fix", "two\nlines").expect("a name");
     assert!(lines.as_str().starts_with("two-lines-"), "no branch");
+    let spaced = PlaceName::made("fix", "two words").expect("a name");
+    assert_eq!(spaced.as_str(), "two-words");
     // A person's place with a ticket's number in its name.
     let ticket = "Upgrade-the-parser-to-v2-0";
     let named = PlaceName::asked("--name", "change", ticket).expect("a name");

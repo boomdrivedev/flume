@@ -680,11 +680,11 @@ impl PlaceName {
 
     /// `name`, which flume makes for a place of `kind` from others' names, as
     /// it is where it fits, else shortened, with `-` and the digest of the
-    /// whole behind it. One that this gave comes out unchanged. Or why no
-    /// name fits.
+    /// whole behind it. A space, which no branch holds, becomes `-`. One that
+    /// this gave comes out unchanged. Or why no name fits.
     pub fn made(kind: &str, name: &str) -> Result<PlaceName, String> {
         let made = Name::FORM.told_in(name, PlaceName::most(kind)?, "-");
-        Ok(PlaceName(Name(made)))
+        Ok(PlaceName(Name(made.replace(' ', "-"))))
     }
 
     pub fn as_str(&self) -> &str {
