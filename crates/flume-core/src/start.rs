@@ -12,6 +12,7 @@
 
 use crate::accounts::{Choice, Programs};
 use crate::batch::Carries;
+use crate::joined::LeftOpen;
 use crate::machine::asks::runs::{
     AgentOpened, AgentOpening, Claimed, DialogHeld, NotOpened, OpenUnanswered, OpeningEnded,
     PromptOf, PromptRead, RunClaimed, RunFailed, RunOf, RunOpened, RunOpening, StageClaimed,
@@ -1383,7 +1384,66 @@ impl Engine {
     /// it on with no wait on the agent. A start held at its program's
     /// question stays starting, the question's words kept with it, and
     /// waits on a person.
+    ///
+    /// An opener that is done leaves no start opening: where the store did
+    /// not take the open's end, or the opener broke, the place's settle
+    /// writes it as an open with no answer ([`Engine::end_left_opens`]). A
+    /// flume host that stops leaves the open to its next start.
     pub(crate) fn open(&self, id: &PlaceId, claim: Claim) -> Start {
+        let (identity, state) = match &claim {
+            Claim::Run(run) => (run.identity.clone(), StageState::Failed),
+            Claim::Agent(claim) => (claim.identity.clone(), StageState::NeverBegun),
+        };
+        let start = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.open_claimed(id, claim)
+        }));
+        if matches!(&start, Err(broke) if broke.is::<Halted>()) {
+            std::panic::resume_unwind(start.expect_err("it halted"));
+        }
+        let open = LeftOpen {
+            place: id.clone(),
+            words: format!("what became of the open of {identity} was not recorded"),
+            identity,
+            state,
+        };
+        if self.still_opening(&open) {
+            self.store.leave_open(open);
+            self.end_left_opens(id);
+        }
+        start.unwrap_or_else(|broke| std::panic::resume_unwind(broke))
+    }
+
+    /// Whether the start of `open` still reads opening. One that cannot be
+    /// read does.
+    fn still_opening(&self, open: &LeftOpen) -> bool {
+        let Ok(read) = self.store.read_or_why(&open.place) else {
+            return true;
+        };
+        read.is_some_and(|read| {
+            let index = read.state.index_of(&open.identity);
+            let start = index.and_then(|index| read.state.stages[index].start.as_ref());
+            start.is_some_and(|start| start.opening.is_some())
+        })
+    }
+
+    /// Writes each open of the place whose opener is done and whose end the
+    /// store did not take as one that got no answer, since it may have left
+    /// an agent, which the start's watch says. One that the store refuses
+    /// again waits for the place's next settle
+    /// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+    pub(crate) fn end_left_opens(&self, id: &PlaceId) {
+        for open in self.store.left_opens(id) {
+            if self.still_opening(&open) {
+                self.unanswered(id, &open.identity, open.state, &open.words, None);
+            }
+            if !self.still_opening(&open) {
+                self.store.forget_open(&open);
+            }
+        }
+    }
+
+    /// [`Engine::open`], up to the end that its opener writes.
+    fn open_claimed(&self, id: &PlaceId, claim: Claim) -> Start {
         let claim = match claim {
             Claim::Run(run) => return self.open_run(id, *run),
             Claim::Agent(claim) => *claim,

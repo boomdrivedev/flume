@@ -110,12 +110,24 @@ pub struct HeldStates {
     expected: Mutex<BTreeMap<String, Arc<PlaceState>>>,
     /// The open acts of each place that this process began, by their ids.
     began: Mutex<BTreeMap<String, BTreeSet<String>>>,
+    /// The opens whose opener is done and which no store holds an end of.
+    left: Mutex<Vec<LeftOpen>>,
     /// The secrets of the starts of every place.
     secrets: Arc<LiveSecrets>,
     /// The computer's own documents.
     computer: Documents,
     /// Told of each change of them.
     told: Option<Box<dyn Fn() + Send + Sync>>,
+}
+
+/// An open whose opener is done, and whose end the store did not take.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LeftOpen {
+    pub place: PlaceId,
+    pub identity: Identity,
+    /// What its stage closes as.
+    pub state: StageState,
+    pub words: String,
 }
 
 #[derive(Clone)]
@@ -448,6 +460,40 @@ impl Joined {
     /// [`HeldStates::began`].
     pub(crate) fn began(&self, act: &str) -> bool {
         self.kept.began(act)
+    }
+
+    /// Keeps `open` until its end stands, for the place's settle to write
+    /// ([`Joined::left_opens`]).
+    pub(crate) fn leave_open(&self, open: LeftOpen) {
+        let mut left = self
+            .kept
+            .left
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if !left.contains(&open) {
+            left.push(open);
+        }
+    }
+
+    /// The opens of `place` whose end is still to be written.
+    pub(crate) fn left_opens(&self, place: &PlaceId) -> Vec<LeftOpen> {
+        let left = self
+            .kept
+            .left
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let of_place = left.iter().filter(|open| open.place == *place);
+        of_place.cloned().collect()
+    }
+
+    /// Forgets `open`, whose end stands.
+    pub(crate) fn forget_open(&self, open: &LeftOpen) {
+        let mut left = self
+            .kept
+            .left
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        left.retain(|kept| kept != open);
     }
 
     fn materials(&self, id: &str) -> Materials {

@@ -173,7 +173,7 @@ Each act has one kind, `ActStarted` before it and `ActEnded` after it (`an-act-i
 | `take_base` | asks for the base's changes in a base place | 10 min |
 | `remove_place` | runs the teardown, removes the worktree and the branch | 60 min |
 
-Where a call has a shorter limit in its profile, that one ends the call. An act past its limit ends `timed_out`. The published `act_kind` has more words, such as `end_processes` and `launch_place`. Flume writes the eight above alone.
+Where a call has a shorter limit in its profile, that one ends the call. An act past its limit ends `timed_out`, but for an open, a close and a hand of words: whoever asked for one still makes its call, so at the limit nothing is written, and the asker writes the end once the call answers. Where the store refuses that write of an open, or the asker broke, the place's next settle writes the open as one with no answer. The published `act_kind` has more words, such as `end_processes` and `launch_place`. Flume writes the eight above alone.
 
 The asker runs the act that its ask begins, since it waits for the answer. An agent, a command stage and a round run past their act: the act is the opening alone, and a run ends by its own events.
 

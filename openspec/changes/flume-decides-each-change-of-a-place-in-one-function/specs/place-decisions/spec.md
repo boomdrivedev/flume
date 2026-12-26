@@ -213,6 +213,20 @@ For each act that changes the outside, Flume SHALL commit `ActStarted` before it
 - **WHEN** the engine scenario "tidy: a teardown the fake place refuses keeps the place, after its one remove" refuses a remove
 - **THEN** the act ends failed with the words of the refusal, and the place stands
 
+### Requirement: An act that its asker still does has no other end
+
+At the time limit of an open, a close or a hand of words, Flume SHALL write nothing, since whoever asked for it still makes the call. An open whose asker is done and whose end the store refused SHALL be written by the place's settle as one with no answer, and its start SHALL hold its room (`each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one`).
+
+#### Scenario: An open past its limit
+
+- **WHEN** the test `an_agent_that_opens_past_its_limit_is_the_stages_one_agent` has the terminal give no answer to an open for twice the open's limit, with a settle and a retry of its stage after it
+- **THEN** the stage is starting, the act has no end, and no second agent is opened
+
+#### Scenario: An open whose end the store refused
+
+- **WHEN** the engine scenario "late opens: an_open_whose_end_the_store_refused_is_ended_by_a_settle" has the store refuse the end of an open that the terminal made, and settles once the store takes it
+- **THEN** the stage is never begun, its agent holds its room, and a retry opens no second agent
+
 ### Requirement: Each try of an act has an id of its own
 
 Where Flume tries an act again after its end was recorded, it SHALL begin an act with a new id. The earlier end SHALL stay as it was.

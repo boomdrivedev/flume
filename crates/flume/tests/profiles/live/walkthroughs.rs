@@ -10,7 +10,7 @@
 //! prompts say the rest.
 
 use super::common::git;
-use super::walk::{desk_source, now, stage};
+use super::walk::{desk_source, stage};
 use super::{session_limit_after, Live};
 use flume::profiles::agent::claude::record::Record;
 use flume::profiles::terminal::herdr::herdr_name;
@@ -305,6 +305,14 @@ fn stepping(path: &str) -> Option<String> {
                 .any(|block| block["type"] == "tool_result" && block["tool_use_id"] == call["id"])
         })
         .and_then(|call| call["id"].as_str().map(str::to_string))
+}
+
+/// The seconds since the epoch now.
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("a clock past the epoch")
+        .as_secs()
 }
 
 #[test]

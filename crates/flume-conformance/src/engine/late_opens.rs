@@ -85,6 +85,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["43", "49", "98"],
             run: a_busy_agent_beside_an_unanswered_start,
         },
+        Scenario {
+            name: "late opens: an_open_whose_end_the_store_refused_is_ended_by_a_settle: its agent holds the room, and no second one is opened",
+            cites: &["70", "98"],
+            run: an_open_whose_end_the_store_refused_is_ended_by_a_settle,
+        },
     ]
 }
 
@@ -197,6 +202,49 @@ fn an_open_with_no_answer(_: &()) -> Outcome {
         Some(StageState::WaitingForRoom),
         "the second fix's code"
     );
+    Ok(())
+}
+
+fn an_open_whose_end_the_store_refused_is_ended_by_a_settle(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_bound(Some(1));
+    // The terminal opens the agent, and the drive's store takes no end of an
+    // act from then on.
+    let drive = world.drive.clone();
+    world.terminal.before_next_open(move || {
+        drive.refuse_holding("v10.ActEnded", Some("the store is shut"));
+    });
+    world.engine().launch(&launch("fix", "one", Some("x")));
+    let (one, code) = (
+        World::id("fix", "one"),
+        World::identity("fix", "one", "code", 1),
+    );
+    world.settle(&one);
+    ensure_eq!(
+        counted(&world, &code)?,
+        Some(Observation::ComingUp),
+        "the start while the store refuses its end"
+    );
+    // One settle writes it, with no start of flume host between.
+    world.drive.refuse_holding("v10.ActEnded", None);
+    world.settle(&one);
+    ensure!(
+        start_of(&world, &one, "code")?.opening.is_none(),
+        "the start still reads opening"
+    );
+    ensure_eq!(
+        world.stage_state(&one, "code"),
+        Some(StageState::NeverBegun),
+        "the stage"
+    );
+    ensure!(
+        counted(&world, &code)?.is_some(),
+        "the agent that may live holds no room"
+    );
+    world
+        .engine()
+        .retry(&one, Retry::Stage("code".into()), None, false);
+    ensure_eq!(opens_of(&world, "code"), 1, "agents opened");
     Ok(())
 }
 

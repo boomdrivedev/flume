@@ -1228,14 +1228,6 @@ pub fn finish(child: Child) -> Ran {
     }
 }
 
-/// The seconds since the epoch now.
-pub fn now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("a clock past the epoch")
-        .as_secs()
-}
-
 /// The prompt of the talk of `desk@1`: the inbox read once, then a wait
 /// for what comes later, each read whole and confirmed.
 pub const DESK_PROMPT: &str = "You are w's ops desk. Read what is pending for you with `flume inbox`, say in one line what it holds, and then wait: when a line from flume says that something waits for you, read it with the command the line gives, answer each in one line, and confirm each with the command the inbox gives.\n";
