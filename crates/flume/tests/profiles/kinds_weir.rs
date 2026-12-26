@@ -2279,17 +2279,17 @@ fn flumes_newest_own_kinds_give_full_from_the_kind() {
     // With the profile's own kinds and the fake agent mapping `full`, a
     // bare fix runs flume/fix@2, its agent's command carrying full's value,
     // its start's settings giving `full` and its record that value, and
-    // status `full` from `kind`; a bare change runs flume/change@13, each
+    // status `full` from `kind`; a bare change runs flume/change@14, each
     // session of its propose, apply and verify passing full's value, its
     // start giving `full` and its record that value; the host's `[agents]
     // mode = "edits"` comes first, from `host`; and fix@1 named starts with
     // no mode
     // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
     let world = world_with_every_own_version();
-    let id = chart_change_at_verify(&world, "plan", "change", 13);
+    let id = chart_change_at_verify(&world, "plan", "change", 14);
     assert_eq!(
         world.status(&id).expect("status").identity.as_deref(),
-        Some("flume/change@13"),
+        Some("flume/change@14"),
         "a bare change"
     );
     let held = world.held(&id).expect("the place");
