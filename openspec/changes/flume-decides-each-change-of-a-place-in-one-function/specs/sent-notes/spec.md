@@ -2,6 +2,15 @@
 
 ## ADDED Requirements
 
+### Requirement: A launch for notes waits while the merge queue cannot be read
+
+A launch for notes that is refused since the merge queue could not be read SHALL stay owed and be asked again at each settle, and flume's log SHALL say once that it waits, naming the new place and the entry.
+
+#### Scenario: The merge queue away
+
+- **WHEN** ada's send in entry 3712 is read while the merge queue cannot be read, and three settles run before it can
+- **THEN** the launch stays owed and is not held refused, the log names it once, and the next settle launches `study--cache-notes-3712`
+
 ### Requirement: A launch that names an origin records it on the host
 
 A launch that names a claims origin SHALL keep it in its drive's notes, events of the store of the host, with what launching the kind again needs: the claims profile, the repository's folder, the place, its kind and any declaration its launch carried, its name, base, priority, recipients and intent, and no stream. The entry SHALL stay after the place is tidied. A later launch that names the same origin SHALL replace it.

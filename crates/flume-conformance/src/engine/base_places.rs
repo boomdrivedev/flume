@@ -288,6 +288,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_refused_launch,
         },
         Scenario {
+            name: "base places: a fix whose launch finds that its base's queue cannot be read stays the base place's live fix, flume's log saying once that it waits, and is launched by a settle once the queue reads",
+            cites: &["3", "4", "203"],
+            run: a_fix_waits_for_the_merge_queue,
+        },
+        Scenario {
             name: "base places: a base place launched with mend at version 1, whose repository then declares mend at version 2, has its fix launched as repo/mend@1, refused naming it, and waits on its caller with the refusal's words",
             cites: &["21", "154", "203"],
             run: a_declaration_changed_after_the_launch,
@@ -2978,6 +2983,40 @@ fn a_refused_launch(_: &()) -> Outcome {
         world.held(&mend_fix(1)).is_none() && world.held(&mend_fix(2)).is_none(),
         "a fix was launched"
     );
+    Ok(())
+}
+
+/// base-places' "The merge queue away as a fix is launched".
+fn a_fix_waits_for_the_merge_queue(_: &()) -> Outcome {
+    let away = "its records cannot be read now";
+    let world = World::new();
+    let spring = spring_mended(&world, None)?;
+    world.queue.refuse_branch(REPOSITORY, "train/spring", away);
+    main_moves_against(&world)?;
+    for _ in 0..3 {
+        world.engine().settle(None);
+        world.host.advance(60);
+    }
+    let ended = |world: &World| {
+        let held = world.held(&spring).ok_or("no base place")?;
+        let fixes = held.fixes.iter();
+        Ok::<_, String>(fixes.map(|fix| fix.ended.clone()).collect::<Vec<_>>())
+    };
+    ensure_eq!(ended(&world)?, vec![FixEnded::Live], "the fixes while away");
+    ensure!(world.held(&mend_fix(1)).is_none(), "a fix was launched");
+    let said = world.host.logged.calls();
+    let said = said
+        .iter()
+        .filter(|line| line.contains("the fix 1 of the base place") && line.contains(away));
+    ensure_eq!(said.count(), 1, "the lines of the log that say it waits");
+
+    world.queue.read_branch(REPOSITORY, "train/spring");
+    world.engine().settle(None);
+    ensure!(
+        world.held(&mend_fix(1)).is_some(),
+        "the fix was not launched"
+    );
+    ensure_eq!(ended(&world)?, vec![FixEnded::Live], "the fixes after");
     Ok(())
 }
 

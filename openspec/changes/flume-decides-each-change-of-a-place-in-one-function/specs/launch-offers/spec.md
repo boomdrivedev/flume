@@ -2,6 +2,15 @@
 
 ## ADDED Requirements
 
+### Requirement: An offer waits while the merge queue cannot be read
+
+While the merge queue cannot be read for an offer's branch, flume host SHALL leave the offer untaken and undeclined, and SHALL leave a settled take with no place and no end. Each later look SHALL decide it again under its lease, and flume host's log SHALL say once why it waits.
+
+#### Scenario: The merge queue away for some minutes
+
+- **WHEN** the engine's scenario "launch offers: while the merge queue cannot be read" decides an offer three times while the queue cannot be read, once while it can, and its settled take three times while it cannot
+- **THEN** the store holds no decline and no end, the log names each wait once, and the next look with the queue back launches one place
+
 ### Requirement: An offer that asks for a hold is refused
 
 flume SHALL refuse an offer whose `hold_submission` is true, with the words that work has no hold.

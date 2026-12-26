@@ -112,7 +112,7 @@ impl Engine {
             Ok(held) => Answer::Launched {
                 place: self.place_status(&held),
             },
-            Err(reason) => Answer::refused(reason),
+            Err(unmade) => Answer::refused(unmade.words),
         }
     }
 
@@ -833,7 +833,7 @@ impl Engine {
         fix_of: Option<&FixOf>,
         notes_of: Option<&NotesOf>,
         checkouts: Option<&[CheckoutHeld]>,
-    ) -> Result<HeldState, String> {
+    ) -> Result<HeldState, Unmade> {
         let held = self.make_place_whole(launch, role, fix_of, notes_of, checkouts)?;
         self.keep_origin(&held);
         Ok(held)
@@ -848,11 +848,10 @@ impl Engine {
         fix_of: Option<&FixOf>,
         notes_of: Option<&NotesOf>,
         checkouts: Option<&[CheckoutHeld]>,
-    ) -> Result<HeldState, String> {
-        let resolution = self
-            .resolve_launch(launch, role, fix_of, notes_of, checkouts, Resolving::Asked)
-            .map_err(|lacking| lacking.words)?;
-        self.make_resolved(launch, resolution, None)
+    ) -> Result<HeldState, Unmade> {
+        let resolution =
+            self.resolve_launch(launch, role, fix_of, notes_of, checkouts, Resolving::Asked)?;
+        Ok(self.make_resolved(launch, resolution, None)?)
     }
 
     /// The repository's default branch for a launch: the one the host's
@@ -1225,13 +1224,25 @@ impl Engine {
                 return Err(stream_lacks(unfit));
             }
         }
+        // The place's own submission is the one that is none of an earlier
+        // place's of its name. Where that one cannot be read, its landing
+        // would be taken for the new place's, whose work would never land.
         let before = match (&merge_queue, kind.lands) {
             (Some(queue), true) => match crate::submit::on_base(
                 &launch.base,
                 queue.read_submission(repository, &branch),
             ) {
                 SubmissionRead::Found { submission } => Some(submission.id),
-                SubmissionRead::None | SubmissionRead::CouldNotRead { .. } => None,
+                SubmissionRead::None => None,
+                SubmissionRead::CouldNotRead { reason } => {
+                    let words = format!(
+                        "the last submission of {branch} could not be read, and its end would be taken for the new place's: {reason}"
+                    );
+                    return Err(Lacking {
+                        passes: true,
+                        ..Lack::Repository.of(words)
+                    });
+                }
             },
             _ => None,
         };
@@ -1879,7 +1890,11 @@ impl Lack {
 
     /// The refusal `words`, naming this lack.
     pub(crate) fn of(self, words: String) -> Lacking {
-        Lacking { lack: self, words }
+        Lacking {
+            lack: self,
+            words,
+            passes: false,
+        }
     }
 }
 
@@ -1889,6 +1904,34 @@ impl Lack {
 pub struct Lacking {
     pub lack: Lack,
     pub words: String,
+    /// Whether it says nothing of the launch, but of something that could
+    /// not be read now. What flume launches by itself is then asked again.
+    pub passes: bool,
+}
+
+/// Why a launch made no place, and whether it [passes](Lacking::passes).
+#[derive(Clone, Debug)]
+pub(crate) struct Unmade {
+    pub words: String,
+    pub passes: bool,
+}
+
+impl From<Lacking> for Unmade {
+    fn from(of: Lacking) -> Unmade {
+        Unmade {
+            words: of.words,
+            passes: of.passes,
+        }
+    }
+}
+
+impl From<String> for Unmade {
+    fn from(words: String) -> Unmade {
+        Unmade {
+            words,
+            passes: false,
+        }
+    }
 }
 
 /// What a launch's own resolution makes, with no write: the place's first

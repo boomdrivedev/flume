@@ -164,9 +164,12 @@ impl Engine {
         };
         match self.make_place(&launch, Some(address), None, None, checkouts.as_deref()) {
             Ok(held) => Ok((Woke::Launched, held)),
-            Err(reason) => match self.run_of(address, &run) {
+            Err(unmade) => match self.run_of(address, &run) {
                 Some(held) => Ok((standing(&held), held)),
-                None => Err(format!("the run of {address} was not launched: {reason}")),
+                None => Err(format!(
+                    "the run of {address} was not launched: {}",
+                    unmade.words
+                )),
             },
         }
     }

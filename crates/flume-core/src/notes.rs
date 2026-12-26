@@ -443,7 +443,8 @@ impl Engine {
     /// (every-act-of-flume-is-safe-to-repeat,
     /// a-launch-makes-one-place-whole-or-leaves-nothing). While a store
     /// cannot be read for whether it was made, the launch stays owed, and
-    /// flume's log says so. One refused
+    /// flume's log says so; so too while the merge queue cannot be read,
+    /// which the log says once. One refused
     /// otherwise is held refused with its words and never launched again,
     /// and flume's log names the new place and the entry and none of the
     /// words, which may hold a path
@@ -507,14 +508,26 @@ impl Engine {
             brief: Some(brief),
             ..launch
         };
-        let Err(reason) = self.make_place(&launch, None, None, Some(&notes_of), None) else {
+        let Err(unmade) = self.make_place(&launch, None, None, Some(&notes_of), None) else {
             return self.owed_taken(drive, entry, origin, None);
         };
+        if unmade.passes {
+            let what = format!(
+                "the launch of {}--{} for the notes sent in entry {entry}",
+                kept.kind, owed.name
+            );
+            if self.store.newly_waits(&what) {
+                self.log(&format!(
+                    "{what} waits, and stays owed, until the merge queue can be read"
+                ));
+            }
+            return;
+        }
         match made() {
             None => {}
             Some(true) => self.owed_taken(drive, entry, origin, None),
             Some(false) => {
-                self.owed_taken(drive, entry, origin, Some(reason));
+                self.owed_taken(drive, entry, origin, Some(unmade.words));
                 self.log(&format!(
                     "the launch of {}--{} for the notes sent in entry {entry} was refused",
                     kept.kind, owed.name

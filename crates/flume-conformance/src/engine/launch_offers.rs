@@ -119,6 +119,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_launch_refused_after_its_take_ends_refused,
         },
         Scenario {
+            name: "launch offers: while the merge queue cannot be read, an offer is neither taken nor declined and a settled take ends in nothing, each said once; once it reads, the take launches its one place",
+            cites: &["4", "102"],
+            run: an_offer_waits_for_the_merge_queue,
+        },
+        Scenario {
             name: "launch offers: a take whose launch or refused end the drive refuses is left, and decided once the drive takes writes",
             cites: &["77"],
             run: a_take_that_the_drive_refuses_is_decided_later,
@@ -887,6 +892,55 @@ fn the_store_gives_every_writers_takes(_: &()) -> Outcome {
         vec![Some(OTHER_HOST.to_string()), Some(HOST_ID.to_string())],
         "the lease's takes"
     );
+    Ok(())
+}
+
+/// launch-offers' "The merge queue away for some minutes".
+fn an_offer_waits_for_the_merge_queue(_: &()) -> Outcome {
+    let away = "the merge queue is away";
+    let world = World::new();
+    world.keep_clone();
+    let store = world.offers_drive();
+    let looks = |what: &str| {
+        for _ in 0..3 {
+            let decided = world.decide_offers()?;
+            store.settle();
+            ensure!(
+                decided.taken.is_empty()
+                    && decided.declined.is_empty()
+                    && decided.refused.is_empty()
+                    && decided.launched.is_empty(),
+                "{what}: {decided:?}"
+            );
+            ensure!(
+                decided.left.iter().any(|left| left.2.contains(away)),
+                "{what} says not why it waits: {decided:?}"
+            );
+            world.host.advance(60);
+        }
+        Ok::<(), String>(())
+    };
+    store.hold_settling();
+    world.queue.unreadable(away);
+    world.bring_offer(&Offer::new("launch-a", 1, half_an_hour(&world)));
+    looks("the offer")?;
+
+    world.queue.readable();
+    ensure_eq!(world.decide_offers()?.taken.len(), 1, "the takes");
+    store.settle();
+    world.queue.unreadable(away);
+    looks("the take")?;
+    let said = world.host.logged.calls();
+    let said = said.iter().filter(|line| line.contains(away)).count();
+    ensure_eq!(said, 2, "the lines of the log, one for each wait");
+
+    world.queue.readable();
+    let mut places = 0;
+    for _ in 0..3 {
+        places += world.decide_offers()?.launched.len();
+        store.settle();
+    }
+    ensure_eq!(places, 1, "the places launched");
     Ok(())
 }
 

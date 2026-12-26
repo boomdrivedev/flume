@@ -689,7 +689,10 @@ impl Engine {
     /// holds of its cause where none is given. It names no stream, so the
     /// fix takes its stream by the host's order for its own repository and
     /// kind and its drive, as any launch does. A launch refused because
-    /// the fix's place now stands takes that place as the fix; any other
+    /// the fix's place now stands takes that place as the fix. One refused
+    /// since the merge queue could not be read leaves the fix written live,
+    /// so the next settle launches it again, and flume's log says once why
+    /// it waits. Any other
     /// refusal is held on the fix with its words, counting toward the
     /// bound, and the base place waits on its caller with them.
     pub(crate) fn launch_fix(&self, base: &PlaceId, number: u32, found: Option<&Found>) {
@@ -735,10 +738,20 @@ impl Engine {
             number,
             cause: fix.cause.clone(),
         };
-        let Err(reason) = self.make_place(&launch, None, Some(&fix_of), None, None) else {
+        let Err(unmade) = self.make_place(&launch, None, Some(&fix_of), None, None) else {
             return;
         };
         if self.fix_standing(base, number).is_some() || self.fix_unread(base, number) {
+            return;
+        }
+        if unmade.passes {
+            let what = format!("the fix {number} of the base place {base}");
+            if self.store.newly_waits(&what) {
+                self.log(&format!(
+                    "{what} is launched at a later settle: {}",
+                    unmade.words
+                ));
+            }
             return;
         }
         let identity = fixes_as.identity.spelled.clone();
@@ -747,7 +760,7 @@ impl Engine {
             FixRefused {
                 number,
                 identity,
-                reason,
+                reason: unmade.words,
                 said: found.said,
             },
         );

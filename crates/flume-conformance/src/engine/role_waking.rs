@@ -99,6 +99,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: launched_again_after_a_landing,
         },
         Scenario {
+            name: "launching: a name used again after its place landed: a launch while the merge queue cannot be read is refused with its words and makes nothing; once it reads, the place launched is live until its own submission lands",
+            cites: &["3", "4"],
+            run: launched_again_while_the_queue_is_unread,
+        },
+        Scenario {
             name: "role waking: a role's run runs in its address's stream, from the launch, under its kind's label, and one whose address names a stream the host does not declare is not woken",
             cites: &["132", "143", "193", "180", "S99"],
             run: a_role_in_its_stream,
@@ -928,6 +933,39 @@ fn launched_again_after_a_landing(_: &()) -> Outcome {
             .is_some_and(|submission| submission.read == SubmissionRead::None),
         "status reads the earlier place's submission as its own"
     );
+    Ok(())
+}
+
+/// launching's "A name used again while the merge queue cannot be read".
+fn launched_again_while_the_queue_is_unread(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_for(&world, "one", &["operator"])?;
+    deliver_fix(&world, &id);
+    world.settle(&id);
+    ensure!(world.held(&id).is_none(), "the landed place's own document");
+    let again = launch("fix", "one", Some("mend it again"));
+
+    world.queue.unreadable("the merge queue is away");
+    let made = world.place.log.count("make");
+    let refused = world.engine.launch(&again);
+    ensure!(
+        refused.refusal().is_some_and(|why| {
+            why.contains("fix/one") && why.contains("the merge queue is away")
+        }),
+        "the launch while the queue is away: {refused:?}"
+    );
+    ensure!(world.held(&id).is_none(), "a place stands");
+    ensure_eq!(world.place.log.count("make"), made, "the makes");
+
+    world.queue.readable();
+    world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
+    launched(&world.engine.launch(&again))?;
+    world.settle(&id);
+    deliver_fix(&world, &id);
+    world.settle(&id);
+    let held = world.held(&id).ok_or("the place launched again is gone")?;
+    ensure_eq!(held.phase, Phase::Live, "the place with its work queued");
+    ensure!(held.submission.id.is_some(), "its work was not submitted");
     Ok(())
 }
 

@@ -268,6 +268,8 @@ A hibernated stop-short that has its answer is no end again while it waits for i
 
 A launch that names recipients without where they come from, or a base or a checkout without where it was read, is refused, since `PlaceLaunched` says each. A launch that is refused once it is recorded stands until its folder is removed, so that its reason can be read. An offer that Flume took and cannot launch is a refused `v10.PlaceEnded` alone, since nothing of a place was resolved. An offer's `head` is in no event, and of the offers only `v1.LaunchOffered` is read.
 
+**A launch reads its branch's last submission first.** An earlier place of the name can have landed, and its submission is then none of the new place's. Where the merge queue cannot be read for it, the launch is refused before anything is made, and its caller asks again. What Flume launches by itself waits instead, and the log says so once: an offer is left untaken, a settled take keeps its lease, a base place's fix stays live, and a launch for notes stays owed. Each is asked again at the next look or settle.
+
 A drop's end holds the words "its caller dropped it", as the event does.
 
 ### 14. The commands ask `flume host`

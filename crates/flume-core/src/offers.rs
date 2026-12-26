@@ -21,7 +21,7 @@
 //! own of that launch, and takes and declines no offer of it.
 
 use crate::joined::SharedState;
-use crate::launch::{Lack, Lacking, Resolving};
+use crate::launch::{Lack, Lacking, Resolving, Unmade};
 use crate::machine::words::{clean, of_host, Known};
 use crate::{lock, Engine, RoomWanted};
 use flume_events::v10;
@@ -223,7 +223,7 @@ impl Engine {
                         .newest()
                         .and_then(|newest| newest.newest_decline_by(host))
                         .is_some_and(|newest| newest.lack == lacking.lack.word());
-                    if again || !drive.speaks(DECLINES) {
+                    if again || lacking.passes || !drive.speaks(DECLINES) {
                         decided
                             .left
                             .push((offer.launch.clone(), number, lacking.words));
@@ -447,7 +447,8 @@ impl Engine {
     /// words in one line. Each is answered with its words. Where the store
     /// cannot be read after a launch that failed, whether the place was
     /// launched is not known: nothing is refused, and the next decision
-    /// reads it again. It is why where the store, or this computer's own,
+    /// reads it again. Nor is anything refused where the merge queue could
+    /// not be read for the launch, which made nothing. It is why where the store, or this computer's own,
     /// cannot be read for the place.
     fn launch_taken(
         &self,
@@ -498,7 +499,7 @@ impl Engine {
                     self.resolve_launch(&launch, None, None, None, None, Resolving::Taken)?;
                 Ok((launch, resolution))
             })
-            .map_err(|lacking| lacking.words)
+            .map_err(Unmade::from)
             .and_then(|(launch, mut resolution)| {
                 resolution.held.trace = Some(TraceHeld {
                     trace: place.to_string(),
@@ -506,7 +507,7 @@ impl Engine {
                     from: self.host.now(),
                     ended: None,
                 });
-                self.make_resolved(&launch, resolution, Some(&lease))
+                Ok(self.make_resolved(&launch, resolution, Some(&lease))?)
             });
         match made {
             Ok(held) => {
@@ -517,7 +518,15 @@ impl Engine {
                 ));
                 decided.launched.push(place.to_string());
             }
-            Err(words) => {
+            // Nothing was made, and the take stands for the next look.
+            Err(Unmade {
+                words,
+                passes: true,
+            }) => {
+                let words = words.replace('\n', " ");
+                decided.left.push((lease.launch, lease.number, words));
+            }
+            Err(Unmade { words, .. }) => {
                 let known = match known() {
                     Ok(known) => known,
                     Err(why) => {

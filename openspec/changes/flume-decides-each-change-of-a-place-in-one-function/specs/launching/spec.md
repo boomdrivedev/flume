@@ -9,6 +9,15 @@
 
 ## ADDED Requirements
 
+### Requirement: A launch whose branch's earlier submission cannot be read is refused
+
+Where a place's kind lands and the merge queue cannot be read for the last submission of its branch, flume SHALL refuse the launch with the merge queue's words before anything is made, since an earlier place's landing would be taken for the new one's. A merge queue that holds no submission of the branch, and a launch that no merge queue lands, SHALL refuse nothing for it.
+
+#### Scenario: A name used again while the merge queue cannot be read
+
+- **WHEN** the engine's scenario "launching: a name used again after its place landed" launches a fix whose namesake landed, while the merge queue cannot be read and again once it can, and its work is queued
+- **THEN** the first launch is refused with the merge queue's words and makes nothing, and the second place stays live with a submission of its own
+
 ### Requirement: A launch makes one place and answers without waiting on an agent
 
 A launch SHALL name a repository, a kind, a name and a base, a brief where a stage asks for one, and may carry a priority and recipients; it SHALL resolve its kind to one declaration, the launch's over the repository's over flume's (19). It SHALL make one place on `<prefix>/<name>` at the base's current revision, record it, ready it, and answer once its first stage is started, waiting on its caller, waiting on readiness or waiting for room, never on an agent (2, 6, 8, 9, 70).

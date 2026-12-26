@@ -135,6 +135,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_base_that_no_longer_stands,
         },
         Scenario {
+            name: "sent notes: The merge queue away: ada's send in entry 3712 is read while the merge queue cannot be read, and the launch stays owed, flume's log saying once that it waits, and a settle once the queue reads launches study--cache-notes-3712",
+            cites: &["4"],
+            run: the_merge_queue_away,
+        },
+        Scenario {
             name: "sent notes: Status of a drive's notes: local's position is 3720, a launch for entry 3800 is owed, and a launch for entry 3712 was refused, and status gives local with the position 3720, the owed launch for 3800 and the refused one for 3712 with its words",
             cites: &["56"],
             run: status_of_a_drives_notes,
@@ -908,6 +913,43 @@ fn the_brief_of_two_notes(_: &()) -> Outcome {
         Some(brief_of_two_notes()),
         "the new place's brief"
     );
+    Ok(())
+}
+
+fn the_merge_queue_away(_: &()) -> Outcome {
+    let world = World::new();
+    studying(&world);
+    // The merge queue is read for a kind that lands.
+    let lands = Kind {
+        lands: true,
+        ..study()
+    };
+    world.kinds.set_kinds(REPOSITORY, vec![lands]);
+    launched_study(&world, "cache", "main")?;
+    two_notes(&world);
+    accepted(&world);
+    world.queue.unreadable("the merge queue is away");
+    for _ in 0..3 {
+        world.host.advance(60);
+        watch(&world)?;
+    }
+    let owed: Vec<(u64, Option<String>)> = notes_of(&world, "local")
+        .launches
+        .into_iter()
+        .map(|owed| (owed.entry, owed.refused))
+        .collect();
+    ensure_eq!(owed, vec![(3712, None)], "the launches owed");
+    ensure_eq!(launched_for_notes(&world), vec![], "the places for notes");
+    let said = world.host.logged.calls();
+    let said = said.iter().filter(|line| {
+        line.contains("study--cache-notes-3712") && line.contains("the merge queue can be read")
+    });
+    ensure_eq!(said.count(), 1, "the lines of the log that say it waits");
+
+    world.queue.readable();
+    world.host.advance(60);
+    watch(&world)?;
+    ensure_eq!(launched_for_notes(&world).len(), 1, "the places after");
     Ok(())
 }
 

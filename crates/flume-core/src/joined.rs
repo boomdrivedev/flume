@@ -137,6 +137,8 @@ pub struct HeldStates {
     unmade: Mutex<BTreeSet<String>>,
     /// The takes that the last look at each drive's offers left, and why.
     takes_left: Mutex<BTreeMap<String, Vec<LeftTake>>>,
+    /// What flume launches by itself and waited to, as its log said it.
+    waits_told: Mutex<BTreeSet<String>>,
     /// When the remote was last asked for the branch that each launch waits
     /// for, by the launch.
     branches_asked: Mutex<BTreeMap<String, Seconds>>,
@@ -636,6 +638,14 @@ impl Joined {
             .filter(|of| !was.contains(of))
             .cloned()
             .collect()
+    }
+
+    /// Whether nobody was told yet that `what`, which flume launches by
+    /// itself, waits.
+    pub(crate) fn newly_waits(&self, what: &str) -> bool {
+        let told = self.kept.waits_told.lock();
+        let mut told = told.unwrap_or_else(PoisonError::into_inner);
+        told.insert(what.to_string())
     }
 
     /// Whether the remote is asked now, at `now`, for the branch that the
