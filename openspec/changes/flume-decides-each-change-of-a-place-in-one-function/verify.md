@@ -1,5 +1,39 @@
 # Verification
 
+## For the person who decides on the merge
+
+**The work holds, with 15 known points. None of them loses work, stops something for good, lets a failed check through or leaks.**
+
+**What becomes different for whoever uses Flume**
+
+- Flume keeps its place through a stop. Where `flume host` stops in the middle of something, it looks at what was done when it starts again, and does the rest once.
+- Places no longer wait for each other. A slow merge or a slow start in one place holds up no other place.
+- `flume host` does the work of the commands. A command goes on where its terminal closes, and asking twice does it once. Where no `flume host` runs, a command that changes something refuses and changes nothing.
+- An agent's end reaches the one who started it also while the cloud is away.
+- Work can no longer be put on hold. `flume hold`, `--hold` and `--hold-submission` are gone. Work that does not run says what it waits for.
+- A launch can carry an id of its caller's, so that asking again makes no second place.
+
+**What each computer has to do at the switch**
+
+Nothing runs differently on any computer until its switch. At the switch, each computer:
+
+1. finishes or drops its open places, and has nothing queued to merge;
+2. has the state of the old Flume removed by hand, since the new one starts empty and converts nothing;
+3. names the new version, installs it, and runs `flume host`.
+
+Going back means installing the version before, which cannot read what the new one wrote.
+
+Main will write records in a new form that production can't read yet. No computer gets this version before the switch, because each one names its version by hand. One of your rules says main should wait for production; that starts to hold with the first production deploy that reads the new form.
+
+Flume's site will describe the new tool while every computer still runs the old one.
+
+**What is not in it**
+
+- The 15 known points, listed below: 7 where the code falls short of its text, 6 where a test is missing, and 2 smaller ones. They are mended after the merge.
+- Put off until Flume is on main: an answer that names the work that comes first, a base place that waits on its units by name, a launch that finds its own earlier branch by itself, and a kept branch that moves aside.
+- Moving open places from the old version to the new one.
+- A full run of the checks on the final commit. The one full run had failures. Their causes were found and removed, and the full run was not repeated here. The next section says which.
+
 **Outcome: holds, with known points.** None of the known points loses work, stops something for good, lets a failed check through or leaks, as the planner ruled. They stand below.
 
 ## The whole checks
