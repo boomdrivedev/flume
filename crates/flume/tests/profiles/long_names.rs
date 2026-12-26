@@ -83,6 +83,23 @@ fn a_place_with_a_tickets_number_in_its_name_runs_to_its_end() {
     for said in [words, other.as_str(), address] {
         assert!(inbox.text.contains(said), "{said}: {}", inbox.text);
     }
+
+    // A real token in the same words, beside such a name or in its place, is
+    // refused, and neither the refusal nor the inbox has it.
+    let token = ["ghp_", "0123456789abcdefghijABCDEFGHIJ012345"].concat();
+    let named = "change--Upgrade-the-parser-to-v3-1";
+    for held in [words.replace(named, &token), words.replace("first", &token)] {
+        let sent = host.stand_in(
+            dir,
+            &["message", &place, &held, "--json"],
+            &[("FLUME_RECIPIENT", other.as_str())],
+        );
+        assert_ne!(sent.code, 0, "{}", sent.text);
+        assert!(sent.text.contains("hold a secret"), "{}", sent.text);
+        assert!(!sent.text.contains(&token), "the refusal has the token");
+    }
+    let inbox = took(&["inbox", "--recipient", address, "--json"], &[]);
+    assert!(!inbox.text.contains(&token), "the inbox has the token");
     host.end_agent(&place, "construct", 2);
     took(&["drop", short, "--force", "--json"], &[]);
 }

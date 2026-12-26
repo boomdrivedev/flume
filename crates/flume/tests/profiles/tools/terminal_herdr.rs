@@ -624,6 +624,15 @@ impl TestServer {
         .with_trust_reading(STAND_IN_DRAW, STAND_IN_SETTLE)
     }
 
+    /// The pane that `session` names, its socket as the profile's records
+    /// keep it.
+    fn pane_shown(&self, session: &str) -> Pane {
+        match addressed(&*self.records, "herdr", session) {
+            Ok(Addressed::At { id, socket }) => Pane { id, socket },
+            other => panic!("{session} names no pane: {other:?}"),
+        }
+    }
+
     /// The place `short` of the scratch repository on `base`.
     fn place_on(&self, short: &str, base: &str) -> PlaceRef {
         let location = self.scratch.path(&format!("repository/places/{short}"));
@@ -1013,7 +1022,7 @@ impl TerminalHarness for Harness {
     }
 
     fn received(&self, session: &str, awaited: usize) -> Vec<String> {
-        let pane = pane_shown(session);
+        let pane = self.server.pane_shown(session);
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             let got = self.server.kept_at(&pane, "got");
@@ -2786,14 +2795,6 @@ fn a_conversation_opens_beside_a_named_pane() {
         !server.tabs().contains(&"fix--one".to_string()),
         "a conversation's open made the place a tab"
     );
-}
-
-/// The pane that `session` names by its server's socket.
-fn pane_shown(session: &str) -> Pane {
-    match addressed(&FakeTerminalRecords::default(), "herdr", session) {
-        Ok(Addressed::At { id, socket }) => Pane { id, socket },
-        other => panic!("{session} names no pane: {other:?}"),
-    }
 }
 
 /// The session a command run in a herdr pane names, written where

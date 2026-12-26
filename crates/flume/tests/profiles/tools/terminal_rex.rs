@@ -3380,7 +3380,7 @@ impl TerminalHarness for Harness {
     }
 
     fn received(&self, session: &str, awaited: usize) -> Vec<String> {
-        let read = addressed(&FakeTerminalRecords::default(), "rex", session);
+        let read = addressed(&*self.fixture.state.records, "rex", session);
         let Ok(Addressed::At { id, socket }) = read else {
             panic!("{session} names no block: {read:?}");
         };
