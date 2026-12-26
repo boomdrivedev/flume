@@ -580,12 +580,14 @@ fn relay_writes_screens_and_types_each_line_of_input() {
     let world = World::new();
     let place = a_live_fix(&world);
     world.terminal.log.clear();
+    let events = world.drive.events();
     let (lines, code) = relay(
         &world,
         &place,
         "{\"text\":\"yes\"}\n{\"keys\":[\"ctrl+c\",\"enter\"]}\n",
     );
     assert_eq!(code, 0, "{lines:?}");
+    assert_eq!(world.drive.events(), events, "a relay writes no event");
     assert_eq!(lines.first(), Some(&serde_json::json!({"screen": "ready"})));
     let agent = World::identity("fix", "one", "code", 1).to_string();
     assert_eq!(

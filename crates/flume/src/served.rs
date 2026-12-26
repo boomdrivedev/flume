@@ -1220,18 +1220,18 @@ type Host = Option<(Value, Value)>;
 /// no answer comes, it asks the same flume host again with the same id,
 /// which gives the first ask's answer. It never asks another flume host,
 /// which could run the command a second time. It builds no core, opens no
-/// store and starts no process, and no words of its show the ask
+/// store and starts no process, and no words of its show the ask. `waits` is
+/// given the words of each `waiting` line, as it comes
 /// (each-command-of-flume-asks-flume-host).
-pub fn command_at(socket: &Path, ask: &CommandAsk) -> Result<Outcome, String> {
-    command_within(socket, ask, WITHIN)
-}
-
-/// Asks as [`command_at`] does, each line waited for at most `within`.
-fn command_within(socket: &Path, ask: &CommandAsk, within: Duration) -> Result<Outcome, String> {
+pub fn command_at(
+    socket: &Path,
+    ask: &CommandAsk,
+    waits: &dyn Fn(&str),
+) -> Result<Outcome, String> {
     let mut given: Host = None;
     let mut unanswered = String::new();
     for _ in 0..ASKS {
-        match command_once(socket, ask, within, &mut given) {
+        match command_once(socket, ask, waits, &mut given) {
             Ok(said) => return Ok(said.outcome()),
             Err(NotMade::Unanswered(words)) => unanswered = words,
             // Refused before any flume host was given the ask, or by the
@@ -1248,17 +1248,17 @@ fn command_within(socket: &Path, ask: &CommandAsk, within: Duration) -> Result<O
     ))
 }
 
-/// One ask of [`command_within`]: refused where flume host was not given
+/// One ask of [`command_at`]: refused where flume host was not given
 /// the ask or said that it ran none, and unanswered where it was given the
 /// ask and no whole answer came. `given` holds the flume host that was
 /// given an earlier ask of the same id, and then the one given this.
 fn command_once(
     socket: &Path,
     ask: &CommandAsk,
-    within: Duration,
+    waits: &dyn Fn(&str),
     given: &mut Host,
 ) -> Result<Said, NotMade> {
-    let mut host = Lines::connect(socket, PEER, Bounds::each(within), |error| {
+    let mut host = Lines::connect(socket, PEER, Bounds::each(WITHIN), |error| {
         unanswered(socket, error)
     })
     .map_err(NotMade::Refused)?;
@@ -1285,10 +1285,9 @@ fn command_once(
     let mut said = Said::default();
     loop {
         let line = host.line("its answer").map_err(NotMade::Unanswered)?;
-        if line.get("waiting").is_some() {
-            continue;
-        }
-        if let Some(words) = line.get("out").and_then(Value::as_str) {
+        if let Some(words) = line.get("waiting") {
+            waits(words.as_str().unwrap_or_default());
+        } else if let Some(words) = line.get("out").and_then(Value::as_str) {
             said.out.push(words.into());
         } else if let Some(words) = line.get("err").and_then(Value::as_str) {
             said.err.push(words.into());
@@ -4892,7 +4891,7 @@ mod tests {
             let ask = async |id: &str, words: &[&str]| {
                 let (socket, ask) = (socket.clone(), command_ask(id, words));
                 kit.tasks()
-                    .core(move |_| command_at(&socket, &ask))
+                    .core(move |_| command_at(&socket, &ask, &|_| {}))
                     .await
                     .expect("flume host runs the command")
             };
@@ -5012,7 +5011,14 @@ mod tests {
             ],
         );
         let ask = command_ask(IDS[0], &["settle"]);
-        let outcome = command_at(&socket, &ask).expect("the second answer");
+        let waited = Mutex::new(vec![]);
+        let waits = |words: &str| waited.lock().unwrap().push(words.to_string());
+        let outcome = command_at(&socket, &ask, &waits).expect("the second answer");
+        assert_eq!(
+            *waited.lock().unwrap(),
+            ["it runs"],
+            "the lines it waits on"
+        );
         assert_eq!(
             outcome,
             Outcome {
@@ -5035,7 +5041,7 @@ mod tests {
         let dir = scratch("second");
         let socket = dir.join("h.sock");
         let host = standing_in(&socket, PROTOCOL, vec![("t", vec![]), ("later", vec![])]);
-        let words = command_at(&socket, &command_ask(IDS[0], &["settle"])).unwrap_err();
+        let words = command_at(&socket, &command_ask(IDS[0], &["settle"]), &|_| {}).unwrap_err();
         assert!(words.contains("not known"), "{words}");
         assert!(!words.contains(HELD_SECRET), "{words}");
         let asked = host.join().expect("the stand-in");
@@ -5048,7 +5054,7 @@ mod tests {
         let dir = scratch("earlier");
         let socket = dir.join("h.sock");
         let host = standing_in(&socket, COMMANDS - 1, vec![("t", vec![])]);
-        let words = command_at(&socket, &command_ask(IDS[0], &["settle"])).unwrap_err();
+        let words = command_at(&socket, &command_ask(IDS[0], &["settle"]), &|_| {}).unwrap_err();
         assert!(words.contains(&socket.display().to_string()), "{words}");
         assert!(words.contains("earlier version"), "{words}");
         assert_eq!(host.join().expect("the stand-in"), [None]);

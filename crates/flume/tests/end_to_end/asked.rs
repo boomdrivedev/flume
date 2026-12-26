@@ -67,7 +67,7 @@ async fn asking(kit: &Kit, socket: &Path, env: &[(&str, &str)], words: &[&str]) 
                 std::iter::once("flume".to_string()).chain(words),
                 &Caller::at(&var, Ok("/".into())),
                 &|| panic!("the command built a core"),
-                &|ask| served::command_at(&socket, ask),
+                &|ask| served::command_at(&socket, ask, &|_| {}),
             )
         })
         .await
@@ -81,24 +81,88 @@ fn a_fix() -> (Arc<World>, String) {
     (world, World::id("fix", "one").to_string())
 }
 
-/// each-command-of-flume-asks-flume-host's "No flume host", by flume's own
-/// binary on a host of the test's own: each command that acts on a place or
-/// reads the places is refused,
-/// exiting 1 and naming the socket, and writes nothing in flume's folders.
-#[test]
-fn a_command_with_no_flume_host_is_refused_and_writes_nothing() {
-    let scratch = Scratch::new("asked-none");
-    for folder in ["state/flume", "config", "data", "home", "user"] {
+/// The folders of a host of a test's own.
+const FOLDERS: [&str; 5] = ["state/flume", "config", "data", "home", "user"];
+
+/// A host of the test's own that no flume host serves, and where the socket
+/// of its flume host would be.
+fn a_host(label: &str) -> (Scratch, PathBuf) {
+    let scratch = Scratch::new(label);
+    for folder in FOLDERS {
         std::fs::create_dir_all(scratch.path(folder)).expect("the host's folder");
     }
-    let var = |name: &str| match name {
+    let socket = served::socket_from(|name: &str| match name {
         "XDG_STATE_HOME" => Some(scratch.path("state").into_os_string()),
         resident::USER_SCRATCH => Some(scratch.path("user").into_os_string()),
         _ => None,
-    };
-    let socket = served::socket_from(var).expect("the socket's path");
+    });
+    (scratch, socket.expect("the socket's path"))
+}
+
+/// flume's own binary with the words `words` on the host of `scratch`.
+fn flume_on(scratch: &Scratch, words: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_flume"))
+        .args(words)
+        .current_dir(&scratch.root)
+        .env_clear()
+        .env("XDG_STATE_HOME", scratch.path("state"))
+        .env("XDG_CONFIG_HOME", scratch.path("config"))
+        .env("XDG_DATA_HOME", scratch.path("data"))
+        .env("HOME", scratch.path("home"))
+        .env(resident::USER_SCRATCH, scratch.path("user"))
+        .output()
+        .expect("flume runs")
+}
+
+/// A command that flume host still runs says so on its error stream, and its
+/// output is the one JSON of its answer.
+#[test]
+fn a_command_that_waits_says_so_beside_its_answer() {
+    use std::io::{BufRead as _, Write as _};
+    let (scratch, socket) = a_host("asked-waits");
+    std::fs::create_dir_all(socket.parent().expect("the socket's folder")).expect("its folder");
+    let listener = std::os::unix::net::UnixListener::bind(&socket).expect("the socket");
+    let host = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("a connection");
+        let mut lines = std::io::BufReader::new(stream.try_clone().expect("the stream")).lines();
+        lines.next();
+        let hello = serde_json::json!({
+            "version": "", "protocol": served::PROTOCOL, "pid": 1, "since": "t"
+        });
+        writeln!(stream, "{hello}").expect("the hello");
+        lines.next();
+        for line in [
+            r#"{"waiting":"it still runs, 10s"}"#,
+            r#"{"waiting":"it still runs, 20s"}"#,
+            r#"{"out":"{\"settled\":{}}"}"#,
+            r#"{"exit":0}"#,
+        ] {
+            writeln!(stream, "{line}").expect("a line");
+        }
+    });
+    let output = flume_on(&scratch, &["settle", "--json"]);
+    host.join().expect("the stand-in");
+    let said = |stream: &[u8]| String::from_utf8_lossy(stream).trim_end().to_string();
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(said(&output.stdout), r#"{"settled":{}}"#);
+    assert_eq!(
+        said(&output.stderr),
+        "it still runs, 10s\nit still runs, 20s"
+    );
+}
+
+/// each-command-of-flume-asks-flume-host's "No flume host", by flume's own
+/// binary on a host of the test's own: each command that acts on a place or
+/// reads the places, and the two that serve a person's own screen, `relay`
+/// and `open`, is refused, exiting 1 and naming the socket, and writes
+/// nothing in flume's folders.
+#[test]
+fn a_command_with_no_flume_host_is_refused_and_writes_nothing() {
+    let (scratch, socket) = a_host("asked-none");
     let place = scratch.path("fix--one").display().to_string();
-    let every: [&[&str]; 11] = [
+    let every: [&[&str]; 13] = [
+        &["relay", &place],
+        &["open"],
         &["list"],
         &["prompt", &place, "code"],
         &["launches", "--after", "0"],
@@ -112,24 +176,14 @@ fn a_command_with_no_flume_host_is_refused_and_writes_nothing() {
         &["wake", "east/planner"],
     ];
     for words in every {
-        let output = Command::new(env!("CARGO_BIN_EXE_flume"))
-            .args(words)
-            .current_dir(&scratch.root)
-            .env_clear()
-            .env("XDG_STATE_HOME", scratch.path("state"))
-            .env("XDG_CONFIG_HOME", scratch.path("config"))
-            .env("XDG_DATA_HOME", scratch.path("data"))
-            .env("HOME", scratch.path("home"))
-            .env(resident::USER_SCRATCH, scratch.path("user"))
-            .output()
-            .expect("flume runs");
+        let output = flume_on(&scratch, words);
         let text = String::from_utf8_lossy(&output.stdout);
         assert_eq!(output.status.code(), Some(1), "{words:?}: {text}");
         assert!(
             text.contains(&socket.display().to_string()),
             "{words:?} names no socket: {text}"
         );
-        for folder in ["state/flume", "config", "data", "home", "user"] {
+        for folder in FOLDERS {
             let held: Vec<_> = std::fs::read_dir(scratch.path(folder))
                 .expect("the host's folder")
                 .flatten()

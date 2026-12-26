@@ -858,9 +858,18 @@ where
         Some(build.clone()),
         &crate::served::reach,
         Some(&|ask: &CommandAsk| {
-            crate::served::socket().and_then(|socket| crate::served::command_at(&socket, ask))
+            crate::served::socket()
+                .and_then(|socket| crate::served::command_at(&socket, ask, &still_waits))
         }),
     )
+}
+
+/// Says on the error stream that the command still waits, in flume host's
+/// `words`, so the command's output stays its answer alone. An error stream
+/// that takes nothing ends no command.
+fn still_waits(words: &str) {
+    use std::io::Write as _;
+    let _ = writeln!(std::io::stderr(), "{words}");
 }
 
 /// Runs the command `args` give for `caller` as [`run_built`] runs it: one

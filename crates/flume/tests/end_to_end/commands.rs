@@ -246,12 +246,18 @@ impl MergeQueue for StandInQueue {
 /// The holding stand-in merge queue: each submission held open through
 /// every round, each submit and each step a line of the file
 /// `$FLUME_TEST_QUEUE_LOG`, `submit <branch>` and `step <base>`; a step
-/// runs its round, deciding nothing.
+/// runs its round, deciding nothing. A submit is not answered while the file
+/// [`HoldingQueue::gate`] stands.
 struct HoldingQueue;
 
 impl HoldingQueue {
     fn log() -> PathBuf {
         PathBuf::from(std::env::var(QUEUE_LOG).expect("the holding queue's record"))
+    }
+
+    /// The file beside the record `log` that keeps each submit unanswered.
+    fn gate(log: &Path) -> PathBuf {
+        log.with_extension("gate")
     }
 
     fn record(line: &str) {
@@ -280,6 +286,9 @@ impl HoldingQueue {
 impl MergeQueue for HoldingQueue {
     fn submit(&self, place: &PlaceRef, _head: &SubmitHead, _priority: i64) -> Submitted {
         Self::record(&format!("submit {}", place.branch));
+        while Self::gate(&Self::log()).exists() {
+            std::thread::sleep(Duration::from_millis(20));
+        }
         Submitted::Submitted {
             submission: Self::submission(&place.branch),
         }
@@ -4834,4 +4843,62 @@ fn a_refused_retry_of_a_submission_exits_as_a_refusal() {
         "{}",
         retried.text
     );
+}
+
+/// caller-acts' "A client that goes away", of a retry against flume host: its
+/// client is killed while the merge queue holds the submit, and flume host
+/// makes the act to its end and records it
+/// (each-command-of-flume-asks-flume-host).
+#[test]
+fn a_retry_whose_client_left_runs_to_its_end() {
+    let host = Host::new("retry-left");
+    let log = host.scratch.path("queue.log");
+    let env = [(QUEUE_LOG, log.to_str().expect("the record's path"))];
+    let repository = repository("retry-left", Some(HOLDING_QUEUE));
+    let kinds = kinds_file(&host, true);
+    let launch = [
+        "launch", "--kind", "fix", "--name", "one", "--kinds", &kinds, "--json",
+    ];
+    let launched = host.stand_in(&repository.dir, &launch, &env);
+    assert_eq!(launched.code, 0, "{}", launched.text);
+    let place = host.place_of(&repository, "fix--one");
+    let submits = || held_of(&host, &place)["submission"]["submits"].as_u64();
+    let until = |what: &str, holds: &dyn Fn() -> bool| {
+        let until = std::time::Instant::now() + Duration::from_secs(30);
+        while !holds() {
+            assert!(
+                std::time::Instant::now() < until,
+                "{what} never came: {}",
+                host.flume_host_said()
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    commit_in(&place, "code.txt");
+    host.end_agent(&place, "code", 1);
+    until("the first submit", &|| submits() == Some(1));
+
+    let gate = HoldingQueue::gate(&log);
+    std::fs::write(&gate, "").expect("the gate");
+    let flume = Path::new(env!("CARGO_BIN_EXE_flume"));
+    let mut client = host
+        .command(flume, &repository.dir, &env)
+        .args(["retry", &place, "--submission"])
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .expect("the client");
+    let asked = || {
+        let record = std::fs::read_to_string(&log).unwrap_or_default();
+        record
+            .lines()
+            .filter(|line| line.starts_with("submit "))
+            .count()
+    };
+    until("the retry's submit", &|| asked() == 2);
+    client.kill().expect("the client killed");
+    client.wait().expect("the client's end");
+    assert_eq!(submits(), Some(1), "the merge queue has not answered");
+    std::fs::remove_file(&gate).expect("the gate opened");
+    until("the retry's end", &|| submits() == Some(2));
+    assert_eq!(asked(), 2, "the submit was made once");
 }
