@@ -3,7 +3,7 @@
 //! is there for.
 
 use super::doors::{self, told, Door};
-use super::forms::{Forms, Says};
+use super::forms::{shapes, Forms, Says};
 use super::{now, own, reads};
 use crate::real_stores::RealStores;
 use flume_conformance::engine::world::{launch, launched, World};
@@ -74,7 +74,7 @@ impl Never {
             Says::Empty => self.says.contains(&"empty"),
             Says::Given => self.says.contains(&"given"),
             Says::Full => self.says.contains(&"largest"),
-            Says::Past => self.says.contains(&"largest") || self.says.contains(&"past"),
+            Says::Past | Says::Shaped(_) => self.says.contains(&"largest") || self.says.contains(&"past"),
             Says::Written => false,
         };
         (self.event.is_empty() || self.event == event) && within && (self.says.is_empty() || named)
@@ -590,6 +590,26 @@ impl Table<'_> {
                 }
                 _ => texts.push((says, text(size), None)),
             }
+        }
+        // A path of this computer has any of these.
+        let shaped = self.forms.definition(self.event, field) != "host_path";
+        for (what, text) in shapes().into_iter().filter(|_| shaped) {
+            let says = Says::Shaped(what);
+            if NEVER.iter().any(|never| never.is_of(self.event, field, &says)) {
+                continue;
+            }
+            let text = match self.door(field) {
+                Some(Door::Refuses(_, door)) => match door(&text) {
+                    Ok(()) => text,
+                    shut => {
+                        self.add(field, says, BEGUN, Step::Door(shut));
+                        continue;
+                    }
+                },
+                Some(Door::Fits(door) | Door::Makes(_, door)) => door(&text),
+                _ => text,
+            };
+            texts.push((says, text, None));
         }
         texts
     }

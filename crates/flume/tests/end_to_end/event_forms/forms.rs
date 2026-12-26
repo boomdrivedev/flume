@@ -23,6 +23,8 @@ pub enum Says {
     Full,
     /// One character or one item past it.
     Past,
+    /// A text that no name holds, by what it has in it ([`shapes`]).
+    Shaped(&'static str),
 }
 
 impl fmt::Display for Says {
@@ -34,8 +36,24 @@ impl fmt::Display for Says {
             Says::Word(word) => write!(f, "`{word}`"),
             Says::Full => f.write_str("at its largest"),
             Says::Past => f.write_str("one past its largest"),
+            Says::Shaped(what) => write!(f, "with {what}"),
         }
     }
+}
+
+/// The path and the token that a shaped text has, and that no event may hold.
+pub const A_PATH: &str = "/home/someone/places/one";
+pub const A_TOKEN: &str = concat!("ghp_", "0123456789abcdefghijABCDEFGHIJ012345");
+
+/// What a text can have in it beside too many characters that keeps it out of
+/// a form (core rule 50h), each with such a text.
+pub fn shapes() -> [(&'static str, String); 4] {
+    [
+        ("a path in it", format!("see {A_PATH} kept")),
+        ("a leading `/`", "/operations".into()),
+        ("a secret in it", format!("see {A_TOKEN} kept")),
+        ("a line break in it", "two\nlines".into()),
+    ]
 }
 
 /// The definitions whose text flume makes itself, or takes from an event of
@@ -226,7 +244,7 @@ impl Forms {
         found.into_iter().any(|value| match &case.says {
             Says::Written => true,
             Says::Empty => value.is_null() || value.as_array().is_some_and(Vec::is_empty),
-            Says::Given => !value.is_null(),
+            Says::Given | Says::Shaped(_) => !value.is_null(),
             Says::Word(word) => value == word.as_str(),
             Says::Full => {
                 sized(value) == case.most.unwrap_or(of.most)

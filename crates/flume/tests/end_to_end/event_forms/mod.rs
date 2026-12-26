@@ -29,7 +29,7 @@ use flume_core::machine::changes::{differences, unsaid};
 use flume_seams::{
     rfc3339_of, DriveStore, HeldState, Host, HostRecords, LeaseFacts, PlaceId, Store, TraceHeld,
 };
-use forms::{Forms, Says};
+use forms::{Forms, Says, A_PATH, A_TOKEN};
 use serde_json::Value;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
@@ -139,7 +139,7 @@ impl Lane {
         let place = match self.beside.clone().filter(|_| shares && !case.ends) {
             Some(place) => place,
             None => match self.launched(case) {
-                Err(why) if case.says == Says::Past && at_launch(&why) => return Ok(vec![]),
+                Err(why) if past(case) && at_launch(&why) => return Ok(vec![]),
                 launched => launched?,
             },
         };
@@ -181,6 +181,11 @@ impl Lane {
     }
 }
 
+/// Whether the case's value is one that its form does not hold.
+fn past(case: &Case) -> bool {
+    matches!(case.says, Says::Past | Says::Shaped(_))
+}
+
 /// Whether the launch itself was refused, by an event that it alone writes.
 /// Its asker is told so, and no place is left standing still.
 fn at_launch(why: &str) -> bool {
@@ -190,7 +195,11 @@ fn at_launch(why: &str) -> bool {
         "`v1.PlaceRegistered`",
         "`v1.CheckoutRegistered`",
     ];
-    events.iter().any(|event| why.starts_with(event)) || why.contains(" makes of place.")
+    // The store's own words name the event later.
+    let refused = |event: &&str| {
+        why.starts_with(*event) || why.contains("refused the commit") && why.contains(*event)
+    };
+    events.iter().any(refused) || why.contains(" makes of place.")
 }
 
 /// `why` cut to what a reader needs of it.
@@ -245,8 +254,17 @@ fn fault(forms: &Forms, case: &Case, wrote: &Result<Wrote, String>) -> Option<St
         Ok(wrote) => wrote,
         Err(why) => return Some(format!("REFUSED {at}: {}", brief(why))),
     };
-    if case.says == Says::Past && wrote.is_empty() {
+    if past(case) && wrote.is_empty() {
         return None;
+    }
+    if matches!(case.says, Says::Shaped(_)) {
+        let holds = |(_, args): &&(String, Value)| {
+            let args = args.to_string();
+            args.contains(A_TOKEN) || args.contains(A_PATH)
+        };
+        if let Some((name, _)) = wrote.iter().find(holds) {
+            return Some(format!("HELD BY {name} {at}"));
+        }
     }
     let named = |(name, _): &&(String, Value)| name == case.event;
     if wrote
