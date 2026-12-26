@@ -962,6 +962,8 @@ fn every_long_word_left_to_status(_: &()) -> Outcome {
         earlier: false,
     };
     state.submission.verdict = Some(verdict);
+    // The stage of the fix round keeps the failure's words.
+    state.stages[0].sent_back = Some("check failed".into());
     state.ends.push(end_read(of, world.host.now()));
     world.seed(&failed, state);
     let worded = begun_fix(&world, "worded")?;

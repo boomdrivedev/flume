@@ -747,7 +747,21 @@ fn a_key_left_out_of_a_programs_settings_is_no_refusal() {
             }],
             passed: Some("--settings".into()),
         });
+        start.stream = Some(DEFAULT_STREAM.into());
+        start.session = Some(SessionHeld {
+            name: None,
+            from: SessionFrom::Own,
+        });
+        let counts = Counted {
+            start: 1,
+            at: now,
+            head: flume_fakes::commit(1),
+            made_from: 0,
+            boom: None,
+        };
+        start.counts = Some(counts.clone());
         let stage = &mut next.stages[0];
+        stage.counts = Some(counts);
         stage.state = StageState::Starting;
         stage.since = Some(now);
         stage.starts = 1;
@@ -795,6 +809,7 @@ fn a_conflicts_entries_are_named_for_any_place() {
     let mut before = held();
     before.submission.submits = 1;
     before.submission.id = Some("5".into());
+    before.stages[0].since = Some(world.host.now());
     let id = before.place.id.clone();
     world.store.put(&id, before);
     let outcome = SubmissionOutcome::Conflict {
@@ -859,7 +874,9 @@ fn a_callers_wait_names_a_role_a_person_or_the_stop() {
         let late = engine.turned(&id, |next| {
             crate::held::read_stall(next, now, Some(0), &|_| None);
         });
-        late.expect("a look an hour later");
+        // The look makes a stall of a wait alone that can have one.
+        let late = late.err();
+        assert_eq!(late.is_none(), on != "stop", "{on}: {late:?}");
         let events = world.drive.events();
         let stalled = |event: &Event| matches!(event, Event::WaitStalled(_));
         assert_eq!(events.iter().any(stalled), on != "stop", "{on}");
@@ -896,6 +913,7 @@ fn work_says_what_sent_it_back_and_only_where_it_went_back() {
     let mut before = held();
     before.submission.submits = 1;
     before.submission.id = Some("5".into());
+    before.stages[0].since = Some(world.host.now());
     let id = before.place.id.clone();
     world.store.put(&id, before);
     let engine = world.engine();
