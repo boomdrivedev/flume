@@ -111,7 +111,7 @@ The write that records an end of a run whose outcome is one of the five, or `fai
 #### Scenario: A run that stops short twice
 
 - **WHEN** a stage stops short needing an answer, is answered, and stops short again, over the fakes
-- **THEN** the store holds the stage's run with two ends, each `ended-short`, numbered 1 and 2
+- **THEN** the store holds the stage's run with two ends, each ended short, numbered 1 and 2
 
 #### Scenario: A failed run
 
@@ -120,17 +120,17 @@ The write that records an end of a run whose outcome is one of the five, or `fai
 
 ### Requirement: A run's start says whether it runs a command
 
-A start of a stage's run SHALL commit `v10.StageStarted`, whose `command` SHALL be true where the stage runs its kind's command and false otherwise.
+A start of a stage's run SHALL commit `v10.StageStarted`, whose `runs_command` SHALL be true where the stage runs its kind's command and false otherwise.
 
 #### Scenario: An agent's run
 
 - **WHEN** the engine scenario "drive store: a run's start says it runs an agent" launches a fix over the fakes
-- **THEN** the fake drive store's log holds one `v10.StageStarted` of the code stage, whose `command` is false
+- **THEN** the fake drive store's log holds one `v10.StageStarted` of the code stage, whose `runs_command` is false
 
 #### Scenario: A command's run
 
 - **WHEN** the engine scenario "command stages: a command's start says it runs a command" launches a place whose first stage runs a command and whose second runs an agent, and the command exits 0
-- **THEN** the first stage's `v10.StageStarted` has `command` true, and the second's false
+- **THEN** the first stage's `v10.StageStarted` has `runs_command` true, and the second's false
 
 ### Requirement: A launch that makes no place is ended refused
 
@@ -233,7 +233,7 @@ Each move a live place waits on its caller for SHALL be one question in the stor
 
 ### Requirement: Each end of a place is kept
 
-Each end of a stage's run whose outcome is `delivered`, `ended-short`, `finished`, `lost` or `never-begun` SHALL be in the store once, as an end of its run by its number, committed by the write that records it. The ends of a submission, of a stall, and of a drop or a done SHALL be no end of a run: each SHALL be an event of its own, and its delivery SHALL name it by its key.
+Each end of a stage's run whose outcome is `delivered`, `ended_short`, `finished`, `lost` or `never_begun` SHALL be in the store once, as an end of its run by its number, committed by the write that records it. The ends of a submission, of a stall, and of a drop or a done SHALL be no end of a run: each SHALL be an event of its own, and its delivery SHALL name it by its key.
 
 #### Scenario: A delivered stage and a landing
 

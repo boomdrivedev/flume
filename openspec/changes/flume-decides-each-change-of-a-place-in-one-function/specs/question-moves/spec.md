@@ -43,12 +43,12 @@ flume host SHALL do a move through the act its own command runs: `answer` as `fl
 #### Scenario: A member's answer to a stop-short
 
 - **WHEN** a member's `answer` with words is made on the question of a fix's code stage that stopped short needing an answer, and flume host does it over the fakes
-- **THEN** the stop-short holds the answer with the words and the member as who gave it, the store's `AnswerReceived` names the member in `by`, and the move is answered done
+- **THEN** the stop-short holds the answer with the words and the member as who gave it, the store's `AnswerReceived` names the member in `answered_by`, and the move is answered done
 
 #### Scenario: A member's answer to a decision
 
 - **WHEN** a member's `answer` with words is made on the question of a statechart place's decision, and flume host does it over the fakes
-- **THEN** the decision holds the answer given by the member, the store's `QuestionAnswered` names the member in `by`, and the move is answered done
+- **THEN** the decision holds the answer given by the member, the store's `QuestionAnswered` names the member in `answered_by`, and the move is answered done
 
 #### Scenario: A member's retry of a lost stage
 

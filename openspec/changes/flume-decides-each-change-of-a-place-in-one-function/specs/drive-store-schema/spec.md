@@ -4,7 +4,7 @@
 
 ### Requirement: Version 10 holds every event of a place
 
-Version 10 of flume's store's schema SHALL hold each event that the design lists for a drive's store. Each SHALL be a closed object that holds `place`, `lease`, `cause` and `at` beside its own fields. None SHALL be of a hold.
+Version 10 of flume's store's schema SHALL hold each event that the design lists for a drive's store. Each SHALL be a closed object that holds `place_id`, `lease`, `cause` and `at` beside its own fields. None SHALL be of a hold.
 
 #### Scenario: The events of version 10
 - **WHEN** the test `version_10_holds_the_designs_events` reads the generated names of version 10

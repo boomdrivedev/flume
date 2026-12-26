@@ -374,7 +374,7 @@ runs: an `answer` as `flume retry --answers` for a stop-short or as
 `hold` is answered not done, with words that say so. The act claims the
 move first, `MoveClaimed`, and only while the question takes the move as
 that write reads it. The act's first write that changes the place takes
-the claimed move, `MoveTaken`. Then flume host answers the move once,
+the claimed move, `MoveApplied`. Then flume host answers the move once,
 `MoveAnswered`: `done`, `words`, the host's id for the store's drive, as
 the attachment of the account that holds the drive names it, and `at`.
 The claim decides the answer. A move the act took is done, and where
