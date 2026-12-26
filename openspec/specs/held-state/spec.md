@@ -1,10 +1,10 @@
 # held-state Specification
 
 ## Purpose
-flume's live state of each place, one document per place in the store
-seam, written by compare-and-set on its version, gone when the place is
-tidied, and enough on its own that a restart loses nothing (62, 73 to
-77, 102 to 104).
+flume's live state of each place: what the place's events give, in the
+store of its drive and the store of the host, each write decided on the
+version that it read, so a restart loses nothing (62, 73 to 77, 102 to
+104).
 
 ## Requirements
 

@@ -40,3 +40,14 @@ Flume's store SHALL keep each event of a place whole, in the store's order, and 
 
 - **WHEN** the test `a_place_of_the_older_forms_takes_its_next_acts` commits later events of a place launched by `v1.PlaceLaunched`
 - **THEN** after each the store gives the fold's facts of the place
+
+## MODIFIED Requirements
+
+### Requirement: flume-events holds a selection of names to its definition
+
+`flume-events` SHALL give one check of a selection of names, the names a reader reads and the names it passes over. The check SHALL name each name of either list that the definition lacks, and each name of the definition that names, in another version, an event that the reader reads and that neither list holds. A selection that it names nothing of SHALL pass (`a-reader-names-each-event-by-its-stores-generated-definition`).
+
+#### Scenario: Selections held to the definition
+
+- **WHEN** the test `a_selection_is_held_to_the_definition` checks `v1.StageEnded` read alone, then with `v2.StageEnded` and `v10.StageEnded` passed over, then `v1.PlaceMoved` read, then `v1.PlaceLaunched` and `v1.PlaceEnded` read
+- **THEN** the first names `v2.StageEnded` and `v10.StageEnded`, the second names nothing, the third names `v1.PlaceMoved`, and the fourth names `v3.PlaceLaunched`, and `PlaceEnded` and `PlaceLaunched` of versions 9 and 10

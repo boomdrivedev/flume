@@ -101,6 +101,15 @@ The profile SHALL give the fold's place after each later event of a place whose 
 - **WHEN** the test `a_place_of_the_older_forms_takes_its_next_acts` commits those events one by one to a store of `local`
 - **THEN** after each the profile gives the fold's place, and at the end the place holds no launch stream, the priority changed, one wait ended, runs 1 and 2 of its stage, and its end
 
+### Requirement: The profile reads each event it selects by its generated name
+
+The profile SHALL take the name of each event that it selects from the store's log, a live control's ask and its answer, a delivery's four events, a launch's offer, a take and a decline, and a place's launch, from the event's generated type, never from a string it spells. A test SHALL hold each of its selections, with the versions it passes over, to the definition with flume-events' check (`a-reader-names-each-event-by-its-stores-generated-definition`).
+
+#### Scenario: The profile's selections held to the definition
+
+- **WHEN** the unit test `the_profiles_selections_are_held_to_the_definition` reads the profile's selections and checks each as read, with version 9's four events of a delivery, `v7.LaunchOffered`, `v9.LaunchOffered` and `v9.PlaceLaunched` passed over
+- **THEN** they are `v1.LiveControlAsked`; `v1.LiveControlAnswered`; `v4.Delivery`, `v4.Handover`, `v4.Confirmation` and `v4.Known`; `v1.LaunchOffered`, `v1.LeaseTaken` and `v5.LaunchDeclined`; and `v1.PlaceLaunched`, `v3.PlaceLaunched` and `v10.PlaceLaunched`; and the check names nothing of any
+
 ## REMOVED Requirements
 
 ### Requirement: Each event is checked against its schema before a commit

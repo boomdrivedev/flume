@@ -55,7 +55,7 @@ A launch SHALL commit `PlaceRegistered`, with the place's drive and folder, to t
 
 ### Requirement: A question is asked and answered once
 
-The write that first has a place wait on its caller for a move SHALL commit `QuestionAsked`, with its id, its key, its words and its moves, once for its key, and the write that takes an answer SHALL commit `QuestionAnswered` by that id. A question SHALL keep the words that it was first asked with, whatever status says later.
+The write that first has a place wait on its caller for a move SHALL commit `QuestionAsked`, with its id, its key, its words and its moves, once for its key, and the write that takes an answer SHALL commit one event by that id: `AnswerReceived` for a stop-short, and `QuestionAnswered` for any other question. A question SHALL keep the words that it was first asked with, whatever status says later.
 
 #### Scenario: A readiness that fails again
 

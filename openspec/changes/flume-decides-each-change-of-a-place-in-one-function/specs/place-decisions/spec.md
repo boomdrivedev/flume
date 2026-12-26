@@ -72,12 +72,12 @@ One list SHALL name each fact of a place that no event says, with where Flume re
 
 ### Requirement: An event has the time of its write
 
-Each event SHALL have the time at which Flume wrote it. Where the decision read a time after the place's last event, and the event says what was read then, the event SHALL have that time.
+Each event SHALL have the time at which Flume wrote it, which never runs behind the place's last event. What a decision read since the place's last event, and says by an event, SHALL stand at the event's time.
 
 #### Scenario: An end read earlier in a pass
 
 - **WHEN** a settle reads a run's end at one second and writes it at a later one
-- **THEN** the run's end has the time of the read, which is after the place's event before it
+- **THEN** the run's end has the time of the write, and the place's state gives that time as the end's
 
 ### Requirement: A request that no state takes is refused
 

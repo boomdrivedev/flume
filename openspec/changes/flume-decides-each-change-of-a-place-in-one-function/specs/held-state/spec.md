@@ -22,7 +22,7 @@ A place of a statechart kind SHALL read, from its events, the engine's state of 
 
 ### Requirement: A launch gives the place its trace
 
-A launch SHALL name the place's trace and its place's span, the ids from the host's source of secrets, and the place's span SHALL be marked sent once it went. The launch's time SHALL be its `PlaceLaunched`'s (217; core.16, core.17).
+A launch SHALL name the place's trace and its place's span, the ids from the host's source of secrets, and the place's span SHALL go once: a dropped or done place's at its end, a landed place's once the place is gone. The launch's time SHALL be its `PlaceLaunched`'s (217; core.16, core.17).
 
 #### Scenario: A launch names the trace
 

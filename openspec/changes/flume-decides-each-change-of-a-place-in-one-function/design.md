@@ -88,7 +88,7 @@ It makes no call and holds nothing, so it gives one answer for one state, ask an
 | the command that makes a place, and those that open an agent or hand it words | the host's processes and the open acts |
 | whom a tidied place waits for, and whether an end's delivery is recorded | the deliveries of the drive's store |
 | the words that an act refused with after it took a move | the answer that the same run writes next |
-| what the merge queue's reading left: an entry not read, one passed over, the time of a request's last look | the merge queue, at the next look |
+| what the merge queue's reading left: an entry not read, one passed over, whether an earlier one was replaced, the time of a request's last look | the merge queue, at the next look |
 | the whole words of a wait on the caller, before they are cut | the stage, at each read |
 | a forecast that could not be read, and the time of the last look | the merge queue |
 | whether claimed words were sent | the agent's own record |
@@ -103,7 +103,7 @@ The times of notices, the fractions of usage already told and the let-go of done
 
 ### 4. What an event says of its time
 
-An event has the time of its write. Where the decision read a time since the place's last event, for what those events say, they hold that time, such as when an agent was seen to end. The time never runs behind the place's last event.
+An event has the time of its write. What the decision read since the place's last event, such as when an agent was seen to end, stands at the time of the event that says it. The time never runs behind the place's last event.
 
 The decision that begins a run sets its begun time. So a run that has one already and is told to have begun again has recovered, and `StageRecovered` says so.
 
@@ -147,7 +147,7 @@ A turn can hold events of the store of the host and of the drive's store. They c
 3. The drive's store takes its events as one commit, with the deliveries of the turn's ends. This one makes the turn count.
 4. The act starts, and the asker gets its answer.
 
-A turn that a stop cut before step 3, or that a store refused, does not count. A start that the store refuses leaves the stage as it stood, and the next settle asks again.
+A turn that a stop cut before step 3, or that a store refused, does not count. A start that the store refuses leaves the stage as it stood, and the next settle asks again. A stop-short that the store refuses is refused to its agent, and `flume host`'s log says so with the store's words.
 
 The host's store first is what two rules ask:
 
@@ -196,7 +196,7 @@ Weir's `restart_cases` cannot hold these acts, since an act's end is recorded by
 
 ### 11. Which computer a place belongs to
 
-A drive's store holds the places of every computer of a team. A place belongs to the computer whose own store of the host registers it: `PlaceRegistered` is there, and `PlaceUnregistered` is not. That store never leaves the computer, so no two hosts register one place.
+A drive's store holds the places of every computer of a team. A place belongs to the computer whose own store of the host registers it: `PlaceRegistered` is there, and `PlaceUnregistered` is not. That store never leaves the computer, so no two hosts register one place. A place is found by its path in one read of that store.
 
 `flume host` acts for the places that it registered, and gives room to their stages alone. Of any other place it reads the events and does nothing.
 
@@ -208,7 +208,7 @@ An end's delivery is an event of the drive's store, in the write that records th
 
 A reader with no storage of its own reads the ends that this computer wrote from their commit, in the order written, and the cloud is not asked. So a caller gets its end with the cloud away.
 
-A read of a store gives its events and the number up to which the cloud has settled the order. The cache keeps the settled part and reads the rest again each time. A reader's position is found by the key of its confirmation, so an end that the cloud's order gives another number is not handed over twice. `flume inbox --after <n>` reads the settled order alone. weir-delivery keeps one position for each writer (weir's commit `016717813`).
+A read of a store gives its events and the number up to which the cloud has settled the order. The cache keeps the settled part and reads the rest again each time. A reader's position is found by the key of its confirmation, so an end that the cloud's order gives another number is not handed over twice. `flume inbox --after <n>` reads the settled order alone. weir-delivery keeps one position for each writer (weir's commit `7212749a`).
 
 A hibernated stop-short that has its answer is no end again while it waits for its resume.
 
@@ -260,11 +260,15 @@ A move is claimed, taken and answered by three events, since its act can fail af
 
 A live control changes the place or the stream, and is answered with it. A control whose change stands already is only answered (`flume-host-does-each-live-control-once-and-its-record-decides-the-answer@f7cf9217f4aa`).
 
-A question is asked by one event, with its id, its key, its words, its moves and its addressee, and ended by one, whoever answered. Its words and moves are what it was asked with.
+A question is asked by one event, with its id, its key, its words, its moves and its addressee, and ended by one, whoever answered. Its words and moves are what it was asked with. `AnswerReceived` alone answers the question of a stop-short, in the place's facts too. `QuestionAnswered` answers each other question.
 
 ### 17. What the events mean where two readings are near
 
 - **An agent left in its pane.** `AgentLeft` is the close of a session whose conversation was let go before. Else it is the stage's end, with the end that it owes.
+- **A wait for room** is an event for a place that is being made as for a live one. A place whose work is over has none.
+- **A stage that Flume ended for its idle agent.** `SessionIdled` says since when the agent was idle, and the end that is owed holds that time too.
+- **A session that never started** is stopped by the `TransitionApplied` of the tick that ends its stage, so nothing of it starts later.
+- **What named a terminal** is what named it at the first start that opened in it.
 - **An earlier submission's end** is one event wherever a later submission takes its place, with the verdict that the place told.
 - **Work sent back.** The place keeps the words for its next start until the next send-back, and an agent's start does not take them away. A send-back by a decision with no words lets go of the words that a statechart place holds: a command that passed took the conflict in.
 - **A command stage's delivery** lets go of its stage's count, as an agent's does.
@@ -375,9 +379,9 @@ What each act that fails leaves:
 
 `HOMES`, in `crates/flume-seams/src/homes.rs`, has a row for each of the 320 facts of a place's state, and for 8 facts that events alone say: named work with its 6 fields, and who stopped a stage. It is a table to read by. No code strips or fills a state by it, since the state is the fold. The test `each_fact_of_a_place_has_one_home` holds it to the types of the state: each field has one row.
 
-By home: 235 rows in events of the drive's store, 40 worked out at the read, 31 in events of the computer's own store, and 22 in a material. A material holds what the drive's store may not, since that store syncs: a repository's content, an agent's transcript, a screen, a log or environment values. A row whose home is worked out, or that `unsaid` lists, is read again from outside or from the other facts.
+By home: 234 rows in events of the drive's store, 44 worked out at the read, 28 in events of the computer's own store, and 22 in a material. A material holds what the drive's store may not, since that store syncs: a repository's content, an agent's transcript, a screen, a log or environment values. A row whose home is worked out, or that `unsaid` lists, is read again from outside or from the other facts.
 
-That a state reads back is held by the fold's own check at each write (decision 2), and by the tests `a_place_reads_back_from_its_events` and `a_place_reads_the_same_after_flume_host_starts_again`. In the code each row also has a number that groups it and the name of a reading-back case.
+No row has a test of its own. That a state reads back is held by the fold's own check at each write (decision 2), which every test that changes a place runs, and by the tests `a_place_reads_back_from_its_events` and `a_place_reads_the_same_after_flume_host_starts_again`.
 
 | # | fact | home | where |
 |---|---|---|---|
@@ -404,10 +408,10 @@ That a state reads back is held by the fold's own check at each write (decision 
 | 22 | `PlaceRecord.id` | the computer's store | PlaceRegistered.path |
 | 23 | `PlaceRecord.repository` | the computer's store | PlaceRegistered.repository_path |
 | 24 | `PlaceRecord.location` | the computer's store | PlaceRegistered.location_path |
-| 25 | `PlaceRecord.address` | the drive's store | v1.PlaceLaunched.repository |
-| 26 | `PlaceRecord.name` | the drive's store | v1.PlaceLaunched.name |
-| 27 | `PlaceRecord.branch` | the drive's store | v1.PlaceLaunched.branch |
-| 28 | `PlaceRecord.base` | the drive's store | v1.PlaceLaunched.base |
+| 25 | `PlaceRecord.address` | the drive's store | PlaceLaunched.repository |
+| 26 | `PlaceRecord.name` | the drive's store | PlaceLaunched.name |
+| 27 | `PlaceRecord.branch` | the drive's store | PlaceLaunched.branch |
+| 28 | `PlaceRecord.base` | the drive's store | PlaceLaunched.base |
 | 29 | `PlaceRecord.kind` | a material | PlaceLaunched.kind_file; its .stages and .lands in the event |
 | 30 | `PlaceRecord.declared` | the drive's store | PlaceLaunched.declared_by |
 | 31 | `PlaceRecord.kind_from` | the drive's store | PlaceLaunched.kind_source |
@@ -444,7 +448,7 @@ That a state reads back is held by the fold's own check at each write (decision 
 | 63 | `CheckoutHeld.unmoved` | the drive's store | CheckoutMoveFailed.tip, .words |
 | 64 | `StageHeld.name` | the drive's store | PlaceLaunched.stages |
 | 65 | `StageHeld.state` | the drive's store | StageStarted.stage; AgentOpened.run_id; AgentStarted.run_id; StageRefused.stage; StageStuck.run_id; StageRecovered.run_id; StageStopped.run_id; StageEnded.outcome; StageHibernated.run_id; StageResumed.run_id; RoomWaitBegan.stage |
-| 66 | `StageHeld.starts` | the drive's store | v1.StageStarted.run |
+| 66 | `StageHeld.starts` | the drive's store | StageStarted.run |
 | 67 | `StageHeld.refused_part` | the drive's store | StageRefused.part |
 | 68 | `StageHeld.refused_setting` | the drive's store | StageRefused.setting |
 | 69 | `StageHeld.since` | the drive's store | the .at of the event that gave the state: StageStarted.at and the others |
@@ -453,8 +457,8 @@ That a state reads back is held by the fold's own check at each write (decision 
 | 72 | `StageHeld.counts` | the drive's store | StageStarted.counted |
 | 73 | `StageHeld.room` | the drive's store | RoomWaitBegan.stage; RoomWaitEnded.stage |
 | 74 | `StageHeld.round` | the drive's store | WaitBegan.wait, .on (round); WaitEnded.wait |
-| 75 | `StartHeld.n` | the drive's store | v1.StageStarted.run |
-| 76 | `StartHeld.started_at` | the drive's store | v1.StageStarted.started_at; StageResumed.at of the newest resume |
+| 75 | `StartHeld.n` | the drive's store | StageStarted.run |
+| 76 | `StartHeld.started_at` | the drive's store | StageStarted.at; StageResumed.at of the newest resume |
 | 77 | `StartHeld.command` | the drive's store | StageStarted.command |
 | 78 | `StartHeld.start_head` | the drive's store | StageStarted.start_head |
 | 79 | `StartHeld.made_from` | the drive's store | StageStarted.made_count |
@@ -472,7 +476,7 @@ That a state reads back is held by the fold's own check at each write (decision 
 | 91 | `StartHeld.first_quiet` | the computer's store | AgentRead.quiet_since_at |
 | 92 | `StartHeld.last_head` | the drive's store | AgentHeadMoved.head |
 | 93 | `StartHeld.last_head_move` | the drive's store | AgentHeadMoved.at |
-| 94 | `StartHeld.past_limit` | the drive's store | StageLimitPassed.at |
+| 94 | `StartHeld.past_limit` | worked out at the read | the start's times and its stage's limit, at each look |
 | 95 | `StartHeld.printed` | the computer's store | AgentRegistered.printed_file |
 | 96 | `StartHeld.opening` | worked out at the read | the open ActStarted that opens the agent |
 | 97 | `StartHeld.group` | the drive's store | StageStarted.group |
@@ -506,7 +510,7 @@ That a state reads back is held by the fold's own check at each write (decision 
 | 126 | `RoomWait.carry` | the drive's store | RoomWaitBegan.carry |
 | 127 | `RoomWait.live` | the computer's store | ConversationProcessesRead.processes |
 | 128 | `RoomWait.live_unread` | the computer's store | ConversationProcessesRead.unread_words |
-| 129 | `RoomWait.left` | the computer's store | ConversationProcessesRead.left |
+| 129 | `RoomWait.left` | worked out at the read | the terminal, at the next look |
 | 130 | `CarryFrom.start` | the drive's store | RoomWaitBegan.carry (its run_id) |
 | 131 | `CarryFrom.cause` | the drive's store | RoomWaitBegan.carry (its cause) |
 | 132 | `CarryFrom.carry` | the drive's store | RoomWaitBegan.carry (its carried) |
@@ -546,8 +550,8 @@ That a state reads back is held by the fold's own check at each write (decision 
 | 166 | `SubmissionHeld.onto` | the drive's store | SubmissionEnded.onto |
 | 167 | `SubmissionHeld.waiting` | the drive's store | SubmissionBlocked.words |
 | 168 | `SubmissionHeld.waiting_since` | the drive's store | SubmissionBlocked.at |
-| 169 | `SubmissionHeld.unread` | the computer's store | SubmissionUnread.words |
-| 170 | `SubmissionHeld.passed_over` | the computer's store | EntryPassedOver.entry |
+| 169 | `SubmissionHeld.unread` | worked out at the read | the merge queue, at the next look |
+| 170 | `SubmissionHeld.passed_over` | worked out at the read | the merge queue, at the next look |
 | 171 | `SubmissionHeld.landing_refused` | the drive's store | LandingRefused.of |
 | 172 | `TakeHeld.takes` | the drive's store | TakeRequested.take |
 | 173 | `TakeHeld.revision` | the drive's store | TakeQueued.revision |
@@ -590,8 +594,8 @@ That a state reads back is held by the fold's own check at each write (decision 
 | 210 | `DecisionHeld.answers` | worked out at the read | the statechart's state and its template |
 | 211 | `DecisionHeld.shows` | worked out at the read | the statechart's state and its template |
 | 212 | `DecisionHeld.since` | worked out at the read | the statechart's state and its template |
-| 213 | `TraceHeld.trace` | the drive's store | v1.PlaceLaunched.place |
-| 214 | `TraceHeld.from` | the drive's store | v1.PlaceLaunched.launched_at |
+| 213 | `TraceHeld.trace` | the drive's store | PlaceLaunched.place |
+| 214 | `TraceHeld.from` | the drive's store | PlaceLaunched.at |
 | 215 | `TraceHeld.span` | worked out at the read | the span id made from its PlaceLaunched |
 | 216 | `TraceHeld.ended` | worked out at the read | the time of the place's PlaceEnded |
 | 217 | `WaitHeld.span` | worked out at the read | the span id made from its WaitBegan or RoomWaitBegan |
@@ -613,9 +617,9 @@ That a state reads back is held by the fold's own check at each write (decision 
 | 240 | `EndHeld.delivery_recorded` | worked out at the read | the end's key among v4.Delivery |
 | 241 | `EndHeld.answer` | the drive's store | AnswerReceived.act, .key, .words, .by, .sent_at, .at |
 | 242 | `EndHeld.claim` | worked out at the read | the open ActStarted that hands an answer |
-| 243 | `EndOf.Stage.stage` | the drive's store | v1.StageStarted.stage |
-| 244 | `EndOf.Stage.start` | the drive's store | v1.StageStarted.run |
-| 245 | `EndOf.Stage.state` | the drive's store | v1.StageEnded.outcome |
+| 243 | `EndOf.Stage.stage` | the drive's store | StageStarted.stage |
+| 244 | `EndOf.Stage.start` | the drive's store | StageStarted.run |
+| 245 | `EndOf.Stage.state` | the drive's store | StageEnded.outcome |
 | 246 | `EndOf.Stage.quiet_from` | the drive's store | StageStuck.quiet_since_at |
 | 247 | `EndOf.Stage.answered` | the drive's store | StageEnded.answers |
 | 248 | `EndOf.Stage.end` | the drive's store | StageEnded.end and its other fields, as the rows of StageEnd give them |
@@ -639,14 +643,14 @@ That a state reads back is held by the fold's own check at each write (decision 
 | 267 | `EndOf.Outlives.stage` | the drive's store | WaitBegan.stage |
 | 268 | `EndOf.Outlives.start` | the drive's store | WaitBegan.run_id |
 | 269 | `EndOf.Outlives.since` | the drive's store | WaitBegan.since_at |
-| 270 | `EndOf.Over.over` | the drive's store | v1.PlaceEnded.outcome, .commit |
+| 270 | `EndOf.Over.over` | the drive's store | PlaceEnded.outcome, .commit |
 | 271 | `EndOf.Over.words` | the drive's store | PlaceEnded.words |
 | 341 | `EndOf.Over.head` | the drive's store | PlaceEnded.head |
 | 272 | `EndOf.Nothing.words` | the drive's store | PlaceEnded.words |
 | 273 | `EndOf.Nothing.head` | the drive's store | PlaceEnded.head |
-| 274 | `Phase.Over.over` | the drive's store | v1.PlaceEnded.outcome, .commit |
-| 275 | `Phase.Gone.over` | the drive's store | v1.PlaceEnded.outcome, .commit |
-| 276 | `Phase.Tidied.over` | the drive's store | v1.PlaceEnded.outcome, .commit |
+| 274 | `Phase.Over.over` | the drive's store | PlaceEnded.outcome, .commit |
+| 275 | `Phase.Gone.over` | the drive's store | PlaceEnded.outcome, .commit |
+| 276 | `Phase.Tidied.over` | the drive's store | PlaceEnded.outcome, .commit |
 | 277 | `Phase.Making.by` | worked out at the read | the open ActStarted that makes the place |
 | 278 | `Phase.Over.kept` | worked out at the read | the newest ActEnded of the tidy, and a fresh look at the place |
 | 279 | `Phase.Gone.at` | the drive's store | PlaceRemoved.at |
@@ -855,7 +859,7 @@ A drive whose store does not take version 10 can hold no launch: the launch is r
 
 ### The spans of a trace
 
-An event is for what Flume decides from, and only the telemetry reads a span. So neither store holds one. A span's id is the first 16 hexadecimal digits of the SHA-256 of the id of what it spans, a place's trace or a run's id among them, so one thing always gives the same id. After a restart the telemetry goes on with the same ids, and no trace has a gap (`each-place-is-one-trace-and-no-telemetry-carries-words-or-paths`).
+An event is for what Flume decides from, and only the telemetry reads a span. So neither store holds one. A span's id is the first 16 hexadecimal digits of the SHA-256 of the id of what it spans, a place's trace or a run's id among them, so one thing always gives the same id. A dropped or done place's span goes at its end, and a landed one's once the place is gone. After a restart the telemetry goes on with the same ids, and no trace has a gap (`each-place-is-one-trace-and-no-telemetry-carries-words-or-paths`).
 
 ### The types of the fields
 

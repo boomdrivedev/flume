@@ -1,7 +1,7 @@
 # drive-stores Specification
 
 ## Purpose
-flume's store for each drive that its host serves: flume host leads it, brings it into line with the held state after each change it learns of, and keeps in it what status gives of each place, so status and the store agree for every place on the host.
+flume's store for each drive that its host serves: flume host leads it, and each change of a place is its events there, the one record that the place's state and status are read from, so status and the store agree for every place on the host.
 
 ## Requirements
 

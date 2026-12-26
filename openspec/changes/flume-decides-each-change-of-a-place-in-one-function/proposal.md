@@ -43,6 +43,8 @@ Put off until Flume is on main, since no work that lands before then needs it: a
 - `settling`, `tidying`, `start-integrity`, `stage-runs`, `command-stages`, `running-through`, `statechart-kinds`: what a settle reads after a stop, and what a run's events say.
 - `caller-waits`, `question-moves`, `live-controls`: work has no hold, and a move is claimed, taken and answered by its events.
 - `agent-observation`, `agent-processes`, `claude-code-plugin`, `terminal-profiles`, `stream-terminals`: a start's record, its processes, its hooks' messages and the terminals' records.
+- `role-waking`: a role's run is found by its role, whatever its place is named.
+- `clause-coverage`: the suite selects the events of version 10.
 - `account-pools`, `sent-notes`, `kinds-profile`, `place-line`, `place-relay`, `place-status`, `streams`, `telemetry`, `the-list`: each reads its facts from the stores, and none gives or takes a hold.
 
 ## Impact

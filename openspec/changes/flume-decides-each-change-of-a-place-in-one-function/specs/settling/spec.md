@@ -2,6 +2,29 @@
 
 ## ADDED Requirements
 
+### Requirement: A submission that the merge queue does not hold leaves its place waiting on its caller
+
+Where a settle's reads are answered and give no live entry of the place, no open request of it and no outcome to act on, and the place waits on its submission alone, it SHALL wait on its caller, its words naming what the records hold. A read with no answer SHALL change nothing (`a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes`).
+
+#### Scenario: Nothing in the merge queue
+
+- **WHEN** the engine scenario "submit: a place the merge queue holds nothing of waits on its caller and stalls" removes a submitted fix's entry from the fake merge queue, settles, and settles again after five minutes
+- **THEN** the first settle gives the fix waiting on a retry of the submission, its words saying that the merge queue holds nothing of it, and the second delivers the stall once
+
+#### Scenario: A read with no answer
+
+- **WHEN** the engine scenario "submit: a merge queue that does not answer changes no submitted place" makes the fake merge queue unreadable for an hour of the fake clock
+- **THEN** the fix's line says `submitted` as before, and no stall is delivered
+
+### Requirement: A landing that was set aside ends the work where it landed the place's head
+
+Where flume has submitted a place, and the newest entry of its branch is one flume set aside, landed on its base at the place's own head, a settle SHALL make the place's work over, landed with that entry's commit. A set-aside landing of another head SHALL not (`flume-confirms-an-outcome-only-once-it-acted-on-it`).
+
+#### Scenario: A landing at the place's head, and one at an older head
+
+- **WHEN** the engine scenario "submit: a landing set aside at the place's head ends its work" has a fix's submit give no entry of its own, the entry before it landed at the fix's head, and in another run at an older head
+- **THEN** in the first the next settle ends the fix's work, landed with the entry's commit, and in the second the fix waits on its caller
+
 ### Requirement: A status ask takes in each message that stands
 
 At a status ask, `flume host` SHALL list the messages that stand in the folders of the places that the ask reads, SHALL wait until each is committed or refused, and SHALL answer from a read that began after that. It SHALL wait for no act, no settle and no message written after the ask. A message that does not read SHALL hold back no answer (`flume-host-answers-status-from-the-status-it-keeps`, `a-read-holds-each-change-before-its-ask-and-waits-for-no-pass`).
@@ -126,35 +149,19 @@ A settle that reads the place's submission held, from its inbox or the merge que
 - **WHEN** a fix's landing is held and five minutes pass
 - **THEN** the place is stalled, and its recipient is delivered once that it stalls, the move a retry of code (130)
 
+## REMOVED Requirements
+
 ### Requirement: A place whose submission the merge queue does not hold waits on its caller
 
-Where a settle's reads are answered and give no live entry of the place, no open request of it and no outcome to act on, and the place waits on its submission alone, it SHALL wait on its caller, its words naming what the records hold. A read with no answer SHALL change nothing (`a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes`).
+**Reason**: No submission stands with no entry, no request and no verdict.
 
-#### Scenario: Nothing in the merge queue
-
-- **WHEN** the engine scenario "submit: a place the merge queue holds nothing of waits on its caller and stalls" removes a submitted fix's entry from the fake merge queue, settles, and settles again after five minutes
-- **THEN** the first settle gives the fix waiting on a retry of the submission, its words saying that the merge queue holds nothing of it, and the second delivers the stall once
-
-#### Scenario: A place an older flume left so
-
-- **WHEN** the engine scenario "submit: a place an older flume left submitted waits on its caller" reads a bolt with three submits, no entry, no request and no verdict, whose set-aside entry the records hold failed
-- **THEN** the next settle has the bolt wait on its caller, its words naming that entry and its failure
-
-#### Scenario: A read with no answer
-
-- **WHEN** the engine scenario "submit: a merge queue that does not answer changes no submitted place" makes the fake merge queue unreadable for an hour of the fake clock
-- **THEN** the fix's line says `submitted` as before, and no stall is delivered
+**Migration**: The requirement "A submission that the merge queue does not hold leaves its place waiting on its caller".
 
 ### Requirement: A landing set aside ends the work where it landed the place's head
 
-Where flume has submitted a place, and the newest entry of its branch is one flume set aside, landed on its base at the place's own head, a settle SHALL make the place's work over, landed with that entry's commit. A set-aside landing of another head SHALL not (`flume-confirms-an-outcome-only-once-it-acted-on-it`).
+**Reason**: No landing stands that an earlier flume lost.
 
-#### Scenario: A landing an older flume lost
-
-- **WHEN** the engine scenario "submit: a landing set aside at the place's head ends its work" reads a fix with one submit and no entry, whose set-aside entry the records hold landed at the fix's head, and in another run at an older head
-- **THEN** in the first the next settle ends the fix's work, landed with the entry's commit, and in the second the fix waits on its caller
-
-## REMOVED Requirements
+**Migration**: The requirement "A landing that was set aside ends the work where it landed the place's head".
 
 ### Requirement: A settle of the pending places moves each place in time
 

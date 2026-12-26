@@ -208,6 +208,29 @@ A launch MAY give parameters, a caller's text. flume SHALL keep them whole in th
 - **WHEN** update@1 is launched with parameters on a repository whose binding names no merge queue
 - **THEN** the launch is refused, and the fake store holds no `params` file and no folder of the place
 
+### Requirement: A place keeps its address and its starts take its tables
+
+A place SHALL keep the address its launch read. Its stream SHALL take
+the host's selectors for that address at its launch, and its starts'
+settings and its label the host's tables and selectors for it as the
+configuration stands at each, a place held with no address taking its
+folder's (8, 32, 143, 180).
+
+#### Scenario: Its starts take the address's tables
+
+- **WHEN** a place launched in a repository whose address is `acme/acme` starts its stage, the host giving `[repos."acme/acme".kinds.chore.agents] model = "haiku"` and a selector of `match = { repository = "acme/acme", kind = "chore" }` with `label = "construction"`
+- **THEN** its agent starts with the model `haiku` from `host-repository`, and the place's label is `construction` from `host-repository-kind` (32, 180)
+
+#### Scenario: A place held with no address
+
+- **WHEN** a place launched in a repository with no origin, so its record has no address, starts its stage once the repository's origin is `git@github.com:acme/acme.git`, the host giving its folder's `[repos."<folder>".kinds.chore.agents] model = "opus"` and `[repos."acme/acme".kinds.chore.agents] model = "haiku"`
+- **THEN** its agent starts with the model `opus` from `host-repository` (32)
+
+#### Scenario: A launch over git
+
+- **WHEN** a launch runs in a scratch clone whose origin is `git@github.com:acme/acme.git`, fetched from a bare remote on the host by `url.<bare>.insteadOf`, the host declaring `work` and giving a selector of `match = { repository = "acme/acme" }` with `stream = "work"`
+- **THEN** the place runs in `work` from `host-repository` and `flume status --json` gives its address `acme/acme` (56, 143)
+
 ## REMOVED Requirements
 
 ### Requirement: A launch makes one place and answers

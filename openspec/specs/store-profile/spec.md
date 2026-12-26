@@ -1,9 +1,10 @@
 # store-profile Specification
 
 ## Purpose
-The store seam, Part B.7, in the host's state directory: each place's
-held state written whole under the store's lock, and the host's
-configuration read from its file with each setting's layer.
+The store seam, Part B.7, in the host's state directory: a folder for
+each place, which holds the files that its events name and its hooks'
+messages and no state of the place, and the host's configuration read
+from its file with each setting's layer.
 
 ## Requirements
 

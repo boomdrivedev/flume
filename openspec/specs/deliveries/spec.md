@@ -2,10 +2,10 @@
 
 ## Purpose
 flume's store of weir's deliveries, the form of what a place's end owes
-each recipient: the host's one document of weir's records, written
-through `weir-delivery` by compare-and-set and held to weir's pack, and
-an end's delivery key, `<kind>--<name>/<token>/<end key>` (43, C.7;
-weir 100 to 113, C.8).
+each recipient: events of the store of the place's drive, and a
+message's of the store of the host, made and read through
+`weir-delivery` and held to weir's pack, and an end's delivery key,
+`<kind>--<name>/<token>/<end key>` (43, C.7; weir 100 to 113, C.8).
 
 ## Requirements
 
