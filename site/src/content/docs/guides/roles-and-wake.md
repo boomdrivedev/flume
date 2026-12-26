@@ -264,7 +264,7 @@ it, or it collects with `--confirm` where
 taking an end is acting on it. An end the run leaves unconfirmed stays
 pending for the address, shown expired in status once the host's span
 passes. Its `waiting` gives every place that waits on the address,
-delivered or not, with the question, its key and any hold on it
+delivered or not, with the question and its key
 ([flume inbox](/guides/callers-and-waits/#flume-inbox)).
 A run woken after another sees every question still waiting on its
 role, whichever stream asked it.

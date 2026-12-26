@@ -154,7 +154,7 @@ From `flume host`'s start each of its engines asks the queues. A place whose dri
 | write | why it can be beside |
 |---|---|
 | a launch | The place has no turn before it. The launch holds the lock over its path to the end. It leaves what it made in memory before it commits, so the first turn finds that state, and it never replaces a later turn's. The queue then takes up the act `create_place`, so its limit counts. |
-| the refusal of an offer after its take | `PlaceLaunched` and `PlaceEnded` are one commit, and no place was made. The host's lock over the launch's id is held from the look at the take until that commit. The host registers the place and lets go of it in its own store first, since the host that registered a place answers its moves and live controls. Where the drive refuses the commit, the take is left, nobody is told that it was refused, and a later look decides it again. `flume host`'s log says each new reason once. A look that waited for the lock reads the lease's end again. |
+| the refusal of an offer after its take | One commit of `PlaceEnded` alone, `refused` with its reason: no place was launched or made, so no `PlaceLaunched` is written. The host's lock over the launch's id is held from the look at the take until that commit. The host registers the place and lets go of it in its own store first, since the host that registered a place answers its moves and live controls. Where the drive refuses the commit, the take is left, nobody is told that it was refused, and a later look decides it again. `flume host`'s log says each new reason once. A look that waited for the lock reads the lease's end again. |
 | the clean-up of what a stop left between the two stores | It runs for a drive before the queues of its places open. It lets go of a launch that was cut off: the drive's store holds nothing of the place, and the computer's own store holds the events of one write alone since it last let go of the place. A place with more events there stands, since its drive's store can be one that another attachment opened. Before a launch it lets go only of such a launch at its path. |
 
 - Not taken: a file lock over each place. The room for a start and each place's settle are locks in `flume host`'s memory (`crates/flume/src/host/locks.rs`), since `flume host` is the one process that acts.
@@ -262,7 +262,7 @@ A hibernated stop-short that has its answer is no end again while it waits for i
 - **Refused before its commit,** the id is free. After any end it is spent, since a caller reads how it ended by it.
 - **On an attached drive** an id is refused, since another host can hold it. An id given before the drive was attached is still found.
 
-A launch that names recipients without where they come from, or a base or a checkout without where it was read, is refused, since `PlaceLaunched` says each. A launch that is refused once it is recorded stands until its folder is removed, so that its reason can be read. An offer that Flume took and cannot launch is `v3.PlaceLaunched` with a refused `v10.PlaceEnded`, since nothing of a place was resolved. An offer's `head` is in no event, and of the offers only `v1.LaunchOffered` is read.
+A launch that names recipients without where they come from, or a base or a checkout without where it was read, is refused, since `PlaceLaunched` says each. A launch that is refused once it is recorded stands until its folder is removed, so that its reason can be read. An offer that Flume took and cannot launch is a refused `v10.PlaceEnded` alone, since nothing of a place was resolved. An offer's `head` is in no event, and of the offers only `v1.LaunchOffered` is read.
 
 A drop's end holds the words "its caller dropped it", as the event does.
 
@@ -440,7 +440,7 @@ No row has a test of its own. That a state reads back is held by the fold's own 
 | 8 | `HeldState.role` | the drive's store | PlaceLaunched.role |
 | 10 | `HeldState.waiting` | the drive's store | WaitBegan.wait_id, .waiting_on (person); WaitEnded.wait_id |
 | 11 | `HeldState.stall_after` | the drive's store | PlaceLaunched.stall_after_seconds |
-| 12 | `HeldState.unwoken` | the drive's store | RoleWakeFailed.role, .reason; RoleWoken.role |
+| 12 | `HeldState.unwoken` | the drive's store | RoleWakeFailed.role, .reason; RoleWakeFailureEnded.role |
 | 13 | `HeldState.moves` | the drive's store | AccountChanged.stage |
 | 14 | `HeldState.unsettled` | the drive's store | StartSettingsDiffered.run_id |
 | 15 | `HeldState.uncarried` | the drive's store | ConversationCarryFailed.run_id |
@@ -457,7 +457,7 @@ No row has a test of its own. That a state reads back is held by the fold's own 
 | 26 | `PlaceRecord.name` | the drive's store | PlaceLaunched.place_name |
 | 27 | `PlaceRecord.branch` | the drive's store | PlaceLaunched.branch |
 | 28 | `PlaceRecord.base` | the drive's store | PlaceLaunched.base_branch |
-| 29 | `PlaceRecord.kind` | a material | PlaceLaunched.kind_file; its .stages and .lands in the event |
+| 29 | `PlaceRecord.kind` | a material | PlaceLaunched.kind_file; its .stages and .uses_merge_queue in the event |
 | 30 | `PlaceRecord.declared` | the drive's store | PlaceLaunched.declared_by |
 | 31 | `PlaceRecord.kind_from` | the drive's store | PlaceLaunched.kind_source |
 | 32 | `PlaceRecord.base_revision` | the drive's store | PlaceLaunched.base_revision; BaseRevisionChanged.revision |
@@ -465,10 +465,10 @@ No row has a test of its own. That a state reads back is held by the fold's own 
 | 34 | `PlaceRecord.binding` | the drive's store | PlaceLaunched.binding |
 | 35 | `PlaceRecord.brief` | the drive's store | PlaceLaunched.brief |
 | 36 | `PlaceRecord.mark` | the drive's store | PlaceLaunched.mark |
-| 37 | `PlaceRecord.settings` | a material | PlaceLaunched.settings_file; the variables' names in .variables |
-| 38 | `PlaceRecord.every_stage` | a material | PlaceLaunched.settings_file; the variables' names in .variables |
-| 39 | `PlaceRecord.repository_settings` | a material | PlaceLaunched.settings_file; the variables' names in .variables |
-| 40 | `PlaceRecord.repository_agents` | a material | PlaceLaunched.settings_file; the variables' names in .variables |
+| 37 | `PlaceRecord.settings` | a material | PlaceLaunched.settings_file |
+| 38 | `PlaceRecord.every_stage` | a material | PlaceLaunched.settings_file |
+| 39 | `PlaceRecord.repository_settings` | a material | PlaceLaunched.settings_file |
+| 40 | `PlaceRecord.repository_agents` | a material | PlaceLaunched.settings_file |
 | 44 | `PlaceRecord.recipients` | the drive's store | PlaceLaunched.recipients |
 | 45 | `PlaceRecord.recipients_from` | the drive's store | PlaceLaunched.recipients_source |
 | 46 | `PlaceRecord.stream` | the drive's store | PlaceLaunched.stream, .stream_source, .stream_selector, .stream_control; PlaceStreamChanged.stream |
@@ -495,10 +495,10 @@ No row has a test of its own. That a state reads back is held by the fold's own 
 | 65 | `StageHeld.state` | the drive's store | StageStarted.stage; AgentOpened.run_id; AgentStarted.run_id; StageRefused.stage; StageStuck.run_id; StageRecovered.run_id; StageStopped.run_id; StageEnded.outcome; StageHibernated.run_id; StageResumed.run_id; RoomWaitBegan.stage |
 | 66 | `StageHeld.starts` | the drive's store | StageStarted.run_number |
 | 67 | `StageHeld.refused_part` | the drive's store | StageRefused.unfilled_part |
-| 68 | `StageHeld.refused_setting` | the drive's store | StageRefused.missing_setting |
+| 68 | `StageHeld.refused_setting` | the drive's store | StageRefused.is_setting_missing, .reason |
 | 69 | `StageHeld.since` | the drive's store | the .at of the event that gave the state: StageStarted.at and the others |
 | 70 | `StageHeld.wait_recorded` | worked out at the read | the stage's open RoomWaitBegan |
-| 71 | `StageHeld.made_from` | the drive's store | StageEntered.recorded_item_count |
+| 71 | `StageHeld.made_from` | worked out at the read | none has one: a stage counts from its `counts` |
 | 72 | `StageHeld.counts` | the drive's store | StageStarted.deliverable_baseline |
 | 73 | `StageHeld.room` | the drive's store | RoomWaitBegan.stage; RoomWaitEnded.stage |
 | 74 | `StageHeld.round` | the drive's store | WaitBegan.wait_id, .waiting_on (round); WaitEnded.wait_id |
@@ -563,7 +563,7 @@ No row has a test of its own. That a state reads back is held by the fold's own 
 | 134 | `CarryFrom.resumed_by` | the drive's store | RoomWaitBegan.earlier_conversation (its resumed_by) |
 | 135 | `RoundHeld.began` | the drive's store | WaitBegan.round_start_boom_entry |
 | 136 | `RoundHeld.since` | the drive's store | WaitBegan.waiting_since_at |
-| 137 | `RoundHeld.waiting` | the drive's store | WaitChanged.unanswered_claim_count |
+| 137 | `RoundHeld.waiting` | the drive's store | WaitChanged.unanswered_claims |
 | 138 | `RoundHeld.unread` | the drive's store | WaitChanged.reason |
 | 139 | `RoundHeld.taken` | the drive's store | WaitEnded.round_end_boom_entry |
 | 140 | `StageEnd.head` | the drive's store | StageEnded.branch_head |
@@ -574,11 +574,12 @@ No row has a test of its own. That a state reads back is held by the fold's own 
 | 145 | `StageEnd.group` | the drive's store | StageEnded.group |
 | 146 | `StageEnd.report` | a material | StageEnded.report_file |
 | 147 | `StageEnd.last_words` | a material | StageEnded.last_words_file |
-| 148 | `StageEnd.made` | a material | StageEnded.made_file |
+| 148 | `StageEnd.made` | a material | StageEnded.recorded_items_file |
+| 342 | `StageEnd.commit_count` | the drive's store | StageEnded.undelivered_commit_count |
 | 149 | `StageEnd.ran` | a material | StageEnded.output_file; the exit code in .exit_code |
 | 150 | `StageEnd.screen` | a material | ScreenRead.screen_file |
 | 151 | `StageEnd.unsettled` | the drive's store | StageEnded.settings_difference |
-| 152 | `StageEnd.left_in_pane` | the computer's store | AgentLeft.process |
+| 152 | `StageEnd.left_in_pane` | the computer's store | AgentLeft.end |
 | 153 | `StageEnd.open_until` | the drive's store | SessionKeptOpen.until_at |
 | 154 | `StageEnd.closed` | the drive's store | SessionClosed.reason, .at |
 | 155 | `StageEnd.idle_since` | the drive's store | SessionIdled.at |
@@ -610,7 +611,7 @@ No row has a test of its own. That a state reads back is held by the fold's own 
 | 181 | `TakeHeld.cut_off` | worked out at the read | an open ActStarted that takes, of a run of flume host that ended |
 | 182 | `TakeHeld.follows` | the drive's store | PlaceLaunched.takes_base_after_landing |
 | 183 | `TakeHeld.fix_waits` | the drive's store | WaitBegan.wait_id, .waiting_on (work) |
-| 184 | `TakeHeld.failed_at` | the drive's store | TakeEnded.at |
+| 184 | `TakeHeld.head` | the drive's store | TakeEnded.branch_head |
 | 185 | `ChartHeld.template` | a material | PlaceLaunched.template_file |
 | 186 | `ChartHeld.words` | the drive's store | WorkSentBack.correction_needed |
 | 187 | `ChartHeld.over` | worked out at the read | the statechart's state after the newest TransitionApplied |
@@ -627,7 +628,7 @@ No row has a test of its own. That a state reads back is held by the fold's own 
 | 198 | `AnswerGiven.at` | the drive's store | DecisionAnswered.at |
 | 199 | `ChartStageHeld.entry` | the drive's store | StageEntered.entry |
 | 200 | `ChartStageHeld.send_backs` | the drive's store | WorkSentBack.sent_back_count |
-| 201 | `ChartSession.stage` | the drive's store | SessionAdded.stage |
+| 201 | `ChartSession.stage` | the drive's store | SessionAdded.stage_path |
 | 202 | `ChartSession.entry` | the drive's store | SessionAdded.entry |
 | 203 | `ChartSession.n` | the drive's store | SessionAdded.session |
 | 204 | `ChartSession.file` | a material | SessionAdded.declaration_file |
@@ -645,8 +646,8 @@ No row has a test of its own. That a state reads back is held by the fold's own 
 | 216 | `TraceHeld.ended` | worked out at the read | the time of the place's PlaceEnded |
 | 217 | `WaitHeld.span` | worked out at the read | the span id made from its WaitBegan or RoomWaitBegan |
 | 218 | `WaitHeld.stage` | worked out at the read | WaitBegan.stage, RoomWaitBegan.stage |
-| 219 | `WaitHeld.on` | worked out at the read | WaitBegan.on; the host for a RoomWaitBegan |
-| 220 | `WaitHeld.for_move` | worked out at the read | WaitBegan.move |
+| 219 | `WaitHeld.on` | worked out at the read | WaitBegan.waiting_on; the host for a RoomWaitBegan |
+| 220 | `WaitHeld.for_move` | worked out at the read | WaitBegan.awaited_move |
 | 221 | `WaitHeld.since` | worked out at the read | the time of its WaitBegan or RoomWaitBegan |
 | 223 | `WaitHeld.stalled` | worked out at the read | a WaitStalled of its wait |
 | 230 | `Waiting.on` | the drive's store | WaitBegan.awaited_move |
@@ -690,9 +691,9 @@ No row has a test of its own. That a state reads back is held by the fold's own 
 | 269 | `EndOf.Outlives.since` | the drive's store | WaitBegan.waiting_since_at |
 | 270 | `EndOf.Over.over` | the drive's store | PlaceEnded.outcome, .landed_revision |
 | 271 | `EndOf.Over.words` | the drive's store | PlaceEnded.reason |
-| 341 | `EndOf.Over.head` | the drive's store | PlaceEnded.kept_branch_head |
+| 341 | `EndOf.Over.head` | the drive's store | PlaceEnded.branch_head |
 | 272 | `EndOf.Nothing.words` | the drive's store | PlaceEnded.reason |
-| 273 | `EndOf.Nothing.head` | the drive's store | PlaceEnded.kept_branch_head |
+| 273 | `EndOf.Nothing.head` | the drive's store | PlaceEnded.branch_head |
 | 274 | `Phase.Over.over` | the drive's store | PlaceEnded.outcome, .landed_revision |
 | 275 | `Phase.Gone.over` | the drive's store | PlaceEnded.outcome, .landed_revision |
 | 276 | `Phase.Tidied.over` | the drive's store | PlaceEnded.outcome, .landed_revision |
@@ -739,7 +740,7 @@ No row has a test of its own. That a state reads back is held by the fold's own 
 | 317 | `UncarriedStart.at` | the drive's store | ConversationCarryFailed.at |
 | 318 | `UncarriedStart.words` | the drive's store | ConversationCarryFailed.reason |
 | 319 | `MoveDone.id` | the drive's store | MoveClaimed.move_id |
-| 320 | `MoveDone.taken` | the drive's store | MoveClaimed.place_changed; MoveApplied.move_id |
+| 320 | `MoveDone.taken` | the drive's store | MoveClaimed.is_applied; MoveApplied.move_id |
 | 321 | `MoveDone.words` | the drive's store | v1.MoveAnswered.words |
 | 322 | `HeldState.named_work` | the drive's store | WaitBegan.wait_id, .waiting_on (work); WaitEnded.wait_id |
 | 323 | `NamedWork.work` | the drive's store | WaitBegan.prerequisite |
@@ -763,12 +764,12 @@ What only this computer needs and no place holds is in events of the store of th
 
 ## The new events
 
-The forms are the cloud's, in the published set. Where a published form differs from these lists, the published one stands. The first list is version 10 of the schema `flume`, 71 events. The second is version 1 of a schema of its own, `flume-host-store`, 33 events, since its events never leave the computer and one of its types is a path. In the published set, `flume-host` is another thing: the messages of `flume host`'s socket.
+The forms are the cloud's, in the published set. Where a published form differs from these lists, the published one stands. The first list is version 10 of the schema `flume`, 70 events. The second is version 1 of a schema of its own, `flume-host-store`, 31 events, since its events never leave the computer and one of its types is a path. In the published set, `flume-host` is another thing: the messages of `flume host`'s socket.
 
 Every event is a closed object. Each event of the first list also holds, required:
 
 - `place_id: place_id`
-- `lease: lease?`, which in `WorkSaved` is never null
+- `lease: lease?`
 - `cause: cause_id`, the id of what it comes from
 - `at: time`, as decision 4 says
 
@@ -777,8 +778,6 @@ Each event of the second list holds `at: time` and `cause: cause_id`, and `place
 `?` marks a value that may be null. Each field is required all the same. `[x]` is a list of at most 500.
 
 Each event of a place, of every version, is kept whole in one table, `place_events`, and the fold reads it there. The launches, the ends, the runs and the questions have no tables of their own. A move, a live control, an offer and a lease have one each. Weir's read-only tables and its log are how Flume reads a store, and weir's commit alone checks and writes an event.
-
-Flume writes no `PromotionPolicyRaised` and no `WorkSaved`, which belong to the pieces that raise a policy and save work, and no `SubmissionUnread` and no `EntryPassedOver`, since the next look at the merge queue reads both again.
 
 ### Older forms
 
@@ -791,37 +790,37 @@ A drive whose store does not take version 10 can hold no launch: the launch is r
 | event | fields | skippable | what a reader gets wrong that passes over it |
 |---|---|---|---|
 | `ActStarted` | `act_id: act_id`, `kind: act_kind`, `stage: stage?`, `run_id: run_id?`, `limit_seconds: int`, `input_file: file?` | no | It takes the act as not begun, and starts it a second time. |
-| `ActEnded` | `act_id: act_id`, `outcome: act_result`, `external_message: text?` | no | It holds the act open for ever, and looks at the outside again at each start. |
+| `ActEnded` | `act_id: act_id`, `outcome: act_result`, `external_message: text?`, `result_file: file?` | no | It holds the act open for ever, and looks at the outside again at each start. |
+| `PlaceProblemFound` | `error_text: text?` | no | Its status does not say what went wrong. |
 | `ReadinessStepFinished` | `act_id: act_id`, `step: name`, `passed: bool`, `output_file: file?` | no | It shows a place whose setup failed as ready, and starts a stage in it. |
 | `WorktreeCreated` | `act_id: act_id`, `revision: revision` | no | It shows the place as still being made, and refuses each request of it. |
-| `RetryRequested` | `target: retry_target`, `stage: stage?`, `instructions: text?`, `prerequisites: [work]`, `forced: bool` | no | It cannot say why an agent was ended and a fresh run began. |
+| `RetryRequested` | `target: retry_target`, `stage: stage?`, `instructions: text?`, `prerequisites: [work]`, `requested_by: address?`, `forced: bool` | no | It cannot say why an agent was ended and a fresh run began. |
 | `StopRequested` | `run_id: run_id?`, `requested_by: address?`, `forced: bool` | no | It reads the agent's end as a loss, and reports the stage lost. |
-| `FinishRequested` | `run_id: run_id`, `instructions: text?`, `forced: bool` | no | It reads the conversation's end as a loss, and does not move the place on. |
-| `MoveClaimed` | `move_id: move_id`, `place_changed: bool` | no | It does a member's move a second time. |
+| `FinishRequested` | `run_id: run_id`, `instructions: text?`, `requested_by: address?`, `forced: bool` | no | It reads the conversation's end as a loss, and does not move the place on. |
+| `MoveClaimed` | `move_id: move_id`, `is_applied: bool` | no | It does a member's move a second time. |
 | `MoveApplied` | `move_id: move_id` | no | It answers a move that changed the place as not done. |
-| `PlaceEnded` | `launch_id: launch_id?`, `outcome: ended`, `landed_revision: revision?`, `kept_branch_head: revision?`, `reason: text?` | no | It shows finished work as live, and starts more of it. |
+| `PlaceEnded` | `launch_id: launch_id?`, `outcome: ended`, `landed_revision: revision?`, `branch_head: revision?`, `is_branch_kept: bool`, `had_nothing_to_land: bool`, `reason: text?` | no | It shows finished work as live, and starts more of it. |
 | `WorktreeRemoved` | `act_id: act_id` | no | It shows a worktree that is gone, and removes it again. |
 | `PlaceTidied` | none of its own | no | It keeps the place in the list of what stands on a host. |
-| `PlaceLaunched` | `launch_id: launch_id?`, `planned_work: planned_work?`, `intent: intent?`, `place_name: name`, `kind: name`, `repository: repository?`, `branch: place_branch`, `base_branch: branch`, `base_revision: revision`, `base_source: base_source`, `declared_by: declared_by`, `kind_source: kind_source`, `kind_file: file`, `template_file: file?`, `settings_file: file`, `params_file: file?`, `variable_names: [name]`, `stages: [stage]`, `uses_merge_queue: bool`, `binding: binding`, `brief: text?`, `mark: name?`, `recipients: [address]`, `recipients_source: recipients_source`, `role: address?`, `stream: name`, `stream_source: stream_source`, `stream_selector: selector?`, `stream_control: control_id?`, `priority: priority`, `priority_source: priority_source`, `priority_control: control_id?`, `promotion_policy: promotion_policy`, `stall_after_seconds: int`, `fix_kind: name?`, `fix_reference: fix_ref?`, `notes_reference: notes_ref?`, `claims_origin: name?`, `takes_base_after_landing: bool`, `delivery_key_random_part: token` | no | It does not know the place at all, and refuses each later event of it. |
+| `PlaceLaunched` | `launch_id: launch_id?`, `planned_work: planned_work?`, `intent: intent?`, `place_name: name`, `kind: name`, `repository: repository?`, `branch: place_branch`, `base_branch: branch`, `base_revision: revision`, `base_source: base_source`, `declared_by: declared_by`, `kind_source: kind_source`, `kind_file: file`, `template_file: file?`, `settings_file: file`, `params_file: file?`, `stages: [stage]`, `uses_merge_queue: bool`, `promotion_policy: promotion_policy`, `binding: binding`, `brief: text?`, `mark: name?`, `recipients: [address]`, `recipients_source: recipients_source`, `role: address?`, `stream: name`, `stream_source: stream_source`, `stream_selector: selector?`, `stream_control: control_id?`, `priority: priority`, `priority_source: priority_source`, `priority_control: control_id?`, `stall_after_seconds: int`, `fix_kind: name?`, `fix_reference: fix_ref?`, `notes_reference: notes_ref?`, `claims_origin: name?`, `takes_base_after_landing: bool`, `delivery_key_random_part: token` | no | It does not know the place at all, and refuses each later event of it. |
 | `PlacePriorityChanged` | `priority: priority`, `source: priority_source`, `control: control_id?` | no | It orders the queue by an old priority. |
-| `PromotionPolicyRaised` | `raised_by: address?` | no | It merges work that a caller asked to approve first. |
 | `PlaceStreamChanged` | `stream: name`, `source: stream_source`, `selector: selector?`, `control: control_id?` | no | It counts the place's next agent against the wrong stream. |
 | `BaseRevisionChanged` | `revision: revision`, `source: base_source` | no | It counts a stage's commits from the wrong commit. |
 | `CheckoutAdded` | `checkout_number: int`, `repository: repository?`, `base_branch: branch`, `binding: binding`, `revision: revision`, `source: base_source` | no | It shows a standing role's place without one of its repositories. |
 | `CheckoutMoved` | `checkout_number: int`, `revision: revision`, `source: base_source` | no | It shows an old revision for a repository that the role reads. |
 | `CheckoutMoveFailed` | `checkout_number: int`, `target_revision: revision?`, `reason: text` | yes | It does not say why a checkout is behind. Nothing is decided from it. |
-| `StageEntered` | `stage: stage`, `entry: int`, `recorded_item_count: int` | no | It gives a stage's second entry the runs of its first. |
-| `SessionAdded` | `stage: stage`, `entry: int`, `session: int`, `declaration_file: file` | no | It misses one of the agents that a stage's entry runs. |
+| `StageEntered` | `stage_path: stage`, `entry: int` | no | It gives a stage's second entry the runs of its first. |
+| `SessionAdded` | `stage_path: stage`, `entry: int`, `session: int`, `declaration_file: file` | no | It misses one of the agents that a stage's entry runs. |
 | `TransitionApplied` | `transition: transition_id`, `regions: [region_state]`, `counters: [counter]`, `returnable_states: [set_aside]` | no | It holds the statechart in an old state, and offers a decision that no longer stands. |
-| `DecisionAnswered` | `answer_id: name`, `region: name`, `answer: name`, `prerequisites: [work]`, `answered_by: address` | no | It asks a person again for a decision that they made. |
+| `DecisionAnswered` | `answer_id: transition_id`, `region: stage`, `answer: name`, `prerequisites: [work]`, `answered_by: address?` | no | It asks a person again for a decision that they made. |
 | `WorkSentBack` | `stage: stage?`, `sent_back_by: sent_back_source`, `sent_back_count: int`, `correction_needed: text?` | no | It counts too few rounds of fixes, and goes past the limit. |
-| `RoomWaitBegan` | `stage: stage`, `instructions: text`, `earlier_conversation: carry?`, `deliverable_baseline: counted?` | no | It shows a stage that waits for room as one that does nothing, and drops the conversation that it carries. |
+| `RoomWaitBegan` | `stage: stage`, `instructions: text?`, `earlier_conversation: carry?`, `deliverable_baseline: counted?` | no | It shows a stage that waits for room as one that does nothing, and drops the conversation that it carries. |
 | `RoomWaitEnded` | `stage: stage` | no | It keeps the stage in the line for room, and gives it room twice. |
 | `WaitBegan` | `wait_id: wait_id`, `waiting_on: wait_on`, `prerequisite: work?`, `question_id: question_id?`, `stage: stage?`, `run_id: run_id?`, `awaited_move: move?`, `waiting_since_at: time`, `reason: text?`, `agent_tasks: [own_task]`, `queue_entries: [entry]`, `contest: contest?`, `blocked_branch: blocked_branch?`, `round_start_boom_entry: int?`, `claims_origin: name?` | no | It shows a place that waits as one that does nothing, and cannot say on what it waits. |
-| `WaitChanged` | `wait_id: wait_id`, `reason: text?`, `unanswered_claim_count: int?`, `queue_entries: [entry]` | no | It names the wrong work as what the place waits on. |
+| `WaitChanged` | `wait_id: wait_id`, `reason: text?`, `unanswered_claim_count: int?`, `unanswered_claims: [string]`, `queue_entries: [entry]` | no | It names the wrong work as what the place waits on. |
 | `WaitEnded` | `wait_id: wait_id`, `prerequisite_end: work_end?`, `round_end_boom_entry: int?` | no | It shows a wait that is over, and does not move the place on. |
-| `StageRefused` | `stage: stage`, `unfilled_part: name?`, `missing_setting: name?`, `reason: text` | no | It tries a start again and again that cannot begin. |
-| `StageStarted` | `run_id: run_id`, `stage: stage`, `run_number: count`, `runs_command: bool`, `program: name`, `setting_sources: [setting_source]`, `start_file: file`, `pool: name?`, `account: name?`, `account_source: account_source?`, `branch_head: revision`, `recorded_item_count: int`, `deliverable_baseline: counted?`, `boom_entry: int?`, `instructions: text?`, `group: group?`, `allowed_addressees: [address]`, `earlier_conversation: conversation?`, `session_name: name?`, `session_source: session_source`, `label: name?`, `label_source: label_source?`, `stream: name`, `program_settings_status: own_settings` | no | It does not know the run, and starts a second agent for the stage. |
+| `StageRefused` | `stage: stage`, `unfilled_part: name?`, `is_setting_missing: bool`, `reason: text` | no | It tries a start again and again that cannot begin. |
+| `StageStarted` | `run_id: run_id`, `stage: stage`, `run_number: count`, `runs_command: bool`, `program: name`, `setting_sources: [setting_source]`, `start_file: file`, `pool: name?`, `account: name?`, `account_source: account_source?`, `branch_head: revision?`, `recorded_item_count: int`, `deliverable_baseline: counted?`, `boom_entry: int?`, `boom_entry_unread_reason: text?`, `instructions: text?`, `group: group?`, `allowed_addressees: [address]`, `earlier_conversation: conversation?`, `session_name: name?`, `session_source: session_source?`, `label: name?`, `label_source: label_source?`, `stream: name`, `program_settings_status: own_settings` | no | It does not know the run, and starts a second agent for the stage. |
 | `AgentOpened` | `act_id: act_id`, `run_id: run_id`, `resume: int` | no | It shows a start whose agent never opened. |
 | `PromptSent` | `run_id: run_id`, `resume: int`, `attempt: int`, `prompt_file: file`, `carried: bool` | no | It sends the prompt again. |
 | `PromptReceived` | `run_id: run_id`, `resume: int` | no | It reads the agent as one that never began. |
@@ -830,20 +829,19 @@ A drive whose store does not take version 10 can hold no launch: the launch is r
 | `AgentDialogOpened` | `run_id: run_id`, `dialog_file: file` | no | It does not say that the agent waits in a dialog. |
 | `AgentDialogClosed` | `run_id: run_id` | no | It says that the agent still waits in a dialog. |
 | `StageLimitPassed` | `run_id: run_id`, `limit_seconds: int` | yes | It does not mark a long run as long. Nothing is ended for it. |
-| `WorkSaved` | `branch_head: revision`, `stage: stage` | no | It offers an older commit to go on from. |
-| `StageStuck` | `run_id: run_id`, `quiet_since_at: time`, `reason: text?` | no | It shows a stage that needs its caller as one that works. |
+| `StageStuck` | `run_id: run_id`, `quiet_since_at: time`, `last_words_file: file?` | no | It shows a stage that needs its caller as one that works. |
 | `StageRecovered` | `run_id: run_id` | no | It shows a stage that works again as stuck. |
 | `StageStopped` | `run_id: run_id` | no | It shows a stopped stage as one that works. |
-| `StageEnded` | `run_id: run_id`, `stage: stage`, `end_number: count`, `outcome: outcome`, `branch_head: revision?`, `report_file: file?`, `closing_message: text?`, `stop_short_reason: needs?`, `addressee: address?`, `last_words_file: file?`, `undelivered_commits: [revision]`, `recorded_items_file: file?`, `group: group?`, `exit_code: int?`, `output_file: file?`, `settings_difference: settings_difference?`, `answer_count: int`, `runs_again: bool`, `claims_origin_without_round: name?` | no | It shows a finished run as working, and never starts the next stage. |
+| `StageEnded` | `run_id: run_id`, `stage: stage`, `end_number: count`, `outcome: outcome`, `branch_head: revision?`, `report_file: file?`, `closing_message: text?`, `stop_short_reason: needs?`, `addressee: address?`, `last_words_file: file?`, `undelivered_commits: [revision]`, `undelivered_commit_count: int`, `recorded_items_file: file?`, `group: group?`, `exit_code: int?`, `output_file: file?`, `settings_difference: settings_difference?`, `answer_count: int`, `claims_origin_without_round: name?`, `runs_again: bool` | no | It shows a finished run as working, and never starts the next stage. |
 | `StartSettingsDiffered` | `run_id: run_id`, `settings_difference: settings_difference` | no | It retries a start for ever that begins without its settings. |
 | `ConversationCarryFailed` | `run_id: run_id`, `reason: text` | no | It carries a conversation again that cannot be carried. |
-| `AccountChanged` | `changed_for: account_on`, `stage: stage?`, `pool: name`, `from_account: name`, `to_account: name`, `reason: account_why`, `conversation_carried: bool`, `usage_window: name?`, `account_full_until_at: time?` | yes | It does not say why an agent runs under another account. The start names the account. |
+| `AccountChanged` | `changed_for: account_on`, `stage: stage?`, `pool: name`, `from_account: name`, `to_account: name`, `reason: account_why`, `conversation_carried: bool?`, `usage_window: name?`, `account_full_until_at: time?` | yes | It does not say why an agent runs under another account. The start names the account. |
 | `SessionKeptOpen` | `run_id: run_id`, `until_at: time` | no | It refuses an answer that the open agent can take. |
 | `SessionIdled` | `run_id: run_id`, `quiet_since_at: time` | no | It counts the time to hibernate from the wrong moment. |
 | `SessionClosed` | `run_id: run_id`, `reason: closed_by`, `hibernation_reason: hibernated_by?` | no | It sends an answer to an agent that is gone. |
 | `StageHibernated` | `run_id: run_id`, `reason: hibernated_by` | no | It shows a kept conversation as lost. |
 | `StageResumed` | `run_id: run_id`, `resume: int`, `resumed_by: resumed_by`, `start_file: file` | no | It shows a conversation that works as one that sleeps, and resumes it twice. |
-| `AnswerReceived` | `question_id: question_id`, `run_id: run_id`, `delivery_method: answer_act`, `end_key: end_key?`, `answer_text: text`, `prerequisites: [work]`, `answered_by: address?`, `sent_at: time?`, `deliverable_baseline: counted` | no | It holds the stage as waiting on an answer that the agent has. |
+| `AnswerReceived` | `question_id: question_id`, `run_id: run_id`, `delivery_method: answer_act`, `end_key: end_key?`, `answer_text: text`, `prerequisites: [work]`, `answered_by: address?`, `sent_at: time?`, `deliverable_baseline: counted?` | no | It holds the stage as waiting on an answer that the agent has. |
 | `SubmissionRequested` | none of its own | no | It never hands the work to the merge queue. |
 | `SubmissionQueued` | `act_id: act_id`, `submission_number: int`, `queue_entry: entry_id?`, `queue_request_id: name?`, `previous_queue_entry: entry_id?` | no | It submits the same work again. |
 | `SubmissionBlocked` | `reason: text` | no | It does not say why finished work is not in the queue. |
@@ -857,8 +855,8 @@ A drive whose store does not take version 10 can hold no launch: the launch is r
 | `FixEnded` | `fix_number: int`, `outcome: fix_outcome`, `landed_revision: revision?`, `reason: text?` | no | It waits for ever on a fix that ended, and launches no other. |
 | `WaitLimitPassed` | `wait_id: wait_id` | no | It reports one long wait again and again. |
 | `RoleWakeFailed` | `role: address`, `reason: text` | yes | It does not say why a role was not started. The delivery still waits for the role. |
-| `RoleWoken` | `role: address` | yes | It shows a failed wake that a later wake put right. |
-| `QuestionAsked` | `question_id: question_id`, `question_key: question_key`, `stage: stage?`, `question_text: text?`, `answerer_kind: answered_by`, `addressee: address?`, `allowed_moves: [move]` | no | It does not show that anybody must act. |
+| `RoleWakeFailureEnded` | `role: address` | yes | It shows a wake as failed that is over. |
+| `QuestionAsked` | `question_id: question_id`, `question_key: question_key`, `stage: stage?`, `region_state: region_state?`, `question_text: text?`, `answerer_kind: answered_by?`, `addressee: address?`, `allowed_moves: [move]` | no | It does not show that anybody must act. |
 | `QuestionAnswered` | `question_id: question_id`, `answer_text: text`, `prerequisites: [work]`, `answered_by: address?` | no | It shows a question that was answered as open, and asks again. |
 | `WaitStalled` | `wait_id: wait_id`, `question_id: question_id?`, `answerer: address?`, `answerer_unknown_reason: text?` | no | It reports one stalled move again and again. |
 
@@ -868,7 +866,7 @@ A drive whose store does not take version 10 can hold no launch: the launch is r
 
 | event | fields | skippable | what a reader gets wrong that passes over it |
 |---|---|---|---|
-| `PlaceRegistered` | `place: place_id`, `drive: name`, `path: host_path`, `repository_path: host_path`, `location_path: host_path` | no | No command on this computer finds the place, and after a restart the store of its drive may stay closed. |
+| `PlaceRegistered` | `place: place_id`, `drive_id: name`, `path: host_path`, `repository_path: host_path`, `location_path: host_path` | no | No command on this computer finds the place, and after a restart the store of its drive may stay closed. |
 | `PlaceUnregistered` | `place: place_id` | no | It lists a folder that is gone. |
 | `CheckoutRegistered` | `place: place_id`, `checkout: int`, `repository_path: host_path`, `folder_path: host_path` | no | A tidy leaves the folder behind. |
 | `CluesShown` | `place: place_id`, `clues: words` | yes | It shows the same line once more. |
@@ -880,25 +878,23 @@ A drive whose store does not take version 10 can hold no launch: the launch is r
 | `ProcessTrackingEnded` | `place: place_id`, `run_id: run_id`, `resume: int` | no | It looks for processes that are gone. |
 | `AgentRead` | `place: place_id`, `run_id: run_id`, `resume: int`, `exited: exit?`, `quiet_since_at: time?`, `asking_since_at: time?`, `waiting_since_at: time?`, `unread_since_at: time?`, `own_work_since_at: time?`, `unanswered_since_at: time?`, `outlives_since_at: time?`, `ended_quiet_at: time?` | no | After a restart it counts an agent's quiet time from nothing. |
 | `StageOrdered` | `place: place_id`, `stage: stage`, `order: int` | no | It starts what came last before what came first. |
-| `ConversationProcessesRead` | `place: place_id`, `stage: stage`, `processes: [process]`, `unread_words: words?`, `left: process?` | no | It carries a conversation that a person still uses. |
+| `ConversationProcessesRead` | `place: place_id`, `stage: stage`, `processes: [process]`, `unread_words: words?` | no | It carries a conversation that a person still uses. |
 | `ScreenRead` | `place: place_id`, `run_id: run_id`, `screen_file: file`, `end: count?` | yes | Status cannot show the last screen of an agent that never began. |
-| `AgentLeft` | `place: place_id`, `run_id: run_id`, `end: count?`, `process: process?` | no | It leaves an agent alone in its pane, which nobody ends. |
-| `SubmissionUnread` | `place: place_id`, `of: landing_of`, `words: words` | yes | It does not say that the queue did not answer. The next settle asks again. |
-| `EntryPassedOver` | `place: place_id`, `entry: entry_id`, `words: words` | yes | It reads an entry again that is not the place's. |
+| `AgentLeft` | `place: place_id`, `run_id: run_id`, `end: count?` | no | It leaves an agent alone in its pane, which nobody ends. |
 | `AccountRead` | `pool: name`, `account: name`, `program: name`, `session: name?`, `windows: [usage_window]`, `taken_at: time` | no | It picks an account by an old reading. |
-| `AccountSpent` | `pool: name`, `account: name`, `until_at: time`, `words: words?`, `window: name?`, `reset_read: bool`, `again: bool` | no | It starts an agent on an account that has no room. |
+| `AccountSpent` | `pool: name`, `account: name`, `until_at: time`, `words: words?`, `window: name?`, `reset_source: reset_source`, `again: bool` | no | It starts an agent on an account that has no room. |
 | `BranchKept` | `repository_path: host_path`, `branch: branch`, `kind: kind`, `name: name`, `head: revision` | no | A new launch of the name makes a second branch beside the kept one. |
 | `BranchReleased` | `repository_path: host_path`, `branch: branch` | no | It takes up a branch that is gone. |
 | `WatchStarted` | `limit_seconds: int`, `by: process?` | no | It says that nobody watches the host. |
 | `WatchFinished` | none of its own | no | It waits out the limit of a watch that ended. |
-| `StreamPaused` | `drive: name`, `stream: name`, `control: control_id` | no | It starts agents on a paused stream. |
-| `StreamDrained` | `drive: name`, `stream: name`, `control: control_id` | no | It starts agents on a stream that is to run empty. |
-| `StreamResumed` | `drive: name`, `stream: name`, `control: control_id` | no | It starts nothing on a stream that was let go. |
-| `OriginAdded` | `drive: name`, `profile: name`, `origin: name`, `address: repository?`, `repository_path: host_path`, `path: host_path`, `kind: kind`, `source: name`, `declaration_file: file?`, `launched_name: name`, `stem: name`, `base: branch`, `priority: priority`, `recipients: [address]`, `intent: name?` | no | A person's notes on the work launch nothing. |
-| `NotesRead` | `drive: name`, `profile: name`, `position: int?`, `unread_words: words?` | no | It reads notes again that it acted on. |
-| `NotesLaunchOwed` | `drive: name`, `entry: int`, `origin: name`, `name: name`, `person: address`, `notes_file: file` | no | A person's notes are lost at a restart. |
-| `NotesLaunchEnded` | `drive: name`, `entry: int`, `origin: name`, `name: name`, `refused_words: words?` | no | It launches the same notes again. |
-| `RepositoriesChanged` | `drive: name`, `repositories: [repository]` | no | It offers a drive's work no repository. |
+| `StreamPaused` | `drive_id: name`, `stream: name`, `control: control_id` | no | It starts agents on a paused stream. |
+| `StreamDrained` | `drive_id: name`, `stream: name`, `control: control_id` | no | It starts agents on a stream that is to run empty. |
+| `StreamResumed` | `drive_id: name`, `stream: name`, `control: control_id` | no | It starts nothing on a stream that was let go. |
+| `OriginAdded` | `drive_id: name`, `profile: name`, `origin: name`, `address: repository?`, `repository_path: host_path`, `place_path: host_path`, `kind: kind`, `source: name`, `declaration_file: file?`, `launched_name: name`, `stem: name`, `base: branch`, `priority: priority`, `recipients: [address]`, `intent: name?` | no | A person's notes on the work launch nothing. |
+| `NotesRead` | `drive_id: name`, `profile: name`, `position: int?`, `unread_words: words?` | no | It reads notes again that it acted on. |
+| `NotesLaunchOwed` | `drive_id: name`, `entry: int`, `origin: name`, `name: name`, `person: address`, `notes_file: file` | no | A person's notes are lost at a restart. |
+| `NotesLaunchEnded` | `drive_id: name`, `entry: int`, `name: name`, `refused_words: words?`, `origin: name` | no | It launches the same notes again. |
+| `RepositoriesChanged` | `drive_id: name`, `repositories: [repository]` | no | It offers a drive's work no repository. |
 | `TerminalRecordChanged` | `terminal: name`, `key: name`, `record_file: file` | no | A tidy leaves tabs and panes that Flume made. |
 | `TerminalRecordRemoved` | `terminal: name`, `key: name` | no | It closes a tab that is gone. |
 
@@ -921,7 +917,7 @@ An event is for what Flume decides from, and only the telemetry reads a span. So
 | `answered_by` | one of `person`, `agent` | drive |
 | `base_source` | one of `merge_queue`, `origin`, `no_origin`, `origin_lacks` | drive |
 | `binding` | object: `place: name?`, `change: name?`, `merge_queue: name?`, `claims: name?` | drive |
-| `blocked_branch` | object of `branch: branch`, `check: name`, `path: text` | drive |
+| `blocked_branch` | object: `branch: branch`, `check: string`, `path: text` | drive |
 | `bool` | true or false | both |
 | `branch` | string, 1 to 300, `^[^/\r\n][^\r\n]*$`; in the store of the host `^[^\r\n]+$` | both |
 | `carry` | object: `run_id: run_id`, `resume: int`, `reason: carry_cause`, `conversation_carried: bool`, `carry_failure_reason: text?`, `resumed_by: resumed_by?` | drive |
@@ -932,14 +928,15 @@ An event is for what Flume decides from, and only the telemetry reads a span. So
 | `control_id` | string, 1 to 64, `^[A-Za-z0-9_-]+$` | both |
 | `conversation` | object: `run_number: count`, `reason: carry_cause`, `conversation_carried: bool`, `carry_failure_reason: text?` | drive |
 | `count` | integer, 1 to 9007199254740991 | drive |
-| `counted` | object: `run_number: count`, `started_at: time`, `branch_head: revision`, `recorded_item_count: int`, `boom_entry: int?` | drive |
+| `counted` | object: `run_number: count`, `started_at: time`, `branch_head: revision?`, `recorded_item_count: int`, `boom_entry: int?`, `boom_entry_unread_reason: text?` | drive |
 | `counter` | object: `name: name`, `value: int` | drive |
 | `declared_by` | one of `launch`, `repository`, `flume`, `host` | drive |
 | `end_key` | string, 1 to 400, `^[^/\r\n][^\r\n]*$` | drive |
 | `ended` | one of `landed`, `dropped`, `done`, `refused` | drive |
 | `entry` | object: `id: entry_id`, `branch: branch?` | drive |
 | `entry_id` | string, 1 to 64, `^[^/\r\n][^\r\n]*$`; in the store of the host `^[^\r\n]+$` | both |
-| `exit` | object: `code: int?`, `signal: int?`, `gone: bool`, `at: time` | computer |
+| `exit_kind` | one of `code`, `signal`, `ended`, `gone`, `lapsed`, `never_opened`, `never_renewed`, `rebooted` | computer |
+| `exit` | object: `code: int?`, `signal: int?`, `kind: exit_kind`, `at: time` | computer |
 | `file` | string, `^[0-9a-f]{64}$` | both |
 | `fix_cause` | object: `kind: fix_cause_kind`, `branch_head: revision?`, `base_revision: revision?`, `queue_entry: entry_id?` | drive |
 | `fix_cause_kind` | one of `forecast`, `submission_failed`, `submission_conflicted`, `take_conflicted`, `take_failed` | drive |
@@ -950,14 +947,14 @@ An event is for what Flume decides from, and only the telemetry reads a span. So
 | `hibernated_by` | one of `idle`, `caller`, `kept_open`, `round` | drive |
 | `host_path` | string, 1 to 4096, `^/` | computer |
 | `int` | integer, 0 to 9007199254740991 | both |
-| `intent` | object: `name: name`, `digest: file` | drive |
+| `intent` | object: `name: name`, `digest: file?` | drive |
 | `kind` | string, 1 to 300, `^[^/\r\n][^\r\n]*$`; in the store of the host `^[^\r\n]+$` | both |
 | `kind_source` | object: `identity: kind`, `source: name`, `revision: revision?`, `hash: file?` | drive |
 | `label_source` | one of `host_repository_kind`, `host_kind`, `host_repository`, `kind` | drive |
-| `landing_of` | one of `submission`, `take` | both |
+| `landing_of` | one of `submission`, `take` | drive |
 | `launch_id` | string, 1 to 64, `^[A-Za-z0-9_-]+$` | drive |
 | `lease` | object: `launch_id: launch_id`, `lease_number: count` | drive |
-| `move` | one of `answer`, `retry`, `drop` | both |
+| `move` | one of `answer`, `retry`, `drop` | drive |
 | `move_id` | string, `^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$` | drive |
 | `name` | string, 1 to 200, `^[^/\r\n][^\r\n]*$`; in the store of the host `^[^\r\n]+$` | both |
 | `needs` | one of `needs_answer`, `found_work` | drive |
@@ -976,10 +973,11 @@ An event is for what Flume decides from, and only the telemetry reads a span. So
 | `promotion_policy` | one of `auto`, `manual` | drive |
 | `question_id` | string, `^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$` | drive |
 | `question_key` | string, 1 to 400, `^[^/\r\n][^\r\n]*$` | drive |
-| `recipients_from` | one of `launch`, `environment`, `session`, `answerer`, `standing`, `base_place`, `role_run` | drive |
+| `recipients_from` | one of `launch`, `environment`, `session`, `answerer`, `standing`, `base_place`, `role_run`, `place_agent` | drive |
 | `recipients_source` | object: `source_kind: recipients_from`, `standing_agent: name?`, `address_source: name?` | drive |
-| `region_state` | object: `region: name`, `state: name`, `entered_at: time` | drive |
+| `region_state` | object: `region: stage`, `state: stage`, `entered_at: time` | drive |
 | `repository` | string, 1 to 200, `^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+$` | both |
+| `reset_source` | one of `program`, `usage_reading`, `guess` | computer |
 | `resumed_by` | one of `caller`, `message`, `answer`, `delivery`, `round` | drive |
 | `retry_target` | one of `current`, `stage`, `submission` | drive |
 | `revision` | string, `^([0-9a-f]{40}\|[0-9a-f]{64})$` | both |
@@ -987,20 +985,20 @@ An event is for what Flume decides from, and only the telemetry reads a span. So
 | `selector` | object: `repository: name?`, `kind: kind?` | drive |
 | `sent_back_source` | one of `submission`, `found_work`, `decision` | drive |
 | `session_source` | one of `launch`, `stream_stage`, `stream_kind`, `stream`, `stream_name`, `own`, `role` | drive |
-| `set_aside` | object: `region: name`, `inner: name`, `state: name` | drive |
+| `set_aside` | object: `region: stage`, `inner: stage`, `state: stage` | drive |
 | `setting_source` | object: `setting: name`, `source: name` | drive |
 | `settings_difference` | object: `missing_variables: [name]`, `differing_variables: [name]`, `program_differs: bool`, `session_differs: bool`, `process_differs: bool`, `actual_mode: name?` | drive |
 | `soak_time` | string, 2 to 20, `^[1-9][0-9]*[smhdw]$` | drive |
-| `stage` | string, 1 to 300, `^[^/\r\n][^\r\n]*$`; in the store of the host `^[^\r\n]+$` | both |
+| `stage` | string, 1 to 400, `^[^/\r\n][^\r\n]*$`; in the store of the host `^[^\r\n]+$` | both |
 | `stream_source` | one of `launch`, `intent`, `host_repository_kind`, `host_repository`, `host_kind`, `drive`, `default`, `move` | drive |
 | `text` | object: `text: words`, `full_text_file: file?` | drive |
 | `time` | RFC 3339 date-time (`format: date-time`) | both |
 | `token` | string, 1 to 64, `^[^/\r\n][^\r\n]*$` | drive |
-| `transition_id` | string, 1 to 200, `^[^/\r\n][^\r\n]*$` | drive |
+| `transition_id` | string, 1 to 400, `^[^/\r\n][^\r\n]*$` | drive |
 | `usage_window` | object: `name: name`, `used_percent: int`, `resets_at: time?` | computer |
-| `verdict` | one of `landed`, `failed`, `conflict`, `withdrawn`, `refused` | drive |
+| `verdict` | one of `landed`, `failed`, `conflict`, `withdrawn`, `refused`, `no_record` | drive |
 | `wait_id` | string, `^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$` | drive |
-| `wait_on` | one of `person`, `agent`, `work`, `merge_queue`, `round`, `stop` | drive |
+| `wait_on` | one of `person`, `agent`, `work`, `agent_tasks`, `places_on_branch`, `merge_queue`, `round`, `stop` | drive |
 | `words` | string, 0 to 8000 | both |
 | `work` | object: `place_id: place_id?`, `repository: repository?`, `name: name`, `channel: name?`, `installation: name?`, `soak_time: soak_time?` | drive |
 | `work_end` | object: `outcome: work_result`, `landed_revision: revision?`, `version: name?` | drive |
