@@ -1173,7 +1173,7 @@ impl Opened {
         let build = self.reads(build);
         Arc::new(move || {
             let core = build()?;
-            Ok(match opened.queues.any() {
+            Ok(match opened.queues.serves() {
                 true => core.with_turns(opened.queues.clone()),
                 false => core,
             })
@@ -2251,6 +2251,8 @@ pub async fn serves<Q: Subscribes>(
     // commit that a store takes moves `changed`.
     let changed = opened.changed.clone();
     let following = changed.subscribe();
+    // Before any core is built, so none changes a place beside its queue.
+    opened.queues.serve();
     let keeps = DriveLead::new(
         build.clone(),
         folders.clone(),
@@ -5470,6 +5472,32 @@ mod tests {
             Ok(world.drive.clone() as Arc<dyn DriveStore>),
         );
         opened.cores(world_cores(world))
+    }
+
+    /// Once flume host decides its places in their queues, a place whose
+    /// drive's queues are not open changes in no way, by an engine built
+    /// before they open too.
+    #[test]
+    fn no_place_changes_beside_its_queue() {
+        use flume_conformance::engine::world::{launch, World};
+        let world = Arc::new(World::new());
+        let opened = Arc::new(Opened::default());
+        opened.fill_host(world.drives.host());
+        let local = world.drive.clone() as Arc<dyn DriveStore>;
+        opened.fill(flume_core::drive::LOCAL_DRIVE, Ok(local));
+        let cores = opened.cores(world_cores(&world));
+        let launched = cores()
+            .expect("a core")
+            .launch(&launch("fix", "one", Some("x")));
+        assert!(launched.refusal().is_none(), "{launched:?}");
+        let before = world.drive.events().len();
+
+        opened.queues.serve();
+        let place = World::id("fix", "one");
+        let dropped = cores().expect("a core").drop_place(&place, true);
+        let refused = dropped.refusal().unwrap_or_default().to_string();
+        assert!(refused.contains("is not open"), "the drop: {dropped:?}");
+        assert_eq!(world.drive.events().len(), before, "the events after it");
     }
 
     /// A fix launched by `cores` while the world's fake merge queue refused

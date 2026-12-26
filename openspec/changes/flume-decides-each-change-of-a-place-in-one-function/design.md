@@ -145,6 +145,8 @@ How a place goes is asked of its queue too, in `machine/going.rs`:
 
 A write beside the queue is allowed only where no place stands, which is before its first event and after its last:
 
+From `flume host`'s start each of its engines asks the queues. A place whose drive's queues are not open changes in no way: the asker hears that the store is not open.
+
 | write | why it can be beside |
 |---|---|
 | a launch | The place has no turn before it. The launch holds the lock over its path to the end. It leaves what it made in memory before it commits, so the first turn finds that state, and it never replaces a later turn's. The queue then takes up the act `create_place`, so its limit counts. |

@@ -23,6 +23,7 @@ use flume_seams::{host_store, Event};
 use livestore_schema::EventInput;
 use serde_json::Value;
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tokio::runtime::Handle;
@@ -207,6 +208,8 @@ struct Open {
 pub struct PlaceQueues {
     drives: Mutex<BTreeMap<String, Open>>,
     runtime: Mutex<Option<Handle>>,
+    /// Whether flume host decides its places here.
+    serves: AtomicBool,
 }
 
 impl PlaceQueues {
@@ -252,16 +255,19 @@ impl PlaceQueues {
         *self.runtime.lock().unwrap_or_else(PoisonError::into_inner) = Some(Handle::current());
         let mut drives = self.drives.lock().unwrap_or_else(PoisonError::into_inner);
         drives.insert(drive.to_string(), Open { queues, tasks });
+        self.serve();
         Ok(())
     }
 
-    /// Whether any store's queues are open.
-    pub fn any(&self) -> bool {
-        !self
-            .drives
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .is_empty()
+    /// flume host decides each place here from now on: one whose drive's
+    /// queues are not open changes in no way.
+    pub fn serve(&self) {
+        self.serves.store(true, Ordering::Relaxed);
+    }
+
+    /// Whether flume host decides its places here.
+    pub fn serves(&self) -> bool {
+        self.serves.load(Ordering::Relaxed)
     }
 
     /// Ends the queues of `drive`, whose store shuts after them. It waits for
