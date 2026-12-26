@@ -3,7 +3,7 @@
 //! is there for.
 
 use super::forms::{Forms, Says};
-use super::{now, own};
+use super::{now, own, reads};
 use crate::real_stores::RealStores;
 use flume_conformance::engine::world::{launch, launched, World};
 use flume_core::machine::words::Known;
@@ -105,6 +105,10 @@ pub const NEVER: &[Never] = &[
     // An end's key has a stage's name, at most 300 characters, and 30 more.
     never("AnswerReceived", "/end_key", &["largest"]),
     never("QuestionAsked", "/question_key", &["largest"]),
+    // A region's or a state's path has at most 300 characters (launch.rs,
+    // `chart_runs`), and the key has the region's with a number behind it.
+    never("QuestionAsked", "/region_state/region", &["largest"]),
+    never("QuestionAsked", "/region_state/state", &["largest"]),
     // changes.rs, `questions`: at most the three moves.
     never("QuestionAsked", "/allowed_moves", &["empty", "largest"]),
     // A place that stands changes its priority by its caller or a control,
@@ -124,8 +128,10 @@ pub const NEVER: &[Never] = &[
     never("WaitChanged", "/queue_entries/*", &[]),
     never("WaitChanged", "/unanswered_claim_count", &["empty"]),
     // changes.rs, `waits`: a stall names the answerer and no more.
-    never("WaitStalled", "/question_id", &["given"]),
-    never("WaitStalled", "/answerer_unknown_reason", &["given", "largest"]),
+    never("WaitStalled", "/question_id", &["empty"]),
+    never("WaitStalled", "/answerer_unknown_reason", &["largest"]),
+    // changes.rs: each problem has its words.
+    never("PlaceProblemFound", "/error_text", &["empty"]),
     never("AgentRead", "/exited/kind", &["signal"]),
     never("AgentRead", "/exited/signal", &["given"]),
     never("AgentLeft", "/end", &["empty"]),
@@ -835,9 +841,16 @@ fn place(t: &mut Table) {
 
     t.event = "ActEnded";
     t.launch("/outcome", kind("done"), FRESH, |_| {});
-    t.turn("/outcome", kind("failed"), BEGUN, |h| h.failures.push("it did not close".into()));
     t.launch("/external_message", Empty, FRESH, |_| {});
-    t.text("/external_message", BEGUN, |h, s| h.failures.push(s));
+    t.text("/external_message", OVER, |h, reason| {
+        h.phase = Phase::Over { over: Over::Dropped, kept: Some(Kept::Unreadable { reason }) };
+        h.asks.push(CallerAsk::Ended(PlaceAct::Remove));
+    });
+    t.launch("/result_file", Empty, FRESH, |_| {});
+    t.turn("/result_file", Given, OVER, |h| {
+        h.phase = Phase::Over { over: Over::Dropped, kept: Some(Kept::AgentLive { identity: "acme/c/code/1".into() }) };
+        h.asks.push(CallerAsk::Ended(PlaceAct::Remove));
+    });
     let step = "a path /repositories/acme/setup.sh in it";
     for (what, kept) in [
         (" of a teardown", Kept::Teardown { step: "./teardown".into(), words: step.into() }),
@@ -852,6 +865,9 @@ fn place(t: &mut Table) {
         });
         case.what = what;
     }
+
+    t.event = "PlaceProblemFound";
+    t.text("/error_text", BEGUN, |h, s| h.failures.push(s));
 
     t.event = "ReadinessStepFinished";
     let readied = |h: &mut HeldState, step: String, words: String| {
@@ -880,8 +896,31 @@ fn place(t: &mut Table) {
     t.turn("/outcome", kind("dropped"), FRESH, over(Over::Dropped, None, None));
     t.turn("/outcome", kind("done"), FRESH, over(Over::Done, None, None));
     t.act("/outcome", kind("refused"), |real, place| real.engine().let_go_as_refused(place, "it was not made")).ends = true;
+    // A host's won take that it refused before its place was launched has its
+    // end alone (offers.rs, `refused_take`).
+    t.act("/outcome", kind("refused"), |real, _| {
+        let place = "0f".repeat(16);
+        real.engine().refused_offer("acme/atlas", &place, "lch-1", "its kind does not read")?;
+        reads(place);
+        Ok(())
+    })
+    .what = " of an offer that never became a place";
+    // A caller's forced drop of a place whose events do not read here
+    // (unread.rs).
+    let unread = t.act("/outcome", kind("dropped"), |real, place| {
+        real.world.store.files.remove(place);
+        let answer = real.restarted().drop_place(place, true);
+        answer.refusal().map_or(Ok(()), |why| Err(why.to_string()))
+    });
+    unread.ends = true;
+    unread.what = " by force, of a place that does not read";
     t.turn("/landed_revision", Empty, FRESH, over(Over::Dropped, None, None));
     t.turn("/landed_revision", Given, FRESH, over(landed(), None, None));
+    let keeps = t.turn("/branch_head", Given, FRESH, |h| {
+        h.phase = Phase::Over { over: Over::Landed { commit: commit(6) }, kept: None };
+        h.asks.push(CallerAsk::BranchKept(commit(1)));
+    });
+    keeps.what = " of a place that landed with its branch kept";
     t.turn("/branch_head", Empty, FRESH, over(Over::Dropped, some("no more"), None));
     t.turn("/branch_head", Given, FRESH, over(Over::Dropped, some("no more"), Some(commit(1))));
     t.turn("/reason", Empty, FRESH, over(Over::Dropped, None, None));
@@ -1122,6 +1161,11 @@ fn waits(t: &mut Table) {
     };
     t.turn("/deliverable_baseline", Empty, FRESH, waits_for_room);
     t.turn("/deliverable_baseline", Given, FRESH, move |h| counts(h, None));
+    t.turn("/deliverable_baseline/branch_head", Empty, FRESH, |h| {
+        waits_for_room(h);
+        stage(h).counts = Some(Counted { head: Revision::unread(), ..counted(None) });
+    });
+    t.turn("/deliverable_baseline/branch_head", Given, FRESH, move |h| counts(h, None));
     t.turn("/deliverable_baseline/boom_entry", Empty, FRESH, move |h| counts(h, None));
     t.turn("/deliverable_baseline/boom_entry", Given, FRESH, move |h| counts(h, Some(BoomEntry::Read { entry: 5 })));
     t.turn("/deliverable_baseline/boom_entry_unread_reason", Empty, FRESH, move |h| counts(h, None));
@@ -1249,18 +1293,20 @@ fn waits(t: &mut Table) {
     t.event = "WaitLimitPassed";
     t.turn("", Written, BEGUN, move |h| unread(h, names(1)));
     t.event = "WaitStalled";
-    let stalls = |h: &mut HeldState, answerer: Option<String>| {
+    let stalled = |h: &mut HeldState, answerer: Option<String>, answerer_read: bool| {
         let waiting = h.waiting.as_mut().expect("the place waits");
         waiting.stalled = true;
         let (since, words) = (waiting.on.since.expect("since when"), waiting.on.move_words());
         let of = &h.ends[0].of;
         let stop_short = StopShortWaited { words: some("which one?"), needs: Some(StopKind::NeedsAnswer), key: of.end_key(), addressee: None };
-        h.ends.push(end(EndOf::Stall { since, waiting: words, answerer, stop_short: Some(Box::new(stop_short)), answerer_read: true }));
+        h.ends.push(end(EndOf::Stall { since, waiting: words, answerer, stop_short: Some(Box::new(stop_short)), answerer_read }));
     };
-    t.turn("/question_id", Empty, SHORT, move |h| stalls(h, None));
+    let stalls = move |h: &mut HeldState, answerer: Option<String>| stalled(h, answerer, true);
+    t.turn("/question_id", Given, SHORT, move |h| stalls(h, None));
     t.turn("/answerer", Empty, SHORT, move |h| stalls(h, None));
     t.text("/answerer", SHORT, move |h, s| stalls(h, Some(s)));
     t.turn("/answerer_unknown_reason", Empty, SHORT, move |h| stalls(h, None));
+    t.turn("/answerer_unknown_reason", Given, SHORT, move |h| stalled(h, None, false));
 }
 
 fn starts(t: &mut Table) {
@@ -1290,6 +1336,8 @@ fn starts(t: &mut Table) {
     };
     t.launch("/deliverable_baseline", Empty, BEGUN, move |h| counts(h, None));
     t.launch("/deliverable_baseline", Given, BEGUN, move |h| counts(h, Some(counted(None))));
+    t.launch("/deliverable_baseline/branch_head", Empty, BEGUN, move |h| counts(h, Some(Counted { head: Revision::unread(), ..counted(None) })));
+    t.launch("/deliverable_baseline/branch_head", Given, BEGUN, move |h| counts(h, Some(counted(None))));
     t.launch("/deliverable_baseline/boom_entry", Empty, BEGUN, move |h| counts(h, Some(counted(None))));
     t.launch("/deliverable_baseline/boom_entry", Given, BEGUN, move |h| counts(h, Some(counted(Some(BoomEntry::Read { entry: 5 })))));
     t.launch("/deliverable_baseline/boom_entry_unread_reason", Empty, BEGUN, move |h| counts(h, Some(counted(None))));
@@ -1658,7 +1706,7 @@ fn asks(t: &mut Table) {
         stage.end = None;
     };
     let retried = |h: &mut HeldState| {
-        h.asks.push(CallerAsk::Retry { stage: Some(0), words: some("this one"), forced: false });
+        h.asks.push(CallerAsk::Retry { stage: Some(0), words: some("this one"), by: None, forced: false });
         h.ends[0].answer = Some(AnswerHeld { words: "this one".into(), act: Act::Retry, at: now(), session: None, by: None, key: None });
         let stage = stage(h);
         stage.untaken = Some(Untaken { question: some("which one?"), words: some("this one") });
@@ -1677,6 +1725,11 @@ fn asks(t: &mut Table) {
     t.text("/answered_by", SHORT, move |h, s| answers(h, "this".into(), Some(s), true, None));
     t.turn("/sent_at", Empty, SHORT, retried);
     t.turn("/sent_at", Given, SHORT, move |h| answers(h, "this".into(), None, true, None));
+    t.turn("/deliverable_baseline/branch_head", Empty, SHORT, move |h| {
+        answers(h, "this".into(), None, true, None);
+        start(h).asked.as_mut().expect("its ask").head = Revision::unread();
+    });
+    t.turn("/deliverable_baseline/branch_head", Given, SHORT, move |h| answers(h, "this".into(), None, true, None));
     t.turn("/deliverable_baseline/boom_entry", Empty, SHORT, move |h| answers(h, "this".into(), None, true, None));
     t.turn("/deliverable_baseline/boom_entry", Given, SHORT, move |h| answers(h, "this".into(), None, true, Some(BoomEntry::Read { entry: 5 })));
     t.turn("/deliverable_baseline/boom_entry_unread_reason", Empty, SHORT, move |h| answers(h, "this".into(), None, true, None));
@@ -1694,6 +1747,12 @@ fn asks(t: &mut Table) {
     };
     t.turn("/stage", Empty, SUBMITTED, |h| h.submission.waiting = some("the merge queue withdrew it"));
     t.text_of_launch("/stage", BEGUN, renamed, stops_short);
+    t.turn("/region_state", Empty, BEGUN, stops_short);
+    let decides = |h: &mut HeldState, region: String, state: String| {
+        let decision = DecisionHeld { region, state, kind: "approve".into(), answers: vec!["yes".into()], shows: vec![], since: Some(now()) };
+        h.chart.as_mut().expect("a chart").decisions.push(decision);
+    };
+    t.turn("/region_state", Given, CHART, move |h| decides(h, "r".into(), "asks".into()));
     t.turn("/question_text", Empty, BEGUN, move |h| asked(h, None, None));
     t.text("/question_text", BEGUN, move |h, s| asked(h, Some(s), None));
     t.turn("/answerer_kind", word("person"), BEGUN, stops_short);
@@ -1704,14 +1763,14 @@ fn asks(t: &mut Table) {
 
     t.event = "RetryRequested";
     let retry = |h: &mut HeldState, words: Option<String>| {
-        h.asks.push(CallerAsk::Retry { stage: Some(0), words: words.clone(), forced: true });
+        h.asks.push(CallerAsk::Retry { stage: Some(0), words: words.clone(), by: None, forced: true });
         let stage = stage(h);
         stage.untaken = words.map(|words| Untaken { question: None, words: Some(words) });
         stage.state = StageState::NotReached;
         h.current = Some(0);
     };
     let resubmits = |h: &mut HeldState| {
-        h.asks.push(CallerAsk::Retry { stage: None, words: None, forced: false });
+        h.asks.push(CallerAsk::Retry { stage: None, words: None, by: None, forced: false });
         h.submission.due = true;
     };
     t.turn("/target", word("stage"), BEGUN, move |h| retry(h, None));
@@ -1720,6 +1779,11 @@ fn asks(t: &mut Table) {
     t.text_of_launch("/stage", BEGUN, renamed, move |h| retry(h, None));
     t.turn("/instructions", Empty, BEGUN, move |h| retry(h, None));
     t.text("/instructions", BEGUN, move |h, s| retry(h, Some(s)));
+    t.turn("/requested_by", Empty, FRESH, resubmits);
+    t.text("/requested_by", FRESH, |h, s| {
+        h.asks.push(CallerAsk::Retry { stage: None, words: None, by: Some(s), forced: false });
+        h.submission.due = true;
+    });
 
     t.event = "StopRequested";
     let stop = |h: &mut HeldState, stage: Option<usize>, by: Option<String>| h.asks.push(CallerAsk::Stop { stage, by, forced: true });
@@ -1728,9 +1792,11 @@ fn asks(t: &mut Table) {
     t.turn("/requested_by", Empty, BEGUN, move |h| stop(h, Some(0), None));
     t.text("/requested_by", BEGUN, move |h, s| stop(h, Some(0), Some(s)));
     t.event = "FinishRequested";
-    let finish = |h: &mut HeldState, words: Option<String>| h.asks.push(CallerAsk::Finish { stage: 0, words, forced: false });
-    t.turn("/instructions", Empty, BEGUN, move |h| finish(h, None));
-    t.text("/instructions", BEGUN, move |h, s| finish(h, Some(s)));
+    let finish = |h: &mut HeldState, words: Option<String>, by: Option<String>| h.asks.push(CallerAsk::Finish { stage: 0, words, by, forced: false });
+    t.turn("/instructions", Empty, BEGUN, move |h| finish(h, None, None));
+    t.text("/instructions", BEGUN, move |h, s| finish(h, Some(s), None));
+    t.turn("/requested_by", Empty, BEGUN, move |h| finish(h, None, None));
+    t.text("/requested_by", BEGUN, move |h, s| finish(h, None, Some(s)));
 
     t.event = "MoveClaimed";
     t.turn("", Written, BEGUN, claims_a_move);
@@ -1846,7 +1912,7 @@ fn merges(t: &mut Table) {
     t.turn("/branch_head", Empty, TAKEN, move |h| took(h, Verdict::Withdrawn));
     t.turn("/branch_head", Given, TAKEN, move |h| {
         took(h, verdict("failed", "no".into()));
-        h.take.failed_at = Some(commit(8));
+        h.take.head = Some(commit(8));
     });
 
     t.event = "ForecastChanged";

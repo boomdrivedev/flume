@@ -28,7 +28,7 @@ use flume_seams::{
 };
 use forms::{Forms, Says};
 use serde_json::Value;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 use weir_resident::kit::{self, Setup};
@@ -36,6 +36,7 @@ use weir_resident::kit::{self, Setup};
 thread_local! {
     static NOW: Cell<u64> = const { Cell::new(0) };
     static CASE: Cell<usize> = const { Cell::new(0) };
+    static READS: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
 /// How many threads share the cases, each with stores of its own.
@@ -44,6 +45,12 @@ const LANES: usize = 16;
 /// The time of the write that a case makes.
 fn now() -> u64 {
     NOW.get()
+}
+
+/// The act of this case writes of the place `id` and not of the one that it is
+/// beside.
+fn reads(id: String) {
+    READS.set(Some(id));
 }
 
 /// A name that no other case has.
@@ -148,6 +155,7 @@ impl Lane {
             Step::Turn(set) => engine.turned(&place, |held| set(held))?,
             Step::Act(act) => {
                 act(&self.real, &place)?;
+                let id = READS.take().unwrap_or(id);
                 return Ok(self.wrote(&id, since));
             }
         }

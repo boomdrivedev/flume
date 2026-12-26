@@ -6,7 +6,9 @@ use crate::held::Step;
 use crate::machine::queue::Standing;
 use crate::machine::words::Known;
 use crate::Engine;
-use flume_seams::{HeldState, PlaceId, Written};
+use flume_seams::{
+    rfc3339_of, HeldState, LeaseFacts, OfferFacts, OfferedFacts, PlaceId, Written, LOCAL_DRIVE,
+};
 
 impl Engine {
     /// Has one turn of the place at `place` decide `change`, for a test that
@@ -54,5 +56,40 @@ impl Engine {
         let (id, _) = standing.ok_or_else(|| format!("no place stands at {place}"))?;
         self.end_launch(place, &id, why)?;
         self.let_go_of(place)
+    }
+
+    /// Commits the end of the place `place`, which a take of the launch
+    /// `launch` in `repository` never made, as a refused offer's is.
+    pub fn refused_offer(
+        &self,
+        repository: &str,
+        place: &str,
+        launch: &str,
+        words: &str,
+    ) -> Result<(), String> {
+        let offer = OfferFacts {
+            launch: launch.into(),
+            offer: OfferedFacts {
+                lease: 1,
+                expires_at: rfc3339_of(self.host.now()),
+                repository: repository.into(),
+                kind: "fix".into(),
+                name: "one".into(),
+                brief: "Mend it.".into(),
+                base: None,
+                stream: None,
+                priority: 0,
+                intent: None,
+                hold_submission: false,
+            },
+            lease: 1,
+            leases: vec![],
+        };
+        let lease = LeaseFacts {
+            launch: launch.into(),
+            number: 1,
+        };
+        let ended = self.refused_take(&offer, place, &lease, words);
+        self.drives.store(LOCAL_DRIVE).commit(&[ended]).map(drop)
     }
 }
