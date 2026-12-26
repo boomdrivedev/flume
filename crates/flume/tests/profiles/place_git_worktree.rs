@@ -2057,6 +2057,41 @@ fn cut_off(repository: &Repository, place: &PlaceRef, args: &[&str]) {
     assert!(list().contains("locked initializing"), "{}", list());
 }
 
+/// A make that git refuses takes its branch back, and never one that somebody
+/// else made of that name while git worked: a filter stands in for them.
+#[test]
+fn a_refused_make_deletes_no_branch_of_somebody_else() {
+    let repository = Repository::new("their-branch");
+    repository.write(".gitattributes", "* filter=theirs\n");
+    repository.commit("files that a filter writes");
+    let revision = Revision::new(repository.head());
+    repository.git(&["checkout", "--quiet", "-b", "their-work"]);
+    repository.write("work", "of somebody\n");
+    repository.commit("work that main lacks");
+    let theirs = repository.head();
+    repository.git(&["checkout", "--quiet", "main"]);
+    repository.git(&["config", "filter.theirs.required", "true"]);
+    let seam = profile(PlaceData::default(), &repository.scratch);
+    let remade = format!("git update-ref refs/heads/fix/two {theirs} && false");
+    for (name, filter, left) in [("one", "false", None), ("two", &remade, Some(&theirs))] {
+        repository.git(&["config", "filter.theirs.smudge", filter]);
+        let location = seam
+            .location(&repository.name(), &format!("fix--{name}"))
+            .expect("a location");
+        let branch = format!("fix/{name}");
+        let made = seam.make(&repository.name(), &revision, &branch, &location);
+        assert!(matches!(made, MakeOutcome::Refused { .. }), "{made:?}");
+        assert!(!Path::new(&location).exists(), "{location} stands");
+        let list = repository.git(&["branch", "--list", "--format=%(objectname)", &branch]);
+        let head = Some(list.trim()).filter(|head| !head.is_empty());
+        assert_eq!(
+            head,
+            left.map(|head| head.to_string()).as_deref(),
+            "{branch}"
+        );
+    }
+}
+
 /// What a make that was cut off left is said with the commands that clear it,
 /// and they do. The branch's own is named only where the base holds each
 /// change of it, and nothing is said of a worktree that somebody else locked

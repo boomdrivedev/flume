@@ -799,7 +799,8 @@ impl Place for GitWorktree {
                     let _ = std::fs::remove_dir_all(location);
                 }
                 let _ = git.prune_worktrees();
-                if reader.commit(&reference).is_ok() {
+                // A branch at another commit is somebody else's.
+                if reader.commit(&reference).is_ok_and(|at| at == revision.0) {
                     let _ = git.delete_branch(branch);
                 }
                 MakeOutcome::Refused { reason }
