@@ -26,7 +26,7 @@ let
     ;
   inherit (lib) any hasPrefix hasSuffix;
 
-  # The issuers' prefixes a token opens with, own.rs's PREFIXES.
+  # The issuers' prefixes a token opens with, as weir finds them for own.rs.
   prefixes = [
     "sk-"
     "ghp_"
@@ -39,6 +39,8 @@ let
     "xoxb-"
     "xoxp-"
     "xoxa-"
+    "xoxr-"
+    "xoxs-"
     "xapp-"
     "AKIA"
     "ASIA"

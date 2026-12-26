@@ -2,8 +2,9 @@
 # shapes of a credential: every case of
 # crates/flume-core/tests/credential-shapes.json, which flume-core's own
 # tests read too, through the module's port, each shaped or passing as the
-# table says. The port's prefixes and secret names are own.rs's, read from
-# its PREFIXES and SECRET_NAMES.
+# table says. Each of the port's prefixes opens a shaped case of the table, so
+# flume-core's tests hold weir to it too, and the port's secret names are
+# own.rs's, read from its SECRET_NAMES.
 t:
 let
   inherit (t) lib;
@@ -34,11 +35,16 @@ let
     t.expect (
       arrayOf name == given
     ) "the port's ${name} are ${builtins.toJSON given}, not own.rs's ${builtins.toJSON (arrayOf name)}";
+  opensACase =
+    prefix:
+    t.expect (lib.any (
+      case: case.shaped && lib.hasPrefix prefix case.text
+    ) cases) "credential-shapes.json holds no shaped case of the port's prefix ${prefix}";
 in
 {
   "One table of cases for both" =
     t.expect (cases != [ ]) "credential-shapes.json holds no case"
     ++ lib.concatMap holds cases
-    ++ sameAs "PREFIXES" credential.prefixes
+    ++ lib.concatMap opensACase credential.prefixes
     ++ sameAs "SECRET_NAMES" credential.secretNames;
 }
