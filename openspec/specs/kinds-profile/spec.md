@@ -480,13 +480,12 @@ instructions, and earlier versions SHALL keep their content (22, 28,
 ### Requirement: fix@3 and chore@3 leave to the merge queue what it checks
 
 flume's own fix@3 and chore@3 SHALL be fix@2 and chore@2 at version 3,
-each a simple kind whose code prompt holds one paragraph more, before its
-way to stop short: the agent formats what it changed, runs the tests of
-what it touched alone, runs nothing that the merge queue runs on the
-submission anyway, commits and ends, and the merge queue's words come back
-to it. The paragraph SHALL say that it stands over what a repository's own
-files for agents say of a whole gate. fix@1, fix@2, chore@1 and chore@2
-SHALL keep their content, and a bare fix or chore SHALL run version 3.
+their code prompt holding one paragraph more: the agent formats what it
+changed, tests what it touched alone, runs nothing that the merge queue
+runs on the submission anyway, commits and ends. The paragraph SHALL stand
+over what a repository's own files for agents say of a whole gate. The
+versions before SHALL keep their content, and a bare fix or chore SHALL
+run version 3.
 
 #### Scenario: The one paragraph more
 
