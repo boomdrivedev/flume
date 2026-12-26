@@ -581,6 +581,13 @@ impl Table<'_> {
                     texts.push((says, words, Some(most.min(size))));
                 }
                 Some(Door::Fits(door)) => texts.push((says, door(&text(size)), None)),
+                Some(Door::Makes(most, door)) => {
+                    let past = usize::from(says == Says::Past);
+                    let words = door(&text(most + past));
+                    assert_eq!(words.chars().count(), most, "what the door makes fills its room");
+                    assert_eq!(words == text(most + past), past == 0, "only a longer one is shortened");
+                    texts.push((says, words, Some(most)));
+                }
                 _ => texts.push((says, text(size), None)),
             }
         }
@@ -1530,7 +1537,8 @@ fn starts(t: &mut Table) {
     t.launch("/branch_head", Empty, BEGUN, |h| {
         let start = start(h);
         (start.start_head, start.last_head) = (Revision::unread(), Revision::unread());
-        start.last_head_move = start.started_at;
+        // As a start decides it: its head has not moved since its own write.
+        start.last_head_move = now();
         stage(h).counts = None;
     });
     t.launch("/branch_head", Given, BEGUN, |_| {});
@@ -2328,7 +2336,7 @@ fn documents(t: &mut Table) {
     t.act("/session", Empty, move |real, place| reads(real, place, "p".into(), own(), None, vec![]));
     t.act_text("/session", move |real, place, s| reads(real, place, "p".into(), own(), Some(s), vec![]));
     t.act("/windows", Empty, move |real, place| reads(real, place, "p".into(), own(), None, vec![]));
-    for (says, count) in t.sizes("/windows") {
+    for (says, count) in t.counts("/windows") {
         t.act("/windows", says, move |real, place| {
             let windows = names(count).into_iter().map(|name| window(name, None)).collect();
             reads(real, place, "p".into(), own(), None, windows)

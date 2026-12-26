@@ -14,12 +14,15 @@ pub enum Door {
     Refuses(usize, fn(&str) -> Result<(), String>),
     /// It makes the value fit.
     Fits(fn(&str) -> String),
+    /// As [`Door::Fits`], for a value that it keeps as it is up to a length
+    /// shorter than the form's, since the value stands in a longer one too.
+    Makes(usize, fn(&str) -> String),
     /// It takes a list of so many items as one of the number it gives, or
     /// refuses it.
     Counts(fn(usize) -> Result<usize, String>),
 }
 
-use Door::{Counts, Fits, Refuses};
+use Door::{Counts, Fits, Makes, Refuses};
 
 /// The longest path in a chart that a kind may have.
 const PATH: usize = 300;
@@ -61,6 +64,10 @@ fn giver(name: &str) -> String {
 pub fn told(name: &str) -> String {
     Name::told(name).to_string()
 }
+
+/// The longest name of a place of the kind `fix`: its agent's address, of 200
+/// characters, holds the kind, the name and a token.
+const MADE: usize = 200 - "place/fix--/0a1b2c3d".len();
 
 fn made(name: &str) -> String {
     let made = PlaceName::made("fix", name).expect("a kind with a short name");
@@ -138,7 +145,7 @@ pub fn of(event: &str, field: &str, definition: &str) -> Option<Door> {
         // The store of the claims, and the names that flume makes.
         ("WaitChanged", "/unanswered_claims/*") => Fits(doors::claim),
         ("NotesLaunchOwed", "/person") => Fits(doors::person),
-        ("NotesLaunchOwed", "/name") | ("FixLaunched", "/place_name") => Fits(made),
+        ("NotesLaunchOwed", "/name") | ("FixLaunched", "/place_name") => Makes(MADE, made),
         _ => return None,
     })
 }
