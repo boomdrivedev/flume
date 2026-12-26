@@ -827,6 +827,28 @@ mod tests {
     }
 
     #[test]
+    fn a_start_that_ends_stopped_lets_go_of_its_claimed_hibernation() {
+        // The end that a command's run and an agent of a stage that works no
+        // more get. No command's run hibernates, so the claim is an agent's.
+        let world = World::new();
+        let engine = world.engine();
+        let (id, start) = begun(&world, &engine, "one");
+        let claimed = crate::machine::asks::runs::HibernationClaimed {
+            index: 0,
+            identity: start.identity.clone(),
+            why: HibernatedBy::Caller,
+        };
+        assert_eq!(engine.ask_or_why(&id, claimed), Ok(Some(true)));
+        let stopped = crate::machine::asks::runs::StartEnds::Stopped;
+        let ended = engine.end_start_or_why(&id, &start.identity, stopped, None);
+        assert_eq!(ended, Ok(()), "the core takes its own write");
+        let held = world.store.held(&id).expect("the place");
+        let recorded = held.stages[0].start.as_ref().expect("its start");
+        assert_eq!(held.stages[0].state, StageState::Stopped);
+        assert!(recorded.hibernated.is_none(), "{recorded:?}");
+    }
+
+    #[test]
     fn a_rounds_wait_that_writes_an_exit_drops_its_watch() {
         // A stage that waits on the person's round once its agent exited
         // writes the exit with the round, and drops the start's watch as
