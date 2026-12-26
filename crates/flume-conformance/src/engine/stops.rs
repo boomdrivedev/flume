@@ -18,6 +18,10 @@ use flume_seams::*;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![Scenario {
+        name: "stops: each act of a place is done at most once, and its place stands as with no refusal or waits on its caller, whichever one of its writes the drive's store refuses while flume host goes on",
+        cites: &["77"],
+        run: each_act_whose_write_is_refused_is_done_once,
+    }, Scenario {
         name: "stops: each act of a place that a stop of flume host cuts off is looked at when it comes back, done once, and leaves the place as the act with no stop does",
         cites: &["77"],
         run: each_act_cut_off_is_done_once,
@@ -277,6 +281,62 @@ fn cut_off(act: &Act, at: StopAt, due: &Came) -> Outcome {
     ensure_eq!(done(), 1, "how often it was done");
     ensure_eq!(came(&world, &id), *due, "the place");
     Ok(())
+}
+
+fn each_act_whose_write_is_refused_is_done_once(_: &()) -> Outcome {
+    let mut failed = vec![];
+    for act in ACTS {
+        let through = World::new();
+        let id = (act.before)(&through).map_err(|why| format!("{}: {why}", act.name))?;
+        (act.act)(&through, &id);
+        rests(&through, &id);
+        let due = came(&through, &id);
+        for write in 0.. {
+            ensure!(write < 100, "{} never stops writing", act.name);
+            match refused_at(act, write, &due) {
+                Ok(true) => {}
+                Ok(false) => break,
+                Err(why) => failed.push(format!("{}, its write {write}: {why}", act.name)),
+            }
+        }
+    }
+    ensure!(failed.is_empty(), "{}", failed.join("\n"));
+    Ok(())
+}
+
+/// The act is done once and the place stands as `due` says, or its caller is
+/// waited for, though the drive's store refuses the one of its writes that
+/// `write` come before. Whether the
+/// act came to that write.
+fn refused_at(act: &Act, write: usize, due: &Came) -> Result<bool, String> {
+    let world = World::new();
+    let id = (act.before)(&world)?;
+    let already = (act.done)(&world, &id);
+    let done = || (act.done)(&world, &id) - already;
+    world.drive.refuse_after(write, Some("the disk is full"));
+    (act.act)(&world, &id);
+    if world.drive.refuse_after(0, None) {
+        return Ok(false);
+    }
+    rests(&world, &id);
+    if done() == 0 {
+        (act.ask_again)(&world, &id);
+        rests(&world, &id);
+    }
+    if done() == 0 {
+        // The refusal of a base place's fix is held on the base place, whose
+        // caller answers it.
+        let spring = world.held(&World::id("train", "spring"));
+        let waits = spring.is_some_and(|held| held.submission.waiting.is_some());
+        ensure!(waits, "it was not done, and nobody is waited for");
+        return Ok(true);
+    }
+    ensure_eq!(done(), 1, "how often it was done");
+    // An act whose end was refused is no act of a stop: its stage, its submit
+    // or its take waits for the act's limit, which a queue alone counts.
+    let stands = |of: &Came| (of.0.clone(), of.2.clone(), of.5);
+    ensure_eq!(stands(&came(&world, &id)), stands(due), "the place");
+    Ok(true)
 }
 
 /// Settles until nothing of the place moves.

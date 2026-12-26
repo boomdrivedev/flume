@@ -452,3 +452,7 @@ impl Places {
         decision
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/queue.rs"]
+mod tests;

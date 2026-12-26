@@ -97,6 +97,9 @@ struct DriveState {
     /// The words the next write of the computer's own events is refused in,
     /// where a test scripted it.
     refuse_records: Option<String>,
+    /// The name of each event of the computer's own that is refused, with the
+    /// words.
+    refuse_recording: BTreeMap<String, String>,
     /// The places in `events` of the events another host's copy of the
     /// store committed, which the store never gives as its own.
     others: BTreeSet<usize>,
@@ -248,6 +251,14 @@ impl FakeDriveStore {
     /// The next commit is refused in `words`, and takes nothing.
     pub fn refuse_next(&self, words: &str) {
         lock(&self.state).refuse_next = Some(words.to_string());
+    }
+
+    /// The commit after the next `count` is refused in `words`; the store
+    /// takes every other. None of a later one where `words` are none. Whether
+    /// the one scripted before still waits.
+    pub fn refuse_after(&self, count: usize, words: Option<&str>) -> bool {
+        let refused = words.map(|words| (count, words.to_string()));
+        std::mem::replace(&mut lock(&self.state).refuse_after, refused).is_some()
     }
 
     /// Every commit with an event of the place `place` is refused in
@@ -646,9 +657,17 @@ impl DriveStore for FakeDriveStore {
         if of_place.is_some() && std::mem::take(&mut state.refuse_once) {
             state.refuse_place.clear();
         }
+        let counted = match state.refuse_after.take() {
+            Some((0, words)) => Some(words),
+            waits => {
+                state.refuse_after = waits.map(|(count, words)| (count - 1, words));
+                None
+            }
+        };
         let scripted = state
             .refuse_next
             .take()
+            .or(counted)
             .or(of_place)
             .or_else(|| state.refuse_every.clone())
             .or(holding)

@@ -5788,7 +5788,8 @@ mod tests {
                 "B's next stage did not start: {:?}",
                 world.stage_state(&b, "two")
             );
-            assert_eq!(gate.0.waiting(), 1, "A's submit waits");
+            let waits = until(|| gate.0.waiting() == 1).await;
+            assert!(waits, "A's submit does not wait");
             gate.0.open();
             assert!(until(|| world.queue.log.count("submit") == 1).await);
             let _ = a;
