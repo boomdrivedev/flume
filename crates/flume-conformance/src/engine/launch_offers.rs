@@ -1282,17 +1282,17 @@ fn a_newer_lease_waits_for_a_kept_branch(_: &()) -> Outcome {
         expires_at: half_an_hour(&world),
         ..offer
     });
-    let mut refused = vec![];
+    let (mut refused, mut waits) = (vec![], vec![]);
     for _ in 0..4 {
         let decided = world.decide_offers()?;
         world.offers_drive().settle();
         world.engine().settle(None);
         refused.extend(decided.refused);
-        let why = decided.left.first().map(|of| of.2.clone());
-        let named = why.clone().is_some_and(|why| why.contains(branch));
-        ensure!(named, "what waits: {why:?}; refused: {refused:?}");
+        waits.push(decided.left.first().map(|of| of.2.clone()));
     }
     ensure!(refused.is_empty(), "the launch was lost: {refused:?}");
+    let named = |why: &Option<String>| why.as_ref().is_some_and(|why| why.contains(branch));
+    ensure!(waits.iter().all(named), "what waits: {waits:?}");
     let waiting = match world.engine().status(None) {
         flume_core::Answer::Status { host, .. } => host.waiting_offers,
         other => return Err(format!("status answered {other:?}")),
