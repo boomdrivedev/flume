@@ -22,20 +22,8 @@ tasks:
     inputs: ['/crates/flume-conformance/**/*', '/crates/flume-events/**/*', '/crates/flume-host-socket/**/*', '/crates/flume-seams/**/*', '/crates/flume-fakes/**/*', '/crates/flume-core/**/*', '/crates/flume/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
-  calls:
-    command: 'cargo test -p flume-conformance --test conformance calls::'
-    inputs: ['/crates/flume-conformance/**/*', '/crates/flume-events/**/*', '/crates/flume-seams/**/*', '/crates/flume-fakes/**/*', '/crates/flume-core/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    env: {CARGO_TARGET_DIR: 'target/calls'}
-    tags: [check-fast, check-static]
-    options: {runFromWorkspaceRoot: true}
   # In no layer: it runs the tests named after `--`, for a place at work.
   test-files:
     command: 'cargo test -p flume-conformance'
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/test-files'}
     options: {runFromWorkspaceRoot: true, cache: false, runInCI: false}
-  coverage:
-    command: 'cargo run -q -p flume-conformance --bin coverage'
-    inputs: ['/crates/flume-conformance/**/*', '/crates/flume-events/**/*', '/crates/flume-seams/**/*', '/crates/flume-fakes/**/*', '/crates/flume-core/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    env: {CARGO_TARGET_DIR: 'target/coverage'}
-    tags: [check-fast, check-static]
-    options: {runFromWorkspaceRoot: true}

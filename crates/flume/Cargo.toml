@@ -131,8 +131,8 @@ path = "tests/profiles/stand-in/claude.rs"
 test = false
 required-features = ["tools"]
 
-# The count of the calls to a remote under load over real git, which the
-# gate runs alone (a-host-fetches-only-for-an-act-even-under-load).
+# The count of the calls to a remote under load over real git
+# (a-host-fetches-only-for-an-act-even-under-load).
 [[test]]
 name = "calls"
 path = "tests/profiles/calls/main.rs"

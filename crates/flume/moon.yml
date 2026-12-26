@@ -4,10 +4,9 @@ language: 'rust'
 layer: 'application'
 dependsOn: [events, host-socket, seams, core, fakes, conformance]
 
-# Each task that builds the binary has a target folder of its own: cargo
-# writes the binary again at each build, and a gate runs its tasks at once, so
-# a test could find no file there, or another task's features. `test` keeps
-# cargo's `target`; root:targets checks this.
+# `test` is the one task of a gate that builds the binary. cargo writes the
+# binary again at each build, so each other task that builds it, which no gate
+# requires, has a target folder of its own.
 tasks:
   format:
     command: 'cargo fmt --check -p flume'
@@ -23,14 +22,8 @@ tasks:
   # whole suite.
   test:
     script: 'cargo test -p flume'
-    inputs: ['/crates/flume/**/*', '/crates/flume-events/**/*', '/crates/flume-host-socket/**/*', '/crates/flume-seams/**/*', '/crates/flume-core/**/*', '/crates/flume-fakes/**/*', '/crates/flume-conformance/**/*', '/.config/flume.toml', '/plugins/claude/**/*', '/tests/git-fence.gitconfig', '/nix/tests/files/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.yaml', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/crates/flume/**/*', '/crates/flume-events/**/*', '/crates/flume-host-socket/**/*', '/crates/flume-seams/**/*', '/crates/flume-core/**/*', '/crates/flume-fakes/**/*', '/crates/flume-conformance/**/*', '/.config/flume.toml', '/plugins/claude/**/*', '/tests/git-fence.sh', '/tests/git-fence.gitconfig', '/nix/tests/files/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.yaml', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, devenv]
-    options: {runFromWorkspaceRoot: true}
-  calls:
-    command: 'cargo test -p flume --test calls'
-    inputs: ['/crates/flume/**/*', '/crates/flume-events/**/*', '/crates/flume-host-socket/**/*', '/crates/flume-seams/**/*', '/crates/flume-core/**/*', '/crates/flume-fakes/**/*', '/crates/flume-conformance/**/*', '/plugins/claude/**/*', '/tests/git-fence.gitconfig', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    env: {CARGO_TARGET_DIR: 'target/calls'}
-    tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   # In no layer: it runs the tests named after `--`, for a place at work.
   test-files:

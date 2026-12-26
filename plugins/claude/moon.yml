@@ -33,9 +33,8 @@ tasks:
     inputs: ['hooks/**/*', 'tests/**/*', 'engine-types/**/*', 'tsconfig.json', '/devenv.nix', '/devenv.lock']
     tags: [check-fast, check-static, devenv]
   # A script, to which moon passes no argument after `--`, so it always runs the
-  # whole suite.
+  # whole suite. flume:test runs tests/hooks.sh, over the binary that it builds.
   test:
-    script: 'bash tests/hooks.sh && ../claude.sh plugin test .'
-    inputs: ['**/*', '/plugins/claude.sh', '/tests/git-fence.sh', '/tests/git-fence.gitconfig', '/crates/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    env: {CARGO_TARGET_DIR: '../../target/plugin-claude'}
+    script: '../claude.sh plugin test .'
+    inputs: ['**/*', '/plugins/claude.sh', '/devenv.nix', '/devenv.lock']
     tags: [check-fast, devenv]
