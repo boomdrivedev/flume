@@ -47,7 +47,7 @@ use flume::host::config::HostConfig;
 use flume::host::RealHost;
 use flume::profiles::agent::claude::trust_forms;
 use flume::profiles::store::state_dir::StateDir;
-use flume::profiles::terminal::common::quoted;
+use flume::profiles::terminal::common::{addressed, quoted, Addressed};
 use flume::profiles::terminal::herdr::{
     caller, herdr_name, Herdr, Pane, Server, NAME, SESSION, SESSION_HOME, START_TIMEOUT,
 };
@@ -911,7 +911,7 @@ impl TerminalHarness for Harness {
     }
 
     fn session(&self) -> Option<String> {
-        Some(self.caller.session())
+        Some(self.caller.shown())
     }
 
     fn shows(&self) -> bool {
@@ -1009,11 +1009,11 @@ impl TerminalHarness for Harness {
             &who,
             &self.server.command(&[]),
         );
-        Some(pane.session())
+        Some(pane.shown())
     }
 
     fn received(&self, session: &str, awaited: usize) -> Vec<String> {
-        let pane = Pane::named(session).expect("a session the profile named");
+        let pane = pane_shown(session);
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             let got = self.server.kept_at(&pane, "got");
@@ -1029,7 +1029,7 @@ impl TerminalHarness for Harness {
             id: "w9:p99".into(),
             socket: self.server.socket.clone(),
         }
-        .session()
+        .shown()
     }
 
     /// A stand-in in a pane of its own that herdr reads working, as a
@@ -1044,7 +1044,7 @@ impl TerminalHarness for Harness {
             &self.server.command(&[]),
         );
         self.server.report(&pane, "working");
-        Some(pane.session())
+        Some(pane.shown())
     }
 
     /// herdr 0.9.5 has no app of its own, and attaches a window's client
@@ -1897,7 +1897,7 @@ fn a_recipient_on_another_server_is_sent_to_through_its_own_socket() {
         &who,
         &theirs.command(&[]),
     );
-    let session = pane.session();
+    let session = pane.shown();
     assert_eq!(
         profile.session_state(&session),
         Some(AgentState::Waiting),
@@ -1949,10 +1949,10 @@ fn a_recipient_at_work_is_typed_nothing() {
     );
     server.report(&pane, "working");
     assert_eq!(
-        profile.session_state(&pane.session()),
+        profile.session_state(&pane.shown()),
         Some(AgentState::Working)
     );
-    match profile.send_to(&pane.session(), "flume: fix--one code delivered") {
+    match profile.send_to(&pane.shown(), "flume: fix--one code delivered") {
         ToSession::Refused { reason } => assert!(reason.contains("works"), "{reason}"),
         other => panic!("a send to a session at work gave {other:?}"),
     }
@@ -1969,7 +1969,7 @@ fn a_recipient_at_work_is_typed_nothing() {
     );
     server.report(&pane, "idle");
     assert_eq!(
-        profile.send_to(&pane.session(), "flume: fix--one code delivered"),
+        profile.send_to(&pane.shown(), "flume: fix--one code delivered"),
         ToSession::Sent
     );
     server.within("the waiting recipient did not take the notice", || {
@@ -2766,7 +2766,7 @@ fn a_conversation_opens_beside_a_named_pane() {
             id: operator.clone(),
             socket: server.socket.clone(),
         }
-        .session(),
+        .shown(),
     );
     let refused = profile.open(
         &server.place("fix--one"),
@@ -2786,6 +2786,14 @@ fn a_conversation_opens_beside_a_named_pane() {
         !server.tabs().contains(&"fix--one".to_string()),
         "a conversation's open made the place a tab"
     );
+}
+
+/// The pane that `session` names by its server's socket.
+fn pane_shown(session: &str) -> Pane {
+    match addressed(&FakeTerminalRecords::default(), "herdr", session) {
+        Ok(Addressed::At { id, socket }) => Pane { id, socket },
+        other => panic!("{session} names no pane: {other:?}"),
+    }
 }
 
 /// The session a command run in a herdr pane names, written where
@@ -2829,7 +2837,11 @@ fn a_command_run_in_a_herdr_pane_names_its_pane() {
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(
         fs::read_to_string(&out).unwrap(),
-        format!("herdr:{pane}@{}", server.socket.display()),
+        Pane {
+            id: pane,
+            socket: server.socket.clone(),
+        }
+        .address(),
         "the session a launch from the pane names as its recipient"
     );
 }
@@ -2838,7 +2850,7 @@ fn a_command_run_in_a_herdr_pane_names_its_pane() {
 fn a_command_in_a_herdr_sessions_pane_is_named_as_its_agents_are_given() {
     // A command in a herdr session's pane: the standing agent `w-planner`
     // started in `w`, a workspace of the test's own made on `w`'s server,
-    // and a command run in its pane names `herdr:<that pane>@<socket>`, the
+    // and a command run in its pane names `herdr:<that pane>@<8 hex>`, the
     // socket the profile's `agents_in` of `w` gives `w-planner` at, so a
     // command in a standing agent's pane names that agent's session.
     let server = TestServer::start("herdr-caller-in-w");
@@ -2878,13 +2890,11 @@ fn a_command_in_a_herdr_sessions_pane_is_named_as_its_agents_are_given() {
             .expect("w-planner given"),
         unread => panic!("w's agents were not read: {unread:?}"),
     };
-    let socket = Pane::named(&at)
-        .unwrap_or_else(|| panic!("w-planner at no pane: {at}"))
-        .socket;
-    assert_eq!(at, planner.session(), "where w-planner is given");
+    let socket = planner.socket.clone();
+    assert_eq!(at, planner.address(), "where w-planner is given");
     assert_eq!(
         fs::read_to_string(&out).unwrap(),
-        Pane { id: pane, socket }.session(),
+        Pane { id: pane, socket }.address(),
         "the session the command in w's pane names"
     );
 }
@@ -5416,13 +5426,13 @@ fn a_standing_agent_is_found_by_its_name_and_reached() {
         AgentsIn::Read {
             agents: vec![NamedAgent {
                 name: "w-planner".into(),
-                at: pane.session(),
+                at: pane.address(),
                 state: AgentState::Waiting,
             }]
         }
     );
     assert_eq!(
-        profile.send_to(&pane.session(), "flume: fix--one code delivered"),
+        profile.send_to(&pane.address(), "flume: fix--one code delivered"),
         ToSession::Sent,
         "the notice to the standing agent"
     );
@@ -5476,7 +5486,7 @@ fn an_agent_herdr_lists_with_no_name_is_not_given() {
         AgentsIn::Read {
             agents: vec![NamedAgent {
                 name: "w-planner".into(),
-                at: named.session(),
+                at: named.address(),
                 state: AgentState::Waiting,
             }]
         }

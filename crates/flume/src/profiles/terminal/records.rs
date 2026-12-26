@@ -101,6 +101,10 @@ impl TerminalRecords for Beside {
         }
         Ok(())
     }
+
+    fn makes(&self) -> bool {
+        false
+    }
 }
 
 #[cfg(test)]

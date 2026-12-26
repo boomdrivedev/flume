@@ -317,19 +317,25 @@ SHALL give `screen` from the pane's visible lines (38, 95, 136; record
 
 Each terminal profile SHALL name the session a command of flume's runs
 in, for a launch's default recipient: under herdr the pane it runs in,
-under Rex the block it runs in, `rex:<block>@<socket>` from the
-command's `REX_BLOCK` and `REX_SERVER`, both set, with no call made, and
-under the printed command none (7).
+under Rex the block it runs in, from the command's `REX_BLOCK` and
+`REX_SERVER`, both set, with no call made, and under the printed command
+none (7). A session's address SHALL be `<terminal>:<id>@<8 hex>`, the
+first eight hex digits of the SHA-256 of its server's socket's path, and
+hold no path. flume SHALL keep the socket that an address stands for on
+the computer before it first uses the address, and take an address with
+no such record as a session that is gone. A recipient, or a pane to open
+beside, given as `<terminal>:<id>@<socket>` SHALL be made into that
+address where it enters.
 
 #### Scenario: A launch from a herdr pane
 
 - **WHEN** a launch names no recipient and `FLUME_RECIPIENT` is unset, run from a herdr pane
-- **THEN** the place's recipient is `herdr:<pane>@<socket>`, that pane on its server
+- **THEN** the place's recipient is `herdr:<pane>@<8 hex>`, that pane on its server
 
 #### Scenario: A launch from a Rex block
 
 - **WHEN** a launch names no recipient and `FLUME_RECIPIENT` is unset, run with `REX_BLOCK` and `REX_SERVER` set on a host that declares a stream under Rex, no Rex server running
-- **THEN** the place's recipient is `rex:<block>@<socket>`, and no Rex server is started
+- **THEN** the place's recipient is `rex:<block>@<8 hex>`, and no Rex server is started
 
 ### Requirement: The printed command
 
@@ -364,7 +370,7 @@ it (32, C.5; record 0017).
 
 ### Requirement: herdr reaches a recipient by pane and socket
 
-The herdr terminal profile SHALL name a session `herdr:<pane>@<socket>`
+The herdr terminal profile SHALL name a session `herdr:<pane>@<8 hex>`
 and send to, and read the state of, a recipient by that pane on that
 server; a role run's session SHALL be the pane its live start holds,
 found again by that start's herdr name where the id no longer answers
@@ -527,13 +533,13 @@ The herdr profile SHALL find the session's socket by one bounded
 `session list --json`, starting none, a session not running holding no
 agent; then read `agent list` there, each agent with a string `name` by
 its `pane_id` and `agent_status`, the status read as state reads it, at
-`herdr:<pane_id>@<socket>`; and answer a call refused or unanswered as
+`herdr:<pane_id>@<8 hex>`; and answer a call refused or unanswered as
 not read, in herdr's words (132, C.5; core.29).
 
 #### Scenario: A standing agent found and reached
 
 - **WHEN** under the pinned herdr on a scratch server, a stand-in is started in the session `w` by `herdr agent start w-planner`, and the profile is asked for `w`'s agents
-- **THEN** it lists `w-planner` waiting at `herdr:<pane>@<socket>`, and `send_to` that name delivers a notice the stand-in receives (95, 132, C.5)
+- **THEN** it lists `w-planner` waiting at `herdr:<pane>@<8 hex>`, and `send_to` that name delivers a notice the stand-in receives (95, 132, C.5)
 
 #### Scenario: A session that does not run
 
@@ -871,7 +877,7 @@ session, named by `kept`, and nothing it did not make SHALL be closed
 
 ### Requirement: Rex reaches a session by its name
 
-The Rex profile SHALL name a recipient's session `rex:<block>@<socket>`
+The Rex profile SHALL name a recipient's session `rex:<block>@<8 hex>`
 and reach that block on that server: a block that waits has its held
 input cleared first, one working, asking or unread is refused with
 nothing typed, and one gone is not found. A role run's address given to

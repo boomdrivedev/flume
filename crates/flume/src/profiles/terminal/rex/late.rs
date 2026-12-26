@@ -90,7 +90,7 @@ impl Rex {
         let socket = match at {
             OpenIn::Own => self.socket(None).ok(),
             OpenIn::Session { name } => self.socket(Some(name)).ok(),
-            OpenIn::Beside { pane } => Block::named(pane).map(|beside| beside.socket),
+            OpenIn::Beside { pane } => self.named_block(pane).ok().map(|beside| beside.socket),
         };
         record["socket"] = json!(socket);
         record["repository"] = json!(place.repository);

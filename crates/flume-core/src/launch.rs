@@ -1875,9 +1875,14 @@ impl Engine {
         let roles = || read.get_or_init(|| self.host.roles());
         let standing = || self.standing_here(Standing::of(roles()));
         let (recipients, from) = if !launch.recipients.is_empty() {
-            (launch.recipients.clone(), RecipientsFrom::Launch)
+            let named = launch.recipients.iter();
+            let addressed = named.map(|recipient| self.addressed(recipient));
+            (addressed.collect::<Result<_, _>>()?, RecipientsFrom::Launch)
         } else if let Some(recipient) = self.host.recipient() {
-            (vec![recipient], RecipientsFrom::Environment)
+            (
+                vec![self.addressed(&recipient)?],
+                RecipientsFrom::Environment,
+            )
         } else if let Some((address, role)) = self.address_here(launch.from_place.as_ref()) {
             let from = if role {
                 RecipientsFrom::RoleRun

@@ -20,6 +20,7 @@
 //! flume's launcher and its terminal.
 
 use super::walk::*;
+use flume::profiles::terminal::common::address_of;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
@@ -420,7 +421,7 @@ const READ: &str = "read what waits";
 /// host's herdr, as a person keeps one: the session's server started
 /// headless, a workspace of its own whose shell reads no startup file and
 /// finds [`STANDING`] as `claude`, and `herdr agent start <name>` there;
-/// its pane, `herdr:<pane>@<socket>`, once herdr lists it, and the file it
+/// its pane, `herdr:<pane>@<8 hex>`, once herdr lists it, and the file it
 /// keeps what it takes in.
 fn standing_under_herdr(host: &UnderHerdr, session: &str, name: &str) -> (String, PathBuf) {
     standing_under_herdr_running(host, session, name, STANDING, &[])
@@ -500,7 +501,7 @@ fn standing_under_herdr_running(
         Some(name),
         "herdr agent start {name}: {started}"
     );
-    (format!("herdr:{pane}@{socket}"), log)
+    (address_of("herdr", &pane, Path::new(&socket)), log)
 }
 
 /// The session `session` of the host's herdr started headless in `dir`,

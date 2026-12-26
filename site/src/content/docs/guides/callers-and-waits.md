@@ -21,7 +21,8 @@ takes them from the first of these that gives any:
    ([roles and wake](/guides/roles-and-wake/));
 2. `$FLUME_RECIPIENT` in the launching command's environment;
 3. the terminal session the launch ran in: under herdr,
-   `herdr:<pane>@<socket>`, the pane that ran `flume launch`;
+   `herdr:<pane>@<8 hex>`, the pane that ran `flume launch`, its server
+   named by the first eight hex digits of the SHA-256 of its socket's path;
 4. the answerer behind the place's stream, the role a source of the host
    declares to stand behind it
    ([the answerer behind a stream](/guides/roles-and-wake/#the-answerer-behind-a-stream)).

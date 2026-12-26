@@ -12,7 +12,7 @@ use flume::host::process::listed;
 use flume::host::RealHost;
 use flume::profiles::agent::claude::trust_forms;
 use flume::profiles::store::state_dir::StateDir;
-use flume::profiles::terminal::common::quoted;
+use flume::profiles::terminal::common::{addressed, quoted, Addressed};
 use flume::profiles::terminal::rex::{
     caller, pasted_text, rex_key, rex_name, Block, Rex, RexKey, NAME, PASTE_END, PASTE_START,
     PIECE, RUNTIME_ROOT, SEND_KEY_REFUSES,
@@ -807,7 +807,7 @@ impl Fixture {
         let (block, _) = self.own_block(name, label, &[&script.to_string_lossy()]);
         let profile = self.profile();
         within("the test's stand-in did not come up waiting", || {
-            profile.session_state(&block.session()) == Some(AgentState::Waiting)
+            profile.session_state(&block.shown()) == Some(AgentState::Waiting)
         });
         block
     }
@@ -1424,7 +1424,7 @@ fn an_agent_opens_beside_a_named_block() {
         &identity(1),
         &fixture.command(&[]),
         &OpenIn::Beside {
-            pane: named.session(),
+            pane: named.shown(),
         },
         None,
     );
@@ -2479,7 +2479,7 @@ fn a_recipient_block_is_sent_to_and_read_by_its_name() {
     let fixture = Fixture::new();
     let profile = fixture.profile();
     let block = fixture.stand_in_block("w", "recipient", &[("STAND_IN_WORK", "3")]);
-    let name = block.session();
+    let name = block.shown();
     assert_eq!(profile.session_state(&name), Some(AgentState::Waiting));
     rex(&block.socket, &["send", "-b", &block.id, "--", "held "]);
     std::thread::sleep(Duration::from_millis(300));
@@ -2544,7 +2544,7 @@ fn a_recipient_block_at_work_is_typed_nothing() {
     let fixture = Fixture::new();
     let profile = fixture.profile();
     let block = fixture.stand_in_block("w", "recipient", &[("STAND_IN_WORK", "30")]);
-    let name = block.session();
+    let name = block.shown();
     assert_eq!(profile.send_to(&name, "begin"), ToSession::Sent);
     within("the recipient did not work", || {
         profile.session_state(&name) == Some(AgentState::Working)
@@ -2604,7 +2604,7 @@ fn a_role_runs_address_reaches_its_block() {
 fn a_standing_agent_is_given_by_its_label() {
     // A block labelled ops runs a program that reports idle in the server
     // of the session east: the agents of east give ops waiting at
-    // rex:<block>@<socket>, which send_to reaches; a part whose server
+    // rex:<block>@<8 hex>, which send_to reaches; a part whose server
     // does not run gives none and starts nothing.
     let fixture = Fixture::new();
     let profile = fixture.profile();
@@ -2616,7 +2616,7 @@ fn a_standing_agent_is_given_by_its_label() {
         agents,
         vec![NamedAgent {
             name: "ops".into(),
-            at: block.session(),
+            at: block.address(),
             state: AgentState::Waiting,
         }]
     );
@@ -3249,7 +3249,7 @@ impl TerminalHarness for Harness {
     }
 
     fn session(&self) -> Option<String> {
-        Some(self.caller.session())
+        Some(self.caller.shown())
     }
 
     fn shows(&self) -> bool {
@@ -3360,7 +3360,7 @@ impl TerminalHarness for Harness {
     }
 
     fn recipient(&self) -> Option<String> {
-        Some(self.fixture.stand_in_block("w", "recipient", &[]).session())
+        Some(self.fixture.stand_in_block("w", "recipient", &[]).shown())
     }
 
     /// A stand-in block given a first input, at which it works for a
@@ -3369,7 +3369,7 @@ impl TerminalHarness for Harness {
         let block = self
             .fixture
             .stand_in_block("w", "busy", &[("STAND_IN_WORK", "60")]);
-        let name = block.session();
+        let name = block.shown();
         let profile = self.fixture.profile();
         assert_eq!(profile.send_to(&name, "begin"), ToSession::Sent);
         within("the busy recipient did not work", || {
@@ -3379,7 +3379,11 @@ impl TerminalHarness for Harness {
     }
 
     fn received(&self, session: &str, awaited: usize) -> Vec<String> {
-        let block = Block::named(session).expect("a session the profile named");
+        let read = addressed(&FakeTerminalRecords::default(), "rex", session);
+        let Ok(Addressed::At { id, socket }) = read else {
+            panic!("{session} names no block: {read:?}");
+        };
+        let block = Block { id, socket };
         self.fixture.got_at_least(&block.id, awaited)
     }
 
@@ -3388,7 +3392,7 @@ impl TerminalHarness for Harness {
             id: "block:01a1d7f4-0000-7000-8000-000000000000".into(),
             socket: self.fixture.state.socket("flume"),
         }
-        .session()
+        .shown()
     }
 
     /// The pinned Rex has no terminal client, and no app runs on a gate's

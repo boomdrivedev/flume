@@ -1660,7 +1660,7 @@ fn wait(
 /// (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
 fn recipient_of(core: &Engine, env: &Env<'_>, named: &Option<String>) -> Result<String, String> {
     if let Some(named) = named {
-        return Ok(named.clone());
+        return core.addressed(named);
     }
     let here = env(PLACE)
         .filter(|place| !place.is_empty())

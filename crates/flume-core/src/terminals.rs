@@ -415,6 +415,22 @@ impl Engine {
             .find_map(|bound| bound.terminal.session())
     }
 
+    /// `named`, a session as a person types it or a setting gives it, by
+    /// the one address that flume keeps, compares and delivers to, as the
+    /// first terminal that knows its form gives it; `named` itself where
+    /// none does. Or why what the address stands for could not be kept.
+    pub fn addressed(&self, named: &str) -> Result<String, String> {
+        for profile in self.resolver.terminal_profiles() {
+            let Some(terminal) = self.resolver.terminal(&profile) else {
+                continue;
+            };
+            if let Some(address) = terminal.address(named)? {
+                return Ok(address);
+            }
+        }
+        Ok(named.to_string())
+    }
+
     /// The terminal that holds the recipient's session named `recipient`,
     /// the first the host binds that holds it, with the session's state;
     /// none where none holds it.

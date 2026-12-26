@@ -4852,6 +4852,107 @@ fn a_refused_retry_of_a_submission_exits_as_a_refusal() {
     );
 }
 
+/// A launch from a herdr pane that names no recipient goes through the store
+/// that flume host opens, and its end reaches that pane, after flume host
+/// started anew too. The pane's address holds no path of the computer, which
+/// no event takes, and flume host's own store says which server it is on.
+#[test]
+fn a_launch_from_a_herdr_pane_reports_to_that_pane() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let host = Host::new("from-a-pane");
+    // herdr stands behind one stream; the place's own is printed.
+    host.configure("[streams.desk]\nmultiplexer = \"herdr\"\n");
+    let (bin, calls) = (host.scratch.path("bin"), host.scratch.path("herdr.log"));
+    std::fs::create_dir_all(&bin).expect("a folder");
+    let herdr = format!(
+        r#"#!/bin/sh
+echo "$HERDR_SOCKET_PATH $*" >> "{}"
+case "$1 $2" in
+"pane get") echo '{{"result":{{"pane":{{"pane_id":"w1:p2","agent":"claude","agent_status":"idle"}}}}}}' ;;
+*) echo '{{"result":{{}}}}' ;;
+esac
+"#,
+        calls.display()
+    );
+    std::fs::write(bin.join("herdr"), herdr).expect("the stand-in for herdr");
+    let runs = std::fs::Permissions::from_mode(0o755);
+    std::fs::set_permissions(bin.join("herdr"), runs).expect("it runs");
+    let path = std::env::var("PATH").expect("a path");
+    let path = format!("{}:{path}", bin.display());
+    let own = [("PATH", path.as_str())];
+    host.flume_host(&own);
+
+    let repository = repository("from-a-pane", None);
+    let kinds = kinds_file(&host, false);
+    let socket = host.home().join(".config/herdr/herdr.sock");
+    let socket = socket.to_str().expect("a path");
+    let pane = [
+        ("PATH", path.as_str()),
+        ("FLUME_RECIPIENT", ""),
+        ("HERDR_PANE_ID", "w1:p2"),
+        ("HERDR_SOCKET_PATH", socket),
+    ];
+    // The third names the pane by its server's socket, as a person types it.
+    let typed = format!("herdr:w1:p2@{socket}");
+    let mut addresses = std::collections::BTreeSet::new();
+    for name in ["one", "two", "three"] {
+        let mut launch = vec![
+            "launch", "--kind", "fix", "--name", name, "--kinds", &kinds, "--json",
+        ];
+        if name == "three" {
+            launch.extend(["--recipient", &typed]);
+        }
+        let env = if name == "three" { &own[..] } else { &pane[..] };
+        let launched = host.stand_in(&repository.dir, &launch, env);
+        assert_eq!(launched.code, 0, "{}", launched.text);
+        let place = host.place_of(&repository, &format!("fix--{name}"));
+        let recipients = held_of(&host, &place)["place"]["recipients"].clone();
+        let recipient = recipients[0].as_str().expect("a recipient").to_string();
+        assert!(recipient.starts_with("herdr:w1:p2@"), "{recipients}");
+        assert!(!recipient.contains('/'), "{recipients}");
+        addresses.insert(recipient);
+        if name == "two" {
+            *host.flume_host.borrow_mut() = None;
+            host.flume_host(&own);
+        }
+        // Its agent stops short, an end that a notice carries.
+        let held = held_of(&host, &place);
+        let start: StartHeld =
+            serde_json::from_value(held["stages"][0]["start"].clone()).expect("code's start");
+        let agent = start.identity.to_string();
+        let needs = ["needs", "Which base does this fix land on?", "--json"];
+        let of_agent = [
+            ("PATH", path.as_str()),
+            ("FLUME_AGENT", agent.as_str()),
+            ("FLUME_SECRET", start.secret.0.as_str()),
+        ];
+        let short = host.stand_in(&repository.dir, &needs, &of_agent);
+        assert_eq!(short.code, 0, "{}", short.text);
+        host.end_agent(&place, "code", 1);
+        let told = format!("{socket} agent prompt w1:p2 ");
+        let until = std::time::Instant::now() + Duration::from_secs(20);
+        loop {
+            let calls = std::fs::read_to_string(&calls).unwrap_or_default();
+            let mut lines = calls.lines();
+            if lines.any(|line| line.starts_with(&told) && line.contains(&format!("fix--{name}"))) {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < until,
+                "the pane never heard of fix--{name}: {calls}\n{}",
+                host.flume_host_said()
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        // Read, so that the next end is told by a notice of its own.
+        let inbox = ["inbox", "--recipient", &typed, "--json"];
+        let read = host.stand_in(&repository.dir, &inbox, &own);
+        assert_eq!(read.code, 0, "{}", read.text);
+        assert!(read.text.contains(&format!("fix--{name}")), "{}", read.text);
+    }
+    assert_eq!(addresses.len(), 1, "one pane by several: {addresses:?}");
+}
+
 /// caller-acts' "A client that goes away", of a retry against flume host: its
 /// client is killed while the merge queue holds the submit, and flume host
 /// makes the act to its end and records it

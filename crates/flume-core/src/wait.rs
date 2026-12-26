@@ -61,7 +61,7 @@ impl Engine {
     /// (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
     pub fn recipient(&self, here: Option<&PlaceId>) -> Result<Option<String>, String> {
         if let Some(recipient) = self.host.recipient() {
-            return Ok(Some(recipient));
+            return self.addressed(&recipient).map(Some);
         }
         if let Some((address, _)) = self.address_here(here) {
             return Ok(Some(address));

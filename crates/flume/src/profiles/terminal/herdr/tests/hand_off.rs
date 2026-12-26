@@ -669,7 +669,7 @@ fn a_line_herdr_does_not_answer_for_a_session_is_unknown_and_its_clearing_a_refu
         id: "w1:p2".into(),
         socket: "/run/h.sock".into(),
     }
-    .session();
+    .shown();
     let answering = |name: &str, clearing: Answering, prompt: Answering| {
         over_answers(name, move |call| match call.args {
             ["pane", "get", id, ..] => printed(json!({

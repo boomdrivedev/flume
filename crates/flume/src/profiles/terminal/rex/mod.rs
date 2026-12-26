@@ -65,7 +65,9 @@
 //! it, naming what keeps either
 //! (when-a-place-goes-what-the-terminal-made-for-it-goes-and-nothing-a-person-put-there).
 //! A recipient's session and the calling command's are
-//! `rex:<block>@<socket>`; a role run's address reaches the block its live
+//! `rex:<block>@<8 hex>`, the first eight hex digits of the socket's
+//! SHA-256, the socket kept in the records under that address before it is
+//! used; a role run's address reaches the block its live
 //! start holds, and a standing agent the block its server lists under its
 //! name. runs asks each part's server at once, starting none.
 //!
@@ -148,8 +150,9 @@ mod late;
 mod watch;
 
 use super::common::{
-    asked, base_label, digest, every_record, held_at, not_passed_on, quoted, read_record,
-    runs_program, write_record, Asked, FixedWatch, Records, Running,
+    address_of, address_typed, addressed, asked, base_label, digest, every_record, held_at,
+    kept_address, not_passed_on, quoted, read_record, runs_program, write_record, Addressed, Asked,
+    FixedWatch, Records, Running,
 };
 use super::unanswered::{Left, NoAnswer, Silence};
 use crate::host::process::{listed, program_path};
@@ -323,19 +326,15 @@ pub struct Block {
 }
 
 impl Block {
-    /// The block as flume names a session, `rex:<block>@<socket>`.
-    pub fn session(&self) -> String {
-        format!("rex:{}@{}", self.id, self.socket.display())
+    /// The block as flume names a session, `rex:<block>@<8 hex>`.
+    pub fn address(&self) -> String {
+        address_of(NAME, &self.id, &self.socket)
     }
 
-    /// The block a session name `rex:<block>@<socket>` names; none for a
-    /// name in any other form.
-    pub fn named(session: &str) -> Option<Block> {
-        let (id, socket) = session.strip_prefix("rex:")?.split_once('@')?;
-        (!id.is_empty() && socket.starts_with('/')).then(|| Block {
-            id: id.into(),
-            socket: socket.into(),
-        })
+    /// The block as status shows it and a person types it,
+    /// `rex:<block>@<socket>`.
+    pub fn shown(&self) -> String {
+        format!("{NAME}:{}@{}", self.id, self.socket.display())
     }
 }
 
@@ -1110,11 +1109,7 @@ impl Rex {
         };
         let name = match at {
             OpenIn::Beside { pane } => {
-                let Some(beside) = Block::named(pane) else {
-                    return Err(format!(
-                        "Rex opens beside a block named rex:<block>@<socket>, and {pane} names none"
-                    ));
-                };
+                let beside = self.named_block(pane)?;
                 let session = self.session_holding(&beside.socket, &beside.id)?;
                 return split(&beside.socket, &session, &beside.id);
             }
@@ -1352,16 +1347,36 @@ impl Rex {
         Err(reason)
     }
 
-    /// The block a session name reaches: `rex:<block>@<socket>` by its id
-    /// on its server, and a name an open gave an agent by the block its
-    /// live start holds; none for any other name, with no call made. Or why
-    /// the records cannot be read.
+    /// `block`'s address, its server's socket kept under it first.
+    fn address_kept(&self, block: &Block) -> Result<String, String> {
+        kept_address(&*self.records, NAME, &block.id, &block.socket)
+    }
+
+    /// The block the settings name to open beside, by its address.
+    fn named_block(&self, beside: &str) -> Result<Block, String> {
+        match addressed(&*self.records, NAME, beside)? {
+            Addressed::At { id, socket } => Ok(Block { id, socket }),
+            Addressed::Gone | Addressed::Other => Err(format!(
+                "Rex opens beside a block named rex:<block>@<socket>, and {beside} names none"
+            )),
+        }
+    }
+
+    /// The block a session name reaches: its address by its id on the
+    /// server the address stands for, and a name an open gave an agent by
+    /// the block its live start holds; none for any other name and for an
+    /// address whose server this computer does not know, with no call made.
+    /// Or why the records cannot be read.
     fn reach(&self, session: &str) -> Result<Option<Located>, String> {
-        if let Some(block) = Block::named(session) {
-            return Ok(Some(Located {
-                block,
-                session: None,
-            }));
+        match addressed(&*self.records, NAME, session)? {
+            Addressed::At { id, socket } => {
+                return Ok(Some(Located {
+                    block: Block { id, socket },
+                    session: None,
+                }))
+            }
+            Addressed::Gone => return Ok(None),
+            Addressed::Other => {}
         }
         Ok(self.agent_records()?.into_iter().find_map(|(_, record)| {
             (record["named"].as_str() == Some(session))
@@ -2154,10 +2169,8 @@ impl Terminal for Rex {
                 }
             }
             OpenIn::Beside { pane } => {
-                if Block::named(pane).is_none() {
-                    return refused(format!(
-                        "Rex opens beside a block named rex:<block>@<socket>, and {pane} names none"
-                    ));
+                if let Err(reason) = self.named_block(pane) {
+                    return refused(reason);
                 }
             }
         }
@@ -2287,10 +2300,8 @@ impl Terminal for Rex {
                 }
             }
             OpenIn::Beside { pane } => {
-                if Block::named(pane).is_none() {
-                    return refused(format!(
-                        "Rex opens beside a block named rex:<block>@<socket>, and {pane} names none"
-                    ));
+                if let Err(reason) = self.named_block(pane) {
+                    return refused(reason);
                 }
             }
         }
@@ -2487,9 +2498,13 @@ impl Terminal for Rex {
                     },
                     session: Some(id.clone()),
                 };
+                let at = match self.address_kept(&located.block) {
+                    Ok(at) => at,
+                    Err(reason) => return AgentsIn::Unread { reason },
+                };
                 agents.push(NamedAgent {
                     name: label,
-                    at: located.block.session(),
+                    at,
                     state: self.block_state(&located),
                 });
             }
@@ -2789,14 +2804,19 @@ impl Terminal for Rex {
             .or(bases.last());
         ShownAt {
             place: window.map(Record::named),
-            agent: block.map(|block| block.session()),
+            agent: block.map(|block| block.shown()),
             base: base.map(Record::named),
             bases: bases.iter().map(Record::named).collect(),
         }
     }
 
     fn session(&self) -> Option<String> {
-        self.caller.as_ref().map(Block::session)
+        let caller = self.caller.as_ref()?;
+        self.address_kept(caller).ok()
+    }
+
+    fn address(&self, named: &str) -> Result<Option<String>, String> {
+        address_typed(&*self.records, NAME, named)
     }
 
     /// For a window, refused with nothing run: the pinned Rex has no
@@ -4063,7 +4083,7 @@ mod tests {
     #[test]
     fn a_command_run_in_a_rex_block_names_its_block() {
         // `REX_BLOCK` on the server `REX_SERVER`, both set, as
-        // `rex:<block>@<socket>`, read back as that block; none where
+        // `rex:<block>@<8 hex>`, read back as that block; none where
         // either is missing or the server names no socket.
         let block = caller_of(
             Some("block:01a1d7f4-c986"),
@@ -4071,12 +4091,14 @@ mod tests {
         )
         .expect("the block");
         assert_eq!(
-            block.session(),
-            "rex:block:01a1d7f4-c986@/tmp/x1/terminal/rex/work.sock"
+            block.address(),
+            format!(
+                "rex:block:01a1d7f4-c986@{}",
+                &digest("/tmp/x1/terminal/rex/work.sock")[..8]
+            )
         );
-        assert_eq!(Block::named(&block.session()), Some(block.clone()));
         assert_eq!(
-            caller_of(Some("block:1"), Some("/tmp/s.sock")).map(|block| block.session()),
+            caller_of(Some("block:1"), Some("/tmp/s.sock")).map(|block| block.shown()),
             Some("rex:block:1@/tmp/s.sock".into())
         );
         for (id, server) in [
@@ -4090,7 +4112,9 @@ mod tests {
         let (rex, scratch, ran) = over_records("caller");
         assert_eq!(rex.session(), None);
         let rex = rex.with_caller(Some(block.clone()));
-        assert_eq!(rex.session(), Some(block.session()));
+        assert_eq!(rex.session(), Some(block.address()));
+        assert_eq!(rex.address(&block.shown()), Ok(Some(block.address())));
+        assert_eq!(rex.named_block(&block.address()), Ok(block));
         assert!(ran.none(), "a rex command was run");
         let _ = fs::remove_dir_all(scratch);
     }
@@ -4110,7 +4134,7 @@ mod tests {
         ] {
             assert_eq!(rex.send_to(name, "a notice"), ToSession::NotFound, "{name}");
             assert_eq!(rex.session_state(name), None, "{name}");
-            assert_eq!(Block::named(name), None, "{name}");
+            assert!(rex.named_block(name).is_err(), "{name}");
         }
         assert!(ran.none(), "a rex command was run");
         let _ = fs::remove_dir_all(scratch);
@@ -4546,7 +4570,7 @@ mod tests {
             id: "block:b1".into(),
             socket: socket.clone(),
         }
-        .session();
+        .shown();
         let calls_of = |verb: &str| {
             ran.calls(&socket)
                 .iter()

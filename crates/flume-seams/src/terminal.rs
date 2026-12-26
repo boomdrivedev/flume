@@ -819,6 +819,15 @@ pub trait Terminal: Send + Sync {
     /// it, a launch's default recipient; none when it names none.
     fn session(&self) -> Option<String>;
 
+    /// The session `named`, as a person types it or a setting gives it, by
+    /// the one address that flume keeps, compares and delivers to, which
+    /// holds no path; none when `named` is no address of this terminal's.
+    /// Or why the terminal could not keep what the address stands for.
+    fn address(&self, named: &str) -> Result<Option<String>, String> {
+        let _ = named;
+        Ok(None)
+    }
+
     /// The part named `session`, the terminal's own when none, shown to
     /// a person in `view`: a terminal view answers a command or a
     /// refusal, and the app's view shown or a refusal.

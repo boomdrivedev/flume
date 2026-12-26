@@ -26,6 +26,12 @@ pub trait TerminalRecords: Send + Sync {
 
     /// Drops the record under `key`, where one stands. Or why it stands on.
     fn remove(&self, key: &str) -> Result<(), String>;
+
+    /// Whether this process is the one that makes the computer's records.
+    /// A process beside flume host makes none.
+    fn makes(&self) -> bool {
+        true
+    }
 }
 
 /// The records of the terminal whose profile has the name given.

@@ -328,6 +328,100 @@ pub fn write_record(records: &dyn TerminalRecords, key: &str, value: &Value) -> 
     records.put(key, &value.to_string())
 }
 
+/// The address of the session `id` of the terminal `program` on the server
+/// at `socket`: `<program>:<id>@<8 hex>`, the first eight hex digits of the
+/// SHA-256 of the socket's path. It is a recipient though nobody typed it,
+/// so it holds no path. This function alone makes one.
+pub fn address_of(program: &str, id: &str, socket: &Path) -> String {
+    let mark: String = Sha256::digest(socket.as_os_str().as_encoded_bytes())
+        .iter()
+        .take(MARK / 2)
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    format!("{program}:{id}@{mark}")
+}
+
+/// How many hex digits of its socket's digest an address holds.
+const MARK: usize = 8;
+
+/// The address of the session `id` of `program` on the server at `socket`,
+/// once the socket it stands for is kept in `records` under it. A process
+/// that makes no records only names the address, and flume host keeps its
+/// socket before anything rests on it. Or why it is not kept.
+pub fn kept_address(
+    records: &dyn TerminalRecords,
+    program: &str,
+    id: &str,
+    socket: &Path,
+) -> Result<String, String> {
+    let address = address_of(program, id, socket);
+    if records.makes() {
+        write_record(records, &address, &serde_json::json!({ "socket": socket }))?;
+    }
+    Ok(address)
+}
+
+/// What a name says of a session of one terminal.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Addressed {
+    /// The session `id` on the server at `socket`.
+    At { id: String, socket: PathBuf },
+    /// An address whose socket this computer does not know: a session that
+    /// is gone.
+    Gone,
+    /// No address of this terminal's.
+    Other,
+}
+
+/// What `name` says of a session of `program`: `<program>:<id>@<8 hex>`,
+/// its socket as `records` keep it, or `<program>:<id>@<socket>`, as a
+/// person types it. Or why the records cannot be read.
+pub fn addressed(
+    records: &dyn TerminalRecords,
+    program: &str,
+    name: &str,
+) -> Result<Addressed, String> {
+    let of = name
+        .strip_prefix(program)
+        .and_then(|of| of.strip_prefix(':'));
+    let Some((id, at)) = of.and_then(|of| of.split_once('@')) else {
+        return Ok(Addressed::Other);
+    };
+    if id.is_empty() {
+        return Ok(Addressed::Other);
+    }
+    if at.starts_with('/') {
+        return Ok(Addressed::At {
+            id: id.into(),
+            socket: at.into(),
+        });
+    }
+    let marks = |of: char| of.is_ascii_digit() || ('a'..='f').contains(&of);
+    if at.len() != MARK || !at.chars().all(marks) {
+        return Ok(Addressed::Other);
+    }
+    let record = read_record(records, name)?;
+    let socket = record.and_then(|record| record["socket"].as_str().map(PathBuf::from));
+    Ok(socket.map_or(Addressed::Gone, |socket| Addressed::At {
+        id: id.into(),
+        socket,
+    }))
+}
+
+/// `name` as the address that flume keeps, where it names a session of
+/// `program` by its socket's path; none where it does not. Or why its
+/// socket is not kept.
+pub fn address_typed(
+    records: &dyn TerminalRecords,
+    program: &str,
+    name: &str,
+) -> Result<Option<String>, String> {
+    match addressed(records, program, name)? {
+        Addressed::At { id, socket } => kept_address(records, program, &id, &socket).map(Some),
+        Addressed::Gone | Addressed::Other => Ok(None),
+    }
+}
+
 fn record_in(key: &str, text: &str) -> Result<Value, String> {
     serde_json::from_str(text).map_err(|error| format!("the terminal's record {key}: {error}"))
 }
@@ -554,6 +648,49 @@ mod tests {
             .output()
             .expect("sh runs");
         assert_eq!(String::from_utf8_lossy(&output.stdout), "a 'b'\n$c \u{e9}");
+    }
+
+    #[test]
+    fn an_address_holds_no_path_and_its_socket_is_kept_under_it() {
+        // One text for each socket, the same for the session a command runs
+        // in and for the one a person types; one that no record names is
+        // gone, and a record that cannot be kept gives no address.
+        let records = flume_fakes::FakeTerminalRecords::default();
+        let socket = Path::new("/run/h.sock");
+        let address = address_of("herdr", "w1:p2", socket);
+        let mark = address.strip_prefix("herdr:w1:p2@").expect("its form");
+        assert_eq!(mark, &digest("/run/h.sock")[..8]);
+        let read = |name: &str| addressed(&records, "herdr", name);
+        let at = Addressed::At {
+            id: "w1:p2".into(),
+            socket: socket.into(),
+        };
+        assert_eq!(read(&address), Ok(Addressed::Gone));
+        assert_eq!(read("herdr:w1:p2@/run/h.sock"), Ok(at.clone()));
+        assert_eq!(
+            address_typed(&records, "herdr", "herdr:w1:p2@/run/h.sock"),
+            Ok(Some(address.clone()))
+        );
+        assert_eq!(read(&address), Ok(at));
+        assert_eq!(
+            address_typed(&records, "herdr", &address),
+            Ok(Some(address.clone()))
+        );
+        for other in [
+            "operator",
+            "herdr:@/s",
+            "herdr:w1",
+            "herdr:w1@s",
+            "rex:b@/s",
+        ] {
+            assert_eq!(read(other), Ok(Addressed::Other), "{other}");
+            assert_eq!(address_typed(&records, "herdr", other), Ok(None), "{other}");
+        }
+        records.unwritable(Some("the store is full"));
+        assert_eq!(
+            kept_address(&records, "herdr", "w1:p3", socket),
+            Err("the store is full".into())
+        );
     }
 
     #[test]

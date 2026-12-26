@@ -300,7 +300,7 @@ impl Engine {
 
     /// `settings` with every program's entry checked as `table`'s, each
     /// against its own profile's reserved keys, or why the table cannot
-    /// be taken.
+    /// be taken. The pane its agents open beside is named by its address.
     pub(crate) fn own_checked(
         &self,
         settings: &Settings,
@@ -314,8 +314,11 @@ impl Engine {
                     .map(|entry| (program.clone(), entry))
             })
             .collect::<Result<_, _>>()?;
+        let beside = settings.beside.as_deref();
+        let beside = beside.map(|pane| self.addressed(pane)).transpose()?;
         Ok(Settings {
             programs,
+            beside,
             ..settings.clone()
         })
     }

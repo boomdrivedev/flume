@@ -1232,6 +1232,10 @@ impl Terminal for Counted {
         self.call().session()
     }
 
+    fn address(&self, named: &str) -> Result<Option<String>, String> {
+        self.call().address(named)
+    }
+
     fn attach(&self, session: Option<&str>, view: View) -> Attached {
         self.call().attach(session, view)
     }

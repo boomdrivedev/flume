@@ -131,11 +131,13 @@
 //! the server's socket, and exits. setup is those words of each server
 //! whose socket is still present, in order and once each, read from the
 //! files alone, reading no lease and calling no herdr command. The session
-//! a command runs in is `herdr:<pane>@<socket>`, its pane on its server.
+//! a command runs in is `herdr:<pane>@<8 hex>`, its pane and the first eight
+//! hex digits of its server's socket's SHA-256, the socket kept in the
+//! records under that address before it is used.
 //!
 //! A recipient's session is reached by its name
 //! (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares):
-//! `herdr:<pane>@<socket>` by that pane on that server, its id alone, since
+//! `herdr:<pane>@<8 hex>` by that pane on that server, its id alone, since
 //! a plain recipient's pane carries no name of flume's; and a name an open
 //! gave an agent, a role run's address, by the pane its live start holds,
 //! found again by that start's herdr name where the id no longer answers,
@@ -152,11 +154,11 @@
 //! running holds no agent, and no server is started. Then `agent list` on
 //! that socket gives each agent herdr lists with a string `name`, by its
 //! `pane_id` and `agent_status`, the status read as state reads it, at
-//! `herdr:<pane_id>@<socket>`, which send_to and session_state then reach
+//! `herdr:<pane_id>@<8 hex>`, which send_to and session_state then reach
 //! by the pane's id. An agent herdr lists with no name is not given, and
 //! two of one name, which herdr never lists on one server, would both be. A
 //! listing or a list refused or unanswered is not read, in herdr's words;
-//! nothing is kept.
+//! the socket of each address is alone kept.
 //!
 //! relay finds the agent's pane as every operation does, refused where
 //! herdr holds none of the agent or answers unknown, in herdr's words; its
@@ -229,8 +231,9 @@ mod late;
 mod watch;
 
 use super::common::{
-    asked, base_label, digest, every_record, held_at, not_passed_on, program_process, quoted,
-    read_json, read_record, write_record, Asked, Records, Running,
+    address_of, address_typed, addressed, asked, base_label, digest, every_record, held_at,
+    kept_address, not_passed_on, program_process, quoted, read_json, read_record, write_record,
+    Addressed, Asked, Records, Running,
 };
 use super::unanswered::{NoAnswer, Silence};
 use crate::host::process::program_path;
@@ -442,18 +445,15 @@ pub struct Pane {
 }
 
 impl Pane {
-    /// The pane as flume names a session, `herdr:<pane>@<socket>`.
-    pub fn session(&self) -> String {
-        format!("herdr:{}@{}", self.id, self.socket.display())
+    /// The pane as flume names a session, `herdr:<pane>@<8 hex>`.
+    pub fn address(&self) -> String {
+        address_of(NAME, &self.id, &self.socket)
     }
 
-    /// The pane a session name `herdr:<pane>@<socket>` names.
-    pub fn named(session: &str) -> Option<Pane> {
-        let (id, socket) = session.strip_prefix("herdr:")?.split_once('@')?;
-        (!id.is_empty() && !socket.is_empty()).then(|| Pane {
-            id: id.into(),
-            socket: socket.into(),
-        })
+    /// The pane as status shows it and a person types it,
+    /// `herdr:<pane>@<socket>`.
+    pub fn shown(&self) -> String {
+        format!("{NAME}:{}@{}", self.id, self.socket.display())
     }
 }
 
@@ -1184,11 +1184,26 @@ impl Herdr {
             .map(|named| named.identity))
     }
 
-    /// The pane a session name reaches: `herdr:<pane>@<socket>` by its id
-    /// alone while herdr lists it there, and a name an open gave an agent
-    /// by the pane its live start holds, found again by its herdr name.
+    /// `pane`'s address, its server's socket kept under it first.
+    fn address_kept(&self, pane: &Pane) -> Result<String, String> {
+        kept_address(&*self.records, NAME, &pane.id, &pane.socket)
+    }
+
+    /// The pane a session name reaches: its address by its id alone while
+    /// herdr lists it on the server the address stands for, and a name an
+    /// open gave an agent by the pane its live start holds, found again by
+    /// its herdr name. An address whose server this computer does not know
+    /// is gone.
     fn reach(&self, session: &str) -> Found {
-        if let Some(pane) = Pane::named(session) {
+        let addressed = match addressed(&*self.records, NAME, session) {
+            Ok(addressed) => addressed,
+            Err(reason) => return Found::Unknown(reason),
+        };
+        if addressed == Addressed::Gone {
+            return Found::Gone;
+        }
+        if let Addressed::At { id, socket } = addressed {
+            let pane = Pane { id, socket };
             return match self.ask(&pane.socket, &["pane", "get", &pane.id]) {
                 Call::Answered(info)
                     if info["pane"]["pane_id"].as_str() == Some(pane.id.as_str()) =>
@@ -1398,11 +1413,11 @@ impl Herdr {
         }
     }
 
-    /// The pane the settings name, by `herdr:<pane>@<socket>`, or by its
-    /// label or id on flume's server.
+    /// The pane the settings name, by its address, or by its label or id on
+    /// flume's server.
     fn named_pane(&self, beside: &str) -> Result<Pane, String> {
-        if let Some(pane) = Pane::named(beside) {
-            return Ok(pane);
+        if let Addressed::At { id, socket } = addressed(&*self.records, NAME, beside)? {
+            return Ok(Pane { id, socket });
         }
         let socket = self.socket_of(&self.server)?;
         let panes = self.answered(&socket, &["pane", "list"])?;
@@ -2148,7 +2163,7 @@ impl Herdr {
         };
         Ok(ShownAt {
             place: tab.map(|tab| tab.named()),
-            agent: pane.map(|pane| pane.session()),
+            agent: pane.map(|pane| pane.shown()),
             base: base.map(|base| base.named()),
             bases: bases.iter().map(|base| base.named()).collect(),
         })
@@ -3562,7 +3577,12 @@ impl Terminal for Herdr {
     }
 
     fn session(&self) -> Option<String> {
-        self.caller.as_ref().map(Pane::session)
+        let caller = self.caller.as_ref()?;
+        self.address_kept(caller).ok()
+    }
+
+    fn address(&self, named: &str) -> Result<Option<String>, String> {
+        address_typed(&*self.records, NAME, named)
     }
 
     /// For a window, `<herdr> session attach <name>`, the session's
@@ -3656,9 +3676,10 @@ impl Terminal for Herdr {
     /// since, holds none, and nothing is started. Then `agent list` on that
     /// socket, each agent with a string `name` by its `pane_id` and
     /// `agent_status`, the status read as state reads it, at
-    /// `herdr:<pane_id>@<socket>`. A listing or a list refused, unanswered
-    /// within the bound or not parsed is not read, in herdr's words. Every
-    /// call runs with the caller's `HERDR_*` stripped, and nothing is kept.
+    /// its address. A listing or a list refused, unanswered within the bound
+    /// or not parsed is not read, in herdr's words. Every call runs with the
+    /// caller's `HERDR_*` stripped, and the socket each address stands for
+    /// is alone kept.
     fn agents_in(&self, session: Option<&str>) -> AgentsIn {
         let unread = |reason: String| AgentsIn::Unread { reason };
         let listed_at = |name: &str| -> Result<Option<PathBuf>, String> {
@@ -3695,23 +3716,22 @@ impl Terminal for Herdr {
         let Some(agents) = listed.get("agents").and_then(Value::as_array) else {
             return unread(format!("herdr agent list gave no agents: {listed}"));
         };
-        AgentsIn::Read {
-            agents: agents
-                .iter()
-                .filter_map(|agent| {
-                    let name = agent.get("name")?.as_str()?;
-                    let id = agent.get("pane_id")?.as_str()?;
-                    Some(NamedAgent {
-                        name: name.into(),
-                        at: Pane {
-                            id: id.into(),
-                            socket: socket.clone(),
-                        }
-                        .session(),
-                        state: status_state(agent.get("agent_status").and_then(Value::as_str)),
-                    })
-                })
-                .collect(),
+        let named = agents.iter().filter_map(|agent| {
+            let name = agent.get("name")?.as_str()?;
+            let id = agent.get("pane_id")?.as_str()?;
+            let at = self.address_kept(&Pane {
+                id: id.into(),
+                socket: socket.clone(),
+            });
+            Some(at.map(|at| NamedAgent {
+                name: name.into(),
+                at,
+                state: status_state(agent.get("agent_status").and_then(Value::as_str)),
+            }))
+        });
+        match named.collect() {
+            Ok(agents) => AgentsIn::Read { agents },
+            Err(reason) => unread(reason),
         }
     }
 
@@ -3937,14 +3957,21 @@ mod tests {
     #[test]
     fn the_callers_pane_is_named_by_herdrs_environment() {
         // A command run in a herdr pane takes its session as
-        // `herdr:<pane>@<socket>`, both variables set and neither empty;
-        // a session flume did not start collects as that name.
+        // `herdr:<pane>@<8 hex>`, both variables set and neither empty;
+        // a session flume did not start collects as that name, which reads
+        // back as that pane.
         let pane = caller_of(Some("w1-p2"), Some("/tmp/herdr.sock")).expect("the pane");
-        assert_eq!(pane.session(), "herdr:w1-p2@/tmp/herdr.sock");
         assert_eq!(
-            Pane::named(&pane.session()).map(|named| named.session()),
-            Some(pane.session())
+            pane.address(),
+            format!("herdr:w1-p2@{}", &digest("/tmp/herdr.sock")[..8])
         );
+        let (herdr, records) = over_records("caller");
+        assert_eq!(herdr.session(), None);
+        let herdr = herdr.with_caller(Some(pane.clone()));
+        assert_eq!(herdr.session(), Some(pane.address()));
+        assert_eq!(herdr.address(&pane.shown()), Ok(Some(pane.address())));
+        assert_eq!(herdr.named_pane(&pane.address()), Ok(pane));
+        let _ = fs::remove_dir_all(records);
         for (id, socket) in [
             (None, Some("/tmp/herdr.sock")),
             (Some("w1-p2"), None),
