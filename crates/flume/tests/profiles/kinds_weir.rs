@@ -21,8 +21,10 @@
 //! change@11's apply with no `partial:` line and its propose writing
 //! tasks that cover all its change names or stopping short, change@12's
 //! verify writing nothing inside the place while the checks run
-//! (a-steps-report-is-written-where-no-gate-reads), and change@13's
-//! window for each stage (each-stage-of-a-kind-declares-its-agents-window);
+//! (a-steps-report-is-written-where-no-gate-reads), change@13's
+//! window for each stage (each-stage-of-a-kind-declares-its-agents-window),
+//! and change@14's one commit for each task
+//! (flumes-kinds-make-one-commit-for-each-task-with-its-tick);
 //! a host's source's listing, its packages and their hashes wherever they
 //! lie, the repository's lock at a revision, a lock written and read back,
 //! and the packages refused at another identity, naming a part outside
@@ -3507,6 +3509,18 @@ fn change_12_rendered() -> (World, PlaceId, [String; 3]) {
     change_rendered("change@12", 12)
 }
 
+/// A change place launched at change@13 by its identity, as
+/// `change_7_rendered` carries change@7's.
+fn change_13_rendered() -> (World, PlaceId, [String; 3]) {
+    change_rendered("change@13", 13)
+}
+
+/// A change place launched at change@14 by its identity, as
+/// `change_7_rendered` carries change@7's.
+fn change_14_rendered() -> (World, PlaceId, [String; 3]) {
+    change_rendered("change@14", 14)
+}
+
 /// A change place launched as `kind`, run at `version`, carried to its
 /// verify as `change_7_rendered` says.
 fn change_rendered(kind: &str, version: u32) -> (World, PlaceId, [String; 3]) {
@@ -4059,6 +4073,182 @@ fn change_12s_propose_and_apply_are_change_11s() {
         "change@12's propose is change@11's"
     );
     assert_eq!(apply, eleventh_apply, "change@12's apply is change@11's");
+}
+
+#[test]
+fn change_14s_propose_prompt_asks_for_one_commit() {
+    // change@14's propose prompt, rendered for a place named `plan`, asks
+    // for one commit that holds the whole change, made once the strict
+    // check and the archive check pass, and for one more where the stage is
+    // started again with the change committed
+    // (flumes-kinds-make-one-commit-for-each-task-with-its-tick).
+    let (_, _, [propose, _, _]) = change_14_rendered();
+    names_each(
+        "change@14's propose",
+        &propose,
+        &[
+            "Commit the change on change/plan only once the strict check and the archive check \
+             both pass, in one commit that holds its proposal, specs, design and tasks.",
+            "Where you are started again with the change already committed, what you mend is one \
+             commit more.",
+            "Each commit's message is a Conventional Commit",
+        ],
+    );
+    let strict = propose
+        .find("openspec validate plan --strict")
+        .expect("the strict check");
+    let archive = propose
+        .find("openspec archive plan --yes")
+        .expect("the archive check");
+    let commit = propose.find("in one commit").expect("the commit");
+    assert!(
+        strict < archive && archive < commit,
+        "the strict check, the archive check and the commit, in that order: {propose}"
+    );
+}
+
+#[test]
+fn change_14s_apply_prompt_asks_for_one_commit_for_each_task() {
+    // change@14's apply prompt, rendered for a place named `plan`, asks for
+    // one commit for each task, with its code, its test and its tick, made
+    // before the next task begins, and rules out a commit of a tick, a
+    // report or a document alone unless it is all that the task made;
+    // change@13's, as released, says only to commit as it goes
+    // (flumes-kinds-make-one-commit-for-each-task-with-its-tick,
+    // a-branchs-history-is-never-rewritten).
+    let (_, _, [_, apply, _]) = change_14_rendered();
+    names_each(
+        "change@14's apply",
+        &apply,
+        &[
+            "Once a task is ticked, commit it on change/plan in one commit that holds its code, \
+             its test and its tick, before you begin the next.",
+            "Never commit a tick, a report or a document alone, unless it is all that the task \
+             made.",
+            "Never squash or amend a commit, and never rebase.",
+            "Each commit's message is a Conventional Commit",
+            "Commit what you wrote with the task it serves, and only once each check passes.",
+        ],
+    );
+    assert!(
+        !apply.contains("Commit as you go"),
+        "change@14's apply commits as it goes: {apply}"
+    );
+    let (_, _, [_, released, _]) = change_13_rendered();
+    assert!(
+        released.contains("Commit as you go on change/plan."),
+        "change@13's apply as released: {released}"
+    );
+}
+
+#[test]
+fn change_14s_apply_prompt_sent_back_commits_its_fix_whole() {
+    // change@14's apply prompt, rendered for a place named `plan` with a
+    // conflict's words, merges the base's revision they name and commits
+    // the merge first, undoes the change's archive in one commit, and
+    // commits the fix, its test and its ticked task in one; it never
+    // rebases, and asks no submit or push
+    // (flumes-kinds-make-one-commit-for-each-task-with-its-tick).
+    let (world, id, [_, first, _]) = change_14_rendered();
+    archive(&world, "plan");
+    world.commit("main", &["src/lib.rs"]);
+    let base = world.git.branch_head(REPOSITORY, "main").expect("the base");
+    world.queue.plan_submits(vec![Plan::Conflict(
+        vec!["src/lib.rs".into(), "Cargo.lock".into()],
+        "src/lib.rs conflicts with main".into(),
+    )]);
+    settled_to(&world, &id, "main.apply#2/1");
+    let conflict = chart_opened(&world, "plan", "main.apply#2/1");
+    asks_nothing_it_may_not(&conflict);
+    let words = conflict
+        .find("This stage was started again with these words:")
+        .expect("the words' section");
+    assert_eq!(first, &conflict[..words], "the prompts up to the words");
+    let words = &conflict[words..];
+    names_each(
+        "change@14's apply",
+        words,
+        &[
+            "src/lib.rs, Cargo.lock",
+            &base.to_string(),
+            "take that revision in before anything else",
+            "commit the merge",
+            "Never rebase",
+            "undo its archive first, in one commit",
+            "record the fix as a task of the change naming its own check, ticked once that \
+             check passes, and commit the fix, its test and that task in one commit.",
+        ],
+    );
+    let merge = words.find("commit the merge").expect("the merge");
+    let undo = words.find("undo its archive first").expect("the undo");
+    let fix = words
+        .find("commit the fix, its test and that task")
+        .expect("the fix");
+    assert!(
+        merge < undo && undo < fix,
+        "the merge, the archive undone and the fix, in that order: {words}"
+    );
+}
+
+#[test]
+fn change_14s_verify_prompt_asks_for_one_commit() {
+    // change@14's verify prompt, rendered for a place named `plan`, leaves
+    // its report uncommitted until it knows how the work stands, then asks
+    // for one commit: the archive, the report and every spec the archive
+    // wrote, or, where the work goes back, the report alone, which the next
+    // apply reads on the branch
+    // (flumes-kinds-make-one-commit-for-each-task-with-its-tick).
+    let (_, _, [_, _, verify]) = change_14_rendered();
+    names_each(
+        "change@14's verify",
+        &verify,
+        &[
+            "leave it uncommitted until you know which of the two commits below holds it",
+            "make one commit on change/plan that holds the archive, the report and every spec \
+             the archive wrote. Its message is a Conventional Commit",
+            "archive nothing, and commit the report alone on change/plan, its message a \
+             Conventional Commit that says what the commit does: stop short having found work",
+        ],
+    );
+    assert!(
+        !verify.contains("commit it on change/plan"),
+        "change@14's verify commits its report apart: {verify}"
+    );
+    let report = verify.find("leave it uncommitted").expect("the report");
+    let whole = verify.find("make one commit").expect("the one commit");
+    let alone = verify
+        .find("commit the report alone")
+        .expect("the report alone");
+    assert!(
+        report < whole && whole < alone,
+        "the report, the one commit and the report alone, in that order: {verify}"
+    );
+}
+
+#[test]
+fn change_14s_prompts_each_say_a_stage_hands_on_what_it_wrote() {
+    // Each of change@14's three prompts, rendered for a place named `plan`,
+    // says once, as a paragraph of its own before its way to stop short,
+    // that a stage hands on what it wrote and never what its agent
+    // remembers; no prompt of change@13, as released, says it.
+    let (_, _, prompts) = change_14_rendered();
+    for prompt in &prompts {
+        assert_eq!(
+            prompt.matches(&format!("\n\n{HANDS_ON}\n\n")).count(),
+            1,
+            "the paragraph on handing on once: {prompt}"
+        );
+        let hands_on = prompt.find(HANDS_ON).expect("the paragraph");
+        let needs = prompt.find("flume needs").expect("the way to stop short");
+        assert!(hands_on < needs, "handing on after its needs: {prompt}");
+    }
+    let (_, _, released) = change_13_rendered();
+    for prompt in &released {
+        assert!(
+            !prompt.contains("A stage hands on what it wrote"),
+            "a prompt of change@13 as released: {prompt}"
+        );
+    }
 }
 
 #[test]
