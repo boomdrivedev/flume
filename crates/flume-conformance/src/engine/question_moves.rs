@@ -167,7 +167,7 @@ fn words(moves: &[&str]) -> Vec<String> {
 }
 
 /// The id of the place `id` in flume's store.
-fn store_id(world: &World, id: &PlaceId) -> Result<String, String> {
+pub(super) fn store_id(world: &World, id: &PlaceId) -> Result<String, String> {
     world
         .held(id)
         .and_then(|held| held.trace.map(|trace| trace.trace))
@@ -184,7 +184,7 @@ fn stored(world: &World, id: &PlaceId) -> Result<PlaceFacts, String> {
 }
 
 /// The store's question of the place `id` whose key begins with `key`.
-fn question(world: &World, id: &PlaceId, key: &str) -> Result<QuestionFacts, String> {
+pub(super) fn question(world: &World, id: &PlaceId, key: &str) -> Result<QuestionFacts, String> {
     stored(world, id)?
         .questions
         .into_iter()
@@ -222,7 +222,7 @@ fn agreeing_with_status(world: &World, id: &PlaceId) -> Outcome {
 /// A member's move `made` with `words` on the question `asked` of the
 /// store's place `place`, committed to the world's store as its sync would
 /// bring it, under an id of `n`: its id.
-fn make(
+pub(super) fn make(
     world: &World,
     place: &str,
     asked: &str,
@@ -300,7 +300,7 @@ fn answered_done(world: &World, id: &str) -> Outcome {
 
 /// The store's answer of the move `id`: not done, its words holding each
 /// of `naming`.
-fn answered_not_done(world: &World, id: &str, naming: &[&str]) -> Outcome {
+pub(super) fn answered_not_done(world: &World, id: &str, naming: &[&str]) -> Outcome {
     let answer = answer_of(world, id)?;
     ensure!(!answer.done, "the move was done: {answer:?}");
     let words = answer.words.unwrap_or_default();
@@ -343,7 +343,7 @@ pub(super) fn asking_key() -> EndKey {
 }
 
 /// The fix `name` begun, its code stage's agent lost, settled.
-fn fix_lost(world: &World, name: &str) -> Result<PlaceId, String> {
+pub(super) fn fix_lost(world: &World, name: &str) -> Result<PlaceId, String> {
     let id = fix_begun(world, name)?;
     world
         .terminal
@@ -624,6 +624,23 @@ fn a_members_answer_to_a_decision(_: &()) -> Outcome {
             .and_then(|answer| answer.by),
         Some(MEMBER.to_string()),
         "who the store's answer names"
+    );
+    // One turn takes the answer and ends the move.
+    let taken = world.drive.taken();
+    let turn: Vec<&str> = taken
+        .iter()
+        .find(|events| {
+            events
+                .iter()
+                .any(|event| matches!(event, Event::MoveAnswered(_)))
+        })
+        .ok_or("no commit holds the move's answer")?
+        .iter()
+        .map(Event::name)
+        .collect();
+    ensure!(
+        turn.contains(&"v10.QuestionAnswered") && turn.contains(&"v10.MoveClaimed"),
+        "the turn of the move's answer: {turn:?}"
     );
     Ok(())
 }
@@ -1035,6 +1052,7 @@ fn a_retry_claimed_after_a_retry(_: &()) -> Outcome {
                 id: "019ad3b0-1a00-7b11-8c22-3d44e55f6001".into(),
                 question: key.clone(),
                 r#move: "retry".into(),
+                host: None,
             }),
             ..Answering::default()
         },

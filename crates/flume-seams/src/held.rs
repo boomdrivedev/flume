@@ -7,10 +7,10 @@
 //! stage's end keeps only what was reported at that moment.
 
 use crate::{
-    is_address, Binding, Contester, Declared, Forecast, Given, Holds, Identity, Kind, KindFrom,
-    KindIdentity, KindSettings, LabelHeld, PassedOver, PlaceId, PlaceRef, ProfileHeld, Prompt,
-    Readiness, RepositoryName, Revision, Seconds, Secret, SessionHeld, Settings, Stage, StopKind,
-    StreamHeld, Unsettled, Verdict,
+    is_address, Binding, Contester, ControlAnswerFacts, Declared, Forecast, Given, Holds, Identity,
+    Kind, KindFrom, KindIdentity, KindSettings, LabelHeld, MoveAnswerFacts, PassedOver, PlaceId,
+    PlaceRef, ProfileHeld, Prompt, Readiness, RepositoryName, Revision, Seconds, Secret,
+    SessionHeld, Settings, Stage, StopKind, StreamHeld, Unsettled, Verdict,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -162,8 +162,8 @@ pub enum PlaceAct {
     Remove,
 }
 
-/// What a turn says of a place by an event alone: what a caller asked, or an
-/// act that begins or ended.
+/// What a turn says of a place by an event alone: what a caller asked, an act
+/// that begins or ended, or the answer of a member's move or a live control.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CallerAsk {
     /// The act begins.
@@ -187,6 +187,13 @@ pub enum CallerAsk {
         stage: usize,
         words: Option<String>,
         forced: bool,
+    },
+    /// The member's move `id` is answered, which ends its claim.
+    MoveAnswered { id: String, answer: MoveAnswerFacts },
+    /// The live control `id` of the place is answered.
+    ControlAnswered {
+        id: String,
+        answer: ControlAnswerFacts,
     },
 }
 

@@ -69,11 +69,11 @@ pub(super) fn acts(events: &[Event], kind: &str) -> Vec<Acted> {
 pub(super) struct Queued {
     kit: Kit,
     pub(super) world: Arc<World>,
-    queues: Arc<PlaceQueues>,
+    pub(super) queues: Arc<PlaceQueues>,
     opened: Arc<Opened>,
     reads: Build,
     states: Arc<HeldStates>,
-    drive: Arc<OpenDrive>,
+    pub(super) drive: Arc<OpenDrive>,
     host: Arc<OpenDrive>,
     /// Moved by each event of a place that stands.
     changed: watch::Sender<u64>,
@@ -125,7 +125,7 @@ impl Queued {
 
     /// Opens the queues, as flume host does each time that it opens the
     /// drive's store.
-    async fn open_queues(&self) {
+    pub(super) async fn open_queues(&self) {
         let changed = self.changed.clone();
         let (states, reads) = (self.states.clone(), self.reads.clone());
         let opened = self.queues.open(

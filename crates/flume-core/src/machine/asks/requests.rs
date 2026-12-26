@@ -9,17 +9,21 @@ use crate::launch::and_list;
 use crate::live_controls::{place_named, recorded};
 use crate::machine::decide::{family, Decides, Step};
 use crate::machine::state::{priority_set, stream_set};
-use crate::question_moves::{claim, record_move, take_move, MemberMove};
+use crate::machine::words::of_host;
+use crate::question_moves::{answer_move, claim, record_move, take_move, MemberMove};
 use crate::start::Starts;
 use flume_seams::*;
 use std::collections::BTreeMap;
 
 family!(Requests:
     SetPriority,
+    Reprioritised,
     MoveToStream,
+    ControlRefused,
     MoveClaimed,
     MoveTaken,
     MoveRefused,
+    MoveAnswered,
     SessionStopped,
     HibernatedStopped,
     RetryTaken,
@@ -52,35 +56,73 @@ fn over(held: &HeldState) -> String {
     format!("the work of the place {} is over", held.place.id)
 }
 
-/// Puts the place at `priority`, by its caller or by the live control
-/// `control`, which is done once however often it comes
+/// A live control of the place, with what this host's answer of it holds
+/// beside what the turn decides.
+#[derive(Clone, Debug)]
+pub(crate) struct ControlAsked {
+    pub id: String,
+    /// The host's own id for the store's drive.
+    pub host: Option<String>,
+    /// The home folder of the host's user, which no answer names.
+    pub home: Option<String>,
+    pub at: String,
+}
+
+impl ControlAsked {
+    pub fn answer(&self, done: bool, words: &str) -> ControlAnswerFacts {
+        ControlAnswerFacts {
+            done,
+            words: Some(of_host(words, self.home.clone())),
+            host: self.host.clone(),
+            at: self.at.clone(),
+        }
+    }
+
+    /// Does the control by `act` and answers it, in one turn. A control that
+    /// the place records was done before, and is only answered
+    /// (flume-host-does-each-live-control-once-and-its-record-decides-the-answer).
+    fn decide(
+        &self,
+        held: &mut HeldState,
+        act: impl FnOnce(&mut HeldState) -> Step<Result<String, String>>,
+    ) -> Step<ControlAnswerFacts> {
+        let did = match recorded(held, &self.id) {
+            Some(record) => Ok(record.words.clone()),
+            None if held.phase != Phase::Live => Err(format!(
+                "the work of the place {} is over",
+                place_named(held)
+            )),
+            None => act(held).told(),
+        };
+        let answer = match &did {
+            Ok(words) => self.answer(true, words),
+            Err(why) => self.answer(false, why),
+        };
+        held.done_controls.retain(|done| done.id != self.id);
+        held.asks.push(CallerAsk::ControlAnswered {
+            id: self.id.clone(),
+            answer: answer.clone(),
+        });
+        Step::Write(answer)
+    }
+}
+
+/// Puts the place at `priority`, by its caller
 /// (status-gives-each-fact-of-each-place-with-where-it-came-from).
 #[derive(Clone, Debug)]
 pub(crate) struct SetPriority {
     pub priority: i64,
-    pub control: Option<String>,
 }
 
-impl Decides for SetPriority {
-    /// What the asker reads of it, or why it was refused.
-    type Told = Result<String, String>;
-
-    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<Self::Told> {
-        if held.phase != Phase::Live {
-            return Step::Keep(Err(over(held)));
-        }
-        let (priority, control) = (self.priority, self.control.as_deref());
+impl SetPriority {
+    /// Sets it, for the live control `control` where one asks.
+    fn set(&self, held: &mut HeldState, control: Option<&str>) -> Step<Result<String, String>> {
+        let priority = self.priority;
         let name = place_named(held);
-        if let Some(record) = control.and_then(|id| recorded(held, id)) {
-            return Step::Keep(Ok(record.words.clone()));
-        }
         if held.priority == priority {
-            return Step::Keep(Ok(match control {
-                Some(_) => format!(
-                    "the place {name}'s priority stood at {priority} already, so nothing changed"
-                ),
-                None => String::new(),
-            }));
+            return Step::Keep(Ok(format!(
+                "the place {name}'s priority stood at {priority} already, so nothing changed"
+            )));
         }
         held.priority = priority;
         held.priority_from = PriorityHeld {
@@ -90,59 +132,90 @@ impl Decides for SetPriority {
             },
             control: control.map(str::to_string),
         };
-        let words = priority_set(&name, priority);
-        if let Some(id) = control {
-            held.done_controls.push(ControlDone {
-                id: id.to_string(),
-                words: words.clone(),
-            });
-        }
-        Step::Write(Ok(words))
+        Step::Write(Ok(priority_set(&name, priority)))
     }
 }
 
-/// Moves the place to `stream` by the live control `control`, which is done
-/// once however often it comes
-/// (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents,
-/// flume-host-does-each-live-control-once-and-its-record-decides-the-answer).
-#[derive(Clone, Debug)]
-pub(crate) struct MoveToStream {
-    pub stream: String,
-    pub control: String,
-    /// The stream as the host takes it for the place's drive, or why the
-    /// host takes it not.
-    pub taken: Result<StreamHeld, String>,
-}
-
-impl Decides for MoveToStream {
-    /// What the asker reads of it, or why it was refused.
+impl Decides for SetPriority {
+    /// What was done, or why it was refused.
     type Told = Result<String, String>;
 
     fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<Self::Told> {
         if held.phase != Phase::Live {
             return Step::Keep(Err(over(held)));
         }
-        if let Some(record) = recorded(held, &self.control) {
-            return Step::Keep(Ok(record.words.clone()));
-        }
-        let stream = &self.stream;
-        let name = place_named(held);
-        let from = held.place.stream.name.clone();
-        if from == *stream {
-            return Step::Keep(Ok(format!(
-                "the place {name} ran in the stream {stream} already, so nothing changed"
-            )));
-        }
-        match &self.taken {
-            Ok(taken) => held.place.stream = taken.clone(),
-            Err(why) => return Step::Keep(Err(why.clone())),
-        }
-        let words = stream_set(&name, stream, &from);
-        held.done_controls.push(ControlDone {
-            id: self.control.clone(),
-            words: words.clone(),
-        });
-        Step::Write(Ok(words))
+        self.set(held, None)
+    }
+}
+
+/// A live control puts the place at `priority`, and is answered.
+#[derive(Clone, Debug)]
+pub(crate) struct Reprioritised {
+    pub control: ControlAsked,
+    pub priority: i64,
+}
+
+impl Decides for Reprioritised {
+    type Told = ControlAnswerFacts;
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<Self::Told> {
+        let priority = self.priority;
+        self.control.decide(held, |held| {
+            SetPriority { priority }.set(held, Some(&self.control.id))
+        })
+    }
+}
+
+/// A live control moves the place to `stream`, and is answered. A place that
+/// runs in `stream` already is done, and one whose stream the host takes not
+/// is not. The place's later agents start in the new stream, and its running
+/// agent stays where it opened
+/// (a-live-controls-move-gives-a-place-a-new-stream-for-its-later-agents).
+#[derive(Clone, Debug)]
+pub(crate) struct MoveToStream {
+    pub control: ControlAsked,
+    pub stream: String,
+    /// The stream as the host takes it for the place's drive, or why the
+    /// host takes it not.
+    pub taken: Result<StreamHeld, String>,
+}
+
+impl Decides for MoveToStream {
+    type Told = ControlAnswerFacts;
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<Self::Told> {
+        self.control.decide(held, |held| {
+            let stream = &self.stream;
+            let name = place_named(held);
+            let from = held.place.stream.name.clone();
+            if from == *stream {
+                return Step::Keep(Ok(format!(
+                    "the place {name} ran in the stream {stream} already, so nothing changed"
+                )));
+            }
+            match &self.taken {
+                Ok(taken) => held.place.stream = taken.clone(),
+                Err(why) => return Step::Keep(Err(why.clone())),
+            }
+            Step::Write(Ok(stream_set(&name, stream, &from)))
+        })
+    }
+}
+
+/// A live control whose own turn the drive's store refused, for `why`, is
+/// answered not done, and nothing else changes.
+#[derive(Clone, Debug)]
+pub(crate) struct ControlRefused {
+    pub control: ControlAsked,
+    pub why: String,
+}
+
+impl Decides for ControlRefused {
+    type Told = ControlAnswerFacts;
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<Self::Told> {
+        self.control
+            .decide(held, |_| Step::Keep(Err(self.why.clone())))
     }
 }
 
@@ -197,6 +270,22 @@ impl Decides for MoveRefused {
         for done in held.done_moves.iter_mut().filter(|done| done.id == self.id) {
             done.words = Some(self.words.clone());
         }
+        Step::Write(())
+    }
+}
+
+/// The member's move `id` is answered, in a turn of its own.
+#[derive(Clone, Debug)]
+pub(crate) struct MoveAnswered {
+    pub id: String,
+    pub answer: MoveAnswerFacts,
+}
+
+impl Decides for MoveAnswered {
+    type Told = ();
+
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
+        answer_move(held, &self.id, self.answer.clone());
         Step::Write(())
     }
 }
@@ -419,7 +508,7 @@ impl Decides for DecisionAnswered {
     /// Why it was refused; none where the answer is taken.
     type Told = Option<String>;
 
-    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<Self::Told> {
+    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<Self::Told> {
         if held.phase != Phase::Live {
             return Step::Keep(Some(over(held)));
         }
@@ -472,6 +561,16 @@ impl Decides for DecisionAnswered {
             by: self.by.clone(),
             at: self.at,
         });
+        // The act ends with this turn, so its move is answered in it.
+        if let Some(made) = made {
+            let answer = MoveAnswerFacts {
+                done: true,
+                words: None,
+                host: made.host.clone(),
+                at: rfc3339_of(now),
+            };
+            answer_move(held, &made.id, answer);
+        }
         Step::Write(None)
     }
 }

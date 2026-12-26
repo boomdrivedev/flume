@@ -6,7 +6,10 @@
 //! (the-state-of-each-thing-comes-from-its-events-and-one-function-decides-it,
 //! an-act-is-done-only-after-its-event-is-committed).
 
-use super::question_moves::{asking_key, fix_asking, make_on};
+use super::live_controls::{answer as answer_controls, ask, control};
+use super::question_moves::{
+    answered_not_done, asking_key, fix_asking, fix_lost, make, make_on, question, store_id,
+};
 use super::settling::{deliver_fix, fix_begun};
 use super::world::*;
 use crate::scenario::sample_held;
@@ -33,6 +36,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "decisions: a host reads the events of the places that another host made on its drive, and does no act, writes no event and counts no run of them",
             cites: &["102"],
             run: two_hosts_on_one_drive,
+        },
+        Scenario {
+            name: "decisions: a move and a live control of an ended place are answered once, by the host that registered it, also after it let the place go, and a host that never registered it writes nothing",
+            cites: &["102"],
+            run: an_ended_place_of_another_host,
         },
         Scenario {
             name: "decisions: a launch that names recipients and not where they come from, or a base and not where it was read, is refused naming the fact, and no store holds an event of it",
@@ -311,6 +319,82 @@ fn two_hosts_on_one_drive(_: &()) -> Outcome {
             .all(|place| !of_first.contains(&place)),
         "the second host wrote an event of a place of the first"
     );
+    Ok(())
+}
+
+/// The hosts of one drive, and a place of the first whose work is over: the
+/// second leaves its move and its control to the first, which answers each
+/// once, though it registers the place no more.
+fn an_ended_place_of_another_host(_: &()) -> Outcome {
+    let first = World::new();
+    let id = fix_lost(&first, "one")?;
+    let place = store_id(&first, &id)?;
+    let asked = question(&first, &id, "wait/lost/code/")?;
+    let dropped = first.engine().drop_place(&id, true);
+    ensure!(dropped.refusal().is_none(), "the drop: {dropped:?}");
+    first.engine().settle(None);
+    first.confirm_all();
+    first.engine().settle(None);
+    ensure!(
+        first
+            .drives
+            .host()
+            .records()
+            .iter()
+            .any(|record| matches!(record, host_store::Event::PlaceUnregistered(of) if *of.place == place)),
+        "the first host did not let the place go"
+    );
+    let made = make(&first, &place, &asked.id, "retry", None, 1)?;
+    let reprioritise = ControlActFacts::Reprioritise {
+        place: place.clone(),
+        priority: 5,
+    };
+    let controlled = control("ctl-priority", reprioritise);
+    ask(&first.drive, &[&controlled])?;
+    let theirs = first.drive.events();
+
+    let second = World::new();
+    second.drive.commit_as_another_host(&theirs);
+    for _ in 0..2 {
+        let moves = second.engine().answer_moves(LOCAL_DRIVE, None)?;
+        ensure_eq!(moves.left, vec![made.clone()], "the moves left");
+        let controls = answer_controls(&second, LOCAL_DRIVE)?;
+        ensure_eq!(
+            controls.left,
+            vec![controlled.id.clone()],
+            "the controls left"
+        );
+    }
+    ensure_eq!(second.drive.events(), theirs, "the second host's events");
+
+    for _ in 0..2 {
+        first.engine().answer_moves(LOCAL_DRIVE, None)?;
+        answer_controls(&first, LOCAL_DRIVE)?;
+    }
+    answered_not_done(&first, &made, &["is over"])?;
+    let events = first.drive.events();
+    let answers = &events[theirs.len()..];
+    let names: Vec<&str> = answers.iter().map(Event::name).collect();
+    ensure_eq!(
+        names,
+        vec!["v1.MoveAnswered", "v1.LiveControlAnswered"],
+        "the first host's answers"
+    );
+    let controls = first.drive.controls()?;
+    ensure!(
+        controls[0].answers.iter().all(|answer| !answer.done),
+        "the control was done: {controls:?}"
+    );
+
+    // The answers reach the second, which has nothing left to leave.
+    second.drive.commit_as_another_host(answers);
+    let moves = second.engine().answer_moves(LOCAL_DRIVE, None)?;
+    let controls = answer_controls(&second, LOCAL_DRIVE)?;
+    ensure!(
+        moves.left.is_empty() && controls.left.is_empty(),
+        "left: {moves:?}, {controls:?}"
+    );
+    ensure_eq!(second.drive.events(), events, "the second host's events");
     Ok(())
 }
 

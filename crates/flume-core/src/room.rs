@@ -1699,25 +1699,15 @@ impl Engine {
     /// flumes-store-records-each-wait-for-room-and-each-priority).
     pub fn priority(&self, place: &PlaceId, priority: i64) -> Answer {
         self.settle_attended();
-        match self.set_priority(place, priority, None) {
+        match self.set_priority(place, priority) {
             Ok(_) => self.acted(Act::Priority, place),
             Err(why) => Answer::refused(why),
         }
     }
 
-    /// The act of [`Engine::priority`], the live control `control` doing it
-    /// where one does: it sets the place's priority as that act does, and
-    /// records the control in `done_controls` in the write that sets it.
-    /// Where the priority stands as asked, it writes nothing.
-    /// A control the place records already is done, and nothing is set
-    /// again. It answers the words of what it did, or why not
-    /// (flume-host-does-each-live-control-once-and-its-record-decides-the-answer).
-    pub(crate) fn set_priority(
-        &self,
-        place: &PlaceId,
-        priority: i64,
-        control: Option<&str>,
-    ) -> Result<String, String> {
+    /// The act of [`Engine::priority`]. Where the priority stands as asked,
+    /// it writes nothing. It answers the words of what it did, or why not.
+    fn set_priority(&self, place: &PlaceId, priority: i64) -> Result<String, String> {
         let over = || format!("the work of the place {place} is over");
         let Some(read) = self.store.read(place) else {
             return Err(format!("no place {place} stands on this host"));
@@ -1725,12 +1715,8 @@ impl Engine {
         if read.state.phase != Phase::Live {
             return Err(over());
         }
-        let ask = SetPriority {
-            priority,
-            control: control.map(str::to_string),
-        };
         let set = self
-            .ask_or_why(place, ask)
+            .ask_or_why(place, SetPriority { priority })
             .map_err(|why| format!("the priority of the place {place} was not changed: {why}"))?;
         set.unwrap_or_else(|| Err(over()))
     }

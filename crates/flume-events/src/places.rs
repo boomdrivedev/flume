@@ -195,6 +195,22 @@ pub struct MoveAnswerFacts {
     pub at: String,
 }
 
+impl MoveAnswerFacts {
+    /// `MoveAnswered` of the move `id` of the place `place`, which runs under
+    /// `lease`.
+    pub fn event(&self, place: &str, lease: Option<&LeaseFacts>, id: &str) -> Event {
+        made::<v1::MoveAnswered>(json!({
+            "id": id,
+            "place": place,
+            "lease": lease_json(lease),
+            "done": self.done,
+            "words": self.words,
+            "host": self.host,
+            "at": self.at,
+        }))
+    }
+}
+
 /// A member's move on a question of a place, as `MoveMade` gives it
 /// (a-members-move-on-a-places-question-is-an-event-in-flumes-store). It
 /// holds the move's id, the place, the question's id, the move, its words,
@@ -471,13 +487,7 @@ impl PlaceFacts {
 
     /// `MoveAnswered` of the move `id` of the place, with `answer`.
     pub fn move_answered_event(&self, id: &str, answer: &MoveAnswerFacts) -> Event {
-        self.event::<v1::MoveAnswered>(json!({
-            "id": id,
-            "done": answer.done,
-            "words": answer.words,
-            "host": answer.host,
-            "at": answer.at,
-        }))
+        answer.event(&self.id, self.lease.as_ref(), id)
     }
 
     /// The event of the type `T` of the place: `fields` with the place's id
@@ -491,10 +501,14 @@ impl PlaceFacts {
     /// The place's lease as an event writes it. It is null when the place
     /// has no lease.
     fn lease_json(&self) -> Value {
-        match &self.lease {
-            Some(lease) => json!({ "launch": lease.launch, "number": lease.number }),
-            None => Value::Null,
-        }
+        lease_json(self.lease.as_ref())
+    }
+}
+
+fn lease_json(lease: Option<&LeaseFacts>) -> Value {
+    match lease {
+        Some(lease) => json!({ "launch": lease.launch, "number": lease.number }),
+        None => Value::Null,
     }
 }
 
@@ -1496,6 +1510,19 @@ pub struct ControlAnswerFacts {
     pub at: String,
 }
 
+impl ControlAnswerFacts {
+    /// `LiveControlAnswered` of the control `id`.
+    pub fn event(&self, id: &str) -> Event {
+        made::<v1::LiveControlAnswered>(json!({
+            "id": id,
+            "done": self.done,
+            "words": self.words,
+            "host": self.host,
+            "at": self.at,
+        }))
+    }
+}
+
 /// A live control that flume's store holds: its id, its act and its time,
 /// as `LiveControlAsked` gives them, and each host's first answer of it, in
 /// the order the store took them
@@ -1538,13 +1565,7 @@ impl ControlFacts {
 
     /// `LiveControlAnswered` of the control with `answer`.
     pub fn answered_event(&self, answer: &ControlAnswerFacts) -> Event {
-        made::<v1::LiveControlAnswered>(json!({
-            "id": self.id,
-            "done": answer.done,
-            "words": answer.words,
-            "host": answer.host,
-            "at": answer.at,
-        }))
+        answer.event(&self.id)
     }
 }
 

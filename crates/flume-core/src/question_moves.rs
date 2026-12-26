@@ -10,18 +10,19 @@
 use crate::drive::{held_questions, Asked, HeldQuestion};
 use crate::joined::SharedState;
 use crate::launch::and_list;
-use crate::machine::asks::requests::{MoveClaimed, MoveRefused};
+use crate::machine::asks::requests::{MoveAnswered, MoveClaimed, MoveRefused};
 use crate::machine::words::of_host;
 use crate::{Answer, Answering, Engine, Retry};
 use flume_seams::*;
 
 /// A member's move that an act runs: its id, the key of the question it
-/// is made on, and the move.
+/// is made on, the move, and the id that the host answers it under.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MemberMove {
     pub id: String,
     pub question: String,
     pub r#move: String,
+    pub host: Option<String>,
 }
 
 /// One run of the moves with no answer: each move answered, by its id,
@@ -38,13 +39,15 @@ pub struct MovesDone {
     pub left: Vec<String>,
 }
 
-/// What flume host makes of one move: it leaves it for the host that holds
-/// its place, cannot read what it needs, so the next run reads the move
-/// again, or answers it, done or not, with what flume says of it.
+/// What flume host makes of one move: it leaves it for the host that
+/// registered its place, cannot read what it needs, so the next run reads the
+/// move again, answers it, done or not, with what flume says of it, or
+/// answered it in the turn that did it.
 enum Outcome {
     Left,
     Unread(String),
     Answered { done: bool, words: Option<String> },
+    InTurn(MoveAnswerFacts),
 }
 
 fn not_done(words: String) -> Outcome {
@@ -150,6 +153,16 @@ pub(crate) fn take_move(held: &mut HeldState, made: Option<&MemberMove>) {
     }
 }
 
+/// Answers the member's move `id` in the turn that is being decided, which
+/// ends its claim.
+pub(crate) fn answer_move(held: &mut HeldState, id: &str, answer: MoveAnswerFacts) {
+    held.done_moves.retain(|done| done.id != id);
+    held.asks.push(CallerAsk::MoveAnswered {
+        id: id.to_string(),
+        answer,
+    });
+}
+
 impl Engine {
     /// Claims the member's move `made` on the place, in a write of its own
     /// before the act changes anything else: reserved only while its
@@ -210,6 +223,16 @@ impl Engine {
         Ok(here.map(|of| PlaceId::new(of.path.to_string())))
     }
 
+    /// Whether this computer's own store registered the place `id` of the
+    /// drive `drive`, also where it let the place go since. Such a place is
+    /// this host's to answer for, and no other host's.
+    pub(crate) fn registered_here(&self, drive: &str, id: &str) -> Result<bool, String> {
+        let records = self.drives.host_records().records_of(id)?;
+        Ok(records.iter().any(|record| {
+            matches!(record, host_store::Event::PlaceRegistered(of) if of.drive.as_str() == drive)
+        }))
+    }
+
     /// Settles the place `id` of the drive `drive`, whose move or live
     /// control flume's store holds the answer of now, where its work is over
     /// and it records no other: its tidy, or the document a tidy kept, goes
@@ -230,12 +253,15 @@ impl Engine {
     /// Does each move that flume's store of the drive `of` holds with no
     /// answer, one at a time, in order of its id. A move that its place
     /// records is answered done, with the words of its record, and its act
-    /// runs no more; a move of a place that the store holds live and that
-    /// this computer does not register is left for the host that holds it;
+    /// runs no more; a move of a place that this computer never registered is
+    /// left for the host that did, also once its work is over;
     /// any other is answered once with `MoveAnswered` under the host's id
     /// `host`: done where its act recorded it, with the act's words where it
     /// refused after that, and not done, with the reason, in the run that
-    /// finds it so. The record goes with the answer, by the place's fold. A
+    /// finds it so. While the place stands, its queue decides the answer: in
+    /// the turn that does the move where the act ends with that turn, as an
+    /// answer to a decision does, else in a turn of its own, since only the
+    /// act's end gives the answer's words. The record goes with the answer. A
     /// place that cannot be read answers no move of it, and the next run
     /// reads the move again. It answers each move answered, the words of
     /// each answer the store refused and of each place it could not read,
@@ -264,7 +290,12 @@ impl Engine {
                     continue;
                 }
             };
-            let (done_it, words) = match self.move_outcome(of, &made, &stored) {
+            let (done_it, words) = match self.move_outcome(of, &made, &stored, host) {
+                Outcome::InTurn(answer) => {
+                    self.settle_answered(of, &made.place);
+                    done.answered.push((made.id, answer));
+                    continue;
+                }
                 Outcome::Left => {
                     done.left.push(made.id);
                     continue;
@@ -284,8 +315,8 @@ impl Engine {
                 host: host.map(str::to_string),
                 at: rfc3339_of(self.host.now()),
             };
-            match drive.commit(&[stored.move_answered_event(&made.id, &answer)]) {
-                Ok(_) => {
+            match self.write_answer(of, &stored, &made.id, &answer) {
+                Ok(()) => {
                     self.settle_answered(of, &made.place);
                     done.answered.push((made.id, answer));
                 }
@@ -297,6 +328,28 @@ impl Engine {
             }
         }
         Ok(done)
+    }
+
+    /// Writes `answer` of the move `id` on the place `stored` of the drive
+    /// `of`: by the place's queue while the place stands here, and beside it
+    /// after its last event, where no place stands. Or why it is not written.
+    fn write_answer(
+        &self,
+        of: &str,
+        stored: &PlaceFacts,
+        id: &str,
+        answer: &MoveAnswerFacts,
+    ) -> Result<(), String> {
+        let Some(held) = self.held_here(of, &stored.id)? else {
+            let event = stored.move_answered_event(id, answer);
+            return self.drives.store(of).commit(&[event]).map(drop);
+        };
+        let ask = MoveAnswered {
+            id: id.to_string(),
+            answer: answer.clone(),
+        };
+        self.ask_or_why(&held.place.id, ask)?
+            .ok_or_else(|| format!("the place {} moved on meanwhile", stored.id))
     }
 
     /// What flume host makes of the move `made` on the place `stored` of the
@@ -311,7 +364,13 @@ impl Engine {
     /// claimed the move and took it in no change of the place, or claimed
     /// none. While the place cannot be read, before the act or after it, the
     /// move is not answered.
-    fn move_outcome(&self, of: &str, made: &MoveFacts, stored: &PlaceFacts) -> Outcome {
+    fn move_outcome(
+        &self,
+        of: &str,
+        made: &MoveFacts,
+        stored: &PlaceFacts,
+        host: Option<&str>,
+    ) -> Outcome {
         let place = made.place.as_str();
         let recorded = |held: &HeldState| {
             held.done_moves
@@ -331,12 +390,17 @@ impl Engine {
                 };
             }
         }
-        if stored.ended.is_some() {
-            return not_done(format!("the work of the place {place} is over"));
-        }
+        let over = || not_done(format!("the work of the place {place} is over"));
         let Some(held) = held else {
-            return Outcome::Left;
+            return match self.registered_here(of, place) {
+                Ok(true) if stored.ended.is_some() => over(),
+                Ok(_) => Outcome::Left,
+                Err(why) => Outcome::Unread(why),
+            };
         };
+        if stored.ended.is_some() {
+            return over();
+        }
         let Some(question) = stored.question_of_id(&made.question) else {
             return not_done(format!(
                 "the place {place} holds no question {}",
@@ -354,9 +418,22 @@ impl Engine {
             id: made.id.clone(),
             question: question.key.clone(),
             r#move: made.r#move.clone(),
+            host: host.map(str::to_string),
         };
         let answer = self.act_of_move(&held, &asked, made, &claim);
         let refusal = answer.refusal().map(str::to_string);
+        // The turn that takes an answer to a decision answers its move.
+        if matches!(asked.asked, Asked::Decision { .. }) {
+            match self.drives.store(of).place(place) {
+                Ok(now) => {
+                    let answer = now.and_then(|now| now.move_of(&made.id)?.answer.clone());
+                    if let Some(answer) = answer {
+                        return Outcome::InTurn(answer);
+                    }
+                }
+                Err(why) => return Outcome::Unread(why),
+            }
+        }
         let after = match self.held_here(of, place) {
             Ok(after) => after,
             Err(why) => return Outcome::Unread(why),

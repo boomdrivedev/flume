@@ -1888,6 +1888,24 @@ impl<'a> Turn<'a> {
         );
     }
 
+    /// The answer of the member's move `made`. One done in the turn that
+    /// takes the move says first that it was taken.
+    pub fn move_answered(&mut self, made: &str, answer: &MoveAnswerFacts) {
+        if answer.done {
+            let mut claims = self.state.held.done_moves.iter();
+            match claims.find(|done| done.id == made).map(|done| done.taken) {
+                None => self.move_claimed(made, true),
+                Some(false) => self.move_taken(made),
+                Some(true) => {}
+            }
+        }
+        let lease = self.state.lease.as_ref().map(|lease| LeaseFacts {
+            launch: lease.launch.clone(),
+            number: lease.number,
+        });
+        self.write(answer.event(&self.state.id, lease.as_ref(), made));
+    }
+
     // What a caller asked.
 
     /// What a caller asked, as its event says it.
@@ -1916,6 +1934,8 @@ impl<'a> Turn<'a> {
             }
             // What the turn holds of it says how it ended.
             CallerAsk::Ended(_) => {}
+            CallerAsk::MoveAnswered { id, answer } => self.move_answered(id, answer),
+            CallerAsk::ControlAnswered { id, answer } => self.write(answer.event(id)),
         }
     }
 

@@ -129,7 +129,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_move_of_a_place_this_host_does_not_hold,
         },
         Scenario {
-            name: "live controls: a move of a running change from work to personal done while the store refuses each answer is answered done once by a core built afresh once it takes them; status gives the change personal from move, and its document records no control",
+            name: "live controls: a move of a running change from work to personal whose answer the store refuses changes nothing, and is done and answered once by a core built afresh once the store takes it; status gives the change personal from move, and its document records no control",
             cites: &["143", "70", "77"],
             run: a_move_done_before_a_restart,
         },
@@ -149,7 +149,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_place_this_host_does_not_hold,
         },
         Scenario {
-            name: "live controls: a move of a place the store holds ended dropped is answered not done, its work over",
+            name: "live controls: a move of a place that this host dropped is answered not done, its work over, and one of a place that another host dropped is left to it",
             cites: &["143", "63"],
             run: a_place_whose_work_is_over,
         },
@@ -159,9 +159,9 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_restart_before_the_answers,
         },
         Scenario {
-            name: "live controls: a reprioritise done while the store refuses its answer keeps the dropped fix's document through its tidy until its answer is committed done, once, and then its record goes",
+            name: "live controls: a reprioritise whose answer the store refuses leaves the fix's priority as it was, and once the fix is dropped and the store takes the answer it is answered not done, once",
             cites: &["70", "62", "63"],
-            run: a_places_record_outlives_its_tidy,
+            run: a_refused_control_of_a_place_dropped_since,
         },
     ]
 }
@@ -180,7 +180,7 @@ fn host_of(drive: &str) -> Option<&'static str> {
 }
 
 /// A live control `id` with the act `act`, asked and not answered.
-fn control(id: &str, act: ControlActFacts) -> ControlFacts {
+pub(super) fn control(id: &str, act: ControlActFacts) -> ControlFacts {
     ControlFacts {
         id: id.into(),
         act,
@@ -825,6 +825,14 @@ fn a_waiting_place_reprioritised(_: &()) -> Outcome {
         matches!((changed, answered), (Some(changed), Some(answered)) if changed < answered),
         "the store's log holds not PlacePriorityChanged 7 before the answer done: {changed:?}, {answered:?}"
     );
+    let taken = world.drive.taken();
+    ensure!(
+        taken.iter().any(|events| {
+            let names: Vec<&str> = events.iter().map(Event::name).collect();
+            names == [PLACE_PRIORITY_CHANGED, "v1.LiveControlAnswered"]
+        }),
+        "no one turn sets the priority and answers the control"
+    );
     ensure_eq!(world.status(&two)?.priority, 7, "status's priority");
     ensure_eq!(
         world
@@ -1310,10 +1318,11 @@ fn a_move_of_a_place_this_host_does_not_hold(_: &()) -> Outcome {
 }
 
 /// live-controls' "A move done before a restart": a move of a running
-/// change from `work` to `personal` done while the store refuses each
-/// answer, and done again by a core built afresh once it takes them, is
-/// answered done once; status gives the change `personal` from `move`, and
-/// its document records no control.
+/// change from `work` to `personal` is one turn with its answer, so it
+/// changes nothing while the store refuses each answer; a core built afresh
+/// does it once the store takes them, and it is answered done once; status
+/// gives the change `personal` from `move`, and its document records no
+/// control.
 fn a_move_done_before_a_restart(_: &()) -> Outcome {
     let world = World::new();
     work_and_personal(&world, None);
@@ -1325,11 +1334,10 @@ fn a_move_done_before_a_restart(_: &()) -> Outcome {
         .refuse_holding("v1.LiveControlAnswered", Some("the disk is full"));
     let first = world.engine().answer_controls(LOCAL_DRIVE, None)?;
     ensure_eq!(first.refused.len(), 1, "the answers the store refused");
-    ensure!(
-        world
-            .held(&id)
-            .is_some_and(|held| held.done_controls.iter().any(|done| done.id == "ctl-move")),
-        "the change's document records not the move before its answer"
+    ensure_eq!(
+        world.status(&id)?.stream.name,
+        "work".to_string(),
+        "the change's stream while the store refuses the answer"
     );
     world.drive.refuse_holding("v1.LiveControlAnswered", None);
     world.restart();
@@ -1519,10 +1527,25 @@ fn a_place_this_host_does_not_hold(_: &()) -> Outcome {
 fn a_place_whose_work_is_over(_: &()) -> Outcome {
     let world = World::new();
     work_and_personal(&world, None);
-    let place = "4bf92f3577b34da6a3ce929d0e0e4736";
-    elsewhere(&world, place, DEFAULT_STREAM, true)?;
-    ask(&world.drive, &[&move_to("ctl-move", place, "personal")])?;
-    answer(&world, LOCAL_DRIVE)?;
+    let id = super::settling::fix_begun(&world, "one")?;
+    let place = store_id(&world, &id)?;
+    let dropped = world.engine().drop_place(&id, true);
+    ensure!(dropped.refusal().is_none(), "the drop: {dropped:?}");
+    let theirs = "4bf92f3577b34da6a3ce929d0e0e4736";
+    elsewhere(&world, theirs, DEFAULT_STREAM, true)?;
+    ask(
+        &world.drive,
+        &[
+            &move_to("ctl-move", &place, "personal"),
+            &move_to("ctl-theirs", theirs, "personal"),
+        ],
+    )?;
+    let done = answer(&world, LOCAL_DRIVE)?;
+    ensure_eq!(
+        done.left,
+        vec!["ctl-theirs".to_string()],
+        "the controls left"
+    );
     let answered = answer_of(&world.drive, "ctl-move", None)?;
     ensure!(!answered.done, "the move was done: {answered:?}");
     ensure!(
@@ -1597,7 +1620,7 @@ fn a_restart_before_the_answers(_: &()) -> Outcome {
     Ok(())
 }
 
-fn a_places_record_outlives_its_tidy(_: &()) -> Outcome {
+fn a_refused_control_of_a_place_dropped_since(_: &()) -> Outcome {
     let world = World::new();
     let id = super::settling::fix_begun(&world, "one")?;
     let place = store_id(&world, &id)?;
@@ -1616,37 +1639,13 @@ fn a_places_record_outlives_its_tidy(_: &()) -> Outcome {
         .refuse_holding("v1.LiveControlAnswered", Some("the disk is full"));
     let first = world.engine().answer_controls(LOCAL_DRIVE, None)?;
     ensure_eq!(first.refused.len(), 1, "the answers the store refused");
-    ensure_eq!(world.status(&id)?.priority, 5, "the fix's priority");
+    ensure_eq!(world.status(&id)?.priority, 0, "the fix's priority");
     let dropped = world.engine().drop_place(&id, true);
     ensure!(
         dropped.refusal().is_none(),
         "the drop was refused: {dropped:?}"
     );
     world.engine().settle(None);
-    // The drop's tidy ran whole: its worktree removed, its document moved
-    // to the one the tidy keeps, which records the control.
-    ensure_eq!(world.place.log.count("remove"), 1, "the worktree's removes");
-    ensure!(world.held(&id).is_none(), "the fix's own document stands");
-    let records = |world: &World| -> Option<Vec<String>> {
-        world
-            .store
-            .places()
-            .iter()
-            .filter_map(|id| world.held(id))
-            .find(|held| {
-                matches!(held.phase, Phase::Tidied { .. })
-                    && held
-                        .trace
-                        .as_ref()
-                        .is_some_and(|trace| trace.trace == place)
-            })
-            .map(|held| held.done_controls.into_iter().map(|done| done.id).collect())
-    };
-    ensure_eq!(
-        records(&world),
-        Some(vec!["ctl-priority".to_string()]),
-        "the record the kept document holds through the tidy"
-    );
     world.drive.refuse_holding("v1.LiveControlAnswered", None);
     let again = answer(&world, LOCAL_DRIVE)?;
     ensure_eq!(
@@ -1655,7 +1654,7 @@ fn a_places_record_outlives_its_tidy(_: &()) -> Outcome {
             .iter()
             .map(|(id, answer)| (id.as_str(), answer.done))
             .collect::<Vec<_>>(),
-        vec![("ctl-priority", true)],
+        vec![("ctl-priority", false)],
         "the control answered once the store takes it"
     );
     answer(&world, LOCAL_DRIVE)?;
@@ -1663,12 +1662,6 @@ fn a_places_record_outlives_its_tidy(_: &()) -> Outcome {
         answers_in_log(&world.drive, "ctl-priority"),
         1,
         "the control's answers in the store's log"
-    );
-    world.engine().settle(None);
-    ensure!(
-        records(&world).is_none_or(|records| records.is_empty()),
-        "the record stands once the control is answered: {:?}",
-        records(&world)
     );
     Ok(())
 }
