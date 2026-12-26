@@ -141,6 +141,11 @@ fn a_refusal_of_many_words_reads_back() {
                 false => stage.refused_part = Some(words.clone()),
             }
         });
+        let missing = the_one(&world, |event| match event {
+            Event::StageRefused(of) => Some(*of.is_setting_missing),
+            _ => None,
+        });
+        assert_eq!(missing, of_a_setting);
         let stage = &read.stages[0];
         let (setting, part) = (&stage.refused_setting, &stage.refused_part);
         match of_a_setting {
@@ -362,4 +367,261 @@ fn a_limit_and_a_wait_for_the_places_on_a_branch_are_named() {
         _ => None,
     });
     assert!(matches!(on, v10::WaitOn::PlacesOnBranch), "{on:?}");
+}
+
+/// A stage read stuck names a file of its agent's last words, and holds none
+/// of them.
+#[test]
+fn a_stuck_stage_names_the_file_of_its_last_words() {
+    let world = World::new();
+    let words = "I wait for the tests".to_string();
+    let quiet = world.host.now();
+    let read = reads_back(&world, &at_work(&world), |next| {
+        let stage = &mut next.stages[0];
+        stage.state = StageState::Stuck;
+        stage.start.as_mut().expect("the start").first_quiet = Some(quiet);
+        stage.end = Some(StageEnd {
+            last_words: Some(words.clone()),
+            ..StageEnd::default()
+        });
+    });
+    let end = read.stages[0].end.as_ref().expect("the end");
+    assert_eq!(end.last_words.as_ref(), Some(&words));
+    let stuck = the_one(&world, |event| match event {
+        Event::StageStuck(_) => Some(event.args().to_string()),
+        _ => None,
+    });
+    assert!(!stuck.contains(&words), "{stuck}");
+}
+
+/// A start in a place with no branch, and what its stage counts from, name no
+/// head, and never the base's revision.
+#[test]
+fn a_head_that_was_not_read_is_named_by_no_event() {
+    let world = World::new();
+    let now = world.host.now();
+    let counts = Counted {
+        start: 1,
+        at: now,
+        head: Revision::unread(),
+        made_from: 0,
+        boom: None,
+    };
+    let read = reads_back(&world, &held(), |next| {
+        next.current = Some(0);
+        let stage = &mut next.stages[0];
+        let mut start = start(2, now);
+        start.begun_at = None;
+        start.stream = Some(DEFAULT_STREAM.into());
+        start.session = Some(SessionHeld {
+            name: None,
+            from: SessionFrom::Own,
+        });
+        start.start_head = Revision::unread();
+        start.last_head = Revision::unread();
+        start.counts = Some(counts.clone());
+        stage.counts = Some(counts.clone());
+        stage.state = StageState::Starting;
+        stage.since = Some(now);
+        stage.starts = 2;
+        stage.start = Some(start);
+    });
+    let start = read.stages[0].start.as_ref().expect("the start");
+    assert_eq!(start.counts, Some(counts));
+    assert_eq!(
+        read.place.counts_from(&start.start_head),
+        &read.place.base_revision
+    );
+    let started = the_one(&world, |event| match event {
+        Event::V10StageStarted(of) => Some(of),
+        _ => None,
+    });
+    let counted = started.deliverable_baseline.0.expect("what it counts from");
+    assert_eq!((started.branch_head.0, counted.branch_head.0), (None, None));
+}
+
+/// The outcome of each end of a submission or of a take, as its event says
+/// it.
+fn outcomes(world: &World) -> Vec<String> {
+    let of = |event: Event| match event {
+        Event::SubmissionEnded(_) | Event::TakeEnded(_) => {
+            event.args()["outcome"].as_str().map(str::to_string)
+        }
+        _ => None,
+    };
+    world.drive.events().into_iter().filter_map(of).collect()
+}
+
+/// The acts of the kind `kind` that began.
+fn begun(world: &World, kind: &str) -> usize {
+    let events = world.drive.events();
+    let of = |event: &&Event| matches!(event, Event::ActStarted(_)) && event.args()["kind"] == kind;
+    events.iter().filter(of).count()
+}
+
+/// A submission that a later one replaced, and that the merge queue holds no
+/// record of, is not told as withdrawn.
+#[test]
+fn a_replaced_submission_with_no_record_is_not_withdrawn() {
+    let world = World::new();
+    let mut before = held();
+    before.submission.submits = 1;
+    before.submission.id = Some("5".into());
+    let id = before.place.id.clone();
+    world.store.put(&id, before);
+    let engine = world.engine();
+    let earlier = EarlierSubmission {
+        submit: 1,
+        id: "5".into(),
+        replaced: true,
+        verdict: None,
+    };
+    let submits = engine.turned(&id, |next| {
+        next.submission.submitting = true;
+        next.submission.id = None;
+        next.submission.before = Some("5".into());
+        next.submission.earlier = vec![EarlierSubmission {
+            replaced: false,
+            ..earlier.clone()
+        }];
+    });
+    submits.expect("the submit after it");
+    let made = engine.turned(&id, |next| {
+        next.submission.submitting = false;
+        next.submission.submits = 2;
+        next.submission.id = Some("6".into());
+        next.submission.earlier = vec![earlier.clone()];
+    });
+    made.expect("its answer");
+    let gone = engine.turned(&id, |next| {
+        next.submission.earlier.clear();
+        next.asks.push(CallerAsk::NoRecord(1));
+    });
+    gone.expect("the end of the first");
+    assert_eq!(outcomes(&world), ["no_record"]);
+}
+
+/// A submit that the merge queue refused is in no queue: it ends as refused,
+/// which alone counts it.
+#[test]
+fn a_refused_submit_is_not_queued() {
+    let world = World::new();
+    let before = held();
+    let id = before.place.id.clone();
+    world.store.put(&id, before);
+    let engine = world.engine();
+    let asked = engine.turned(&id, |next| next.submission.submitting = true);
+    asked.expect("the submit");
+    let reason = "the queue is closed".to_string();
+    let refused = engine.turned(&id, |next| {
+        let ours = &mut next.submission;
+        ours.submitting = false;
+        ours.submits = 1;
+        ours.verdict = Some(Verdict::Refused {
+            reason: reason.clone(),
+        });
+        ours.waiting = Some(format!("the merge queue refused the submission: {reason}"));
+    });
+    refused.expect("its refusal");
+    world.store.restart();
+    let read = world.store.held(&id).expect("the place").submission;
+    assert_eq!((read.submits, read.due, read.cut_off), (1, false, false));
+    assert_eq!(outcomes(&world), ["refused"]);
+    let queued = |event: &Event| matches!(event, Event::SubmissionQueued(_));
+    assert!(!world.drive.events().iter().any(queued));
+}
+
+/// A take that flume found in the merge queue begins no act; one that landed
+/// names the head that was read; and one whose entry is gone has no record.
+#[test]
+fn a_found_take_is_no_act_and_ends_with_its_head() {
+    let world = World::new();
+    let now = world.host.now();
+    let found = |take: u32, entry: &str| TakeHeld {
+        takes: take,
+        id: Some(entry.into()),
+        asked: Some(now),
+        ..TakeHeld::default()
+    };
+    let id = held().place.id;
+    let landed = reads_back(&world, &held(), |next| {
+        next.take = TakeHeld {
+            verdict: Some(Verdict::Landed {
+                commit: flume_fakes::commit(7),
+                place_removed: false,
+                branch_removed: false,
+            }),
+            head: Some(flume_fakes::commit(8)),
+            ..found(1, "9")
+        };
+    });
+    assert_eq!(landed.take.head, Some(flume_fakes::commit(8)));
+    let engine = world.engine();
+    let next = engine.turned(&id, |next| next.take = found(2, "10"));
+    next.expect("the next take");
+    let gone = Verdict::Refused {
+        reason: crate::machine::asks::merges::GONE.into(),
+    };
+    let ended = engine.turned(&id, |next| next.take.verdict = Some(gone.clone()));
+    ended.expect("its end");
+    world.store.restart();
+    let read = world.store.held(&id).expect("the place");
+    assert_eq!(read.take.verdict, Some(gone));
+    assert_eq!(outcomes(&world), ["landed", "no_record"]);
+    assert_eq!(begun(&world, "take_base"), 0);
+}
+
+/// A retry and a finish name who asked for them, as a stop does.
+#[test]
+fn a_finish_names_who_asked() {
+    let world = World::new();
+    reads_back(&world, &at_work(&world), |next| {
+        next.asks.push(CallerAsk::Finish {
+            stage: 0,
+            words: None,
+            by: Some("ops".into()),
+            forced: false,
+        });
+        next.asks.push(CallerAsk::Retry {
+            stage: None,
+            words: None,
+            by: Some("ops".into()),
+            forced: false,
+        });
+    });
+    let asked: Vec<_> = world
+        .drive
+        .events()
+        .iter()
+        .filter(|event| matches!(event, Event::FinishRequested(_) | Event::RetryRequested(_)))
+        .map(|event| event.args()["requested_by"].clone())
+        .collect();
+    assert_eq!(asked, ["ops", "ops"]);
+}
+
+/// A limit met again while a guessed pause stands, with no time given, keeps
+/// that the time is flume's guess.
+#[test]
+fn a_guess_that_stands_stays_a_guess() {
+    let world = World::new();
+    let account = AccountHeld {
+        pool: "work".into(),
+        name: "seat-1".into(),
+        from: AccountFrom::Strategy,
+        pool_from: None,
+    };
+    let engine = world.engine();
+    let began = world.host.now();
+    engine.record_spent(&account, None, "the limit was met", began);
+    world.host.advance(60);
+    engine.record_spent(&account, None, "the limit was met", world.host.now());
+    let sources: Vec<_> = world
+        .drives
+        .host()
+        .records()
+        .iter()
+        .filter(|event| event.name() == "v1.AccountSpent")
+        .map(|event| event.args()["reset_source"].clone())
+        .collect();
+    assert_eq!(sources, ["guess", "guess"]);
 }

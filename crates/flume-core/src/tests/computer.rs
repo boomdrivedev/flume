@@ -445,6 +445,18 @@ fn a_drives_controls_read_back_from_their_events() {
 }
 
 #[test]
+fn a_watchs_process_is_named_where_its_start_is_a_time() {
+    let named = process_named("4711@1766600000.250000").expect("a process");
+    assert_eq!(
+        (*named.pid, named.started_at.as_str()),
+        (4711, rfc3339_of(1_766_600_000).as_str())
+    );
+    for other in ["4711@", "4711@88213", "command-1"] {
+        assert!(process_named(other).is_none(), "{other}");
+    }
+}
+
+#[test]
 fn a_watch_reads_back_and_its_settles_write_nothing() {
     let world = World::new();
     let write = |next: &HostDocument| world.write(&HostKey::Watch, Some(next));

@@ -863,7 +863,18 @@ fn an_agent_waiting_on_its_own_work_past_its_limit_is_reported_once(_: &()) -> O
         }],
         "the place's ends an hour on"
     );
-    // What the agent said that its task is stays on its computer.
+    // What the agent said that its task is stays on its computer, in the
+    // start's folder.
+    let folder = world.store.folder(&id);
+    let start = World::identity("fix", "one", "code", 1);
+    let kept = world
+        .store
+        .read_file(&id, &format!("{folder}/ran/{start}/own-tasks.json"));
+    ensure!(
+        kept.as_deref()
+            .is_some_and(|kept| kept.contains("run the suite")),
+        "what the start's folder keeps: {kept:?}"
+    );
     for event in world.drive.events() {
         let args = event.args().to_string();
         ensure!(!args.contains("run the suite"), "{}: {args}", event.name());

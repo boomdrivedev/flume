@@ -358,7 +358,12 @@ fn verdict(files: Files, of: &Ending) -> Verdict {
             files: lines(files, of.files_file),
             words: words(),
         },
-        v10::Verdict::Withdrawn | v10::Verdict::NoRecord => Verdict::Withdrawn,
+        v10::Verdict::Withdrawn => Verdict::Withdrawn,
+        // An earlier submission with no record goes before this is read, so
+        // this is a take, which its place holds refused.
+        v10::Verdict::NoRecord => Verdict::Refused {
+            reason: crate::machine::asks::merges::GONE.to_string(),
+        },
         v10::Verdict::Refused => Verdict::Refused { reason: words() },
     }
 }
@@ -886,8 +891,13 @@ impl PlaceState {
                 at(&of.at)
             }
             TransitionApplied(of) => {
+                let conflict = crate::chart::conflict_told(&self.held);
+                let delivered = crate::chart::commands_delivered(&self.held);
                 if let Some(chart) = &mut self.held.chart {
                     transition(&mut chart.state, of);
+                    if conflict.is_some() && crate::chart::passed(&delivered, &chart.state) {
+                        chart.words = None;
+                    }
                     let id = of.transition.to_string();
                     // An answer is applied by the transition of its own id.
                     if chart.answers.iter().any(|answer| answer.id == id)
@@ -1244,12 +1254,19 @@ impl PlaceState {
                 take.revision = revision_of(&of.base_revision.0);
                 take.verdict = None;
                 take.held = None;
+                take.asking = false;
                 take.cut_off = false;
-                take.failed_at = None;
+                take.head = None;
                 at(&of.at)
             }
             TakeEnded(of) => {
                 let take = &mut self.held.take;
+                // One that the merge queue refused as it was asked is counted
+                // by its end alone.
+                if count(*of.take_number) > take.takes {
+                    take.asked = Some(at(&of.at));
+                    take.revision = None;
+                }
                 take.takes = count(*of.take_number);
                 take.verdict = Some(verdict(
                     files,
@@ -1262,7 +1279,7 @@ impl PlaceState {
                         branch_removed: false,
                     },
                 ));
-                take.failed_at = revision_of(&of.branch_head.0);
+                take.head = revision_of(&of.branch_head.0);
                 take.held = None;
                 take.asking = false;
                 take.cut_off = false;
@@ -1564,7 +1581,7 @@ impl PlaceState {
                 take.verdict = None;
                 take.held = None;
                 take.fix_waits = false;
-                take.failed_at = None;
+                take.head = None;
                 let entry = read::<EntryBefore>(files, given).unwrap_or_default();
                 take.before = entry.before.or(take.before.take());
             }
@@ -2032,7 +2049,6 @@ impl PlaceState {
             "merge_queue" if wait.contests => self.held.contested = None,
             "places_on_branch" => {
                 self.held.take.fix_waits = false;
-                self.held.take.failed_at = None;
             }
             "person" => {
                 if wait.blocked {
@@ -2575,6 +2591,13 @@ impl PlaceState {
             },
         );
         let submission = &mut self.held.submission;
+        // One that the merge queue refused as it was asked is counted by its
+        // end alone.
+        let refused = matches!(of.outcome, v10::Verdict::Refused);
+        if refused && submit > submission.submits {
+            submission.submits = submit;
+            submission.due = false;
+        }
         let earlier = submission.earlier.iter().any(|one| one.submit == submit);
         if earlier || submit != submission.submits {
             // The withdrawal of one that a later submission replaced is

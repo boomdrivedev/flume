@@ -174,6 +174,7 @@ pub enum CallerAsk {
     Retry {
         stage: Option<usize>,
         words: Option<String>,
+        by: Option<String>,
         forced: bool,
     },
     /// A stop of the agent of the stage at its index.
@@ -186,8 +187,12 @@ pub enum CallerAsk {
     Finish {
         stage: usize,
         words: Option<String>,
+        by: Option<String>,
         forced: bool,
     },
+    /// The merge queue holds no record any more of the place's earlier
+    /// submission of this number.
+    NoRecord(u32),
     /// The member's move `id` is answered, which ends its claim.
     MoveAnswered { id: String, answer: MoveAnswerFacts },
     /// The live control `id` of the place is answered.
@@ -232,9 +237,9 @@ pub struct HoldHeld {
 /// and whether the fix of its conflicting or failed take waits for the
 /// places on its branch, decided at the first settle that finds none
 /// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time);
-/// the branch's head as the host's copy held it when a failed take's fix
-/// began to wait, none where it was unread or no such fix waits, so the
-/// end of the wait tells whether the branch has moved since;
+/// the branch's head as the host's copy held it when the take ended, none
+/// where it was unread or the take is open, so the end of a failed take's
+/// wait tells whether the branch has moved since;
 /// and whether flume host ended before the merge queue answered the take
 /// it is still marked asking, so the next settle follows the take's entry
 /// or refuses the take (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
@@ -263,7 +268,7 @@ pub struct TakeHeld {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fix_waits: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub failed_at: Option<Revision>,
+    pub head: Option<Revision>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cut_off: bool,
 }
@@ -2059,6 +2064,15 @@ impl IntentKey {
 }
 
 impl PlaceRecord {
+    /// The revision that what was made since `head` is counted from: `head`,
+    /// or the place's base revision where the branch's head was not read.
+    pub fn counts_from<'a>(&'a self, head: &'a Revision) -> &'a Revision {
+        match head.is_unread() {
+            true => &self.base_revision,
+            false => head,
+        }
+    }
+
     /// The repository as the host's configuration names it: by the
     /// address its launch kept, else by its folder.
     pub fn repository_name(&self) -> RepositoryName {

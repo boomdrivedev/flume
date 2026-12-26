@@ -40,6 +40,10 @@ use crate::start::Starts;
 use crate::{Engine, HIBERNATE_AFTER, QUIET_LIMIT};
 use flume_seams::*;
 
+/// The file in a start's own folder that keeps what its agent said that each
+/// task of its own work is, as the place's caller was told of them.
+pub const OWN_TASKS: &str = "own-tasks.json";
+
 impl Engine {
     /// Reads the begun stage at `at`, else the current one, a session of a
     /// statechart kind's stage among them. True when it ended or was lost,
@@ -246,8 +250,9 @@ impl Engine {
     /// work before its wait counts for none of it. The report is an end of
     /// the place owed to each of its recipients, naming `tasks`, each task
     /// of its own work its profile named, by its id alone: what the agent
-    /// said that the task is are its own words, which stay on its computer,
-    /// and `flume status` reads them there. The agent is not quiet, so its
+    /// said that the task is are its own words, which stay on its computer:
+    /// in the start's folder, as [`OWN_TASKS`], beside what `flume status`
+    /// reads of the agent. The agent is not quiet, so its
     /// stage is not ended or read stuck and the agent is not ended. A start
     /// whose own work a reading saw end before its limit, or that has its
     /// report, records none
@@ -262,7 +267,7 @@ impl Engine {
         limit: Seconds,
         tasks: &[OwnTask],
     ) {
-        self.ask(
+        let reported = self.ask(
             id,
             OwnWorkReported {
                 identity: identity.clone(),
@@ -277,6 +282,19 @@ impl Engine {
                     .collect(),
             },
         );
+        if reported != Some(true) || tasks.iter().all(|task| task.description.is_none()) {
+            return;
+        }
+        let folder = crate::command::run_folder(&self.store.folder(id), identity);
+        let text = serde_json::to_string(tasks).unwrap_or_default();
+        let written = self
+            .store
+            .write_file(id, &format!("{folder}/{OWN_TASKS}"), &text);
+        if let Err(why) = written {
+            self.log(&format!(
+                "what the tasks of the agent {identity} are could not be kept: {why}"
+            ));
+        }
     }
 
     /// Ends short, needing an answer, the stage `start` runs, where a

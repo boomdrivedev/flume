@@ -7045,7 +7045,7 @@ fn a_take_its_fixes_and_its_end_round_trip() {
         held: None,
         follows: false,
         fix_waits: false,
-        failed_at: None,
+        head: None,
         cut_off: false,
     };
     assert!(open.take.open());
@@ -7073,7 +7073,7 @@ fn a_take_its_fixes_and_its_end_round_trip() {
     round_trips(asking);
     round_trips(TakeHeld {
         fix_waits: true,
-        failed_at: Some(Revision::new("b0b0")),
+        head: Some(Revision::new("b0b0")),
         ..open.take.clone()
     });
 

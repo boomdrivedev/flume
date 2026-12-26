@@ -442,7 +442,7 @@ impl AccountRoom {
     /// start now, with why, `carried` as a stage's move after its agent
     /// stopped at the usage limit gives it, and, off an account past its
     /// threshold, the window that holds it and when that window stops
-    /// holding it; none where it can take a start.
+    /// holding it, and off a spent one when it has room again; none where it can take a start.
     pub fn move_off(
         &self,
         on: MoveOn,
@@ -455,8 +455,10 @@ impl AccountRoom {
             MoveWhy::Threshold => self.past(),
             MoveWhy::Spent | MoveWhy::Full => None,
         };
-        let (window, until) =
-            past.map_or((None, None), |past| (Some(past.window), Some(past.until)));
+        let (window, until) = match past {
+            Some(past) => (Some(past.window), Some(past.until)),
+            None => (None, self.spent.filter(|_| why == MoveWhy::Spent)),
+        };
         Some(AccountMove {
             on,
             from: self.account.name.clone(),

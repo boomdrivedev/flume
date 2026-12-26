@@ -963,8 +963,8 @@ impl Engine {
             let head = self
                 .history
                 .head(&held.place.repository, &held.place.branch)
-                .unwrap_or_else(|| held.place.base_revision.clone());
-            let group = self.group_at(held, index, &head);
+                .unwrap_or_else(Revision::unread);
+            let group = self.group_at(held, index, held.place.counts_from(&head));
             let identity = match &resumes {
                 Some(from) => Identity {
                     resume: from.identity.resume + 1,
@@ -1350,7 +1350,7 @@ impl Engine {
         let head = self
             .history
             .head(&of.place.repository, &of.place.branch)
-            .unwrap_or_else(|| of.place.base_revision.clone());
+            .unwrap_or_else(Revision::unread);
         let identity = self.next_identity(held, index);
         let secret = self.host.secret();
         let hold = self.host.hold(&secret);

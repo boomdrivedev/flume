@@ -700,12 +700,12 @@ A settle that reads a live start's agent waiting, asking no one, with its own wo
 
 ### Requirement: An agent waiting on its own work past its limit is reported
 
-A settle that reads an agent waiting on its own work at or past its stage's working limit, counted from the latest of its first reading so, the stage's beginning, its last answer and the head's last move, SHALL record an end of the place for that start, keyed `own-work/<stage>/<start>`, naming each task its profile names. A conversation's agent SHALL NOT be reported so (`a-quiet-stage-is-reported-stuck-and-a-long-one-working-past-its-limit-and-neither-is-ended`).
+A settle that reads an agent waiting on its own work at or past its stage's working limit, counted from the latest of its first reading so, the stage's beginning, its last answer and the head's last move, SHALL record an end of the place for that start, keyed `own-work/<stage>/<start>`, naming each task its profile names by its id alone; what the agent said that each is SHALL stand in the start's folder on its computer and in no event. A conversation's agent SHALL NOT be reported so (`a-quiet-stage-is-reported-stuck-and-a-long-one-working-past-its-limit-and-neither-is-ended`).
 
 #### Scenario: An agent waiting on its own work past its limit
 
 - **WHEN** a fix's code agent, launched for `ops`, delivers its commits and is read waiting with its own work running, the task `b1` described `run the suite`, and the place is settled again and again for an hour, `ops`'s inbox reading what its notice names
-- **THEN** `ops` gets no notice short of the 30-minute limit and one past it naming `code agent waiting on its own work past its limit`, and its inbox gives the end with `the task b1 (run the suite)` and `own-work/code/1`; code stays begun and no agent is ended
+- **THEN** `ops` gets no notice short of the 30-minute limit and one past it naming `code agent waiting on its own work past its limit`, and its inbox gives the end with `the task b1` and `own-work/code/1`, and nothing of `run the suite`, the agent's own words, which stay in the start's folder on its computer and which `flume status` reads there; code stays begun and no agent is ended
 
 ### Requirement: An own-work report goes once per start
 

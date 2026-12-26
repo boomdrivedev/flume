@@ -778,6 +778,7 @@ impl Engine {
                 made: answering.made.clone(),
                 stage: index,
                 words,
+                by: answering.by.clone(),
                 forced: force,
                 answer,
                 wait,
@@ -1142,6 +1143,7 @@ impl Engine {
         let finish = CallerAsk::Finish {
             stage: index,
             words: None,
+            by: self.giver(None).ok().flatten(),
             forced: force,
         };
         if let Err(why) = self.ask_or_why(place, CallerAsked { ask: finish }) {

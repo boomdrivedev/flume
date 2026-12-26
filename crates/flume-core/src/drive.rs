@@ -210,7 +210,7 @@ pub fn decision_questions(
                     ),
                     Some(AnswerFacts {
                         words: given.answer.clone(),
-                        by: Some(given.by.clone()),
+                        by: Some(given.by.clone()).filter(|by| by != UNNAMED),
                         at: rfc3339_of(given.at),
                     }),
                 ),

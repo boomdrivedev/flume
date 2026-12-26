@@ -96,9 +96,10 @@ impl Engine {
             };
             let (until, unread, window) = match (until, standing) {
                 (Some(until), Some(_)) if again => (until, false, window),
+                // The time that stands keeps where it came from.
                 (None, Some(standing)) if again => (
                     standing,
-                    false,
+                    marked.is_some_and(|spent| spent.unread),
                     marked.and_then(|spent| spent.window.clone()),
                 ),
                 (Some(until), Some(standing)) if standing >= until => return,

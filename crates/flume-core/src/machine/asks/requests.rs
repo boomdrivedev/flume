@@ -405,6 +405,8 @@ pub(crate) struct RetryTaken {
     /// The index of the stage retried; none for the submission.
     pub stage: Option<usize>,
     pub words: Option<String>,
+    /// Who asked for it, where the caller named one.
+    pub by: Option<String>,
     pub forced: bool,
     /// The answer, with the key of the stop-short that it answers.
     pub answer: Option<(EndKey, AnswerHeld)>,
@@ -435,6 +437,7 @@ impl Decides for RetryTaken {
         held.asks.push(CallerAsk::Retry {
             stage: self.stage,
             words: self.words.clone(),
+            by: self.by.clone(),
             forced: self.forced,
         });
         if let Some(index) = self.stage {

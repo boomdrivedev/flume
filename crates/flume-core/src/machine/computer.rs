@@ -415,6 +415,17 @@ pub fn changes(
     }
 }
 
+/// The process of a command of flume's named `<pid>@<start>`; none where its
+/// start is no time, as on a host that counts it in ticks since its boot.
+fn process_named(command: &str) -> Option<v1::ProcessOrNoneInner> {
+    let (pid, started) = command.split_once('@')?;
+    let (seconds, _) = started.split_once('.')?;
+    Some(v1::ProcessOrNoneInner {
+        pid: pid.parse::<i64>().ok()?.into(),
+        started_at: rfc3339_of(seconds.parse().ok()?).into(),
+    })
+}
+
 /// A change as its events are written.
 struct Change<'a> {
     /// The document as the events make it, those of the change among them.
@@ -545,7 +556,7 @@ impl Change<'_> {
         if !goes_on {
             let event = v1::WatchStarted {
                 at: rfc3339_of(next.began).into(),
-                by: v1::ProcessOrNone(None),
+                by: v1::ProcessOrNone(next.by.as_deref().and_then(process_named)),
                 cause: self.cause(),
                 limit_seconds: whole(next.bound).into(),
             };

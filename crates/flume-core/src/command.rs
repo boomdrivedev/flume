@@ -395,7 +395,13 @@ impl Engine {
             ..StageEnd::default()
         };
         let (state, end) = match (exit, otherwise) {
-            (Some(0), None) if self.history.holds_since(&place.repository, &head, &start.start_head) => {
+            (Some(0), None)
+                if self.history.holds_since(
+                    &place.repository,
+                    &head,
+                    place.counts_from(&start.start_head),
+                ) =>
+            {
                 (StageState::Delivered, ended(None))
             }
             (Some(0), None) => (

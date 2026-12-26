@@ -22,12 +22,17 @@
 
 use crate::joined::SharedState;
 use crate::launch::{Lack, Lacking, Resolving};
-use crate::machine::words::{clean, of_host, Known};
+use crate::machine::materials::{fingerprint, hidden};
+use crate::machine::turn::enumed;
+use crate::machine::words::{clean, name, of_host, Known};
 use crate::{lock, Engine, RoomWanted};
 use flume_events::v10;
 use flume_seams::*;
 use std::collections::BTreeSet;
 use std::sync::Mutex;
+
+/// git's name of no commit.
+const NO_COMMIT: &str = "0000000000000000000000000000000000000000";
 
 /// Each lease's expiry that flume host said a place waits on, by the
 /// place's id in the store and the expiry: flume host's one memory, which
@@ -514,9 +519,9 @@ impl Engine {
     /// ([`Engine::stream_asked`]), then its `PlaceEnded` `refused` with
     /// `words`, why flume refused it, both at the host's time, to commit as one
     /// (a-places-end-reaches-the-cloud-as-an-event-in-flumes-store). The
-    /// launch is of version 3: one of version 10 states the revision, the
-    /// kind's file and the settings that a launch settled, and this one
-    /// settled none.
+    /// launch settled no kind and no settings, so the files that it names
+    /// say so and are kept nowhere; and where this host holds no commit of
+    /// the base, its revision is [`NO_COMMIT`].
     pub(crate) fn refused_take(
         &self,
         of: &str,
@@ -547,31 +552,106 @@ impl Engine {
                 folder: offered.repository.clone(),
             },
         };
-        let kind = self
-            .resolver
-            .kinds()
-            .read_named(&offered.kind)
-            .map_or_else(|_| offered.kind.clone(), |named| named.name);
+        let named = self.resolver.kinds().read_named(&offered.kind).ok();
+        let kind = named
+            .as_ref()
+            .map_or(&offered.kind, |named| &named.name)
+            .clone();
+        let source = named.and_then(|named| named.source);
         let stream = self.stream_asked(offered.stream.as_deref(), &repository, &kind, of);
-        let facts = PlaceFacts::launched(
-            place,
-            Some(lease.clone()),
-            LaunchFacts {
-                name: offered.name.clone(),
-                kind: offered.kind.clone(),
-                repository: Some(offered.repository.clone()),
-                branch: String::new(),
-                base,
-                launched_at: at.clone(),
-                stream: Some(stream.name),
-                priority: Some(offered.priority),
-                launch_id: Some(lease.launch.clone()),
-            },
-        );
+        let held = |folder: &String| self.history.origin_held(folder, &base);
+        let (base_source, held) = match folder.as_ref().map(held) {
+            Some(OriginBranch::At { revision }) => (v10::BaseSource::Origin, Some(revision)),
+            Some(OriginBranch::Lacks) => (v10::BaseSource::OriginLacks, None),
+            _ => (v10::BaseSource::NoOrigin, None),
+        };
+        let own = |folder: &String| self.history.head(folder, &base);
+        let revision = held.or_else(|| folder.as_ref().and_then(own));
         let known = Known {
             repository: folder,
             home: self.host.login("HOME"),
             ..Known::default()
+        };
+        let lease_named = v10::LeaseOrNone(Some(v10::LeaseOrNoneInner {
+            launch_id: lease.launch.clone().into(),
+            lease_number: lease.number.into(),
+        }));
+        // What flume settled of it, which is nothing, by a name that no other
+        // launch has.
+        let unsettled = |of: &str| hidden(of, &self.host.secret().0);
+        let launched = v10::PlaceLaunched {
+            at: at.clone().into(),
+            base_branch: base.into(),
+            base_revision: revision
+                .map_or_else(|| NO_COMMIT.to_string(), |of| of.0)
+                .into(),
+            base_source,
+            binding: v10::Binding {
+                change: None.into(),
+                claims: None.into(),
+                merge_queue: None.into(),
+                place: None.into(),
+            },
+            branch: String::new().into(),
+            brief: Some(offered.brief.as_str())
+                .filter(|brief| !brief.is_empty())
+                .map(|brief| v10::TextOrNoneInner {
+                    full_text_file: None.into(),
+                    text: clean(brief, &known).words.into(),
+                })
+                .into(),
+            cause: self.new_id(32).into(),
+            claims_origin: None.into(),
+            declared_by: v10::DeclaredBy::Launch,
+            delivery_key_random_part: self.new_id(8).into(),
+            fix_kind: None.into(),
+            fix_reference: None.into(),
+            intent: offered
+                .intent
+                .as_deref()
+                .map(|intent| v10::IntentOrNoneInner {
+                    digest: None.into(),
+                    name: name(intent).into(),
+                })
+                .into(),
+            kind: name(&kind).into(),
+            kind_file: fingerprint(&unsettled("no kind")).into(),
+            kind_source: v10::KindSource {
+                hash: None.into(),
+                identity: offered.kind.clone().into(),
+                revision: None.into(),
+                source: name(source.as_deref().unwrap_or(&kind)).into(),
+            },
+            launch_id: Some(lease.launch.clone()).into(),
+            lease: lease_named.clone(),
+            mark: None.into(),
+            notes_reference: None.into(),
+            params_file: None.into(),
+            place_id: place.to_string().into(),
+            place_name: name(&offered.name).into(),
+            planned_work: None.into(),
+            priority: offered.priority.into(),
+            priority_control: None.into(),
+            priority_source: v10::PrioritySource::Offer,
+            promotion_policy: v10::PromotionPolicy::Auto,
+            recipients: vec![],
+            recipients_source: v10::RecipientsSource {
+                address_source: None.into(),
+                source_kind: v10::RecipientsFrom::Launch,
+                standing_agent: None.into(),
+            },
+            repository: Some(offered.repository.clone()).into(),
+            role: None.into(),
+            settings_file: fingerprint(&unsettled("no settings")).into(),
+            stages: vec![],
+            stall_after_seconds: i64::try_from(STALL_AFTER).unwrap_or(i64::MAX).into(),
+            stream: stream.name.into(),
+            stream_control: None.into(),
+            stream_selector: None.into(),
+            stream_source: enumed(&stream.from),
+            takes_base_after_landing: false.into(),
+            template_file: None.into(),
+            uses_merge_queue: false.into(),
         };
         let ended = v10::PlaceEnded {
             at: at.into(),
@@ -581,11 +661,7 @@ impl Engine {
             is_branch_kept: false.into(),
             had_nothing_to_land: false.into(),
             launch_id: Some(lease.launch.clone()).into(),
-            lease: Some(v10::LeaseOrNoneInner {
-                launch_id: lease.launch.clone().into(),
-                lease_number: lease.number.into(),
-            })
-            .into(),
+            lease: lease_named,
             outcome: v10::Ended::Refused,
             place_id: place.to_string().into(),
             reason: Some(v10::TextOrNoneInner {
@@ -594,11 +670,7 @@ impl Engine {
             })
             .into(),
         };
-        facts
-            .launched_event()
-            .into_iter()
-            .chain([ended.into()])
-            .collect()
+        vec![launched.into(), ended.into()]
     }
 
     /// Why the place `held` starts no stage run and submits nothing now:

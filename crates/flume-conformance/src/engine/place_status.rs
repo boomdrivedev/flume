@@ -176,7 +176,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_group_added_mid_stage,
         },
         Scenario {
-            name: "status: a stage that moved from a spent account gives its agent's account from the strategy, and the move with why, when and the cache lost, naming no window and no end, in the JSON form and the person's",
+            name: "status: a stage that moved from a spent account gives its agent's account from the strategy, and the move with why, when, when the account has room again and the cache lost, naming no window, in the JSON form and the person's",
             cites: &["56", "61", "145", "147"],
             run: a_stage_that_moved,
         },
@@ -2439,7 +2439,8 @@ fn a_stage_that_moved(_: &()) -> Outcome {
     );
     world.host.set_host_pool(Some("work"));
     let id = fix_in(&world, None, "one")?;
-    spent(&world, "work", "work-1", world.host.now() + 3600);
+    let room = world.host.now() + 3600;
+    spent(&world, "work", "work-1", room);
     world
         .terminal
         .kill(&World::identity("fix", "one", "code", 1));
@@ -2457,7 +2458,7 @@ fn a_stage_that_moved(_: &()) -> Outcome {
     let status = world.status(&id)?;
     let json = serde_json::to_value(&status).map_err(|error| error.to_string())?;
     ensure!(
-        json["moves"][0].get("window").is_none() && json["moves"][0].get("until").is_none(),
+        json["moves"][0].get("window").is_none() && json["moves"][0]["until"] == room,
         "the move in the JSON form: {}",
         json["moves"]
     );
@@ -2488,7 +2489,7 @@ fn a_stage_that_moved(_: &()) -> Outcome {
             at,
             carried: None,
             window: None,
-            until: None,
+            until: Some(room),
         },
         cache: Cache::Lost,
     };

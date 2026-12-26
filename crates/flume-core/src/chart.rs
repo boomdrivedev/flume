@@ -349,13 +349,6 @@ impl Engine {
                 }
             }
         }
-        // Whether the tick passed a command stage.
-        let command_passed = tick
-            .fired
-            .iter()
-            .filter(|fired| fired.to == atoms::PASSED && fired.from != fired.to)
-            .filter_map(|fired| stage_of(&fired.region))
-            .any(|path| commands.contains(&path));
         let decisions = weir_engine::decisions(&charts.chart, &charts.templates, &tick.next)
             .map(|standing| DecisionHeld::of(&standing))
             .unwrap_or_default();
@@ -371,7 +364,6 @@ impl Engine {
                 untaken,
                 sent_back_by_submission,
                 sent_back,
-                command_passed,
                 commands,
                 planned,
                 head,
@@ -735,11 +727,42 @@ pub(crate) fn works(held: &HeldState, index: usize) -> bool {
     let (Some(session), Some(chart)) = (&held.stages[index].session, &held.chart) else {
         return true;
     };
-    let state = chart.state.state();
+    works_in(&chart.state, session)
+}
+
+/// Whether `session`'s stage works in `state` at the entry it was recorded
+/// for.
+fn works_in(state: &ObjectHeld, session: &ChartSession) -> bool {
+    let state = state.state();
     let region = template_region(&session.stage);
     state.is_live(&region)
         && state.regions.get(&region).map(String::as_str) == Some(atoms::WORKING)
         && entry_of(&state, &session.stage) == session.entry
+}
+
+/// The merge queue's words of the conflict that the newest submission stands
+/// in, where the place holds them until an agent is given them.
+pub(crate) fn conflict_told(held: &HeldState) -> Option<String> {
+    held.submission.conflict_revision()?;
+    let conflict = failure_words(&held.submission)?;
+    let words = held.chart.as_ref()?.words.as_ref()?;
+    words.starts_with(conflict.as_str()).then_some(conflict)
+}
+
+/// The sessions of the command stages whose run delivered and whose stage
+/// still works, so the statechart did not take that in yet.
+pub(crate) fn commands_delivered(held: &HeldState) -> Vec<ChartSession> {
+    (0..held.stages.len())
+        .filter(|index| held.stages[*index].state == StageState::Delivered && works(held, *index))
+        .filter_map(|index| held.stages[index].session.clone())
+        .filter(|session| !session.command.is_empty())
+        .collect()
+}
+
+/// Whether one of the commands `delivered` passed on the way to `next`: its
+/// stage works at that entry no more.
+pub(crate) fn passed(delivered: &[ChartSession], next: &ObjectHeld) -> bool {
+    delivered.iter().any(|session| !works_in(next, session))
 }
 
 /// Why the session at `index` starts no agent: its stage no longer works

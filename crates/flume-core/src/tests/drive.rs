@@ -470,8 +470,14 @@ fn a_refused_take_names_the_stream_it_would_have_asked() {
         let names: Vec<&str> = events.iter().map(Event::name).collect();
         assert_eq!(
             names,
-            [name_of::<v3::PlaceLaunched>(), name_of::<v10::PlaceEnded>()]
+            [
+                name_of::<v10::PlaceLaunched>(),
+                name_of::<v10::PlaceEnded>()
+            ]
         );
+        for event in &events {
+            assert_eq!(event.fits(), Ok(()), "{}", event.name());
+        }
         let launch = events[0].args();
         assert_eq!(launch["priority"], 4, "the offer's priority");
         let end = events[1].args();

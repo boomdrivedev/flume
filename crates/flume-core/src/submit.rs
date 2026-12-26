@@ -71,10 +71,10 @@
 
 use crate::base::{base_place, submission_open, waits_after_refusal, waits_unheld};
 use crate::machine::asks::merges::{
-    After, BackInQueue, BranchHoldRead, EarlierEnded, InboxRead, InboxUnread, LandingHeld,
-    MadeBeforeTheEnd, NewerFollowed, NothingHeld, OverWith, ReadAfterRefusal, RequestReadAgain,
-    StaysOpen, SubmissionClaimed, SubmitAnswered, TakenIn, UnheldEnded, VerdictGiven, WorkFound,
-    WorkOver,
+    After, BackInQueue, BranchHoldRead, EarlierEnd, EarlierEnded, InboxRead, InboxUnread,
+    LandingHeld, MadeBeforeTheEnd, NewerFollowed, NothingHeld, OverWith, ReadAfterRefusal,
+    RequestReadAgain, StaysOpen, SubmissionClaimed, SubmitAnswered, TakenIn, UnheldEnded,
+    VerdictGiven, WorkFound, WorkOver,
 };
 use crate::start::Starts;
 use crate::Engine;
@@ -515,7 +515,7 @@ impl Engine {
                     } else if earlier {
                         let told = match verdict_of(handed.outcome) {
                             Some(verdict) => {
-                                self.end_earlier(id, &handed.submission, Some(verdict))
+                                self.end_earlier(id, &handed.submission, EarlierEnd::As(verdict))
                             }
                             // A landing the forge refused ends nothing.
                             None => true,
@@ -582,11 +582,11 @@ impl Engine {
         for one in &held.submission.earlier {
             let end = match queue.read_entry(&place.repository, &place.base, &one.id) {
                 SubmissionRead::CouldNotRead { .. } => continue,
-                SubmissionRead::None => None,
+                SubmissionRead::None => EarlierEnd::NoRecord,
                 SubmissionRead::Found { submission } => {
                     match ended_as(queue, place, &submission.state) {
-                        Some(Verdict::Withdrawn) if one.replaced => None,
-                        Some(verdict) => Some(verdict),
+                        Some(Verdict::Withdrawn) if one.replaced => EarlierEnd::Replaced,
+                        Some(verdict) => EarlierEnd::As(verdict),
                         None => continue,
                     }
                 }
@@ -596,15 +596,14 @@ impl Engine {
         changed
     }
 
-    /// The earlier submission `entry` ended as `verdict`, which the same
-    /// write records as its end and lets go of; or let go of with nothing
-    /// told, where none is given. True when that write was made.
-    fn end_earlier(&self, id: &PlaceId, entry: &str, verdict: Option<Verdict>) -> bool {
+    /// The earlier submission `entry` ended as `end` says, which the same
+    /// write records and lets go of. True when that write was made.
+    fn end_earlier(&self, id: &PlaceId, entry: &str, end: EarlierEnd) -> bool {
         self.ask(
             id,
             EarlierEnded {
                 entry: entry.to_string(),
-                verdict,
+                end,
             },
         )
         .unwrap_or(false)

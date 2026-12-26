@@ -10,7 +10,7 @@
 use super::files::{Declaration, Passed, ResumeFile, StartFile};
 use super::materials::{fingerprint, Material, Text};
 use super::state::{spelled, Look, PlaceState, Reads, Work};
-use super::words::{clean, holds_secret, name, Known};
+use super::words::{clean, fits_a_name, holds_secret, name, Known, MOST_OF_A_NAME};
 use flume_events::{host, v10, Event};
 use flume_seams::*;
 use serde::Serialize;
@@ -45,6 +45,15 @@ pub struct Turn<'a> {
     local: Vec<host::Event>,
     materials: BTreeMap<String, String>,
     drawn: u32,
+}
+
+/// A check as a blocked branch names it: one line, which may open with a `/`.
+fn check_name(check: &str) -> String {
+    let rest = check.trim_start_matches('/');
+    match fits_a_name(rest) && check.chars().count() <= MOST_OF_A_NAME {
+        true => check.to_string(),
+        false => name(check),
+    }
 }
 
 /// The most claims of a round that an event names, the first of them.
@@ -133,7 +142,7 @@ fn time_or(at: Option<Seconds>) -> Option<String> {
 }
 
 fn revision_or(of: Option<&Revision>) -> Option<String> {
-    of.map(|of| of.0.clone())
+    of.filter(|of| !of.is_unread()).map(|of| of.0.clone())
 }
 
 fn entries(of: &[Contester]) -> Vec<v10::Entry> {
@@ -148,7 +157,7 @@ fn entries(of: &[Contester]) -> Vec<v10::Entry> {
 }
 
 /// `of`, a word of the state, as the event's type spells it.
-fn enumed<T: serde::de::DeserializeOwned>(of: &impl Serialize) -> T {
+pub(crate) fn enumed<T: serde::de::DeserializeOwned>(of: &impl Serialize) -> T {
     let word = spelled(of).replace('-', "_");
     serde_json::from_value(serde_json::Value::String(word))
         .expect("an event's type has each word of the state's")
@@ -757,9 +766,7 @@ impl<'a> Turn<'a> {
             started_at: time(of.at).into(),
             boom_entry: read_entry(of.boom.as_ref()).into(),
             boom_entry_unread_reason: self.text_or(unread_entry(of.boom.as_ref())),
-            branch_head: Some(of.head.0.clone())
-                .filter(|head| !head.is_empty())
-                .into(),
+            branch_head: revision_or(Some(&of.head)).into(),
             recorded_item_count: whole(of.made_from).into(),
             run_number: i64::from(of.start.max(1)).into(),
         }
@@ -1276,7 +1283,7 @@ impl<'a> Turn<'a> {
             let path = self.text(&path);
             v10::BlockedBranchOrNoneInner {
                 branch: branch.into(),
-                check: name(&check).into(),
+                check: check_name(&check),
                 path,
             }
         });
@@ -1469,7 +1476,7 @@ impl<'a> Turn<'a> {
                 pool: account.map(|of| of.pool.clone()),
                 account: account.map(|of| of.name.clone()),
                 account_source: account.map(|of| spelled(&of.from)),
-                branch_head: Some(start.head.0).filter(|head| !head.is_empty()),
+                branch_head: revision_or(Some(&start.head)),
                 recorded_item_count: whole(start.made_from),
                 deliverable_baseline: counted,
                 boom_entry: read_entry(start.file.boom.as_ref()),
@@ -1797,15 +1804,17 @@ impl<'a> Turn<'a> {
 
     // Questions and answers.
 
-    /// Asks the question `id`.
+    /// Asks the question `id`: of a stage, of a `region` of the statechart in
+    /// a state, or of the whole place. It names who answers where its
+    /// addressee does, a role or an agent.
     #[allow(clippy::too_many_arguments)]
     pub fn asked(
         &mut self,
         id: &str,
         key: &str,
         stage: Option<String>,
+        region: Option<v10::RegionStateOrNoneInner>,
         words: Option<&str>,
-        by: &'static str,
         addressee: Option<String>,
         moves: Vec<v10::Move>,
     ) {
@@ -1816,9 +1825,9 @@ impl<'a> Turn<'a> {
                 question_id: id.to_string(),
                 question_key: key.to_string(),
                 stage: stage,
-                region_state: None,
+                region_state: region,
                 question_text: words,
-                answerer_kind: Some(by.to_string()),
+                answerer_kind: addressee.as_ref().map(|_| "agent".to_string()),
                 addressee: addressee,
                 allowed_moves: moves,
             }
@@ -1833,7 +1842,7 @@ impl<'a> Turn<'a> {
                 question_id: question.to_string(),
                 answer_text: words,
                 prerequisites: waits.iter().map(work).collect::<Vec<_>>(),
-                answered_by: by,
+                answered_by: by.filter(|by| by != UNNAMED),
             }
         );
     }
@@ -1938,6 +1947,7 @@ impl<'a> Turn<'a> {
             CallerAsk::Retry {
                 stage,
                 words,
+                by,
                 forced,
             } => {
                 let target = match stage {
@@ -1945,14 +1955,21 @@ impl<'a> Turn<'a> {
                     None => v10::RetryTarget::Submission,
                 };
                 let named = stage.map(|index| self.stage_name(index));
-                self.retry_asked(target, named.as_deref(), words.as_deref(), &[], *forced);
+                self.retry_asked(
+                    target,
+                    named.as_deref(),
+                    words.as_deref(),
+                    by.clone(),
+                    *forced,
+                );
             }
             CallerAsk::Stop { stage, by, forced } => self.stop_asked(*stage, by.clone(), *forced),
             CallerAsk::Finish {
                 stage,
                 words,
+                by,
                 forced,
-            } => self.finish_asked(*stage, words.as_deref(), *forced),
+            } => self.finish_asked(*stage, words.as_deref(), by.clone(), *forced),
             CallerAsk::Begins(act) => {
                 // One of an earlier run of flume host, or whose end the store
                 // refused: nobody runs it any more.
@@ -1967,7 +1984,7 @@ impl<'a> Turn<'a> {
                 self.place_act(*act);
             }
             // What the turn holds of it says how it ended.
-            CallerAsk::Ended(_) => {}
+            CallerAsk::Ended(_) | CallerAsk::NoRecord(_) => {}
             CallerAsk::MoveAnswered { id, answer } => self.move_answered(id, answer),
             CallerAsk::ControlAnswered { id, answer } => self.write(answer.event(id)),
         }
@@ -1978,7 +1995,7 @@ impl<'a> Turn<'a> {
         target: v10::RetryTarget,
         stage: Option<&str>,
         words: Option<&str>,
-        waits: &[Work],
+        by: Option<String>,
         forced: bool,
     ) {
         let words = self.text_or(words);
@@ -1988,8 +2005,8 @@ impl<'a> Turn<'a> {
                 target: target,
                 stage: stage.map(str::to_string),
                 instructions: words,
-                prerequisites: waits.iter().map(work).collect::<Vec<_>>(),
-                requested_by: None,
+                prerequisites: Vec::<v10::Work>::new(),
+                requested_by: by,
                 forced: forced,
             }
         );
@@ -2007,7 +2024,13 @@ impl<'a> Turn<'a> {
         );
     }
 
-    pub fn finish_asked(&mut self, index: usize, words: Option<&str>, forced: bool) {
+    pub fn finish_asked(
+        &mut self,
+        index: usize,
+        words: Option<&str>,
+        by: Option<String>,
+        forced: bool,
+    ) {
         let run_id = self.run(index);
         let words = self.text_or(words);
         drive!(
@@ -2015,7 +2038,7 @@ impl<'a> Turn<'a> {
             FinishRequested {
                 run_id: run_id,
                 instructions: words,
-                requested_by: None,
+                requested_by: by,
                 forced: forced
             }
         );
@@ -2148,14 +2171,20 @@ impl<'a> Turn<'a> {
         branch: Option<&Revision>,
     ) {
         let of = ending(verdict);
-        let words = self.text_or(of.words.as_deref());
+        let unrecorded = of.words.as_deref() == Some(super::asks::merges::GONE);
+        let words = of.words.filter(|_| !unrecorded);
+        let words = self.text_or(words.as_deref());
         let files = self.lines(&of.files);
+        let outcome = match unrecorded {
+            true => v10::Verdict::NoRecord,
+            false => of.outcome,
+        };
         drive!(
             self,
             TakeEnded {
                 branch_head: revision_or(branch),
                 take_number: i64::from(take),
-                outcome: of.outcome,
+                outcome: outcome,
                 base_revision: revision_or(onto),
                 landed_revision: of.commit,
                 merge_queue_message: words,

@@ -1664,7 +1664,7 @@ fn an_answer_not_offered_ends_no_agent(_: &()) -> Outcome {
     world.terminal.set_state(&first, AgentState::Waiting);
     // So an answer settles nothing first, and it alone ends the agent.
     world.keep_watch();
-    let given = |answer: &str| world.engine.answer_decision(&id, "main", answer, "planner");
+    let given = |answer: &str| world.engine.answer_decision(&id, "main", answer, UNNAMED);
     let reason = refused(&given("retry\nand read the parser first"))?;
     ensure!(
         reason.contains("takes retry"),
@@ -1692,6 +1692,33 @@ fn an_answer_not_offered_ends_no_agent(_: &()) -> Outcome {
         answers.iter().map(|given| given.at).collect::<Vec<_>>(),
         vec![world.host.now()],
         "when the answer was given"
+    );
+    // The decision is asked by its region, of nobody by name, and a caller
+    // that named nobody is named by no event.
+    let mut said = vec![];
+    for event in world.drive.events() {
+        let args = event.args();
+        match event {
+            Event::V10QuestionAsked(of) if of.region_state.is_some() => said.push(vec![
+                args["region_state"]["region"].clone(),
+                args["stage"].clone(),
+                args["answerer_kind"].clone(),
+            ]),
+            Event::DecisionAnswered(_) | Event::V10QuestionAnswered(_) => {
+                said.push(vec![args["answered_by"].clone()]);
+            }
+            _ => {}
+        }
+    }
+    let none = serde_json::Value::Null;
+    ensure_eq!(
+        said,
+        vec![
+            vec!["main".into(), none.clone(), none.clone()],
+            vec![none.clone()],
+            vec![none],
+        ],
+        "who was asked and who answered"
     );
     Ok(())
 }

@@ -74,6 +74,16 @@ impl Revision {
     pub fn new(id: impl Into<String>) -> Self {
         Revision(id.into())
     }
+
+    /// What stands for the head of a branch that could not be read, or of a
+    /// place that has no branch.
+    pub fn unread() -> Self {
+        Revision(String::new())
+    }
+
+    pub fn is_unread(&self) -> bool {
+        self.0.is_empty()
+    }
 }
 
 impl fmt::Display for Revision {

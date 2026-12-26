@@ -151,9 +151,13 @@ impl Engine {
             let revision = revision.as_ref().ok();
             self.fix_when(record, queue.as_ref(), outcome, revision, false, busy)
         });
+        let head = outcome
+            .as_ref()
+            .and_then(|outcome| self.head_of_ended(record, queue.as_ref(), outcome));
         let fix = self.ask_or_why(
             place,
             TakeAnswered {
+                head,
                 revision: revision.ok(),
                 asked,
                 id,
@@ -271,9 +275,13 @@ impl Engine {
             }
             _ => FixWhen::Now,
         };
+        let head = taken
+            .as_ref()
+            .and_then(|taken| self.head_of_ended(place, queue.as_ref(), taken));
         let fix = self.ask(
             id,
             TakeRead {
+                head,
                 submission: submission.clone(),
                 taken,
                 when,
@@ -296,6 +304,21 @@ impl Engine {
             }
         }
         self.contested(id);
+    }
+
+    /// The head of the branch of `place` as a take that came to `outcome`
+    /// ended, as the host's copy holds it; none where the take is open yet or
+    /// the head could not be read.
+    fn head_of_ended(
+        &self,
+        place: &PlaceRecord,
+        queue: &dyn MergeQueue,
+        outcome: &Taken,
+    ) -> Option<Revision> {
+        match outcome {
+            Taken::Held(_) | Taken::Refused(_) => None,
+            Taken::Decided(..) | Taken::Contested(..) => self.base_place_held(place, queue).ok(),
+        }
     }
 
     /// A take that flume host's end cut off, of which the merge queue holds
@@ -344,11 +367,8 @@ impl Engine {
     ) -> FixWhen {
         match outcome {
             Taken::Decided(Verdict::Failed { .. }, _) if landed_since => FixWhen::Over,
-            Taken::Decided(Verdict::Failed { .. }, _) if busy => FixWhen::Waits {
-                failed_at: self.base_place_held(place, queue).ok(),
-            },
-            Taken::Decided(Verdict::Conflict { .. }, _) if busy => {
-                FixWhen::Waits { failed_at: None }
+            Taken::Decided(Verdict::Failed { .. } | Verdict::Conflict { .. }, _) if busy => {
+                FixWhen::Waits
             }
             Taken::Decided(Verdict::Conflict { .. }, onto) if place.fixes_as.is_some() => {
                 let Some(onto) = onto.as_ref().or(revision) else {
@@ -357,7 +377,7 @@ impl Engine {
                 match self.branch_holds(place, queue, std::slice::from_ref(onto)) {
                     Some(true) => FixWhen::Over,
                     Some(false) => FixWhen::Now,
-                    None => FixWhen::Waits { failed_at: None },
+                    None => FixWhen::Waits,
                 }
             }
             _ => FixWhen::Now,
@@ -376,7 +396,7 @@ impl Engine {
     /// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time).
     fn waited_fix(&self, was: &HeldState, queue: &dyn MergeQueue, limit: u32, places: &FixPlaces) {
         let (id, place, waits) = (&was.place.id, &was.place, &was.take);
-        let over = match (&waits.verdict, &waits.revision, &waits.failed_at) {
+        let over = match (&waits.verdict, &waits.revision, &waits.head) {
             (Some(Verdict::Conflict { .. }), Some(onto), _) => {
                 self.branch_holds(place, queue, std::slice::from_ref(onto))
             }
@@ -410,8 +430,8 @@ pub(crate) enum FixWhen {
     /// In the write that holds the take's outcome.
     Now,
     /// At the first settle that finds no place on the branch and can read
-    /// it, a failed take's holding the branch's head as it began to wait.
-    Waits { failed_at: Option<Revision> },
+    /// it.
+    Waits,
     /// Never: the branch is past what the take met.
     Over,
 }

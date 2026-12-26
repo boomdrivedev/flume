@@ -36,16 +36,23 @@ pub(crate) struct AgentRead {
     pub answered: Option<Seconds>,
 }
 
+/// Whether a branch whose last head was `was` moved to `now`. One whose head
+/// was not read is taken to stand at its `base`, and that is no move.
+fn moved(was: &Revision, now: &Revision, base: &Revision) -> bool {
+    was != now && !(was.is_unread() && now == base)
+}
+
 impl Decides for AgentRead {
     type Told = ();
 
     fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
         let at = self.at;
+        let base = held.place.base_revision.clone();
         on_start(held, &self.identity, |start, state| {
             since(&mut start.asking_since, self.asking, at);
             since(&mut start.unread_since, self.unread, at);
             since(&mut start.own_work_since, self.on_own_work, at);
-            if start.last_head != self.head {
+            if moved(&start.last_head, &self.head, &base) {
                 start.last_head = self.head.clone();
                 start.last_head_move = at;
                 start.first_quiet = None;
@@ -304,22 +311,23 @@ pub(crate) struct OwnWorkReported {
 }
 
 impl Decides for OwnWorkReported {
-    type Told = ();
+    /// Whether the end was recorded now.
+    type Told = bool;
 
-    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
+    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<bool> {
         let Some(index) = held.index_of(&self.identity) else {
-            return Step::Keep(());
+            return Step::Keep(false);
         };
         let stage = &held.stages[index];
         let Some(start) = stage.start.as_ref().filter(|start| !start.exited()) else {
-            return Step::Keep(());
+            return Step::Keep(false);
         };
         let Some(since) = start.own_work_since else {
-            return Step::Keep(());
+            return Step::Keep(false);
         };
         let from = working_from(start, last_answer(held, index, start)).max(since);
         if self.at.saturating_sub(from) < self.limit {
-            return Step::Keep(());
+            return Step::Keep(false);
         }
         let of = EndOf::OwnWork {
             stage: stage.name.clone(),
@@ -327,7 +335,10 @@ impl Decides for OwnWorkReported {
             since,
             tasks: self.tasks.clone(),
         };
-        report_once(held, of, self.at)
+        match report_once(held, of, self.at) {
+            Step::Write(()) => Step::Write(true),
+            Step::Keep(()) => Step::Keep(false),
+        }
     }
 }
 
@@ -631,7 +642,7 @@ impl Decides for StageEnded {
         // every repetition's lines in order
         // (a-repeating-stage-works-one-task-group-at-a-time).
         if state == StageState::Repeating {
-            if start.last_head != self.head {
+            if moved(&start.last_head, &self.head, &held.place.base_revision) {
                 start.last_head = self.head.clone();
                 start.last_head_move = now;
             }

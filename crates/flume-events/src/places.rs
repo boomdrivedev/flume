@@ -1206,7 +1206,11 @@ impl Places {
                     let question = QuestionFacts {
                         key: asked.question_key.to_string(),
                         id: asked.question_id.0.clone(),
-                        stage: asked.stage.0.clone(),
+                        // A decision's is the state that carries it.
+                        stage: asked.stage.0.clone().or_else(|| {
+                            let region = asked.region_state.0.as_ref();
+                            region.map(|region| region.state.to_string())
+                        }),
                         words: asked
                             .question_text
                             .0

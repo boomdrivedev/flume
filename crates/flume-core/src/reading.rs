@@ -343,7 +343,7 @@ impl Engine {
     }
 
     /// The ask made now of the stage at `index` of the place `held` holds:
-    /// the place's branch head, else its base revision, the host's time,
+    /// the place's branch head where it can be read, the host's time,
     /// how many lines `made.jsonl` holds and, for a stage that proposes,
     /// Boom's last log entry ([`Engine::boom_entry`])
     /// (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
@@ -354,7 +354,7 @@ impl Engine {
             head: self
                 .history
                 .head(&place.repository, &place.branch)
-                .unwrap_or_else(|| place.base_revision.clone()),
+                .unwrap_or_else(Revision::unread),
             made_from: self.store.made(&place.id).len(),
             boom: self.boom_entry(held, index),
         }
@@ -446,7 +446,7 @@ impl Engine {
             return (false, None);
         };
         let asked = start.last_ask();
-        let since = &asked.head;
+        let since = place.counts_from(&asked.head);
         let facts = match change {
             Some(ChangeRead::Read { facts }) => Some(facts),
             _ => None,
@@ -757,16 +757,17 @@ impl Engine {
         let head = self
             .history
             .head(&place.repository, &place.branch)
-            .unwrap_or_else(|| start.start_head.clone());
-        let mut commits = self
-            .history
-            .commits_since(&place.repository, &head, &start.start_head);
+            .or_else(|| Some(start.start_head.clone()).filter(|head| !head.is_unread()));
+        let since = place.counts_from(&start.start_head);
+        let mut commits = head.as_ref().map_or_else(Vec::new, |head| {
+            self.history.commits_since(&place.repository, head, since)
+        });
         let commit_count = u32::try_from(commits.len()).unwrap_or(u32::MAX);
         commits.truncate(COMMITS);
         StageEnd {
             commits,
             commit_count,
-            head: Some(head),
+            head,
             last_words: self.last_said(held, start),
             screen: never_begun.then(|| self.agent_on(start).screen()).flatten(),
             made: self.stage_made(held, start),

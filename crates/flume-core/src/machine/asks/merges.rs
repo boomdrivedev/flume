@@ -50,7 +50,7 @@ const CUT_OFF: &str =
     "flume host ended before the merge queue answered the take, and the merge queue holds no entry of it: ask the take again";
 
 /// The words of an open take whose entry the merge queue no longer holds.
-const GONE: &str =
+pub(crate) const GONE: &str =
     "the merge queue no longer holds the take's entry, so its outcome is not known: ask the take again";
 
 /// The live entry `newest` of the place's branch becomes its submission,
@@ -237,12 +237,22 @@ impl Decides for InboxRead {
     }
 }
 
-/// The earlier submission `entry` ended as `verdict`, or is let go of with
-/// nothing told where none is given.
+/// How the end of an earlier submission was read.
+#[derive(Clone, Debug)]
+pub(crate) enum EarlierEnd {
+    As(Verdict),
+    /// flume's own later submit withdrew it, which is told to nobody.
+    Replaced,
+    /// The merge queue holds no record of it any more, which is no outcome
+    /// and is told to nobody.
+    NoRecord,
+}
+
+/// The earlier submission `entry` ended as `end` says.
 #[derive(Clone, Debug)]
 pub(crate) struct EarlierEnded {
     pub entry: String,
-    pub verdict: Option<Verdict>,
+    pub end: EarlierEnd,
 }
 
 impl Decides for EarlierEnded {
@@ -254,10 +264,14 @@ impl Decides for EarlierEnded {
         let Some(at) = earlier.iter().position(|one| one.id == self.entry) else {
             return Step::Keep(false);
         };
-        match &self.verdict {
-            Some(verdict) => earlier[at].verdict = Some(verdict.clone()),
-            None => {
+        match &self.end {
+            EarlierEnd::As(verdict) => earlier[at].verdict = Some(verdict.clone()),
+            EarlierEnd::Replaced => {
                 earlier.remove(at);
+            }
+            EarlierEnd::NoRecord => {
+                let gone = earlier.remove(at);
+                held.asks.push(CallerAsk::NoRecord(gone.submit));
             }
         }
         Step::Write(true)
@@ -835,7 +849,7 @@ impl Decides for TakeClaimed {
         take.verdict = None;
         take.held = None;
         take.fix_waits = false;
-        take.failed_at = None;
+        take.head = None;
         Step::Write(TakeClaim::Claimed(held.priority))
     }
 }
@@ -854,6 +868,8 @@ pub(crate) struct TakeAnswered {
     /// The newest take before this one.
     pub before: Option<String>,
     pub outcome: Option<Taken>,
+    /// The branch's head as it ended, where it did and that was read.
+    pub head: Option<Revision>,
     /// When the fix of that outcome launches.
     pub when: FixWhen,
     /// flume's bound on fixes, for a kind that gives none.
@@ -880,6 +896,7 @@ impl Decides for TakeAnswered {
         if self.before.is_some() {
             take.before.clone_from(&self.before);
         }
+        held.take.head.clone_from(&self.head);
         let fix = match self.outcome.clone() {
             Some(outcome) => hold_outcome(
                 held,
@@ -904,6 +921,8 @@ pub(crate) struct TakeRead {
     pub submission: Submission,
     /// What it came to; none while it is open.
     pub taken: Option<Taken>,
+    /// The branch's head as it ended, where it did and that was read.
+    pub head: Option<Revision>,
     /// When the fix of that outcome launches.
     pub when: FixWhen,
     /// flume's bound on fixes, for a kind that gives none.
@@ -932,7 +951,7 @@ impl Decides for TakeRead {
                 take.verdict = None;
                 take.held = None;
                 take.fix_waits = false;
-                take.failed_at = None;
+                take.head = None;
             }
             // A take whose asking command ended before it recorded the
             // merge queue's answer is counted once its entry is read.
@@ -948,6 +967,7 @@ impl Decides for TakeRead {
         let Some(taken) = self.taken.clone() else {
             return Step::Write(None);
         };
+        held.take.head.clone_from(&self.head);
         Step::Write(hold_outcome(
             held,
             taken,
@@ -980,7 +1000,7 @@ impl Decides for CutOffTakeRefused {
         take.asking = false;
         take.cut_off = false;
         take.takes += 1;
-        take.asked = take.asked.or(Some(now));
+        take.asked = Some(now);
         let refused = Taken::Refused(CUT_OFF.into());
         hold_outcome(held, refused, self.limit, now, &self.places, &FixWhen::Now);
         Step::Write(())
@@ -1036,7 +1056,6 @@ impl Decides for WaitedFix {
             return Step::Keep(None);
         }
         held.take.fix_waits = false;
-        held.take.failed_at = None;
         let submission = held.take.id.clone().unwrap_or_default();
         let cause = match &held.take.verdict {
             Some(Verdict::Failed { .. }) => FixCause::TakeFailed { submission },
@@ -1475,9 +1494,8 @@ fn hold_outcome(
     // queue takes each landing on the base: its fix waits for the places
     // on the branch
     // (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time).
-    if let FixWhen::Waits { failed_at } = when {
+    if *when == FixWhen::Waits {
         held.take.fix_waits = true;
-        held.take.failed_at = failed_at.clone();
         return None;
     }
     let number = decide(held, &found, limit, now, &|name| places.of(name))?;

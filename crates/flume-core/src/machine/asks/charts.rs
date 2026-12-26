@@ -1,7 +1,7 @@
 //! Statecharts, rounds, batches and standing roles.
 
 use crate::atoms;
-use crate::chart::failure_words;
+use crate::chart::{commands_delivered, conflict_told, passed};
 use crate::machine::asks::runs::run_ended;
 use crate::machine::decide::{family, Decides, Step};
 use crate::round::waits_on_round;
@@ -42,8 +42,6 @@ pub(crate) struct ChartTicked {
     /// Each stage that the tick sent back, or whose failure it took, by its
     /// path, with the words of it.
     pub sent_back: Vec<(String, Option<String>)>,
-    /// Whether the tick passed a command stage.
-    pub command_passed: bool,
     /// The command stages, by their paths.
     pub commands: Vec<String>,
     /// Each stage whose sessions start, by its path, with its entry and the
@@ -76,28 +74,20 @@ impl Decides for ChartTicked {
             return Step::Keep(None);
         }
         // The merge queue's words of the conflict the newest submission
-        // stands in, read before this tick makes another due.
-        let conflict = held
-            .submission
-            .conflict_revision()
-            .and_then(|_| failure_words(&held.submission));
+        // stands in, read before this tick makes another due. They are held
+        // only until an agent is given them.
+        let conflict = conflict_told(held);
+        let delivered = commands_delivered(held);
         let Some(chart) = held.chart.as_mut() else {
             return Step::Keep(None);
         };
-        // They are held only until an agent is given them.
-        let untold = conflict.filter(|conflict| {
-            chart
-                .words
-                .as_ref()
-                .is_some_and(|words| words.starts_with(conflict.as_str()))
-        });
         // A command that passed took the conflict in: a failure this
         // tick takes beside it stands alone.
-        let untold = if self.command_passed && untold.is_some() {
+        let untold = if conflict.is_some() && passed(&delivered, next) {
             chart.words = None;
             None
         } else {
-            untold
+            conflict
         };
         chart.state = next.clone();
         chart.decisions.clone_from(&self.decisions);

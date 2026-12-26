@@ -265,10 +265,10 @@ fn chart(turn: &mut Turn, next: &HeldState) {
             turn.session_added(session, stage.sent_back.clone());
         }
     }
-    // Words that a new session did not take, and that the decision let go
-    // of: a command that passed took the conflict in.
+    // Words that no new session took. Those that the decision let go of, as a
+    // command that passed took the conflict in, went with its transition.
     let told = turn.chart.as_ref().and_then(|chart| chart.words.clone());
-    if told != chart.words {
+    if chart.words.is_some() && told != chart.words {
         turn.sent_back(
             v10::SentBackSource::Decision,
             None,
@@ -652,6 +652,7 @@ fn earlier_ended(turn: &mut Turn, next: &HeldState) {
         let verdict = match stands {
             _ if was.verdict.is_some() || Some(&was.id) == ours.id.as_ref() => None,
             Some(one) => one.verdict.clone().map(Some),
+            None if next.asks.contains(&CallerAsk::NoRecord(was.submit)) => Some(None),
             None => Some(told(was.submit).or(was.replaced.then_some(Verdict::Withdrawn))),
         };
         over.extend(verdict.map(|verdict| (was.submit, verdict)));
@@ -670,9 +671,20 @@ fn earlier_ended(turn: &mut Turn, next: &HeldState) {
 /// one sends it back to.
 fn outcomes(turn: &mut Turn, next: &HeldState) {
     let ours = &next.submission;
+    let counted = ours.submits > turn.submission.submits;
+    // One that the merge queue refused as it was asked is in no queue: its
+    // end alone counts it.
+    let refused = match &ours.verdict {
+        Some(Verdict::Refused { reason }) if ours.id.is_none() && ours.request.is_none() => {
+            Some(reason.as_str()).filter(|_| counted)
+        }
+        _ => None,
+    };
     if turn.submission.submitting && !ours.submitting {
         let act = turn.act_of("submit", None, v10::ActKind::Submit, SUBMITS);
-        if ours.submits > turn.submission.submits {
+        if refused.is_some() {
+            turn.act_ended(&act, v10::ActResult::Failed, refused);
+        } else if counted {
             turn.submission_queued(
                 &act,
                 ours.submits,
@@ -684,9 +696,9 @@ fn outcomes(turn: &mut Turn, next: &HeldState) {
         } else {
             turn.act_ended(&act, v10::ActResult::Failed, None);
         }
-    } else if !ours.submitting {
+    } else if !ours.submitting && refused.is_none() {
         let held = &turn.submission;
-        let moved = ours.submits > held.submits
+        let moved = counted
             || (ours.id != held.id && ours.id.is_some())
             || (ours.request != held.request && ours.request.is_some())
             || (held.verdict.is_some() && ours.verdict.is_none() && ours.submits == held.submits);
@@ -727,8 +739,22 @@ fn outcomes(turn: &mut Turn, next: &HeldState) {
         earlier_ended(turn, next);
     }
     let take = &next.take;
-    if take.takes > turn.take.takes || (take.id != turn.take.id && take.id.is_some()) {
-        let act = turn.act_of("take_base", None, v10::ActKind::TakeBase, TAKES);
+    let counted = take.takes > turn.take.takes;
+    let refused = match &take.verdict {
+        Some(Verdict::Refused { reason }) if take.id.is_none() && take.request.is_none() => {
+            Some(reason.as_str()).filter(|_| counted)
+        }
+        _ => None,
+    };
+    let asked = turn.open_act("take_base", None).map(|act| act.id.clone());
+    if refused.is_some() {
+        if let Some(act) = asked {
+            turn.act_ended(&act, v10::ActResult::Failed, refused);
+        }
+    } else if counted || (take.id != turn.take.id && take.id.is_some()) {
+        // A take that flume found in the merge queue was asked by no act of
+        // flume's, and its id names none.
+        let act = asked.clone().unwrap_or_else(|| turn.new_id());
         if turn.take.asked.is_none() || turn.take.asked != take.asked {
             turn.take_asked(take.takes);
         }
@@ -740,9 +766,11 @@ fn outcomes(turn: &mut Turn, next: &HeldState) {
             take.before.clone(),
             take.revision.as_ref(),
         );
-        turn.act_ended(&act, v10::ActResult::Done, None);
+        if let Some(act) = asked {
+            turn.act_ended(&act, v10::ActResult::Done, None);
+        }
     } else if take.cut_off && !turn.take.cut_off {
-        if let Some(act) = turn.open_act("take_base", None).map(|act| act.id.clone()) {
+        if let Some(act) = asked {
             turn.act_ended(&act, v10::ActResult::Failed, None);
         }
     }
@@ -756,7 +784,7 @@ fn outcomes(turn: &mut Turn, next: &HeldState) {
             verdict,
             take.revision.as_ref(),
             &contested(true),
-            take.failed_at.as_ref(),
+            take.head.as_ref(),
         );
     }
     if let Some(words) = take.held.as_ref().filter(|_| turn.take.held != take.held) {
@@ -1388,16 +1416,24 @@ fn questions(turn: &mut Turn, next: &HeldState) {
                 "drop" => Some(v10::Move::Drop),
                 _ => None,
             });
-            let by = match facts.addressee {
-                Some(_) => "agent",
-                None => "person",
+            // A decision is asked by its region, in the state that carries it.
+            let (stage, region) = match (question.asked, facts.stage) {
+                (crate::drive::Asked::Decision { region }, state) => {
+                    let region = state.map(|state| v10::RegionStateOrNoneInner {
+                        entered_at: facts.asked_at.clone().into(),
+                        region: region.into(),
+                        state: state.into(),
+                    });
+                    (None, region)
+                }
+                (_, stage) => (stage, None),
             };
             turn.asked(
                 &facts.id,
                 &facts.key,
-                facts.stage.clone(),
+                stage,
+                region,
                 facts.words.as_deref(),
-                by,
                 facts.addressee.clone(),
                 moves.collect(),
             );
