@@ -165,7 +165,7 @@ The seams SHALL give a place's agent's address, `place/<kind>--<name>/<token>`, 
 
 ### Requirement: A make that was cut off is said with its way out
 
-The place seam SHALL say of a location whether what stands there was left by a make that was cut off, and then in words how a person clears it. It SHALL say nothing of anything else there, since a forced removal would throw away somebody's work. The refusal of a launch at that location SHALL hold these words, and so SHALL status where the place that was being made still stands (`a-launch-makes-one-place-whole-or-leaves-nothing`).
+The place seam SHALL say of a location whether what stands there was left by a make that was cut off, and then in words how a person clears it. It SHALL say nothing of anything else there, since a forced removal would throw away somebody's work. The refusal of a launch at that location, or over the branch that the make left, SHALL hold these words, and so SHALL status where the place that was being made still stands (`a-launch-makes-one-place-whole-or-leaves-nothing`).
 
 #### Scenario: A worktree that git was adding
 

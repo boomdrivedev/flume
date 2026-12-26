@@ -1144,14 +1144,30 @@ impl Engine {
                 )))
             }
             (Some(_), None) => None,
-            (None, named) => self.standing_branch(
-                repository,
-                &kind,
-                &launch.name,
-                &branch,
-                &id,
-                named.as_ref(),
-            )?,
+            (None, named) => self
+                .standing_branch(
+                    repository,
+                    &kind,
+                    &launch.name,
+                    &branch,
+                    &id,
+                    named.as_ref(),
+                )
+                .map_err(|lacking| {
+                    // The make that was cut off left the branch too.
+                    let left = place_seam.cut_off(&PlaceRef {
+                        repository: repository.clone(),
+                        location: location.clone(),
+                        branch: branch.clone(),
+                        base: launch.base.clone(),
+                        drive: LOCAL_DRIVE.into(),
+                    });
+                    let words = lacking.words;
+                    lacking.lack.of(match left {
+                        Some(left) => format!("{words}; at {location}, {left}"),
+                        None => words,
+                    })
+                })?,
         };
         // The launch's parameters are kept whole in the place's own folder,
         // and the place records the file's path alone
