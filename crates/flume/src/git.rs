@@ -374,6 +374,14 @@ impl Git {
         self.text(&["worktree", "remove", folder]).map(drop)
     }
 
+    /// The worktree at `folder`, which a `git worktree add` that was cut off
+    /// left locked and half written, removed with what is there; git's words
+    /// where it refused.
+    pub fn remove_half_added(&self, folder: &str) -> Result<(), String> {
+        self.text(&["worktree", "remove", "--force", "--force", folder])
+            .map(drop)
+    }
+
     /// The checkout git runs in moved to `revision`, detached, with no
     /// `--force` and no hook run, so git carries a change it can and
     /// refuses a move that would overwrite one, in its words.

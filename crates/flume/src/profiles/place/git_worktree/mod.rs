@@ -307,6 +307,18 @@ impl GitWorktree {
             .rfind(|entry| canonical(&entry.path) == wanted))
     }
 
+    /// Whether a make of the worktree at the location of `place` was cut off
+    /// there. Only git's own lock of a worktree that it adds says so, and
+    /// only while git wrote no index for it: the lock stays on one that a
+    /// person repaired and works in, whose files the forced removal would
+    /// throw away.
+    fn half_made(&self, place: &PlaceRef) -> bool {
+        let entry = self.entry(&place.repository, &place.location);
+        let adding = matches!(entry, Ok(Some(entry)) if entry.lock.as_deref() == Some(ADDING));
+        let index = |gitdir: PathBuf| gitdir.join("index").try_exists().unwrap_or(true);
+        adding && linked(Path::new(&place.location)).is_some_and(|gitdir| !index(gitdir))
+    }
+
     /// Runs `step` in the place: whether it passed, what it printed on its
     /// output and on its errors, or why it could not run. One that still runs
     /// at `ends` is ended with the processes of its own group, and no other.
@@ -739,15 +751,11 @@ impl Place for GitWorktree {
         Path::new(location).symlink_metadata().is_ok()
     }
 
-    /// Only git's own lock of a worktree that it adds says so, and only while
-    /// git wrote no index for it: the lock stays on one that a person repaired
-    /// and works in, whose files the forced removal would throw away. The
-    /// branch's own is named only where the base holds each change of it.
+    /// The branch's own command is named only where the base holds each change
+    /// of it.
     fn cut_off(&self, place: &PlaceRef) -> Option<String> {
         let (repository, branch) = (&place.repository, &place.branch);
-        let entry = self.entry(repository, &place.location).ok()??;
-        let index = linked(Path::new(&place.location))?.join("index");
-        if entry.lock.as_deref() != Some(ADDING) || index.try_exists().unwrap_or(true) {
+        if !self.half_made(place) {
             return None;
         }
         let at = quote(repository);
@@ -914,6 +922,17 @@ impl Place for GitWorktree {
                 return self.left(place);
             }
             PlaceRead::CouldNotRead { reason } => return refused(reason),
+            // What its own make left half done holds nobody's work, and has no
+            // files for a teardown to run in. flume host ended the git that
+            // was adding it before it began anything
+            // (a-launch-makes-one-place-whole-or-leaves-nothing).
+            PlaceRead::Live { branch, .. } if branch == place.branch && self.half_made(place) => {
+                let git = self.git(&place.repository);
+                return match git.remove_half_added(&place.location) {
+                    Ok(()) => self.left(place),
+                    Err(words) => refused(words),
+                };
+            }
             PlaceRead::Live { holds, .. } if holds.any() => {
                 return refused(held_words(&place.location, holds));
             }

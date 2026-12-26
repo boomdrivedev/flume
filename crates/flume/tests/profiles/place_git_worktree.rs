@@ -2132,6 +2132,18 @@ fn a_make_that_was_cut_off_says_how_to_clear_it() {
     repository.git(&["worktree", "lock", "--reason", "mine", &made.location]);
     assert_eq!(seam.cut_off(&made), None, "a worktree that a person locked");
 
+    // The removal of the place itself clears one that its own make left.
+    let three = of("three");
+    cut_off(&repository, &three, &["-b", "fix/three", "main"]);
+    let of_another = PlaceRef {
+        branch: "fix/other".into(),
+        ..three.clone()
+    };
+    let kept = seam.remove(&of_another);
+    assert!(matches!(kept, Removed::Refused { .. }), "{kept:?}");
+    assert_eq!(seam.remove(&three), Removed::Removed);
+    assert!(!Path::new(&three.location).exists(), "it still stands");
+
     let two = of("two");
     repository.git(&["checkout", "--quiet", "-b", "fix/two"]);
     repository.write("work", "of somebody\n");

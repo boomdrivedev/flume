@@ -399,15 +399,20 @@ impl Engine {
                 holds,
             } if on == *branch => {
                 let new = place.take_up.as_ref().unwrap_or(&place.base_revision);
-                return match self.stood_made(&place.id) || !holds.any() && head == *new {
-                    true => Stood::Stands,
-                    false => Stood::Refused(match seam.cut_off(&place.place_ref()) {
-                        Some(_) => crate::launch::already_stands(seam, place),
-                        None => format!(
-                            "something already stands at {location}, with work that this launch did not make"
-                        ),
-                    }),
-                };
+                if self.stood_made(&place.id) || !holds.any() && head == *new {
+                    return Stood::Stands;
+                }
+                if seam.cut_off(&place.place_ref()).is_none() {
+                    return Stood::Refused(format!(
+                        "something already stands at {location}, with work that this launch did not make"
+                    ));
+                }
+                // What a cut off make left on the place's own branch goes, and
+                // the worktree is made anew.
+                if let Removed::Refused { words, .. } = seam.remove(&place.place_ref()) {
+                    let stands = crate::launch::already_stands(seam, place);
+                    return Stood::Refused(format!("{stands}; flume could not clear it: {words}"));
+                }
             }
             PlaceRead::Live { branch: on, .. } => {
                 return Stood::Refused(format!(

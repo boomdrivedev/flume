@@ -583,13 +583,11 @@ fn a_setup_past_its_limit_waits_on_a_retry_after_a_stop() {
 }
 
 /// A make of a worktree that a stop cut off half done, with git's lock on it
-/// and no file, is no made place: nothing is set up and no agent runs there.
-/// Nor is a clean worktree that somebody else made at the place's location
-/// since. What stands there stays. A launch with an id ends refused, and so
-/// does one with none over somebody else's worktree; the one whose own
-/// worktree git keeps locked stands on. The next launch of the name, or status
-/// where the place still stands, says that a make was cut off there, and says
-/// it of nobody else's worktree
+/// and no file, is no made place, and flume clears it: a launch with an id makes
+/// its worktree anew and goes on, and one with none is undone whole, so its
+/// name can be launched again. A clean worktree that somebody else made at the
+/// place's location since is no made place either, and it stays: nothing is set
+/// up and no agent runs there, and the launch ends refused
 /// (a-launch-makes-one-place-whole-or-leaves-nothing).
 #[test]
 fn a_make_that_a_stop_cut_off_is_no_made_place() {
@@ -655,12 +653,14 @@ fn a_make_that_a_stop_cut_off_is_no_made_place() {
                 (of.place.exists(&id.0), counts, removes, held, said)
             });
             let (stands, counts, removes, held, said) = after.await;
-            assert!(stands, "what stood at the location went");
-            assert_eq!(counts, [0, 0], "the setups and the agents");
-            let its_own = !theirs && id.is_none();
-            assert_eq!(held, its_own, "whether the place still stands");
-            assert_eq!(removes > 0, its_own, "whether a removal was asked");
-            assert_eq!(said.contains("a make was cut off there"), !theirs, "{said}");
+            let goes_on = !theirs && id.is_some();
+            let once = usize::from(goes_on);
+            assert_eq!(counts, [once, once], "the setups and the agents");
+            assert_eq!(held, goes_on, "whether the launch goes on");
+            assert_eq!(removes > 0, !theirs, "whether a removal was asked");
+            assert_eq!(stands, theirs || goes_on, "what stands at the location");
+            assert!(!said.contains("a make was cut off there"), "{said}");
+            assert_eq!(said.contains("already stands"), theirs, "{said}");
             queued.shut().await;
         });
     }
