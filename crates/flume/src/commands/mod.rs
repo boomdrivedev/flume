@@ -1409,18 +1409,18 @@ fn act(
             let key = key_of(answers)?;
             let (core, answer) = if flume_core::message::names_an_address(target) {
                 let core = build()?;
-                let answering = answering(&core, env, key)?;
+                let answering = answering(&core, env, key);
                 let answer = core.message_address(target, words, &answering);
                 (core, answer)
             } else if flume_seams::place_of(target).is_some() {
                 let core = build()?;
-                let answering = answering(&core, env, key)?;
+                let answering = answering(&core, env, key);
                 let answer = core.message_agent(target, words, &answering);
                 (core, answer)
             } else {
                 let place = named(target)?;
                 let core = build()?;
-                let answering = answering(&core, env, key)?;
+                let answering = answering(&core, env, key);
                 let answer = core.message_answering(&place, words, &answering);
                 (core, answer)
             };
@@ -1434,7 +1434,7 @@ fn act(
         } => {
             let place = named(place)?;
             let core = build()?;
-            let by = answering(&core, env, None)?
+            let by = answering(&core, env, None)
                 .by
                 .unwrap_or_else(|| flume_seams::UNNAMED.into());
             core.answer_decision(&place, region, answer, &by)
@@ -1468,7 +1468,7 @@ fn act(
             };
             let key = key_of(answers)?;
             let core = build()?;
-            let answering = answering(&core, env, key)?;
+            let answering = answering(&core, env, key);
             core.retry_answering(&place, target, words.clone(), *force, &answering)
         }
         Command::Tidy { place } => {
@@ -1686,14 +1686,13 @@ fn recipient_of(core: &Engine, env: &Env<'_>, named: &Option<String>) -> Result<
 /// it, the recipient the command acts as where it names none, recorded on
 /// the stop-short it answers, by a name that its event can hold; none where
 /// no recipient is read or the reading is refused, so a retry or a message
-/// is refused for its giver only where `$FLUME_RECIPIENT` fits no event
-/// ([`Engine::giver`]).
-fn answering(core: &Engine, env: &Env<'_>, key: Option<EndKey>) -> Result<Answering, String> {
-    Ok(Answering {
+/// is never refused for its giver ([`Engine::giver`]).
+fn answering(core: &Engine, env: &Env<'_>, key: Option<EndKey>) -> Answering {
+    Answering {
         key,
-        by: core.giver(here(env).as_ref())?,
+        by: core.giver(here(env).as_ref()),
         made: None,
-    })
+    }
 }
 
 /// The key `--answers` gives, read from its token alone, refused naming

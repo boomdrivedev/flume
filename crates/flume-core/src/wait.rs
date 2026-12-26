@@ -34,6 +34,7 @@ use crate::{
     end_words, to_role, Answer, Collected, DeliveryRead, EndRead, EndStatus, Engine, NotHanded,
     StoreUnread, WaitingPlace,
 };
+use flume_seams::limits::Address;
 use flume_seams::*;
 use std::collections::BTreeMap;
 
@@ -75,21 +76,16 @@ impl Engine {
         self.caller_session()
     }
 
-    /// Who gives an answer, as its event names them: the recipient that the
-    /// command acts as, whose name holds no path of the computer. None where
-    /// none is read, so no answer is refused for its giver, but for a
-    /// `$FLUME_RECIPIENT` that no event could hold.
-    pub fn giver(&self, here: Option<&PlaceId>) -> Result<Option<String>, String> {
-        let path = |named: &str| weir_words::holds(named, weir_words::Held::Path);
-        if self.host.recipient().is_none() {
-            let named = self.recipient(here).ok().flatten();
-            return Ok(named.filter(|named| !path(named)));
-        }
-        let named = self.recipient(here)?;
-        match named.as_deref().is_some_and(path) {
-            true => Err("$FLUME_RECIPIENT holds a path of this computer, and no event of flume's store holds one".to_string()),
-            false => Ok(named),
-        }
+    /// Who gives an answer or asks for a stop, as its event names them: the
+    /// recipient that the command acts as. It only says who asked, so it
+    /// refuses nothing: a name that no event could hold is cleaned and
+    /// shortened, and none is given where none is read.
+    pub fn giver(&self, here: Option<&PlaceId>) -> Option<String> {
+        let named = match self.host.recipient() {
+            Some(named) => Some(self.addressed(&named).unwrap_or(named)),
+            None => self.recipient(here).ok().flatten(),
+        };
+        named.map(|named| Address::told(&named).to_string())
     }
 
     /// Waits on the place's stage or submission as `recipient`, for up to
@@ -902,9 +898,9 @@ mod tests {
     }
 
     /// Who gives an answer is named as its event can hold it, with no path of
-    /// the computer.
+    /// the computer and no secret, and no such name refuses the answer.
     #[test]
-    fn an_answers_giver_is_named_with_no_path() {
+    fn an_answers_giver_is_named_as_its_event_holds_it() {
         let host = Arc::new(FakeHost::default());
         let terminal = Arc::new(FakeTerminal::new(host.clone()));
         let pane = "term:w1:p2@0a1b2c3d";
@@ -922,13 +918,21 @@ mod tests {
             },
         );
         assert_eq!(engine.recipient(None), Ok(Some(pane.into())));
-        assert_eq!(engine.giver(None), Ok(Some(pane.into())));
+        assert_eq!(engine.giver(None).as_deref(), Some(pane));
         host.set_recipient(Some("ops"));
-        assert_eq!(engine.giver(None), Ok(Some("ops".into())));
-        for unfit in ["/Users/someone/ops", "ops at /Users/someone/ops"] {
+        assert_eq!(engine.giver(None).as_deref(), Some("ops"));
+        let token = ["ghp_", "0123456789abcdefghijABCDEFGHIJ012345"].concat();
+        for unfit in [
+            "/Users/someone/ops",
+            "ops at /Users/someone/ops",
+            "two\nlines",
+            &format!("ops with {token}"),
+            &"o".repeat(201),
+        ] {
             host.set_recipient(Some(unfit));
-            let refused = engine.giver(None).expect_err("a path");
-            assert!(refused.contains("$FLUME_RECIPIENT"), "{refused}");
+            let given = engine.giver(None).expect("a name");
+            assert_ne!(given, unfit);
+            assert!(Address::asked("the giver", &given).is_ok(), "{given}");
         }
     }
 
