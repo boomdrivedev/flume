@@ -60,7 +60,7 @@ At the planner's word, 7db3e7dca2 has the two files as treefmt writes them, and 
 
 - `openspec instructions apply --change … --json`: `all_done`, 63 of 63 tasks.
 - `openspec validate … --strict`: valid.
-- `openspec archive` was not run.
+- `openspec archive … --yes`: archived, its specs applied (154 added, 157 modified, 111 removed).
 
 Task 3.6 is marked done and does not hold as written, which is point 7 below. Tasks 1.7, 2.8, 3.8, 4.8, 5.20, 6.10 and 7.6 cite the whole run, whose failures are those above.
 

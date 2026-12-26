@@ -57,11 +57,7 @@ A message to an address, a role's or a place's agent's, SHALL be recorded as one
 
 ### Requirement: flume holds a position for each reader with no storage of its own
 
-flume SHALL hold, in each store, one position for each reader with no
-storage of its own: none before its first confirm in that store, and
-then the number of the newest delivery that its confirms there name. A
-position SHALL move forward only. No hand-over, read, settle, expiry or
-restart SHALL move it (`a-reader-keeps-its-own-position`).
+flume SHALL hold, in each store, one position in each writer's deliveries for each reader with no storage of its own: none before its first confirm in that store, and then the newest delivery of that writer that its confirms there name. A position SHALL move forward only. No hand-over, read, settle, expiry or restart SHALL move it (`a-reader-keeps-its-own-position`).
 
 #### Scenario: A position moves forward only
 
@@ -78,17 +74,6 @@ restart SHALL move it (`a-reader-keeps-its-own-position`).
 - **WHEN** `ops` is owed an end in the store of an attached drive and a message in the store of the host, and confirms the end's key
 - **THEN** its position in the attached drive's store stands at the end's number, its position in the store of the host stays none, and the message stays owed to it
 
-### Requirement: A tidy removes a place's own document only once the document kept for its owed ends stands
-
-A tidy SHALL remove a place's own document only once the document kept
-for its owed ends stands, and otherwise SHALL keep it, flume's log saying
-why, for the next settle to tidy again (43, 62; weir I9).
-
-#### Scenario: A kept document not written
-
-- **WHEN** a fix for `ops` lands while no pane holds `ops` and the document kept for its ends cannot be written
-- **THEN** the place's own document stays, status giving its ends owed to `ops` with their keys and flume's log saying why, and the next settle writes the document kept, owed to `ops`, and removes the place's own
-
 ### Requirement: Each delivery is an event of the store of its drive
 
 flume SHALL record each delivery of an end, each hand-over and each confirm of it, and each known name, as an event of version 4 of flume's store, in the store of the drive of the end's place. The event's arguments SHALL be the JSON object that `weir-delivery` spells for it, and flume SHALL spell no field of one (`each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it`, `weir-delivery-alone-spells-a-deliverys-records`).
@@ -98,29 +83,6 @@ flume SHALL record each delivery of an end, each hand-over and each confirm of i
 - **WHEN** over the fakes, a fix launched naming a drive that the fake host's attachments name delivers its code end for `ops`, `ops` is handed it by notice and confirms it
 - **THEN** the fake store of that drive holds a `v4.Delivery` under the end's delivery key, a `v4.Handover` to `ops` by `notice`, a `v4.Confirmation` of the key by `ops` and a `v4.Known` of `ops`, in that order, and the fake store of `local` holds none of them
 
-### Requirement: A delivery's number is its place in its store's settled order
-
-A delivery's number SHALL be the number that its store's settled order gives its event, and flume SHALL make no number of its own. A recipient's position, what is owed and the last number of a read SHALL each count that order (`a-reader-keeps-its-own-position`).
-
-#### Scenario: Numbers that skip
-
-- **WHEN** over the fakes, a fix's code end is delivered for `ops` after the fake store of its drive took five events of the place, and a second fix's code end is delivered after it
-- **THEN** status gives each end's delivery the number that the fake store gave its `v4.Delivery`, the first greater than 5 and the second greater than the first, and no number between them names a delivery
-
-### Requirement: No host keeps a document of deliveries
-
-flume SHALL keep no document, log or file of deliveries, hand-overs, confirms, positions or claims on the host beside its stores. The state directory SHALL hold no `deliveries.json`, and flume SHALL read none that an earlier release left (`each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it`, `an-upgrade-of-flume-or-sluice-starts-with-no-state`).
-
-#### Scenario: An end confirmed through the binary
-
-- **WHEN** a fix launched with `--recipient boomdrive` over a scratch repository is dropped, and `boomdrive` confirms its end's delivery key with `flume confirm`
-- **THEN** the scratch state directory holds no `deliveries.json`, and the next `flume inbox --recipient boomdrive` gives nothing
-
-#### Scenario: A document an earlier release left
-
-- **WHEN** the scratch state directory holds a `deliveries.json` that owes an end to `ops`, and `flume inbox --recipient ops` runs
-- **THEN** the answer gives nothing owed, and the file is as it was
-
 ### Requirement: A host reads only the deliveries its own copy of a store committed
 
 flume SHALL read, hand over, confirm and give in status and the inbox only the delivery events that the host's own copy of each store committed. A delivery that another host of the drive committed SHALL be owed to no recipient of this host, and a confirm of its key SHALL be refused naming the key.
@@ -129,15 +91,6 @@ flume SHALL read, hand over, confirm and give in status and the inbox only the d
 
 - **WHEN** the fake store of a drive holds a `v4.Delivery` for `ops` that another host's copy committed, and the fake host's session `ops` waits
 - **THEN** no notice goes to `ops`, `flume inbox --recipient ops` gives nothing, and `flume confirm --recipient ops` with that key is refused naming the key
-
-### Requirement: An engine reads a store's deliveries after the last number it read
-
-An engine SHALL read the delivery events of a store whole once, and then only those after the last number it read, keeping what it read for as long as it runs. It SHALL work out what each store owes once for each number read and each second of the host's clock (`a-reader-keeps-its-own-position`; core.15, core.17).
-
-#### Scenario: A watch's settle over three pending places
-
-- **WHEN** three fixes for `ops` are delivered while its pane asks, the pane then waits, and a watch's settle runs, then another with nothing committed since, then another after a second command confirms one of the ends
-- **THEN** the first settle hands every end to `ops` and reads the store's delivery events from the start once, the second reads none after its last number, and the third reads only the confirm after it and sends no notice again (43, 75, 225)
 
 ### Requirement: flume host holds each claim of a hand-over in flight
 
@@ -192,7 +145,7 @@ flume's log SHALL name each delivery that a commit records, with its place or it
 
 ### Requirement: An end's delivery key holds its launch's token
 
-An end's delivery SHALL be keyed `<kind>--<name>/<token>/<end key>`, the token eight hex characters that the place's launch took and kept on its record, so no two launches of one place share a key. flume SHALL give no token to a place's document that holds none (43, C.7; weir 101).
+An end's delivery SHALL be keyed `<kind>--<name>/<token>/<end key>`, the token eight hex characters that the place's launch took and kept on its record, so no two launches of one place share a key (43, C.7; weir 101).
 
 #### Scenario: A place launched twice
 
@@ -211,3 +164,58 @@ nothing of it to the store of the host
 
 - **WHEN** over the fakes, the store of `local` holds a message to `east/planner` that an earlier release recorded, and `flume inbox --recipient east/planner --confirm` runs
 - **THEN** the answer gives the message with `local` as the drive of its store, the store of `local` holds its hand-over and its confirm, the store of the host holds no event of it, and the next `flume inbox --recipient east/planner` gives nothing
+
+### Requirement: A tidied place stays while its ends are owed
+
+A place whose end stands owed to a recipient with no storage of its own SHALL stay on the host, tidied, with its worktree and branch gone. The host SHALL let go of it only once each such recipient's position passes every end (43, 62; weir I9).
+
+#### Scenario: A store that cannot be read
+
+- **WHEN** the unit test `a_tidied_document_stays_while_its_store_cannot_be_read` settles a tidied place whose store of deliveries gives no answer
+- **THEN** the place stays, and the host lets go of it only once the store shows its ends confirmed
+
+### Requirement: A delivery's number is its place in its store's order
+
+A delivery's number SHALL be the number that its store's order gives its event, settled once the store's cloud confirmed the event, and flume SHALL make no number of its own. A reader with storage of its own SHALL be given settled numbers alone (`a-reader-keeps-its-own-position`).
+
+#### Scenario: Numbers that skip
+
+- **WHEN** over the fakes, a fix's code end is delivered for `ops` after the fake store of its drive took five events of the place, and a second fix's code end is delivered after it
+- **THEN** status gives each end's delivery the number that the fake store gave its `v4.Delivery`, the first greater than 5 and the second greater than the first, and no number between them names a delivery
+
+#### Scenario: An end the cloud has not confirmed
+
+- **WHEN** `flume inbox --after` reads for a reader with storage of its own while the cloud has not confirmed an end
+- **THEN** the end is not given, and the number of the read does not pass it
+
+### Requirement: An end is read from its commit
+
+A recipient with no storage of its own SHALL be handed an end as soon as this host committed it, in the order written, with the cloud away too. Its position SHALL be found by the key that its confirmation names, so an end that a later sync numbers anew is handed over once.
+
+#### Scenario: An end before its sync
+
+- **WHEN** the unit test `an_end_the_cloud_has_not_confirmed_is_handed_over_once` hands over an end while the cloud is away, and the cloud then gives it another number
+- **THEN** the end is handed over once, and once confirmed it is owed no more
+
+### Requirement: An engine keeps the settled part of a store's deliveries
+
+An engine SHALL read the delivery events of a store whole once, SHALL keep those up to the number that the store says is settled, and SHALL read those after it again at each read. The engines of one process SHALL share what they keep. A store that is opened again SHALL be read whole (`a-reader-keeps-its-own-position`; core.15, core.17).
+
+#### Scenario: Many engines at once
+
+- **WHEN** the unit test `many_engines_at_once_read_a_store_from_0_once` reads one store through many engines at one time
+- **THEN** the store is read from 0 once
+
+#### Scenario: A store opened again
+
+- **WHEN** the unit test `a_store_opened_again_is_read_from_0` opens a store again
+- **THEN** the next read is of the whole
+
+### Requirement: A host keeps nothing of deliveries beside its stores
+
+flume SHALL keep no document, log or file of deliveries, hand-overs, confirms, positions or claims on the host beside its stores. The state directory SHALL hold no `deliveries.json`, and flume SHALL read none that stands there (`each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it`, `an-upgrade-of-flume-or-sluice-starts-with-no-state`).
+
+#### Scenario: An end confirmed through the binary
+
+- **WHEN** a fix launched with `--recipient boomdrive` over a scratch repository is dropped, and `boomdrive` confirms its end's delivery key with `flume confirm`
+- **THEN** the scratch state directory holds no `deliveries.json`, and the next `flume inbox --recipient boomdrive` gives nothing

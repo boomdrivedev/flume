@@ -71,11 +71,7 @@ recipient away, asking, or restarted (43, 95).
 
 ### Requirement: The fakes script streams, pools, spent accounts and unsettled starts
 
-The fake host SHALL script streams, pools and their accounts; the fake
-agent a usage limit with or without a reset and a start that began
-without its settings; and the fake store the host's own documents; each
-passing its seam's scenarios, and no fake SHALL reach a real account or
-configuration directory (106).
+The fake host SHALL script streams, pools and their accounts; the fake agent a usage limit with or without a reset and a start that began without its settings; and the fake store of the host the host's own records; each passing its seam's scenarios, and no fake SHALL reach a real account or configuration directory (106).
 
 #### Scenario: A scripted usage limit
 
@@ -341,11 +337,7 @@ submission in its record alone, its inbox giving nothing for it (106,
 
 ### Requirement: The fakes keep the host's watch and settle nothing
 
-The fake store SHALL hold the host's watch as any host document, so a
-test makes flume watched by settling with a bound and lets the watch
-lapse by the fake clock; the fake terminal SHALL settle nothing and
-answer nothing of a watch, and SHALL log the clues show gives it, the
-line's short form among them (106, 122, 139, 208).
+The fake store of the host SHALL hold the host's watch as any record, so a test makes flume watched by settling with a bound and lets the watch lapse by the fake clock; the fake terminal SHALL settle nothing and answer nothing of a watch, and SHALL log the clues show gives it, the line's short form among them (106, 122, 139, 208).
 
 #### Scenario: A watch the clock lets lapse
 
@@ -369,24 +361,6 @@ add no submission to its record (106, 210).
 
 - **WHEN** a test asks the fake merge queue to forecast `train/x` onto `main`, then scripts it in conflict on `README.md` with `#7` ahead and asks twice, then scripts it clear and asks again
 - **THEN** the answers are clear at `main`'s revision, in conflict on `README.md` with `#7` twice, then clear; the log names four forecasts; and the record holds no submission of `train/x` (210)
-
-### Requirement: The fake store moves a document while it reads every place, and refuses one place's write
-
-The fake store SHALL run an act once inside its next read of every
-place, after it lists the documents standing and before it reads each,
-so a document the act writes is not listed and one it removes reads as
-none; and SHALL refuse the next write of a place it is told, once, as
-moved, writing nothing (75, 102, 103).
-
-#### Scenario: A document moved inside a read of every place
-
-- **WHEN** the act armed for the next read of every place writes a place's kept document and removes the place's own
-- **THEN** that read holds neither, and the next read holds the kept one
-
-#### Scenario: A place's write refused
-
-- **WHEN** the next write of a place's kept document is refused and a tidy writes it
-- **THEN** the write is refused as moved, nothing is written, and the next write of it lands
 
 ### Requirement: The fake agent scripts the windows its program reports
 
@@ -944,3 +918,12 @@ The fake agent SHALL script whether its program gives a channel and, for each ag
 
 - **WHEN** the test `the_fake_agent_scripts_its_channel` posts to a new fake agent, scripts a channel and posts, then scripts it not reached and posts
 - **THEN** the first answers not reached with no channel given, the second is posted and kept, and the third answers not reached with the scripted words, each logged
+
+### Requirement: The fakes stop flume host beside an act
+
+The fakes SHALL stop flume host, in a test, before the event of an act is written, before the act runs and before its end is written, and SHALL start it again over the same stores, each kind of act alike.
+
+#### Scenario: Each stop
+
+- **WHEN** the engine scenario "stops: each act of a place that a stop of flume host cuts off is looked at when it comes back, done once, or again where a repeat changes nothing, and leaves the place as the act with no stop does" stops flume host at each of the three
+- **THEN** the fakes count how often the outside had the act done

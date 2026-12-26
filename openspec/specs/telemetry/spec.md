@@ -127,14 +127,11 @@ fresh start took over without ending its stage `replaced` (217, 218).
 
 ### Requirement: A span for each wait
 
-Each wait of a place SHALL be a span from the settle that first read it
-to the one that read it ended, naming whether a hold stood over it and
-whether it stalled. A wait whose whom or move changes SHALL end and the
-next SHALL begin at the settle that read the change (217; 130).
+Each wait of a place SHALL be a span from the settle that first read it to the one that read it ended, naming whether it stalled. A wait whose whom or move changes SHALL end and the next SHALL begin at the settle that read the change (217; 130).
 
 #### Scenario: A wait that stalls
 
-- **WHEN** a place waits on its caller under no hold's words past five minutes
+- **WHEN** a place waits on its caller past five minutes
 - **THEN** its wait's span names that it stalled, and a record of the stall goes when the settle reads it (217, 130)
 
 ### Requirement: A wait names whom it waits on
@@ -171,24 +168,6 @@ program shows a dialog (217; 70, 111, 112, 130).
 
 - **WHEN** a place's submission is read held at a settle and back in the queue at a later one
 - **THEN** the merge queue's wait ends at the first, naming that it was held, a wait on the caller for `forge_refused` runs from the first to the second, and a wait on the merge queue begins again at the second, from the submission's return to the queue (217, 112, 130)
-
-### Requirement: A record at each change
-
-Each change of a place SHALL also go, when a settle or an act reads it,
-as a log record in the place's trace, under the span it concerns: a
-start, an end, a wait begun or ended, a hold put or ended, a stall and a
-stuck stage. Each record's body SHALL be the change's name alone (217,
-218).
-
-#### Scenario: A stage running now
-
-- **WHEN** a stage started an hour ago runs on
-- **THEN** the collector holds the start's record under the start's span, the start's span not yet received (217)
-
-#### Scenario: A hold put
-
-- **WHEN** a caller holds a place's submission with words
-- **THEN** a record of the hold goes under the place's span naming the move held, and no record holds the hold's words (217, 218)
 
 ### Requirement: Every signal names the place and none of its words
 
@@ -236,7 +215,7 @@ The host's reading, at a settle of the watch's, SHALL give the places standing a
 #### Scenario: Twenty base places read the places once
 
 - **WHEN** the unit test `the_hosts_reading_and_the_list_read_the_places_once` takes the host's reading over 20 base places, each with one live place on its branch
-- **THEN** it reads every document once and the drive's store once, and counts the 20 base places as waiting on the places on their branches
+- **THEN** it reads every place once, and counts the 20 base places as waiting on the places on their branches
 
 ### Requirement: Metrics by kind and stage, never by place
 
@@ -272,3 +251,12 @@ flume SHALL record a place's wait on the merge queue exactly while its line woul
 
 - **WHEN** the unit test `a_wait_on_the_merge_queue_ends_where_it_holds_nothing` reads the changes of a submitted place that a settle has wait on its caller
 - **THEN** the merge queue's wait ends and the caller's wait begins at that settle
+
+### Requirement: A log record at each change
+
+Each change of a place SHALL also go, when a settle or an act reads it, as a log record in the place's trace, under the span it concerns: a start, an end, a wait begun or ended, a stall and a stuck stage. Each record's body SHALL be the change's name alone (217, 218).
+
+#### Scenario: A stage running now
+
+- **WHEN** a stage started an hour ago runs on
+- **THEN** the collector holds the start's record under the start's span, the start's span not yet received (217)
