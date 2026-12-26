@@ -1295,6 +1295,10 @@ pub fn refused_after_the_act() -> Vec<String> {
         ("hibernate", Of::Patch, State::Quiet, false),
         ("stop", Of::Patch, State::Quiet, true),
         ("finish", Of::Talk, State::Quiet, true),
+        // The store refuses that the close is over, and takes the rest.
+        ("stop", Of::Patch, State::Quiet, false),
+        ("finish", Of::Talk, State::Quiet, false),
+        ("retry", Of::Patch, State::Short, false),
     ];
     for (request, of, state, once_closed) in of_a_place {
         cases.push(Box::new(move || {

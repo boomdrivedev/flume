@@ -79,8 +79,13 @@ impl Engine {
     /// (flume-never-ends-an-agent-that-is-not-quiet-unless-forced). Where the
     /// act's start cannot be recorded, the terminal is not asked and flume's
     /// log says why. An end that the store does not take is said again at the
-    /// place's next settle.
-    pub(crate) fn close_agent(&self, place: &PlaceId, start: &StartHeld) -> Result<(), String> {
+    /// place's next settle, and whoever waits on the close is given the
+    /// store's words.
+    pub(crate) fn close_agent(
+        &self,
+        place: &PlaceId,
+        start: &StartHeld,
+    ) -> Result<Option<String>, String> {
         let identity = start.identity.clone();
         let begins = Closing::Begins {
             identity: identity.clone(),
@@ -111,8 +116,11 @@ impl Engine {
             refused: refused.as_deref().map(|why| not_ended(&identity, why)),
             act,
         };
-        self.closed(place, came);
-        refused.map_or(Ok(()), Err)
+        match (refused, self.closed(place, came)) {
+            (None, unrecorded) => Ok(unrecorded),
+            (Some(reason), None) => Err(reason),
+            (Some(reason), Some(why)) => Err(format!("{reason}, which was not recorded: {why}")),
+        }
     }
 
     /// Whether the agent of `start` ended: its terminal reads it stopped, or
@@ -132,12 +140,13 @@ impl Engine {
     }
 
     /// Records `came`, how a close of the place ended, or keeps it for the
-    /// place's next settle where the store does not take it.
-    fn closed(&self, place: &PlaceId, came: Closing) {
-        if let Err(why) = self.told(place, Asks::Closing(came.clone())) {
-            self.log(&why);
-            self.store.owes_close(place, came);
-        }
+    /// place's next settle where the store does not take it, whose words it
+    /// gives then.
+    fn closed(&self, place: &PlaceId, came: Closing) -> Option<String> {
+        let why = self.told(place, Asks::Closing(came.clone())).err()?;
+        self.log(&why);
+        self.store.owes_close(place, came);
+        Some(why)
     }
 
     /// Records the end of each close of the place that its store did not take.

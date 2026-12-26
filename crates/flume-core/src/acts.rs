@@ -227,17 +227,19 @@ impl Engine {
         // (a-caller-stops-or-retries-a-command-with-no-force).
         if start.command {
             record()?;
-            if let Err(reason) = self.close_agent(id, start) {
-                return Err(format!("the run {identity} did not end: {reason}"));
-            }
+            let closed = self
+                .close_agent(id, start)
+                .map_err(|reason| format!("the run {identity} did not end: {reason}"))?;
             return self
                 .end_start_or_why(id, &identity, StartEnds::Stopped, None)
+                .and(closed.map_or(Ok(()), Err))
                 .map(|()| Some(format!("the run {identity}")))
                 .map_err(|why| format!("the run {identity} ended, which was not recorded: {why}"));
         }
         let reading = self.read_agent(id, start);
         let starting = (read.state.stages[index].state == StageState::Starting)
             .then(|| self.read_out(&read.state, start, true));
+        let mut closed = None;
         if reading.state != AgentState::Stopped {
             if !self.quiet_or_bare(start, &reading) && !force {
                 return Err(format!(
@@ -245,9 +247,9 @@ impl Engine {
                 ));
             }
             record()?;
-            if let Err(reason) = self.close_agent(id, start) {
-                return Err(format!("the agent {identity} did not end: {reason}"));
-            }
+            closed = self
+                .close_agent(id, start)
+                .map_err(|reason| format!("the agent {identity} did not end: {reason}"))?;
         }
         // An agent kept open for its answer is let go by its caller's
         // stop, recorded as its close in the write that ends it, so its
@@ -262,6 +264,7 @@ impl Engine {
         let ended = self.end_start_or_why(id, &identity, StartEnds::StoppedByCaller, starting);
         stopped
             .and(ended)
+            .and(closed.map_or(Ok(()), Err))
             .map(|()| {
                 let ran = reading.state != AgentState::Stopped;
                 ran.then(|| format!("the agent {identity}"))
@@ -284,13 +287,14 @@ impl Engine {
                 start.identity
             ));
         }
-        if let Err(reason) = self.close_agent(id, start) {
-            return Err(format!(
-                "the agent {} did not end: {reason}",
-                start.identity
-            ));
+        let identity = &start.identity;
+        match self.close_agent(id, start) {
+            Ok(None) => Ok(()),
+            Ok(Some(why)) => Err(format!(
+                "the agent {identity} ended, which was not recorded: {why}"
+            )),
+            Err(reason) => Err(format!("the agent {identity} did not end: {reason}")),
         }
-        Ok(())
     }
 
     /// Before a retry opens the next start of the stage at `index`, ends
@@ -1122,13 +1126,17 @@ impl Engine {
         if let Err(why) = self.ask_or_why(place, CallerAsked { ask: finish }) {
             return Answer::refused(why);
         }
+        let mut closed = None;
         if running && !proposes {
-            if let Err(reason) = self.close_agent(place, &start) {
-                return Answer::refused(format!(
-                    "the agent {} did not end: {reason}",
-                    start.identity
-                ));
-            }
+            closed = match self.close_agent(place, &start) {
+                Ok(closed) => closed,
+                Err(reason) => {
+                    return Answer::refused(format!(
+                        "the agent {} did not end: {reason}",
+                        start.identity
+                    ))
+                }
+            };
         }
         if proposes {
             if let Err(why) = self.wait_on_round(place, index, &start, running) {
@@ -1164,7 +1172,7 @@ impl Engine {
             None,
             None,
         );
-        if let Err(why) = ended {
+        if let Some(why) = ended.err().or(closed) {
             return Answer::refused(format!(
                 "the conversation {} ended, which was not recorded: {why}",
                 held.stages[index].name
