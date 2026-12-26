@@ -147,7 +147,7 @@ fn an_unfit_name_of_the_configuration_refuses_only_its_own() {
 }
 
 /// A word that is no secret and has the form of one.
-const UNFIT: &str = "npm_install_dependencies";
+const UNFIT: &str = "ghp_install_dependencies";
 
 /// A kind whose stage no event could name refuses its own launches alone,
 /// and the other kinds of its file are launched.
