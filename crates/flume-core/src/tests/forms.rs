@@ -818,3 +818,64 @@ fn a_conflicts_entries_are_named_for_any_place() {
         .collect();
     assert_eq!(named, ["4"]);
 }
+
+/// The caller's wait says whom it waits on: a role that the question names,
+/// a person otherwise, and the stop after one, which never stalls. Each
+/// reads back, and ends as the stage starts again.
+#[test]
+fn a_callers_wait_names_a_role_a_person_or_the_stop() {
+    let asks = |addressee: Option<&str>| {
+        let end = StageEnd {
+            words: Some("which one?".into()),
+            needs: Some(StopKind::NeedsAnswer),
+            addressee: addressee.map(str::to_string),
+            ..StageEnd::default()
+        };
+        (StageState::EndedShort, Some(end))
+    };
+    for (on, (state, end)) in [
+        ("agent", asks(Some("ops"))),
+        ("person", asks(None)),
+        ("stop", (StageState::Stopped, None)),
+    ] {
+        let world = World::new();
+        let id = held().place.id;
+        let read = reads_back(&world, &at_work(&world), |next| {
+            next.current = Some(0);
+            next.stages[0].state = state;
+            next.stages[0].end = end;
+        });
+        assert!(read.waiting.is_some(), "{on}");
+        let began = the_one(&world, |event| match event {
+            Event::WaitBegan(of) => Some(of),
+            _ => None,
+        });
+        assert_eq!(serde_json::to_value(&began.waiting_on).expect("a word"), on);
+        assert_eq!(began.question_id.is_none(), on == "stop");
+
+        world.host.advance(3600);
+        let engine = world.engine();
+        let now = world.host.now();
+        let late = engine.turned(&id, |next| {
+            crate::held::read_stall(next, now, Some(0), &|_| None);
+        });
+        late.expect("a look an hour later");
+        let events = world.drive.events();
+        let stalled = |event: &Event| matches!(event, Event::WaitStalled(_));
+        assert_eq!(events.iter().any(stalled), on != "stop", "{on}");
+
+        let over = engine.turned(&id, |next| {
+            next.phase = Phase::Over {
+                over: Over::Dropped,
+                kept: None,
+            }
+        });
+        over.expect("its drop");
+        world.store.restart();
+        let read = world.store.held(&id).expect("the place");
+        assert_eq!(read.waiting, None, "{on}");
+        let events = world.drive.events();
+        let ended = |event: &Event| matches!(event, Event::WaitEnded(_));
+        assert!(events.iter().any(ended), "{on}");
+    }
+}

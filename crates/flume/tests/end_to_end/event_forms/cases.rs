@@ -124,7 +124,7 @@ pub const NEVER: &[Never] = &[
     never("StageStarted", "/setting_sources/*/source", &["largest"]),
     // turn.rs, `started`: a program that refuses its settings starts nothing.
     never("StageStarted", "/program_settings_status", &["refused"]),
-    never("WaitBegan", "/waiting_on", &["stop", "work"]),
+    never("WaitBegan", "/waiting_on", &["work"]),
     // changes.rs, `rounds`: a wait on a round alone changes, by its claims.
     never("WaitChanged", "/queue_entries", &["largest"]),
     never("WaitChanged", "/queue_entries/*", &[]),
@@ -1203,6 +1203,12 @@ fn waits(t: &mut Table) {
     let asked = |h: &mut HeldState| stops_short(h);
     t.turn("/waiting_on", word("person"), BEGUN, asked);
     t.turn("/waiting_on", word("agent"), BEGUN, move |h| unread(h, names(2)));
+    t.turn("/waiting_on", word("agent"), BEGUN, |h| {
+        let end = StageEnd { addressee: some("ops"), ..short_end() };
+        ended(h, StageState::EndedShort, end);
+    })
+    .what = " whose question names a role";
+    t.turn("/waiting_on", word("stop"), BEGUN, |h| stage(h).state = StageState::Stopped);
     t.turn("/waiting_on", word("agent_tasks"), BEGUN, move |h| works(h, vec![task("t".into(), some("it builds"), Some(900))]));
     t.turn("/waiting_on", word("places_on_branch"), TAKEN, |h| h.take.fix_waits = true);
     t.turn("/waiting_on", word("merge_queue"), FRESH, move |h| contest(h, &|_| {}));

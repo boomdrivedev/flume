@@ -1346,17 +1346,24 @@ fn waits(turn: &mut Turn, next: &HeldState) {
             }
         }
     }
-    let person = turn.waits.iter().any(|wait| wait.on == "person");
+    let person = turn.waits.iter().any(|wait| wait.caller);
     let waiting = next.waiting.as_ref().map(|waiting| &waiting.on);
     if let Some(on) = waiting.filter(|_| live && !person) {
         let mut asked = crate::drive::held_questions(next).into_iter().rev();
-        let question = asked
+        let asked = asked
             .find(|asked| asked.facts.answer.is_none())
+            .filter(|_| on.why != Waits::Stopped);
+        let role = asked.as_ref().and_then(|of| of.facts.addressee.clone());
+        let question = asked
             .and_then(|asked| turn.questions.get(&asked.facts.key))
             .map(|question| question.id.clone());
         turn.wait(Wait {
             question,
-            on: "person",
+            on: match (on.why, role) {
+                (Waits::Stopped, _) => "stop",
+                (_, Some(_)) => "agent",
+                (_, None) => "person",
+            },
             stage: on
                 .stage
                 .clone()
@@ -1375,7 +1382,7 @@ fn waits(turn: &mut Turn, next: &HeldState) {
     turn.reads_waiting();
     let stalled = next.waiting.as_ref().is_some_and(|waiting| waiting.stalled);
     if stalled && !turn.waiting.as_ref().is_some_and(|waiting| waiting.stalled) {
-        if let Some(id) = open(turn, |wait| wait.on == "person") {
+        if let Some(id) = open(turn, |wait| wait.caller) {
             let stall = next.ends.iter().rev().find_map(|end| match &end.of {
                 EndOf::Stall {
                     answerer,
@@ -1402,7 +1409,7 @@ fn waits_over(turn: &mut Turn, next: &HeldState) {
         (Some(was), Some(next)) => was.on.same_move(&next.on),
         _ => false,
     };
-    let person = turn.waits.iter().find(|wait| wait.on == "person");
+    let person = turn.waits.iter().find(|wait| wait.caller);
     if let Some(id) = person.filter(|_| !stands).map(|wait| wait.id.clone()) {
         turn.wait_ended(&id, None);
     }

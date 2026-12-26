@@ -70,6 +70,10 @@ pub struct OpenWait {
     pub since: Seconds,
     pub stalled: bool,
     pub limit_passed: bool,
+    /// Whether it is the place's wait on a move of its caller: on a person,
+    /// on the role that its question names, or after a stop. A wait on an
+    /// agent's own look names its run.
+    pub caller: bool,
     /// Whether it waits on the entries that contest the place's work.
     pub contests: bool,
     /// Whether a base place's fix waits for the places on its branch.
@@ -1502,7 +1506,7 @@ impl PlaceState {
     /// stages, its submission and its questions, while a wait on a person
     /// stands.
     pub(super) fn read_waiting(&mut self) {
-        let Some(wait) = self.waits.iter().find(|wait| wait.on == "person") else {
+        let Some(wait) = self.waits.iter().find(|wait| wait.caller) else {
             self.held.waiting = None;
             return;
         };
@@ -1899,8 +1903,14 @@ impl PlaceState {
             }
             _ => {}
         }
+        let caller = match on.as_str() {
+            "person" | "stop" => true,
+            "agent" => of.run_id.is_none(),
+            _ => false,
+        };
         self.waits.push(OpenWait {
             id: of.wait_id.to_string(),
+            caller,
             stage: of.stage.0.clone(),
             question: of.question_id.0.clone(),
             work: of.prerequisite.as_ref().map(|work| Work {
@@ -1920,7 +1930,7 @@ impl PlaceState {
             reports: self.reported(of, words, since),
             on: on.clone(),
         });
-        if on == "person" {
+        if caller {
             self.stand_waiting(of.stage.0.as_deref(), at(&of.at));
             self.read_waiting();
         }
@@ -2050,7 +2060,7 @@ impl PlaceState {
             "places_on_branch" => {
                 self.held.take.fix_waits = false;
             }
-            "person" => {
+            _ if wait.caller => {
                 if wait.blocked {
                     let submission = &mut self.held.submission;
                     submission.waiting = None;

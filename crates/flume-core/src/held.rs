@@ -711,7 +711,8 @@ fn waiting_read(
 /// holds. A stage that waits for room is no move of its caller
 /// (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
 /// A base place's wait on the places on its branch is also no move of its
-/// caller.
+/// caller. A place whose agent its caller stopped waits for that caller to
+/// start it again, who knows of it, and does not stall.
 pub(crate) fn read_stall(
     next: &mut HeldState,
     now: Seconds,
@@ -728,7 +729,8 @@ pub(crate) fn read_stall(
         return;
     };
     let since = waiting.on.since.unwrap_or(now);
-    if waiting.stalled || now.saturating_sub(since) < next.stall_after {
+    let stopped = waiting.on.why == Waits::Stopped;
+    if stopped || waiting.stalled || now.saturating_sub(since) < next.stall_after {
         return;
     }
     let words = waiting.on.move_words();
