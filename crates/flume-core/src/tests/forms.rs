@@ -804,11 +804,9 @@ fn an_unread_places_end_keeps_a_branch_only_where_it_has_one() {
     }
 }
 
-/// A place that delivered, whose submission the merge queue has.
+/// A place whose submission the merge queue has.
 fn submitted(world: &World) -> HeldState {
     let mut held = at_work(world);
-    held.stages[0].state = StageState::Delivered;
-    held.stages[0].since = Some(world.host.now());
     held.submission.submits = 1;
     held.submission.id = Some("5".into());
     held
@@ -959,29 +957,31 @@ fn work_says_what_sent_it_back_and_only_where_it_went_back() {
     assert_eq!(backs(&world), said);
 
     let world = World::new();
-    let mut before = at_work(&world);
+    let mut before = held();
     let mut check = crate::telemetry::tests::code_stage();
     check.name = "check".into();
     check.send_back_to = Some("code".into());
     check.send_back_limit = Some(0);
     before.place.kind.stages.push(check);
-    let mut last = before.stages[0].clone();
+    let mut last = at_work(&world).stages.remove(0);
     last.name = "check".into();
-    last.state = StageState::EndedShort;
-    last.end = Some(StageEnd {
-        words: Some("a case is left out".into()),
-        needs: Some(StopKind::FoundWork),
-        ..StageEnd::default()
-    });
-    before.stages[0].state = StageState::Delivered;
-    before.stages[0].end = Some(StageEnd::default());
-    before.stages.push(last);
-    for stage in &mut before.stages {
-        stage.since = Some(world.host.now());
+    if let Some(start) = &mut last.start {
+        start.identity.stage = "check".into();
     }
+    before.stages.push(last);
     before.current = Some(1);
     let id = before.place.id.clone();
     world.store.put(&id, before);
+    let short = world.engine().turned(&id, |next| {
+        let stage = &mut next.stages[1];
+        stage.state = StageState::EndedShort;
+        stage.end = Some(StageEnd {
+            words: Some("a case is left out".into()),
+            needs: Some(StopKind::FoundWork),
+            ..StageEnd::default()
+        });
+    });
+    short.expect("the found work");
     assert!(world.engine().found_work(&id, None));
     world.store.restart();
     let read = world.store.held(&id).expect("the place");
