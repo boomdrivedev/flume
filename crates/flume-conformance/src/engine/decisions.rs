@@ -662,7 +662,7 @@ fn a_registration_around_a_place(_: &()) -> Outcome {
         let (seen, drives) = (at_launch.clone(), world.drives.clone());
         world.drive.before_next_commit(move || {
             let registered = drives.host().records().into_iter().find_map(|event| {
-                (event.name() == REGISTERED).then(|| event.args()["drive"].clone())
+                (event.name() == REGISTERED).then(|| event.args()["drive_id"].clone())
             });
             let launched = drives.local().events().len();
             *seen.lock().expect("what the launch met") = Some((registered, launched));

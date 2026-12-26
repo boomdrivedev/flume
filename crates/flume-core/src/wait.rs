@@ -503,7 +503,7 @@ impl Engine {
                 DeliveryRead {
                     drive: drive.clone(),
                     number: numbered.number.get(),
-                    message: crate::message::shown(&key, numbered.event.message()),
+                    message: crate::message::shown(&key, &numbered.event.message().to_string()),
                     end: end_of(&key),
                     key,
                 }
