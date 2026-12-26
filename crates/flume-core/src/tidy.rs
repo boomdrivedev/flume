@@ -327,7 +327,12 @@ impl Engine {
         // Each terminal its agents opened in tidies what it made for the
         // place, whatever the configuration names by now
         // (when-a-place-goes-what-the-terminal-made-for-it-goes-and-nothing-a-person-put-there).
-        let (terminals, unreached) = self.tidy_terminals(&held);
+        // Those of a place that has its tidied name went already, and a later
+        // place's tabs can stand at its location.
+        let (terminals, unreached) = match renamed {
+            true => (vec![], vec![]),
+            false => self.tidy_terminals(&held),
+        };
         let answers: Vec<(Option<String>, TerminalTidy)> = terminals
             .iter()
             .map(|(profile, terminal)| (profile.clone(), terminal.tidy(&at)))

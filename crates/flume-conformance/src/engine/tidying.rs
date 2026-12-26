@@ -139,6 +139,11 @@ fn a_kept_document_let_go(_: &()) -> Outcome {
         1,
         "how often its branch was cleaned"
     );
+    ensure_eq!(
+        world.terminal.log.count("tidy"),
+        1,
+        "how often its tabs were closed"
+    );
     Ok(())
 }
 
