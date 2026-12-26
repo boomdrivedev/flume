@@ -127,7 +127,13 @@ stands (2, 3, 8, 76, 78, C.1; record 0027).
 
 ### Requirement: The types the seams pass
 
-The seams SHALL pass one type for each of: a launch with its priority and its recipients (2, 3, 7, 8, 70, 130); a place and its held state, its priority and each stage's wait for room among it (62, 70, 73 to 76, 102 to 104); a kind with its stages as read-kinds returns them (18, 23); a deliverable in one of the six forms (24); and a prompt and its parts (27, 28). Each SHALL serialize to JSON and back unchanged.
+The seams SHALL pass one type for each of: a launch with its priority,
+its recipients and each hold's words (2, 3, 7, 8, 70, 130); a place and
+its held state, its priority and each stage's wait for room among it
+(62, 70, 73 to 76, 102 to 104); a kind with its stages as read-kinds
+returns them (18, 23); a deliverable in one of the six forms (24); and a
+prompt and its parts (27, 28). Each SHALL serialize to JSON and back
+unchanged.
 
 #### Scenario: A type round-trips
 
@@ -141,7 +147,14 @@ The seams SHALL pass one type for each of: a launch with its priority and its re
 
 ### Requirement: The types of an agent, the terminal and a submission
 
-The seams SHALL pass one type for each of: an agent's identity, its start's secret and a stop-short that needs an answer or found work (29, 30, 33, 41, 92); an agent's command with the program's folder-trust question, its answer and the program's kind (34, 88, C.4); the terminal's clues and what its tidy closed and kept (138, 139); and a submission with its outcomes, landed, failed, in conflict, held or withdrawn (99, 111 to 113, 117, 125, 133). Each SHALL serialize to JSON and back unchanged.
+The seams SHALL pass one type for each of: an agent's identity, its
+start's secret and a stop-short that needs an answer or found work (29,
+30, 33, 41, 92); an agent's command with the program's folder-trust
+question, its answer and the program's kind (34, 88, C.4); the
+terminal's clues and what its tidy closed and kept (138, 139); and a
+submission with its outcomes, landed, failed, in conflict, held or
+withdrawn (99, 111 to 113, 117, 125, 133). Each SHALL serialize to JSON
+and back unchanged.
 
 #### Scenario: An agent's command and a withdrawn submission round-trip
 
@@ -150,8 +163,8 @@ The seams SHALL pass one type for each of: an agent's identity, its start's secr
 
 #### Scenario: A held submission and its outcome round-trip
 
-- **WHEN** a submission held with the forge's words, a held outcome, a place's wait on a held landing and a held state whose submission's landing was refused are each written to JSON and read back
-- **THEN** each equals the value written, and the held submission is not open (99, 112, 133)
+- **WHEN** a submission held with the forge's words, a held outcome, a place's wait on a held landing and a held state whose submission's landing was refused are each written to JSON and read back, and a held state written before `landing_refused` existed is read
+- **THEN** each equals the value written, the held submission is not open, and the earlier state reads with `landing_refused` false (99, 112, 133)
 
 ### Requirement: Git's history and the host's facts beside the seams
 
@@ -233,6 +246,26 @@ keeps from every process it starts, none by default (161).
 - **WHEN** the fake agent scripts a start that began in `ask-each` where its record named `all`
 - **THEN** `started_without` names the mode asked `all` and the mode begun `ask-each`, and no variable (135, 161, 162)
 
+### Requirement: The store keeps the host's own documents
+
+The store seam SHALL read and write the host's own documents, each
+account's spent time and reading in one document and each kept
+branch's record, by its repository and branch, by key, compare-and-set
+on a version as a place's held state is, and reached by every flume
+process on the host. It SHALL keep no document of an intent (102 to
+104, 153; `one-live-place-for-each-repository-kind-and-name`,
+`affinity`).
+
+#### Scenario: A host document written at a moved version
+
+- **WHEN** two writers write one key at the version both read
+- **THEN** one write lands and the other is refused as moved (103, 153)
+
+#### Scenario: A kept branch's record by its repository and branch
+
+- **WHEN** the store seam's scenario `store: a kept branch's record is read and written by its repository and branch` writes a record of the branch `fix/one` of one repository and one of `fix/one` of a second repository, then writes nothing under the first
+- **THEN** each record reads back as written under its own repository and branch, and after the third write the first reads none and the second reads as written (102, 103; `one-live-place-for-each-repository-kind-and-name`)
+
 ### Requirement: The agent seam maps a mode and says whether it reads one back
 
 The agent seam SHALL map an agent's entry of a mode, one of flume's
@@ -256,7 +289,13 @@ the settings give no mode (88, 161, 169).
 
 ### Requirement: The types of a mode
 
-The seams SHALL pass one type each for flume's four modes, a mode as a layer gives it, one of the four or a table of programs, an agent's entry of it, a start's record of its mode, and a mode a start began in beside the mode asked; each SHALL serialize to JSON and back unchanged, and a bare word that is not one of the four SHALL be refused naming it (161, 162, 169).
+The seams SHALL pass one type each for flume's four modes, a mode as a
+layer gives it, one of the four or a table of programs, an agent's
+entry of it, a start's record of its mode, and a mode a start began in
+beside the mode asked; each SHALL serialize to JSON and back unchanged,
+a held state written before the mode SHALL read with none, and a bare
+word that is not one of the four SHALL be refused naming it (161, 162,
+169).
 
 #### Scenario: A held state with a mode
 
@@ -288,6 +327,32 @@ SHALL take the session a start resumes (49, 88, 179).
 - **WHEN** the seam's scenarios run against the fake agent scripted to carry to one account and not to another
 - **THEN** carry answers yes with the scripted session for the first, and no with the scripted words for the second (179)
 
+### Requirement: The types of a carried start
+
+The seams SHALL pass one type each for a stage's wait to carry a
+conversation, naming the start it carries and its cause, spent or
+lost; a start's conversation with that cause; a start carried that did
+not begin; the session in a start's record; and an unsettled start's
+other session. Each SHALL serialize to JSON and back unchanged, and
+held state written before them SHALL read with none, and a wait or a
+conversation written before with no cause SHALL read as spent (49, 146,
+161, 179).
+
+#### Scenario: A held state with a carried start
+
+- **WHEN** a held state whose stage waits after a spent agent, whose start carries a conversation with its record's session, whose move says carried and which lists a start carried that did not begin is written and read
+- **THEN** it reads back unchanged (146, 161, 179)
+
+#### Scenario: A held state written before
+
+- **WHEN** a held state written before this change is read
+- **THEN** it reads with no wait after a spent agent, no conversation, no session and no start carried that did not begin (146)
+
+#### Scenario: A lost conversation's wait and conversation
+
+- **WHEN** a held state whose talk waits to carry a lost start's conversation, and whose talk start 2 carries it, is written and read, and one whose wait and conversation name no cause is read
+- **THEN** the first reads back unchanged with the cause lost, and the second reads with the cause spent (49, 179)
+
 ### Requirement: The host's facts give sessions, labels and the layers
 
 The host's facts SHALL give, as its configuration stands when asked,
@@ -310,17 +375,23 @@ and each key passed over with its pin (143, 180, 181, 199, C.7).
 
 ### Requirement: The types of a session, a label and the layers
 
-The seams SHALL pass one type each for where an agent opens, a session and where it came from, `launch`, `stream-stage`, `stream-kind`, `stream`, `stream-name` or `own`, a stream's sessions for its kinds and stages, a label, where it came from and its share of its stream, and the configuration's values with their layers; each SHALL serialize to JSON and back unchanged, and a kind, a stream or settings that leave them out SHALL read with none (107, 143, 180, 181, 199, C.7).
+The seams SHALL pass one type each for where an agent opens, a session
+and where it came from, `launch`, `stream-stage`, `stream-kind`,
+`stream`, `stream-name` or `own`, a stream's sessions for its kinds and
+stages, a label, where it came from and its share of its stream, and
+the configuration's values with their layers; each SHALL serialize to
+JSON and back unchanged, and a held state, a kind, a stream or settings
+written before them SHALL read with none (107, 143, 180, 181, 199, C.7).
 
 #### Scenario: A held state with a session and a label
 
 - **WHEN** a held state whose kind declares a label, whose launch's settings name a session, and whose live start holds its session and label, is written and read
-- **THEN** it reads back unchanged (107, 180)
+- **THEN** it reads back unchanged, and one written before reads with no label and no session (107, 180)
 
 #### Scenario: A start's session from its stream's word for its stage
 
 - **WHEN** a held state whose live start holds the session `work-review` from `stream-stage`, and a stream naming `work-design` for research and `work-review` for release's review, are written and read
-- **THEN** each reads back unchanged, and a stream that names none reads with no session for any kind or stage (199)
+- **THEN** each reads back unchanged, and a stream written before reads with no session for any kind or stage (199)
 
 ### Requirement: The terminal seam gives what its configuration lacks for flume's plugin
 
@@ -335,6 +406,32 @@ The terminal seam SHALL offer `setup`, what the terminal's own configuration lac
 
 - **WHEN** the fake terminal is scripted with one missing entry and status is asked
 - **THEN** status gives that entry, and the fake recorded no open, send or close (57)
+
+### Requirement: The types of a reading and a move past a threshold
+
+The seams SHALL pass one type each for a reading, with when flume took
+it, the agent and session it came from and its windows, for an
+account's document of its spent time and its reading, for a pool's
+threshold, the strategy `most-left`, and a move whose `why` is
+`threshold` with its window and end; each SHALL serialize to JSON in
+C.7's form and back unchanged, and a document or a move an earlier
+release wrote SHALL read as written (147, 153, 184, 185, C.7;
+core.14).
+
+#### Scenario: A pool and a reading
+
+- **WHEN** a most-left pool with a threshold of 85, and a reading taken from an agent's session of two windows, one 23.5% used with no reset, are written and read
+- **THEN** each reads back unchanged, the strategy spelled `most-left`, the reading's `taken_at` RFC 3339's with its offset and the window's `used` 23.5, a share from 0 to 100 (184, 185, C.7)
+
+#### Scenario: An account's document
+
+- **WHEN** an account's document holding a spent time and a reading is written and read, and then one an earlier release wrote, holding `until`, `words` and `recorded_at` alone
+- **THEN** the first reads back unchanged, and the second reads spent until its `until` with no reading (153, C.7)
+
+#### Scenario: A move past a threshold
+
+- **WHEN** a stage's move with `why` `threshold`, `window` `5-hour` and `until` 17:00 is written and read, and a move written before with neither
+- **THEN** the first reads back unchanged and the second with no window and no end (147, 185)
 
 ### Requirement: The terminal seam's attach by view
 
@@ -382,12 +479,17 @@ core is built with (105, 190).
 
 ### Requirement: The types of a view, a window and a stream's terminal
 
-The seams SHALL pass one type each for a view's command, attach's answer, show's answer, a view, where a stream's multiplexer, view and terminal app came from, and a start's terminal; each SHALL serialize to JSON and back unchanged, a stream that names none reading with no multiplexer, view, terminal app or title, and a start that records none with no terminal (143, 187, 188, 190).
+The seams SHALL pass one type each for a view's command, attach's
+answer, show's answer, a view, where a stream's multiplexer, view and
+terminal app came from, and a start's terminal; each SHALL serialize to
+JSON and back unchanged, a stream written before reading with no
+multiplexer, view, terminal app or title, and a start written before
+with no terminal (143, 187, 188, 190).
 
 #### Scenario: A view, a window and a stream round-trip
 
 - **WHEN** a command needing `XDG_CONFIG_HOME`, each of attach's and show's answers, each view, a stream's display from each of `stream`, `host` and `neither`, a stream with all four keys, and a start with its terminal are written to JSON and read back, and a stream and a start written with none of those keys are read
-- **THEN** each equals the value written, the stream with none of the four keys reads so, and the start with no terminal (143, 187, 188, 190)
+- **THEN** each equals the value written, the stream written before reads with none of its four keys, and the start with no terminal (143, 187, 188, 190)
 
 ### Requirement: The kinds seam reads sources, packages and locks
 
@@ -504,7 +606,13 @@ outside the start's folder as not opened, naming the file (16, 17,
 
 ### Requirement: The types of own settings
 
-The seams SHALL pass `programs`, a table of programs each giving a named file, with its path as written and as read, its keys and the keys left out of it, and `settings`, a table of JSON values, in an agent's settings; the layers `host-stream` and `host` beside the others; a profile's reserved keys; and a command's files. Each SHALL serialize to JSON and back unchanged, and settings that hold none SHALL read with none (32, 195, 196).
+The seams SHALL pass `programs`, a table of programs each giving a
+named file, with its path as written and as read, its keys and the keys
+left out of it, and `settings`, a table of JSON values, in an agent's
+settings; the layers `host-stream` and `host` beside the others; a
+profile's reserved keys; and a command's files.
+Each SHALL serialize to JSON and back unchanged, and a held state
+written before them SHALL read with none (32, 195, 196).
 
 #### Scenario: A held state with own settings
 
@@ -513,7 +621,11 @@ The seams SHALL pass `programs`, a table of programs each giving a named file, w
 
 ### Requirement: The seams carry a repository's settings for every kind
 
-The kinds read SHALL carry a repository's settings for every kind apart from its settings for each kind, and a place SHALL keep them as the launch read them; each SHALL serialize to JSON and back unchanged, and a read with none SHALL read with none (21, 32, 195, C.2).
+The kinds read SHALL carry a repository's settings for every kind
+apart from its settings for each kind, and a place's held state SHALL
+keep them as the launch read them; each SHALL serialize to JSON and
+back unchanged, and one written before them SHALL read with none (21,
+32, 195, C.2).
 
 #### Scenario: A held state with a repository's settings for every kind
 
@@ -522,7 +634,10 @@ The kinds read SHALL carry a repository's settings for every kind apart from its
 
 ### Requirement: The types of an account taken for its conversation and an agent left
 
-The seams SHALL pass an account's choice from the conversation beside the strategy, and a lost end's and a status agent's `left_in_pane`; each SHALL serialize to JSON and back unchanged, and an end or a status that names none SHALL read with no agent left (43, 56, 77, 145).
+The seams SHALL pass an account's choice from the conversation beside
+the strategy, and a lost end's and a status agent's `left_in_pane`;
+each SHALL serialize to JSON and back unchanged, and an end or a
+status written before SHALL read with no agent left (43, 56, 77, 145).
 
 #### Scenario: An account from the conversation and an agent left
 
@@ -550,7 +665,11 @@ no running session (171, 207).
 
 ### Requirement: The types of a live session
 
-The seams SHALL pass one type for live's answer and one for a process it names; a stage's wait SHALL hold the processes or what could not be read as last read, and a place kept SHALL hold the processes that keep it. Each SHALL serialize to JSON and back unchanged (49, 64, 207).
+The seams SHALL pass one type for live's answer and one for a process it
+names; a stage's wait SHALL hold the processes or what could not be read
+as last read, and a place kept SHALL hold the processes that keep it.
+Each SHALL serialize to JSON and back unchanged, and held state written
+before SHALL read with none (49, 64, 207).
 
 #### Scenario: A wait on a live session
 
@@ -586,12 +705,15 @@ is not started; a part it cannot read is answered so, in its words
 
 ### Requirement: The types of a standing agent
 
-The seams SHALL pass one type each for a standing agent's entry, a part's named agents, and an address's standing as status gives it with what was found, and `SessionFrom` SHALL take `role`; each SHALL serialize to JSON and back unchanged (56, 132; core.14).
+The seams SHALL pass one type each for a standing agent's entry, a
+part's named agents, and an address's standing as status gives it with
+what was found, and `SessionFrom` SHALL take `role`; each SHALL
+serialize to JSON and back unchanged (56, 132; core.14).
 
 #### Scenario: A standing address round-trips
 
 - **WHEN** a standing entry, a part's agents, and an address's standing found one, none, several and unread, with a session from `role`, are written and read
-- **THEN** each reads back unchanged, and an address that holds no standing reads with none (core.14)
+- **THEN** each reads back unchanged, and an address written before this change reads with no standing (core.14)
 
 ### Requirement: The agent seam takes an effort or refuses it
 
@@ -614,7 +736,10 @@ where the settings give none (88, 170, 197).
 
 ### Requirement: The settings carry an effort
 
-`Settings` SHALL carry an optional effort, taken whole by `Settings::under` as the model is, serialized to JSON and back unchanged, and settings that name none SHALL read with none (32, 197).
+`Settings` SHALL carry an optional effort, taken whole by
+`Settings::under` as the model is, serialized to JSON and back
+unchanged, and a held state written before it SHALL read with none
+(32, 197).
 
 #### Scenario: A held state with an effort
 
@@ -640,12 +765,42 @@ answer under a terminal that cannot (53, 95, 198, C.5).
 
 ### Requirement: The types of an agent kept open
 
-The held state SHALL hold a stage end's `open_until` and `closed`, with when, why, one of `time`, `stopped`, `agent_ended` and `account_spent`, when its agent was ended and whether a bare agent was left in its pane, and a setting's `keep_open` as written, each left out while there is none (56, 75, 77, 198).
+The held state SHALL hold a stage end's `open_until` and `closed`, with
+when, why, one of `time`, `stopped`, `agent_ended` and `account_spent`,
+when its agent was ended and whether a bare agent was left in its pane,
+and a setting's `keep_open` as written, each read with a default so
+state written before reads with none (56, 75, 77, 198).
 
 #### Scenario: An agent let go
 
 - **WHEN** held state with an agent let go by `account_spent` and ended is written and read back
 - **THEN** it reads back equal, each field as written (75)
+
+### Requirement: The types of an answer taken in a session
+
+The held state SHALL hold an end's `answer`, with its words, the act it
+came by, when it was taken and, where it was handed to a session, when
+it was sent and received; each start's count of the answers it took in
+its session; and an end's count of the answers its start took before
+it, each read with a default so state written before reads with none.
+An end's key SHALL count the answers only where there are some. An
+answer's act written `tell` before SHALL read as `message` (42, 43, 53,
+75).
+
+#### Scenario: Two answers
+
+- **WHEN** held state with a start whose two ended-short ends each hold an answer, one by `retry` and one by `message`, is written and read back
+- **THEN** it reads back equal, each field as written, and the two ends key apart (43, 75)
+
+#### Scenario: State written before
+
+- **WHEN** held state written before this change is read
+- **THEN** it reads with no agent kept open, no close, no answers and no `keep_open`, and each of its ends keys as it did (75)
+
+#### Scenario: An answer by tell
+
+- **WHEN** held state whose end holds an answer by `tell` is read
+- **THEN** the answer reads by `message`, and is written back as `message` (53)
 
 ### Requirement: The merge queue's open and close
 
@@ -691,14 +846,31 @@ be read from the host's watch alone, whatever terminal is bound (119,
 - **WHEN** the engine is asked whether it runs attended under the fake terminal, then under each terminal profile the tree carries, with the same host's watch held
 - **THEN** it answers the same under each, and no terminal operation was called to answer it (122, 208)
 
+### Requirement: The store holds the host's watch
+
+The store seam's host documents SHALL hold the host's watch, when the
+newest settle a caller asked as its watch began and the bound it
+stated, written by compare-and-set on its version as every host
+document is, a host state written before reading as holding none (73,
+153, 208).
+
+#### Scenario: Two watches at once
+
+- **WHEN** two settles with a bound write the host's watch from the same version
+- **THEN** one write takes and the other is refused, and the one that read again writes over it (73, 208)
+
 ### Requirement: The types of a base place and the watch
 
-`flume-seams` SHALL hold `SubmitHead`, `BranchOpened`, `BranchClosed`, `BranchRemoved::Refused`, `HostKey::Watch`, `Watched` and the line `Clues` carries, each written and read back by its round trip (61, 139, 202 to 206 and 208).
+`flume-seams` SHALL hold `SubmitHead`, `BranchOpened`, `BranchClosed`,
+`BranchRemoved::Refused`, `HostKey::Watch`, `Watched` and the line
+`Clues` carries, each written and read back by its round trip, a
+document written before reading as it did (61, 139, 202 to 206 and
+208).
 
 #### Scenario: Round trips
 
 - **WHEN** `round_trip.rs` writes each new type and each new variant and reads it back
-- **THEN** each reads as written (61)
+- **THEN** each reads as written, and a held state and a host's state written before this change read unchanged (61)
 
 ### Requirement: The clues a terminal shows
 
@@ -714,12 +886,17 @@ clues SHALL answer so, and no terminal SHALL read them back (139).
 
 ### Requirement: The host gives what its sources declare of roles
 
-The host SHALL give, as its sources stand at each call and keeping nothing between calls, each address one entry declares with that entry, a run's, a standing agent's or a carried one's; each entry that declares nothing for its address, with its source and why; and each source whose roles file cannot be read, with the file and why (132, 191, 193, C.7).
+The host SHALL give, as its sources stand at each call and keeping
+nothing between calls, each address one entry declares with that
+entry, a run's, a standing agent's or a carried one's; each entry that
+declares nothing for its address, with its source and why; and each
+source whose roles file cannot be read, with the file and why (132,
+191, 193, C.7).
 
 #### Scenario: What a source declares round-trips
 
 - **WHEN** a run's entry with every key and with none it may leave out, a standing agent's, a carried address's, an entry refused and a roles file not read are written and read
-- **THEN** each reads back unchanged, and a run that names no source reads with none (core.14)
+- **THEN** each reads back unchanged, and a run written before sources reads with no source (core.14)
 
 ### Requirement: The host answers from what its sources declare
 
@@ -740,12 +917,18 @@ answering roles, each type serializing to JSON and back unchanged (28,
 
 ### Requirement: A stop-short's end holds the answer being taken
 
-A stop-short's end SHALL hold the answer being taken for it, while one is: who gives it and the key it named, when it was claimed and until when it holds; the host and the command of flume's that took it; the answer's words and act; whether they are handed to the agent kept open; and when they were last sent there. An end with no claim SHALL read as claimed by none (42, 75).
+A stop-short's end SHALL hold the answer being taken for it, while one
+is: who gives it and the key it named, when it was claimed and until
+when it holds; the host and the command of flume's that took it; the
+answer's words and act; whether they are handed to the agent kept open;
+and when they were last sent there. An end written before SHALL read as
+claimed by none, and a claim written before as naming no host, command,
+words or act (42, 75).
 
 #### Scenario: A claim read back
 
-- **WHEN** held state whose stop-short's end is claimed by an answer of `east/ops` naming its key, taken on `deneb` by the command `4242@100.000000` with its words, handed and sent, is written and read back, and an end with no claim is read
-- **THEN** it reads back equal, the claim's `by`, `key`, `at`, `until`, `host`, `process`, `words`, `act`, `handed` and `sent` as written, and the other end reads claimed by none (42, 75)
+- **WHEN** held state whose stop-short's end is claimed by an answer of `east/ops` naming its key, taken on `deneb` by the command `4242@100.000000` with its words, handed and sent, is written and read back, and an end written before with no claim is read
+- **THEN** it reads back equal, the claim's `by`, `key`, `at`, `until`, `host`, `process`, `words`, `act`, `handed` and `sent` as written, the end written before reads claimed by none, and a claim written before reads naming no host, command, words or act (42, 75)
 
 ### Requirement: The host gives its machine's name
 
@@ -814,21 +997,64 @@ create no entry and move no branch (203, 210; core.2).
 
 ### Requirement: The types of a forecast and a base place's fixes
 
-`flume-seams` SHALL hold `Forecast`, the kind's fix kind and its bound on `Kind`, `FixKind` and `FixOf` on `PlaceRecord`, `ForecastHeld` and `BaseFix` with `FixCause` and `FixEnded` on `HeldState`, and `RecipientsFrom::BasePlace`, each written and read back by its round trip, and left out while there is none (21, 61, 203, 210).
+`flume-seams` SHALL hold `Forecast`, the kind's fix kind and its bound
+on `Kind`, `FixKind` and `FixOf` on `PlaceRecord`, `ForecastHeld` and
+`BaseFix` with `FixCause` and `FixEnded` on `HeldState`, and
+`RecipientsFrom::BasePlace`, each written and read back by its round
+trip, a kind, a place's record and a held state written before reading
+as naming no fix, no forecast and no fixes (21, 61, 203, 210).
 
 #### Scenario: Round trips
 
-- **WHEN** `round_trip.rs` writes each new type and each new variant and reads it back
-- **THEN** each reads as written (61)
+- **WHEN** `round_trip.rs` writes each new type and each new variant and reads it back, and reads a held state written before this change
+- **THEN** each reads as written, and the held state written before reads unchanged, naming no fix kind, no forecast, no fixes and no base place (61)
+
+### Requirement: An identity names its resume
+
+An agent's identity SHALL name, beside its repository, place, stage and
+start, the resume it is of that start, none for a start; it SHALL be
+written `flume:<repository>:<place>:<stage>:<start>` for a start and
+`flume:<repository>:<place>:<stage>:<start>.<resume>` for a resume, and
+an identity written before SHALL read as a start's (30, 33, 213;
+core.10).
+
+#### Scenario: A resume's identity round-trips
+
+- **WHEN** the identity of the second resume of talk's first start is written, as JSON and as flume spells it, and read back
+- **THEN** each equals the identity written, and its spelling ends `:talk:1.2` (33, 213)
+
+#### Scenario: An identity written before
+
+- **WHEN** an identity's JSON written before holds no resume
+- **THEN** it reads as a start's, spelled as before (33, 74)
 
 ### Requirement: The types of a hibernation
 
-The seams SHALL pass a kind's stage saying whether it hibernates; a stage state `hibernating`; a start's hibernation, since when and why; and each resume of a start, when, by what, its identity and its conversation. Each SHALL serialize to JSON and back unchanged, each left out while there is none (56, 61, 74, 212, 213).
+The seams SHALL pass a kind's stage saying whether it hibernates; a
+stage state `hibernating`; a start's hibernation, since when and why;
+and each resume of a start, when, by what, its identity and its
+conversation. Each SHALL serialize to JSON and back unchanged, and a
+held state written before SHALL read with none of them (56, 61, 74,
+212, 213).
 
 #### Scenario: A hibernated start round-trips
 
 - **WHEN** a held state whose talk start hibernated idle, was resumed once by a message and carried its conversation, is written to JSON and read back
 - **THEN** it equals the value written, and its JSON gives the stage's state `hibernating`, the hibernation's `why` `idle` and the resume's `by` `message` (61)
+
+### Requirement: The types around a hibernation
+
+The seams SHALL pass a conversation carried from a hibernated start, an agent kept open closed by its hibernation, the acts `hibernate` and `resume`, a start's mark that an answer is being handed to it, and the setting `hibernate_after`, each serialized to JSON and back unchanged (54, 56, 61, 198, 212, 213).
+
+#### Scenario: Each round-trips
+
+- **WHEN** a conversation whose cause is `hibernated`, a close by `hibernated`, the acts `hibernate` and `resume`, a start marked handing, and settings giving `hibernate_after` `20m` are each written to JSON and read back
+- **THEN** each equals the value written (61)
+
+#### Scenario: A held state written before
+
+- **WHEN** a held state written before this change is read
+- **THEN** its stages hibernate none and its starts hold no hibernation and no resume (74)
 
 ### Requirement: The place seam makes, moves and removes a standing role's checkouts
 
@@ -859,6 +1085,25 @@ at the location, running no teardown (78, 80, 81, 83, 193, C.1).
 - **WHEN** the checkouts are removed
 - **THEN** no checkout and nothing at the location stands, no teardown step ran, and no branch was removed
 
+### Requirement: The types of a checkout
+
+The seams SHALL pass a checkout to make as its repository, its folder
+and its revision; a move's outcome as moved, kept with its words, or
+gone; a standing role's place's held checkouts with its repository, its
+address, its folder, its base, its binding, its revision, where its base
+was read, when it was moved and its last move not made; and a resume by
+`delivery` (56, 193, 213, 214).
+
+#### Scenario: Round-trip
+
+- **WHEN** a held state with two checkouts, one with a move not made, and a start with a resume by `delivery`, is written and read again
+- **THEN** each reads as written
+
+#### Scenario: A held state written before
+
+- **WHEN** a held state written before a place kept checkouts is read
+- **THEN** it reads with no checkouts, and its place is no standing role's
+
 ### Requirement: The agent seam reads the windows its program reported
 
 The agent seam SHALL give, for an agent read in the place's own folder,
@@ -881,12 +1126,16 @@ builds none is degraded there (171, 174, 211).
 
 ### Requirement: The type of a recipient a standing agent's launch gave
 
-`flume-seams` SHALL hold `RecipientsFrom::Standing`, with the standing agent's name, `agent`, and the source that declares it, `source`, serialized with `from` `standing`, written and read back by its round trip beside the variants before it (7, 61, 132; core.14).
+`flume-seams` SHALL hold `RecipientsFrom::Standing`, with the standing
+agent's name, `agent`, and the source that declares it, `source`,
+serialized with `from` `standing`, written and read back by its round
+trip beside the variants before it, and a held state written before
+reading with the recipients' source it held (7, 61, 132; core.14).
 
 #### Scenario: Round trips
 
 - **WHEN** `round_trip.rs` writes a held state whose recipients came from the standing agent `east-planner`, declared by `acme`, and reads it back, beside each variant before it
-- **THEN** each reads as written, the standing one's JSON giving `from` `standing`, `agent` `east-planner` and `source` `acme` (61)
+- **THEN** each reads as written, the standing one's JSON giving `from` `standing`, `agent` `east-planner` and `source` `acme`, and a held state written before reads with the source it held (61)
 
 ### Requirement: The terminal seam's relay
 
@@ -1005,12 +1254,16 @@ nothing for a revision it does not hold (176, 178, section 9).
 
 ### Requirement: The types of a statechart kind and its place
 
-The seams SHALL pass a kind's statechart, each stage parameter of it, a session held as a stage of its place, and a statechart place's held engine state, answers and stage entries as types that round-trip through JSON, each field left out while empty (21, 103, 177).
+The seams SHALL pass a kind's statechart, each stage parameter of it, a
+session held as a stage of its place, and a statechart place's held
+engine state, answers and stage entries as types that round-trip
+through JSON, each new field left out while empty, so that a kind and a
+held state written before read unchanged (21, 103, 177).
 
 #### Scenario: Round trips
 
-- **WHEN** a statechart kind, a held session and a statechart place's held state are written and read back, and a kind and a held state that hold none are read
-- **THEN** each reads back equal, and the last two read with no statechart, no session and no engine state (21, 177)
+- **WHEN** a statechart kind, a held session and a statechart place's held state are written and read back, and a kind and a held state written before this change are read
+- **THEN** each reads back equal, and the earlier two read with no statechart, no session and no engine state (21, 177)
 
 ### Requirement: The agent seam names an account's home's variable
 
@@ -1023,6 +1276,18 @@ profile that names none gives its accounts no home (56, 171, C.4).
 
 - **WHEN** an agent profile that keeps the seam's defaults is asked which variable names an account's configuration home
 - **THEN** it names none (56, C.4)
+
+### Requirement: The store gives a host document's version alone
+
+The store seam SHALL give the version a host document stands at, none
+where there is none, as a read of the document would give it, so a
+reader holding the document at that version need not read it again
+(102, 153).
+
+#### Scenario: A host document's version read alone
+
+- **WHEN** a host document's version is read before it is written, after another process wrote it, and after it is removed
+- **THEN** the first and the last give none, and the second gives the version the write gave (102, 103, 153)
 
 ### Requirement: The drive store's operations
 
@@ -1152,12 +1417,15 @@ SHALL say it could not (99, 203, 212; core.2).
 
 ### Requirement: The types of a take
 
-`flume-seams` SHALL hold `TakeHeld` on `HeldState`, `FixCause`'s take causes and `EndOf::Take`, each written and read back by its round trip (61, 203, 212).
+`flume-seams` SHALL hold `TakeHeld` on `HeldState`, `FixCause`'s take
+causes and `EndOf::Take`, each written and read back by its round trip,
+and a held state written before reading as holding no take (61, 203,
+212).
 
 #### Scenario: Round trips
 
-- **WHEN** `round_trip.rs` writes a held state with an open take, one with a landed take, a fix caused by a take's conflict and one by a take's failure, and an end of a take, and reads each back
-- **THEN** each reads as written (61)
+- **WHEN** `round_trip.rs` writes a held state with an open take, one with a landed take, a fix caused by a take's conflict and one by a take's failure, and an end of a take, and reads each back, and reads a held state written before this change
+- **THEN** each reads as written, and the held state written before reads unchanged, holding no take (61)
 
 ### Requirement: The terminal seam runs a command
 
@@ -1193,12 +1461,12 @@ The host SHALL give `launcher`, flume's own executable by its absolute path, whi
 
 ### Requirement: The types of a command stage
 
-The seams SHALL pass a command stage's command and its program, a launch's and a place's parameters, a start marked a command's, a run's exit and output, the stage state `failed` and the wait for a failed command stage as types that round-trip through JSON, each field left out while empty (`a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them`).
+The seams SHALL pass a command stage's command and its program, a launch's and a place's parameters, a start marked a command's, a run's exit and output, the stage state `failed` and the wait for a failed command stage as types that round-trip through JSON, each new field left out while empty, so that a kind and a held state written before read unchanged (`a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them`).
 
 #### Scenario: Round trips
 
-- **WHEN** the unit test `a_held_state_with_a_command_stage` writes a statechart kind with a command stage, a place with parameters, a command's start, a failed run's end and a place waiting on a failed command stage, and reads each back
-- **THEN** each reads back equal
+- **WHEN** the unit test `a_held_state_with_a_command_stage` writes a statechart kind with a command stage, a place with parameters, a command's start, a failed run's end and a place waiting on a failed command stage, reads each back, and reads a held state written before this change
+- **THEN** each reads back equal, and the earlier held state reads with no command, no parameters and no run
 
 ### Requirement: The agent seam says which parts its profile builds
 
@@ -1244,7 +1512,7 @@ The agent seam SHALL say whether its program takes a name as its model, refusing
 
 ### Requirement: The settings carry a model and an effort per program
 
-`Settings` SHALL carry its model and its effort each as one value or a table of programs, each taken whole by `Settings::under`, the agent's entry its program's. Each SHALL serialize to JSON as the string or the object it was written as, and read back unchanged. A table that names no program SHALL be refused where it is read (`an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order`).
+`Settings` SHALL carry its model and its effort each as one value or a table of programs, each taken whole by `Settings::under`, the agent's entry its program's. Each SHALL serialize to JSON as the string or the object it was written as, and read back unchanged. A held state written before SHALL read its model and effort as it did, and a table that names no program SHALL be refused where it is read (`an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order`).
 
 #### Scenario: A held state with a model's table and an effort's
 
@@ -1267,12 +1535,12 @@ The terminal seam SHALL say whether it can start a program of a kind now, under 
 
 ### Requirement: An agent's command carries the launcher's words
 
-An agent's command SHALL carry the words that run its program through flume's launcher: the launcher's program and its arguments, after which a terminal puts the program and its arguments. It SHALL carry none by default, and left out of the JSON while none (`flume-runs-every-program-its-terminal-can-start-under-a-profile`).
+An agent's command SHALL carry the words that run its program through flume's launcher: the launcher's program and its arguments, after which a terminal puts the program and its arguments. It SHALL carry none by default, left out of the JSON while none, and none in a command written before (`flume-runs-every-program-its-terminal-can-start-under-a-profile`).
 
 #### Scenario: A command with the launcher's words and one without
 
-- **WHEN** the unit test `a_command_carries_the_launchers_words` writes and reads a command naming the launcher `/opt/flume/bin/flume` with `ack launched --`, and one naming none
-- **THEN** each reads back unchanged, and the second's JSON holds no launcher
+- **WHEN** the unit test `a_command_carries_the_launchers_words` writes and reads a command naming the launcher `/opt/flume/bin/flume` with `ack launched --`, and one naming none, and reads a command written before
+- **THEN** each reads back unchanged, the second's JSON holds no launcher, and the one written before reads with none
 
 ### Requirement: The terminal seam reads the process an agent's program runs in
 
@@ -1288,6 +1556,20 @@ The terminal seam SHALL give the process the terminal reads running an agent's p
 - **WHEN** the unit test `a_programs_process_reads_back` writes and reads a process read running as 41, nothing running, and unknown with words
 - **THEN** each reads back unchanged
 
+### Requirement: A start begun in another process says so
+
+How a start began otherwise SHALL carry whether its program runs in another process than the one its start's launcher became: false by default, left out of the JSON while false, and false in a word written before. Its words SHALL say so, naming no process's id (`flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages`).
+
+#### Scenario: Begun in another process
+
+- **WHEN** the unit test `a_start_begun_in_another_process_says_so` writes and reads a start begun in another process, and reads its words
+- **THEN** it reads back unchanged, and its words say it began in another process than the one its start's launcher became
+
+#### Scenario: A word written before
+
+- **WHEN** the same test reads a word of how a start began otherwise, written before, with no field for the process
+- **THEN** it reads with the process false, and writes back with no such field
+
 ### Requirement: The terminal seam sends and watches the turn
 
 The terminal seam SHALL send text to an agent as its send does, its held input cleared first, and answer that it saw the turn the sending began, the agent working or asking, within a bound it is given; that it saw none, with its words; or a refusal. A terminal that reads no turn SHALL refuse it, saying so, with nothing typed: the seam's default (`flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt`).
@@ -1301,6 +1583,20 @@ The terminal seam SHALL send text to an agent as its send does, its held input c
 
 - **WHEN** the unit test `a_watched_sends_answers_read_back` writes and reads a turn seen, a turn not seen with words, and a refusal with words
 - **THEN** each reads back unchanged
+
+### Requirement: A start holds when settles read its agent waiting
+
+A start's held record SHALL carry when a settle first read its agent waiting and when one last did; none while none has, or once a settle read it otherwise. It SHALL be left out of the JSON while none, and be none in a start written before (`flume-keeps-its-held-state-on-its-host-outside-every-repository`).
+
+#### Scenario: A start read waiting
+
+- **WHEN** the unit test `a_start_read_waiting_reads_back` writes and reads a start whose agent a settle first read waiting at 100 and last at 160
+- **THEN** it reads back unchanged with both times
+
+#### Scenario: A start written before
+
+- **WHEN** the same test reads a start written before, with no field for its agent's waiting
+- **THEN** it reads with none, and writes back with no such field
 
 ### Requirement: The store writes a file of a place's own folder once
 
@@ -1328,6 +1624,20 @@ The drive store seam SHALL say whether its store's commit takes events of a vers
 
 - **WHEN** the drive store scenario `a store speaks the versions it was opened with` asks the store as the harness opens it which versions it speaks, and commits to it a `v4.Delivery`, a `v5.LaunchDeclined`, a `v3.PlaceLaunched` and a `v8.StageStarted` of that place
 - **THEN** it speaks each version flume-events gives and not the next, takes all four, gives the delivery among its delivery events after 0, and gives the one place, with its stream, its priority and its run
+
+### Requirement: A start holds since when its agent was read unread
+
+A start's held record SHALL carry since when the settles have read its agent neither quiet nor working, asking or waiting on its own work, a part of it unread; none while they read it otherwise. It SHALL be left out of the JSON while none, and be none in a start written before (`flume-keeps-its-held-state-on-its-host-outside-every-repository`).
+
+#### Scenario: A start whose agent was read unread
+
+- **WHEN** the unit test `a_start_read_unread_reads_back` writes and reads a start whose agent a settle first read unread at 100
+- **THEN** it reads back unchanged with that time
+
+#### Scenario: A start written before any unread reading
+
+- **WHEN** the same test reads a start written before, with no field for its agent's unread reading
+- **THEN** it reads with none, and writes back with no such field
 
 ### Requirement: The types of an unread report
 
@@ -1414,21 +1724,21 @@ The host SHALL give a start's hold by the start's secret: the words a terminal s
 
 ### Requirement: An agent's command carries its hold's words
 
-An agent's command, and a run's, SHALL carry its hold's words, which a terminal puts before the launcher's words and the program. It SHALL carry none by default, and left out of the JSON while none (`every-process-of-a-stages-agent-ends-with-the-agent`).
+An agent's command, and a run's, SHALL carry its hold's words, which a terminal puts before the launcher's words and the program. It SHALL carry none by default, left out of the JSON while none, and none in a command written before (`every-process-of-a-stages-agent-ends-with-the-agent`).
 
 #### Scenario: A command with its hold's words and one without
 
-- **WHEN** the unit test `a_command_carries_its_holds_words` writes and reads a command whose hold's words are `/usr/bin/systemd-run --user --scope --` beside the launcher's words, and one with none
-- **THEN** each reads back unchanged, and the second's JSON holds no hold
+- **WHEN** the unit test `a_command_carries_its_holds_words` writes and reads a command whose hold's words are `/usr/bin/systemd-run --user --scope --` beside the launcher's words, and one with none, and reads a command written before
+- **THEN** each reads back unchanged, the second's JSON holds no hold, and the one written before reads with none
 
 ### Requirement: A place records its starts' holds
 
-A place's held state SHALL record each start's hold: the start's identity, its secret, the scope its hold made, why the host made none where its hold says why, and when the host answered its end ended. None SHALL be written while there is none (`every-process-of-a-stages-agent-ends-with-the-agent`).
+A place's held state SHALL record each start's hold: the start's identity, its secret, the scope its hold made, why the host made none where its hold says why, and when the host answered its end ended. A place written before SHALL read with none, and none SHALL be written while there is none (`every-process-of-a-stages-agent-ends-with-the-agent`).
 
 #### Scenario: Round trips of a place's holds
 
-- **WHEN** the unit test `a_places_holds_round_trip` writes and reads a place holding one hold with a scope that is ended and one with no scope, with why the host made none, that is not
-- **THEN** each reads back unchanged, and the hold with a scope writes no why
+- **WHEN** the unit test `a_places_holds_round_trip` writes and reads a place holding one hold with a scope that is ended and one with no scope, with why the host made none, that is not, and reads a place written before
+- **THEN** each reads back unchanged, the hold with a scope writes no why, and the one written before reads with no hold
 
 ### Requirement: The claim store reads the sends after a position
 
@@ -1573,7 +1883,7 @@ The drive store seam SHALL give the `PlaceLaunched` and `PlaceEnded` events that
 
 #### Scenario: Through flume host's socket
 
-- **WHEN** the unit test `a_launches_ask_gives_the_stores_launch_and_end_events` has a place's launch and its end in the store of `local`, and asks `launches` of flume host's socket naming `local` after 0, then after the launch's number
+- **WHEN** the unit test `a_launches_ask_gives_the_stores_launch_and_end_events` commits a place's launch and its end to `local` through flume host's socket, and asks `launches` naming `local` after 0, then after the launch's number
 - **THEN** the first answer gives the launch and the end with the numbers the store gave them, as the open store gives them, and the second gives the end alone
 
 ### Requirement: The agent seam names the tasks of its own work
@@ -1601,12 +1911,12 @@ The held state SHALL hold an end `of` `own_work`, with its stage, its start's nu
 
 ### Requirement: A start holds since when its agent waits on its own work
 
-A start's held record SHALL carry since when the settles have read its agent waiting, asking no one, with its own work running; none while they read it otherwise. It SHALL be left out of the JSON while none (`flume-keeps-its-held-state-on-its-host-outside-every-repository`).
+A start's held record SHALL carry since when the settles have read its agent waiting, asking no one, with its own work running; none while they read it otherwise. It SHALL be left out of the JSON while none, and be none in a start written before (`flume-keeps-its-held-state-on-its-host-outside-every-repository`).
 
 #### Scenario: A start whose agent waits on its own work
 
-- **WHEN** the unit test `a_start_on_its_own_work_reads_back` writes and reads a start whose agent a settle first read waiting on its own work at 100, and a start with none
-- **THEN** the first reads back with `own_work_since` 100, and the second reads none and is written without the field
+- **WHEN** the unit test `a_start_on_its_own_work_reads_back` writes and reads a start whose agent a settle first read waiting on its own work at 100, and a start written before with no field for it
+- **THEN** the first reads back with `own_work_since` 100, and the second reads none and is written again without the field
 
 ### Requirement: Git's history names a branch the copy holds
 
@@ -1706,8 +2016,22 @@ The drive store seam SHALL take the names of the events that its read of launche
 
 #### Scenario: The launch and end events held to the definition
 
-- **WHEN** the unit test `the_launch_and_end_events_are_held_to_the_definition` checks the seam's launch and end events as read, with `v9.PlaceLaunched` and `v9.PlaceEnded` passed over
-- **THEN** they are `v1.PlaceLaunched`, `v3.PlaceLaunched`, `v10.PlaceLaunched`, `v1.PlaceEnded` and `v10.PlaceEnded`, and the check names nothing
+- **WHEN** the unit test `the_launch_and_end_events_are_held_to_the_definition` checks the seam's launch and end events as read
+- **THEN** they are `v1.PlaceLaunched`, `v3.PlaceLaunched` and `v1.PlaceEnded`, and the check names nothing
+
+### Requirement: The types read an earlier version's affinity choices as written
+
+A held state that an earlier version wrote SHALL read and write back
+unchanged where its place's stream is `from` `intent`, a start's
+account is `from` `affinity`, or a move is `on` `intent`, with its
+program or none. The seams SHALL hold these values to read them alone,
+and no type SHALL carry an intent's affinity
+(`an-upgrade-of-flume-or-sluice-starts-with-no-state`; 143, 147).
+
+#### Scenario: A held state an earlier version wrote
+
+- **WHEN** the JSON of a held state whose place's stream is `from` `intent`, whose start's account is `from` `affinity`, and whose moves hold one `on` `intent` for `agent` and one `on` `intent` with no program is read, and written again
+- **THEN** it reads with each as written, and its JSON written again is the JSON read (143, 147)
 
 ### Requirement: The types of streams, pools, an account's choice and a start's record
 
@@ -1757,12 +2081,18 @@ it could not (203; core.2; sluice 65).
 
 ### Requirement: The types of a conflict's entries and a base place's wait on them
 
-`flume-seams` SHALL hold the entry a conflict names, the entries on a conflict's state, outcome and forecast, the base place's wait on its contested entries on `HeldState`, each fix's revision of the base on `BaseFix`, each written and read back by its round trip. (61, 203, 212).
+`flume-seams` SHALL hold the entry a conflict names, the entries on a
+conflict's state, outcome and forecast, the base place's wait on its
+contested entries on `HeldState`, each fix's revision of the base on
+`BaseFix`, and whether a base place follows every take of its branch on
+`TakeHeld`, each written and read back by its round trip. A held state
+written before SHALL read waiting on no entry, its fixes holding no
+revision and following no take (61, 203, 212).
 
 #### Scenario: Round trips
 
-- **WHEN** `round_trip.rs`'s test `a_conflicts_entries_round_trip` writes a conflict's state and outcome naming two entries and a forecast naming one, and its test `a_base_places_wait_on_its_entries_round_trips` a held state waiting on an entry and a fix holding its revision, each reading them back
-- **THEN** each reads as written (61)
+- **WHEN** `round_trip.rs`'s test `a_conflicts_entries_round_trip` writes a conflict's state and outcome naming two entries and a forecast naming one, and its test `a_base_places_wait_on_its_entries_round_trips` a held state waiting on an entry, a fix holding its revision and a take followed, each reading them back and reading what was written before this change
+- **THEN** each reads as written; a conflict and a forecast written before name no entry, and a held state written before reads waiting on no entry, its fixes holding no revision, and following no take (61)
 
 ### Requirement: The terminal seam arms one watch on an agent's exit
 
@@ -1794,7 +2124,7 @@ A terminal that builds no watch SHALL answer each watch's sender out of reach, s
 
 ### Requirement: The types of an exit and an observation
 
-The seams SHALL pass one type for an agent's exit, its code, ended with no code read, gone when its watch was armed, lapsed, never opened, or never renewed; one for what a watch heard; and one for an observation, coming up, living with its doing and what it said, unknown with why, or exited with its exit. Each SHALL serialize to JSON and back unchanged.
+The seams SHALL pass one type for an agent's exit, its code, ended with no code read, gone when its watch was armed, lapsed, never opened, never renewed, or read from a record written before; one for what a watch heard; and one for an observation, coming up, living with its doing and what it said, unknown with why, or exited with its exit. Each SHALL serialize to JSON and back unchanged.
 
 #### Scenario: Round trips
 
@@ -1872,12 +2202,12 @@ The terminal seam's open and run SHALL answer unanswered, with the call and its 
 
 ### Requirement: The held start keeps its unanswered open
 
-A held start whose open went unanswered SHALL hold `unanswered`, the terminal's words of it, left out while there is none (`each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one`).
+A held start whose open went unanswered SHALL hold `unanswered`, the terminal's words of it, left out while there is none; a start written before SHALL read with none (`each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one`).
 
 #### Scenario: A start with an unanswered open
 
-- **WHEN** the unit test `a_start_whose_open_went_unanswered_round_trips` writes and reads a start with `unanswered` and one without
-- **THEN** each reads back unchanged, and the second holds no `unanswered` in its JSON
+- **WHEN** the unit test `a_start_whose_open_went_unanswered_round_trips` writes and reads a start with `unanswered`, one without, and one written before the field existed
+- **THEN** each reads back unchanged, and the last two hold no `unanswered` in their JSON and read with none
 
 ### Requirement: The type of an end for an agent that outlives its start
 
@@ -1906,6 +2236,20 @@ Git's history SHALL give the newest commit that two revisions both hold, and whe
 
 - **WHEN** either revision is one the repository does not hold
 - **THEN** both reads answer none
+
+### Requirement: The type of an end with nothing left to do
+
+The held state SHALL hold the end of a place with nothing left to do with its words and the commit at the branch's head that flume compared, keyed `over/nothing`. An end written with no commit SHALL read back with none. It SHALL serialize to JSON and back unchanged, its key SHALL be read back from its token alone, its recipients SHALL be each of the place's, and a notice SHALL carry it.
+
+#### Scenario: The end round-trips
+
+- **WHEN** held state that holds the end, for the recipients `east/planner` and `boomdrive`, is written and read back
+- **THEN** it reads back equal, `over/nothing` reads back to its key, and the end is noticed and owed to both
+
+#### Scenario: An end of an older flume
+
+- **WHEN** held state whose end `over/nothing` holds words and no commit is read and written again
+- **THEN** the end reads back with its words and no commit, and is written with no field for one
 
 ### Requirement: The place seam removes a branch at the commit its work ended at
 
@@ -1943,14 +2287,23 @@ The submitter seam SHALL answer an act that was not made as refused, with the wo
 - **WHEN** the test `the_fake_submitter_scripts_a_refusal_and_no_answer` scripts each and asks a submit
 - **THEN** the first is answered refused and the second unanswered, each with its words
 
+### Requirement: The types of an earlier submission
+
+A place's held submission SHALL carry the earlier submissions whose ends are not known, each with its number, its id and whether flume's own submit replaced it, and a submission's end SHALL carry whether it is an earlier one's. A document written before either SHALL read with none (`flume-confirms-an-outcome-only-once-it-acted-on-it`).
+
+#### Scenario: Round trips, and an older document
+
+- **WHEN** the unit test `an_earlier_submission_round_trips` writes to JSON and reads back a held state with two earlier submissions and an earlier submission's end, then reads a held state and an end written before the fields
+- **THEN** each equals the value written, and the older ones read with no earlier submission
+
 ### Requirement: A submission's record gives the hold it waits on
 
 The merge queue seam SHALL give, with each submission that it reads, the hold on its target that keeps it waiting: the check, the file, and since when by the host's clock. It SHALL give none where no hold keeps it. The field SHALL be left out of the JSON while none, and SHALL read as none where it is absent (`a-key-the-tree-does-not-bear-out-holds-the-branch`).
 
 #### Scenario: With a hold and without
 
-- **WHEN** the unit test `a_submissions_branch_hold_round_trips` writes and reads a submission with a hold and one with none
-- **THEN** both read back unchanged, the second written with no `branch_hold`
+- **WHEN** the unit test `a_submissions_branch_hold_round_trips` writes and reads a submission with a hold and one with none, and reads a submission written before the field
+- **THEN** the first two read back unchanged, the second written with no `branch_hold`, and the third reads with none
 
 ### Requirement: The inbox gives the notice of a hold as no outcome
 
@@ -1989,6 +2342,29 @@ The agent seam SHALL post one line to a start's live agent by its program's own 
 - **WHEN** the agent seam's scenario `a notice reaches the channel its session last reported` runs against a profile that builds `notice`, its harness reporting one channel, then another, and then closing it
 - **THEN** the line is read once at the second channel, with nothing at the first, and the post after the close answers not reached
 
+### Requirement: The types of a place's address and a message's state
+
+The seams SHALL give a place's agent's address, `place/<kind>--<name>/<token>`, read back to its short name and token and never read as a role's address, none where the place holds no token; and SHALL read a held state whose starts hold messages, written before, passing them over (`a-message-is-a-delivery-of-flumes-store-of-the-host`).
+
+#### Scenario: The address
+
+- **WHEN** the unit test `a_places_address_is_never_a_roles` gives the address of a place `fix--one` whose token is `0a1b2c3d`, reads it back, and asks the same of `east/planner` and of a place with no token
+- **THEN** it is `place/fix--one/0a1b2c3d`, read back to its two parts and not read as a role's; `east/planner` reads as no place's address, and the last gives none
+
+#### Scenario: A state written before
+
+- **WHEN** the unit test `a_start_written_with_messages_reads_without_them` reads a held state whose start holds a message
+- **THEN** it reads, and is written back with no `messages` on the start
+
+### Requirement: The store holds the times of a recipient's notices
+
+The store seam's host documents SHALL hold, by recipient, when its last notice was posted, how often it was posted again since one covered something new, and when its agent last ended a turn since, written by compare-and-set on its version and removed as every host document is, a host's state written before reading as holding none (`a-hosts-own-bookkeeping-stays-apart-from-every-drive`).
+
+#### Scenario: Two recipients' times
+
+- **WHEN** the store seam's scenario `store: the times of a recipient's notices are read and written by recipient` writes the times of `east/ops` and of `place/fix--one/0a1b2c3d`, writes the first again at a version already moved, and removes the first
+- **THEN** each reads back as written under its own recipient, the write at the moved version is refused, and after the removal the first reads none and the second as written
+
 ### Requirement: A recipient taken from the launching place
 
 The seams SHALL give, among where a launch took its recipients from, the place whose agent launched it, written `place-agent` and read back unchanged (`a-launch-carries-its-callers-settings-holds-recipients-and-mark`).
@@ -2006,173 +2382,3 @@ A send to a recipient's session SHALL be answered as unknown, in the terminal's 
 
 - **WHEN** the unit test `a_send_to_a_session_with_no_answer_round_trips` writes the unknown answer of a send to a session to JSON and reads it back
 - **THEN** it is `unknown` with why, and equals the value written
-
-### Requirement: The core keeps the host's own records
-
-The core SHALL read and write the host's own records by key: each account's spent time and reading as one record, each kept branch by its repository and branch, the host's watch, each drive's notes and each drive's live controls. A write SHALL name the version that it read, the count of the record's events, and SHALL be refused as moved where that version moved (102 to 104, 153; `one-live-place-for-each-repository-kind-and-name`).
-
-#### Scenario: A record written at a moved version
-
-- **WHEN** two writers write one key at the version both read
-- **THEN** one write lands and the other is refused as moved (103, 153)
-
-#### Scenario: A kept branch's record
-
-- **WHEN** the unit test `a_kept_branch_reads_back_until_it_is_released` writes the record of a kept branch, reads it by its repository and branch, and releases it
-- **THEN** it reads as written until its release, and then none
-
-#### Scenario: The host's watch
-
-- **WHEN** the unit test `a_watch_reads_back_and_its_settles_write_nothing` writes a watch, settles under it and reads it
-- **THEN** the watch reads back, and its settles write nothing
-
-### Requirement: The times of a recipient's notices stand in memory
-
-`flume host` SHALL hold, by recipient and in memory alone, when its last notice was posted, how often it was posted again since one covered something new, and when its agent last ended a turn since. No store and no file SHALL hold them (`a-hosts-own-bookkeeping-stays-apart-from-every-drive`).
-
-#### Scenario: The times
-
-- **WHEN** the unit test `the_times_of_notices_stand_in_memory_alone` writes the times of a notice and reads them
-- **THEN** they read as written, and the store of the host holds no new event
-
-### Requirement: The types of a start that carries a conversation
-
-The seams SHALL pass one type each for a stage's wait to carry a conversation, naming the start it carries and its cause, spent or lost; a start's conversation with that cause; a start carried that did not begin; the session in a start's record; and an unsettled start's other session. Each SHALL serialize to JSON and back unchanged (49, 146, 161, 179).
-
-#### Scenario: A held state with a carried start
-
-- **WHEN** a held state whose stage waits after a spent agent, whose start carries a conversation with its record's session, whose move says carried and which lists a start carried that did not begin is written and read
-- **THEN** it reads back unchanged (146, 161, 179)
-
-#### Scenario: A lost conversation's wait and conversation
-
-- **WHEN** a held state whose talk waits to carry a lost start's conversation, and whose talk start 2 carries it, is written and read, and one whose wait and conversation name no cause is read
-- **THEN** the first reads back unchanged with the cause lost, and the second reads with the cause spent (49, 179)
-
-### Requirement: The types of an account's reading and of a move past a threshold
-
-The seams SHALL pass one type each for a reading, with when flume took it, the agent and session it came from and its windows, for an account's record of its spent time and its reading, for a pool's threshold, the strategy `most-left`, and a move whose `why` is `threshold` with its window and end; each SHALL serialize to JSON in C.7's form and back unchanged (147, 153, 184, 185, C.7; core.14).
-
-#### Scenario: A pool and a reading
-
-- **WHEN** a most-left pool with a threshold of 85, and a reading taken from an agent's session of two windows, one 23.5% used with no reset, are written and read
-- **THEN** each reads back unchanged, the strategy spelled `most-left`, the reading's `taken_at` RFC 3339's with its offset and the window's `used` 23.5, a share from 0 to 100 (184, 185, C.7)
-
-#### Scenario: An account's record
-
-- **WHEN** an account's record holding a spent time and a reading is written and read, and then one with a spent time alone
-- **THEN** the first reads back unchanged, and the second reads spent with no reading (153, C.7)
-
-#### Scenario: A move past a threshold
-
-- **WHEN** a stage's move with `why` `threshold`, `window` `5-hour` and `until` 17:00 is written and read, and a move of another `why` with neither
-- **THEN** the first reads back unchanged and the second with no window and no end (147, 185)
-
-### Requirement: The types of an answer that a session took
-
-The held state SHALL hold an end's `answer`, with its words, the act it came by, when it was taken and, where it was handed to a session, when it was sent and received; each start's count of the answers it took in its session; and an end's count of the answers its start took before it, each left out while there is none. An end's key SHALL count the answers only where there are some. (42, 43, 53, 75).
-
-#### Scenario: Two answers
-
-- **WHEN** held state with a start whose two ended-short ends each hold an answer, one by `retry` and one by `message`, is written and read back
-- **THEN** it reads back equal, each field as written, and the two ends key apart (43, 75)
-
-### Requirement: An identity names the resume it is of
-
-An agent's identity SHALL name, beside its repository, place, stage and start, the resume it is of that start, none for a start; it SHALL be written `flume:<repository>:<place>:<stage>:<start>` for a start and `flume:<repository>:<place>:<stage>:<start>.<resume>` for a resume, and one that names no resume SHALL read as a start's (30, 33, 213; core.10).
-
-#### Scenario: A resume's identity round-trips
-
-- **WHEN** the identity of the second resume of talk's first start is written, as JSON and as flume spells it, and read back
-- **THEN** each equals the identity written, and its spelling ends `:talk:1.2` (33, 213)
-
-#### Scenario: An identity with no resume
-
-- **WHEN** an identity's JSON holds no resume
-- **THEN** it reads as a start's (33, 74)
-
-### Requirement: The types that surround a hibernation
-
-The seams SHALL pass a conversation carried from a hibernated start, an agent kept open closed by its hibernation, the acts `hibernate` and `resume`, a start's mark that an answer is being handed to it, and the setting `hibernate_after`, each serialized to JSON and back unchanged (54, 56, 61, 198, 212, 213).
-
-#### Scenario: Each round-trips
-
-- **WHEN** a conversation whose cause is `hibernated`, a close by `hibernated`, the acts `hibernate` and `resume`, a start marked handing, and settings giving `hibernate_after` `20m` are each written to JSON and read back
-- **THEN** each equals the value written (61)
-
-### Requirement: The types of a place's checkouts
-
-The seams SHALL pass a checkout to make as its repository, its folder and its revision; a move's outcome as moved, kept with its words, or gone; a standing role's place's held checkouts with its repository, its address, its folder, its base, its binding, its revision, where its base was read, when it was moved and its last move not made; and a resume by `delivery` (56, 193, 213, 214).
-
-#### Scenario: Round-trip
-
-- **WHEN** a held state with two checkouts, one with a move not made, and a start with a resume by `delivery`, is written and read again
-- **THEN** each reads as written
-
-### Requirement: A start says whether it began in another process
-
-How a start began otherwise SHALL carry whether its program runs in another process than the one its start's launcher became: false by default, and left out of the JSON while false. Its words SHALL say so, naming no process's id (`flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages`).
-
-#### Scenario: Begun in another process
-
-- **WHEN** the unit test `a_start_begun_in_another_process_says_so` writes and reads a start begun in another process, and reads its words
-- **THEN** it reads back unchanged, and its words say it began in another process than the one its start's launcher became
-
-### Requirement: A start holds when its agent was read waiting
-
-A start's held record SHALL carry when a settle first read its agent waiting and when one last did; none while none has, or once a settle read it otherwise. It SHALL be left out of the JSON while none (`flume-keeps-its-held-state-on-its-host-outside-every-repository`).
-
-#### Scenario: A start read waiting
-
-- **WHEN** the unit test `a_start_read_waiting_reads_back` writes and reads a start whose agent a settle first read waiting at 100 and last at 160
-- **THEN** it reads back unchanged with both times
-
-### Requirement: A start holds since when its agent could not be read
-
-A start's held record SHALL carry since when the settles have read its agent neither quiet nor working, asking or waiting on its own work, a part of it unread; none while they read it otherwise. It SHALL be left out of the JSON while none (`flume-keeps-its-held-state-on-its-host-outside-every-repository`).
-
-#### Scenario: A start whose agent was read unread
-
-- **WHEN** the unit test `a_start_read_unread_reads_back` writes and reads a start whose agent a settle first read unread at 100
-- **THEN** it reads back unchanged with that time
-
-### Requirement: The type of an end that left nothing to do
-
-The held state SHALL hold the end of a place with nothing left to do with its words and the commit at the branch's head that flume compared, keyed `over/nothing`. An end written with no commit SHALL read back with none. It SHALL serialize to JSON and back unchanged, its key SHALL be read back from its token alone, its recipients SHALL be each of the place's, and a notice SHALL carry it.
-
-#### Scenario: The end round-trips
-
-- **WHEN** held state that holds the end, for the recipients `east/planner` and `boomdrive`, is written and read back
-- **THEN** it reads back equal, `over/nothing` reads back to its key, and the end is noticed and owed to both
-
-### Requirement: The types of a place's earlier submissions
-
-A place's held submission SHALL carry the earlier submissions whose ends are not known, each with its number, its id and whether flume's own submit replaced it, and a submission's end SHALL carry whether it is an earlier one's. (`flume-confirms-an-outcome-only-once-it-acted-on-it`).
-
-#### Scenario: Round trips
-
-- **WHEN** the unit test `an_earlier_submission_round_trips` writes to JSON and reads back a held state with two earlier submissions and an earlier submission's end
-- **THEN** each equals the value written
-
-### Requirement: The types of the address of a place's agent
-
-The seams SHALL give a place's agent's address, `place/<kind>--<name>/<token>`, read back to its short name and token and never read as a role's address, none where the place holds no token (`a-message-is-a-delivery-of-flumes-store-of-the-host`).
-
-#### Scenario: The address
-
-- **WHEN** the unit test `a_places_address_is_never_a_roles` gives the address of a place `fix--one` whose token is `0a1b2c3d`, reads it back, and asks the same of `east/planner` and of a place with no token
-- **THEN** it is `place/fix--one/0a1b2c3d`, read back to its two parts and not read as a role's; `east/planner` reads as no place's address, and the last gives none
-
-### Requirement: A make that was cut off is said with its way out
-
-The place seam SHALL say of a location whether what stands there was left by a make that was cut off, and then in words how a person clears it. It SHALL say nothing of anything else there, since a forced removal would throw away somebody's work. The refusal of a launch at that location, or over the branch that the make left, SHALL hold these words, and so SHALL status where the place that was being made still stands (`a-launch-makes-one-place-whole-or-leaves-nothing`).
-
-#### Scenario: A worktree that git was adding
-
-- **WHEN** the test `a_make_that_was_cut_off_says_how_to_clear_it` kills `git worktree add` as it writes the files, runs the commands that the words name, and asks the same of a worktree that a person locked and of one that a person repaired, on which git's lock stays
-- **THEN** the two commands clear the worktree and its branch, the name can be made again, nothing is said of the others, and no command removes a branch that holds changes its base lacks
-
-#### Scenario: The refusal of the next launch
-
-- **WHEN** the test `a_make_that_a_stop_cut_off_is_no_made_place` launches a name whose make was cut off, with an id and with none, and one whose location holds somebody else's worktree
-- **THEN** the refusal, or status where the place still stands since git keeps its locked worktree, says that a make was cut off there, and says it of nobody else's worktree

@@ -100,8 +100,8 @@ Each scenario of the suite that selects flume's store's events by name, by filte
 
 #### Scenario: The suite's selections held to the definition
 
-- **WHEN** the unit test `the_suites_selections_are_held_to_the_definition` checks the suite's list as read, with each other version of those events passed over
-- **THEN** the list is `v10.StageStarted`, `v10.StageEnded`, `v10.PlaceLaunched`, `v10.PlaceEnded`, `v1.LaunchOffered`, `v10.PlacePriorityChanged`, `v10.RoomWaitBegan`, `v10.RoomWaitEnded`, `v10.QuestionAsked`, `v10.QuestionAnswered`, `v4.Delivery` and `v4.Handover`, and the check names nothing
+- **WHEN** the unit test `the_suites_selections_are_held_to_the_definition` checks the suite's list as read, with `v1.StageStarted`, `v1.PlaceLaunched`, `v7.LaunchOffered`, `v9.Delivery` and `v9.Handover` passed over, which flume host commits none of over the fakes
+- **THEN** the list is `v8.StageStarted`, `v1.StageEnded`, `v2.StageEnded`, `v3.PlaceLaunched`, `v1.PlaceEnded`, `v1.LaunchOffered`, `v3.PlacePriorityChanged`, `v3.RoomWaitBegan`, `v3.RoomWaitEnded`, `v4.Delivery` and `v4.Handover`, and the check names nothing
 
 #### Scenario: The scenarios that select by name
 

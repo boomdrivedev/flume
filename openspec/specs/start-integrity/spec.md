@@ -194,7 +194,7 @@ A start's record SHALL hold a digest of each of its agent's drive variables, key
 
 ### Requirement: A start's record stands in its own file before its agent opens
 
-The core SHALL write each start's record, an agent's and a command's run's alike, to `ran/<identity>/record.json` in the place's own folder, readable by the host's user alone, before the terminal opens it. The file SHALL hold no variable's value and not the start's secret. The start's environment SHALL name the file as `FLUME_RECORD`, which no start's record holds (`a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word`).
+Where an agent's profile builds started, the core SHALL write the start's record to `ran/<identity>/record.json` in the place's own folder, readable by the host's user alone, before the terminal opens the agent. The file SHALL hold no variable's value and not the start's secret. The agent's environment SHALL name the file as `FLUME_RECORD`, which no start's record holds (`a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word`).
 
 #### Scenario: The file stands at the open
 
@@ -209,13 +209,4 @@ The core SHALL write each start's record, an agent's and a command's run's alike
 #### Scenario: A start through the launcher
 
 - **WHEN** a fix starts on a fake agent whose profile does not build started, and a command stage runs
-- **THEN** each command names its own `FLUME_RECORD`, and each file reads back as the record of its start
-
-### Requirement: Each start is given its own address
-
-Each start of an agent and of a command's run SHALL be given `FLUME_RECIPIENT`, its own place's address. No call that flume makes of a terminal SHALL pass on a variable of another start, so nothing that outlives a start holds one (`each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice`).
-
-#### Scenario: Two starts of two places
-
-- **WHEN** a stage of each of two places starts, the second while flume runs in the environment of the first
-- **THEN** each agent's `FLUME_RECIPIENT` is its own place's address, and the terminal's own process holds no variable of either start
+- **THEN** neither command names a `FLUME_RECORD`, and no `record.json` is written for either

@@ -33,6 +33,25 @@ A repositories ask whose drive id is empty or longer than 128 characters, which 
 - **WHEN** a client asks repositories giving the drive `""` one repository, and another asks giving `drv-a` 513 repositories
 - **THEN** each is answered with one `error` line naming what does not read, and flume host holds what it held before
 
+### Requirement: The repositories given are kept across a restart
+
+`flume host` SHALL keep the repositories it holds in `repositories.json` in flume's state folder, written whole and only where an ask changes them, and SHALL read the file at its start. A file that does not read SHALL leave flume host holding none and say one line naming the file, and the next ask SHALL write it again (`flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages`).
+
+#### Scenario: A restart
+
+- **WHEN** a client asks repositories giving `drv-a` `boomdrivedev/flume`, flume host stops and starts again, and the cloud of the account whose `host.toml` names `drv-a` takes its socket and sends `v2.Drives` naming `drv-a`
+- **THEN** the stand-in reads `v2.Repositories` giving `drv-a` `boomdrivedev/flume`
+
+#### Scenario: The same ask again
+
+- **WHEN** a client asks the same repositories twice
+- **THEN** `repositories.json` is written at the first ask and not at the second, and no socket sends a frame at the second
+
+#### Scenario: A file that does not read
+
+- **WHEN** flume host starts with a `repositories.json` that is not JSON
+- **THEN** one line names the file, no socket sends `v2.Repositories`, and the next ask writes the file again whole
+
 ### Requirement: Each connection sends the repositories of each drive of its host.toml
 
 Once a connection read a `v2.Drives` and kept its drives, `flume host` SHALL send, under a new id each, one `v2.Repositories` for each drive that the account's `host.toml` names, in the file's order: the repositories held for it, sorted, or none. Where no ask ever gave repositories, it SHALL send none.
@@ -49,7 +68,7 @@ Once a connection read a `v2.Drives` and kept its drives, `flume host` SHALL sen
 
 #### Scenario: No repositories ever given
 
-- **WHEN** no ask gave repositories and the store of the host holds none, and the stand-in sends `v2.Drives`
+- **WHEN** no ask gave repositories and no `repositories.json` is in the state folder, and the stand-in sends `v2.Drives`
 - **THEN** the stand-in reads `v1.Capacity` and no `v2.Repositories`
 
 ### Requirement: The repositories go again at each change
@@ -84,17 +103,3 @@ While a connection is open, when an ask changes the repositories held or a `v2.D
 
 - **WHEN** `acct-1`'s `host.toml` names `drv-a`, `acct-2`'s names `drv-b`, an ask gives `drv-a`, `drv-b` and `drv-c` repositories, and each account's stand-in sends `v2.Drives` naming its own drive
 - **THEN** `acct-1`'s stand-in reads `v2.Repositories` for `drv-a` alone, `acct-2`'s for `drv-b` alone, and no frame names `drv-c`
-
-### Requirement: The repositories given stand in the store of the host
-
-`flume host` SHALL commit the repositories it is given as `RepositoriesChanged` of the store of the host, only where an ask changes them, and SHALL hold after a start what those events give. A store that cannot be read or written SHALL leave the ask refused, saying why (`flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages`).
-
-#### Scenario: A restart
-
-- **WHEN** a client asks repositories giving `drv-a` `boomdrivedev/flume`, flume host stops and starts again, and the cloud of the account whose `host.toml` names `drv-a` takes its socket and sends `v2.Drives` naming `drv-a`
-- **THEN** the stand-in reads `v2.Repositories` giving `drv-a` `boomdrivedev/flume`
-
-#### Scenario: The same ask again
-
-- **WHEN** a client asks the same repositories twice
-- **THEN** the store of the host holds one `RepositoriesChanged` of them, and no socket sends a frame at the second

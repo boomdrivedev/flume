@@ -8,14 +8,29 @@ version that it read, so a restart loses nothing (62, 73 to 77, 102 to
 
 ## Requirements
 
+### Requirement: One document per place, written by compare-and-set
+
+Every act SHALL read a place's held state with its version and write
+its next state at that version through the store seam; a write refused
+because the version moved SHALL be read again and decided again, so two
+acts on one place leave it as one or the other would have (75, 103).
+
+#### Scenario: Two acts on one place at once
+
+- **WHEN** a stop and a retry act on one place at once over one fake store
+- **THEN** the held state ends as one of them alone would leave it, and the place has at most one agent (75, 30)
+
 ### Requirement: No worktree or branch the held state does not name
 
-The core SHALL commit a place's launch and registration before the place seam makes its worktree, and SHALL take the registration back only after the place and its branch are gone or named kept, so no act leaves a worktree or branch of flume's that its held state does not name (17, 76).
+The core SHALL write a place's held state before the place seam makes
+its worktree, and remove it only after the place and its branch are
+gone or named kept, so no act leaves a worktree or branch of flume's
+that its held state does not name (17, 76).
 
 #### Scenario: A make that is refused
 
 - **WHEN** the fake place refuses make because the location already exists
-- **THEN** the launch is refused naming the location, and the host holds no place of it once the refused launch is tidied (2, 76)
+- **THEN** the launch is refused naming the location, and the fake store holds no document for the place (2, 76)
 
 ### Requirement: Every act is safe to repeat
 
@@ -58,7 +73,13 @@ start's (77).
 
 ### Requirement: An agent brought back in a conversation's pane is left for a person
 
-After a restart of flume host or of the terminal, an agent the terminal brought back in the pane of a start closed lost or never begun is not the stage's and SHALL be ended once quiet, but one in a conversation's pane SHALL be left there, sent nothing, ended only by its caller's stop, drop or done, and each retry before the stage's next start SHALL wait while it stands. Its start SHALL be exited from the restart on, and the agent brought back SHALL hold no room (31, 49, 51, 52, 77, 114).
+After a restart of flume host or of the terminal, an agent the
+terminal brought back in the pane of a start closed lost or never
+begun is not the stage's and SHALL be ended once quiet, but one in a
+conversation's pane SHALL be left there, sent nothing, ended only by its
+caller's stop, drop or done, and each retry before the stage's next
+start SHALL wait while it stands. Its start SHALL be exited from the restart on, and the agent
+brought back SHALL hold no room (31, 49, 51, 52, 77, 114).
 
 #### Scenario: A bare agent in a conversation's pane
 
@@ -87,8 +108,22 @@ After a restart of flume host or of the terminal, an agent the terminal brought 
 
 #### Scenario: A later retry beside a left agent
 
-- **WHEN** the engine scenario `restart: every retry of a talk beside the agent left in its pane waits while it stands, a second among them, never begun or lost` retries talk twice beside the bare agent left in its pane, settling after each, and then ends that agent and settles, once for a talk closed never begun and once for a lost one
+- **WHEN** the engine scenario `restart: every retry of a talk beside the agent left in its pane waits while it stands, a second and one after a hold among them, never begun or lost` retries talk twice beside the bare agent left in its pane, holds talk and retries it again, settling after each, and then ends that agent and settles, once for a talk closed never begun and once for a lost one
 - **THEN** each retry is taken and talk waits, no agent opened or closed, the lost talk still waiting to carry its conversation after the second; and once the agent has exited, talk starts once (31, 49, 77)
+
+### Requirement: A launch names the place's trace
+
+A launch SHALL name, in the place's first document, its trace and its place's span, the ids from the host's source of secrets, and the place's span SHALL be marked sent once it went. The launch's time SHALL be its `PlaceLaunched`'s `launched_at`, which each read of the place joins with its document. A document that names no trace SHALL read as no place (217; core.16, core.17).
+
+#### Scenario: A launch names the trace
+
+- **WHEN** a place is launched over the fakes
+- **THEN** its document names a trace of 32 hex digits and a place's span of 16, its read gives the launch's time as its `PlaceLaunched` holds it, and every later write keeps them (217)
+
+#### Scenario: A document written before
+
+- **WHEN** a held state written before traces, with a stage running, is put in the fake store and the host is settled
+- **THEN** status gives no place for it, and the settle writes nothing of it
 
 ### Requirement: Each start and each wait is held with its span
 
@@ -109,6 +144,62 @@ that reads it ended (217; core.16).
 - **WHEN** a held state with a trace, a start's span, a start asking since a time and two open waits is written and read back
 - **THEN** it reads the same, and one with none of them is written with no key for them (core.16)
 
+### Requirement: A statechart place's engine state is in its one document
+
+A place of a statechart kind SHALL keep, in its one document written by
+compare-and-set, the engine's state of its statechart, each region's
+state and when it entered it, its counters, the answers it applied and
+what its states set aside; each answer given with who gave it and when;
+and each stage's entry recorded and how many times it was sent back (74,
+75, 103, 176, core.16).
+
+#### Scenario: A restart between two settles
+
+- **WHEN** a statechart place's stage has recorded its sessions and the host restarts before the next settle
+- **THEN** the next settle reads the same engine state, starts no session twice and performs no effect already proven (74, 76, core.17)
+
+### Requirement: The held document keeps no launch's or end's fact
+
+A place's held document SHALL hold none of the place's name, branch, base, repository, the spelling of its kind's identity, its launch's time, why its work is over, and its landed commit. flume's store SHALL hold them, as the acts that make them commit them, and no fact SHALL live in both.
+
+#### Scenario: A written document
+
+- **WHEN** the test `a_written_document_holds_no_launch_or_end` writes a landed place's held state through the state directory's store profile
+- **THEN** the file holds none of those facts, and holds the place's phase, stages, ends, submission and settings
+
+#### Scenario: The store seam's scenarios
+
+- **WHEN** the store seam's scenario of a write then a read runs over the fake store and over the state directory's profile
+- **THEN** each reads back the document's form of the state it wrote
+
+### Requirement: Each read joins the document with the store
+
+Each read of a place SHALL join its document with the place's launch and end in flume's store, by its trace's id, and SHALL give the place whole. A document whose place the store holds no launch of, or whose phase is over while the store holds no end of the place, SHALL read as no place.
+
+#### Scenario: A read joined
+
+- **WHEN** the core's unit test `a_read_joins_the_document_with_the_store` reads, through the join, a landed place's document whose launch and end the fake drive store holds
+- **THEN** the place reads with its name, branch, base, repository, kind identity, launch time, and its phase over and landed with its commit, as the store holds them
+
+#### Scenario: A document the store does not hold
+
+- **WHEN** the core's unit test `a_document_the_store_lacks_reads_as_no_place` reads, through the join, a document whose place the fake drive store holds no launch of, and an over document whose place it holds no end of
+- **THEN** neither reads, alone or among every place
+
+### Requirement: A held state joined once while its document and its facts stand
+
+The core SHALL keep the held state each join gave, with its document and the facts it was filled from, in one memory that every core of flume host shares. It SHALL read the facts from flume's store at each read, and SHALL give the kept state only where the document is the one kept and the facts equal those kept. It SHALL NOT keep a join that gives no state (`a-read-document-gives-no-fact-of-flumes-store-before-its-join`).
+
+#### Scenario: Two cores of one memory
+
+- **WHEN** the core's unit test `a_place_that_stands_as_it_did_is_joined_once_for_every_core` reads a place through two joins that share one memory, its document and its facts as they stood
+- **THEN** both give one state, joined once, and a write of the place is in the next read
+
+#### Scenario: The store moves under an unchanged document
+
+- **WHEN** the core's unit tests `a_run_and_its_end_in_the_store_are_in_the_next_read_of_an_unchanged_document` and `a_places_end_in_the_store_is_in_the_next_read_of_an_unchanged_document` commit a run, a run's end and a place's end to the store, the document unchanged
+- **THEN** the next read gives each, among them a place whose join gave no state before
+
 ### Requirement: A kept held state is never changed
 
 An act that changes a held state it read SHALL change its own copy, and never the kept one.
@@ -117,6 +208,38 @@ An act that changes a held state it read SHALL change its own copy, and never th
 
 - **WHEN** the core's unit test `a_change_to_a_state_read_leaves_the_kept_one_as_it_was` changes the state a read gave
 - **THEN** the next read gives the state as it was
+
+### Requirement: The held document keeps no run's count or end
+
+A place's held document SHALL hold no stage's count of starts, and no outcome or time of an end of a run whose outcome is `delivered`, `ended-short`, `finished`, `lost` or `never-begun`. flume's store SHALL hold them, as the acts that make them commit them. A stuck end, and the ends of a submission, a stall, a drop and a done, SHALL stay whole in the document.
+
+#### Scenario: A written document with runs
+
+- **WHEN** the test `a_written_document_holds_no_run_or_its_end` writes, through the state directory's store profile, a place's held state whose code stage delivered at its second run, and whose verify stage is stuck
+- **THEN** the file holds no count of the code stage's starts and no outcome or time of its end, and holds the stuck end whole
+
+### Requirement: A read document gives no fact of the store's before its join
+
+A place's document, as the store seam reads it, SHALL be a type of its own and no held state. It SHALL hold no count of a stage's starts, no outcome or time of a run's end, and none of the launch's facts or the place's end: each absent, and none a blank. It SHALL give each end of a run by its stage and start alone. A held state SHALL be read from it only by its join, which fills each fact from flume's store.
+
+#### Scenario: A document read alone
+
+- **WHEN** the test `the_documents_form_holds_no_run_or_its_end` reads the document of a held state whose code stage stopped short and then delivered, and whose verify stage is stuck
+- **THEN** the document gives the code stage's two ends of runs by their stage and start alone, and its join with the facts it lacks gives the state whole
+
+### Requirement: Each read joins a stage's runs from the store
+
+Each read of a place SHALL give each stage's count of starts as the number of its runs in flume's store, and SHALL fill each run's end in the document with its outcome and time from the store, pairing the document's ends of a stage and run with the store's ends of that run, in order. A document that holds an end of a run that the store holds no end for SHALL read as no place.
+
+#### Scenario: A read joins a stage's runs
+
+- **WHEN** the core's unit test `a_read_joins_a_stages_runs_from_the_store` reads, through the join, a document whose code stage stopped short twice in its first run and delivered in its second, its runs and their ends in the fake drive store
+- **THEN** the code stage reads with two starts, and its three ends read with their outcomes and times as the store holds them, in order
+
+#### Scenario: An end the store lacks
+
+- **WHEN** the core's unit test `a_document_with_an_end_the_store_lacks_reads_as_no_place` reads, through the join, a document whose code stage's end the fake drive store holds no end of
+- **THEN** the place does not read, alone or among every place
 
 ### Requirement: A retry ends what its stage's last start left in its pane
 
@@ -144,30 +267,3 @@ wait for it (31, 49, 77).
 
 - **WHEN** the engine scenario `restart: under a terminal that holds no agent, an exited start leaves nothing in its pane, and an unforced retry opens the next start` ends the agent of a begun code, a begun talk and a starting talk under a fake terminal that holds no agent, settles, and retries each unforced
 - **THEN** no stage's end says an agent was left in its pane, and each retry is taken and opens the next start, closing nothing (31, 49, 77)
-
-### Requirement: A write decided on a moved version is decided again
-
-Each write of a place SHALL name the version of the state that it was decided on, the count of the place's events. A write refused because the version moved SHALL be read and decided again, so two acts on one place leave it as one or the other would have (75, 103).
-
-#### Scenario: Two acts on one place at once
-
-- **WHEN** a stop and a retry act on one place at once over one fake store
-- **THEN** the place ends as one of them alone would leave it, with at most one agent (75, 30)
-
-### Requirement: A statechart place's engine state reads back from its events
-
-A place of a statechart kind SHALL read, from its events, the engine's state of its statechart, each region's state and when it entered it, its counters, the answers it applied and what its states set aside; each answer given with who gave it and when; and each stage's entry and how many times it was sent back (74, 75, 103, 176, core.16).
-
-#### Scenario: A restart between two settles
-
-- **WHEN** a statechart place's stage has recorded its sessions and the host restarts before the next settle
-- **THEN** the next settle reads the same engine state, starts no session twice and performs no effect already proven (74, 76, core.17)
-
-### Requirement: A launch gives the place its trace
-
-A launch SHALL name the place's trace and its place's span, the ids from the host's source of secrets, and the place's span SHALL go once: a dropped or done place's at its end, a landed place's once the place is gone. The launch's time SHALL be its `PlaceLaunched`'s (217; core.16, core.17).
-
-#### Scenario: A launch names the trace
-
-- **WHEN** a place is launched over the fakes
-- **THEN** the place holds a trace of 32 hex digits and a place's span of 16 and the time of its `PlaceLaunched`, and every later read gives the same (217)

@@ -5,6 +5,30 @@ How flume launches a kind again for the notes the person sent on what a place of
 
 ## Requirements
 
+### Requirement: A launch that names an origin keeps it on the host
+
+A launch that names a claims origin SHALL keep it in its drive's notes, a document of the host's own, with what launching the kind again needs: the claims profile, the repository's folder, the place, its kind and any declaration its launch carried, its name, base, priority, recipients and intent, and no stream. The entry SHALL stay after the place is tidied. A later launch that names the same origin SHALL replace it.
+
+#### Scenario: An origin kept after the tidy
+
+- **WHEN** `study--cache` is launched in `acme` on `main` in the stream `east` at priority 3 with the recipient `ops`, the fake claim store naming its origin `elaboration:acme/study--cache`, and the place is later dropped and tidied
+- **THEN** the drive's notes hold `elaboration:acme/study--cache` with the claims profile, the repository's folder, the place, `study`, `cache`, `main`, 3 and `ops`, and no stream
+
+#### Scenario: A later place of the same origin
+
+- **WHEN** a second `study--cache` is launched after the first was tidied, on the base `trial`, and the fake claim store names the same origin
+- **THEN** the drive's notes hold the origin once, with the second place and `trial`
+
+#### Scenario: A kind that proposes nothing
+
+- **WHEN** a kind none of whose stages proposes is launched
+- **THEN** the drive's notes hold nothing for it, and the fake claim store records no call
+
+#### Scenario: An origin an earlier release kept with its stream
+
+- **WHEN** the unit test `a_drives_notes_and_a_places_notes_of_round_trip` reads a drive's notes whose origin holds `stream = "east"`, as an earlier release wrote it, and writes them again
+- **THEN** the origin reads with each other field as written, and the notes written hold no `stream`
+
 ### Requirement: The watch keeps the origins of the places held before
 
 Before it reads the sends, each watch's settle SHALL keep in its drive's notes the origin of each held place that names one and has no entry there, as a launch keeps it.
@@ -153,31 +177,3 @@ Status SHALL give, for each drive whose notes keep an origin, the position of ea
 
 - **WHEN** `study--cache-notes-3712` runs
 - **THEN** status gives it launched for 2 notes sent in entry 3712 on what `study--cache` proposed under `elaboration:acme/study--cache`
-
-### Requirement: A launch for notes waits while the merge queue cannot be read
-
-A launch for notes that is refused since the merge queue could not be read, or since the host's fetcher refused the head of its base or the record of the repository's default branch, SHALL stay owed and be asked again at each settle, and flume's log SHALL say once that it waits, naming the new place and the entry.
-
-#### Scenario: The merge queue away
-
-- **WHEN** ada's send in entry 3712 is read while the merge queue cannot be read, three settles run before it can, and three more while the fetcher refuses the head of `main`
-- **THEN** the launch stays owed and is not held refused, the log names it once, and the next settle launches `study--cache-notes-3712`
-
-### Requirement: A launch that names an origin records it on the host
-
-A launch that names a claims origin SHALL keep it in its drive's notes, events of the store of the host, with what launching the kind again needs: the claims profile, the repository's folder, the place, its kind and any declaration its launch carried, its name, base, priority, recipients and intent, and no stream. The entry SHALL stay after the place is tidied. A later launch that names the same origin SHALL replace it.
-
-#### Scenario: An origin kept after the tidy
-
-- **WHEN** `study--cache` is launched in `acme` on `main` in the stream `east` at priority 3 with the recipient `ops`, the fake claim store naming its origin `elaboration:acme/study--cache`, and the place is later dropped and tidied
-- **THEN** the drive's notes hold `elaboration:acme/study--cache` with the claims profile, the repository's folder, the place, `study`, `cache`, `main`, 3 and `ops`, and no stream
-
-#### Scenario: A later place of the same origin
-
-- **WHEN** a second `study--cache` is launched after the first was tidied, on the base `trial`, and the fake claim store names the same origin
-- **THEN** the drive's notes hold the origin once, with the second place and `trial`
-
-#### Scenario: A kind that delivers no claims
-
-- **WHEN** a kind none of whose stages delivers claims is launched
-- **THEN** the drive's notes keep its origin, since its agent can propose

@@ -404,7 +404,12 @@ as, and ignored (4, 23, 84; weir 57; weir record 0005; core.4).
 
 ### Requirement: A base place's launch resolves the landing fix the profile reads
 
-A base place launched under a kind the kinds profile read SHALL resolve the landing fix its kind names as a launch's whole identity resolves, at the version the identity names, and hold it with where it came from; a landing fix that resolves to no kind SHALL refuse the launch, naming it, before the merge queue opens anything (4, 21, 23, 154, 203; core.8, core.34).
+A base place launched under a kind the kinds profile read SHALL resolve
+the landing fix its kind names as a launch's whole identity resolves,
+at the version the identity names, and hold it with where it came from;
+a landing fix that resolves to no kind SHALL refuse the launch, naming
+it, before the merge queue opens anything (4, 21, 23, 154, 203; core.8,
+core.34).
 
 #### Scenario: The landing fix held through the profile
 
@@ -414,7 +419,7 @@ A base place launched under a kind the kinds profile read SHALL resolve the land
 #### Scenario: A landing fix at a version the repository does not declare
 
 - **WHEN** the scratch repository's `train` gives `landing_fix = "repo/mend@2"` while it declares `mend` at version 1, and `train--spring` is launched on `main`
-- **THEN** the launch is refused naming `repo/mend@2` and that the repository declares `mend` at version 1, the fake merge queue logs no open, and no place of it stands on the host (4, 154; core.8, core.34)
+- **THEN** the launch is refused naming `repo/mend@2` and that the repository declares `mend` at version 1, the fake merge queue logs no open, and the store holds no document of the place (4, 154; core.8, core.34)
 
 ### Requirement: A stage's hibernate read through weir's crate
 
@@ -675,6 +680,30 @@ A declaration's agents table, a kind's, a stage's, or a repository's for every k
 
 - **WHEN** a package's kind declares a stage whose `agents` entry gives `drive_variables = ["TOOL_DRIVE"]`
 - **THEN** a launch of that kind is refused naming the stage's `drive_variables`, and nothing is made
+
+### Requirement: A stage's proposes read through weir's crate
+
+The kinds profile SHALL read the kinds of claims a stage proposes from weir-kinds' `Stage`'s `proposes` alone, at the revision the tree pins, in the order written. A stage that leaves it out or declares it empty SHALL propose nothing, a held state written before SHALL read none, and flume's own kinds SHALL propose nothing (`flume-defines-no-field-of-the-kind-format`).
+
+#### Scenario: A stage that proposes read
+
+- **WHEN** a scratch repository's declaration gives its conversation stage `conclude` `proposes = ["narrative", "decision"]`, its stage `review` `proposes = []`, and its stage `gather` no `proposes`
+- **THEN** the kind is read with conclude proposing `narrative` then `decision`, and review and gather proposing nothing
+
+#### Scenario: A proposes weir refuses
+
+- **WHEN** a scratch repository's declaration gives a stage `proposes = "decision"`
+- **THEN** a launch of its kind is refused naming the stage's field `proposes`, and nothing is made
+
+#### Scenario: flume's own kinds propose nothing
+
+- **WHEN** each of flume's own kinds is read
+- **THEN** none of its stages proposes
+
+#### Scenario: A stage held before
+
+- **WHEN** a held state written before this change, its stages with no `proposes`, is read
+- **THEN** each of its stages proposes nothing, and written again it reads the same
 
 ### Requirement: The binding names a claims profile
 
@@ -1020,22 +1049,3 @@ change SHALL run change@13.
 
 - **WHEN** a change named with no version is launched by a flume that holds change@1 to change@13, in a repository that locks nothing
 - **THEN** status names `flume/change@13`, each session of its propose, apply and verify passes `full` from its kind, and change@13 hashes to the hash its release records
-
-### Requirement: What a stage proposes is read through weir's crate
-
-The kinds profile SHALL read that a stage proposes from the deliverable `claims` of weir-kinds' `Stage` alone, and its `policy` from that `Stage` too, at the revision the tree pins. A stage that does not deliver `claims` SHALL propose nothing, and flume's own kinds SHALL propose nothing (`flume-defines-no-field-of-the-kind-format`).
-
-#### Scenario: A stage's policy read
-
-- **WHEN** a scratch repository's declaration gives its stage `gather` `deliverables = ["commits"]` and no `policy`, its stage `review` `deliverables = ["claims"]` and `policy = "manual"`, and its stage `conclude` `policy = "manual"` and no deliverable
-- **THEN** the kind is read with gather `auto` and review and conclude `manual`, and review alone proposes
-
-#### Scenario: A policy weir refuses
-
-- **WHEN** a scratch repository's declaration gives a stage `policy = "sometimes"`
-- **THEN** a launch of its kind is refused naming the stage's field `policy`, and nothing is made
-
-#### Scenario: flume's own kinds propose nothing
-
-- **WHEN** each of flume's own kinds is read
-- **THEN** none of its stages proposes

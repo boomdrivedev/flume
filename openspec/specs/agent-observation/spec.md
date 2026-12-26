@@ -102,6 +102,15 @@ No process that carries a start's secret SHALL keep its start living: a start wh
 - **WHEN** the engine scenario `observations: a process left with the secret keeps no start living` has the fake terminal send a begun fix's agent's exit while the fake host holds a process carrying its start's secret
 - **THEN** the next settle observes the start exited, closes the stage lost and frees its room, and ends the start's hold, naming that process
 
+### Requirement: A start written before reads its live flag once
+
+A start's record written with a `live` flag SHALL read it once: a live start as named by its terminal with no observation, which the next settle observes, and one not live as exited, read from a record written before. Its record SHALL be written back with no `live` flag (`flumes-record-of-an-agent-follows-what-it-reads-of-the-agent-now`).
+
+#### Scenario: Records written with the flag
+
+- **WHEN** the unit test `a_start_written_with_a_live_flag_reads_its_observation` reads a start written with `"live": true` and one with `"live": false`, and writes each back
+- **THEN** the first reads named with no observation, the second named and exited from a record written before, and neither written back holds `live`
+
 ### Requirement: A start begun before the host booted is exited by the reboot
 
 A start whose terminal named its agent, whose record holds no exit, and that began before the host's last boot SHALL be observed exited, with the why `rebooted`, whatever its terminal answers for its identity, and no watch SHALL be armed for it. A host that gives no boot time SHALL leave the observation to the start's watch (`flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages`, `one-observation-says-whether-a-starts-agent-lives`).

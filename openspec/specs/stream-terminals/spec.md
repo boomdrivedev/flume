@@ -30,6 +30,24 @@ one (105, 143, 190).
 - **WHEN** neither the fake host nor its stream `work` names a multiplexer, and a fix is launched on `work`
 - **THEN** its agent opens in the terminal the host's reader names for neither, from `neither` (105, 190)
 
+### Requirement: An agent stays in the terminal it opened in
+
+Every call on an agent after its open, a send, a state, a screen, an
+answer and a close, SHALL go to the terminal its start recorded, a start
+recording none going to the host's; a stream's multiplexer changed
+between starts SHALL leave a live agent where it opened and open the
+next start in the new one (32, 107, 190).
+
+#### Scenario: A multiplexer changed while a change runs
+
+- **WHEN** a change on `trial` runs its construct stage in `other`, and the fake host's `trial` is then set to the multiplexer `fake`
+- **THEN** the construct agent's state, its tell and its end are read and sent through `other`, and the code stage opens in `fake` (190, S91)
+
+#### Scenario: A start written before
+
+- **WHEN** a place's held state written before holds a start with no terminal, its agent live
+- **THEN** its agent is read and closed through the host's terminal, and status gives its terminal as the host's (190)
+
 ### Requirement: A place is tidied in each terminal its agents opened in
 
 A place's tidy SHALL ask tidy of each distinct terminal its starts
@@ -130,17 +148,3 @@ the app is no client of the session's server (186, 187, C.5).
 
 - **WHEN** the host's `[streams.trial]` gives `multiplexer = "rex"` and `view = "app"`, and `flume open trial` is run through the binary with no app a client of trial's server
 - **THEN** it is refused naming `<state>/terminal/rex/trial.sock` and the Rex app's Remote Hosts, trial's server runs, and no place's held state is written (186, 187, C.5)
-
-### Requirement: An agent stays in the terminal that its start recorded
-
-Every call on an agent after its open, a send, a state, a screen, an answer and a close, SHALL go to the terminal its start recorded, a start recording none going to the host's; a stream's multiplexer changed between starts SHALL leave a live agent where it opened and open the next start in the new one (32, 107, 190).
-
-#### Scenario: A multiplexer changed while a change runs
-
-- **WHEN** a change on `trial` runs its construct stage in `other`, and the fake host's `trial` is then set to the multiplexer `fake`
-- **THEN** the construct agent's state, its tell and its end are read and sent through `other`, and the code stage opens in `fake` (190, S91)
-
-#### Scenario: A start that records no terminal
-
-- **WHEN** a place holds a start that records no terminal, its agent live
-- **THEN** its agent is read and closed through the host's terminal, and status gives its terminal as the host's (190)
