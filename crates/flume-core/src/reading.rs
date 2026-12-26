@@ -748,7 +748,8 @@ impl Engine {
     /// What a stuck, lost or never-begun end carries: the agent's last
     /// words, the newest commits on the place's branch since the start with
     /// the count of all of them, for a prompt never begun what the terminal
-    /// shows of the agent, and a repetition's task group.
+    /// shows of the agent, and a repetition's task group. A head that cannot
+    /// be read is none, never the start's.
     pub(crate) fn read_out(
         &self,
         held: &HeldState,
@@ -756,10 +757,7 @@ impl Engine {
         never_begun: bool,
     ) -> StageEnd {
         let place = &held.place;
-        let head = self
-            .history
-            .head(&place.repository, &place.branch)
-            .or_else(|| Some(start.start_head.clone()).filter(|head| !head.is_unread()));
+        let head = self.history.head(&place.repository, &place.branch);
         let since = place.counts_from(&start.start_head);
         let mut commits = head.as_ref().map_or_else(Vec::new, |head| {
             self.history.commits_since(&place.repository, head, since)

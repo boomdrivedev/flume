@@ -697,6 +697,21 @@ fn a_place_with_no_branch_reads_no_head() {
     let engine = world.engine();
     let mut held = world.store.held(&id).expect("the place");
     held.place.branch = String::new();
-    let bound = engine.bound(&held.place).ok().expect("its seams");
+    let Ok(bound) = engine.bound(&held.place) else {
+        panic!("no seams");
+    };
     assert!(engine.facts(&held, &bound, Some(0)).head.is_unread());
+}
+
+/// A stuck, lost or never-begun end whose head cannot be read names none,
+/// and never the head that its start began from.
+#[test]
+fn a_run_that_ends_with_its_head_unread_names_no_head() {
+    let world = World::new();
+    let mut held = at_work(&world);
+    held.place.branch = "a/branch-that-is-not-read".into();
+    let start = held.stages[0].start.clone().expect("the start");
+    assert!(!start.start_head.is_unread());
+    let end = world.engine().read_out(&held, &start, true);
+    assert_eq!((end.head, end.commit_count), (None, 0));
 }
