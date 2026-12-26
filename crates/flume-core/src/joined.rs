@@ -7,6 +7,7 @@
 //! a-hosts-own-bookkeeping-stays-apart-from-every-drive).
 
 use crate::machine::changes;
+use crate::machine::closing::Closing;
 use crate::machine::computer::{self, Documents};
 use crate::machine::materials::{self, Material};
 use crate::machine::state::{OpenAct, PlaceState, Reads};
@@ -121,6 +122,8 @@ pub struct HeldStates {
     began: Mutex<BTreeMap<String, BTreeSet<String>>>,
     /// The opens whose opener is done and which no store holds an end of.
     left: Mutex<Vec<LeftOpen>>,
+    /// The ends of closes of agents that no store took, by their places.
+    closes: Mutex<Vec<(PlaceId, Closing)>>,
     /// Each place that did not read as flume's log last said it, and why.
     unread: Mutex<BTreeMap<String, String>>,
     /// The secrets of the starts of every place.
@@ -1188,6 +1191,21 @@ impl Joined {
         Ok(())
     }
 
+    /// Keeps `closing`, the end of a close of an agent of `place` that no
+    /// store took, for the place's next settle to say again.
+    pub(crate) fn owes_close(&self, place: &PlaceId, closing: Closing) {
+        let owed = self.kept.closes.lock();
+        let mut owed = owed.unwrap_or_else(PoisonError::into_inner);
+        owed.push((place.clone(), closing));
+    }
+
+    /// The ends of closes that `place` still owes its store, each once.
+    pub(crate) fn closes_owed(&self, place: &PlaceId) -> Vec<Closing> {
+        let owed = self.kept.closes.lock();
+        let mut owed = owed.unwrap_or_else(PoisonError::into_inner);
+        let (of_place, rest): (Vec<_>, Vec<_>) = owed.drain(..).partition(|(at, _)| at == place);
+        *owed = rest;
+        of_place.into_iter().map(|(_, closing)| closing).collect()
     }
 
     pub fn folder(&self, place: &PlaceId) -> String {

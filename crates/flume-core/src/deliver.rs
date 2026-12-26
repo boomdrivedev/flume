@@ -457,7 +457,7 @@ impl Engine {
         let reading = self.read_agent(id, &start);
         if self.quiet_or_bare(&start, &reading) {
             if self.close_agent(id, &start).is_err() {
-                return true;
+                return false;
             }
             self.ask(
                 id,

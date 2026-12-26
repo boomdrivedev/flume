@@ -65,20 +65,28 @@ pub(crate) fn not_ended(identity: &Identity, reason: &str) -> String {
 }
 
 impl Engine {
-    /// Closes the agent of `start` as an act of its place. A command's run
-    /// that already stopped has ended, whatever its terminal answers. Or why
+    /// Closes the agent of `start` as an act of its place. One that already
+    /// stopped has ended, whatever its terminal answers. Or why
     /// the agent did not end, which the place records as a failure
     /// (flume-never-ends-an-agent-that-is-not-quiet-unless-forced). Where the
-    /// act's start cannot be recorded, the terminal is not asked.
+    /// act's start cannot be recorded, the terminal is not asked and flume's
+    /// log says why. An end that the store does not take is said again at the
+    /// place's next settle.
     pub(crate) fn close_agent(&self, place: &PlaceId, start: &StartHeld) -> Result<(), String> {
         let identity = start.identity.clone();
         let begins = Closing::Begins {
             identity: identity.clone(),
         };
-        self.told(place, Asks::Closing(begins))?;
+        let begun = self
+            .told(place, Asks::Closing(begins))
+            .and_then(|told| told.ok_or_else(|| format!("no place {place} stands on this host")));
+        if let Err(why) = begun {
+            self.log(&format!("the agent {identity} was not closed: {why}"));
+            return Err(why);
+        }
         let agent = self.agent_on(start);
         let refused = match agent.close() {
-            Closed::Refused { .. } if start.command && agent.state() == AgentState::Stopped => None,
+            Closed::Refused { .. } if agent.state() == AgentState::Stopped => None,
             Closed::Refused { reason } => Some(reason),
             _ => None,
         };
@@ -86,10 +94,24 @@ impl Engine {
             refused: refused.as_deref().map(|why| not_ended(&identity, why)),
             identity,
         };
-        if let Err(why) = self.told(place, Asks::Closing(came)) {
-            self.log(&why);
-        }
+        self.closed(place, came);
         refused.map_or(Ok(()), Err)
+    }
+
+    /// Records `came`, how a close of the place ended, or keeps it for the
+    /// place's next settle where the store does not take it.
+    fn closed(&self, place: &PlaceId, came: Closing) {
+        if let Err(why) = self.told(place, Asks::Closing(came.clone())) {
+            self.log(&why);
+            self.store.owes_close(place, came);
+        }
+    }
+
+    /// Records the end of each close of the place that its store did not take.
+    pub(crate) fn end_closes_owed(&self, place: &PlaceId) {
+        for came in self.store.closes_owed(place) {
+            self.closed(place, came);
+        }
     }
 
     /// Looks what became of `act` of the place `id`, which an earlier run of

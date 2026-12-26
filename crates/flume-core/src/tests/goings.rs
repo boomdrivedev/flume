@@ -1,4 +1,4 @@
-//! What a launch that is refused may touch: its own place alone.
+//! What a launch that is refused and a close may touch: their own place alone.
 
 use crate::telemetry::tests::{held, World};
 use flume_seams::{HeldState, Phase, PlaceId, TraceHeld};
@@ -41,4 +41,19 @@ fn a_refused_launch_leaves_the_next_place_at_its_path() {
     assert_eq!(said, "the forge is closed");
     let id = engine.store.registered_at(place).expect("the registry");
     assert_eq!(id, None, "who stands once it is refused itself");
+}
+
+/// A close of an agent of a place that this computer does not hold asks no
+/// terminal, since nothing could say that it began.
+#[test]
+fn an_agent_of_no_place_is_not_closed() {
+    let world = World::new();
+    let place = world.launch("one");
+    let held = world.store.held(&place).expect("the place");
+    let start = held.stages[0].start.clone().expect("its start");
+    let nowhere = PlaceId::new("/home/someone/nowhere");
+    let closed = world.engine().close_agent(&nowhere, &start);
+    let why = closed.expect_err("the close of no place");
+    assert!(why.contains("no place"), "{why}");
+    assert_eq!(world.terminal.log.count("close"), 0, "the closes asked");
 }

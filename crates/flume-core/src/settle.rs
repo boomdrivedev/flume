@@ -531,6 +531,7 @@ impl Engine {
         let mut ticked = false;
         self.hand_batches(Some(id));
         self.end_left_opens(id);
+        self.end_closes_owed(id);
         // The record follows what each live start's watch heard, each exit
         // no step still reads among it, before any step reads the record
         // (flumes-record-of-an-agent-follows-what-it-reads-of-the-agent-now).

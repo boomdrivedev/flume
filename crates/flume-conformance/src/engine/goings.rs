@@ -17,6 +17,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_removals_end_that_the_store_refuses,
         },
         Scenario {
+            name: "goings: a close whose end the store refuses is recorded as it was at the next settle",
+            cites: &["77", "31"],
+            run: a_closes_end_that_the_store_refuses,
+        },
+        Scenario {
             name: "goings: a place whose records do not read is named by status and holds back no other",
             cites: &["77"],
             run: a_place_whose_records_do_not_read,
@@ -71,6 +76,25 @@ fn a_removals_end_that_the_store_refuses(_: &()) -> Outcome {
     );
     let of = world.engine().places_of_drive(LOCAL_DRIVE)?;
     ensure_eq!(of, Vec::<String>::new(), "the places registered after");
+    Ok(())
+}
+
+fn a_closes_end_that_the_store_refuses(_: &()) -> Outcome {
+    let world = World::new();
+    let id = world.begun("build", Some(Deliverable::Commits), "one")?;
+    world.drive.refuse_holding("v10.ActEnded", Some(FULL));
+    world.engine().stop(&id, true);
+    ensure_eq!(world.terminal.log.count("close"), 1, "the agents closed");
+    ensure_eq!(outcomes(&world, "close_agent"), vec![None], "the closes");
+
+    world.drive.refuse_holding("v10.ActEnded", None);
+    world.settle(&id);
+    ensure_eq!(
+        outcomes(&world, "close_agent"),
+        vec![Some("done".to_string())],
+        "the closes once the store takes their ends"
+    );
+    ensure_eq!(world.terminal.log.count("close"), 1, "the closes asked");
     Ok(())
 }
 

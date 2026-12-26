@@ -122,7 +122,9 @@ impl Engine {
         // and no quiet to wait for
         // (a-caller-stops-or-retries-a-command-with-no-force).
         if start.command {
-            let _ = self.close_agent(id, &start);
+            if self.close_agent(id, &start).is_err() {
+                return false;
+            }
             self.end_start(id, &start.identity, StartEnds::Stopped, None);
             return true;
         }

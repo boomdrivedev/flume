@@ -59,6 +59,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: no_act_goes_past_it,
         },
         Scenario {
+            name: "late opens: a late agent that refuses its end is asked once a settle",
+            cites: &["31", "77"],
+            run: a_late_agent_that_refuses_its_end,
+        },
+        Scenario {
             name: "late opens: a retry ends a late agent only once quiet or forced",
             cites: &["49", "31"],
             run: a_retry_beside_a_late_agent,
@@ -793,6 +798,26 @@ fn said_once(world: &World, one: &PlaceId) -> Result<String, String> {
     ensure_eq!(world.terminal.log.count("close"), 0, "the agents closed");
     ensure_eq!(world.queue_running(), 1, "the agents running");
     Ok(outlives_notices(world).remove(0))
+}
+
+fn a_late_agent_that_refuses_its_end(_: &()) -> Outcome {
+    let world = World::new();
+    world.terminal.add_session("ops", AgentState::Waiting);
+    let (one, code) = unanswered_fix(&world);
+    world.terminal.came_up(&code, AgentState::Working);
+    world.agent.set_started(&code, Reading::Yes);
+    settles_all(&world, 1);
+    world.terminal.refuse_close(&code);
+    world.terminal.set_state(&code, AgentState::Waiting);
+    for settles in 1..=2 {
+        world.settle(&one);
+        ensure_eq!(
+            world.terminal.log.count("close"),
+            settles,
+            "the closes asked"
+        );
+    }
+    Ok(())
 }
 
 fn a_late_agent_that_never_goes_quiet(_: &()) -> Outcome {
