@@ -355,14 +355,19 @@ struct Registered {
 
 impl Registered {
     /// Whether a stop cut its launch off between the two stores: its drive's
-    /// store holds none of its `events`, and this computer's own holds those
-    /// of one write alone, the launch's. A place that did more stands,
+    /// store holds none of its `events`, and this computer's own holds, since
+    /// it last let go of the place, those of one write alone, the launch's. A
+    /// refused launch asked again under the same id registers it anew. A place that did more stands,
     /// though its drive's store shows nothing of it now, as one does that
     /// another attachment opened.
     fn cut(&self, events: &[Event]) -> bool {
+        let gone =
+            |record: &host_store::Event| matches!(record, host_store::Event::PlaceUnregistered(_));
         let causes: BTreeSet<_> = self
             .records
             .iter()
+            .rev()
+            .take_while(|record| !gone(record))
             .map(|record| record.args()["cause"].to_string())
             .collect();
         events.is_empty() && causes.len() <= 1

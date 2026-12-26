@@ -432,22 +432,25 @@ impl Engine {
                         return Ok(());
                     }
                 };
-                let ended = if launched {
-                    String::new()
-                } else {
+                if !launched {
                     if let Err(why) = self.registers_refused(of, offer, place) {
                         let words = format!("{words}; {why}").replace('\n', " ");
                         decided.left.push((lease.launch, lease.number, words));
                         return Ok(());
                     }
-                    match drive.commit(&self.refused_take(of, offer, place, &lease, &words)) {
-                        Ok(_) => String::new(),
-                        Err(why) => {
-                            format!("; flume's store {} refused its end: {why}", drive.id())
-                        }
+                    // A take whose end does not stand is not refused: a later
+                    // look decides it again.
+                    let refused = self.refused_take(of, offer, place, &lease, &words);
+                    if let Err(why) = drive.commit(&refused) {
+                        let store = drive.id();
+                        let words =
+                            format!("{words}; flume's store {store} refused its end: {why}");
+                        let words = words.replace('\n', " ");
+                        decided.left.push((lease.launch, lease.number, words));
+                        return Ok(());
                     }
-                };
-                let line = format!("{words}{ended}").replace('\n', " ");
+                }
+                let line = words.replace('\n', " ");
                 self.log(&format!(
                     "flume refused the launch of lease {} of the launch {} as the place {place}: {line}",
                     lease.number, lease.launch

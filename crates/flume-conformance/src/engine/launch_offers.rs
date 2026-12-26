@@ -118,6 +118,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_launch_refused_after_its_take_ends_refused,
         },
         Scenario {
+            name: "launch offers: a take whose launch or refused end the drive refuses is left, and decided once the drive takes writes",
+            cites: &["77"],
+            run: a_take_that_the_drive_refuses_is_decided_later,
+        },
+        Scenario {
             name: "launch offers: a_renewal_moves_the_leases_expiry: an offer at the place's lease's number with a later expiry lets its next stage start once the first expiry is past, and the host commits no renewal of its own",
             cites: &["102"],
             run: a_renewal_moves_the_leases_expiry,
@@ -865,6 +870,52 @@ fn the_store_gives_every_writers_takes(_: &()) -> Outcome {
 fn a_launch_refused_after_its_take_ends_refused(_: &()) -> Outcome {
     a_refused_take_ends_refused(Some("work"), 4, "work")?;
     a_refused_take_ends_refused(None, 2, "atlas")
+}
+
+/// A take whose launch the drive refuses twice, and a take refused for good
+/// whose end the drive refuses: each is left as it is, nobody is told that it
+/// was refused, and the next look after the drive takes writes decides it.
+fn a_take_that_the_drive_refuses_is_decided_later(_: &()) -> Outcome {
+    for (gone, name) in [(false, "launched"), (true, "refused")] {
+        let world = World::new();
+        shared(&world, "work", None, &[]);
+        world.keep_clone();
+        holds(&world, "acme", "/kinds/acme", &[("review", 1, '1')]);
+        host_locks(&world, vec![entry("acme", "review", 1, &hash_of('1'))]);
+        let store = world.offers_drive();
+        store.hold_settling();
+        store.commit_as_another_host(&[Offer {
+            kind: "acme/review@1".into(),
+            ..Offer::new("launch-a", 1, half_an_hour(&world))
+        }
+        .event()]);
+        world.decide_offers()?;
+        if gone {
+            world.host.remove_source("acme");
+        }
+        store.settle();
+        store.refuse_every(Some("the disk is full"));
+        for look in ["the first look", "the second look"] {
+            let decided = world.decide_offers()?;
+            ensure_eq!(
+                (
+                    decided.refused.len(),
+                    decided.launched.len(),
+                    decided.left.len()
+                ),
+                (0, 0, 1),
+                format!("{name}, {look}: {decided:?}")
+            );
+        }
+        store.refuse_every(None);
+        let decided = world.decide_offers()?;
+        ensure_eq!(
+            (decided.launched.len(), decided.refused.len()),
+            (usize::from(!gone), usize::from(gone)),
+            format!("{name}, once the drive takes writes: {decided:?}")
+        );
+    }
+    Ok(())
 }
 
 /// An offer in `stream`, or in none, at `priority`, taken in a drive named
