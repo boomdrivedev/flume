@@ -69,8 +69,8 @@ use crate::git::{ChildCall, Git, Reader, Worktree};
 use crate::host::process::Bounded;
 use crate::shell::tail;
 use flume_seams::{
-    BranchRemoved, Checkout, Holds, MakeOutcome, Moved, Place, PlaceRead, PlaceRef, Readiness,
-    ReadyStep, Removed, Revision, TakenUp,
+    BranchRemoved, Checkout, HoldEnded, Holds, MakeOutcome, Moved, Place, PlaceRead, PlaceRef,
+    Readiness, ReadyStep, Removed, Revision, TakenUp,
 };
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -310,10 +310,12 @@ impl GitWorktree {
     /// Runs `step` in the place: whether it passed, what it printed on its
     /// output and on its errors, or why it could not run. One that still runs
     /// at `ends` is ended with the processes of its own group, and no other.
+    /// A step of the place's setup is `marked` as one.
     fn run(
         &self,
         location: &str,
         step: &Step,
+        marked: bool,
         ends: Instant,
     ) -> Result<(bool, String, String), String> {
         let mut command = Command::new("bash");
@@ -328,6 +330,9 @@ impl GitWorktree {
                     .iter()
                     .map(|(name, value)| (name, value)),
             );
+        if marked {
+            command.env(crate::host::mark::SETUP, location);
+        }
         let left = ends.saturating_duration_since(Instant::now());
         let (ran, output) = crate::host::process::run_bounded_read(command, left)
             .map_err(|error| format!("{} could not run: {error}", step.name))?;
@@ -346,13 +351,13 @@ impl GitWorktree {
     /// Runs `step` in the place: the steps it gives, read from what it
     /// printed where it has a reading, else itself, passed or failed, with
     /// its words.
-    fn steps(&self, location: &str, step: &Step, ends: Instant) -> Vec<ReadyStep> {
+    fn steps(&self, location: &str, step: &Step, marked: bool, ends: Instant) -> Vec<ReadyStep> {
         let itself = |passed, words: &str| ReadyStep {
             step: step.name.clone(),
             passed,
             words: tail(words),
         };
-        match (self.run(location, step, ends), step.reading) {
+        match (self.run(location, step, marked, ends), step.reading) {
             (Err(why), _) => vec![itself(false, &why)],
             (Ok((passed, stdout, stderr)), Some(reading)) => reading(passed, &stdout, &stderr),
             (Ok((passed, stdout, stderr)), None) => {
@@ -809,9 +814,19 @@ impl Place for GitWorktree {
     /// (a-place-is-made-ready-only-by-its-merge-queues-equipping).
     fn ready(&self, place: &PlaceRef, _revision: &Revision) -> Readiness {
         let mut readiness = Readiness::default();
+        // The services spare flume host's children, so a stop leaves the steps
+        // of a setup running: they end before it is repeated.
+        if let HoldEnded::Left { words } = crate::host::hold::end_setup(&place.location) {
+            readiness.steps.push(ReadyStep {
+                step: "setup".into(),
+                passed: false,
+                words: format!("an earlier setup of the place still runs: {words}"),
+            });
+            return readiness;
+        }
         let ends = Instant::now() + self.steps_bound;
         for step in &self.data.readiness {
-            let ran = self.steps(&place.location, step, ends);
+            let ran = self.steps(&place.location, step, true, ends);
             readiness.steps.extend(ran);
             if readiness.failed().is_some() {
                 break;
@@ -871,7 +886,7 @@ impl Place for GitWorktree {
         let ends = Instant::now() + self.steps_bound;
         for step in &self.data.teardown {
             if let Some(failed) = self
-                .steps(&place.location, step, ends)
+                .steps(&place.location, step, false, ends)
                 .into_iter()
                 .find(|step| !step.passed)
             {

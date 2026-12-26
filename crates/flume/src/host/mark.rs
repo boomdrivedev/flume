@@ -14,11 +14,18 @@ use sha2::{Digest, Sha256};
 /// starts inherits: the start's mark.
 pub const MARK: &str = "FLUME_SECRET";
 
-/// What tells a start's mark: its secret, or the digest of it.
+/// The variable that every step of a place's setup carries the place's
+/// location in, which every process of the step inherits: the setup's mark.
+/// flume host finds by it what an earlier run of it left running.
+pub const SETUP: &str = "FLUME_SETUP";
+
+/// What tells a start's mark, its secret or the digest of it, or the mark of
+/// the setup of the place at a location.
 #[derive(Clone, PartialEq, Eq)]
 pub enum Mark {
     Secret(String),
     Digest(String),
+    Setup(String),
 }
 
 /// The SHA-256 digest of a start's `secret`, whole, in hex: what a record
@@ -36,10 +43,18 @@ impl Mark {
         Mark::Secret(secret.0.clone())
     }
 
-    /// Whether `value`, a process's `FLUME_SECRET`, is this mark's.
+    /// The variable that holds this mark.
+    fn variable(&self) -> &'static str {
+        match self {
+            Mark::Secret(_) | Mark::Digest(_) => MARK,
+            Mark::Setup(_) => SETUP,
+        }
+    }
+
+    /// Whether `value`, what a process's variable holds, is this mark's.
     fn is(&self, value: &str) -> bool {
         match self {
-            Mark::Secret(secret) => value == secret,
+            Mark::Secret(whole) | Mark::Setup(whole) => value == whole,
             Mark::Digest(kept) => digest(value) == *kept,
         }
     }
@@ -52,7 +67,7 @@ impl Mark {
 pub fn carries(pid: u32, mark: &Mark) -> Option<bool> {
     let environment = process::environment(pid).filter(|words| !words.is_empty())?;
     Some(environment.iter().any(|word| {
-        word.strip_prefix(MARK)
+        word.strip_prefix(mark.variable())
             .and_then(|rest| rest.strip_prefix('='))
             .is_some_and(|value| mark.is(value))
     }))

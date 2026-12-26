@@ -588,6 +588,49 @@ fn a_teardown_that_hangs_is_ended_at_its_bound() {
     assert!(matches!(profile.read(&place), PlaceRead::Live { .. }));
 }
 
+/// What a setup left running, as a stop of flume host leaves it, ends before
+/// the setup of its place is repeated, and what another place's setup left
+/// runs on.
+#[test]
+fn a_repeated_setup_ends_what_the_last_one_of_its_place_left_running() {
+    let repository = Repository::new("repeated");
+    let sleep = std::process::Command::new("sh")
+        .args(["-c", "command -v sleep"])
+        .output()
+        .expect("the sleep of the tests' path");
+    let sleep = String::from_utf8_lossy(&sleep.stdout).trim().to_string();
+    // The first setup of a place leaves a process that holds no pipe of it.
+    let leaves = format!("[ -e child ] || {{ {sleep} 300 >/dev/null 2>&1 & echo $! > child; }}");
+    let data = PlaceData {
+        readiness: vec![Step::run("toolchain", &leaves)],
+        ..PlaceData::default()
+    };
+    let profile = profile(data, &repository.scratch);
+    let places = ["one", "two"].map(|name| made(&profile, &repository, name));
+    let head = Revision::new(repository.head());
+    let children = places.each_ref().map(|place| {
+        let readiness = profile.ready(place, &head);
+        assert!(readiness.failed().is_none(), "{readiness:?}");
+        let child = std::fs::read_to_string(Path::new(&place.location).join("child"));
+        child.expect("the child's id").trim().to_string()
+    });
+    let runs = |child: &String| {
+        let kill = std::process::Command::new("kill")
+            .args(["-0", child])
+            .output();
+        kill.expect("kill runs").status.success()
+    };
+    let before = children.each_ref().map(runs);
+    let readiness = profile.ready(&places[0], &head);
+    let after = children.each_ref().map(runs);
+    for child in &children {
+        let _ = std::process::Command::new("kill").arg(child).output();
+    }
+    assert!(readiness.failed().is_none(), "{readiness:?}");
+    assert_eq!(before, [true, true], "what each first setup left");
+    assert_eq!(after, [false, true], "what runs once one was repeated");
+}
+
 #[test]
 fn s10_an_untracked_file_and_a_failed_teardown_keep_their_places() {
     let repository = Repository::new("s10");
