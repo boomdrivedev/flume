@@ -20,6 +20,12 @@ pub struct Kind {
     /// ready (a-failed-readiness-holds-the-first-stage-unless-its-kind-goes-on).
     pub starts_unready: bool,
     pub lands: bool,
+    /// The type that its places' work lands as, one word such as `feat`, as
+    /// the kind's reader gives it. None when it gives none, as for a kind
+    /// kept before flume read it
+    /// (flume-lands-a-place-under-its-title-and-its-kinds-type).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lands_as: Option<String>,
     /// Settings its declaration gives every stage's agent and the stages
     /// it names. A stage's own settings come before those for every stage
     /// (an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order).

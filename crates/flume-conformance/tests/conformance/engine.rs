@@ -273,6 +273,14 @@ fn a_world_holds_the_store_of_local_alone() {
     assert!(world.host.attached_drives().is_empty());
 }
 
+/// The title that a launch gives its place, and the subject that the place
+/// is submitted under, run alone as the drive store's scenarios are
+/// (flume-lands-a-place-under-its-title-and-its-kinds-type).
+#[test]
+fn titles_are_kept_and_submitted() {
+    pass_all("titles", &engine::titles::scenarios(), || ());
+}
+
 /// How each message and end that waits at an address reaches its agent,
 /// run alone as a stage that proposes is
 /// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).

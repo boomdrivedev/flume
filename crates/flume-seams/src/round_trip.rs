@@ -118,6 +118,7 @@ fn kind() -> Kind {
         label: Some("operation".into()),
         fix: None,
         fix_limit: None,
+        lands_as: None,
         statechart: None,
     }
 }
@@ -136,6 +137,7 @@ fn statechart_kind() -> Kind {
         label: None,
         fix: None,
         fix_limit: None,
+        lands_as: None,
         statechart: Some(KindStatechart {
             title: "Persona test".into(),
             text: "[kinds.persona]\ntitle = \"Persona test\"\n".into(),
@@ -277,6 +279,7 @@ pub(crate) fn held() -> HeldState {
             claims_origin: None,
             launch_id: None,
             take_up: None,
+            title: None,
             id: PlaceId::new("/r/places/bump--one"),
             repository: "/r".into(),
             address: Some("acme/acme".into()),
@@ -794,6 +797,7 @@ fn a_launch() {
         from_place: Some(PlaceId::new("/r/places/turn--east-ops")),
         drive: Some("drv-a".into()),
         take_up: Some(Revision::new("5598233e9f0c2b3a5598233e9f0c2b3a5598233e")),
+        title: Some("A settle reads each place once".into()),
         priority_from: PriorityFrom::Launch,
         id: Some("unit-7f3a".into()),
     });
@@ -833,6 +837,41 @@ fn a_launchs_id_and_its_take_up_round_trip() {
         over: Over::Dropped,
         words: Some("its caller dropped it".into()),
         head: Some(head),
+    });
+}
+
+#[test]
+fn a_launchs_title_round_trips() {
+    // A launch and a place that hold no title write none, so one kept
+    // before titles reads as one that holds none
+    // (flume-lands-a-place-under-its-title-and-its-kinds-type).
+    let title = Some("A settle reads each place once".to_string());
+    let json = serde_json::to_value(Launch::default()).expect("a launch as JSON");
+    assert!(json.get("title").is_none(), "{json}");
+    round_trips(Launch::default());
+    round_trips(Launch {
+        title: title.clone(),
+        ..Launch::default()
+    });
+    let mut place = held().place;
+    let json = serde_json::to_value(&place).expect("a place as JSON");
+    assert!(json.get("title").is_none(), "{json}");
+    round_trips(place.clone());
+    place.title = title;
+    round_trips(place);
+}
+
+/// kinds-profile's "A kind kept by an older flume".
+#[test]
+fn a_kind_kept_with_no_type_reads() {
+    let kept = serde_json::to_value(kind()).expect("a kind as JSON");
+    assert!(kept.get("lands_as").is_none(), "{kept}");
+    let read: Kind = serde_json::from_value(kept).expect("a kind with no type");
+    assert_eq!(read, kind());
+    assert_eq!(read.lands_as, None);
+    round_trips(Kind {
+        lands_as: Some("feat".into()),
+        ..kind()
     });
 }
 

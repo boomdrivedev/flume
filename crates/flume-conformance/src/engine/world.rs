@@ -720,6 +720,7 @@ pub fn kind(name: &str, lands: bool, stages: Vec<Stage>) -> Kind {
         stages,
         fix: None,
         fix_limit: None,
+        lands_as: None,
         statechart: None,
     }
 }
@@ -741,6 +742,7 @@ pub fn chart_kind(name: &str, text: &str, stages: Vec<(&str, ChartStage)>) -> Ki
         stages: vec![],
         fix: None,
         fix_limit: None,
+        lands_as: None,
         statechart: Some(KindStatechart {
             title: name.into(),
             text: text.into(),

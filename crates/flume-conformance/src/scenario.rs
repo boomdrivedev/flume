@@ -169,6 +169,7 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
         }],
         fix: None,
         fix_limit: None,
+        lands_as: None,
         statechart: None,
     };
     HeldState {
@@ -177,6 +178,7 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
             claims_origin: None,
             launch_id: None,
             take_up: None,
+            title: None,
             notes_of: None,
             id: id.clone(),
             repository: repository.into(),

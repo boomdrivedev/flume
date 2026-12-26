@@ -3118,6 +3118,7 @@ fn kind_at(name: &str, version: u32) -> Kind {
         label: None,
         fix: None,
         fix_limit: None,
+        lands_as: None,
         statechart: None,
     }
 }
@@ -3449,6 +3450,7 @@ fn kind_named(name: &str) -> Kind {
         label: None,
         fix: None,
         fix_limit: None,
+        lands_as: None,
         statechart: None,
     }
 }
@@ -3993,6 +3995,7 @@ fn the_fake_kinds_reads_a_held_statechart() {
         label: None,
         fix: None,
         fix_limit: None,
+        lands_as: None,
         statechart: Some(statechart.clone()),
     };
     kinds.set_kinds("/r", vec![review.clone()]);
