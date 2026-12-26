@@ -2142,24 +2142,25 @@ fn no_prompt_of_flumes_own_asks_to_submit() {
 
 #[test]
 fn the_newest_own_prompts_say_their_one_way_to_ask() {
-    // The newest versions a bare name runs, change@13's propose, apply and
+    // The newest versions a bare name runs, change@14's propose, apply and
     // verify and fix@2's and chore@2's code, rendered for a place each hold
     // the way to stop short and, after it, the one way to ask, and ask
     // nothing the earlier versions' may not, as change@4's three and
     // change@5's three do rendered at their versions; no prompt of
     // change@3, fix@1 or chore@1 holds that sentence
     // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
-    // change@13's propose and apply hold the pointer to Boom's
+    // change@14's propose and apply hold the pointer to Boom's
     // proposing-claims skill, which names no merge, submit or push
     // (booms-plugin-teaches-an-agent-to-use-boom-and-flumes-kinds-load-its-skills),
     // its apply the paragraph that delivers all the change names or stops
     // short, and its propose the paragraph that covers all of them or stops
     // short, which name none of them either; no prompt a bare name runs
     // holds a `partial:` line (the person, 2026-12-18, "It seems
-    // unambiguous to me"). change@13's verify alone holds the paragraph
+    // unambiguous to me"). change@14's verify alone holds the paragraph
     // that writes nothing inside the place while the checks run, which
     // names the merge queue and asks no merge, submit or push
-    // (a-steps-report-is-written-where-no-gate-reads).
+    // (a-steps-report-is-written-where-no-gate-reads), and each of its three
+    // the paragraph on handing on, which names none of them.
     let newest = rendered_own(&world_with_every_own_version());
     let named: Vec<&str> = newest.iter().map(|(named, _)| named.as_str()).collect();
     assert_eq!(
@@ -2167,9 +2168,9 @@ fn the_newest_own_prompts_say_their_one_way_to_ask() {
         [
             "fix@2's code",
             "chore@2's code",
-            "change@13's propose",
-            "change@13's apply",
-            "change@13's verify"
+            "change@14's propose",
+            "change@14's apply",
+            "change@14's verify"
         ],
         "the versions a bare name runs"
     );
@@ -2184,6 +2185,7 @@ fn the_newest_own_prompts_say_their_one_way_to_ask() {
             "the paragraph that writes nothing while the checks run",
             WRITE_NOTHING_WHILE_THE_CHECKS_RUN,
         ),
+        ("the paragraph on handing on", HANDS_ON),
     ] {
         let lower = words.to_lowercase();
         assert!(!asks_a_merge(words), "{paragraph} asks a merge");
@@ -2194,7 +2196,7 @@ fn the_newest_own_prompts_say_their_one_way_to_ask() {
     let all_or_stop_short = ALL_OR_STOP_SHORT.replace("{{name}}", "plan");
     let cover_all = COVER_ALL_OR_STOP_SHORT.replace("{{name}}", "plan");
     for (named, prompt) in &newest {
-        if *named == "change@13's propose" || *named == "change@13's apply" {
+        if *named == "change@14's propose" || *named == "change@14's apply" {
             assert!(
                 prompt.contains(PROPOSING_CLAIMS_SKILL),
                 "{named} points to Boom's skill: {prompt}"
@@ -2202,18 +2204,23 @@ fn the_newest_own_prompts_say_their_one_way_to_ask() {
         }
         assert_eq!(
             prompt.contains(&all_or_stop_short),
-            *named == "change@13's apply",
+            *named == "change@14's apply",
             "{named} and the paragraph of all or stopping short: {prompt}"
         );
         assert_eq!(
             prompt.contains(&cover_all),
-            *named == "change@13's propose",
+            *named == "change@14's propose",
             "{named} and the paragraph of covering all or stopping short: {prompt}"
         );
         assert_eq!(
             prompt.contains(WRITE_NOTHING_WHILE_THE_CHECKS_RUN),
-            *named == "change@13's verify",
+            *named == "change@14's verify",
             "{named} and the paragraph that writes nothing while the checks run: {prompt}"
+        );
+        assert_eq!(
+            prompt.contains(HANDS_ON),
+            named.starts_with("change@14's"),
+            "{named} and the paragraph on handing on: {prompt}"
         );
         assert!(!prompt.contains("partial:"), "{named}: {prompt}");
         assert!(!prompt.contains("{{"), "{named}: a part left unfilled");
