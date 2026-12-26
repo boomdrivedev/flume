@@ -662,6 +662,30 @@ impl Engine {
         }
     }
 
+    /// Confirms each outcome that the inbox still gives the place that
+    /// landed, whose log holds its end already, so it moves nothing. A
+    /// settle that read the landing in the merge queue's record leaves one.
+    /// Otherwise the words that say why the inbox was not read or an outcome
+    /// not confirmed, while which the place is not tidied
+    /// (flume-confirms-an-outcome-only-once-it-acted-on-it).
+    pub(crate) fn unconfirmed(&self, held: &HeldState) -> Option<String> {
+        if held.submission.submits == 0 {
+            return None;
+        }
+        let place = held.place.place_ref();
+        let queue = self.bound(&held.place).ok()?.merge_queue?;
+        let outcomes = match queue.inbox(&place) {
+            Inbox::CouldNotRead { reason } => return Some(reason),
+            Inbox::Outcomes { outcomes, .. } => outcomes,
+        };
+        let keys = outcomes.into_iter().filter_map(|handed| handed.key);
+        let mut refused = keys.filter_map(|key| match queue.confirm(&place, &key) {
+            Confirmed::Confirmed => None,
+            Confirmed::CouldNotRead { reason } => Some(reason),
+        });
+        refused.next()
+    }
+
     /// The earlier submission `entry` ended as `end` says, which the same
     /// write records and lets go of. True when that write was made.
     fn end_earlier(&self, id: &PlaceId, entry: &str, end: EarlierEnd) -> bool {

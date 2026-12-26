@@ -44,6 +44,15 @@ The write that makes a place's work over as landed SHALL give the place's open s
 - **WHEN** a caller drops a fix whose submission the merge queue holds
 - **THEN** the log holds `PlaceEnded` dropped and no `SubmissionEnded`, and the merge queue holds the entry
 
+### Requirement: A landing's outcome is confirmed before the place is tidied
+
+While the worktree of a place that landed stands, Flume SHALL read the merge queue's inbox for it once more, and SHALL confirm each outcome that the inbox gives. Such an outcome SHALL change nothing of the place, whose log holds its end. Where the inbox is not read or a confirmation is not taken, Flume SHALL keep the place, and the next settle SHALL try again, after a restart too (`flume-confirms-an-outcome-only-once-it-acted-on-it`).
+
+#### Scenario: A landing seen before the inbox gives it
+
+- **WHEN** a settle reads an inbox with no outcome and then the landing in the merge queue's record, and in another run the merge queue takes no confirmation until Flume started again
+- **THEN** the merge queue holds no outcome of the place unconfirmed, the log holds one `SubmissionEnded` landed before `PlaceEnded`, the caller gets one end, and the place is tidied
+
 ### Requirement: A tidied place leaves no run open in the log
 
 Flume SHALL end each run of a place whose work is over, one that hibernates among them, before it tidies the place, by `StageStopped` where the run gave no end of its own. While the merge queue still holds a take or an earlier submission of a place that landed, Flume SHALL keep the place, and SHALL write the merge queue's end of each before it tidies the place. Such an end SHALL launch no fix.
@@ -191,6 +200,20 @@ A settle that reads the place's submission held, from its inbox or the merge que
 
 - **WHEN** a fix's landing is held and five minutes pass
 - **THEN** the place is stalled, and its recipient is delivered once that it stalls, the move a retry of code (130)
+
+### Requirement: No inbox for a place with no submission open
+
+A settle of a place that Flume has not submitted, or whose submission's outcome it holds, SHALL ask the merge queue's inbox nothing, but at two times: once as it submits the place anew after an outcome, when nothing pending is the new submission's outcome, and once before it tidies a place that landed.
+
+#### Scenario: The inbox is asked only while the submission is open
+
+- **WHEN** a fix is settled before its submission, while its submission is open, while its fix round runs after the fake merge queue failed it with an outcome left pending for the place, and as its next delivery submits it anew
+- **THEN** no inbox is asked before the submission or while the fix round runs, one is asked at each settle while it is open, the inbox is collected as it is submitted anew, the outcome left pending sends the place back no more, and the new submission lands (111, 133, 99, 101)
+
+#### Scenario: A decided submission asks no inbox
+
+- **WHEN** the fake merge queue withdraws a place's submission, or refuses it, and the place is settled again
+- **THEN** the place waits for its caller and that settle asks the inbox nothing (112, 133)
 
 ## REMOVED Requirements
 

@@ -226,11 +226,21 @@ impl Engine {
             // A place read gone, its worktree gone to its repository, is
             // still removed through the place seam, so nothing of it stands
             // at its location. A base place has none.
-            match if base || place.standing_role() {
+            let stands = if base || place.standing_role() {
                 None
             } else {
                 Some(bound.place.read(&at))
-            } {
+            };
+            // The merge queue gives a place's outcomes by its worktree, so
+            // what it still gives the landed place is confirmed while that
+            // stands.
+            if let (Over::Landed { .. }, Some(PlaceRead::Live { .. })) = (&over, &stands) {
+                if let Some(words) = self.unconfirmed(&held) {
+                    let step = STILL_QUEUED.into();
+                    return self.keep(id, Kept::Teardown { step, words }, tidied);
+                }
+            }
+            match stands {
                 None => {
                     if !self.removal_begins(id, tidied) {
                         return false;

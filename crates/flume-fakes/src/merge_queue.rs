@@ -262,6 +262,8 @@ struct Whole {
 
 #[derive(Default)]
 struct QueueState {
+    /// How many reads of an inbox from now on give no outcome yet.
+    late_inboxes: usize,
     bases: BTreeMap<(String, String), BaseRevision>,
     /// The bases that the host's copy lacks, wherever they live.
     copy_lacks: BTreeSet<(String, String)>,
@@ -1052,6 +1054,12 @@ impl FakeMergeQueue {
             .unwrap_or_default()
     }
 
+    /// The next `reads` of an inbox give no outcome, as reads made just
+    /// before the merge queue decided.
+    pub fn late_outcomes(&self, reads: usize) {
+        lock(&self.state).late_inboxes = reads;
+    }
+
     /// The outcomes pending for the place at `location`, unconfirmed.
     pub fn pending(&self, location: &str) -> Vec<SubmissionOutcome> {
         lock(&self.state)
@@ -1611,10 +1619,17 @@ impl MergeQueue for FakeMergeQueue {
 
     fn inbox(&self, place: &PlaceRef) -> Inbox {
         self.log.push(format!("inbox {}", place.location));
-        let queue = lock(&self.state);
+        let mut queue = lock(&self.state);
         if let Some(reason) = &queue.unreadable {
             return Inbox::CouldNotRead {
                 reason: reason.clone(),
+            };
+        }
+        if queue.late_inboxes > 0 {
+            queue.late_inboxes -= 1;
+            return Inbox::Outcomes {
+                outcomes: vec![],
+                passed_over: vec![],
             };
         }
         let passed_over = Self::passed_over(&queue, &place.repository);

@@ -187,6 +187,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_landing_while_a_submit_is_asked,
         },
         Scenario {
+            name: "submit: a landing seen before the inbox gives it has its outcome confirmed before the place is tidied, after a restart too, and its caller hears one end",
+            cites: &["124", "133"],
+            run: a_landing_seen_before_the_inbox,
+        },
+        Scenario {
             name: "submit: a landing that the inbox does not give ends the submission in the log before its place, and the caller hears one end",
             cites: &["124", "111", "117"],
             run: a_landing_the_record_gives,
@@ -819,7 +824,8 @@ fn s1_a_fix_lands(_: &()) -> Outcome {
         "a branch holding nothing its base lacks is kept"
     );
     ensure_eq!(world.place.log.count("remove"), 1, "removes flume made");
-    ensure_eq!(world.queue.log.count("inbox"), 2, "inbox reads");
+    // Two while the submission is open, and one before the tidy.
+    ensure_eq!(world.queue.log.count("inbox"), 3, "inbox reads");
     match answer {
         flume_core::Answer::Settled { tidy, .. } => {
             ensure_eq!(tidy.removed, vec![id.clone()], "the places removed")
@@ -1199,6 +1205,61 @@ fn a_landing_the_record_gives(_: &()) -> Outcome {
         .collect();
     ensure_eq!(told.len(), 1, format!("the caller's ends: {told:?}"));
     Ok(())
+}
+
+/// settling's "A landing seen before the inbox gives it".
+fn a_landing_seen_before_the_inbox(_: &()) -> Outcome {
+    for restarts in [false, true] {
+        let world = World::new();
+        world.queue.plan_submits(vec![Plan::Hold]);
+        let id = super::end_delivery::fix_for_ops(&world, "one")?;
+        deliver_fix(&world, &id);
+        world.settle(&id);
+        let held = world.held(&id).ok_or("the place is gone")?;
+        let stored = held.trace.as_ref().ok_or("no trace")?.trace.clone();
+        world.queue.decide(REPOSITORY, "fix/one", Plan::Land);
+        world.queue.late_outcomes(1);
+        if restarts {
+            world.queue.refuse_confirms(Some("the merge queue is away"));
+        }
+        world.settle(&id);
+        if restarts {
+            world.settle(&id);
+            let held = world
+                .held(&id)
+                .ok_or("tidied with its outcome unconfirmed")?;
+            ensure!(
+                matches!(held.phase, Phase::Over { .. }),
+                "the phase: {:?}",
+                held.phase
+            );
+            world.restart_after_a_halt();
+            world.queue.refuse_confirms(None);
+        }
+        world.settle(&id);
+        ensure!(world.held(&id).is_none(), "the landed fix is kept");
+        ensure_eq!(world.queue.pending(&id.0).len(), 0, "outcomes unconfirmed");
+        ensure_eq!(
+            ends_logged(&world, &stored),
+            vec![
+                ("SubmissionEnded".to_string(), "landed".into()),
+                ("PlaceEnded".to_string(), "landed".into()),
+            ],
+            "the ends in the log"
+        );
+        ensure_eq!(ends_told(&world), 1, "the caller's ends");
+    }
+    Ok(())
+}
+
+/// How many landings the world's callers were told of.
+fn ends_told(world: &World) -> usize {
+    let told = world.deliveries().into_iter();
+    told.filter(|event| match event {
+        weir_delivery::Event::Delivery(one) => one.key().as_str().ends_with("landed"),
+        _ => false,
+    })
+    .count()
 }
 
 /// settling's "A landing while an agent runs".
