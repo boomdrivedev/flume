@@ -287,7 +287,7 @@ An act SHALL wait for its event to be written on the host, and SHALL NOT wait fo
 
 ### Requirement: What a hook leaves in the place's folder is taken once
 
-`flume host` SHALL take in each message that a hook or a run's wrapper left in a place's `messages/` folder, and SHALL commit what it says once, under the message's id. At its start it SHALL take in those left while it was stopped, and once a settle reads a place's agent exited it SHALL take in those of that place before it judges the start. It SHALL remove a message once its events are written or it is refused. What a hook says of a start that is over SHALL go to that start's own record, and SHALL NOT be refused for that.
+`flume host` SHALL take in each message that a hook or a run's wrapper left in a place's `messages/` folder, and SHALL commit what it says once, under the message's id. At its start it SHALL take in those left while it was stopped, and once a settle reads a place's agent exited it SHALL take in those of that place before it judges the start. It SHALL remove a message once its events are written or it is refused.
 
 #### Scenario: Messages left while flume host was stopped
 
@@ -298,6 +298,15 @@ An act SHALL wait for its event to be written on the host, and SHALL NOT wait fo
 
 - **WHEN** the test `a_message_taken_in_again_after_a_stop_changes_nothing` puts a message back that was taken in
 - **THEN** nothing changes
+
+### Requirement: What a hook says of a start that is over goes to that start's record
+
+A hook never holds its agent up, so what it says can come once its start is over (`each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up`). `flume host` SHALL write it to that start's own record, and SHALL NOT refuse it for that.
+
+#### Scenario: A hook's word of a start that a retry replaced
+
+- **WHEN** the test `a_limit_told_after_a_retry_marks_the_account_alone` has the hooks of a replaced start leave their words
+- **THEN** `flume host` takes them in, and the limit they tell of reaches the start's account
 
 ### Requirement: A message that does not read is named
 

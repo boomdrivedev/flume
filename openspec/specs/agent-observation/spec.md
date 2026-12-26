@@ -134,14 +134,33 @@ Each step of a settle that acts on a start SHALL take whether its agent lives fr
 
 At the settle that writes a start's exit, a start still open SHALL close as its state names: one starting or started never begun, one begun delivered where its deliverable is met and lost otherwise, and one kept open let go. A carried start that said it started SHALL be read as a carried start that did not receive its prompt (`a-start-holds-room-only-while-its-agent-lives`, `never-begun`).
 
-An exit can be heard before `flume host` takes in what the agent left in its place's folder. Once a settle reads an agent exited, and before it judges the start, it SHALL take in each message that stands in the place's `messages/` folder and read the agent's record again: its word that it started, its prompt's receipt and its account's limit. A start whose agent received its prompt SHALL then be read as begun, and one whose account was spent SHALL go on under the pool's next account (`a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another`).
+#### Scenario: A started start whose agent exits
 
-A hook never holds its agent up, so what it says can also come once the exit was judged (`each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up`). `flume host` SHALL take it into that start's own record. Where it tells of the account's limit, the account SHALL be marked spent, also where a later start took the stage. A stage still closed never begun or lost by that start SHALL then go on under the pool's next account at the next settle, waiting on no caller. A stage that delivered, whose caller asked to stop that start, whose agent began without its settings, or whose pane holds an agent left for a person SHALL wait for its caller.
+- **WHEN** the engine scenario `observations: a start that said it started and exits closes never begun` launches a fix whose fake agent says it started and does not receive its prompt, and the fake terminal sends its program's exit before a second sending
+- **THEN** the next settle closes the stage never begun, never lost, with its end `stage/code/1/never-begun`, frees its room, and the stage waits on its caller's retry
+
+#### Scenario: A begun start whose agent exits with its deliverable
+
+- **WHEN** the engine scenario `observations: a begun start whose agent exits with its deliverable closes delivered` has a begun fix's fake agent commit its deliverable while its terminal reads it working, and then the fake terminal sends its program's exit
+- **THEN** the next settle closes the stage delivered, never lost, frees its room, and the next stage follows
+
+### Requirement: What an agent left is taken in before its exit is judged
+
+Once a settle reads an agent exited, and before it judges the start, `flume host` SHALL take in each message that stands in the place's `messages/` folder and read the agent's record again. A start whose agent received its prompt SHALL then be read as begun, and one whose account was spent SHALL go on under the pool's next account (`a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another`).
 
 #### Scenario: An exit heard before what the agent left
 
 - **WHEN** the test `an_exit_heard_before_what_the_agent_left_goes_on_under_the_next_account` has an agent under the first of two accounts take its prompt, stop at its account's limit and exit, with every message, all but its start's word, or all but its start's word and its prompt's receipt still standing when the settle reads its exit
 - **THEN** that settle starts the stage again under the second account, and the stage is not closed never begun or lost
+
+#### Scenario: An exit with nothing left
+
+- **WHEN** the test `an_exit_of_an_agent_that_left_nothing_is_never_begun` has an agent say it started and exit with no message standing
+- **THEN** the settle closes the stage never begun under its first account, and starts nothing
+
+### Requirement: A limit told after the exit was judged still moves the stage on
+
+Where a hook's word that comes once the exit was judged tells of the account's limit, the account SHALL be marked spent, also where a later start took the stage. A stage still closed never begun or lost by that start SHALL go on under the pool's next account at the next settle, waiting on no caller (`a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another`).
 
 #### Scenario: A limit told in each order
 
@@ -158,25 +177,14 @@ A hook never holds its agent up, so what it says can also come once the exit was
 - **WHEN** the test `a_limit_told_after_a_retry_marks_the_account_alone` leaves the limit of a start that its caller's retry replaced
 - **THEN** the first account is spent, and nothing more is started
 
+### Requirement: A late limit leaves to its caller what is its caller's
+
+A limit told once the exit was judged SHALL start nothing where the stage delivered, where its caller asked to stop that start, where its agent began without its settings, or where its pane holds an agent left for a person. The stage SHALL then wait for its caller.
+
 #### Scenario: A limit told after a caller's stop
 
 - **WHEN** the engine scenario "account pools: a limit told of a start that its caller stopped before it began leaves the stage to its caller" has the limit told once the stopped agent exited
 - **THEN** the stage stays never begun, with its one start
-
-#### Scenario: An exit with nothing left
-
-- **WHEN** the test `an_exit_of_an_agent_that_left_nothing_is_never_begun` has an agent say it started and exit with no message standing
-- **THEN** the settle closes the stage never begun under its first account, and starts nothing
-
-#### Scenario: A started start whose agent exits
-
-- **WHEN** the engine scenario `observations: a start that said it started and exits closes never begun` launches a fix whose fake agent says it started and does not receive its prompt, and the fake terminal sends its program's exit before a second sending
-- **THEN** the next settle closes the stage never begun, never lost, with its end `stage/code/1/never-begun`, frees its room, and the stage waits on its caller's retry
-
-#### Scenario: A begun start whose agent exits with its deliverable
-
-- **WHEN** the engine scenario `observations: a begun start whose agent exits with its deliverable closes delivered` has a begun fix's fake agent commit its deliverable while its terminal reads it working, and then the fake terminal sends its program's exit
-- **THEN** the next settle closes the stage delivered, never lost, frees its room, and the next stage follows
 
 ### Requirement: A copy that the terminal brought back is ended before the place's next start
 

@@ -452,18 +452,6 @@ A retry naming the submission SHALL answer done only where the merge queue took 
 
 Where a retry's start never began, or waited for room or on readiness, the stage SHALL keep the retry's words and the question before them. A later retry with words SHALL replace the words and keep the question. One with none SHALL give both (`a-retry-runs-the-stage-it-names-afresh-with-its-words`).
 
-An agent that stops short has read the words. Its stop-short SHALL be taken the first time, also where no settle has read its prompt's receipt, and the stage SHALL then keep the words no longer. `flume host` SHALL first take in what the agent's hooks left in the place's folder, so the receipt that stands there is recorded with the end (`an-agent-stops-short-only-through-flume-with-its-starts-secret`).
-
-#### Scenario: A stop-short before the receipt is taken in
-
-- **WHEN** the test `a_retried_start_that_stops_short_at_once_is_heard_the_first_time` leaves the receipt of a retried start's prompt in the place's folder, and its agent then runs `flume needs`
-- **THEN** the stop-short is taken, the stage ends short, and the prompt reads received
-
-#### Scenario: A stop-short with no receipt read
-
-- **WHEN** the engine scenario "retry: a retried start that stops short with no receipt read yet is heard the first time" has a retried start stop short whose receipt nothing gives
-- **THEN** the stop-short is taken, and the stage keeps none of the retry's words
-
 #### Scenario: Two retries with words
 
 - **WHEN** the engine scenario "retry: words that no agent read are kept until other words replace them" has a retry with words whose start never begins, then a second with other words
@@ -478,6 +466,20 @@ An agent that stops short has read the words. Its stop-short SHALL be taken the 
 
 - **WHEN** the engine scenario "fix round: the words of a send-back stand before the retry's" retries with words a fix round whose start never began, and in another run one that waits for room
 - **THEN** each fresh agent's prompt holds the merge queue's words, then the retry's
+
+### Requirement: A stop-short right after a start is heard the first time
+
+An agent that stops short has read the words. Its stop-short SHALL be taken the first time, also where no settle has read its prompt's receipt, and the stage SHALL then keep the words no longer. `flume host` SHALL first take in what the agent's hooks left in the place's folder, so the receipt that stands there is recorded with the end (`an-agent-stops-short-only-through-flume-with-its-starts-secret`).
+
+#### Scenario: A stop-short before the receipt is taken in
+
+- **WHEN** the test `a_retried_start_that_stops_short_at_once_is_heard_the_first_time` leaves the receipt of a retried start's prompt in the place's folder, and its agent then runs `flume needs`
+- **THEN** the stop-short is taken, the stage ends short, and the prompt reads received
+
+#### Scenario: A stop-short with no receipt read
+
+- **WHEN** the engine scenario "retry: a retried start that stops short with no receipt read yet is heard the first time" has a retried start stop short whose receipt nothing gives
+- **THEN** the stop-short is taken, and the stage keeps none of the retry's words
 
 ### Requirement: A retry whose words can reach no agent is refused
 
