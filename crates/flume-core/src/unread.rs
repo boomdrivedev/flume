@@ -69,9 +69,12 @@ impl Engine {
             home: self.host.login("HOME"),
             ..Known::default()
         };
+        // A standing role has no branch.
+        let branch = (!launch.branch.is_empty()).then_some(&launch.branch);
+        let kept = branch.map(|branch| format!("; its branch {branch} is kept"));
         let words = format!(
-            "its caller dropped it: flume could not read it; its branch {} is kept",
-            launch.branch
+            "its caller dropped it: flume could not read it{}",
+            kept.unwrap_or_default()
         );
         let lease = unread.facts.lease.as_ref();
         let launch_id = launch.launch_id.clone();
@@ -80,7 +83,7 @@ impl Engine {
             cause: self.new_id(32).into(),
             landed_revision: None::<String>.into(),
             branch_head: None::<String>.into(),
-            is_branch_kept: true.into(),
+            is_branch_kept: branch.is_some().into(),
             had_nothing_to_land: false.into(),
             launch_id: launch_id
                 .or_else(|| lease.map(|lease| lease.launch.clone()))
@@ -109,9 +112,12 @@ impl Engine {
         self.log(&format!(
             "recorded that the place {place} was dropped, which cannot be read"
         ));
+        let stands = match branch {
+            Some(branch) => format!("its worktree at {place} and its branch {branch} stand"),
+            None => format!("its folder at {place} stands"),
+        };
         let reason = format!(
-            "{why}; its end is recorded, and nothing else of it was touched: its worktree at {place} and its branch {} stand, and an agent may still run there",
-            launch.branch
+            "{why}; its end is recorded, and nothing else of it was touched: {stands}, and an agent may still run there"
         );
         Answer::Acted {
             act: Act::Drop,

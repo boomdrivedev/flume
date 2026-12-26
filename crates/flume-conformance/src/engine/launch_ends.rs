@@ -25,7 +25,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: each_end_says_why,
         },
         Scenario {
-            name: "launch ends: an_end_holds_the_head_of_kept_work: a dropped fix's end holds the head at which its branch is then kept, a launch that names it goes on there, and a drop with no work of its own and a base place's hold none",
+            name: "launch ends: an_end_holds_the_head_of_kept_work: a dropped fix's end holds the head at which its branch is then kept, a launch that names it goes on there, a base place's holds the head of its work that has not landed, and a drop with no work of its own holds none",
             cites: &["2", "3", "67"],
             run: an_end_holds_the_head_of_kept_work,
         },
@@ -196,8 +196,13 @@ fn an_end_holds_the_head_of_kept_work(_: &()) -> Outcome {
     );
     let base = World::new();
     let spring = super::base_places::train_on(&base, "spring", "main")?;
-    base.commit("train/spring", &["landed.rs"]);
+    let head = base.commit("train/spring", &["landed.rs"]);
     drop_it(&base, &spring)?;
-    ensure_eq!(end(&*base.drive, "spring")?.head, None, "a base place");
+    let ended = end(&*base.drive, "spring")?;
+    ensure_eq!(ended.head, Some(head.0), "a base place's work");
+    let summer = super::base_places::train_on(&base, "summer", "main")?;
+    drop_it(&base, &summer)?;
+    let ended = end(&*base.drive, "summer")?;
+    ensure_eq!(ended.head, None, "a base place with no work");
     Ok(())
 }

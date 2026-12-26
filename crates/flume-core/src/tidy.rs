@@ -428,12 +428,13 @@ impl Engine {
     }
 
     /// The head of the branch that flume would keep of the place now, since
-    /// it holds a change that its base lacks, as the place seam judges it;
-    /// none for a place with no branch of its own, a base place's among
-    /// them, and where its seams do not bind
+    /// it holds a change that its base lacks, as the place seam judges it:
+    /// a base place's too, which the merge queue keeps for work that has not
+    /// landed. None for a place with no branch of its own, and where its
+    /// seams do not bind
     /// (a-branch-goes-only-when-its-base-holds-each-change-of-it).
     pub(crate) fn kept_head(&self, place: &PlaceRecord) -> Option<Revision> {
-        let own = !base_place(&place.kind) && !place.standing_role() && !place.branch.is_empty();
+        let own = !place.standing_role() && !place.branch.is_empty();
         let bound = own.then(|| self.bound(place).ok()).flatten()?;
         bound
             .place

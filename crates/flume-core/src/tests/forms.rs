@@ -760,3 +760,29 @@ fn a_key_left_out_of_a_programs_settings_is_no_refusal() {
     let said = serde_json::to_value(&said.program_settings_status).expect("a word");
     assert_eq!(said, "passed");
 }
+
+/// The end of a place that does not read here says that its branch is kept
+/// where it has one, as a standing role has none.
+#[test]
+fn an_unread_places_end_keeps_a_branch_only_where_it_has_one() {
+    for branch in ["fix/one", ""] {
+        let world = World::new();
+        let mut held = held();
+        held.place.branch = branch.into();
+        let id = held.place.id.clone();
+        world.store.put(&id, held);
+        let open = world.engine().places_of_drive(LOCAL_DRIVE);
+        let place = open.expect("the places").remove(0);
+        let host = world.drives.host();
+        host.unreadable_place(&place, Some("an event of a later flume"));
+        let dropped = world.engine().drop_place(&id, true);
+        assert_eq!(dropped.refusal(), None, "{dropped:?}");
+        let ended = the_one(&world, |event| match event {
+            Event::V10PlaceEnded(of) => Some(of),
+            _ => None,
+        });
+        assert_eq!(*ended.is_branch_kept, !branch.is_empty());
+        let reason = ended.reason.as_ref().expect("why it ended");
+        assert_eq!(reason.text.contains("branch"), !branch.is_empty());
+    }
+}
