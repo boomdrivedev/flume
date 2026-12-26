@@ -214,6 +214,7 @@ impl Engine {
             Some(standing) => standing.may_go()?,
             None => return self.store.let_go_unlaunched(place, &self.writes(vec![])),
         }
+        self.go(place, Going::Ended)?;
         self.store.remove_folders(place, &id);
         self.go(place, Going::LetGo)?;
         self.store.forget_place(&id);

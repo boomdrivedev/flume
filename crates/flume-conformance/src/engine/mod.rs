@@ -26,6 +26,7 @@ pub mod default_branch;
 pub mod deliveries;
 pub mod drive_store;
 pub mod end_delivery;
+pub mod goings;
 pub mod held_state;
 pub mod hibernation;
 pub mod host_layers;
@@ -104,6 +105,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     every.extend(stops::scenarios());
     every.extend(observations::scenarios());
     every.extend(late_opens::scenarios());
+    every.extend(goings::scenarios());
     every.extend(deliveries::scenarios());
     every.extend(answers::scenarios());
     every.extend(places::scenarios());

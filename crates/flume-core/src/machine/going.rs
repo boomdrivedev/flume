@@ -37,8 +37,11 @@ pub(crate) enum Going {
     /// The removal went no further, for `why`, and a later settle begins one
     /// of its own.
     Stopped { why: String },
-    /// The place's folders went: the removal is over, and this computer
-    /// registers the place no more.
+    /// What was made of the place is gone, and its folders go now: the
+    /// removal is over. It is a turn of its own, before the folders go, so no
+    /// stop and no refusal leaves a removal that nobody can end.
+    Ended,
+    /// The place's folders went: this computer registers the place no more.
     LetGo,
 }
 
@@ -78,6 +81,16 @@ impl Standing {
                         act.kind
                     ));
                 }
+                // One whose end the store did not take goes on.
+                let ours = |act: &&OpenAct| self.begun.contains(&act.id) && !self.past(act);
+                if state
+                    .acts
+                    .iter()
+                    .filter(ours)
+                    .any(|act| act.kind == REMOVAL)
+                {
+                    return Ok(None);
+                }
                 self.turned(cause, |turn| {
                     self.end_left(turn, &state.acts);
                     turn.act_started(ActKind::RemovePlace, None, REMOVES);
@@ -91,7 +104,11 @@ impl Standing {
                     turn.act_ended(&act.id, ActResult::Failed, Some(why));
                 })
             }
-            Going::LetGo => {
+            Going::Ended if state.acts.is_empty() => {
+                self.may_go()?;
+                return Ok(None);
+            }
+            Going::Ended => {
                 self.may_go()?;
                 self.turned(cause, |turn| {
                     let (removal, left): (Vec<_>, Vec<_>) =
@@ -100,8 +117,11 @@ impl Standing {
                     for act in removal {
                         turn.act_ended(&act.id, ActResult::Done, None);
                     }
-                    turn.unregistered();
                 })
+            }
+            Going::LetGo => {
+                self.may_go()?;
+                self.turned(cause, |turn| turn.unregistered())
             }
         };
         Ok(Some(changed))
