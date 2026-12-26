@@ -9,26 +9,6 @@ decisions a caller answers (4, 175 to 178, S76, S77).
 
 ## Requirements
 
-### Requirement: A launch of a statechart kind is taken
-
-A launch of a statechart kind from a repository's declaration or a
-launch's SHALL make its place, keep the kind and the text of the
-templates flume binds, `stage` and `command`, as the launch read them,
-record its statechart's first state as the engine starts it, and settle
-the place once, so a first stage's sessions start at the launch (2, 21,
-175, 176). A place launched before flume bound `command` SHALL keep the
-stage template's text alone and read as before.
-
-#### Scenario: A statechart kind launched
-
-- **WHEN** a repository declares a statechart kind whose one region starts at a state running the stage template with one agent, and it is launched
-- **THEN** the launch makes the place, its held state holds the kind's statechart and the text of both templates, its region holds its initial state, and the stage's one session has started (2, 21, 175, 176)
-
-#### Scenario: A place held with the stage template alone
-
-- **WHEN** a statechart place whose held state was written before flume bound `command`, its templates' text the stage template's alone, is settled
-- **THEN** the kinds seam reads its statechart back with the stage template, and its stage runs as before
-
 ### Requirement: A launch naming what flume does not bind is refused
 
 A launch of a statechart kind SHALL be refused, naming it and making
@@ -302,18 +282,6 @@ be refused, recording nothing, naming an agent that is not quiet and
 - **WHEN** the conformance scenario "an answer to a decision first ends each agent that runs in the place" answers `retry` to `main`'s decision while the agent of the stopped `main.work#1/1` works on, then once it is quiet
 - **THEN** the first answer is refused, recording nothing, naming that agent and `flume stop <place> --force`; the second ends the agent before it is recorded, and once applied `main.work#2/1` is the one agent that runs (31, 51, 176)
 
-### Requirement: A simple kind's place runs as before
-
-A place of a simple kind SHALL run by flume's own rules whatever
-statechart kinds do, a held state written before this change reading
-with no statechart, and nothing of it ticked on the engine (21, 177,
-core.41).
-
-#### Scenario: A change@2 place across the release
-
-- **WHEN** a place of flume's own change@2, its held state written before this change, is settled after it while its code stage repeats
-- **THEN** its next repetition, its verify stage and its submission run as before, and no tick is made for it (21, 140, 177, S77)
-
 ### Requirement: A session of an entry that is over starts no agent
 
 A session whose stage no longer works at its entry SHALL start no agent, and a retry naming it, forced or not, SHALL be refused naming the sessions of the entry that works and the retry that runs each, `flume retry <place> --stage <session>`, or, where no entry works, each decision standing and its answer. Before a session starts, flume SHALL end each live agent of such a session as a stop with no force would, and the session SHALL wait, its count not begun, while one works on (30, 31, 49, 175).
@@ -389,43 +357,6 @@ Each session SHALL have at most one run, a session that waits for room counting 
 - **WHEN** the launcher's word says that the move began otherwise than recorded, and an exit 4 is recorded
 - **THEN** no guard on the exit holds, and the run's failure goes to `main.fix`
 
-### Requirement: A retry of a run ends each hold that kept it
-
-A retry that starts a run on hold SHALL end, in the write that starts it, the hold on the run's name and the hold on its stage's path. No later entry of the stage SHALL wait on either. A hold that kept nothing of the run SHALL stand (`a-stage-or-submission-on-hold-runs-only-on-a-retry-that-names-it`).
-
-#### Scenario: The stage's hold ends by a retry of its run
-
-- **WHEN** the engine scenario "statechart: a retry of a held run ends its stage's hold, and the next entry runs" launches a kind with its stage's path on hold, retries the run by its name, and has the kind enter the stage again
-- **THEN** the place holds no hold after the retry, and the second entry's run starts with no retry
-
-#### Scenario: A hold put after the run began
-
-- **WHEN** the engine scenario "statechart: a retry of a run no hold kept leaves the stage's hold" retries a lost run of a stage whose path a caller held after the run began
-- **THEN** the run starts and the hold on the path stands
-
-### Requirement: The other held runs of an entry stay held
-
-Where a retry of one run ends its stage's hold, each other run of the entry that only that hold kept SHALL stay on hold, by a hold on its own name with the same words, since and maker, ended by a retry of that run (`a-stage-or-submission-on-hold-runs-only-on-a-retry-that-names-it`).
-
-#### Scenario: Two runs, one retried
-
-- **WHEN** the engine scenario "statechart: a retry of one held run leaves its siblings on hold" holds a stage's path whose entry has two runs, retries the first by its name, reads status, and retries the second by its name
-- **THEN** after the first retry one agent runs and the second run is on hold with the hold's words and since, and after the second retry both run and the place holds no hold
-
-### Requirement: A retry by a stage's path gives its words to each run it starts
-
-A retry naming a stage's path SHALL give its words to each run that it starts, each run's own question before them. It SHALL be refused, saying why and with the hold standing, where it has words and the hold alone keeps no run of the stage. Where a run's start is refused, the retry SHALL be refused naming that run and why, and the others SHALL run (`a-retry-runs-the-stage-it-names-afresh-with-its-words`).
-
-#### Scenario: One run and two
-
-- **WHEN** the engine scenario "statechart: a retry by the stage's path gives each run it starts the words" holds a stage's path of one agent, and in another run of two, and retries the path with words
-- **THEN** the prompt of each agent opened holds the words
-
-#### Scenario: No run to read them
-
-- **WHEN** the engine scenario "statechart: a retry with words of a stage with no run on hold is refused" holds a stage's path before the kind enters it and retries the path with words, then with none
-- **THEN** the first is refused saying that no run of the stage is there to read them, and the hold stands, and the second ends the hold
-
 ### Requirement: A stage sent back gives each run its words until it passes
 
 Each run of the first entry whose sessions run agents after a send-back SHALL keep the send-back's words. A later entry of a stage whose last entry did not pass SHALL keep that entry's, where no newer send-back gave others (`a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound`).
@@ -439,3 +370,30 @@ Each run of the first entry whose sessions run agents after a send-back SHALL ke
 
 - **WHEN** the engine scenario "statechart: a stage entered again after a stop keeps the words it was sent back with" stops a sent-back stage's entry at a decision whose answer enters it again
 - **THEN** the new entry's agent gets the words that the last entry was sent back with
+
+### Requirement: A retry of an agent stage's path is refused naming its runs
+
+A retry that names the path of a statechart kind's agent stage SHALL be refused, naming each run of the stage, or saying that it has none yet, and SHALL end no agent and change nothing (`a-retry-runs-the-stage-it-names-afresh-with-its-words`).
+
+#### Scenario: A stage with two runs, and one not entered
+
+- **WHEN** the engine scenario `a_retry_of_a_stages_path_names_its_runs` retries the path of a stage whose entry has two runs, and the path of a stage that the kind has not entered
+- **THEN** the first is refused naming both runs, the second saying that it has none yet, and no agent is opened or ended
+
+### Requirement: A launch of a statechart kind makes its place
+
+A launch of a statechart kind from a repository's declaration or a launch's SHALL make its place, keep the kind and the text of the templates flume binds, `stage` and `command`, as the launch read them, record its statechart's first state as the engine starts it, and settle the place once, so a first stage's sessions start at the launch (2, 21, 175, 176).
+
+#### Scenario: A statechart kind launched
+
+- **WHEN** a repository declares a statechart kind whose one region starts at a state running the stage template with one agent, and it is launched
+- **THEN** the launch makes the place, its held state holds the kind's statechart and the text of both templates, its region holds its initial state, and the stage's one session has started (2, 21, 175, 176)
+
+### Requirement: A simple kind's place runs by flume's own rules
+
+A place of a simple kind SHALL run by flume's own rules whatever statechart kinds do, holding no statechart, and nothing of it ticked on the engine (21, 177, core.41).
+
+#### Scenario: A change@2 place
+
+- **WHEN** a place of flume's own change@2 is settled by an engine built anew after a restart while its code stage repeats
+- **THEN** its next repetition, its verify stage and its submission run by flume's own rules, and no tick is made for it (21, 140, 177, S77)

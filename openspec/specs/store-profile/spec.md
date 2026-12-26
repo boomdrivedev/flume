@@ -8,77 +8,6 @@ from its file with each setting's layer.
 
 ## Requirements
 
-### Requirement: One document per place in the host's state directory
-
-The store profile SHALL keep each place's held state as one document
-under `$XDG_STATE_HOME/flume/places/`, with its version, written whole
-by rename under a lock and refused when the version moved, a new place's
-created only where none exists, and its own folder beside it, gone with
-the document (62, 102 to 104, 128, C.7).
-
-#### Scenario: Seam scenarios over the profile
-
-- **WHEN** the store seam's scenarios run against the profile over a scratch state directory
-- **THEN** each passes, two processes writing at one version leaving one write
-
-#### Scenario: A restart loses nothing
-
-- **WHEN** a second engine is built over the same state directory while a stage works
-- **THEN** it reads the place whole (S12, 77)
-
-### Requirement: A place's document parsed once while its file stands
-
-The store profile SHALL look at a place's file at each read, and SHALL
-parse it again only where its device, inode, size, time of change or
-time of modification, to the nanosecond, differs from the file it last
-parsed. It SHALL take these from the opened file before it reads its
-bytes. A file that changed less than two seconds before it was read
-SHALL be parsed again at the next read.
-
-#### Scenario: A file that did not change
-
-- **WHEN** the test `the_stores_of_one_process_parse_a_document_once_while_its_file_stands` reads one document through two stores over one state directory, and then after another process wrote as many bytes over it
-- **THEN** the two reads share one document parsed once, and the read after gives what the other process wrote
-
-#### Scenario: Two quick writes under one identity
-
-- **WHEN** the test `a_file_written_twice_within_two_seconds_under_one_identity_is_read_again` reads a file written twice within two seconds, its identity forced equal
-- **THEN** the second read gives the second write
-
-#### Scenario: A settle round
-
-- **WHEN** the test `a_settle_round_parses_no_more_documents_than_changed` settles every one of fifty places through a core built for each act, none of their documents changed and then three
-- **THEN** the first round parses none, and the second three
-
-### Requirement: What is kept of the documents
-
-The stores of one process over one state directory SHALL share the
-documents kept, each reader given one shared and not copied. A write or
-a removal SHALL let go of the document kept before it. A document that
-cannot be read or parsed SHALL NOT be kept, and one whose file is gone
-SHALL go at the next read of every place
-(`a-document-flume-cannot-read-is-never-taken-as-absent-or-written-over`).
-
-#### Scenario: A document mended
-
-- **WHEN** the test `a_document_that_does_not_parse_is_not_kept_and_reads_once_mended` reads a document that does not parse, and then the same file mended
-- **THEN** the first read gives none and keeps none, and the second gives the document
-
-#### Scenario: A write through the store
-
-- **WHEN** the test `a_write_through_the_store_is_read_back_at_once_and_a_removal_reads_as_none` writes a document that another store of the process holds, and then removes it
-- **THEN** the other store reads the written document at once, and none after the removal
-
-### Requirement: A write reads the file itself
-
-A write of a place's document SHALL read the version it compares from
-the file itself, under the place's lock, and never from what is kept.
-
-#### Scenario: Two processes write at one version
-
-- **WHEN** the test `two_processes_writing_at_one_version_leave_one_write` runs two processes that write one place at one version
-- **THEN** one write lands, and the other is refused as moved
-
 ### Requirement: The host's configuration
 
 The host's configuration SHALL be read from
@@ -108,41 +37,6 @@ no stream, pool or settings (32, 70, 105, 143, 144, 162, C.7).
 
 - **WHEN** the configuration gives a stream `pool = "missing"` that no `[pools]` table declares, or a pool `strategy = "round-robin"`
 - **THEN** every launch and start is refused naming the key, and status says the host's configuration cannot be read (4, C.7)
-
-### Requirement: The host's own documents
-
-The store profile SHALL keep each account's spent time and reading in
-one document at `accounts/<pool>/<account>.json` under
-`$XDG_STATE_HOME/flume/`, with its version, written whole by
-compare-and-set under the store's lock and readable by the host's user
-alone, and reached by every flume process on the host; a document an
-earlier release wrote SHALL read as written. It SHALL read and write
-nothing under `intents/` (146, 147, 153, 184, C.7; `affinity`).
-
-#### Scenario: Two processes record one account spent
-
-- **WHEN** two engines over one state directory each write an account's spent time at the version both read
-- **THEN** one write lands and the other reads the version moved and writes again on what it reads (153)
-
-#### Scenario: A spent time seen by another process
-
-- **WHEN** one engine records work-1 spent until 15:00
-- **THEN** a second engine built over the same state directory reads work-1 spent until 15:00, and the file's mode is 0600 (146, 153)
-
-#### Scenario: An intent's document an earlier release wrote
-
-- **WHEN** `intents/<digest>.json` holds an affinity as an earlier release wrote it, and a store over the state directory writes and reads an account's document and the host's watch
-- **THEN** each reads back as written, and the intent's file stays as it stood, byte for byte (147, 153)
-
-#### Scenario: A reading beside a spent time
-
-- **WHEN** a document of work-1 holding a spent time until 15:00 and a reading is written over the state directory
-- **THEN** `accounts/work/work-1.json` holds `until` and `reading`, the reading's `taken_at` and each reset RFC 3339's with their offset and each window's `used` a share from 0 to 100, its mode 0600, and a second store over the same state directory reads both (153, 184, C.7)
-
-#### Scenario: An account's document an earlier release wrote
-
-- **WHEN** `accounts/work/work-1.json` holds `until`, `words` and `recorded_at` alone, as an earlier release wrote it, and a document holding those and a reading is then written over it at its version
-- **THEN** the first reads spent with no reading, and the file then holds the spent keys as they stood and the reading (153)
 
 ### Requirement: A mode in the host's agents tables
 
@@ -364,18 +258,6 @@ any other value of the pool's keys, naming the key (144, 184, 185, C.7).
 - **WHEN** a pool gives `threshold = 0`, then `101`, then `"90%"`, or `strategy = "round-robin"`
 - **THEN** every launch and start is refused naming the key, and the strategy's words name fill-first, least-busy and most-left (4, C.7)
 
-### Requirement: A host document's version read from its opening bytes
-
-The store profile SHALL read a host document's version alone from the
-bytes the document opens with, `{"version":` and a whole number, as it
-writes every host document, and SHALL read the document whole for its
-version where its bytes open otherwise (153, C.7).
-
-#### Scenario: A document's opening bytes
-
-- **WHEN** a host document's opening bytes are pretty or compact JSON beginning with its version, or begin with another field, or end within the number
-- **THEN** the first two give the version, and the others give none from the bytes, so the document is read whole for it (153)
-
 ### Requirement: The host's readers with storage of their own
 
 The host's configuration SHALL read `[host] readers_with_storage`, a
@@ -441,3 +323,31 @@ form SHALL be no reading, its words naming the key and no path (184).
 
 - **WHEN** the file is missing, is not JSON, names no `read_at` or no `windows`, gives a time with no offset, or a window whose `used` is past 100, below 0 or a string
 - **THEN** there is no reading, its words `the file is missing`, or naming the key or the window by its place in the list, and no path (184)
+
+### Requirement: A place's folder holds its files alone
+
+The store profile SHALL give each place one folder under `$XDG_STATE_HOME/flume/places/`, for its materials, the files of its runs, its parameters and the messages of its hooks, and SHALL keep no state of a place there. Each file SHALL be written whole and readable by the host's user alone (62, 128, C.7).
+
+#### Scenario: Seam scenarios over the profile
+
+- **WHEN** the test `the_store_profile_passes_the_store_scenarios` runs the store seam's scenarios against the profile over a scratch state directory
+- **THEN** each passes
+
+#### Scenario: A file of the folder
+
+- **WHEN** the test `a_file_of_a_places_folder_is_written_whole_for_the_hosts_user_alone` writes a file in a place's folder
+- **THEN** it stands whole with mode 0600
+
+#### Scenario: A restart loses nothing
+
+- **WHEN** the test `s12_a_restart_over_the_state_directory_loses_nothing` builds a second engine over the same state directory and stores while a stage works
+- **THEN** it reads the place whole (S12, 77)
+
+### Requirement: A removed place's folder goes whole and alone
+
+Removing a place SHALL remove its folder with all that it holds, and SHALL reach nothing outside that folder.
+
+#### Scenario: A removal
+
+- **WHEN** the tests `a_removed_place_leaves_nothing_in_the_state_directory` and `a_removal_reaches_nothing_but_the_places_own_folder` remove a place
+- **THEN** nothing of it stands in the state directory, and every other place's files stand as they were
