@@ -22,4 +22,4 @@ Each task names the narrowest check that shows it done, run as written. `<base>`
 ## 3. The walkthrough and the site
 
 - [x] 3.1 `a_bare_change_runs_propose_apply_and_verify` in `crates/flume/tests/profiles/tools/walkthroughs.rs` has a bare change run `flume/change@14`, version 14. Check: `sluice exec <base> -- env CARGO_TARGET_DIR=target/tools cargo test -p flume --features tools --test tools a_bare_change_runs_propose_apply_and_verify`.
-- [ ] 3.2 The site's kinds guide names change@14 as the newest `change`, says which commits its agents make and that its landing is a `feat`, and gives a lock on `flume/change@13` as the way to stay; its agent settings guide names change@4 to change@14. Check: `sluice exec <base> -- moon run site:build`.
+- [x] 3.2 The site's kinds guide names change@14 as the newest `change`, says which commits its agents make and that its landing is a `feat`, and gives a lock on `flume/change@13` as the way to stay; its agent settings guide names change@4 to change@14. Check: `sluice exec <base> -- moon run site:build`.
