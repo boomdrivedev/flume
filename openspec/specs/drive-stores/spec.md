@@ -764,12 +764,12 @@ A start of a stage's run SHALL commit `v8.StageStarted`, whose `runs` SHALL be `
 
 ### Requirement: A launch refused before its place holds its stream and priority
 
-Where flume refuses a launch from an offer it took before the launch's place is committed, the `v3.PlaceLaunched` it commits with the place's end SHALL hold the offer's priority and the stream that the launch would have asked: the offer's, else the one the host's configuration gives its repository and kind, else the drive's own, else `default`.
+Where flume refuses a launch from an offer it took before the launch's place is committed, it SHALL commit the place's `v10.PlaceEnded` `refused` alone, with the lease, the launch and why, since the launch made no place. A later look at that take SHALL find that end and launch nothing and refuse nothing.
 
 #### Scenario: A refused take of an offer that names a stream, and of one that names none
 
-- **WHEN** the launch offers scenario `a_launch_refused_after_its_take_ends_refused` refuses the taken launch of an offer naming the stream `work` at priority 4, and of an offer naming no stream in a drive whose stream is `atlas`
-- **THEN** the store gives each place ended `refused`, the first launched in `work` at 4, the second in `atlas` at the offer's priority
+- **WHEN** the launch offers scenario `a_launch_refused_after_its_take_ends_refused` refuses the taken launch of an offer naming the stream `work`, and of an offer naming no stream, and looks at each take again, once more with its kind's source back
+- **THEN** the store gives each place one event, its end `refused`, and no later look writes one or launches a place
 
 ### Requirement: A start whose wait the store refuses too starts at the next settle
 
