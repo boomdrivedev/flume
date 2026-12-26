@@ -857,7 +857,9 @@ pub trait Keeps: Send + Sync + 'static {
     /// - The wait on those moves, controls or offers ended. The next run
     ///   then takes the wait again.
     ///
-    /// It never returns while no wait is held
+    /// - A store that closed by itself is due to open again.
+    ///
+    /// It never returns while no wait is held and no such store is due
     /// (a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute).
     fn moved(&self, stop: &CancellationToken) -> impl Future<Output = ()> + Send;
     /// Closes the stores that are open.
@@ -962,10 +964,50 @@ async fn open_once<K: Keeps>(keeps: &K, unopened: &mut BTreeSet<String>, say: &S
     let closed: BTreeSet<String> = keeps.open().await.into_iter().collect();
     for why in closed.difference(unopened) {
         say(&format!(
-            "{why}; flume host serves the other stores, and opens it again at the next run"
+            "{why}; flume host serves the other stores, and opens it again by itself"
         ));
     }
     *unopened = closed;
+}
+
+/// How long the lead waits before it opens a store again that closed by
+/// itself. The wait doubles at each further close or refusal of that store,
+/// up to [`REOPENS_AT_MOST`].
+const REOPENS_AFTER: Duration = Duration::from_secs(1);
+
+/// The longest wait before a store that closed by itself opens again. A
+/// store that stayed open for longer than this waits the first wait again.
+const REOPENS_AT_MOST: Duration = Duration::from_secs(5 * 60);
+
+/// A store that closed by itself, and when the lead opens it again.
+struct Reopens {
+    /// The wait before the next opening.
+    wait: Duration,
+    /// When it opens next, or none where it is open again.
+    at: Option<Instant>,
+    /// When it last opened again.
+    opened: Option<Instant>,
+    /// Why it is not open.
+    why: String,
+}
+
+impl Reopens {
+    /// The store closed by itself or did not open again, for `why`, at
+    /// `now`: `held` is what stands of its last closes.
+    fn after(held: Option<Reopens>, why: String, now: Instant) -> Reopens {
+        let wait = match held {
+            Some(held) if held.opened.is_none_or(|at| now - at <= REOPENS_AT_MOST) => {
+                (held.wait * 2).min(REOPENS_AT_MOST)
+            }
+            _ => REOPENS_AFTER,
+        };
+        Reopens {
+            wait,
+            at: Some(now + wait),
+            opened: None,
+            why,
+        }
+    }
 }
 
 /// flume host's slots of its open stores, one for each drive it serves,
@@ -1007,6 +1049,8 @@ pub struct Opened {
     /// The queues of the places of each store that the lead opened. A core
     /// over a store that a test gives takes each turn itself.
     queues: Arc<crate::profiles::PlaceQueues>,
+    /// Why flume's store of the host closed by itself, where it did.
+    host_closed: watch::Sender<Option<String>>,
 }
 
 /// Each open store by its drive, and why each drive whose store did not
@@ -1052,6 +1096,21 @@ impl Opened {
             watches: Arc::default(),
             deliveries_read: Arc::default(),
             held_states: Arc::new(held_states),
+            host_closed: watch::Sender::new(None),
+        }
+    }
+
+    /// Why flume's store of the host closed by itself, once it did. flume
+    /// host ends for it, since nothing of a place goes on without that store,
+    /// and its service starts it again.
+    pub async fn host_closed(&self) -> String {
+        let mut closed = self.host_closed.subscribe();
+        loop {
+            if let Some(why) = closed.borrow_and_update().clone() {
+                return why;
+            }
+            // The slots hold the sender, so it never goes first.
+            let _ = closed.changed().await;
         }
     }
 
@@ -1477,6 +1536,8 @@ pub struct DriveLead {
     /// apart from the drives' stores until it closes
     /// (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
     host: tokio::sync::Mutex<Option<Arc<crate::profiles::OpenDrive>>>,
+    /// A wait on flume's store of the host, which ends as that store closes.
+    host_waits: tokio::sync::Mutex<Option<crate::profiles::ShutWait>>,
     /// The wait on the moves with no answer in each open store, by its
     /// drive, as the profile gives it. `unwatched` holds why the last try
     /// to take each wait failed.
@@ -1499,6 +1560,9 @@ pub struct DriveLead {
     controls: tokio::sync::Mutex<BTreeMap<String, crate::profiles::ControlsWait>>,
     controls_unwatched: tokio::sync::Mutex<BTreeMap<String, String>>,
     control_strays: tokio::sync::Mutex<BTreeSet<String>>,
+    /// Each store that closed by itself, by its drive, with when it opens
+    /// again.
+    reopens: std::sync::Mutex<BTreeMap<String, Reopens>>,
 }
 
 /// A store that the lead opened, as the profile of the drive store gives
@@ -1530,6 +1594,7 @@ impl DriveLead {
             opening: tokio::sync::Mutex::new(()),
             drives: tokio::sync::Mutex::new(BTreeMap::new()),
             host: tokio::sync::Mutex::new(None),
+            host_waits: tokio::sync::Mutex::new(None),
             moves: tokio::sync::Mutex::new(BTreeMap::new()),
             unwatched: tokio::sync::Mutex::new(BTreeMap::new()),
             offers: tokio::sync::Mutex::new(BTreeMap::new()),
@@ -1538,6 +1603,32 @@ impl DriveLead {
             controls: tokio::sync::Mutex::new(BTreeMap::new()),
             controls_unwatched: tokio::sync::Mutex::new(BTreeMap::new()),
             control_strays: tokio::sync::Mutex::new(BTreeSet::new()),
+            reopens: std::sync::Mutex::default(),
+        }
+    }
+
+    fn reopening(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Reopens>> {
+        self.reopens
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// The store of `drive` is not open, for `why`, after it closed by
+    /// itself: it opens again once its wait has passed.
+    fn opens_later(&self, drive: &str, why: &str) {
+        let mut reopens = self.reopening();
+        let held = reopens.remove(drive);
+        let next = Reopens::after(held, why.to_string(), Instant::now());
+        reopens.insert(drive.to_string(), next);
+    }
+
+    /// Returns once the first store that closed by itself is due to open
+    /// again, and never where none is.
+    async fn reopens_next(&self) {
+        let next = self.reopening().values().filter_map(|of| of.at).min();
+        match next {
+            Some(at) => sleep_until(at).await,
+            None => std::future::pending().await,
         }
     }
 
@@ -1573,6 +1664,7 @@ impl DriveLead {
             .await?,
         );
         *host = Some(store.clone());
+        *self.host_waits.lock().await = Some(store.follow_shut()?);
         self.opened.fill_host(store);
         Ok(())
     }
@@ -1735,7 +1827,9 @@ impl DriveLead {
     /// opened it with another `host.toml` or backend than the files give
     /// now, it shuts the store and opens it again with theirs. So the
     /// sync stops once no `host.toml` names the drive, and starts once one
-    /// does, with no restart of flume host. It leaves a store that the lead
+    /// does, with no restart of flume host. A store that closed by itself is
+    /// shut and opened again once its own wait has passed, and the slot holds
+    /// the cause until then. It leaves a store that the lead
     /// did not open as it is. Otherwise it answers the words that say why
     /// the store is not open, and the slot then holds them
     /// (a-store-syncs-with-its-object-while-host-toml-names-its-drive,
@@ -1753,6 +1847,15 @@ impl DriveLead {
         };
         let led = self.drives.lock().await.get(drive).cloned();
         match led {
+            Some(led) if led.store.closed().is_some() => {
+                let why = led.store.closed().unwrap_or_default();
+                // The cause is what a reader needs. A lock that the shut
+                // leaves held is told by the opening that meets it.
+                let _ = self.shut_one(drive, &led).await;
+                self.opened.fill(drive, Err(why.clone()));
+                self.opens_later(drive, &why);
+                return Err(why);
+            }
             Some(led) => {
                 if let Ok(attaching) = &attaching {
                     if attaching.holds(led.host_toml.as_deref(), led.store.backend()) {
@@ -1764,7 +1867,25 @@ impl DriveLead {
             None if self.opened.open_store(drive).is_some() => return Ok(()),
             None => {}
         }
-        self.open_one(drive, attaching).await
+        let waits = self.reopening().get(drive).and_then(|of| {
+            let early = of.at.is_some_and(|at| Instant::now() < at);
+            early.then(|| of.why.clone())
+        });
+        if let Some(why) = waits {
+            return Err(why);
+        }
+        let opened = self.open_one(drive, attaching).await;
+        match &opened {
+            Ok(()) => {
+                if let Some(of) = self.reopening().get_mut(drive) {
+                    of.at = None;
+                    of.opened = Some(Instant::now());
+                }
+            }
+            Err(why) if self.reopening().contains_key(drive) => self.opens_later(drive, why),
+            Err(_) => {}
+        }
+        opened
     }
 
     /// Shuts the store `led` of `drive`. The slot holds why until the store
@@ -1773,8 +1894,7 @@ impl DriveLead {
     /// words, and the next run opens the store again.
     async fn shut_one(&self, drive: &str, led: &Led) -> Result<(), String> {
         self.drives.lock().await.remove(drive);
-        self.moves.lock().await.remove(drive);
-        self.offers.lock().await.remove(drive);
+        self.unfollow(drive).await;
         self.opened.queues.shut(drive).await;
         self.opened.fill(
             drive,
@@ -1783,6 +1903,14 @@ impl DriveLead {
         led.store.shut().await.inspect_err(|why| {
             self.opened.fill(drive, Err(why.clone()));
         })
+    }
+
+    /// Lets go of each wait on the store of `drive`, so the next run takes
+    /// each one again on the store that is open then.
+    async fn unfollow(&self, drive: &str) {
+        self.moves.lock().await.remove(drive);
+        self.controls.lock().await.remove(drive);
+        self.offers.lock().await.remove(drive);
     }
 
     /// Opens the queues of the places of `drive` over its open store
@@ -1844,8 +1972,7 @@ impl DriveLead {
                         host_toml,
                     },
                 );
-                self.moves.lock().await.remove(drive);
-                self.offers.lock().await.remove(drive);
+                self.unfollow(drive).await;
                 self.opened.fill(drive, Ok(store.clone()));
                 let Err(why) = self.queue(drive, &store).await else {
                     return Ok(());
@@ -1878,6 +2005,8 @@ impl Keeps for DriveLead {
         self.opened.forget_unserved(&served);
         let mut drives: BTreeSet<String> = served.into_iter().collect();
         drives.extend(self.drives.lock().await.keys().cloned());
+        // A drive that flume host serves no more opens no store again.
+        self.reopening().retain(|drive, _| drives.contains(drive));
         let mut refused = vec![];
         for drive in drives {
             if let Err(why) = self.follow(&drive).await {
@@ -2096,17 +2225,19 @@ impl Keeps for DriveLead {
         let mut moves = self.moves.lock().await;
         let mut controls = self.controls.lock().await;
         let mut offers = self.offers.lock().await;
-        if moves.is_empty() && controls.is_empty() && offers.is_empty() {
-            drop((moves, controls, offers));
-            std::future::pending::<()>().await;
+        let mut host = self.host_waits.lock().await;
+        if moves.is_empty() && controls.is_empty() && offers.is_empty() && host.is_none() {
+            drop((moves, controls, offers, host));
+            self.reopens_next().await;
             return;
         }
         // Which wait woke, the moves', the controls' or the offers' of a
-        // store, and its drive.
+        // store, and its drive, or the one on the store of the host.
         enum Followed {
             Moves,
             Controls,
             Offers,
+            Host,
         }
         type Woke = (Followed, String, Result<(), String>);
         let mut waits: Vec<std::pin::Pin<Box<dyn Future<Output = Woke> + Send + '_>>> = vec![];
@@ -2128,8 +2259,17 @@ impl Keeps for DriveLead {
                 (Followed::Offers, drive, wait.changed(stop).await)
             }));
         }
-        let ((followed, drive, woke), _, rest) = futures::future::select_all(waits).await;
-        drop(rest);
+        if let Some(wait) = host.as_mut() {
+            waits.push(Box::pin(async move {
+                let drive = HOST_STORE.to_string();
+                (Followed::Host, drive, wait.changed(stop).await)
+            }));
+        }
+        let woke = tokio::select! {
+            (woke, _, _) = futures::future::select_all(waits) => woke,
+            () = self.reopens_next() => return,
+        };
+        let (followed, drive, woke) = woke;
         if woke.is_err() {
             match followed {
                 Followed::Moves => {
@@ -2140,6 +2280,13 @@ impl Keeps for DriveLead {
                 }
                 Followed::Offers => {
                     offers.remove(&drive);
+                }
+                Followed::Host => {
+                    host.take();
+                    let store = self.host.lock().await.clone();
+                    if let Some(why) = store.and_then(|store| store.closed()) {
+                        self.opened.host_closed.send_replace(Some(why));
+                    }
                 }
             }
         }
@@ -2153,6 +2300,7 @@ impl Keeps for DriveLead {
         self.controls.lock().await.clear();
         self.offers.lock().await.clear();
         self.drives.lock().await.clear();
+        self.host_waits.lock().await.take();
         self.host.lock().await.take();
     }
 }
@@ -2609,6 +2757,7 @@ fn hosted<Q: Subscribes>(
             };
             let lines: Say = Arc::new(|line| eprintln!("{line}"));
             let checkouts = crate::host::keeping_of_host(calls.clone());
+            let stores = opened.clone();
             let served = serves(
                 build, opened, queue, every, &folders, &socket, accounts, checkouts, calls, &tasks,
                 lines,
@@ -2620,6 +2769,10 @@ fn hosted<Q: Subscribes>(
             let signal = tokio::select! {
                 _ = terminate.recv() => libc::SIGTERM,
                 _ = interrupt.recv() => libc::SIGINT,
+                why = stores.host_closed() => {
+                    end(&tasks).await;
+                    return Err(format!("flume host ends, and its service starts it again: {why}"));
+                }
             };
             end(&tasks).await;
             Ok(signal)
@@ -4242,6 +4395,180 @@ mod tests {
             keeps.close().await;
             assert!(opened.host_store().is_none(), "the store of the host kept");
         });
+    }
+
+    /// Has the tables of the shut store in `folder` refuse each place's event
+    /// once it opens, or take them again, as a materializer that fails.
+    fn breaks_tables(folder: &std::path::Path, breaks: bool) {
+        let change = match breaks {
+            true => {
+                r#"create trigger "breaks" before insert on "place_events"
+                   begin select raise(abort, 'the tables break'); end"#
+            }
+            false => r#"drop trigger "breaks""#,
+        };
+        let mut changed = 0;
+        for file in std::fs::read_dir(folder).expect("the store's folder") {
+            let path = file.expect("a file").path();
+            let name = path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
+            if name.starts_with("state") && name.ends_with(".db") {
+                let tables = rusqlite::Connection::open(&path).expect("the store's tables");
+                tables.execute(change, []).expect("the tables changed");
+                changed += 1;
+            }
+        }
+        assert!(changed > 0, "no tables in {}", folder.display());
+    }
+
+    /// drive-stores' "A store that closes by itself".
+    #[test]
+    fn a_store_that_closes_by_itself_opens_again() {
+        use flume_core::drive::LOCAL_DRIVE;
+        use weir_resident::kit::{self, Setup};
+        kit::run(Setup::default(), |kit| async move {
+            let opened = Arc::new(Opened::default());
+            let keeps = DriveLead::new(
+                fake_core(Arc::default(), Arc::default()),
+                folders_of(&kit),
+                kit.tasks().clone(),
+                opened.clone(),
+            );
+            assert_eq!(opens(&keeps).await, Vec::<String>::new(), "the stores open");
+            let folder = kit.data().join("stores/flume_local");
+            let led = keeps.drives.lock().await[LOCAL_DRIVE].clone();
+            keeps
+                .shut_one(LOCAL_DRIVE, &led)
+                .await
+                .expect("the store shuts");
+            breaks_tables(&folder, true);
+            assert_eq!(keeps.open().await, Vec::<String>::new(), "it opens");
+            let _ = keeps.moves().await;
+            let _ = keeps.controls().await;
+            let commits = |id: &str| {
+                let store = opened.store(LOCAL_DRIVE);
+                let event = launch_of(&launched(id));
+                kit.tasks().core(move |_| store.commit(&[event]))
+            };
+            let stop = kit.tasks().token().child_token();
+            let once = async |keeps: &DriveLead| {
+                tokio::time::timeout(Duration::from_secs(20), keeps.moved(&stop)).await
+            };
+
+            let _ = commits("00000000000000000000000000000001").await;
+            let closed = keeps.drives.lock().await[LOCAL_DRIVE].store.clone();
+            let mut wakes = 0;
+            while closed.closed().is_none() {
+                once(&keeps).await.expect("the close wakes the lead");
+                wakes += 1;
+                assert!(wakes < 10, "the store did not close");
+            }
+            let said = keeps.open().await;
+            assert_eq!(said.len(), 1, "{said:?}");
+            assert!(said[0].contains("closed by itself"), "{said:?}");
+            assert_eq!(keeps.open().await, said, "the same words while it waits");
+            assert!(opened.open_store(LOCAL_DRIVE).is_none(), "a closed store");
+
+            // It opens again after its wait, with no other wake.
+            breaks_tables(&folder, false);
+            once(&keeps)
+                .await
+                .expect("the wait to open it wakes the lead");
+            assert_eq!(keeps.open().await, Vec::<String>::new(), "it opens again");
+            commits("00000000000000000000000000000002")
+                .await
+                .expect("the store takes events again");
+
+            // Each wait on it is one on the store that is open now.
+            let _ = keeps.moves().await;
+            let _ = keeps.controls().await;
+            assert!(keeps.moves.lock().await.contains_key(LOCAL_DRIVE));
+            assert!(keeps.controls.lock().await.contains_key(LOCAL_DRIVE));
+            let woke = tokio::time::timeout(Duration::from_secs(2), keeps.moved(&stop)).await;
+            assert!(woke.is_err(), "a wait on the closed store woke the lead");
+            assert_eq!(keeps.reopening()[LOCAL_DRIVE].wait, REOPENS_AFTER);
+
+            // A drive served no more is due no opening, which would wake the
+            // lead without end.
+            keeps.opens_later("d1", "it closed");
+            assert_eq!(keeps.open().await, Vec::<String>::new());
+            assert!(!keeps.reopening().contains_key("d1"));
+            keeps.close().await;
+        });
+    }
+
+    /// drive-stores' "The store of the host closes by itself".
+    #[test]
+    fn the_store_of_the_host_that_closes_by_itself_ends_flume_host() {
+        use weir_resident::kit::{self, Setup};
+        kit::run(Setup::default(), |kit| async move {
+            let lead = |opened: &Arc<Opened>| {
+                DriveLead::new(
+                    fake_core(Arc::default(), Arc::default()),
+                    folders_of(&kit),
+                    kit.tasks().clone(),
+                    opened.clone(),
+                )
+            };
+            let first = lead(&Arc::default());
+            first.open_host().await.expect("the store of the host");
+            let host = first.host.lock().await.clone().expect("the store");
+            host.shut().await.expect("the store shuts");
+            drop(host);
+            first.close().await;
+            breaks_tables(&kit.data().join("stores/flume_host"), true);
+            let opened = Arc::new(Opened::default());
+            let keeps = lead(&opened);
+            keeps.open_host().await.expect("the store opens again");
+            let records = opened.host_records();
+            let gone = flume_events::host::Event::from(flume_events::host::v1::PlaceUnregistered {
+                at: "2026-12-03T09:15:00Z".to_string().into(),
+                cause: "test".to_string().into(),
+                place: "0".repeat(32).into(),
+            });
+            let _ = kit.tasks().core(move |_| records.record(&[gone])).await;
+            let stop = kit.tasks().token().child_token();
+            let why = tokio::select! {
+                why = opened.host_closed() => why,
+                () = async { loop { keeps.moved(&stop).await } } => unreachable!(),
+                () = sleep(Duration::from_secs(20)) => panic!("flume host goes on"),
+            };
+            assert!(why.contains("flume_host closed by itself"), "{why}");
+            keeps.close().await;
+        });
+    }
+
+    /// The wait of a store that closes again and again doubles up to its
+    /// bound, and one that stayed open for long begins at the first again.
+    #[tokio::test]
+    async fn the_wait_to_open_a_store_again_grows() {
+        let now = Instant::now();
+        let mut held = None;
+        let mut waits = vec![];
+        for _ in 0..11 {
+            let next = Reopens::after(held.take(), "why".into(), now);
+            waits.push(next.wait.as_secs());
+            held = Some(next);
+        }
+        assert_eq!(waits, [1, 2, 4, 8, 16, 32, 64, 128, 256, 300, 300]);
+        let mut open = held.expect("the last");
+        open.at = None;
+        open.opened = Some(now);
+        let soon = Reopens::after(Some(open), "why".into(), now + REOPENS_AFTER);
+        assert_eq!(soon.wait, REOPENS_AT_MOST, "it closed again soon after");
+        let open = Reopens {
+            at: None,
+            opened: Some(now),
+            ..soon
+        };
+        let later = now + REOPENS_AT_MOST + REOPENS_AFTER;
+        assert_eq!(
+            Reopens::after(Some(open), "why".into(), later).wait,
+            REOPENS_AFTER
+        );
     }
 
     /// drive-stores' "A drive named host": an account's `host.toml` names

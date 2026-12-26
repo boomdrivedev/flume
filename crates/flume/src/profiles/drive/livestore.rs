@@ -199,6 +199,19 @@ impl LiveStoreDrive {
             .map_err(|ended| format!("flume's store {}: {ended}", self.open.id()))
     }
 
+    /// A wait on no row, which only the minute and the store's shut wake.
+    /// The store of the host and that of a drive each give it. Where the
+    /// store is shut, the call gives words that say so
+    /// (a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute).
+    pub fn follow_shut(&self) -> Result<ShutWait, String> {
+        let decode: Decoder<Vec<String>> = Arc::new(|_| Ok(vec![]));
+        let nothing = QueryInput::new(NO_ROW, vec![], decode);
+        self.open
+            .watch(query_db(nothing))
+            .map(|watch| ShutWait { watch })
+            .map_err(|ended| format!("flume's store {}: {ended}", self.open.id()))
+    }
+
     /// A wait on the live controls that the host `host`, by its id for the
     /// store's drive or none, has not answered: a stream's control that the
     /// store holds no answer of under the host's id, and a place's control
@@ -234,6 +247,17 @@ impl LiveStoreDrive {
     /// (a-store-syncs-with-its-object-while-host-toml-names-its-drive).
     pub fn backend(&self) -> &weir_resident::sync::Backend {
         self.open.backend()
+    }
+
+    /// Why the store closed though flume did not shut it: LiveStore's own
+    /// cause. None while it is open, and where flume shut it.
+    pub fn closed(&self) -> Option<String> {
+        self.open.closed().map(|closed| {
+            format!(
+                "flume's store {} closed by itself: {}",
+                closed.store, closed.cause
+            )
+        })
     }
 
     /// Shuts the store and its sync, and returns once the store's locks are
@@ -461,6 +485,22 @@ impl MovesWait {
     ) -> Result<A, String> {
         self.watch
             .until(stop, fact)
+            .await
+            .map_err(|ended| ended.to_string())
+    }
+}
+
+/// weir-resident's wait on no row of a store ([`LiveStoreDrive::follow_shut`]).
+pub struct ShutWait {
+    watch: Watch<DbQueryDef<Vec<String>>>,
+}
+
+impl ShutWait {
+    /// Returns at the minute. At `stop`, or where the store shut, the call
+    /// gives words that say why the wait ended.
+    pub async fn changed(&mut self, stop: &CancellationToken) -> Result<(), String> {
+        self.watch
+            .changed(stop)
             .await
             .map_err(|ended| ended.to_string())
     }
@@ -870,6 +910,9 @@ fn moves_table() -> Table {
         .column(Column::text("answer_host").nullable())
         .column(Column::text("answer_at").nullable())
 }
+
+/// No row of a table that the store of the host and that of a drive hold.
+const NO_ROW: &str = r#"select "n" from "place_events" where 0"#;
 
 /// The query of the moves with no answer, in order of their ids.
 /// `unanswered` reads this query, and the wait on the moves follows it.

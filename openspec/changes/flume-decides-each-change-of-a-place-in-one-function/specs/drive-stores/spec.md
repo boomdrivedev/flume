@@ -155,6 +155,20 @@ Each question SHALL hold an id, a UUID version 7 of the time flume first read it
 - **WHEN** the unit test `a_questions_id_is_a_uuid_version_7_of_its_time` reads a question's id
 - **THEN** it is a UUID version 7 of the time of the question's first reading, and one place's one key gives one id
 
+### Requirement: A store that closes by itself is opened again
+
+Where the store of a drive closes though flume host did not shut it, flume host SHALL say the cause once, SHALL refuse each ask of that store with it, and SHALL open the store again after a wait of one second, which doubles at each further close or refusal of that store up to five minutes. Each wait on the store SHALL then be one on the store that is open. Where flume's store of the host closes so, flume host SHALL end with the cause, and its service starts it again.
+
+#### Scenario: A store that closes by itself
+
+- **WHEN** the unit test `a_store_that_closes_by_itself_opens_again` has the leader of `flume_local` fail to write an event, and lets it write again
+- **THEN** the lead says the cause, holds the store closed for its wait, opens it, and the store takes events; a wait on the moves and one on the controls follow the store that is open now
+
+#### Scenario: The store of the host closes by itself
+
+- **WHEN** the unit test `the_store_of_the_host_that_closes_by_itself_ends_flume_host` has the leader of `flume_host` fail to write an event
+- **THEN** flume host is told to end, with the cause
+
 ## MODIFIED Requirements
 
 ### Requirement: A launch commits its place before it makes anything
