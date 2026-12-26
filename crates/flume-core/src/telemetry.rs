@@ -1536,6 +1536,7 @@ pub(crate) mod tests {
         pub terminal: std::sync::Arc<flume_fakes::FakeTerminal>,
         pub telemetry: std::sync::Arc<flume_fakes::FakeTelemetry>,
         pub kinds: std::sync::Arc<flume_fakes::FakeKinds>,
+        pub place: std::sync::Arc<flume_fakes::FakePlace>,
         resolver: std::sync::Arc<flume_fakes::FakeResolver>,
         history: std::sync::Arc<flume_fakes::FakeHistory>,
         /// The host's fetcher each engine of the world reads each act's
@@ -1585,7 +1586,7 @@ pub(crate) mod tests {
             let agent = Arc::new(FakeAgent::new(terminal.clone()));
             let resolver = Arc::new(FakeResolver::new(kinds.clone()));
             resolver.bind_no_tool_place(place.clone());
-            resolver.bind_place("trees", place);
+            resolver.bind_place("trees", place.clone());
             resolver.bind_merge_queue("queue", queue.clone());
             resolver.bind_agent("agent", agent.clone());
             resolver.with_terminal("fake", terminal.clone());
@@ -1605,6 +1606,7 @@ pub(crate) mod tests {
                 terminal,
                 telemetry: Arc::new(FakeTelemetry::default()),
                 kinds,
+                place,
                 resolver,
             }
         }

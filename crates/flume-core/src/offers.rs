@@ -275,6 +275,18 @@ impl Engine {
                 }
             };
             let answer = self.drop_for(&id, true, None, &words);
+            // A place in the making is dropped once it was made, so the newer
+            // lease is not taken beside it.
+            let makes = self.store.read(&id);
+            if makes.is_some_and(|read| matches!(read.state.phase, Phase::Making { .. })) {
+                decided.left.push((
+                    offer.launch.clone(),
+                    offer.lease,
+                    format!("the place {id}, whose lease was replaced, is still being made"),
+                ));
+                read = false;
+                continue;
+            }
             match answer.refusal() {
                 None => {
                     self.log(&format!(

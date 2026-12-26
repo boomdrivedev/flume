@@ -162,6 +162,39 @@ fn a_replaced_lease_waits_for_a_place_that_cannot_be_read() {
     assert_eq!(decide(&world).dropped, [id]);
 }
 
+/// flume host stops in the setup of a leased launch, and planning offers the
+/// launch at the next lease: it is not taken while the old place is still
+/// being made, and is not lost.
+#[test]
+fn a_newer_lease_waits_for_a_place_that_is_being_made() {
+    let (world, store) = world();
+    offer(&world, &store, 1);
+    assert_eq!(decide(&world).taken.len(), 1, "the take");
+    world.place.hold_readiness().halt("flume host stops");
+    let cut = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| decide(&world)));
+    assert!(cut.is_err(), "the setup was not cut off");
+    let place = PlaceId::new(flume_fakes::place_location(REPOSITORY, "fix--one"));
+    let held = world.store.held(&place).expect("the place in the making");
+    assert!(matches!(held.phase, Phase::Making { .. }));
+
+    offer(&world, &store, 2);
+    let decided = decide(&world);
+    assert_eq!((decided.dropped.len(), decided.taken.len()), (0, 0));
+    assert_eq!(decided.left.len(), 1, "{decided:?}");
+
+    world.place.hold_readiness().open();
+    world.host.restart();
+    world.engine().settle(None);
+    let (mut dropped, mut launched, mut refused) = (0, 0, 0);
+    for _ in 0..3 {
+        let decided = decide(&world);
+        dropped += decided.dropped.len();
+        launched += decided.launched.len();
+        refused += decided.refused.len();
+    }
+    assert_eq!((dropped, launched, refused), (1, 1, 0));
+}
+
 #[test]
 fn a_take_is_not_refused_while_a_store_cannot_be_read() {
     let (world, store) = world();
