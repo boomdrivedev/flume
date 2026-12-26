@@ -15,6 +15,11 @@ use flume_seams::*;
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
         Scenario {
+            name: "caller waits: a place of the longest name that its agent's address holds asks, is answered and is sent a message, and a launch of one character more is refused and makes nothing",
+            cites: &["2", "43"],
+            run: a_place_of_the_longest_name_is_answered,
+        },
+        Scenario {
             name: "caller waits: a stage its kind has wait starts nothing at the delivery before it, waits on a retry of it for kind_waits since that delivery, stalls after five minutes, and the retry starts it",
             cites: &["130", "8", "49", "43"],
             run: a_stage_its_kind_has_wait_waits_on_its_caller,
@@ -611,5 +616,37 @@ fn the_answerer_is_the_recipient(_: &()) -> Outcome {
         prompt.contains(question),
         "the answerer's run's first prompt: {prompt}"
     );
+    Ok(())
+}
+
+fn a_place_of_the_longest_name_is_answered(_: &()) -> Outcome {
+    let around = "place/change--/01234567".len();
+    let name = "n".repeat(200 - around);
+    let world = World::new();
+    let (id, _) = construct_asks(&world, &name, &["ops"], None)?;
+    let address = world.address(&id)?;
+    ensure_eq!(address.chars().count(), 200, "the address of its agent");
+    let answering = flume_core::Answering {
+        by: Some(address.clone()),
+        ..flume_core::Answering::default()
+    };
+    let target = flume_core::Retry::Stage("construct".into());
+    let words = Some("the newer one".to_string());
+    let answered = world
+        .engine
+        .retry_answering(&id, target, words, false, &answering);
+    ensure!(answered.refusal().is_none(), "the answer: {answered:?}");
+    let sent = world
+        .engine
+        .message_agent(&address, "look at the newest", &answering);
+    ensure!(sent.refusal().is_none(), "the message: {sent:?}");
+
+    let world = World::new();
+    let longer = launch("change", &format!("{name}n"), Some("plan it"));
+    let refused = world.engine.launch(&longer);
+    let why = refused.refusal().unwrap_or_default();
+    ensure!(why.contains("the launch's name has"), "{refused:?}");
+    ensure_eq!(world.place.log.count("make"), 0, "the places made");
+    ensure_eq!(world.drive.events().len(), 0, "the events");
     Ok(())
 }

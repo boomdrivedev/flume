@@ -968,6 +968,8 @@ impl Engine {
         } = self
             .resolve_kind(launch, &base_revision)
             .map_err(kind_lacks)?;
+        limits::PlaceName::asked("the launch's name", &kind.name, &launch.name)
+            .map_err(kind_lacks)?;
         Self::runs(&kind, &from.identity).map_err(kind_lacks)?;
         let chart = self.chart_runs(&kind, &from.identity).map_err(kind_lacks)?;
         if let Some(address) = role {

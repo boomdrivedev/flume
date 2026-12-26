@@ -53,6 +53,7 @@ use crate::{
     what_ended, AddressStatus, Answer, Engine, MessageState, PendingEnd, RoleStatus,
     StandingRoleStatus, Woke,
 };
+use flume_seams::limits::PlaceName;
 use flume_seams::*;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -467,11 +468,13 @@ impl AddressStatus {
 }
 
 /// The name a role's run is made under: its entry's `name`, else
-/// `<stream>-<role>`, so two streams' runs of one role are two places.
+/// `<stream>-<role>`, so two streams' runs of one role are two places,
+/// shortened where a place's name could not hold it.
 fn run_name(address: &str, run: &RoleRun) -> String {
-    run.name
-        .clone()
-        .unwrap_or_else(|| format!("{}-{}", stream_of(address), role_of(address)))
+    run.name.clone().unwrap_or_else(|| {
+        let whole = format!("{}-{}", stream_of(address), role_of(address));
+        PlaceName::made(&run.kind, &whole).map_or(whole, |name| name.as_str().to_string())
+    })
 }
 
 /// The kind a role's run is launched as: its source's own, by the
