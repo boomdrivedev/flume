@@ -13,8 +13,10 @@ The place profile SHALL make a place by `git worktree add -b
 <prefix>/<name> <location> <revision>` at the location it gives the
 place with no hook run, read it in flume's own process with no git
 process, remove it by the teardown it was handed and `git worktree
-remove` with no force, and judge its branch by `git cherry` against the
-base, removing it by `git branch -D` where that names no commit; every
+remove` with no force, but for a worktree that its own make left half
+done, and judge its branch by `git cherry` against the base and by each
+merge that the base lacks and that holds a change of its own, removing
+it by `git branch -D` where neither names a commit; every
 operation all or nothing (78 to 83, C.1;
 `flumes-reads-start-no-git-process`).
 
