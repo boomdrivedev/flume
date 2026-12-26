@@ -122,7 +122,7 @@ pub fn of(event: &str, field: &str, definition: &str) -> Option<Door> {
         // The host's configuration and its sources' roles.
         (_, "/pool" | "/account" | "/from_account" | "/to_account" | "/session_name") => Refuses(200, configured),
         ("PlaceStreamChanged" | "StreamPaused" | "StreamDrained" | "StreamResumed", "/stream") => Refuses(200, configured),
-        ("StageStarted", "/label") => Fits(told),
+        ("StageStarted", "/label") => Fits(doors::label),
         ("StageStarted", "/setting_sources" | "/allowed_addressees") => Counts(first),
         ("StageStarted", "/allowed_addressees/*") | ("RoleWakeFailed", "/role") | ("WaitStalled", "/answerer") => Refuses(200, role),
         // A caller, who only says who asked.

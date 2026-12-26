@@ -18,6 +18,12 @@ pub fn configured(field: &str, name: &str) -> Result<String, String> {
     Name::asked(field, name).map(String::from)
 }
 
+/// The name of a label of the host's, as each start of it, its selectors and
+/// the shares of its streams have it, so a share is found by a start's label.
+pub fn label(name: &str) -> String {
+    Name::told(name).to_string()
+}
+
 /// The address of a role, as a source of the host's declares it.
 pub fn declared(field: &str, address: &str) -> Result<String, String> {
     Address::asked(field, address).map(|address| address.to_string())

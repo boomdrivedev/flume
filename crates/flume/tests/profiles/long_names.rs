@@ -145,3 +145,28 @@ fn an_unfit_name_of_the_configuration_refuses_only_its_own() {
     );
     assert!(!stop.text.contains("$FLUME_RECIPIENT"), "{}", stop.text);
 }
+
+/// A word that is no secret and has the form of one.
+const UNFIT: &str = "npm_install_dependencies";
+
+/// A label that an event holds by another name finds its own share, so the
+/// room that its stream reserves for it is its own.
+#[test]
+fn a_label_with_the_look_of_a_secret_starts_in_its_own_reserve() {
+    let host = Host::new("unfit-label");
+    host.configure(&format!(
+        "[streams.work]\nagents = 1\n[streams.work.labels.{UNFIT}]\nowed = 1\nreserved = 1\n\n[[selectors]]\nmatch = {{ kind = \"fix\" }}\nlabel = \"{UNFIT}\"\n"
+    ));
+    let repository = repository("unfit-label", None);
+    let kinds = kinds_file(&host, false);
+    let words = [
+        "launch", "--kind", "fix", "--name", "one", "--kinds", &kinds, "--stream", "work", "--json",
+    ];
+    let taken = host.stand_in(&repository.dir, &words, &[]);
+    assert_eq!(taken.code, 0, "{}", taken.text);
+    let held = held_of(&host, &host.place_of(&repository, "fix--one"));
+    let start = &held["stages"][0]["start"];
+    assert!(start.is_object(), "it waits for room: {}", held["stages"]);
+    let label = start["label"]["name"].as_str().expect("its label");
+    assert_ne!(label, UNFIT, "the event holds it by another name");
+}

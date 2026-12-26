@@ -159,7 +159,7 @@ impl StreamRoom {
                 .into_iter()
                 .map(|(label, share)| {
                     (
-                        label,
+                        doors::label(&label),
                         LabelRoom {
                             owed: share.owed,
                             reserved: share.reserved,
@@ -1104,7 +1104,7 @@ impl Engine {
             .label_for(&place.repository_name(), &place.kind.name);
         selected
             .map(|label| LabelHeld {
-                name: Name::told(&label.name).to_string(),
+                name: doors::label(&label.name),
                 ..label
             })
             .or_else(|| {
