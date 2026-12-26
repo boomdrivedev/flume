@@ -91,7 +91,9 @@
 //!   `StageEnded` among them. flume host answers `{"committed": <n>}`, the
 //!   number of events that the store took. It answers `{"error": <words>}`
 //!   where the store refuses them or is not open
-//!   (each-command-of-flume-asks-flume-host).
+//!   (each-command-of-flume-asks-flume-host). An event of a place is refused
+//!   too, but for a member's move, since the place's queue alone decides it
+//!   (flume-host-decides-each-places-events-in-turn).
 //! - `{"ask":"drives"}`: flume host answers `{"drives": [<id>, ...]}`, each
 //!   drive whose store is open, in order of its id, never `host`.
 //! - `{"ask":"deliveries","drive":<id>,"after":<n>}`: flume host answers
@@ -860,6 +862,22 @@ impl DriveStore for SocketDrive {
             self.id
         ))
     }
+}
+
+/// Commits the `events` of a `commit` ask, or answers why not: each event of
+/// a place is its queue's to write, but for a member's move, which no queue
+/// decides (flume-host-decides-each-places-events-in-turn).
+async fn committing<S: Settles>(reads: &S, drive: &str, events: Vec<Event>) -> Result<u64, String> {
+    let queued = events.iter().find_map(|event| match event {
+        Event::MoveMade(_) => None,
+        _ => event.place().map(|place| (event.name(), place)),
+    });
+    if let Some((name, place)) = queued {
+        return Err(format!(
+            "{name} is not committed: the queue of the place {place} alone writes its events"
+        ));
+    }
+    reads.commit(drive, events).await
 }
 
 /// A delivery event as flume host's socket writes it:
@@ -2153,7 +2171,7 @@ async fn connection<R: Reads + Settles + Drives>(
             Ok(document) => send(&mut writer, &document_line(&document)).await,
             Err(words) => send(&mut writer, &json!({ "error": words })).await,
         },
-        Ask::Commit { drive, events } => match reads.commit(&drive, events).await {
+        Ask::Commit { drive, events } => match committing(reads, &drive, events).await {
             Ok(committed) => send(&mut writer, &json!({ "committed": committed })).await,
             Err(words) => send(&mut writer, &json!({ "error": words })).await,
         },
@@ -3731,13 +3749,13 @@ mod tests {
     fn a_commit_ask_commits_through_the_open_store() {
         kit::run(Setup::default(), |kit| async move {
             let (served, store) = over_a_store(&kit, &[]);
-            let launch = launch_of(&a_place(ONE, "fix/one"));
-            let ask = json!({"ask": "commit", "drive": "local", "events": [launch]});
+            let message = a_message();
+            let ask = json!({"ask": "commit", "drive": "local", "events": [message]});
             assert_eq!(answer(&served, &ask).await, Some(json!({ "committed": 1 })));
             assert_eq!(answer(&served, &ask).await, Some(json!({ "committed": 0 })));
-            assert_eq!(store.events(), vec![launch.clone()]);
+            assert_eq!(store.events(), vec![message.clone()]);
             // A commit that names no drive is refused, and commits nothing.
-            let refused = answer(&served, &json!({"ask": "commit", "events": [launch]}))
+            let refused = answer(&served, &json!({"ask": "commit", "events": [message]}))
                 .await
                 .expect("an answer");
             assert!(refused["error"].is_string(), "{refused}");
@@ -3805,7 +3823,7 @@ mod tests {
     }
 
     /// seam-contracts' "Through flume host's socket": a place's launch and
-    /// its end committed to `local` through flume host's socket are given
+    /// its end in the store of `local` are given
     /// by a `launches` ask naming `local` after 0 with the numbers the store
     /// gave them, as the open store gives them, with no run of the lead;
     /// after the launch's number, the end alone; each line reads back
@@ -3826,8 +3844,7 @@ mod tests {
                 head: None,
             });
             let ended = place.ended_event().expect("its end");
-            let ask = json!({"ask": "commit", "drive": "local", "events": [launched, ended]});
-            assert_eq!(answer(&served, &ask).await, Some(json!({ "committed": 2 })));
+            assert_eq!(store.commit(&[launched.clone(), ended.clone()]), Ok(2));
             let given = store.launches(0).expect("the open store's launches");
             assert_eq!(
                 given
@@ -3936,60 +3953,23 @@ mod tests {
         });
     }
 
-    /// A `commit` ask takes a failed run's end, which is of version 2.
+    /// A `commit` ask with an event of a place is refused whole, naming the
+    /// place, and the store is asked for nothing: the place's queue alone
+    /// writes its events (flume-host-decides-each-places-events-in-turn).
     #[test]
-    fn a_commit_ask_takes_a_failed_end_of_version_two() {
-        kit::run(Setup::default(), |kit| async move {
-            let place = a_place(ONE, "update/one");
-            let (served, store) = over_a_store(&kit, std::slice::from_ref(&place));
-            let run = flume_seams::RunFacts {
-                run_id: "019ad4c8-2b3c-7d4e-8f5a-6b7c8d9e0f1a".into(),
-                run: 1,
-                started_at: "2026-12-05T09:20:00Z".into(),
-                ends: vec![],
-            };
-            let started = place.started_event("main.move#1/1", &run, flume_seams::Runs::Command);
-            let failed = flume_seams::RunEndFacts {
-                end: 1,
-                outcome: "failed".into(),
-                ended_at: "2026-12-05T09:40:00Z".into(),
-            };
-            let ended = place.run_ended_event(&run, &failed);
-            assert_eq!(ended.name(), "v2.StageEnded");
-            for event in [started, ended] {
-                let ask = json!({"ask": "commit", "drive": "local", "events": [event]});
-                assert_eq!(answer(&served, &ask).await, Some(json!({ "committed": 1 })));
-            }
-            let held = store.place(ONE).expect("a read").expect("the place");
-            let runs = &held.stage("main.move#1/1").expect("the stage").runs;
-            assert_eq!(runs.len(), 1, "{held:?}");
-            assert_eq!(runs[0].ends, vec![failed]);
-        });
-    }
-
-    #[test]
-    fn a_refused_commit_ask_commits_nothing() {
+    fn a_commit_ask_takes_no_event_that_a_places_queue_writes() {
         kit::run(Setup::default(), |kit| async move {
             let (served, store) = over_a_store(&kit, &[]);
-            let mut place = a_place(ONE, "fix/one");
-            place.ended = Some(flume_seams::EndedFacts {
-                outcome: "dropped".into(),
-                commit: None,
-                ended_at: "2026-11-30T09:55:00Z".into(),
-                launch_id: None,
-                reason: None,
-                head: None,
-            });
-            let ended = place.ended_event().expect("its end");
+            let launched = launch_of(&a_place(ONE, "fix/one"));
             let refused = answer(
                 &served,
-                &json!({"ask": "commit", "drive": "local", "events": [ended]}),
+                &json!({"ask": "commit", "drive": "local", "events": [a_message(), launched]}),
             )
             .await
             .expect("an answer");
             let words = refused["error"].as_str().expect("an error line");
             assert!(words.contains(ONE), "{refused}");
-            assert_eq!(store.events(), vec![]);
+            assert_eq!(store.commits().len(), 0, "the commits asked of the store");
         });
     }
 
@@ -4001,15 +3981,16 @@ mod tests {
             served.held.hold("drv-a", attached.clone());
             let drives = SocketDrives::new(Ok(served.socket.clone()));
             let place = a_place(ONE, "fix/one");
+            local.seed(&[launch_of(&place)]);
             let answered = kit
                 .tasks()
                 .core(move |_| {
                     let drive = drives.store("local");
-                    let launch = [launch_of(&place)];
+                    let message = [a_message()];
                     (
                         drive.id().to_string(),
-                        drive.commit(&launch),
-                        drive.commit(&launch),
+                        drive.commit(&message),
+                        drive.commit(&message),
                         drive.places(),
                         drive.place(ONE),
                         drive.place(TWO),
@@ -4024,7 +4005,7 @@ mod tests {
             assert_eq!(places, Ok(vec![place.clone()]));
             assert_eq!((one, none), (Ok(Some(place)), Ok(None)));
             assert_eq!(other, Ok(vec![]), "the places of drv-a's store");
-            assert_eq!(local.events().len(), 1, "local's events");
+            assert_eq!(local.events().len(), 2, "local's events");
             assert_eq!(attached.events(), vec![], "drv-a's events");
             assert_eq!(*served.held.led.lock().unwrap(), 0, "the lead's runs");
             // A drive with no socket refuses each call with the words that say why.

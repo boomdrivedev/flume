@@ -402,6 +402,25 @@ On a host that is not attached, every place SHALL go to one drive, the host's ow
 - **WHEN** places of two repositories are launched over the fakes, one naming a drive, on a fake host whose attachments name no drive
 - **THEN** both places are in the store `flume_local`, and no other fake store holds an event
 
+### Requirement: flume host opens its store before it serves
+
+flume host SHALL take its lock, open its store of the host and the store of each drive that it serves, and only then bind its socket, so no ask reaches it before its stores are open. Its store of the host that does not open SHALL refuse flume host's start, naming why, with no socket bound, and the host's service manager starts it again (`flume-host-opens-its-store-before-it-binds-its-socket`, `one-resident-per-tool`, `the-service-manager-starts-each-resident`).
+
+#### Scenario: A commit at once
+
+- **WHEN** the unit test `a_commit_asked_at_once_after_flume_host_serves` starts flume host in the kit and, as soon as it serves, asks a commit of a message's `v4.Delivery` naming `local` on its socket
+- **THEN** the store takes the event, and a `deliveries` ask naming `local` gives it
+
+#### Scenario: A store held by another opening
+
+- **WHEN** the unit test `a_store_of_the_host_that_does_not_open_refuses_flume_hosts_start` starts flume host in the kit while another opening holds the folder of the store of the host, `flume_host`
+- **THEN** flume host's start is refused, its words naming the folder, and no socket is bound
+
+#### Scenario: Two drives end to end
+
+- **WHEN** the binary test `two_drives_places_go_to_their_own_stores` writes one account's `host.toml` that names one drive, at an origin where nothing answers, on a scratch host whose flume host runs, and runs `flume launch --drive <the drive>` and a launch with no drive
+- **THEN** `flume store --json` gives the drive's store holding the first place alone and `flume_local` holding the second alone, and `flume status --json` gives each place's drive
+
 ## REMOVED Requirements
 
 ### Requirement: A wait's key and words

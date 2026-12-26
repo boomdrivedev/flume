@@ -1043,7 +1043,9 @@ reads the host's attachments and its places again, and opens the store
 where one names the drive, so an attach made while flume host runs takes
 effect at the first ask that names one of its drives. Where none names
 it, where the store does not open, as when another process holds its
-folder, or where the store refuses a commit, the answer is
+folder, where the store refuses a commit, or where a `commit` ask holds an
+event of a place other than a member's move, which the place's queue alone
+writes, the answer is
 `{"error": <words>}` naming the drive and why, and nothing is
 committed; status and the other stores still answer. The
 socket takes no `store` ask. A client that says its hello and closes

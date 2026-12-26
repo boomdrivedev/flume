@@ -3642,8 +3642,8 @@ mod tests {
                 3,
                 "two asks, and no change, so one read"
             );
-            // A commit through flume host, then a status that shows it.
-            let drive = crate::served::SocketDrive::new(Ok(socket.clone()), "local");
+            // A commit in flume host's open store, then a status that shows it.
+            let drive = opened.store(flume_core::drive::LOCAL_DRIVE);
             let committed = kit.tasks().core(move |_| drive.commit(&launch)).await;
             assert_eq!(committed, Ok(launched));
             let after = status(socket.clone()).await;
@@ -3747,14 +3747,18 @@ mod tests {
             .await
             .expect("flume host serves");
             let drive = crate::served::SocketDrive::new(Ok(socket), "local");
-            let place = launched("0af7651916cd43dd8448eb211c80319c");
-            let asked = place.clone();
-            let (committed, read) = kit
+            let (committed, given) = kit
                 .tasks()
-                .core(move |_| (drive.commit(&[launch_of(&asked)]), drive.place(&asked.id)))
+                .core(move |_| {
+                    let committed = drive.commit(&[a_message()]);
+                    (
+                        committed,
+                        drive.deliveries(0).map(|given| given.events.len()),
+                    )
+                })
                 .await;
             assert_eq!(committed, Ok(1));
-            assert_eq!(read, Ok(Some(place)));
+            assert_eq!(given, Ok(1), "the store gives the delivery");
             end(&tasks).await;
         });
     }

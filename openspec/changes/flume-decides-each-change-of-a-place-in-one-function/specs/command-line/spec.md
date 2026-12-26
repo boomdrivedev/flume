@@ -96,6 +96,24 @@ The command line SHALL take `flume needs [--found] --to <role or address> "<word
 - **WHEN** the engine scenario `an_id_the_store_cannot_hold_is_refused` launches with an id of another form
 - **THEN** the launch is refused naming the form, and nothing is made
 
+### Requirement: A commit ask commits what no queue decides, in one batch
+
+flume host's socket SHALL take `{"ask":"commit","drive":<id>,"events":[...]}`, whose `drive` its form requires, each event as `{"name": "v<N>.<Name>", "args": {...}}` of a version flume's store's schema holds, commit them through that drive's store in one batch, answer one `{"committed": <n>}` line with the number of events the store took, and close the connection (`each-command-of-flume-asks-flume-host`).
+
+#### Scenario: A commit
+
+- **WHEN** the unit test `a_commit_ask_commits_through_the_open_store` asks `commit` naming `local` of flume host's socket with a message's `v4.Delivery`, served in the kit over an open store, and asks the same again
+- **THEN** the first answer is `{"committed": 1}`, the second `{"committed": 0}`, and the store holds the delivery once
+
+### Requirement: A commit ask that holds a place's event, or that the store refuses, commits nothing
+
+Where the drive's store refuses a commit ask's events, or is not open, flume host's socket SHALL answer one `error` line naming why, and SHALL commit nothing (`each-command-of-flume-asks-flume-host`). So SHALL it for an ask that holds an event of a place other than a member's `MoveMade`, since the place's queue alone writes them (`flume-host-decides-each-places-events-in-turn`).
+
+#### Scenario: An event of a place
+
+- **WHEN** the unit test `a_commit_ask_takes_no_event_that_a_places_queue_writes` asks `commit` naming `local` with a message's delivery and a place's `PlaceLaunched`
+- **THEN** the answer is one `error` line naming the place, and the store is asked for no commit
+
 ## MODIFIED Requirements
 
 ### Requirement: A hook that finds no flume host acts on nothing
@@ -142,7 +160,7 @@ flume host's socket SHALL take `{"ask":"read"}`, open each store that its drives
 
 ### Requirement: Every process reaches flume's store through flume host
 
-Each process of flume's but flume host SHALL read a place's launch and end, and commit a place's events, through flume host's `place`, `places`, `places-of`, `unanswered` and `commit` asks, each naming the place's drive. flume host SHALL read and commit through the open store of that drive, and while that store is not open, its reads and commits SHALL be refused, naming why.
+Each process of flume's but flume host SHALL read a place's launch and end through flume host's `place`, `places`, `places-of` and `unanswered` asks, and commit a message through its `commit` ask, each naming the place's drive. flume host SHALL read and commit through the open store of that drive, and while that store is not open, its reads and commits SHALL be refused, naming why.
 
 #### Scenario: A launch and a drop through flume host
 
@@ -150,6 +168,18 @@ Each process of flume's but flume host SHALL read a place's launch and end, and 
 - **THEN** the store `flume_local` gives the place with its launch's name, kind, branch and base and its end `dropped`, and no file of the place's state stood
 
 ## REMOVED Requirements
+
+### Requirement: flume host commits a commit ask's events in one batch
+
+**Reason**: The ask took any event of a place beside the place's queue.
+
+**Migration**: The requirement "A commit ask commits what no queue decides, in one batch" says what it takes.
+
+### Requirement: flume host commits nothing of a commit ask its store refuses
+
+**Reason**: The ask took any event of a place beside the place's queue.
+
+**Migration**: Its text stands in the requirement "A commit ask that holds a place's event, or that the store refuses, commits nothing".
 
 ### Requirement: A place named by its location or its kind and name
 

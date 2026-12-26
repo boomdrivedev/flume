@@ -981,7 +981,7 @@ An event is for what Flume decides from, and only the telemetry reads a span. So
 | `each-place-is-a-state-machine-built-from-its-events@e63886092771` | The state is the fold of the events; each act's start and end is an event. |
 | `the-state-of-each-thing-comes-from-its-events-and-one-function-decides-it@b9d4bdbf4131` | `decide` decides, and makes no call. |
 | `weir-resident-gives-each-tool-its-queues-and-runs-its-acts@3b29720a7352` | The queue is weir's. The asker runs its act, and the queue hands back what has no end. |
-| `flume-host-decides-each-places-events-in-turn@c057441ea2f6` | One queue for each place. Open: see the risk on the `commit` ask. |
+| `flume-host-decides-each-places-events-in-turn@c057441ea2f6` | One queue for each place. The socket's `commit` ask takes no event of a place but a member's move, which no queue decides. |
 | `flume-keeps-its-held-state-on-its-host-outside-every-repository@a45c99134ab0` | No document of a place's state stands outside the stores. |
 | `each-event-of-a-place-holds-its-own-facts@3dcbbf90aa39` | A change that no event says is refused, and no reason is guessed. |
 | `a-document-flume-cannot-read-is-never-taken-as-absent-or-written-over@a2c50bd779be` | A material or a hook's message that does not read stays and is named. |
@@ -1017,7 +1017,6 @@ Not yet met, since the parts are put off:
 
 - [A change needs a fact that no event says] → It is refused with the place and the fact named, in every test that makes the change, and never reads back wrong.
 - [A caller asks for `flume hold`] → The command is refused as unknown.
-- [The socket's `commit` ask commits an event of a place beside the place's queue] → Open. The ask takes any event of a drive. The place's fold reads one as any other, so what it says stands, though the place's queue did not decide it.
 - [The published schemas differ from these lists] → `events:schema-generated` fails on a difference.
 - [A path hides in words in a form that the pattern does not know] → The seams' types mark which fields are paths, so those never become words. The pattern is the second guard.
 - [Two commits in one turn] → Only the drive's commit counts, and an event of the host with no drive's part does no harm.

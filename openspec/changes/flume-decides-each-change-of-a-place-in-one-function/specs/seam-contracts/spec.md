@@ -469,6 +469,20 @@ The drive store seam SHALL take the names of the events that its read of launche
 - **WHEN** the unit test `the_launch_and_end_events_are_held_to_the_definition` checks the seam's launch and end events as read, with `v9.PlaceLaunched` and `v9.PlaceEnded` passed over
 - **THEN** they are `v1.PlaceLaunched`, `v3.PlaceLaunched`, `v10.PlaceLaunched`, `v1.PlaceEnded` and `v10.PlaceEnded`, and the check names nothing
 
+### Requirement: The drive store gives its launch and end events after a number
+
+The drive store seam SHALL give the `PlaceLaunched` and `PlaceEnded` events that the store's settled order holds after a number, every writer's, each with its number in that order, the numbers rising, or why the store cannot be read. A store that wraps another SHALL forward it, and the socket's client SHALL ask flume host for it (`a-reader-keeps-its-own-position`, `each-command-of-flume-asks-flume-host`).
+
+#### Scenario: The drive store's launch and end events over the fake and the profile
+
+- **WHEN** the drive store scenario `launch_and_end_events_after_a_number` commits a place's launch, a run's start, a `v4.Delivery`, the place's end and a second place's launch, and reads the launch and end events after 0, then after the end's number
+- **THEN** the first read gives the two launches and the end in the order they were committed, with rising numbers, and no run and no delivery; the second gives the second place's launch alone
+
+#### Scenario: Through flume host's socket
+
+- **WHEN** the unit test `a_launches_ask_gives_the_stores_launch_and_end_events` has a place's launch and its end in the store of `local`, and asks `launches` of flume host's socket naming `local` after 0, then after the launch's number
+- **THEN** the first answer gives the launch and the end with the numbers the store gave them, as the open store gives them, and the second gives the end alone
+
 ## REMOVED Requirements
 
 ### Requirement: The store keeps the host's own documents
