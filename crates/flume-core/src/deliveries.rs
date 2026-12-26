@@ -2139,10 +2139,7 @@ mod tests {
         let message = &owes.deliveries[&key];
         assert_eq!(message.drive, HOST_STORE);
         assert_eq!(message.readers, ["east/planner"]);
-        assert_eq!(
-            message.message,
-            format!("ops messages east/planner:\n{words}")
-        );
+        assert_eq!(message.message, format!("ops messages:\n{words}"));
         for store in [&fakes.local, &attached] {
             let events = format!("{:?}", store.events());
             assert!(!events.contains("night.log"), "{events}");

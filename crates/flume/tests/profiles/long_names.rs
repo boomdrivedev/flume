@@ -71,6 +71,18 @@ fn a_place_with_a_tickets_number_in_its_name_runs_to_its_end() {
         &[("FLUME_RECIPIENT", address)],
     );
 
+    // Its agent is sent a message by another such agent, which names a third
+    // such place, and gets it whole with both addresses.
+    let words = "look at change--Upgrade-the-parser-to-v3-1 first";
+    let other = address.replace("v2-0", "v4-0");
+    took(
+        &["message", &place, words, "--json"],
+        &[("FLUME_RECIPIENT", other.as_str())],
+    );
+    let inbox = took(&["inbox", "--recipient", address, "--json"], &[]);
+    for said in [words, other.as_str(), address] {
+        assert!(inbox.text.contains(said), "{said}: {}", inbox.text);
+    }
     host.end_agent(&place, "construct", 2);
     took(&["drop", short, "--force", "--json"], &[]);
 }

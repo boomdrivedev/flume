@@ -1204,7 +1204,14 @@ fn drive_fields() -> Fields {
 
 /// What the fields of the events of the computer's own store hold.
 fn host_fields() -> Fields {
-    static HELD: LazyLock<Vec<Field>> = LazyLock::new(|| identifiers(&HOST_EVENTS));
+    // A person may write the name of a place in a message, and such a name can
+    // look like a secret. A token of a known form is refused there all the
+    // same.
+    static HELD: LazyLock<Vec<Field>> = LazyLock::new(|| {
+        let mut held = identifiers(&HOST_EVENTS);
+        held.push(MESSAGE);
+        held
+    });
     static PATHS: LazyLock<Vec<Field>> = LazyLock::new(|| {
         let mut paths = fields_of(
             &HOST_EVENTS,
@@ -2056,8 +2063,9 @@ mod tests {
             ] {
                 assert!(fields.identifiers.contains(&reader), "{store} {reader:?}");
             }
-            assert!(!fields.identifiers.contains(&MESSAGE), "{store}");
         }
+        assert!(!drive.identifiers.contains(&MESSAGE));
+        assert!(host.identifiers.contains(&MESSAGE));
         let names: Vec<&str> = [flume_events::NAMES, &HOST_EVENTS].concat();
         for one in IDENTIFIERS {
             let is = |definition: &str| definition == one || definition == format!("{one}_or_none");

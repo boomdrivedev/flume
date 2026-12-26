@@ -293,7 +293,7 @@ fn message_of(world: &World, id: &PlaceId, key: &str) -> Result<PendingMessage, 
 /// its key.
 fn recorded(world: &World, address: &str, by: &str, words: &str) -> Result<String, String> {
     let key = flume_core::message::message_key(address, "0a1b2c3d");
-    let message = flume_core::message::message_words(address, Some(by), words);
+    let message = flume_core::message::stored_words(Some(by), words);
     world.record(HOST_STORE, &key, &message, &[address])?;
     Ok(key)
 }

@@ -48,7 +48,7 @@ A message to an address, a role's or a place's agent's, SHALL be recorded as one
 #### Scenario: A message from no one the command names
 
 - **WHEN** a command that reads no recipient of its own messages `east/planner`
-- **THEN** the delivery's message begins `A message to east/planner:`
+- **THEN** the delivery's message begins `A message:`
 
 #### Scenario: A message to a place's agent
 

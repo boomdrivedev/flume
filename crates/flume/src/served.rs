@@ -3483,7 +3483,7 @@ mod tests {
         let Ok(weir_delivery::Recorded::Add(delivery)) = weir_delivery::record(
             &[],
             "message/east/planner/0a1b2c3d",
-            "ops messages east/planner:\nthe nightly job failed",
+            "ops messages:\nthe nightly job failed",
             &["east/planner"],
             "2026-12-13T09:20:00Z",
             604_800,

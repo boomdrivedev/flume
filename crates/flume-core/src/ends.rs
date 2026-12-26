@@ -20,7 +20,7 @@ use crate::acts::unanswered_start;
 use crate::answer::and_list;
 use crate::joined::SharedState;
 use crate::machine::asks::requests::{KeptForEnds, StillPending};
-use crate::message::{is_message_key, sent};
+use crate::message::{is_message_key, sent, shown};
 use crate::prompt::group_name;
 use crate::{Engine, Tidied};
 use flume_seams::*;
@@ -215,6 +215,7 @@ pub fn carried_item(delivery: &EndDelivery, recipient: &str, now: Seconds) -> St
     let message = message
         .strip_suffix(&format!("; confirm: flume confirm {key}"))
         .unwrap_or(message);
+    let message = shown(key, message);
     format!(
         "{message}\nRecorded {}, {}; confirm: {}",
         crate::deliveries::time(*recorded_at),
@@ -600,7 +601,7 @@ mod tests {
         assert_eq!(words.chars().count(), 80);
         let message = delivery(
             "message/east/ops/0a1b2c3d",
-            &crate::message::message_words("east/ops", Some("ops"), &format!("{words}\nmore")),
+            &crate::message::stored_words(Some("ops"), &format!("{words}\nmore")),
         );
         let end = delivery(
             KEY,
@@ -619,10 +620,7 @@ mod tests {
         );
         // A message that names no one, one from an agent, and a name a
         // shell would split.
-        let unnamed = delivery(
-            "message/ops/0a1b2c3d",
-            "A message to ops:\nlook\u{2028}here",
-        );
+        let unnamed = delivery("message/ops/0a1b2c3d", "A message:\nlook\u{2028}here");
         assert_eq!(
             notice_of("the desk", &[&unnamed]),
             "flume: 1 waits for the desk. A message: \"look here\". Read it: flume inbox --recipient 'the desk'"

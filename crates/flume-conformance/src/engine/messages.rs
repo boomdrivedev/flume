@@ -43,7 +43,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_message_recorded,
         },
         Scenario {
-            name: "message: a command that reads no recipient of its own messaging east/planner records a delivery whose message begins A message to east/planner:",
+            name: "message: a command that reads no recipient of its own messaging east/planner records a delivery whose message begins A message:",
             cites: &["43", "53"],
             run: a_message_from_no_one_the_command_names,
         },
@@ -176,7 +176,7 @@ fn a_message_to_a_role_with_no_run_live(_: &()) -> Outcome {
     );
     ensure_eq!(
         recorded.message.as_str(),
-        "ops messages east/planner:\nthe nightly job failed",
+        "ops messages:\nthe nightly job failed",
         "the delivery's message"
     );
     ensure_eq!(runs(&world), vec![planner_id()], "the runs launched");
@@ -259,7 +259,7 @@ fn a_message_recorded(_: &()) -> Outcome {
     ensure_eq!(&recorded.readers, &vec![PLANNER.to_string()], "its readers");
     ensure_eq!(
         recorded.message.as_str(),
-        "ops messages east/planner:\nthe nightly job failed",
+        "ops messages:\nthe nightly job failed",
         "its message"
     );
     ensure_eq!(
@@ -286,9 +286,7 @@ fn a_message_from_no_one_the_command_names(_: &()) -> Outcome {
     let messages = messages(&world)?;
     ensure_eq!(messages.len(), 1, "the messages recorded");
     ensure!(
-        messages[0]
-            .message
-            .starts_with("A message to east/planner:\n"),
+        messages[0].message.starts_with("A message:\n"),
         "its message: {}",
         messages[0].message
     );
@@ -328,7 +326,7 @@ fn a_message_wakes_the_role(_: &()) -> Outcome {
     world.record(
         HOST_STORE,
         "message/east/planner/0a1b2c3d",
-        "A message to east/planner:\nlook",
+        "A message:\nlook",
         &[PLANNER],
     )?;
     ensure_eq!(

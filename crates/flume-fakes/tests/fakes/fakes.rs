@@ -4252,7 +4252,7 @@ fn the_fake_store_of_the_host_is_no_drive() {
             "format": "weir-delivery/3",
             "key": "message/east/planner/0a1b2c3d",
             "readers": ["east/planner"],
-            "message": "ops messages east/planner:\nthe nightly job failed",
+            "message": "ops messages:\nthe nightly job failed",
             "recorded_at": "2026-12-13T09:20:00Z",
             "expires_at": "2026-12-20T09:20:00Z"
         }),

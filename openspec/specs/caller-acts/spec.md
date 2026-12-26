@@ -333,7 +333,7 @@ waiting on no bound (53, 132, 193, 214, C.7).
 #### Scenario: A message to a role with no run live
 
 - **WHEN** the pane `ops` messages `east/planner`, whose source gives it a run and none is live, "the nightly job failed"
-- **THEN** the answer gives a key `message/east/planner/<token>`, the address and its run woken; the host's deliveries hold one delivery under that key whose one reader is `east/planner` and whose message begins `ops messages east/planner:` with the words after it; and one run of the address is launched (132, 214)
+- **THEN** the answer gives a key `message/east/planner/<token>`, the address and its run woken; the host's deliveries hold one delivery under that key whose one reader is `east/planner` and whose message begins `ops messages:` with the words after it; and one run of the address is launched (132, 214)
 
 ### Requirement: A message no address can take is refused
 

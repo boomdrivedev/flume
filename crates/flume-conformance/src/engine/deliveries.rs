@@ -402,7 +402,7 @@ fn one_position_in_each_store(_: &()) -> Outcome {
     let world = attached();
     let id = delivered(&world, "one", &["ops"], Some(ATTACHED))?;
     let message = "message/east/ops/1b2c3d4e";
-    world.record(HOST_STORE, message, "A message to ops:\nlook", &["ops"])?;
+    world.record(HOST_STORE, message, "A message:\nlook", &["ops"])?;
     let key = key_of(&world, "one", "stage/code/1/delivered")?;
     world.confirm("ops", "fix--one", &["stage/code/1/delivered"])?;
     let owing = world.owing();
@@ -455,12 +455,7 @@ fn an_end_and_a_message_in_two_stores(_: &()) -> Outcome {
     planner_stands(&world, planner);
     delivered(&world, "one", &[planner], Some(ATTACHED))?;
     let message = "message/east/planner/1b2c3d4e";
-    world.record(
-        HOST_STORE,
-        message,
-        "A message to east/planner:\nlook",
-        &[planner],
-    )?;
+    world.record(HOST_STORE, message, "A message:\nlook", &[planner])?;
     let key = key_of(&world, "one", "stage/code/1/delivered")?;
     let answer = world.engine().inbox(planner, None, true);
     let Answer::Inbox { ends, messages, .. } = &answer else {
@@ -503,12 +498,7 @@ fn a_message_an_earlier_release_recorded_stays_in_local(_: &()) -> Outcome {
     let planner = "east/planner";
     planner_stands(&world, planner);
     let message = "message/east/planner/1b2c3d4e";
-    world.record(
-        LOCAL_DRIVE,
-        message,
-        "A message to east/planner:\nlook",
-        &[planner],
-    )?;
+    world.record(LOCAL_DRIVE, message, "A message:\nlook", &[planner])?;
     let answer = world.engine().inbox(planner, None, true);
     let Answer::Inbox { messages, .. } = &answer else {
         return Err(format!("the inbox answered {answer:?}"));
