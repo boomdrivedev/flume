@@ -384,7 +384,7 @@ pub const HOMES: &[Fact] = &[
     row(328, "NamedWork", "answer", Home::Drive, "QuestionAnswered.answer_text, .prerequisites, .answered_by; for a retry RetryRequested.target, .stage", "6"),
     row(329, "StageHeld", "stopped_by", Home::Drive, "StopRequested.requested_by", "1b"),
     row(330, "StageHeld", "sent_back", Home::Drive, "WorkSentBack.correction_needed", "2"),
-    row(331, "StageHeld", "untaken", Home::Drive, "RetryRequested.instructions; QuestionAsked.question_text; AgentStarted.run_id", "2"),
+    row(331, "StageHeld", "untaken", Home::Drive, "RetryRequested.instructions; QuestionAsked.question_text; AgentStarted.run_id; StageEnded.outcome", "2"),
     row(332, "SubmissionHeld", "earlier", Home::Drive, "SubmissionQueued.submission_number, .queue_entry; SubmissionEnded.submission_number", "4"),
     row(333, "SubmissionHeld", "request_read", Home::WorkedOut, "SubmissionQueued.at, and the time of the last look, which flume host keeps while it runs", "4"),
     row(334, "EndOf.Submission", "earlier", Home::WorkedOut, "a SubmissionQueued after the one that ended", "4"),

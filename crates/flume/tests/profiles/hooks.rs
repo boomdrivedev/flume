@@ -2066,6 +2066,50 @@ fn a_limit_told_after_a_retry_marks_the_account_alone() {
 }
 
 #[test]
+fn a_retried_start_that_stops_short_at_once_is_heard_the_first_time() {
+    // The caller-acts spec's "A stop-short before the receipt is taken in":
+    // the receipt of a retried start's prompt stands in the place's folder,
+    // taken in by nothing, when its agent runs `flume needs`
+    // (an-agent-stops-short-only-through-flume-with-its-starts-secret).
+    let host = Host::new("needs-at-once");
+    let prompt = format!("{PROMPT}{{{{#words}}}} {{{{words}}}}{{{{/words}}}}");
+    let code = stage("code", Some(Deliverable::Commits), &prompt);
+    let kinds = vec![kind("fix", false, vec![code])];
+    host.world.kinds.set_kinds(REPOSITORY, kinds);
+    let (first, env) = leased_under_work_1(&host);
+    host.end_lease(&first);
+    host.settle(&first.place);
+    let id = PlaceId::new(&first.place);
+    let words = "Keep the old name.".to_string();
+    let again = host
+        .engine()
+        .retry(&id, flume_core::Retry::Current, Some(words), false);
+    assert!(again.refusal().is_none(), "{again:?}");
+    let agent = host.agent(&first.place);
+    host.hold_lease(&agent);
+    let mut said = agent.env();
+    said.extend(
+        env.into_iter()
+            .filter(|(name, _)| name == "CLAUDE_CONFIG_DIR"),
+    );
+    let [started, received, ..] = stopped_at_its_limit(&agent);
+    leave_each(&host, &agent, &said, [started, received]);
+    let kind = flume_seams::StopKind::NeedsAnswer;
+    let answer = host
+        .engine()
+        .needs(&agent.identity, &agent.secret, "which way?", kind);
+    assert!(answer.refusal().is_none(), "{answer:?}");
+    let held = host.engine().held(&id).expect("the place's state");
+    let stage = &held.state.stages[0];
+    let start = stage.start.as_ref().expect("code's start");
+    assert_eq!(
+        (stage.state, start.n, &stage.untaken),
+        (StageState::EndedShort, 2, &None)
+    );
+    assert!(start.prompt.received_at.is_some(), "its prompt's receipt");
+}
+
+#[test]
 fn an_exit_of_an_agent_that_left_nothing_is_never_begun() {
     // The agent-observation spec's "An exit with nothing left": an agent
     // that said it started and exits with no message of its prompt had not

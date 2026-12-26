@@ -2372,6 +2372,11 @@ impl PlaceState {
         if state == StageState::Repeating {
             stage.end = None;
         }
+        // An agent stops short on words that it read, also where no receipt
+        // of its prompt was read before.
+        if state == StageState::EndedShort {
+            stage.untaken = None;
+        }
         put(stage, state, ended);
         ended
     }

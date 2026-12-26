@@ -254,7 +254,7 @@ pub struct Engine {
     seen: Mutex<Option<Arc<observe::Seen>>>,
     /// Takes in what a place's agent left for flume host, which a step
     /// calls once it reads the agent exited and before it judges the
-    /// start; none in an engine whose agents leave nothing
+    /// start, and a stop-short before it reads its prompt's receipt; none in an engine whose agents leave nothing
     /// (every-step-of-a-start-reads-whether-its-agent-lives-first).
     left: Option<Left>,
 }
@@ -264,8 +264,8 @@ pub struct Engine {
 pub type Stepped = Arc<Mutex<BTreeSet<(String, String)>>>;
 
 /// How flume host takes in what the agent of a place left in the place's
-/// folder: it gives what it refused, in words for flume's log. It is called
-/// within the place's settle, so it neither settles nor waits on a settle.
+/// folder: it gives what it refused, in words for flume's log. It can be
+/// called within the place's settle, so it neither settles nor waits on a settle.
 pub type Left = Arc<dyn Fn(&Engine, &PlaceId) -> Vec<String> + Send + Sync>;
 
 /// How flume host runs work beside the task of a place: it runs each piece
@@ -431,7 +431,8 @@ impl Engine {
     }
 
     /// The engine taking in through `left` what a place's agent left, once
-    /// a step reads that agent exited, as flume host's own do.
+    /// a step reads that agent exited or the agent stops short, as flume
+    /// host's own do.
     pub fn with_left(self, left: Left) -> Engine {
         Engine {
             left: Some(left),

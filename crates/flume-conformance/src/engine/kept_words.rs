@@ -42,6 +42,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: unread_words_are_kept,
         },
         Scenario {
+            name: "retry: a retried start that stops short with no receipt read yet is heard the first time",
+            cites: &["42"],
+            run: a_stop_short_before_the_receipt,
+        },
+        Scenario {
             name: "fix round: the words of a send-back stand before the retry's",
             cites: &["117", "42"],
             run: the_send_back_before_the_retry,
@@ -307,6 +312,41 @@ fn unread_words_are_kept(_: &()) -> Outcome {
             "what no agent has read, once code's third start began"
         );
     }
+    Ok(())
+}
+
+fn a_stop_short_before_the_receipt(_: &()) -> Outcome {
+    let world = World::new();
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    let id = World::id("fix", "one");
+    world.settle(&id);
+    ensure!(
+        world.engine.stop(&id, false).refusal().is_none(),
+        "the stop was refused"
+    );
+    let who = World::identity("fix", "one", "code", 2);
+    world.agent.set_started(&who, Reading::No);
+    world.agent.receives_at(&who, None);
+    retried(&world, &id, "code", Some("Keep the old name."))?;
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Starting),
+        "code before its agent stops short"
+    );
+    let start = start_of(&world, &id, 0)?;
+    let answer = world.engine.needs(
+        &who.to_string(),
+        &start.secret.0,
+        "which way?",
+        StopKind::NeedsAnswer,
+    );
+    ensure!(answer.refusal().is_none(), "the stop-short: {answer:?}");
+    let held = world.held(&id).ok_or("the place is gone")?;
+    ensure_eq!(
+        (held.stages[0].state, held.stages[0].untaken.clone()),
+        (StageState::EndedShort, None),
+        "code once its agent stopped short"
+    );
     Ok(())
 }
 
