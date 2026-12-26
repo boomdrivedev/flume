@@ -37,7 +37,7 @@
 
 ## 4. The home of each fact
 
-- [x] 4.1 `HOMES` names the home of each of the 320 facts of a place's state and of the 8 that events alone say, as the design's table does. Check: `sluice exec <base> -- moon run seams:test-files -- each_fact_of_a_place_has_one_home`.
+- [x] 4.1 `HOMES` names the home of each of the 321 facts of a place's state and of the 8 that events alone say, as the design's table does. Check: `sluice exec <base> -- moon run seams:test-files -- each_fact_of_a_place_has_one_home`.
 - [x] 4.2 No document of a place stands: its state is the fold of its events, whole, and `HOMES` is a table to read by. Check: `sluice exec <base> -- moon run core:test-files -- a_place_reads_back_from_its_events`.
 - [x] 4.3 One fold gives each event of a place its meaning on the place's state. A change that the fold of its events does not give is refused. Check: `sluice exec <base> -- moon run core:test-files -- a_place_reads_back_from_its_events`, and `sluice exec <base> -- moon run core:test-files -- a_change_with_no_reason_is_refused`.
 - [x] 4.4 The LiveStore profile keeps each event of a place whole in one table, and has a table of its own for the moves, the controls and their answers, the offers and the leases. The launches, ends, runs, questions, waits, priorities and streams have none: the fold of that one table gives them. A materializer reads its event, and other rows only for the place that the event is of: `place_events` for an end that names its run alone and for the launch of a move's place, and `controls` for a control's answer. Check: `sluice exec <base> -- moon run flume:test-files -- the_tables_give_what_the_events_mean`.

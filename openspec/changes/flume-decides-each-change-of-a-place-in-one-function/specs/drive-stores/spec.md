@@ -435,6 +435,24 @@ flume host SHALL take its lock, open its store of the host and the store of each
 - **WHEN** the binary test `two_drives_places_go_to_their_own_stores` writes one account's `host.toml` that names one drive, at an origin where nothing answers, on a scratch host whose flume host runs, and runs `flume launch --drive <the drive>` and a launch with no drive
 - **THEN** `flume store --json` gives the drive's store holding the first place alone and `flume_local` holding the second alone, and `flume status --json` gives each place's drive
 
+### Requirement: A repeated commit commits nothing
+
+The store SHALL hold each launch of versions 1 and 3 and each end of version 1 against the places it holds before it commits it. A `PlaceLaunched` of a place it holds with the same facts, its time aside, or a `PlaceEnded` of a place ended with the same outcome and commit, SHALL commit nothing. An event of version 10 SHALL pass, since the turn of its place decides it (`every-act-of-flume-is-safe-to-repeat`, `each-leased-event-names-its-lease-and-each-act-runs-once`).
+
+#### Scenario: A drop repeated
+
+- **WHEN** a live place is dropped over the fakes and the drop is repeated
+- **THEN** the fake drive store holds one `PlaceEnded` of the place
+
+### Requirement: A commit that contradicts the store is refused
+
+Of the launches of versions 1 and 3 and the ends of version 1, a `PlaceLaunched` that differs from the launch of a place the store holds, a `PlaceEnded` that differs from its end, and a `PlaceEnded` of a place the store does not hold SHALL be refused, naming the place, and the store SHALL commit nothing of that batch.
+
+#### Scenario: A done after a drop
+
+- **WHEN** the drive store scenario commits `PlaceEnded` `done` for a place that the store holds ended `dropped`
+- **THEN** the commit is refused, naming the place, and the store still gives the place ended `dropped`
+
 ## REMOVED Requirements
 
 ### Requirement: A wait's key and words

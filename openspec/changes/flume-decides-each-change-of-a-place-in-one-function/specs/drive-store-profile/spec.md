@@ -47,7 +47,7 @@ The places that the profile's tables give SHALL equal the fold's for the events 
 
 ### Requirement: The profile's commit holds each event against the store
 
-The profile SHALL hold a commit's launches, ends, runs, runs' ends, questions, their later acts and answers of moves against the places that it gives, as the guard of a repeated commit says, the place of a run's end found by its run's id and the place that holds a question's or a move's id found by that id, and SHALL commit only what the guard takes, one commit at a time, so two commits at once never take one fact twice.
+The profile SHALL hold a commit's launches, ends, runs, runs' ends, questions, their later acts and answers of moves, each of versions 1 to 8, against the places that it gives, as the guard of a repeated commit says. It SHALL find a run's place by the run's id, and a question's or a move's by that id. It SHALL commit only what the guard takes, one commit at a time, so no fact is taken twice. It SHALL pass an event of version 10, which the turn of its place decides.
 
 #### Scenario: A launch committed twice
 

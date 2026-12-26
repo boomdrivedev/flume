@@ -27,10 +27,10 @@ A launch SHALL name a repository, a kind, a name and a base, a brief where a sta
 - **WHEN** a fix is launched on a repository whose fakes bind a merge queue, with a brief
 - **THEN** one place is made on `fix/<name>` at the merge queue's base revision, its readiness runs, its code stage's agent is started, and the answer gives the place with the stage started and its agent state unknown (S1, 2, 6, 35)
 
-#### Scenario: A first stage that its kind has wait
+#### Scenario: A first stage that is manual
 
-- **WHEN** a launch's kind has its first stage wait for its caller
-- **THEN** the place is made and readied, no agent is started, and the place waits on its caller to retry the stage (47, 130)
+- **WHEN** a launch's kind gives its first stage the policy `manual`
+- **THEN** the place is made and readied, the stage's agent is started, and the place waits on nobody (47, 130)
 
 #### Scenario: A launch on a full host
 

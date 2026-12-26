@@ -25,10 +25,10 @@ A launch that names a claims origin SHALL keep it in its drive's notes, events o
 - **WHEN** a second `study--cache` is launched after the first was tidied, on the base `trial`, and the fake claim store names the same origin
 - **THEN** the drive's notes hold the origin once, with the second place and `trial`
 
-#### Scenario: A kind that proposes nothing
+#### Scenario: A kind that delivers no claims
 
-- **WHEN** a kind none of whose stages proposes is launched
-- **THEN** the drive's notes hold nothing for it, and the fake claim store records no call
+- **WHEN** a kind none of whose stages delivers claims is launched
+- **THEN** the drive's notes keep its origin, since its agent can propose
 
 ## REMOVED Requirements
 

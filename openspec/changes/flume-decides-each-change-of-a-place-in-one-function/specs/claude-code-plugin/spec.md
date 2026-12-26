@@ -43,7 +43,7 @@ In a session flume started, `flume hook usage` SHALL keep the windows on its inp
 #### Scenario: A report under an account
 
 - **WHEN** a fix's code agent flume launched under work-1 with the printed command runs the hook with `five_hour` 42 resetting at 17:00 and `seven_day` 107.5
-- **THEN** `accounts/work/work-1.json` holds a reading taken at the hook's time from the code agent's identity and the session its started ack names, `five_hour` 42 resetting at 17:00 and `seven_day` 100, `flume status --json` gives it fresh, and the hook printed nothing and exited 0 (184, 185, 211)
+- **THEN** the store of the host holds for work-1 a reading taken at the hook's time from the code agent's identity and the session its started ack names, `five_hour` 42 resetting at 17:00 and `seven_day` 100, `flume status --json` gives it fresh, and the hook printed nothing and exited 0 (184, 185, 211)
 
 #### Scenario: A window in no such form
 

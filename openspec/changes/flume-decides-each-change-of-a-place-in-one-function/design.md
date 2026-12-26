@@ -428,9 +428,9 @@ What each act that fails leaves:
 
 ## Where each fact goes
 
-`HOMES`, in `crates/flume-seams/src/homes.rs`, has a row for each of the 320 facts of a place's state, and for 8 facts that events alone say: named work with its 6 fields, and who stopped a stage. It is a table to read by. No code strips or fills a state by it, since the state is the fold. The test `each_fact_of_a_place_has_one_home` holds it to the types of the state: each field has one row.
+`HOMES`, in `crates/flume-seams/src/homes.rs`, has a row for each of the 321 facts of a place's state, and for 8 facts that events alone say: named work with its 6 fields, and who stopped a stage. It is a table to read by. No code strips or fills a state by it, since the state is the fold. The test `each_fact_of_a_place_has_one_home` holds it to the types of the state: each field has one row.
 
-By home: 234 rows in events of the drive's store, 44 worked out at the read, 28 in events of the computer's own store, and 22 in a material. A material holds what the drive's store may not, since that store syncs: a repository's content, an agent's transcript, a screen, a log or environment values. A row whose home is worked out, or that `unsaid` lists, is read again from outside or from the other facts.
+By home: 234 rows in events of the drive's store, 45 worked out at the read, 28 in events of the computer's own store, and 22 in a material. A material holds what the drive's store may not, since that store syncs: a repository's content, an agent's transcript, a screen, a log or environment values. A row whose home is worked out, or that `unsaid` lists, is read again from outside or from the other facts.
 
 No row has a test of its own. That a state reads back is held by the fold's own check at each write (decision 2), which every test that changes a place runs, and by the tests `a_place_reads_back_from_its_events` and `a_place_reads_the_same_after_flume_host_starts_again`.
 

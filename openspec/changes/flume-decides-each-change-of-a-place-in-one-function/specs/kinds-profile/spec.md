@@ -4,17 +4,17 @@
 
 ### Requirement: What a stage proposes is read through weir's crate
 
-The kinds profile SHALL read the kinds of claims a stage proposes from weir-kinds' `Stage`'s `proposes` alone, at the revision the tree pins, in the order written. A stage that leaves it out or declares it empty SHALL propose nothing, and flume's own kinds SHALL propose nothing (`flume-defines-no-field-of-the-kind-format`).
+The kinds profile SHALL read that a stage proposes from the deliverable `claims` of weir-kinds' `Stage` alone, and its `policy` from that `Stage` too, at the revision the tree pins. A stage that does not deliver `claims` SHALL propose nothing, and flume's own kinds SHALL propose nothing (`flume-defines-no-field-of-the-kind-format`).
 
-#### Scenario: A stage that proposes read
+#### Scenario: A stage's policy read
 
-- **WHEN** a scratch repository's declaration gives its conversation stage `conclude` `proposes = ["narrative", "decision"]`, its stage `review` `proposes = []`, and its stage `gather` no `proposes`
-- **THEN** the kind is read with conclude proposing `narrative` then `decision`, and review and gather proposing nothing
+- **WHEN** a scratch repository's declaration gives its stage `gather` `deliverables = ["commits"]` and no `policy`, its stage `review` `deliverables = ["claims"]` and `policy = "manual"`, and its stage `conclude` `policy = "manual"` and no deliverable
+- **THEN** the kind is read with gather `auto` and review and conclude `manual`, and review alone proposes
 
-#### Scenario: A proposes weir refuses
+#### Scenario: A policy weir refuses
 
-- **WHEN** a scratch repository's declaration gives a stage `proposes = "decision"`
-- **THEN** a launch of its kind is refused naming the stage's field `proposes`, and nothing is made
+- **WHEN** a scratch repository's declaration gives a stage `policy = "sometimes"`
+- **THEN** a launch of its kind is refused naming the stage's field `policy`, and nothing is made
 
 #### Scenario: flume's own kinds propose nothing
 

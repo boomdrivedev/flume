@@ -72,11 +72,6 @@ The held state SHALL hold an end's `answer`, with its words, the act it came by,
 - **WHEN** held state with a start whose two ended-short ends each hold an answer, one by `retry` and one by `message`, is written and read back
 - **THEN** it reads back equal, each field as written, and the two ends key apart (43, 75)
 
-#### Scenario: An answer by tell
-
-- **WHEN** held state whose end holds an answer by `tell` is read
-- **THEN** the answer reads by `message`, and is written back as `message` (53)
-
 ### Requirement: An identity names the resume it is of
 
 An agent's identity SHALL name, beside its repository, place, stage and start, the resume it is of that start, none for a start; it SHALL be written `flume:<repository>:<place>:<stage>:<start>` for a start and `flume:<repository>:<place>:<stage>:<start>.<resume>` for a resume, and one that names no resume SHALL read as a start's (30, 33, 213; core.10).
