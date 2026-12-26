@@ -739,13 +739,15 @@ impl Place for GitWorktree {
         Path::new(location).symlink_metadata().is_ok()
     }
 
-    /// Only git's own lock of a worktree that it adds says so: the forced
-    /// removal would throw away anybody else's work. The branch's own is named
-    /// only where the base holds each change of it.
+    /// Only git's own lock of a worktree that it adds says so, and only while
+    /// git wrote no index for it: the lock stays on one that a person repaired
+    /// and works in, whose files the forced removal would throw away. The
+    /// branch's own is named only where the base holds each change of it.
     fn cut_off(&self, place: &PlaceRef) -> Option<String> {
         let (repository, branch) = (&place.repository, &place.branch);
         let entry = self.entry(repository, &place.location).ok()??;
-        if entry.lock.as_deref() != Some(ADDING) {
+        let index = linked(Path::new(&place.location))?.join("index");
+        if entry.lock.as_deref() != Some(ADDING) || index.try_exists().unwrap_or(true) {
             return None;
         }
         let at = quote(repository);

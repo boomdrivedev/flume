@@ -169,8 +169,8 @@ The place seam SHALL say of a location whether what stands there was left by a m
 
 #### Scenario: A worktree that git was adding
 
-- **WHEN** the test `a_make_that_was_cut_off_says_how_to_clear_it` kills `git worktree add` as it writes the files, runs the commands that the words name, and asks the same of a worktree that a person locked
-- **THEN** the two commands clear the worktree and its branch, the name can be made again, nothing is said of the other, and no command removes a branch that holds changes its base lacks
+- **WHEN** the test `a_make_that_was_cut_off_says_how_to_clear_it` kills `git worktree add` as it writes the files, runs the commands that the words name, and asks the same of a worktree that a person locked and of one that a person repaired, on which git's lock stays
+- **THEN** the two commands clear the worktree and its branch, the name can be made again, nothing is said of the others, and no command removes a branch that holds changes its base lacks
 
 #### Scenario: The refusal of the next launch
 

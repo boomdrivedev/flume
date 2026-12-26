@@ -2059,7 +2059,8 @@ fn cut_off(repository: &Repository, place: &PlaceRef, args: &[&str]) {
 
 /// What a make that was cut off left is said with the commands that clear it,
 /// and they do. The branch's own is named only where the base holds each
-/// change of it, and nothing is said of a worktree that somebody else locked.
+/// change of it, and nothing is said of a worktree that somebody else locked
+/// or that somebody repaired.
 #[test]
 fn a_make_that_was_cut_off_says_how_to_clear_it() {
     let repository = Repository::new("cut-off");
@@ -2104,4 +2105,19 @@ fn a_make_that_was_cut_off_says_how_to_clear_it() {
     assert!(words.contains("worktree remove -f -f"), "{words}");
     assert!(!words.contains("branch -D"), "{words}");
     assert!(words.contains("holds changes that main lacks"), "{words}");
+
+    // Somebody repairs it and works on there, and git's lock stays.
+    repository.git(&["config", "--unset", "filter.stuck.smudge"]);
+    let at = Path::new(&two.location);
+    let lock = git(at, &["rev-parse", "--git-path", "index.lock"]);
+    std::fs::remove_file(at.join(lock)).expect("the lock of the index that git left");
+    git(at, &["reset", "--quiet", "--hard"]);
+    std::fs::write(at.join("work"), "more of it\n").expect("work that is not committed");
+    let list = repository.git(&["worktree", "list", "--porcelain"]);
+    assert!(list.contains("locked initializing"), "{list}");
+    assert_eq!(
+        seam.cut_off(&two),
+        None,
+        "a worktree that a person repaired"
+    );
 }
