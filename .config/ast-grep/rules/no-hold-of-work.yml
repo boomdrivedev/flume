@@ -1,0 +1,49 @@
+# Work has no hold: a stage waits by its kind or for room, and a submission by
+# its merge queue, its policy or a question to the caller
+# (each-wait-names-whom-or-what-it-waits-on). This finds a name or a text that
+# would bring one back. It passes over a start's own processes, which the host
+# holds, a merge queue's hold of a branch and a lock, which have other names.
+#
+# A file that must name one is added to `ignores`, with why.
+id: no-hold-of-work
+language: Rust
+severity: error
+message: work has no hold, and this names one
+note: |-
+  A stage waits by its kind's `wait`, and a submission on its merge queue, its
+  policy or a question to the caller
+  (each-wait-names-whom-or-what-it-waits-on). A file that must name a hold is
+  added to this rule's `ignores` in .config/ast-grep/rules/no-hold-of-work.yml,
+  saying why.
+ignores:
+  # An offer's `hold_submission`, a field of version 1's schema: read, kept in
+  # the store's table and refused where it is true.
+  - crates/flume-events/src/generated/**
+  - crates/flume-events/src/offers.rs
+  - crates/flume-core/src/offers.rs
+  - crates/flume-core/src/tests/drive.rs
+  - crates/flume-core/src/tests/offers.rs
+  - crates/flume-core/src/turned.rs
+  - crates/flume/src/profiles/drive/livestore.rs
+  - crates/flume/tests/profiles/drive_livestore.rs
+  - crates/flume-fakes/src/drive.rs
+  - crates/flume-conformance/src/seams/drive.rs
+  - crates/flume-conformance/src/engine/world.rs
+  # The test that each way to ask for a hold is refused.
+  - crates/flume/tests/end_to_end/command_line.rs
+rule:
+  any:
+    - kind: identifier
+      regex: '^(OnHold|HoldOn|hold_submission)$'
+    - kind: field_identifier
+      regex: '^hold_submission$'
+    - kind: shorthand_field_identifier
+      regex: '^hold_submission$'
+    - kind: type_identifier
+      regex: '^(OnHold|HoldOn)$'
+    - any:
+        - kind: string_literal
+        - kind: raw_string_literal
+        - kind: line_comment
+        - kind: block_comment
+      regex: '\bflume hold\b|--hold\b|\bhold[_-]submission\b|\bon_hold\b|\bon hold\b'

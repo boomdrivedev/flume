@@ -2,10 +2,10 @@
 //! the engine built over them.
 
 use crate::fake_harness::flumes_own;
+use crate::kept::Kept;
 use flume_core::{Defaults, Engine, Watches, WorktreeClaims};
 use flume_fakes::*;
 use flume_seams::*;
-use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 pub const REPOSITORY: &str = "/repository";
@@ -15,6 +15,18 @@ pub const REPOSITORY: &str = "/repository";
 /// holds until a scenario adds it, its ends left pending
 /// (a-launch-carries-its-callers-settings-holds-recipients-and-mark).
 pub const CALLER: &str = "caller";
+
+/// The end `of` as read at `read_at`, its delivery not recorded yet, with no
+/// answer: what the events that make an end leave of it.
+pub fn end_read(of: EndOf, read_at: Seconds) -> EndHeld {
+    EndHeld {
+        of,
+        read_at,
+        delivery_recorded: false,
+        answer: None,
+        claim: None,
+    }
+}
 
 /// Every fake, the resolver over them, and an engine for one command.
 pub struct World {
@@ -34,7 +46,9 @@ pub struct World {
     /// repository's binding names only where a scenario binds it
     /// ([`World::bind_claims`]).
     pub claim_store: Arc<FakeClaimStore>,
-    pub store: Arc<FakeStore>,
+    /// The files of each place's folder and the host's own documents, with
+    /// each place as the events of the stores make it.
+    pub store: Arc<Kept>,
     /// flume's store of `local`, which every engine of the world reads
     /// each place of `local` from and commits its events to: the fake that
     /// a scenario of one store reads.
@@ -57,6 +71,9 @@ pub struct World {
     /// every engine of the world shares, as flume host gives the engines
     /// it builds (a-worktree-names-its-one-submitter).
     pub worktree_claims: Arc<WorktreeClaims>,
+    /// What flume's log said once of a place that waits, which every engine
+    /// of the world shares, as flume host's do.
+    pub lapses: Arc<flume_core::LeaseLapses>,
     /// The watch on each start's agent's exit, one memory every engine of
     /// the world shares, as flume host gives the engines it builds, until
     /// flume host restarts (an-agent-lives-until-its-machine-sends-its-exit).
@@ -83,7 +100,7 @@ impl Default for World {
 
 impl World {
     /// A repository on `main` binding the fake place, change and merge
-    /// queue, flume's own kinds but change@4 to change@13, chore@2 and fix@2,
+    /// queue, flume's own kinds but change@4 to change@14, chore@2 and fix@2,
     /// agents run by the fake agent, and the engine's own terminal and the
     /// fake window by the names the fake host's display gives where nothing
     /// names one.
@@ -105,12 +122,7 @@ impl World {
         kinds.set_own(
             flumes_own()
                 .into_iter()
-                .filter(|kind| {
-                    !matches!(
-                        (kind.name.as_str(), kind.version),
-                        ("change", 4..=13) | ("chore", 2) | ("fix", 2)
-                    )
-                })
+                .filter(|kind| !newest(kind))
                 .collect(),
         );
         kinds.set_binding(
@@ -129,8 +141,9 @@ impl World {
         let queue = Arc::new(FakeMergeQueue::new(git.clone()));
         queue.time_reads_by(&host);
         let claim_store = Arc::new(FakeClaimStore::new());
-        let store = Arc::new(FakeStore::default());
         let drives = Arc::new(FakeDriveStores::default());
+        let kept = Kept::new(FakeStore::default(), drives.clone(), host.clone());
+        let store = Arc::new(kept);
         let drive = drives.local();
         let claims = Arc::new(FakeClaims::default());
         let history = Arc::new(FakeHistory::new(git.clone()));
@@ -153,6 +166,7 @@ impl World {
         };
         let telemetry = Arc::new(FakeTelemetry::default());
         let worktree_claims = Arc::new(WorktreeClaims::default());
+        let lapses = Arc::new(flume_core::LeaseLapses::default());
         let watches = Arc::new(Watches::default());
         let engine = Engine::new(
             resolver.clone(),
@@ -163,10 +177,12 @@ impl World {
             host.clone(),
             defaults.clone(),
         )
+        .with_held_states(store.states())
         .with_fetcher(fetcher.clone())
         .with_telemetry(telemetry.clone())
         .with_claims(claims.clone())
         .with_worktree_claims(worktree_claims.clone())
+        .with_lease_lapses(lapses.clone())
         .with_watches(watches.clone());
         World {
             git,
@@ -186,6 +202,7 @@ impl World {
             fetcher,
             claims,
             worktree_claims,
+            lapses,
             watches: Mutex::new(watches),
             submitter: None,
             resolver,
@@ -207,7 +224,7 @@ impl World {
     }
 
     /// A world as `new` makes it holding every version of flume's own
-    /// kinds, change@4 to change@13, chore@2 and fix@2 among them, its fake
+    /// kinds, change@4 to change@14, chore@2 and fix@2 among them, its fake
     /// agent mapping `full`, which those give each stage's agent, to `full`
     /// (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
     pub fn with_every_own_version() -> World {
@@ -242,10 +259,12 @@ impl World {
             self.host.clone(),
             self.defaults.clone(),
         )
+        .with_held_states(self.store.states())
         .with_fetcher(self.fetcher.clone())
         .with_telemetry(self.telemetry.clone())
         .with_claims(self.claims.clone())
         .with_worktree_claims(self.worktree_claims.clone())
+        .with_lease_lapses(self.lapses.clone())
         .with_watches(
             self.watches
                 .lock()
@@ -258,11 +277,28 @@ impl World {
         }
     }
 
+    /// Each `WorkSentBack` of the drive, in order: the stage that works next,
+    /// what sent the work back, and how many times it went back by then.
+    pub fn sent_backs(&self) -> Vec<(Option<String>, String, i64)> {
+        let events = self.drive.events();
+        let of = events.iter().filter(|of| of.name() == "v10.WorkSentBack");
+        of.map(|of| {
+            let args = of.args();
+            (
+                args["stage"].as_str().map(str::to_string),
+                args["sent_back_by"].as_str().unwrap_or_default().into(),
+                args["sent_back_count"].as_i64().unwrap_or_default(),
+            )
+        })
+        .collect()
+    }
+
     /// flume host restarts: every command of flume's that ran is gone, and
     /// every claim of a hand-over in flight with it
     /// (flume-host-holds-the-claims-of-hand-overs-in-flight).
     pub fn restart(&self) {
         self.host.restart();
+        self.store.restart();
         self.claims.restart();
         *self
             .watches
@@ -270,92 +306,71 @@ impl World {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Arc::new(Watches::default());
     }
 
+    /// How many events the store of `local` and the store of the host took,
+    /// and how many records the host's took.
+    pub fn written(&self) -> (usize, usize, usize) {
+        let host = self.drives.host();
+        (
+            self.drive.events().len(),
+            host.events().len(),
+            host.records().len(),
+        )
+    }
+
     /// flume host starts again after a stop that ended a call at a gate of
     /// the fake merge queue's: the gates are gone, and what the last run
-    /// left unanswered is marked, as flume host's start marks it
+    /// left unanswered ends as not known, as it does where flume host opens
+    /// its queues
     /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
     pub fn restart_after_a_halt(&self) {
         self.restart();
+        self.drive.comes_back();
         self.queue.hold_none();
-        self.engine().mark_cut_off();
+        self.engine().end_acts_left();
     }
 
-    /// Puts `held` at `place` as a launch would have left it: a trace named
-    /// where it names none, of the digest of `place`, launched now, and its
-    /// launch, its end where its work is over, its stages' runs and their
-    /// ends, in flume's store before the document, each where the store
-    /// lacks it, so every engine of the world reads it as a place
-    /// (each-event-of-a-place-holds-its-own-facts,
-    /// a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone). The
-    /// held state as put.
+    /// Puts `held` at `place` as acts would have left it, by the events that
+    /// make it: one made from another place's state is a place of its own,
+    /// under a trace of its own (each-event-of-a-place-holds-its-own-facts).
+    /// The held state as put.
     pub fn seed(&self, place: &PlaceId, mut held: HeldState) -> HeldState {
-        // A document an act of the world's launched stands in the store
-        // already; one a scenario made from it under other launch facts is
-        // a place of its own, under a trace of its own.
-        let launch = |held: &HeldState| {
-            flume_core::drive::facts_of_held(held).map(|mut facts| {
-                facts.launch.launched_at.clear();
-                facts.launch
-            })
-        };
-        // The store's launch holds the place's stream and priority, which the
-        // document's launch facts leave out.
-        let unstreamed = |launch: &LaunchFacts| LaunchFacts {
-            launched_at: String::new(),
-            stream: None,
-            priority: None,
-            ..launch.clone()
-        };
-        let drive = self.drives.open(flume_core::drive::drive_of(&held.place));
-        let id = held.trace.as_ref().map(|trace| trace.trace.clone());
-        let mut stored = id.and_then(|id| drive.place(&id).ok().flatten());
-        if let Some(place) = &stored {
-            if launch(&held) != Some(unstreamed(&place.launch)) {
-                held.trace = None;
-                stored = None;
+        if self.store.held(place).is_none() {
+            held.trace = None;
+        }
+        self.store.put(place, held);
+        self.held(place).expect("the place that was put")
+    }
+
+    /// Puts the place as the launch `by` left it while it still makes it, and
+    /// gives its held state. No event takes back that a place was made, so it
+    /// gets a history of its own.
+    pub fn making(&self, place: &PlaceId, by: String) -> HeldState {
+        self.store.again(place, |held| {
+            held.waiting = None;
+            held.phase = Phase::Making { by };
+        });
+        self.held(place).expect("the place that was put")
+    }
+
+    /// The launched place `place` as `by` left it before its first stage
+    /// started: still being made, with no start.
+    pub fn making_no_stage(&self, place: &PlaceId, by: String) -> HeldState {
+        self.store.again(place, |held| {
+            for stage in &mut held.stages {
+                stage.state = StageState::NotReached;
+                stage.start = None;
+                stage.starts = 0;
+                stage.since = None;
+                stage.room = None;
+                stage.wait_recorded = None;
+                stage.counts = None;
             }
-        }
-        if held.trace.is_none() {
-            let digest = digest_of(&place.0);
-            held.trace = Some(TraceHeld {
-                trace: digest[..32].to_string(),
-                span: digest[32..48].to_string(),
-                from: self.host.now(),
-                ended: None,
-            });
-            let id = digest[..32].to_string();
-            stored = drive.place(&id).ok().flatten();
-        }
-        let mut events = vec![];
-        if stored.is_none() {
-            events.extend(flume_core::drive::launched_of(&held));
-        }
-        if let (
-            Phase::Over { over, .. } | Phase::Gone { over, .. } | Phase::Tidied { over, .. },
-            None,
-        ) = (
-            &held.phase,
-            stored.as_ref().and_then(|place| place.ended.as_ref()),
-        ) {
-            let commit = match over {
-                Over::Landed { commit } => Some(commit),
-                Over::Dropped | Over::Done => None,
-            };
-            events.extend(flume_core::drive::ended_of(
-                &held,
-                over.word(),
-                commit,
-                self.host.now(),
-            ));
-        }
-        events.extend(runs_of(&held, self.host.now()));
-        drive.seed(&events);
-        let trace = held.trace.as_ref().map(|trace| trace.trace.as_str());
-        if let Some(stored) = trace.and_then(|trace| drive.place(trace).ok().flatten()) {
-            drive.seed(&run_ends_of(&held, &stored));
-        }
-        self.store.put(place, held.clone());
-        held
+            held.start_holds = vec![];
+            held.current = None;
+            held.waiting = None;
+            held.phase = Phase::Making { by };
+        });
+        self.held(place).expect("the place that was put")
     }
 
     /// A fake terminal of its own, which the resolver gives by `name` and
@@ -509,7 +524,7 @@ impl World {
     pub fn numbered(&self) -> Vec<(String, Vec<weir_delivery::Numbered>)> {
         self.stores()
             .into_iter()
-            .filter_map(|(drive, store)| Some((drive, store.delivery_events(0).ok()?)))
+            .filter_map(|(drive, store)| Some((drive, store.delivery_events(0).ok()?.events)))
             .collect()
     }
 
@@ -557,11 +572,13 @@ impl World {
                 continue;
             }
             match store.delivery_events(0) {
-                Ok(events) => {
-                    let last = events.last().map_or(0, |numbered| numbered.number.get());
+                Ok(given) => {
                     read.stores.insert(
                         drive,
-                        Arc::new(flume_core::deliveries::StoreEvents { events, last }),
+                        Arc::new(flume_core::deliveries::StoreEvents {
+                            events: given.events,
+                            settled: given.settled,
+                        }),
                     );
                 }
                 Err(why) => {
@@ -584,7 +601,7 @@ impl World {
         readers: &[&str],
     ) -> Result<(), String> {
         let store = self.drives.open(drive);
-        let events = store.delivery_events(0)?;
+        let events = store.delivery_events(0)?.events;
         let at = flume_core::deliveries::time(self.host.now());
         match weir_delivery::record(&events, key, message, readers, &at, 604_800)
             .map_err(|refusal| refusal.to_string())?
@@ -661,22 +678,32 @@ impl World {
     }
 }
 
+/// Whether `kind` is one of flume's newest versions, which a bare world
+/// lacks.
+fn newest(kind: &Kind) -> bool {
+    matches!(
+        (kind.name.as_str(), kind.version),
+        ("change", 4..=14) | ("chore", 2) | ("fix", 2)
+    )
+}
+
 /// A stage of a repository's or a launch's kind.
 pub fn stage(name: &str, deliverable: Option<Deliverable>, prompt: &str) -> Stage {
     Stage {
         name: name.into(),
         prompt: prompt.into(),
-        conversation: deliverable.is_none(),
+        policy: match deliverable {
+            None | Some(Deliverable::Claims) => Policy::Manual,
+            Some(_) => Policy::Auto,
+        },
         deliverables: deliverable.into_iter().collect(),
         agents: vec![Settings::default()],
-        waits: false,
         quiet_limit: None,
         send_back_to: None,
         send_back_limit: None,
         makes: vec![],
         repeats: false,
         hibernates: false,
-        proposes: vec![],
     }
 }
 
@@ -990,17 +1017,75 @@ impl World {
     /// The patch place `name`, of the kind whose code hibernates,
     /// launched and settled once, its code begun.
     pub fn patching(&self, name: &str) -> Result<PlaceId, String> {
+        self.patching_unstalled(name, None)
+    }
+
+    /// The same, the place stalled only `stall_after` where it is given.
+    pub fn patching_unstalled(
+        &self,
+        name: &str,
+        stall_after: Option<Seconds>,
+    ) -> Result<PlaceId, String> {
         self.kinds.set_kinds(
             REPOSITORY,
             vec![research_that_hibernates(), patch_that_hibernates()],
         );
         let id = World::id("patch", name);
-        launched(&self.engine.launch(&launch("patch", name, Some("mend it"))))?;
+        launched(&self.engine.launch(&Launch {
+            stall_after,
+            ..launch("patch", name, Some("mend it"))
+        }))?;
         self.settle(&id);
         match self.stage_state(&id, "code") {
             Some(StageState::Begun) => Ok(id),
             other => Err(format!("code did not begin: {other:?}")),
         }
+    }
+
+    /// Has each stage of `stages` of flume's own kind `named`, none of them
+    /// its first, wait for its caller's retry at each version the world
+    /// holds: the stage before it is manual
+    /// (a-stages-end-takes-the-policy-auto-or-manual).
+    pub fn has_wait(&self, named: &str, stages: &[&str]) {
+        let own = flumes_own()
+            .into_iter()
+            .filter(|kind| !newest(kind))
+            .map(|mut kind| {
+                if kind.name == named {
+                    for next in 1..kind.stages.len() {
+                        if stages.contains(&kind.stages[next].name.as_str()) {
+                            kind.stages[next - 1].policy = Policy::Manual;
+                        }
+                    }
+                }
+                kind
+            })
+            .collect();
+        self.kinds.set_own(own);
+    }
+
+    /// Has the first stage of a place of flume's own kind `named`, launched
+    /// into `repository`, stand unstarted until a retry names it: the
+    /// readiness fails, and the kind starts no stage in an unready place. The
+    /// retry starts it once [`World::stands_ready`] mended the readiness.
+    pub fn stands_unready(&self, repository: &str, named: &str) {
+        self.place
+            .set_readiness(repository, &[("install", false, "no network")]);
+        let own = flumes_own()
+            .into_iter()
+            .filter(|kind| !newest(kind))
+            .map(|mut kind| {
+                kind.starts_unready &= kind.name != named;
+                kind
+            })
+            .collect();
+        self.kinds.set_own(own);
+    }
+
+    /// Has the readiness of `repository`'s places pass.
+    pub fn stands_ready(&self, repository: &str) {
+        self.place
+            .set_readiness(repository, &[("install", true, "")]);
     }
 
     /// A one-stage kind of the repository's, `name`, delivering
@@ -1035,96 +1120,6 @@ impl World {
             other => Err(format!("the stage did not begin: {other:?}")),
         }
     }
-}
-
-/// 64 hexadecimal digits that `text` alone gives.
-fn digest_of(text: &str) -> String {
-    use std::hash::{Hash, Hasher};
-    (0..4u8)
-        .map(|part| {
-            let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            (part, text).hash(&mut hasher);
-            format!("{:016x}", hasher.finish())
-        })
-        .collect()
-}
-
-/// Each end of a run `held` records, in its order, with its stage, its
-/// start, its state and when it was read.
-fn ends_of_runs(held: &HeldState) -> Vec<(String, u32, StageState, Seconds)> {
-    held.ends
-        .iter()
-        .filter_map(|end| match &end.of {
-            EndOf::Stage {
-                stage,
-                start,
-                state,
-                ..
-            } if state.ends_a_run() => Some((stage.clone(), *start, *state, end.read_at)),
-            _ => None,
-        })
-        .collect()
-}
-
-/// The events of `held`'s runs, as its starts commit them: for each
-/// stage, its runs from 1 to the most of its count of starts, its start's
-/// number and the starts its ends name, each under an id made of its
-/// place, stage and number, at its start's time where it is the stage's
-/// last start and at `now` otherwise.
-fn runs_of(held: &HeldState, now: Seconds) -> Vec<Event> {
-    let trace = held
-        .trace
-        .as_ref()
-        .map(|trace| trace.trace.clone())
-        .unwrap_or_default();
-    let ends = ends_of_runs(held);
-    let mut events = vec![];
-    for stage in &held.stages {
-        let runs = ends
-            .iter()
-            .filter(|(name, ..)| name == &stage.name)
-            .map(|(_, start, ..)| *start)
-            .chain(stage.start.as_ref().map(|start| start.n))
-            .fold(stage.starts, u32::max);
-        for run in 1..=runs {
-            let at = stage
-                .start
-                .as_ref()
-                .filter(|start| start.n == run)
-                .map_or(now, |start| start.started_at);
-            let id = flume_core::drive::run_id_of(&format!("{trace}/{}/{run}", stage.name), now);
-            events.extend(flume_core::drive::started_of(
-                held,
-                &stage.name,
-                run,
-                &id,
-                at,
-            ));
-        }
-    }
-    events
-}
-
-/// The events of `held`'s ends of runs, as the writes that record them
-/// commit them: each numbered in order within its run, naming the run that
-/// `stored`, the store's place, holds of its stage and start, at its time.
-fn run_ends_of(held: &HeldState, stored: &PlaceFacts) -> Vec<Event> {
-    let mut numbered: BTreeMap<(String, u32), u32> = BTreeMap::new();
-    let mut events = vec![];
-    for (stage, start, state, read_at) in ends_of_runs(held) {
-        let end = numbered.entry((stage.clone(), start)).or_default();
-        *end += 1;
-        if let Some(run) = stored.run(&stage, i64::from(start)) {
-            events.extend(flume_core::drive::stage_ended_of(
-                held,
-                &run.run_id,
-                *end,
-                state,
-                read_at,
-            ));
-        }
-    }
-    events
 }
 
 /// The host's id that the `host.toml` of the drive planning offers into
@@ -1217,6 +1212,16 @@ impl World {
     /// repository.
     pub fn keep_clone(&self) {
         self.host.set_clone(OFFERED, Some(REPOSITORY));
+    }
+
+    /// `branch` living on the merge queue's remote, at its head now.
+    pub fn base_on_the_queues_remote(&self, branch: &str) -> Result<(), String> {
+        let revision = self.git.branch_head(REPOSITORY, branch).ok_or("no head")?;
+        self.git
+            .set_remote(REPOSITORY, QUEUE_REMOTE, branch, &revision);
+        let at = BaseRevision::At { revision };
+        self.queue.set_base(REPOSITORY, branch, at);
+        Ok(())
     }
 
     /// Planning's offer, brought into the offered drive's store settled,

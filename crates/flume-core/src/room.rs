@@ -27,13 +27,16 @@ use crate::clues::TerminalsRead;
 use crate::joined::EveryPlace;
 use crate::joined::SharedState;
 use crate::live::waits_on_session;
+use crate::machine::asks::requests::SetPriority;
 use crate::spent::account_document;
 use crate::status::expired;
 use crate::{
     AccountPast, AccountStatus, Act, Answer, CallerWait, Engine, HoldingAccount, HoldingStart,
-    HostStatus, LabelStatus, PoolStatus, Queued, Reserves, RoomWanted, SpentWindow, Step,
-    StreamControls, StreamStart, StreamStatus, TitleFrom, TitleHeld,
+    HostStatus, LabelStatus, PoolStatus, Queued, Reserves, RoomWanted, SpentWindow, StreamControls,
+    StreamStart, StreamStatus, TitleFrom, TitleHeld,
 };
+use flume_seams::doors;
+use flume_seams::limits::Name;
 use flume_seams::*;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -71,7 +74,7 @@ pub(crate) struct Queue {
     /// host's configuration declares it.
     pub pools: BTreeMap<String, PoolRoom>,
     pub waiting: Vec<Waiting>,
-    /// Each stage of a live place that waits on its caller's word, on hold
+    /// Each stage of a live place that waits on its caller's word, as its kind says
     /// or on its place's failed readiness, with its stream, from the same
     /// read of every place, the earliest first.
     pub on_caller: Vec<(String, CallerWait)>,
@@ -83,6 +86,9 @@ pub(crate) struct Queue {
     /// drives whose places stand on the host, the host's own and those it
     /// is attached to, each that holds a mark or a record.
     pub controls: BTreeMap<String, DriveControls>,
+    /// Why the live controls of a drive could not be read, by the drive's
+    /// id: no stage of its places starts until they are.
+    pub controls_unread: BTreeMap<String, String>,
 }
 
 /// A stream's agents running, its bound, its priority among streams, the
@@ -96,8 +102,7 @@ pub(crate) struct Queue {
 pub(crate) struct StreamRoom {
     pub running: u32,
     /// Each live start the queue's read counted in `running`, with the
-    /// label it started under; a claim made after the read adds to
-    /// `running` alone.
+    /// label it started under.
     pub starts: Vec<StreamStart>,
     pub bound: Option<u32>,
     pub priority: i64,
@@ -154,7 +159,7 @@ impl StreamRoom {
                 .into_iter()
                 .map(|(label, share)| {
                     (
-                        label,
+                        doors::label(&label),
                         LabelRoom {
                             owed: share.owed,
                             reserved: share.reserved,
@@ -202,14 +207,6 @@ impl StreamRoom {
             keeping.iter().map(|(_, kept)| kept).sum(),
             keeping.into_iter().map(|(name, _)| name.clone()).collect(),
         )
-    }
-
-    /// One more agent of the stream running, under `label`.
-    fn take(&mut self, label: Option<&str>) {
-        self.running = self.running.saturating_add(1);
-        if let Some(room) = label.and_then(|label| self.labels.get_mut(label)) {
-            room.running = room.running.saturating_add(1);
-        }
     }
 
     /// The stream `name`'s own session: the one it names, else the one
@@ -440,6 +437,9 @@ fn theirs(
     named_for: &str,
     others: &BTreeMap<String, StreamRoom>,
 ) -> Option<String> {
+    if let Some(unfit) = unfit_name(&format!("{at}.session"), session) {
+        return Some(unfit);
+    }
     let (other, word) = others
         .iter()
         .filter(|(other, _)| other.as_str() != name)
@@ -495,6 +495,23 @@ fn layer_at(configuration: &HostConfiguration, path: &[&str]) -> ConfigLayer {
         .iter()
         .find(|value| value.key == key)
         .map_or(ConfigLayer::Managed, |value| value.layer)
+}
+
+/// Why no event of a start could hold what the stream `name` is named by: its
+/// own name, the session it gives or `pool`, the pool that its starts take
+/// their accounts from. The configuration is read all the same, and only what
+/// runs in the stream is refused.
+pub(crate) fn unfit_of(name: &str, stream: &Stream, pool: Option<&str>) -> Option<String> {
+    let session = stream.session.as_deref();
+    Name::asked("the name of a stream", name)
+        .err()
+        .or_else(|| unfit_name(&format!("streams.{name}.session"), session?))
+        .or_else(|| unfit_name(&format!("the pool of the stream {name}"), pool?))
+}
+
+/// Why no event could hold `name`, which `field` gives.
+fn unfit_name(field: &str, name: &str) -> Option<String> {
+    doors::configured(field, name).err()
 }
 
 /// Why the labels of the stream `name` refuse its starts: a label's table
@@ -668,6 +685,11 @@ pub(crate) struct Waiting {
 }
 
 impl Waiting {
+    /// The stage that waits: its place and its index there.
+    fn key(&self) -> (PlaceId, usize) {
+        (self.place.clone(), self.index)
+    }
+
     /// Its rank: its stream's priority, then its place's.
     fn rank(&self) -> (i64, i64) {
         (self.stream_priority, self.priority)
@@ -717,9 +739,16 @@ impl Queue {
 
     /// The want of a stage of `drive`'s places in `stream`, where a live
     /// control paused the stream for that drive on this host: the stream,
-    /// the drive and the control
+    /// the drive and the control; or where the drive's live controls could
+    /// not be read, with why
     /// (a-paused-stream-starts-no-agent-and-a-draining-stream-takes-no-place).
     pub fn paused(&self, stream: &str, drive: &str) -> Option<RoomWanted> {
+        if let Some(why) = self.controls_unread.get(drive) {
+            return Some(RoomWanted::ControlsUnread {
+                drive: drive.to_string(),
+                why: why.clone(),
+            });
+        }
         let mark = self.controls.get(drive)?.paused(stream)?;
         Some(RoomWanted::Paused {
             stream: stream.to_string(),
@@ -875,18 +904,6 @@ impl Queue {
             Some(threshold) => Cow::Owned(room.held_at(threshold)),
             None => Cow::Borrowed(room),
         })
-    }
-
-    /// One more of flume's agents running on the account `name` of
-    /// `pool`, as a start the queue admits takes it.
-    pub fn take_account(&mut self, pool: &str, name: &str) {
-        if let Some(room) = self
-            .pools
-            .get_mut(pool)
-            .and_then(|room| room.account_mut(name))
-        {
-            room.running = room.running.saturating_add(1);
-        }
     }
 
     /// Whether a stage of `stream` that `programs` can run can start on
@@ -1064,16 +1081,6 @@ impl Queue {
             .collect()
     }
 
-    /// One more agent running on the host and in `stream`, under `label`,
-    /// as a start the queue admits takes it.
-    pub fn take(&mut self, stream: &str, label: Option<&str>) {
-        self.running = self.running.saturating_add(1);
-        self.streams
-            .entry(stream.to_string())
-            .or_default()
-            .take(label);
-    }
-
     /// The order a stage that comes to wait now takes.
     pub fn next_order(&self) -> u64 {
         self.waiting
@@ -1092,8 +1099,14 @@ impl Engine {
     /// (the-hosts-selectors-give-a-places-stream-and-label-in-one-order,
     /// a-label-is-a-share-of-its-streams-agents-and-nothing-more).
     pub(crate) fn label_of(&self, place: &PlaceRecord) -> Option<LabelHeld> {
-        self.host
-            .label_for(&place.repository_name(), &place.kind.name)
+        let selected = self
+            .host
+            .label_for(&place.repository_name(), &place.kind.name);
+        selected
+            .map(|label| LabelHeld {
+                name: doors::label(&label.name),
+                ..label
+            })
             .or_else(|| {
                 place.kind.label.as_ref().map(|name| LabelHeld {
                     name: name.clone(),
@@ -1125,9 +1138,12 @@ impl Engine {
             .host_streams()
             .into_iter()
             .map(|(name, stream)| {
+                let unfit = self.stream_unfit(&name, &stream);
+                let of = StreamRoom::of(&name, stream);
                 let room = StreamRoom {
                     uncarried: self.stream_terminal(&name).err(),
-                    ..StreamRoom::of(&name, stream)
+                    fault: unfit.or_else(|| of.fault.clone()),
+                    ..of
                 };
                 (name, room)
             })
@@ -1220,7 +1236,18 @@ impl Engine {
                         pool: name.clone(),
                         account: account.name.clone(),
                     };
-                    let document = account_document(self.store.read_host(&key).as_ref());
+                    // An account of a name that no event of a start could
+                    // hold takes none, and the pool's others go on.
+                    let field = format!("the name of an account of the pool {name}");
+                    let unfit = unfit_name(&field, &account.name);
+                    let (document, unread) = match self.store.read_host_or_why(&key) {
+                        _ if unfit.is_some() => (AccountDocument::default(), unfit),
+                        Ok(read) => (account_document(read.as_ref()), None),
+                        Err(why) => (
+                            AccountDocument::default(),
+                            Some(format!("its document cannot be read: {why}")),
+                        ),
+                    };
                     let Readings {
                         reading,
                         older,
@@ -1252,6 +1279,7 @@ impl Engine {
                         spent,
                         spent_unread,
                         spent_window,
+                        unread,
                         threshold,
                         now,
                     }
@@ -1290,6 +1318,7 @@ impl Engine {
             let since = wait.waits.since();
             (since.is_none(), since)
         });
+        let (controls, controls_unread) = self.controls_on_host(every.iter().map(|held| &**held));
         let mut queue = Queue {
             running,
             bound: self.host.bound(),
@@ -1299,7 +1328,8 @@ impl Engine {
             waiting: vec![],
             on_caller,
             holding,
-            controls: self.controls_on_host(every.iter().map(|held| &**held)),
+            controls,
+            controls_unread,
         };
         let as_read = &queue;
         let waiting: Vec<Waiting> = every
@@ -1378,9 +1408,11 @@ impl Engine {
     /// order, as many as there is room for. It passes over a stage whose
     /// stream has no room or whose pool has no usable account, and holds
     /// none of the host's room for it. Each start is written live under the
-    /// room lock and opened after the lock is released. It ends no agent.
-    /// After each start it counts that agent toward the host, its stream,
-    /// its label and its account, and orders what is left again. So a
+    /// room lock and opened after the lock is released, and only then is the
+    /// next one claimed, so no start waits for the open of another. It ends
+    /// no agent. After each start it reads the queue again, which counts that
+    /// agent toward the host, its stream, its label and its account, and
+    /// orders what is left again. So a
     /// label that reaches what it is owed goes back among its stream's
     /// others. Ahead of the host's room, it claims each stage waiting whose
     /// pool holds no account of its program, whose stream's labels are at
@@ -1401,52 +1433,57 @@ impl Engine {
         if !any {
             return;
         }
-        let claims: Vec<_> = {
-            let _room = self.host.room();
-            let mut queue = self.queue();
-            let (mut runs, refused): (Vec<_>, Vec<_>) = std::mem::take(&mut queue.waiting)
-                .into_iter()
-                .partition(|waiting| waiting.runs(&queue));
-            let mut claims = vec![];
-            let mut claim = |queue: &mut Queue, waiting: Waiting| {
-                if let Ok(claim) = self.claim(
-                    &waiting.place,
-                    waiting.index,
-                    waiting.words,
-                    Admit::Waiting(queue),
-                ) {
-                    queue.take(&waiting.stream, waiting.label.as_deref());
-                    if let Some(account) = claim.account() {
-                        queue.take_account(&account.pool, &account.name);
-                    }
-                    claims.push((waiting.place, claim));
-                }
-            };
-            for waiting in refused {
-                claim(&mut queue, waiting);
-            }
-            // A stage waiting on a process that runs the conversation its
-            // start would carry is read again at each settle, whatever
-            // room the host has, and passed over while it runs.
-            for waiting in runs.iter_mut().filter(|waiting| waiting.session) {
-                waiting.session = self.session_again(waiting, &queue);
-            }
-            while queue.room() != Some(0) {
-                runs = queue.ordered(runs);
-                let Some(at) = runs
-                    .iter()
-                    .position(|waiting| !waiting.session && waiting.wants(&queue).is_none())
-                else {
-                    break;
-                };
-                let waiting = runs.remove(at);
-                claim(&mut queue, waiting);
-            }
-            claims
-        };
-        for (place, claim) in claims {
+        let mut tried = BTreeMap::new();
+        while let Some((place, claim)) = self.claim_waiting(&mut tried) {
             self.open(&place, claim);
         }
+    }
+
+    /// Claims the next stage waiting for room that can start now, as
+    /// [`Engine::start_waiting`] orders them, under the room lock. `tried`
+    /// holds each stage that this run of it saw, with whether a process runs
+    /// the conversation that its start would carry, or none once its claim
+    /// was tried, which is once.
+    fn claim_waiting(
+        &self,
+        tried: &mut BTreeMap<(PlaceId, usize), Option<bool>>,
+    ) -> Option<(PlaceId, crate::start::Claim)> {
+        let _room = self.host.room();
+        let mut queue = self.queue();
+        let (mut runs, refused): (Vec<_>, Vec<_>) = std::mem::take(&mut queue.waiting)
+            .into_iter()
+            .filter(|waiting| tried.get(&waiting.key()) != Some(&None))
+            .partition(|waiting| waiting.runs(&queue));
+        let claim = |waiting: Waiting, tried: &mut BTreeMap<_, _>| {
+            tried.insert(waiting.key(), None);
+            let admit = Admit::Waiting(&queue);
+            let claim = self.claim(&waiting.place, waiting.index, waiting.words, admit);
+            Some((waiting.place, claim.ok()?))
+        };
+        for waiting in refused {
+            if let Some(claimed) = claim(waiting, tried) {
+                return Some(claimed);
+            }
+        }
+        // A stage waiting on a process that runs the conversation its
+        // start would carry is read again at each settle, whatever
+        // room the host has, and passed over while it runs.
+        for waiting in runs.iter_mut().filter(|waiting| waiting.session) {
+            let read = tried
+                .entry(waiting.key())
+                .or_insert_with(|| Some(self.session_again(waiting, &queue)));
+            waiting.session = read.unwrap_or(true);
+        }
+        while queue.room() != Some(0) {
+            runs = queue.ordered(runs);
+            let at = runs
+                .iter()
+                .position(|waiting| !waiting.session && waiting.wants(&queue).is_none())?;
+            if let Some(claimed) = claim(runs.remove(at), tried) {
+                return Some(claimed);
+            }
+        }
+        None
     }
 
     /// The host's part of status: the agents running, the bound, the room
@@ -1630,6 +1667,10 @@ impl Engine {
             expired: expired(&every.held, owing),
             undelivered: Self::undelivered(&every.held, owing),
             notes: self.notes_status(&every.drives),
+            waiting_offers: self.store.waiting_offers(),
+            unread_places: (every.unread.iter().cloned())
+                .map(|(place, reason)| crate::UnreadPlace { place, reason })
+                .collect(),
         }
     }
 
@@ -1701,96 +1742,26 @@ impl Engine {
     /// flumes-store-records-each-wait-for-room-and-each-priority).
     pub fn priority(&self, place: &PlaceId, priority: i64) -> Answer {
         self.settle_attended();
-        match self.set_priority(place, priority, None) {
+        match self.set_priority(place, priority) {
             Ok(_) => self.acted(Act::Priority, place),
             Err(why) => Answer::refused(why),
         }
     }
 
-    /// The act of [`Engine::priority`], the live control `control` doing it
-    /// where one does: it sets the place's priority as that act does, and
-    /// records the control in `done_controls` in the write that sets it,
-    /// also where the priority stands as asked, which writes nothing else.
-    /// A control the place records already is done, and nothing is set
-    /// again. It answers the words of what it did, or why not
-    /// (flume-host-does-each-live-control-once-and-its-record-decides-the-answer).
-    pub(crate) fn set_priority(
-        &self,
-        place: &PlaceId,
-        priority: i64,
-        control: Option<&str>,
-    ) -> Result<String, String> {
+    /// The act of [`Engine::priority`]. Where the priority stands as asked,
+    /// it writes nothing. It answers the words of what it did, or why not.
+    fn set_priority(&self, place: &PlaceId, priority: i64) -> Result<String, String> {
         let over = || format!("the work of the place {place} is over");
         let Some(read) = self.store.read(place) else {
-            return Err(format!("no place {place} stands on this host"));
+            return Err(self.no_place(place));
         };
         if read.state.phase != Phase::Live {
             return Err(over());
         }
-        let set = self.update(place, |held| {
-            if held.phase != Phase::Live {
-                return Step::Keep(Err(over()));
-            }
-            let name = crate::live_controls::place_named(held);
-            if let Some(record) = control.and_then(|id| crate::live_controls::recorded(held, id)) {
-                return Step::Keep(Ok(record.words.clone()));
-            }
-            let words = if held.priority == priority {
-                if control.is_none() {
-                    return Step::Keep(Ok(String::new()));
-                }
-                format!(
-                    "the place {name}'s priority stood at {priority} already, so nothing changed"
-                )
-            } else {
-                if let Err(why) = self.commit_priority(held, priority) {
-                    return Step::Keep(Err(why));
-                }
-                held.priority = priority;
-                // Its source, in the write that sets it
-                // (status-gives-each-fact-of-each-place-with-where-it-came-from).
-                held.priority_from = match control {
-                    Some(id) => PriorityHeld {
-                        from: PriorityFrom::Control,
-                        control: Some(id.to_string()),
-                    },
-                    None => PriorityHeld {
-                        from: PriorityFrom::Caller,
-                        control: None,
-                    },
-                };
-                format!("the place {name}'s priority is {priority} now")
-            };
-            if let Some(id) = control {
-                held.done_controls.push(ControlDone {
-                    id: id.to_string(),
-                    words: words.clone(),
-                });
-            }
-            Step::Write(Ok(words))
-        });
+        let set = self
+            .ask_or_why(place, SetPriority { priority })
+            .map_err(|why| format!("the priority of the place {place} was not changed: {why}"))?;
         set.unwrap_or_else(|| Err(over()))
-    }
-
-    /// Commits `PlacePriorityChanged` of the place `held` to `priority`, at
-    /// the host's time; commits nothing for a place that names no trace
-    /// (flumes-store-records-each-wait-for-room-and-each-priority).
-    /// When the store refuses, it answers the store's words and names the
-    /// place.
-    fn commit_priority(&self, held: &HeldState, priority: i64) -> Result<(), String> {
-        let drive = self.drive_of(&held.place);
-        let Some(changed) = crate::drive::priority_changed_of(held, priority, self.host.now())
-        else {
-            return Ok(());
-        };
-        let events = self.leased(held, vec![changed]);
-        drive.commit(&events).map(|_| ()).map_err(|why| {
-            format!(
-                "flume's store {} refused the priority of the place {}: {why}",
-                drive.id(),
-                held.place.id
-            )
-        })
     }
 }
 
@@ -1822,6 +1793,7 @@ mod tests {
             spent: None,
             spent_unread: None,
             spent_window: None,
+            unread: None,
             usage_unread: None,
             older: None,
             reading: Reading::Taken(AccountReading {
@@ -1876,6 +1848,7 @@ mod tests {
             on_caller: vec![],
             holding: vec![],
             controls: BTreeMap::new(),
+            controls_unread: BTreeMap::new(),
         }
     }
 

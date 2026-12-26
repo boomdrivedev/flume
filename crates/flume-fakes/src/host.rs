@@ -89,6 +89,40 @@ struct Settles {
     waiting: AtomicUsize,
 }
 
+thread_local! {
+    /// Whether the clock of each host made on this thread moves by itself.
+    static MOVES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Each line logged on this thread of a change that no event says, and
+    /// each of an ended place that leaves something of its own open.
+    static UNSAID: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(vec![]) };
+}
+
+/// Runs `then` with a clock that moves one second at each reading, on every
+/// host that it makes on this thread.
+pub fn with_a_clock_that_moves<T>(then: impl FnOnce() -> T) -> T {
+    struct Still;
+    impl Drop for Still {
+        fn drop(&mut self) {
+            MOVES.set(false);
+        }
+    }
+    MOVES.set(true);
+    let _still = Still;
+    then()
+}
+
+/// Each line that hosts logged on this thread, since this was last asked, of
+/// a change that no event says; and each of a drive's log that leaves
+/// something of an ended place open.
+pub fn unsaid_changes() -> Vec<String> {
+    UNSAID.take()
+}
+
+/// Adds `line` to what [`unsaid_changes`] gives.
+pub(crate) fn unsaid(line: String) {
+    UNSAID.with_borrow_mut(|lines| lines.push(line));
+}
+
 /// Holding one place's settle until dropped.
 struct Settling(Arc<Settles>, PlaceId);
 
@@ -108,6 +142,8 @@ impl Drop for Settling {
 
 struct HostState {
     now: Seconds,
+    /// Whether each reading moves the clock by a second.
+    moves: bool,
     /// When the host last booted, none until a test reboots it.
     booted_at: Option<Seconds>,
     secrets: u64,
@@ -279,6 +315,7 @@ impl Default for FakeHost {
         FakeHost {
             state: Mutex::new(HostState {
                 now: 1_000_000,
+                moves: MOVES.get(),
                 booted_at: None,
                 secrets: 0,
                 files: BTreeMap::new(),
@@ -822,7 +859,9 @@ impl FakeHost {
 
 impl Host for FakeHost {
     fn now(&self) -> Seconds {
-        lock(&self.state).now
+        let mut state = lock(&self.state);
+        state.now += Seconds::from(state.moves);
+        state.now
     }
 
     fn booted_at(&self) -> Option<Seconds> {
@@ -1087,6 +1126,10 @@ impl Host for FakeHost {
     }
 
     fn log(&self, line: &str) {
+        eprintln!("flume host logs: {line}");
+        if line.contains("no event says what the change") {
+            unsaid(line.to_string());
+        }
         self.logged.push(line);
     }
 

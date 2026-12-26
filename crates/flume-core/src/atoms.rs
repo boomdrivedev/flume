@@ -15,9 +15,8 @@ pub const STAGE_TEMPLATE: &str = include_str!("stage@1.toml");
 pub const COMMAND_TEMPLATE: &str = include_str!("command@1.toml");
 
 /// The text of both templates flume binds, the stage template's and then
-/// the command template's, which a new place holds and the kinds seam
-/// reads back at each tick; a place held before flume bound `command`
-/// holds the stage template's alone.
+/// the command template's, which each statechart place holds from its
+/// launch and the kinds seam reads back at each tick.
 pub const TEMPLATES: &str = concat!(
     include_str!("stage@1.toml"),
     "\n",

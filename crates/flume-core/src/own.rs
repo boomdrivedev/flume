@@ -16,6 +16,7 @@ use crate::Engine;
 use flume_seams::{Kind, KindSettings, Layer, NamedFile, ProgramSettings, Reserved, Settings};
 use serde_json::Value;
 use std::collections::BTreeMap;
+use weir_words::Held;
 
 /// A table of a layer as a refusal names it: its layer, and what it
 /// gives settings to, `for every stage` or ``for the stage `code` ``.
@@ -44,31 +45,6 @@ impl Table {
     }
 }
 
-/// The issuers' prefixes a token opens with.
-const PREFIXES: [&str; 21] = [
-    "sk-",
-    "ghp_",
-    "gho_",
-    "ghu_",
-    "ghs_",
-    "ghr_",
-    "github_pat_",
-    "glpat-",
-    "xoxb-",
-    "xoxp-",
-    "xoxa-",
-    "xapp-",
-    "AKIA",
-    "ASIA",
-    "AIza",
-    "ya29.",
-    "npm_",
-    "pypi-",
-    "hf_",
-    "sk_live_",
-    "rk_live_",
-];
-
 /// The endings of a key's name, in lower case with `_` and `-` taken out,
 /// whose value is a secret.
 const SECRET_NAMES: [&str; 10] = [
@@ -84,7 +60,7 @@ const SECRET_NAMES: [&str; 10] = [
     "credentials",
 ];
 
-/// A letter, a digit, `_` or `-`: a character of a token's run.
+/// A letter, a digit, `_` or `-`: a character of a run, which a token is.
 fn token(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_' || c == '-'
 }
@@ -114,76 +90,63 @@ fn variables(text: &str) -> Vec<(usize, usize)> {
     found
 }
 
-/// `text` with each variable it names put out of every run.
+/// `text` with each variable it names put out of every run, every other
+/// byte where it was.
 fn without_variables(text: &str) -> String {
-    let mut out = String::new();
+    blanked(text, variables(text))
+}
+
+/// `text` with each of `spans` made blanks of the same length.
+fn blanked(text: &str, spans: Vec<(usize, usize)>) -> String {
+    let mut out = String::with_capacity(text.len());
     let mut from = 0;
-    for (start, end) in variables(text) {
+    for (start, end) in spans {
         if start < from {
             continue;
         }
         out.push_str(&text[from..start]);
-        out.push(' ');
+        out.extend(std::iter::repeat_n(' ', end - start));
         from = end;
     }
     out.push_str(&text[from..]);
     out
 }
 
-/// Whether a run opening at `at` of `text` stands on its own, not the
-/// tail of a longer word.
-fn opens_a_run(text: &str, at: usize) -> bool {
-    text[..at]
-        .chars()
-        .next_back()
-        .is_none_or(|before| !token(before) && before != '.')
-}
-
-/// The length of the run of a token's characters `text` opens with.
-fn run(text: &str) -> usize {
-    text.find(|c: char| !token(c)).unwrap_or(text.len())
-}
-
-/// Whether `text` holds a JSON web token at `at`: three runs of
-/// base64url joined by dots, the first opening `eyJ`.
-fn web_token_at(text: &str, at: usize) -> bool {
-    let rest = &text[at..];
-    let first = run(rest);
-    let Some(rest) = rest[first..].strip_prefix('.') else {
-        return false;
+/// Where `text` holds a date and time, `20261225T070447Z`, that opens a run
+/// and is followed by `-`: the time alone, a public form whose `T` and `Z`
+/// stand beside small letters in the name of a file.
+fn dates(text: &str) -> Vec<(usize, usize)> {
+    let digits = |from: usize, to: usize| {
+        text.as_bytes()
+            .get(from..to)
+            .is_some_and(|part| part.iter().all(u8::is_ascii_digit))
     };
-    let second = run(rest);
-    if second == 0 {
-        return false;
-    }
-    rest[second..]
-        .strip_prefix('.')
-        .is_some_and(|rest| run(rest) > 0)
+    text.match_indices('T')
+        .filter_map(|(t, _)| {
+            let at = t.checked_sub(8)?;
+            let opens = digits(at, t) && !text[..at].ends_with(token);
+            let whole = opens && digits(t + 1, t + 7) && text[t + 7..].starts_with("Z-");
+            whole.then_some((at, t + 8))
+        })
+        .collect()
 }
 
-/// Whether `text`, the value of the key `name`, is shaped as a
-/// credential: a token's known prefix followed by sixteen or more of its
-/// characters, a private key's opening, a JSON web token, a run of 32 or
-/// more mixing upper case, lower case and digits apart from any variable
-/// it names, or the value of a key named as a secret's that names no
-/// variable.
+/// Whether `text` holds a value shaped as a credential, by weir's forms of a
+/// secret: one of a form that no identifier has, whatever stands around it,
+/// or a mixed run apart from any variable that `text` names and any date and
+/// time.
+fn holds_credential(text: &str) -> bool {
+    weir_words::holds(text, Held::Secret)
+        || weir_words::holds(
+            &without_variables(&blanked(text, dates(text))),
+            Held::MixedRun,
+        )
+}
+
+/// Whether `text`, the value of the key `name`, is shaped as a credential:
+/// it holds one, or it is the value of a key named as a
+/// secret's that names no variable.
 pub fn shaped_as_credential(name: &str, text: &str) -> bool {
-    let prefixed = PREFIXES.iter().any(|prefix| {
-        text.match_indices(prefix)
-            .any(|(at, _)| opens_a_run(text, at) && run(&text[at + prefix.len()..]) >= 16)
-    });
-    let private_key = text.contains("-----BEGIN") && text.contains("PRIVATE KEY-----");
-    let web_token = text
-        .match_indices("eyJ")
-        .any(|(at, _)| opens_a_run(text, at) && web_token_at(text, at));
-    let mixed = without_variables(text)
-        .split(|c: char| !token(c))
-        .filter(|run| run.len() >= 32)
-        .any(|run| {
-            run.chars().any(|c| c.is_ascii_uppercase())
-                && run.chars().any(|c| c.is_ascii_lowercase())
-                && run.chars().any(|c| c.is_ascii_digit())
-        });
     let named: String = name
         .to_lowercase()
         .chars()
@@ -192,7 +155,7 @@ pub fn shaped_as_credential(name: &str, text: &str) -> bool {
     let secret_named = SECRET_NAMES.iter().any(|secret| named.ends_with(secret))
         && !text.is_empty()
         && variables(text).is_empty();
-    prefixed || private_key || web_token || mixed || secret_named
+    secret_named || holds_credential(text)
 }
 
 /// The path of the first string under `value`, the value of the key
@@ -337,7 +300,7 @@ impl Engine {
 
     /// `settings` with every program's entry checked as `table`'s, each
     /// against its own profile's reserved keys, or why the table cannot
-    /// be taken.
+    /// be taken. The pane its agents open beside is named by its address.
     pub(crate) fn own_checked(
         &self,
         settings: &Settings,
@@ -351,8 +314,11 @@ impl Engine {
                     .map(|entry| (program.clone(), entry))
             })
             .collect::<Result<_, _>>()?;
+        let beside = settings.beside.as_deref();
+        let beside = beside.map(|pane| self.addressed(pane)).transpose()?;
         Ok(Settings {
             programs,
+            beside,
             ..settings.clone()
         })
     }
@@ -438,7 +404,7 @@ mod tests {
         }
     }
 
-    /// The cases of the three tests below, one table that flume's module
+    /// The cases of the four tests below, one table that flume's module
     /// holds its own port of the shapes to as well: each a key's `name`,
     /// its `text`, whether it is `shaped` as a credential, the `test`
     /// that holds it, and, where the case needs one, `why`.
@@ -476,6 +442,11 @@ mod tests {
     #[test]
     fn a_value_that_passes() {
         holds_its_cases("a_value_that_passes");
+    }
+
+    #[test]
+    fn a_public_form_is_no_credential() {
+        holds_its_cases("a_public_form_is_no_credential");
     }
 
     #[test]

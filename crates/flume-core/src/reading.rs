@@ -8,9 +8,39 @@
 //! builds is read from the profile alone, never from the terminal
 //! (flume-runs-every-program-its-terminal-can-start-under-a-profile).
 
+use crate::machine::asks::runs::AgentsWaiting;
 use crate::start::Starts;
-use crate::{Bound, Engine, Step, OWN_WORK_AFTER};
+use crate::{Bound, Engine, OWN_WORK_AFTER};
+use flume_seams::limits::{List, Name};
 use flume_seams::*;
+
+/// The first of an agent's own `tasks` that an event holds, each by an id that
+/// it holds, since they only tell.
+pub fn fitting_tasks(tasks: Vec<OwnTask>) -> Vec<OwnTask> {
+    let tasks = tasks.into_iter().map(|task| OwnTask {
+        id: Name::told(&task.id).to_string(),
+        ..task
+    });
+    List::first(tasks).into_vec()
+}
+
+/// `unsettled` with the first of its variables that an event holds, each by a
+/// name that it holds.
+pub fn fitting(unsettled: Unsettled) -> Unsettled {
+    let names = |of: Vec<String>| {
+        let told = of.iter().map(|name| Name::told(name).to_string());
+        List::first(told).into_vec()
+    };
+    Unsettled {
+        different: names(unsettled.different),
+        missing: names(unsettled.missing),
+        mode: unsettled.mode.map(|mode| ModeBegan {
+            began: mode.began.map(|began| Name::told(&began).to_string()),
+            ..mode
+        }),
+        ..unsettled
+    }
+}
 
 /// The facts of a place read at one head.
 pub(crate) struct Facts {
@@ -244,11 +274,12 @@ impl Engine {
         start: &StartHeld,
     ) -> Option<Unsettled> {
         if agent.parts().builds(Part::Started) {
-            return agent.started_without(&self.store.folder(id), &start.identity);
+            let unsettled = agent.started_without(&self.store.folder(id), &start.identity);
+            return unsettled.map(fitting);
         }
         let word = self.launched_word(id, &start.identity)?;
         if let Some(unsettled) = crate::command::unsettled_of(&word) {
-            return Some(unsettled);
+            return Some(fitting(unsettled));
         }
         let pid = word.pid?;
         match self.agent_on(start).program_process() {
@@ -262,8 +293,8 @@ impl Engine {
 }
 
 impl Engine {
-    /// The place's head, the deliverable of the stage at `index` and the
-    /// place's change, every fact read at one head: if the head moved by
+    /// The place's head, unread where its branch gives none, the deliverable of
+    /// the stage at `index` and the place's change, every fact read at one head: if the head moved by
     /// the end of the read, every fact is read again. A `commits`
     /// deliverable with a commit past its last ask reads the place's tree
     /// through the bound place seam in the same pass, and counts only where
@@ -275,18 +306,20 @@ impl Engine {
         let head_now = || {
             self.history
                 .head(&place.repository, &place.branch)
-                .unwrap_or_else(|| place.base_revision.clone())
+                .unwrap_or_else(Revision::unread)
         };
         let mut head = head_now();
         loop {
+            // Where no head was read, the place is read at its base.
+            let at = place.counts_from(&head);
             let change = match (&bound.change, reads_change(&place.kind)) {
                 (Some(change), true) => {
-                    Some(change.read_change(&place.repository, &head, &place.name))
+                    Some(change.read_change(&place.repository, at, &place.name))
                 }
                 _ => None,
             };
             let (delivered, report) = match index {
-                Some(index) => self.delivered(held, bound, index, &head, change.as_ref()),
+                Some(index) => self.delivered(held, bound, index, at, change.as_ref()),
                 None => (false, None),
             };
             let commits = index.is_some_and(|index| {
@@ -296,7 +329,7 @@ impl Engine {
                 )
             });
             let (changed, tree) = match delivered && commits {
-                true => tree_at(bound.place.read(&place.place_ref()), &head),
+                true => tree_at(bound.place.read(&place.place_ref()), at),
                 false => (vec![], None),
             };
             let again = head_now();
@@ -339,7 +372,7 @@ impl Engine {
     }
 
     /// The ask made now of the stage at `index` of the place `held` holds:
-    /// the place's branch head, else its base revision, the host's time,
+    /// the place's branch head where it can be read, the host's time,
     /// how many lines `made.jsonl` holds and, for a stage that proposes,
     /// Boom's last log entry ([`Engine::boom_entry`])
     /// (a-deliverable-counts-only-when-made-since-its-stages-last-ask).
@@ -350,7 +383,7 @@ impl Engine {
             head: self
                 .history
                 .head(&place.repository, &place.branch)
-                .unwrap_or_else(|| place.base_revision.clone()),
+                .unwrap_or_else(Revision::unread),
             made_from: self.store.made(&place.id).len(),
             boom: self.boom_entry(held, index),
         }
@@ -389,8 +422,7 @@ impl Engine {
 
     /// The lines a stage's end carries, every line written to
     /// `made.jsonl` since its stage started: from where the stage's count
-    /// began, else from where a document written before kept them, else
-    /// from the start's own count; each as written
+    /// began, else from the start's own count; each as written
     /// (a-stage-records-what-it-makes-and-flume-carries-it-as-written).
     pub(crate) fn stage_made(&self, held: &HeldState, start: &StartHeld) -> Vec<Made> {
         let stage = held.stages.iter().find(|stage| {
@@ -443,7 +475,7 @@ impl Engine {
             return (false, None);
         };
         let asked = start.last_ask();
-        let since = &asked.head;
+        let since = place.counts_from(&asked.head);
         let facts = match change {
             Some(ChangeRead::Read { facts }) => Some(facts),
             _ => None,
@@ -457,6 +489,17 @@ impl Engine {
         };
         match stage.deliverables.first() {
             None | Some(Deliverable::Unreadable { .. }) => (false, None),
+            Some(Deliverable::Claims) => (
+                proposed_since(
+                    self.round_of(held, bound),
+                    &asked,
+                    held.stages[index]
+                        .round
+                        .as_ref()
+                        .and_then(|round| round.taken),
+                ),
+                None,
+            ),
             Some(Deliverable::Commits) => (
                 self.history.holds_since(&place.repository, head, since),
                 None,
@@ -493,6 +536,25 @@ impl Engine {
                     .in_commit_since(&place.repository, head, since, path);
                 (committed, committed.then(|| path.clone()))
             }
+        }
+    }
+
+    /// The person's round on the origin that the place `held` holds keeps,
+    /// read once through the claims profile its binding names, or why it
+    /// cannot be read.
+    pub(crate) fn round_of(&self, held: &HeldState, bound: &Bound) -> RoundRead {
+        let place = &held.place;
+        match (&place.claims_origin, &bound.claims) {
+            (None, _) => RoundRead::CouldNotRead {
+                reason: "the place keeps no origin of its claims".into(),
+            },
+            (Some(origin), Some(claims)) => claims.round(origin, &place.drive),
+            (Some(_), None) => RoundRead::CouldNotRead {
+                reason: format!(
+                    "{} binds no claims profile to read the round through",
+                    place.repository
+                ),
+            },
         }
     }
 
@@ -647,7 +709,7 @@ impl Engine {
         own_work: Reading,
     ) -> Vec<OwnTask> {
         if own_work == Reading::Yes && agent.parts().builds(Part::OwnWork) {
-            agent.own_tasks(folder, &start.identity)
+            fitting_tasks(agent.own_tasks(folder, &start.identity))
         } else {
             vec![]
         }
@@ -680,35 +742,7 @@ impl Engine {
         if readings.is_empty() {
             return;
         }
-        let now = self.host.now();
-        self.update(id, |held| {
-            let mut changed = false;
-            for (identity, waiting) in &readings {
-                let Some(index) = held.index_of(identity) else {
-                    continue;
-                };
-                let Some(start) = held.stages[index]
-                    .start
-                    .as_mut()
-                    .filter(|start| !start.exited())
-                else {
-                    continue;
-                };
-                let read = waiting.then(|| WaitingRead {
-                    since: start.waiting_read.map_or(now, |kept| kept.since),
-                    at: now,
-                });
-                if read != start.waiting_read {
-                    start.waiting_read = read;
-                    changed = true;
-                }
-            }
-            if changed {
-                Step::Write(())
-            } else {
-                Step::Keep(())
-            }
-        });
+        self.ask(id, AgentsWaiting { readings });
     }
 
     /// The agent's last words: its profile's answer from its own record
@@ -731,10 +765,18 @@ impl Engine {
             .filter(|words| !words.is_empty())
     }
 
+    /// The last words of the start's agent, as its own record holds them.
+    pub(crate) fn last_said(&self, held: &HeldState, start: &StartHeld) -> Option<String> {
+        let folder = self.store.folder(&held.place.id);
+        let agent = self.agent(&start.program)?;
+        self.read_last_words(agent.as_ref(), &folder, start)
+    }
+
     /// What a stuck, lost or never-begun end carries: the agent's last
-    /// words as its own record holds them, the commits on the place's
-    /// branch since the start, for a prompt never begun what the terminal
-    /// shows of the agent, and a repetition's task group.
+    /// words, the newest commits on the place's branch since the start with
+    /// the count of all of them, for a prompt never begun what the terminal
+    /// shows of the agent, and a repetition's task group. A head that cannot
+    /// be read is none, never the start's.
     pub(crate) fn read_out(
         &self,
         held: &HeldState,
@@ -742,19 +784,17 @@ impl Engine {
         never_begun: bool,
     ) -> StageEnd {
         let place = &held.place;
-        let head = self
-            .history
-            .head(&place.repository, &place.branch)
-            .unwrap_or_else(|| start.start_head.clone());
-        let folder = self.store.folder(&place.id);
+        let head = self.history.head(&place.repository, &place.branch);
+        let since = place.counts_from(&start.start_head);
+        let commits = head.as_ref().map_or_else(Vec::new, |head| {
+            self.history.commits_since(&place.repository, head, since)
+        });
+        let commit_count = u32::try_from(commits.len()).unwrap_or(u32::MAX);
         StageEnd {
-            commits: self
-                .history
-                .commits_since(&place.repository, &head, &start.start_head),
-            head: Some(head),
-            last_words: self
-                .agent(&start.program)
-                .and_then(|agent| self.read_last_words(agent.as_ref(), &folder, start)),
+            commits: crate::doors::commits(commits),
+            commit_count,
+            head,
+            last_words: self.last_said(held, start),
             screen: never_begun.then(|| self.agent_on(start).screen()).flatten(),
             made: self.stage_made(held, start),
             group: start.group.clone().map(Box::new),
@@ -787,10 +827,9 @@ fn tree_at(read: PlaceRead, head: &Revision) -> (Vec<String>, Option<String>) {
     }
 }
 
-/// How many lines of `made.jsonl` a stage's end passes over: the count a
-/// document written before kept for a repeating stage between its
-/// repetitions, else where the stage's count began, else where the
-/// start's began, so the end carries every line since the stage started.
+/// How many lines of `made.jsonl` a stage's end passes over: the stage's
+/// own `made_from` where it holds one, else where the stage's count began,
+/// else where the start's began, so the end carries every line since the stage started.
 pub(crate) fn lines_from(stage: Option<&StageHeld>, start: &StartHeld) -> usize {
     stage
         .and_then(|stage| {
@@ -852,4 +891,22 @@ pub(crate) fn shown(screen: &str) -> String {
         .join("\n")
         .trim_matches('\n')
         .to_string()
+}
+
+/// Whether `round` holds a version proposed since the ask `asked`: one that
+/// still waits, or an act of the person or the author on one, in an entry
+/// after the ask's and after the last round that the stage took, `taken`
+/// (a-stages-end-takes-the-policy-auto-or-manual).
+fn proposed_since(round: RoundRead, asked: &Ask, taken: Option<u64>) -> bool {
+    match round {
+        RoundRead::Waiting { versions } => !versions.is_empty(),
+        RoundRead::Ended { acts, .. } => acts.iter().any(|act| {
+            taken.is_none_or(|taken| act.entry > taken)
+                && match &asked.boom {
+                    Some(BoomEntry::Read { entry }) => act.entry > *entry,
+                    _ => act.at >= asked.at,
+                }
+        }),
+        RoundRead::CouldNotRead { .. } => false,
+    }
 }

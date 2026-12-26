@@ -27,8 +27,8 @@
 //! A prompt is a path relative to its declaration's file, read beside it:
 //! at the same revision for a repository's, on disk for a launch's, and
 //! from the binary for flume's own, whose versions are each a declaration
-//! of its own with its prompts beside it, change@1 to change@13, chore@1
-//! and chore@2, and fix@1 and fix@2 side by side, change@6 to change@13
+//! of its own with its prompts beside it, change@1 to change@14, chore@1
+//! and chore@2, and fix@1 and fix@2 side by side, change@6 to change@14
 //! statechart kinds.
 //!
 //! A statechart kind, a table holding `regions`, is read by weir-kinds into
@@ -103,6 +103,7 @@
 
 use crate::git::{self, tree_path, REMOTE};
 use crate::own::{self, Reader};
+use flume_seams::doors;
 use flume_seams::{
     Binding, BindingHeld, BindingRead, ChartAgents, ChartStage, Charts, CommandProgram,
     Deliverable, HeldFrom, Join, Kind, KindIdentity, KindNamed, KindSettings, KindStatechart,
@@ -113,7 +114,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
 use std::path::Path;
 use weir_kinds::toml::{Table, Value};
-use weir_kinds::{End, Refusal};
+use weir_kinds::{Policy, Refusal};
 
 /// Where a repository declares its kinds and its binding, in its tree.
 pub const DECLARATION: &str = ".config/flume.toml";
@@ -141,13 +142,13 @@ const KIND_TOML: &str = "kind.toml";
 
 /// flume's own kinds, one declaration per version, each in a directory of
 /// its own under `own/`, `<name>@<version>/kind.toml` with its prompts
-/// beside it under `prompts/`: change@1 to change@13 side by side, then
+/// beside it under `prompts/`: change@1 to change@14 side by side, then
 /// chore@1 and chore@2, then fix@1 and fix@2, each name's versions in
-/// ascending order so its last is its newest. change@4 to change@13, chore@2
+/// ascending order so its last is its newest. change@4 to change@14, chore@2
 /// and fix@2 give each stage's agent `full` and say in each prompt that
 /// stopping short is its one way to ask
 /// (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask), change@5
-/// to change@13 work each change through OpenSpec's own commands,
+/// to change@14 work each change through OpenSpec's own commands,
 /// change@6 is change@5 as a statechart kind, its stages propose, apply and
 /// verify
 /// (each-next-version-of-a-family-kind-is-a-statechart-kind), change@7
@@ -172,10 +173,15 @@ const KIND_TOML: &str = "kind.toml";
 /// unambiguous to me"), change@12 is change@11 whose verify writes
 /// nothing inside the place while the checks run, its report among it
 /// (a-steps-report-is-written-where-no-gate-reads),
-/// and change@13 is change@12 whose stages each give their agent's program
+/// change@13 is change@12 whose stages each give their agent's program
 /// its own auto-compact window, a larger one for propose and verify, which
 /// compare, than for apply, which builds
-/// (each-stage-of-a-kind-declares-its-agents-window).
+/// (each-stage-of-a-kind-declares-its-agents-window),
+/// and change@14 is change@13 whose agents make one commit for the proposal,
+/// one for each task and one for the archive
+/// (flumes-kinds-make-one-commit-for-each-task-with-its-tick), and whose
+/// landing is a `feat`
+/// (flume-lands-a-place-under-its-title-and-its-kinds-type).
 /// A released version's content never changes
 /// (a-kinds-content-matches-its-locks-hash-at-each-launch).
 const OWN: &[Own] = &[
@@ -414,6 +420,24 @@ const OWN: &[Own] = &[
         ],
     },
     Own {
+        identity: "flume/change@14",
+        declaration: include_str!("own/change@14/kind.toml"),
+        prompts: &[
+            (
+                "prompts/propose.md",
+                include_str!("own/change@14/prompts/propose.md"),
+            ),
+            (
+                "prompts/apply.md",
+                include_str!("own/change@14/prompts/apply.md"),
+            ),
+            (
+                "prompts/verify.md",
+                include_str!("own/change@14/prompts/verify.md"),
+            ),
+        ],
+    },
+    Own {
         identity: "flume/chore@1",
         declaration: include_str!("own/chore@1/kind.toml"),
         prompts: &[(
@@ -553,6 +577,7 @@ impl Kinds for Weir {
             .map_err(|why| format!("the held statechart kind \"{}\" {why}", kind.title))?;
         let templates =
             every_statechart(template).map_err(|why| format!("the templates' text {why}"))?;
+        doors::chart(&chart)?;
         Ok(Charts { chart, templates })
     }
 
@@ -1467,10 +1492,6 @@ fn map_stage(
             problems.push(format!("{at}.prompt: {reason}"));
             String::new()
         });
-    let (conversation, deliverables) = match &stage.end {
-        End::Conversation => (true, vec![]),
-        End::Deliverable(deliverable) => (false, vec![map_deliverable(deliverable)]),
-    };
     let send_back_limit = stage.max_send_backs.map(|times| {
         u32::try_from(times).unwrap_or_else(|_| {
             problems.push(format!("{at}.max_send_backs: is more than flume counts"));
@@ -1480,15 +1501,17 @@ fn map_stage(
     Stage {
         name: stage.name.clone(),
         prompt: text,
-        conversation,
-        deliverables,
+        policy: match stage.policy {
+            Policy::Auto => flume_seams::Policy::Auto,
+            Policy::Manual => flume_seams::Policy::Manual,
+        },
+        deliverables: stage.deliverable.iter().map(map_deliverable).collect(),
         agents: stage
             .agents
             .iter()
             .enumerate()
             .map(|(n, agent)| map_agent(agent, &format!("{at}.agents[{n}]"), beside, problems))
             .collect(),
-        waits: stage.wait,
         quiet_limit: stage.quiet.map(|quiet| quiet.as_secs()),
         send_back_to: stage.on_fail.clone(),
         send_back_limit,
@@ -1505,12 +1528,6 @@ fn map_stage(
         // leaves it out as not hibernating, and never reads its sections
         // for it (flume-defines-no-field-of-the-kind-format).
         hibernates: stage.hibernate.unwrap_or(false),
-        // weir gives `proposes` in the order written, empty where it is left
-        // out or declared empty, and refuses any other value naming the
-        // field; which kinds of claims there are is the claim store's, and
-        // flume reads no section for it
-        // (flume-defines-no-field-of-the-kind-format).
-        proposes: stage.proposes.clone(),
     }
 }
 
@@ -1524,12 +1541,7 @@ fn map_deliverable(deliverable: &weir_kinds::Deliverable) -> Deliverable {
         weir_kinds::Deliverable::Committed(path) => {
             Deliverable::CommittedReport { path: path.clone() }
         }
-        // A plan is a form flume does not yet read, so a kind whose stage
-        // names it is refused at its launch, naming the spelling
-        // (each-deliverable-is-one-of-seven-forms-read-where-it-lives).
-        weir_kinds::Deliverable::Plan => Deliverable::Unreadable {
-            spelled: deliverable.to_string(),
-        },
+        weir_kinds::Deliverable::Claims => Deliverable::Claims,
     }
 }
 
@@ -2048,7 +2060,7 @@ agents = [{ effort = 3 }]
         repository.write(
             DECLARATION,
             "[[kinds.research.stages]]\nname = \"talk\"\n\
-         prompt = \"prompts/talk.md\"\nconversation = true\nhibernate = true\n\n\
+         prompt = \"prompts/talk.md\"\npolicy = \"manual\"\nhibernate = true\n\n\
          [[kinds.research.stages]]\nname = \"code\"\n\
          prompt = \"prompts/code.md\"\ndeliverables = [\"commits\"]\n\
          agents = [{}]\nhibernate = false\n\n\
@@ -2088,7 +2100,7 @@ agents = [{ effort = 3 }]
         // table for a kind it does not declare, and in its table for every
         // kind.
         let research = "[[kinds.research.stages]]\nname = \"talk\"\n\
-         prompt = \"prompts/talk.md\"\nconversation = true\n";
+         prompt = \"prompts/talk.md\"\npolicy = \"manual\"\n";
         for (given, _, field) in [
             (
                 format!("[kinds.research.agents]\nhibernate_after = \"2h\"\n\n{research}"),
@@ -2858,13 +2870,13 @@ agents = [{ instructions = "keep it short" }]
     /// conflict's fix merges the revision the merge queue names, which the
     /// host's clone holds
     /// (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs); change@1
-    /// to change@13, chore@1, chore@2, fix@1 and fix@2 among them.
+    /// to change@14, chore@1, chore@2, fix@1 and fix@2 among them.
     #[test]
     fn no_own_kind_tells_an_agent_to_call_a_remote() {
         let read: Vec<&str> = OWN.iter().map(|own| own.identity).collect();
         assert!(
-            read.contains(&"flume/change@13"),
-            "change@13 among the versions read: {read:?}"
+            read.contains(&"flume/change@14"),
+            "change@14 among the versions read: {read:?}"
         );
         for own in OWN {
             let files =

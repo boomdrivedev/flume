@@ -57,6 +57,7 @@ fn place(id: &str, branch: &str) -> PlaceFacts {
             launched_at: "2026-11-30T09:15:00Z".into(),
             stream: Some("work".into()),
             priority: Some(5),
+            launch_id: None,
         },
     )
 }
@@ -74,6 +75,9 @@ fn ended(mut place: PlaceFacts, outcome: &str, at: &str) -> PlaceFacts {
         outcome: outcome.into(),
         commit: None,
         ended_at: at.into(),
+        launch_id: None,
+        reason: None,
+        head: None,
     });
     place
 }
@@ -709,7 +713,7 @@ fn a_move_and_its_answer<H: DriveStoreHarness>(harness: &H) -> Outcome {
     let asked = question(
         "stage/code/1/ended-short",
         QUESTION,
-        &["answer", "retry", "hold", "drop"],
+        &["answer", "retry", "drop"],
     );
     held.questions = vec![asked.clone()];
     let made = answer_move(MOVE);
@@ -910,6 +914,7 @@ fn a_store_speaks_the_versions_it_was_opened_with<H: DriveStoreHarness>(harness:
     );
     let delivered: Vec<String> = store
         .deliveries(0)?
+        .events
         .iter()
         .filter_map(|numbered| match &numbered.event {
             weir_delivery::Event::Delivery(delivery) => Some(delivery.key().as_str().to_string()),
@@ -1367,7 +1372,7 @@ fn delivery_events_after_a_number<H: DriveStoreHarness>(harness: &H) -> Outcome 
             .into(),
         )?,
     ])?;
-    let read = store.deliveries(0)?;
+    let read = store.deliveries(0)?.events;
     let names: Vec<&str> = read.iter().map(|numbered| numbered.event.name()).collect();
     ensure_eq!(
         names,
@@ -1379,7 +1384,7 @@ fn delivery_events_after_a_number<H: DriveStoreHarness>(harness: &H) -> Outcome 
         numbers.windows(2).all(|pair| pair[0] < pair[1]),
         "the numbers do not rise: {numbers:?}"
     );
-    let after = store.deliveries(numbers[0])?;
+    let after = store.deliveries(numbers[0])?.events;
     ensure_eq!(
         after
             .iter()
@@ -1456,7 +1461,7 @@ fn every_delivery_event_after_a_number<H: DriveStoreHarness>(harness: &H) -> Out
         .map(|key| a_delivery(key, "2026-11-30T09:40:00Z"))
         .collect::<Result<Vec<_>, _>>()?;
     store.commit(&deliveries)?;
-    let read = store.deliveries(0)?;
+    let read = store.deliveries(0)?.events;
     let read_keys: Vec<&str> = read
         .iter()
         .filter_map(|numbered| match &numbered.event {
@@ -1478,7 +1483,7 @@ fn every_delivery_event_after_a_number<H: DriveStoreHarness>(harness: &H) -> Out
         numbers.windows(2).all(|pair| pair[0] < pair[1]),
         "the numbers do not rise: {numbers:?}"
     );
-    let after = store.deliveries(numbers[AFTER - 1])?;
+    let after = store.deliveries(numbers[AFTER - 1])?.events;
     ensure_eq!(
         after
             .iter()

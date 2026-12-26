@@ -63,3 +63,7 @@ impl Engine {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "tests/launches.rs"]
+mod tests;

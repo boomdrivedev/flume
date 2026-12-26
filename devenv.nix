@@ -394,7 +394,8 @@ in
 
   env.PLAYWRIGHT_BROWSERS_PATH = "${pkgs.playwright-driver.browsers-chromium}";
 
-  # flume's store is its stores/flume/ and flume host's socket its
+  # A drive's store is its stores/flume/, the computer's own its
+  # stores/flume-host-store/ and flume host's socket its
   # sockets/flume-host/, which events:schema-generated and
   # host-socket:schema-generated read.
   env.FLUME_PUBLISHED_SCHEMAS = "${inputs.schemas}";

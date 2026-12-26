@@ -12,6 +12,7 @@ pub mod commands;
 pub mod git;
 pub mod host;
 pub mod line;
+pub mod messages;
 pub mod mode;
 pub mod own;
 pub mod per_program;

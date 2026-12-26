@@ -3,18 +3,29 @@
 //! the program a terminal runs checked over the host's process table, the
 //! label of the part that holds a repository's places on one base, the digest an
 //! identity's records are named by, a word quoted for a POSIX shell, the
-//! JSON records a profile keeps in the host's state, and what a watch on an
+//! JSON records a profile keeps in the computer's own store, and what a watch on an
 //! agent's exit heard for good. It is no profile
 //! and names no tool (code-outside-a-profile-names-no-tool); each profile
 //! calls it, and no profile calls another for it
 //! (a-profile-implements-its-seams-interface-and-nothing-of-the-core).
 
 use crate::host::process::{executable, parent, wrapped};
-use flume_seams::{FolderTrust, Heard, PlaceRef, TrustForm, Wake, Watch};
+use flume_seams::{FolderTrust, Heard, PlaceRef, TerminalRecords, TrustForm, Wake, Watch};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+/// Whether no call of a terminal's passes on the variable `name` of its
+/// caller: one of the terminal's own, which begin with `own`, since they name
+/// the caller's session, or one of a single start, since the terminal's
+/// server and every other agent in it outlive that start
+/// (an-agent-gets-only-its-prompts-settings-identity-and-place-in-its-login-environment).
+pub fn not_passed_on(own: &str, name: &std::ffi::OsStr) -> bool {
+    let name = name.to_string_lossy();
+    name.starts_with(own) || flume_core::OF_ONE_START.contains(&&*name)
+}
 
 /// What a screen asks before a start's agent has said it started.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -266,47 +277,167 @@ pub fn quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
 
-/// The JSON record at `path`; none where it is missing or not JSON.
+/// The JSON file at `path`, which another program writes; none where it is
+/// missing or not JSON.
 pub fn read_json(path: &Path) -> Option<Value> {
-    #[cfg(test)]
-    reads::note(path);
     serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
 }
 
-/// `value` written as the record at `path`, its folder made first; the
-/// words naming the path where it cannot be.
-pub fn write_json(path: &Path, value: &Value) -> Result<(), String> {
-    path.parent()
-        .map_or(Ok(()), fs::create_dir_all)
-        .and_then(|()| fs::write(path, value.to_string()))
-        .map_err(|error| format!("{}: {error}", path.display()))
+/// The records a profile keeps, told apart in no debug print.
+#[derive(Clone)]
+pub struct Records(pub Arc<dyn TerminalRecords>);
+
+impl std::fmt::Debug for Records {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Records")
+    }
 }
 
-/// Each read of a record, counted by its file, for a test that holds how
-/// often one is read.
-#[cfg(test)]
-pub mod reads {
-    use std::collections::BTreeMap;
-    use std::path::{Path, PathBuf};
-    use std::sync::{Mutex, PoisonError};
+impl std::ops::Deref for Records {
+    type Target = dyn TerminalRecords;
 
-    static READS: Mutex<BTreeMap<PathBuf, usize>> = Mutex::new(BTreeMap::new());
-
-    pub fn note(path: &Path) {
-        let mut reads = READS.lock().unwrap_or_else(PoisonError::into_inner);
-        *reads.entry(path.to_path_buf()).or_default() += 1;
+    fn deref(&self) -> &Self::Target {
+        &*self.0
     }
+}
 
-    /// Each file under `folder` read since this was last asked of it, with
-    /// how often.
-    pub fn taken(folder: &Path) -> BTreeMap<PathBuf, usize> {
-        let mut reads = READS.lock().unwrap_or_else(PoisonError::into_inner);
-        let (under, others) = std::mem::take(&mut *reads)
-            .into_iter()
-            .partition(|(path, _)| path.starts_with(folder));
-        *reads = others;
-        under
+/// The JSON record under `key` of a profile's `records`; none where none
+/// stands. Or why it cannot be read
+/// (a-document-flume-cannot-read-is-never-taken-as-absent-or-written-over).
+pub fn read_record(records: &dyn TerminalRecords, key: &str) -> Result<Option<Value>, String> {
+    let text = records.get(key)?;
+    text.map(|text| record_in(key, &text)).transpose()
+}
+
+/// Each JSON record of a profile's `records` whose key starts with
+/// `prefix`, with its key, in the order in which they were last written. Or
+/// why they cannot be read.
+pub fn every_record(
+    records: &dyn TerminalRecords,
+    prefix: &str,
+) -> Result<Vec<(String, Value)>, String> {
+    let texts = records.every(prefix)?.into_iter();
+    texts
+        .map(|(key, text)| record_in(&key, &text).map(|record| (key, record)))
+        .collect()
+}
+
+/// `value` kept as the record under `key` of a profile's `records`; or why
+/// it is not.
+pub fn write_record(records: &dyn TerminalRecords, key: &str, value: &Value) -> Result<(), String> {
+    records.put(key, &value.to_string())
+}
+
+/// The address of the session `id` of the terminal `program` on the server
+/// at `socket`: `<program>:<id>@<8 hex>`, the first eight hex digits of the
+/// SHA-256 of the socket's path. It is a recipient though nobody typed it,
+/// so it holds no path. This function alone makes one.
+pub fn address_of(program: &str, id: &str, socket: &Path) -> String {
+    let mark: String = Sha256::digest(socket.as_os_str().as_encoded_bytes())
+        .iter()
+        .take(MARK / 2)
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    format!("{program}:{id}@{mark}")
+}
+
+/// How many hex digits of its socket's digest an address holds.
+const MARK: usize = 8;
+
+/// The address of the session `id` of `program` on the server at `socket`,
+/// once the socket it stands for is kept in `records` under it. A process
+/// that makes no records only names the address, and flume host keeps its
+/// socket before anything rests on it. Or why it is not kept: an address that
+/// stands for another socket keeps standing for it, since what waits for that
+/// session would go to this one.
+pub fn kept_address(
+    records: &dyn TerminalRecords,
+    program: &str,
+    id: &str,
+    socket: &Path,
+) -> Result<String, String> {
+    let address = address_of(program, id, socket);
+    if records.makes() {
+        let kept = read_record(records, &address)?;
+        let other = kept
+            .as_ref()
+            .and_then(|kept| kept["socket"].as_str())
+            .filter(|kept| Path::new(kept) != socket);
+        if let Some(other) = other {
+            return Err(format!(
+                "the address {address} stands for a session of the server at {other}, so the one \
+                 of the server at {} can not have it",
+                socket.display()
+            ));
+        }
+        write_record(records, &address, &serde_json::json!({ "socket": socket }))?;
     }
+    Ok(address)
+}
+
+/// What a name says of a session of one terminal.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Addressed {
+    /// The session `id` on the server at `socket`.
+    At { id: String, socket: PathBuf },
+    /// An address whose socket this computer does not know: a session that
+    /// is gone.
+    Gone,
+    /// No address of this terminal's.
+    Other,
+}
+
+/// What `name` says of a session of `program`: `<program>:<id>@<8 hex>`,
+/// its socket as `records` keep it, or `<program>:<id>@<socket>`, as a
+/// person types it. Or why the records cannot be read.
+pub fn addressed(
+    records: &dyn TerminalRecords,
+    program: &str,
+    name: &str,
+) -> Result<Addressed, String> {
+    let of = name
+        .strip_prefix(program)
+        .and_then(|of| of.strip_prefix(':'));
+    let Some((id, at)) = of.and_then(|of| of.split_once('@')) else {
+        return Ok(Addressed::Other);
+    };
+    if id.is_empty() {
+        return Ok(Addressed::Other);
+    }
+    if at.starts_with('/') {
+        return Ok(Addressed::At {
+            id: id.into(),
+            socket: at.into(),
+        });
+    }
+    let marks = |of: char| of.is_ascii_digit() || ('a'..='f').contains(&of);
+    if at.len() != MARK || !at.chars().all(marks) {
+        return Ok(Addressed::Other);
+    }
+    let record = read_record(records, name)?;
+    let socket = record.and_then(|record| record["socket"].as_str().map(PathBuf::from));
+    Ok(socket.map_or(Addressed::Gone, |socket| Addressed::At {
+        id: id.into(),
+        socket,
+    }))
+}
+
+/// `name` as the address that flume keeps, where it names a session of
+/// `program` by its socket's path; none where it does not. Or why its
+/// socket is not kept.
+pub fn address_typed(
+    records: &dyn TerminalRecords,
+    program: &str,
+    name: &str,
+) -> Result<Option<String>, String> {
+    match addressed(records, program, name)? {
+        Addressed::At { id, socket } => kept_address(records, program, &id, &socket).map(Some),
+        Addressed::Gone | Addressed::Other => Ok(None),
+    }
+}
+
+fn record_in(key: &str, text: &str) -> Result<Value, String> {
+    serde_json::from_str(text).map_err(|error| format!("the terminal's record {key}: {error}"))
 }
 
 /// What one watch on an agent's exit heard for good, and the wake it
@@ -534,25 +665,81 @@ mod tests {
     }
 
     #[test]
-    fn a_record_is_written_and_read_back() {
-        let scratch =
-            std::env::temp_dir().join(format!("flume-common-json-{}", std::process::id()));
-        let path = scratch.join("agents/one.json");
-        assert_eq!(read_json(&path), None);
-        write_json(&path, &json!({"block": "b1", "socket": "/s"})).expect("written");
+    fn an_address_holds_no_path_and_its_socket_is_kept_under_it() {
+        // One text for each socket, the same for the session a command runs
+        // in and for the one a person types; one that no record names is
+        // gone, and a record that cannot be kept gives no address.
+        let records = flume_fakes::FakeTerminalRecords::default();
+        let socket = Path::new("/run/h.sock");
+        let address = address_of("herdr", "w1:p2", socket);
+        let mark = address.strip_prefix("herdr:w1:p2@").expect("its form");
+        assert_eq!(mark, &digest("/run/h.sock")[..8]);
+        let read = |name: &str| addressed(&records, "herdr", name);
+        let at = Addressed::At {
+            id: "w1:p2".into(),
+            socket: socket.into(),
+        };
+        assert_eq!(read(&address), Ok(Addressed::Gone));
+        assert_eq!(read("herdr:w1:p2@/run/h.sock"), Ok(at.clone()));
         assert_eq!(
-            read_json(&path),
-            Some(json!({"block": "b1", "socket": "/s"}))
+            address_typed(&records, "herdr", "herdr:w1:p2@/run/h.sock"),
+            Ok(Some(address.clone()))
         );
-        fs::write(&path, "not json").expect("overwritten");
-        assert_eq!(read_json(&path), None);
-        let blocked = scratch.join("file");
-        fs::write(&blocked, "").expect("a file");
-        let refused = write_json(&blocked.join("under"), &json!({}));
-        assert!(
-            refused.is_err_and(|words| words.contains(&blocked.display().to_string())),
-            "a record under a file was written"
+        assert_eq!(read(&address), Ok(at));
+        assert_eq!(
+            address_typed(&records, "herdr", &address),
+            Ok(Some(address.clone()))
         );
-        let _ = fs::remove_dir_all(&scratch);
+        for other in [
+            "operator",
+            "herdr:@/s",
+            "herdr:w1",
+            "herdr:w1@s",
+            "rex:b@/s",
+        ] {
+            assert_eq!(read(other), Ok(Addressed::Other), "{other}");
+            assert_eq!(address_typed(&records, "herdr", other), Ok(None), "{other}");
+        }
+        // Two servers whose sockets give one mark: the first keeps it.
+        let taken = address_of("herdr", "w1:p9", socket);
+        let first = json!({"socket": "/run/first.sock"});
+        write_record(&records, &taken, &first).expect("written");
+        let refused = kept_address(&records, "herdr", "w1:p9", socket).expect_err("taken");
+        for said in [&*taken, "/run/first.sock", "/run/h.sock"] {
+            assert!(refused.contains(said), "{refused}");
+        }
+        assert_eq!(read_record(&records, &taken), Ok(Some(first)));
+        records.unwritable(Some("the store is full"));
+        assert_eq!(
+            kept_address(&records, "herdr", "w1:p3", socket),
+            Err("the store is full".into())
+        );
+    }
+
+    #[test]
+    fn a_record_is_written_and_read_back() {
+        let records = flume_fakes::FakeTerminalRecords::default();
+        assert_eq!(read_record(&records, "agent/one"), Ok(None));
+        let record = json!({"block": "b1", "socket": "/s"});
+        write_record(&records, "agent/one", &record).expect("written");
+        assert_eq!(read_record(&records, "agent/one"), Ok(Some(record.clone())));
+        assert_eq!(
+            every_record(&records, "agent/"),
+            Ok(vec![("agent/one".to_string(), record)])
+        );
+        records.put("agent/two", "not json").expect("a text");
+        for said in [
+            read_record(&records, "agent/two").map(|_| ()),
+            every_record(&records, "agent/").map(|_| ()),
+        ] {
+            let said = said.expect_err("a record that is no JSON");
+            assert!(said.contains("agent/two"), "{said}");
+        }
+        records.unwritable(Some("the store is full"));
+        let refused = write_record(&records, "agent/one", &json!({}));
+        assert_eq!(refused, Err("the store is full".into()));
+        records.unreadable(Some("the store is shut"));
+        let unread = read_record(&records, "agent/one");
+        assert_eq!(unread, Err("the store is shut".into()));
     }
 }

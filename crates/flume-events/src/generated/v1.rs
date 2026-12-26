@@ -2,7 +2,7 @@
 #![allow(clippy::all, clippy::pedantic, clippy::nursery, missing_docs)]
 ///A live control's act: pause, resume or drain a stream, give a place a priority, or move a place's agent to a stream.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-#[serde(tag = "act", deny_unknown_fields)]
+#[serde(tag = "act")]
 pub enum ControlAct {
     #[serde(rename = "pause")]
     Pause { stream: ::std::string::String },
@@ -56,7 +56,6 @@ impl ::std::convert::From<::std::string::String> for LaunchId {
     Debug
 )]
 #[event(name = "v1.LaunchOffered")]
-#[serde(deny_unknown_fields)]
 pub struct LaunchOffered {
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub base: ::std::option::Option<::std::string::String>,
@@ -96,7 +95,6 @@ impl ::std::convert::From<::std::option::Option<LeaseInner>> for Lease {
 }
 ///The launch and the number of the lease that a place runs under, or null for a place that no lease gave.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-#[serde(deny_unknown_fields)]
 pub struct LeaseInner {
     pub launch: LaunchId,
     pub number: i64,
@@ -110,7 +108,6 @@ pub struct LeaseInner {
     Debug
 )]
 #[event(name = "v1.LeaseTaken")]
-#[serde(deny_unknown_fields)]
 pub struct LeaseTaken {
     pub at: Time,
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
@@ -128,7 +125,6 @@ pub struct LeaseTaken {
     Debug
 )]
 #[event(name = "v1.LiveControlAnswered")]
-#[serde(deny_unknown_fields)]
 pub struct LiveControlAnswered {
     pub at: Time,
     pub done: bool,
@@ -147,7 +143,6 @@ pub struct LiveControlAnswered {
     Debug
 )]
 #[event(name = "v1.LiveControlAsked")]
-#[serde(deny_unknown_fields)]
 pub struct LiveControlAsked {
     pub at: Time,
     pub control: ControlAct,
@@ -174,7 +169,6 @@ pub enum Move {
     Debug
 )]
 #[event(name = "v1.MoveAnswered")]
-#[serde(deny_unknown_fields)]
 pub struct MoveAnswered {
     pub at: Time,
     pub done: bool,
@@ -217,7 +211,6 @@ impl ::std::convert::From<::std::string::String> for MoveId {
     Debug
 )]
 #[event(name = "v1.MoveMade")]
-#[serde(deny_unknown_fields)]
 pub struct MoveMade {
     ///The member's id.
     pub by: ::std::string::String,
@@ -255,7 +248,6 @@ pub enum Outcome {
     Debug
 )]
 #[event(name = "v1.PlaceEnded")]
-#[serde(deny_unknown_fields)]
 pub struct PlaceEnded {
     ///The commit that landed, by its id, or null for an end that landed nothing.
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
@@ -295,7 +287,6 @@ impl ::std::convert::From<::std::string::String> for PlaceId {
     Debug
 )]
 #[event(name = "v1.PlaceLaunched")]
-#[serde(deny_unknown_fields)]
 pub struct PlaceLaunched {
     pub base: ::std::string::String,
     ///The place's branch, or empty for a standing role's place, which works on no branch of its own.
@@ -320,7 +311,6 @@ pub struct PlaceLaunched {
     Debug
 )]
 #[event(name = "v1.QuestionAnswered")]
-#[serde(deny_unknown_fields)]
 pub struct QuestionAnswered {
     pub at: Time,
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
@@ -339,7 +329,6 @@ pub struct QuestionAnswered {
     Debug
 )]
 #[event(name = "v1.QuestionAsked")]
-#[serde(deny_unknown_fields)]
 pub struct QuestionAsked {
     ///The role's address it names, or null.
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
@@ -365,7 +354,6 @@ pub struct QuestionAsked {
     Debug
 )]
 #[event(name = "v1.QuestionHeld")]
-#[serde(deny_unknown_fields)]
 pub struct QuestionHeld {
     pub at: Time,
     ///Who held it: the member whose move held it, or the recipient that flume hold acted as; null where flume read none.
@@ -386,7 +374,6 @@ pub struct QuestionHeld {
     Debug
 )]
 #[event(name = "v1.QuestionHoldEnded")]
-#[serde(deny_unknown_fields)]
 pub struct QuestionHoldEnded {
     pub at: Time,
     pub lease: Lease,
@@ -422,7 +409,6 @@ impl ::std::convert::From<::std::string::String> for QuestionId {
     Debug
 )]
 #[event(name = "v1.QuestionMovesChanged")]
-#[serde(deny_unknown_fields)]
 pub struct QuestionMovesChanged {
     pub at: Time,
     pub lease: Lease,
@@ -440,7 +426,6 @@ pub struct QuestionMovesChanged {
     Debug
 )]
 #[event(name = "v1.QuestionWordsChanged")]
-#[serde(deny_unknown_fields)]
 pub struct QuestionWordsChanged {
     pub at: Time,
     pub lease: Lease,
@@ -478,7 +463,6 @@ impl ::std::convert::From<::std::string::String> for RunId {
     Debug
 )]
 #[event(name = "v1.StageEnded")]
-#[serde(deny_unknown_fields)]
 pub struct StageEnded {
     ///The end's number within its run, from 1.
     pub end: i64,
@@ -497,7 +481,6 @@ pub struct StageEnded {
     Debug
 )]
 #[event(name = "v1.StageStarted")]
-#[serde(deny_unknown_fields)]
 pub struct StageStarted {
     pub lease: Lease,
     pub place: PlaceId,

@@ -36,7 +36,8 @@ pub fn serve(
     build: &dyn Fn() -> Result<Engine, String>,
     repository: Option<&Path>,
 ) -> u8 {
-    let reached = place::place(named, repository).and_then(|place| Ok((place, build()?)));
+    let reached = place::place(named, repository, &place::working(), &super::held_by(build))
+        .and_then(|place| Ok((place, build()?)));
     let answer = match reached {
         Ok((place, core)) => {
             let mut link = CommandLink::new(input, &mut output);

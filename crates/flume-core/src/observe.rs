@@ -31,6 +31,7 @@
 //! (every-step-of-a-start-reads-whether-its-agent-lives-first,
 //! places-are-independent).
 
+use crate::machine::asks::runs::ObservationsRecorded;
 use crate::{lock, Engine, QUIET_LIMIT};
 use flume_seams::*;
 use std::collections::BTreeMap;
@@ -111,14 +112,6 @@ impl Watches {
         };
         drop(dropped);
     }
-}
-
-/// Whether a step of a settle still reads the exit of `stage`'s start to
-/// take the close it implies, so the record does not hold it yet: while the
-/// stage runs, read lost, delivered or never begun by the step that reads
-/// its exit.
-fn awaits_close(stage: &StageHeld) -> bool {
-    stage.state.running()
 }
 
 /// The room a start's agent holds while it lives, in words: its stream,
@@ -235,7 +228,7 @@ impl Engine {
     /// coming up until its stage's limit passes from its start and exited,
     /// never renewed, after.
     fn life_now(&self, id: &PlaceId, start: &StartHeld) -> Observation {
-        if start.opening.as_ref().is_some_and(|by| self.host.alive(by)) {
+        if self.opens(start) {
             return Observation::ComingUp;
         }
         if !start.named && start.unanswered.is_none() {
@@ -269,6 +262,14 @@ impl Engine {
             Heard::Exited { exit } => Observation::Exited { exit },
             Heard::Lost { why } => Observation::Unknown { why },
         }
+    }
+
+    /// Whether a command of flume's opens `start`'s agent now: the one that
+    /// its opening names lives, or, where a read of the place's events names
+    /// their act in its place, this process began that act and it has no end.
+    pub(crate) fn opens(&self, start: &StartHeld) -> bool {
+        let opening = start.opening.as_ref();
+        opening.is_some_and(|by| self.host.alive(by) || self.store.began(by))
     }
 
     /// The quiet limit of `start`'s stage, flume's own where its
@@ -517,44 +518,8 @@ impl Engine {
         if seen.is_empty() {
             return;
         }
-        let now = self.host.now();
         let written = self
-            .update(id, |held| {
-                let mut written = vec![];
-                for (identity, observation) in &seen {
-                    let Some(index) = held.index_of(identity) else {
-                        continue;
-                    };
-                    // An exit a step still reads to take its close is that
-                    // step's to write: the record holds it once no step does.
-                    if observation.exited() && awaits_close(&held.stages[index]) {
-                        continue;
-                    }
-                    let Some(start) = held.stages[index]
-                        .start
-                        .as_mut()
-                        .filter(|start| !start.exited())
-                    else {
-                        continue;
-                    };
-                    if start
-                        .observed
-                        .as_ref()
-                        .is_none_or(|kept| kept.observation.differs(observation))
-                    {
-                        start.observed = Some(Observed {
-                            observation: observation.clone(),
-                            at: now,
-                        });
-                        written.push((identity.clone(), observation.clone()));
-                    }
-                }
-                if written.is_empty() {
-                    crate::Step::Keep(written)
-                } else {
-                    crate::Step::Write(written)
-                }
-            })
+            .ask(id, ObservationsRecorded { seen })
             .unwrap_or_default();
         for (identity, observation) in written {
             match &observation {
@@ -862,6 +827,28 @@ mod tests {
     }
 
     #[test]
+    fn a_start_that_ends_stopped_lets_go_of_its_claimed_hibernation() {
+        // The end that a command's run and an agent of a stage that works no
+        // more get. No command's run hibernates, so the claim is an agent's.
+        let world = World::new();
+        let engine = world.engine();
+        let (id, start) = begun(&world, &engine, "one");
+        let claimed = crate::machine::asks::runs::HibernationClaimed {
+            index: 0,
+            identity: start.identity.clone(),
+            why: HibernatedBy::Caller,
+        };
+        assert_eq!(engine.ask_or_why(&id, claimed), Ok(Some(true)));
+        let stopped = crate::machine::asks::runs::StartEnds::Stopped;
+        let ended = engine.end_start_or_why(&id, &start.identity, stopped, None);
+        assert_eq!(ended, Ok(()), "the core takes its own write");
+        let held = world.store.held(&id).expect("the place");
+        let recorded = held.stages[0].start.as_ref().expect("its start");
+        assert_eq!(held.stages[0].state, StageState::Stopped);
+        assert!(recorded.hibernated.is_none(), "{recorded:?}");
+    }
+
+    #[test]
     fn a_rounds_wait_that_writes_an_exit_drops_its_watch() {
         // A stage that waits on the person's round once its agent exited
         // writes the exit with the round, and drops the start's watch as
@@ -876,7 +863,7 @@ mod tests {
         );
         assert!(engine.watches.holds(&start.identity));
         world.terminal.kill(&start.identity);
-        assert!(engine.wait_on_round(&id, 0, &start, false));
+        assert_eq!(engine.wait_on_round(&id, 0, &start, false), Ok(true));
         let held = world.store.held(&id).expect("the place");
         let recorded = held.stages[0].start.as_ref().expect("its start");
         assert!(recorded.exited(), "{recorded:?}");
@@ -922,7 +909,7 @@ mod tests {
         let (three, third) = begun(&world, &world.engine(), "three");
         // The first fix's code was starting when flume host stopped: its
         // agent had not said it started.
-        world.engine().update(&one, |held| {
+        world.store.again(&one, |held| {
             held.stages[0].state = StageState::Starting;
             if let Some(start) = held.stages[0].start.as_mut() {
                 start.observed = None;
@@ -932,7 +919,6 @@ mod tests {
                 };
                 start.begun_at = None;
             }
-            crate::Step::Write(())
         });
         world.agent.set_started(&first.identity, Reading::No);
         let two = world.launch("two");

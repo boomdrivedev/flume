@@ -334,7 +334,7 @@ mod tests {
     use super::*;
     use crate::Defaults;
     use flume_fakes::*;
-    use flume_seams::{Binding, Deliverable, HeldFrom, Settings, Stage};
+    use flume_seams::{Binding, Deliverable, HeldFrom, Policy, Settings, Stage};
     use std::sync::Arc;
 
     /// An engine over fresh fakes, with its kinds, resolver and the merge
@@ -390,21 +390,19 @@ mod tests {
         kind.stages = vec![Stage {
             name: "work".into(),
             prompt: String::new(),
-            conversation: false,
+            policy: Policy::Auto,
             deliverables: if change {
                 vec![Deliverable::ChangeWritten]
             } else {
                 vec![Deliverable::Commits]
             },
             agents: vec![],
-            waits: false,
             quiet_limit: None,
             send_back_to: None,
             send_back_limit: None,
             makes: vec![],
             repeats: false,
             hibernates: false,
-            proposes: vec![],
         }];
         kind
     }
@@ -421,7 +419,7 @@ mod tests {
     fn held(declaration: bool, binding: Binding) -> BindingHeld {
         BindingHeld::Read {
             branch: "main".into(),
-            revision: Revision::new("c1"),
+            revision: flume_fakes::commit(1),
             from: HeldFrom::Origin,
             declaration: declaration.then(|| ".config/flume.toml".to_string()),
             binding,
@@ -440,7 +438,7 @@ mod tests {
         let words = status.merge_queue.words.unwrap();
         assert_eq!(
             words,
-            "main (c1) holds no .config/flume.toml, so nothing binds a merge queue"
+            "main (c000000000000000000000000000000000000001) holds no .config/flume.toml, so nothing binds a merge queue"
         );
         assert_eq!(
             status.kinds,
@@ -463,7 +461,7 @@ mod tests {
         let status = world.engine.repository("/r");
         assert_eq!(
             status.merge_queue.words.as_deref(),
-            Some(".config/flume.toml at main (c1) names no merge_queue in its [profiles]")
+            Some(".config/flume.toml at main (c000000000000000000000000000000000000001) names no merge_queue in its [profiles]")
         );
     }
 
@@ -473,9 +471,11 @@ mod tests {
         world
             .kinds
             .set_binding_held("/r", held(true, bound(Some("queue"), Some("change"))));
-        world
-            .kinds
-            .set_kinds_at("/r", &Revision::new("c1"), vec![kind("spike", false, true)]);
+        world.kinds.set_kinds_at(
+            "/r",
+            &flume_fakes::commit(1),
+            vec![kind("spike", false, true)],
+        );
         let status = world.engine.repository("/r");
         assert_eq!(
             status.merge_queue,
@@ -523,9 +523,11 @@ mod tests {
                 reason: "no policy at main".into(),
             },
         );
-        world
-            .kinds
-            .set_kinds_at("/r", &Revision::new("c1"), vec![kind("spec", false, true)]);
+        world.kinds.set_kinds_at(
+            "/r",
+            &flume_fakes::commit(1),
+            vec![kind("spec", false, true)],
+        );
         let status = world.engine.repository("/r");
         assert_eq!(
             status.merge_queue,

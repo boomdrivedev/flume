@@ -27,22 +27,27 @@ mod store;
 mod submitter;
 mod telemetry;
 mod terminal;
+mod terminal_records;
 mod window;
 
 pub use agent::FakeAgent;
 pub use change::FakeChange;
 pub use claim_store::{FakeClaimStore, CLAIMS_REPOSITORY, KEPT_KINDS};
 pub use claims::FakeClaims;
-pub use drive::{every_version_but, FakeDriveStore, FakeDriveStores};
+pub use drive::{every_version_but, FakeDriveStore, FakeDriveStores, StopAt, STOPS};
 pub use fetcher::FakeFetcher;
+pub use flume_events::v10::ActKind;
 pub use gate::Gate;
-pub use git::{FakeGit, FakeHistory};
-pub use host::{source_file, FakeHost, FAKE_MACHINE, HOST_LOCK, LAUNCHER, SOURCES};
+pub use git::{commit, FakeGit, FakeHistory};
+pub use host::{
+    source_file, unsaid_changes, with_a_clock_that_moves, FakeHost, FAKE_MACHINE, HOST_LOCK,
+    LAUNCHER, SOURCES,
+};
 pub use inbox::FakeInbox;
 pub use kinds::{kind_identity, package_dir, packaged, FakeKinds};
 pub use log::Log;
 pub use merge_queue::{
-    FakeMergeQueue, Plan, RequestIs, ANSWER_LOST, HELD_WITHOUT_WORDS, QUEUE_REMOTE,
+    a_submission, FakeMergeQueue, Plan, RequestIs, ANSWER_LOST, HELD_WITHOUT_WORDS, QUEUE_REMOTE,
 };
 pub use place::{place_location, FakePlace};
 pub use resolver::FakeResolver;
@@ -50,6 +55,7 @@ pub use store::FakeStore;
 pub use submitter::FakeSubmitter;
 pub use telemetry::FakeTelemetry;
 pub use terminal::{FakeTerminal, FAKE_LOST};
+pub use terminal_records::FakeTerminalRecords;
 pub use window::FakeWindow;
 
 use std::sync::{Mutex, MutexGuard};

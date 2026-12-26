@@ -1,6 +1,6 @@
 ---
-title: Callers, holds and ends
-description: Who answers a place and is told how its stages end, how one notice says what waits, a message to an agent or a role, flume wait and flume inbox, holds with words and the hold on the waiting move, stops short and a question put to a role, the agent kept open for its answer, the answer taken once by its key, retries and stalls.
+title: Callers, waits and ends
+description: Who answers a place and is told how its stages end, how one notice says what waits, a message to an agent or a role, flume wait and flume inbox, a stage its kind has wait, stops short and a question put to a role, the agent kept open for its answer, the answer taken once by its key, retries and stalls.
 sidebar:
   order: 4
 ---
@@ -8,7 +8,7 @@ sidebar:
 A caller is whoever launches a place and acts on it after: you at a
 shell, a session running `/launch`, or a tool of your own. flume runs
 the kind through on its own and tells the caller each end. It waits on
-the caller only where a hold, a question or a failure says so, and it
+the caller only where its kind, a question or a failure says so, and it
 says which, since when, and in whose words.
 
 ## Who answers a place
@@ -21,7 +21,8 @@ takes them from the first of these that gives any:
    ([roles and wake](/guides/roles-and-wake/));
 2. `$FLUME_RECIPIENT` in the launching command's environment;
 3. the terminal session the launch ran in: under herdr,
-   `herdr:<pane>@<socket>`, the pane that ran `flume launch`;
+   `herdr:<pane>@<8 hex>`, the pane that ran `flume launch`, its server
+   named by the first eight hex digits of the SHA-256 of its socket's path;
 4. the answerer behind the place's stream, the role a source of the host
    declares to stand behind it
    ([the answerer behind a stream](/guides/roles-and-wake/#the-answerer-behind-a-stream)).
@@ -77,20 +78,20 @@ happens:
 | `<stage> agent outlives its start` | the start closed never begun, and past the stage's limit its agent is not quiet, or the terminal has not answered whether it runs; it holds its room, and flume does not end it ([an agent that outlives its start](#an-agent-that-outlives-its-start)) |
 | `<stage> lost` | the agent stopped with nothing delivered; a conversation's goes on in its session at a retry ([a lost conversation](#a-lost-conversation)) |
 | `<stage> idle, ended short by flume` | the agent stayed quiet past the stage's limit with nothing delivered and nothing said, so flume ended the stage short needing an answer, in its words; the inbox adds `clear: flume retry <place>`, the one command that clears it, and the agent is kept open for an answer as for a stop-short |
-| `<stage> stuck` | the agent stayed quiet past the stage's limit with nothing delivered, an end an earlier flume recorded |
+| `<stage> stuck` | the agent stayed quiet past the stage's limit with nothing delivered |
 | `submission landed <commit>` | the merge queue landed the place's work |
 | `submission failed` | the merge queue's checks failed, or the work conflicts with its base, with the merge queue's words and any contested files |
 | `submission withdrawn` | the submission left the merge queue without landing |
 | `submission refused` | the merge queue refused the submission |
 | `earlier submission <n> <outcome>, submission <n+1> made since` | a submission before the place's last one landed, failed, conflicted or was withdrawn, and moves the place no more |
-| `stalled: <move>` | the place waited on its caller under no hold's words past its bound |
+| `stalled: <move>` | the place waited on its caller past its bound |
 | `dropped`, `done` | the place was dropped, or declared done; sent as no notice, it waits for each recipient that is no role's address ([the end of a place's work](#the-end-of-a-places-work)) |
 | `nothing was left to do` | the place held no change against its base, so flume submitted nothing and its work is over as `done`; its words name the base, its revision and the last commit of the place's branch |
 
 Each end is a **delivery** to each of its recipients, recorded once in
 the store of its place's drive by the write that records the end, and
-**pending** for each recipient until that recipient confirms it by its
-key. A hand-over delivers nothing: a recipient that was handed an end
+**pending** for each recipient from that commit, with the cloud away
+too, until that recipient confirms it by its key. A hand-over delivers nothing: a recipient that was handed an end
 and stopped before it acted on it is handed it again by its next inbox,
 and the end stays pending until it confirms it.
 
@@ -225,9 +226,9 @@ Beneath what it collected, the inbox gives every place that waits on
 its caller and on the recipient: one it is a recipient of, one whose
 stop-short named it, or one whose stall reached it as the answerer
 behind its stream. Each comes with the move it waits on and since when,
-the stop-short's words and key, the role it named, and a hold on the
-move. The inbox marks nothing for these, so a recipient that collected
-a question and then restarted still finds it:
+the stop-short's words and key, and the role it named. The inbox marks
+nothing for these, so a recipient that collected a question and then
+restarted still finds it:
 
 ```console
 $ flume inbox --recipient east/ops
@@ -298,104 +299,35 @@ host, its ends shown expired once the host's span passes; `flume drop`
 of it is refused while an end is pending, naming each recipient and
 `flume confirm`.
 
-## Holds
+## A stage its kind has wait
 
-A hold stops a kind running through at one stage, or at the
-submission, with your words saying what it waits for. At the launch:
+Work has no hold: no command, option or word stops a place's next stage
+or its submission. A kind can say that a stage waits for its caller, by
+`wait = true` in the stage's declaration
+([a kind's fields](/reference/configuration/#the-kind-format)). The
+place runs through to that stage and starts nothing there until a retry
+names it:
 
 ```console
-$ flume launch --kind chore --name tidy-the-readme --brief "Say what the parser reads." \
-    --hold code="Wait until the release is cut."
-launched ~/.local/share/flume/places/f5f5e14159a8/chore--tidy-the-readme
-~/.local/share/flume/places/f5f5e14159a8/chore--tidy-the-readme: chore@1 (flume), live
-  branch chore/tidy-the-readme from main, head d185a879b51dba33555c036392b50443f4dfc5e8
-  stage code: on_hold, started 0 times
+$ flume launch --kind release --name spring --brief "Release what main holds."
+launched ~/.local/share/flume/places/f5f5e14159a8/release--spring
+~/.local/share/flume/places/f5f5e14159a8/release--spring: release@1 (repo), live
+  branch release/spring from main, head d185a879b51dba33555c036392b50443f4dfc5e8
+  stage publish: waiting_on_caller, started 0 times
   submission: none, submitted 0 times, sent back 0 times
-  waits on its caller to retry code (on_hold) since 1793287734: Wait until the release is cut.
-  code on hold since 1793287734: Wait until the release is cut.
+  waits on its caller to retry publish (kind_waits) since 1793287734: its kind has publish wait for its caller
   recipients: me
+$ flume retry release--spring --stage publish
 ```
 
-`--hold <stage>=<words>` holds a stage, and `--hold-submission` the
-submission. After the launch, `flume hold` does the same:
+The wait is a question to the caller as any other: it stalls past its
+bound, and the answerer behind the place's stream is told. A stage that a submission's failure or found work
+sends the place back to waits again where its kind has it wait. It keeps
+those words, and the retry that names it gives them to its agent.
 
-```sh
-flume hold change--csv-export --stage verify "Wait until the schema change is reviewed."
-flume hold change--csv-export --submission "Hold until the release is cut."
-```
-
-`flume hold` takes a stage not yet started since the current stage
-began, and a stage waiting for room leaves the queue. It refuses a
-stage already started, a submission already made and not yet decided,
-a second hold on the same thing, and a place whose work is over.
-
-Only a retry naming the stage or the submission ends a hold:
-
-```sh
-flume retry chore--tidy-the-readme --stage code
-flume retry change--csv-export --submission
-```
-
-In a place of a statechart kind, a hold on a stage's path, as
-`stages.test`, holds every run of the stage. A retry of the path starts
-each. A retry of one held run, as `stages.test#1/1`, starts that run and
-ends the hold on its stage too, so the stage's next entry runs with no
-retry. The other held runs of the same entry stay held, each by its own
-name with the same words, until a retry names it. A hold put on the path
-once the run had started kept nothing of it, and stands. A retry of the
-path with `--words` gives them to each run it starts.
-
-A stage on hold that a submission's failure or found work sends the
-place back to stays on hold. It keeps those words, and the retry that
-names it gives them to its agent.
-
-flume watches nothing for a hold's event and ends none itself. The
-words are yours to make good: they can name a review, a release or
-anything flume cannot see.
-
-A stage whose declaration says `wait = true` is held the same way,
-with no words, until a retry names it.
-
-### A hold on the waiting move
-
-A place that waits on its caller stalls once nobody's words say who
-is on it. Whoever takes the move
-says so with a hold on it, `--waiting`, and an optional bound,
-`--for`, in the same times as `--stall-after`:
-
-```sh
-flume hold change--plan "east-ops has it" --waiting --for 1h
-flume hold change--plan "passed to west/ops" --waiting --for 1h
-flume hold change--plan "put to a person, waiting on their answer" --waiting --for 24h
-```
-
-While the hold holds, the place is not stalled, so no stall of it
-reaches anyone. A place already stalled reads not stalled once
-the hold is put. A later hold on the move replaces the words, the bound
-and since when. Status gives the hold beneath the move:
-
-```text
-  waits on its caller to retry construct (answer) since 1793287841: Which design does the brief mean?
-  the move it waits on on hold since 1793287900, for 3600 seconds: east-ops has it
-```
-
-The hold ends once the place waits on another move or none, whatever
-made the move: a retry, a drop or a stage that went on. Where it gives
-a bound, the settle that reads the bound passed lapses it: status says
-it lapsed and when, `lapsed at <time>`, and the place stalls at once,
-with the lapsed hold's words in its stall. Where it gives none, it
-holds until the move is made. A lapsed hold holds nothing and stays in
-status until the move is made or a later hold replaces it.
-
-`flume hold --waiting` refuses a place that waits on no move of its
-caller's, naming the place. A bound is the waiting move's alone: a hold
-on a stage or the submission that gives `--for` is refused.
-
-**Hold before you put a question to a person.** A person's answer can
-take a day. Hold the move first, saying the question is going to a
-person, then hold again naming where it waits, with a bound of a day or
-more. The place then stalls to nobody while the person has it, and
-stalls again at the bound if their answer never comes.
+Once the last stage delivers, the submission is made. It waits on
+nothing but its merge queue, the policy that queue lands by, or a
+question to its caller.
 
 ## Stopping short
 
@@ -646,7 +578,7 @@ A fresh agent's words are, in this order, each where there is one:
 4. your `--words`
 
 The stage keeps the words it was sent back with through every start,
-wait, hold and repetition, until it is sent back again or an earlier
+wait and repetition, until it is sent back again or an earlier
 stage is retried. It is sent back past its kind's bound too, so your
 retry of it there gives the newest failure's. It keeps your words and
 the question until an agent has read them. Where a start never began, a
@@ -662,7 +594,6 @@ nothing:
 | the submission | a submission runs no agent |
 | a stage whose prompt has no `{{words}}` | its fresh agent would read none |
 | a command stage | a command takes no prompt |
-| a statechart stage's path, with no run of it on hold | no run is there to read them |
 
 Where readiness fails again, a retry with words is refused with the step
 that failed. Your words are kept, and the next retry with none gives
@@ -912,9 +843,7 @@ a role's session launches its projects as places by its `launch` tool
 ## Stalls
 
 A place waits on its caller only as status says: which move, since
-when, and the hold's or the agent's words. Some waits carry no
-hold's words, such as a stage never begun or a fix round past its
-bound. A place whose agent shows a dialog before it takes its prompt
+when, and the agent's words where there are any. A place whose agent shows a dialog before it takes its prompt
 waits on a person to answer it in the agent's pane, with the dialog's
 words. A place waiting so is **stalled** after five minutes, or the
 launch's `--stall-after`, and its stall is delivered once to each of
@@ -934,12 +863,9 @@ whole:
   ended stall/1793288141: stalled: a retry of construct; its stop-short needs an answer, asking west/ops, saying: Is west's deploy of the parser still running?; pending for east/operator, west/ops
 ```
 
-A hold on the waiting move keeps the place from stalling while it
-holds, and its lapse stalls the place again, a stall with a key of its
-own, carrying the lapsed hold's words, to the same recipients
-([a hold on the waiting move](#a-hold-on-the-waiting-move)). A place
-waiting for room on the host is never stalled, and a hold you put never
-stalls.
+A question that is being worked on stalls all the same: a stall says
+how long the place has waited, and asks nothing again. A place waiting
+for room on the host is never stalled.
 
 ## The other acts
 

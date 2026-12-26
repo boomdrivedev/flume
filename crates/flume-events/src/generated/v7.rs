@@ -29,7 +29,6 @@ impl ::std::convert::From<::std::string::String> for LaunchId {
     Debug
 )]
 #[event(name = "v7.LaunchOffered")]
-#[serde(deny_unknown_fields)]
 pub struct LaunchOffered {
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub base: ::std::option::Option<::std::string::String>,

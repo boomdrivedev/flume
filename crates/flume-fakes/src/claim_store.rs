@@ -38,6 +38,7 @@ pub const KEPT_KINDS: [&str; 7] = [
 /// <drive>`, `sends <drive> <after>` and `kinds`.
 pub struct FakeClaimStore {
     state: Mutex<ClaimsState>,
+    after_sends: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     pub log: Log,
 }
 
@@ -62,8 +63,15 @@ impl FakeClaimStore {
     pub fn new() -> FakeClaimStore {
         FakeClaimStore {
             state: Mutex::default(),
+            after_sends: Mutex::default(),
             log: Log::default(),
         }
+    }
+
+    /// `act` runs once, inside the next read of a drive's sends, after it
+    /// read them and before it answers.
+    pub fn after_next_sends(&self, act: impl FnOnce() + Send + 'static) {
+        *lock(&self.after_sends) = Some(Box::new(act));
     }
 
     /// The origin the fake names for `place` where a test names none.
@@ -329,6 +337,21 @@ impl ClaimStore for FakeClaimStore {
             };
         }
         let (sends, last) = state.sends.get(drive).cloned().unwrap_or_default();
+        // An act of a round that a test scripted stands in the log already.
+        let acts = state
+            .rounds
+            .values()
+            .flatten()
+            .filter_map(|round| match round {
+                RoundRead::Ended { acts, .. } => acts.iter().map(|act| act.entry).max(),
+                _ => None,
+            });
+        let last = acts.max().unwrap_or_default().max(last);
+        drop(state);
+        let act = lock(&self.after_sends).take();
+        if let Some(act) = act {
+            act();
+        }
         SendsRead::Read {
             last,
             sends: sends

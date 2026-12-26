@@ -50,36 +50,69 @@
 //! the branch of a live place is refused, unless that place is a base place
 //! whose submission is not open and whose work is not over
 //! (no-place-checks-out-its-base-and-no-two-live-places-share-a-branch).
-//! A launch whose branch stands, and whose record of a kept branch, among
-//! the host's own documents, names the launch's kind and name, takes the
-//! branch up only where it names the branch's head now: the place is a
-//! worktree on that branch at that head, no branch cut, and the record
-//! goes with the take-up, before readiness and the first stage. One that
-//! names no head, or another head, is refused naming the branch and its
-//! head; one that names a head where flume kept no branch for it, or where
-//! no branch stands, is refused; each before anything is made, the branch
-//! and its record left as they stood. Every other branch that stands
-//! refuses the launch as before
+//! A launch whose branch stands takes the branch up where it names the
+//! branch's head now, whoever made the branch: the place is a worktree on
+//! that branch at that head, no branch cut, and the record of a kept branch,
+//! where the host's own documents hold one, goes with the take-up, before
+//! readiness and the first stage. One that names no head, or another head,
+//! is refused naming the branch and its head, and one that names a head
+//! where no branch stands is refused naming both; each before anything is
+//! made, the branch and its record left as they stood
 //! (one-live-place-for-each-repository-kind-and-name).
 
+use crate::machine::asks::requests::SetupBegins;
+use crate::machine::asks::runs::{PlaceLive, PlaceReadied, ReadyAndLive};
+use crate::machine::decide::Decides;
 use crate::own::Table;
 use crate::reading::reads_change;
 use crate::settings::{cannot_run, kind_started, no_stage_lacking, refused};
 use crate::standing::{Standing, StandingHere};
-use crate::{atoms, Answer, Bound, Engine, Step};
+use crate::{atoms, Answer, Bound, Engine};
 use flume_seams::*;
 use std::collections::BTreeMap;
 
+/// `readiness` with each step by a name that its event holds, since a step
+/// may be a command with a path of the computer in it.
+pub(crate) fn named_steps(mut readiness: Readiness) -> Readiness {
+    for step in &mut readiness.steps {
+        step.step = limits::StepName::told(&step.step).as_str().to_string();
+    }
+    readiness
+}
+
 impl Engine {
     /// Launches one place, or refuses naming why
-    /// (a-launch-makes-one-place-whole-or-leaves-nothing).
+    /// (a-launch-makes-one-place-whole-or-leaves-nothing). A launch that
+    /// gives an id starts once for it ([`Engine::launch_once`]). A recipient
+    /// that its caller names, by the flag or by the environment, and that no
+    /// event could hold is refused before anything is asked or made.
     pub fn launch(&self, launch: &Launch) -> Answer {
+        let what = format!("the brief of {}", launch.name);
+        if let Some(refused) = self.refused_secret(&what, launch.brief.as_deref()) {
+            return refused;
+        }
+        let named = match launch.recipients.is_empty() {
+            true => self.recipient_set().map(drop),
+            false => self.recipients_named(&launch.recipients).map(drop),
+        };
+        if let Err(reason) = named {
+            return Answer::refused(reason);
+        }
+        if let Some(id) = &launch.id {
+            return self.launch_once(id, launch);
+        }
         self.settle_attended();
+        self.launch_now(launch)
+    }
+
+    /// Makes the place of `launch`, whose ask was read, or refuses naming
+    /// why.
+    pub(crate) fn launch_now(&self, launch: &Launch) -> Answer {
         match self.make_place(launch, None, None, None, None) {
             Ok(held) => Answer::Launched {
                 place: self.place_status(&held),
             },
-            Err(reason) => Answer::refused(reason),
+            Err(unmade) => Answer::refused(unmade.words),
         }
     }
 
@@ -550,9 +583,9 @@ impl Engine {
         base: &str,
         queue: Option<&dyn MergeQueue>,
         resolving: Resolving,
-    ) -> Result<(Revision, BaseFrom), String> {
+    ) -> Result<(Revision, BaseFrom), Unmade> {
         match resolving {
-            Resolving::Offered => self.base_held(repository, base, queue),
+            Resolving::Offered => Ok(self.base_held(repository, base, queue)?),
             Resolving::Asked | Resolving::Taken => {
                 self.base_now(repository, base, queue, HeadFor::Launch)
             }
@@ -606,27 +639,30 @@ impl Engine {
     /// copy that the host holds is read while origin holds the base. Else
     /// it is the host's own branch, when the repository has no `origin` or
     /// `origin` holds no such branch. A head the fetcher refuses refuses
-    /// the act, and an engine built with no fetcher refuses every one.
+    /// the act, which [passes](Lacking::passes), and an engine built with no
+    /// fetcher refuses every one.
     pub(crate) fn base_now(
         &self,
         repository: &str,
         base: &str,
         queue: Option<&dyn MergeQueue>,
         act: HeadFor,
-    ) -> Result<(Revision, BaseFrom), String> {
-        let unread = |reason: String| {
-            format!("the base {base}'s current revision could not be read: {reason}")
+    ) -> Result<(Revision, BaseFrom), Unmade> {
+        let unread = |of: Unmade| Unmade {
+            words: format!(
+                "the base {base}'s current revision could not be read: {}",
+                of.words
+            ),
+            ..of
         };
-        let fetcher = self.fetcher().map_err(unread)?;
+        let fetcher = self.fetcher().map_err(|reason| unread(reason.into()))?;
         if let Some(read) = self.where_lives(repository, base, queue, act, fetcher) {
             return read.map_err(unread);
         }
         let from = match fetcher.head(repository, ORIGIN, base, act) {
             RemoteHead::At { revision } => return Ok((revision, BaseFrom::Origin)),
             RemoteHead::Refused { reason } => {
-                return Err(unread(format!(
-                    "the head of {base} on {ORIGIN} was refused: {reason}"
-                )))
+                return Err(unread(Unmade::head_refused(base, ORIGIN, &reason)))
             }
             RemoteHead::NoRemote => BaseFrom::NoOrigin,
             RemoteHead::Lacks => BaseFrom::OriginLacks,
@@ -634,7 +670,7 @@ impl Engine {
         self.history
             .head(repository, base)
             .map(|revision| (revision, from))
-            .ok_or_else(|| format!("{repository} has no base {base}"))
+            .ok_or_else(|| format!("{repository} has no base {base}").into())
     }
 
     /// The base's current revision where the merge queue says it lives,
@@ -651,26 +687,28 @@ impl Engine {
         queue: Option<&dyn MergeQueue>,
         act: HeadFor,
         fetcher: &dyn Fetcher,
-    ) -> Option<Result<(Revision, BaseFrom), String>> {
+    ) -> Option<Result<(Revision, BaseFrom), Unmade>> {
         let read = match queue?.base_lives(repository, base) {
             BaseLives::Remote { remote } => match fetcher.head(repository, &remote, base, act) {
                 RemoteHead::At { revision } => Ok((revision, BaseFrom::MergeQueue)),
                 RemoteHead::Lacks => Err(format!(
                     "the merge queue lands {base} on {remote}, which holds no branch {base}"
-                )),
+                )
+                .into()),
                 RemoteHead::NoRemote => Err(format!(
                     "the merge queue lands {base} on {remote}, and {repository} has no remote {remote}"
-                )),
-                RemoteHead::Refused { reason } => Err(format!(
-                    "the head of {base} on {remote} was refused: {reason}"
-                )),
+                )
+                .into()),
+                RemoteHead::Refused { reason } => {
+                    Err(Unmade::head_refused(base, &remote, &reason))
+                }
             },
             BaseLives::Local => self
                 .history
                 .head(repository, base)
                 .map(|revision| (revision, BaseFrom::MergeQueue))
-                .ok_or_else(|| format!("{repository} has no base {base}")),
-            BaseLives::Refused { reason } => Err(reason),
+                .ok_or_else(|| format!("{repository} has no base {base}").into()),
+            BaseLives::Refused { reason } => Err(reason.into()),
             BaseLives::Unlanded => return None,
         };
         Some(read)
@@ -697,7 +735,7 @@ impl Engine {
                     stage.agents.len()
                 ));
             }
-            let due = usize::from(!stage.conversation);
+            let due = usize::from(!stage.talk());
             if stage.deliverables.len() != due {
                 return Err(format!(
                     "{named} asks for more than flume runs: its stage {} names {} deliverables",
@@ -764,6 +802,7 @@ impl Engine {
             )));
         }
         Self::runs(&fixes, at).map_err(refused)?;
+        doors::kind(&fixes).map_err(refused)?;
         if reads_change(&fixes) && !binds_change {
             return Err(refused(format!(
                 "the kind {at} reads a change, and {} binds no change profile",
@@ -799,7 +838,7 @@ impl Engine {
         fix_of: Option<&FixOf>,
         notes_of: Option<&NotesOf>,
         checkouts: Option<&[CheckoutHeld]>,
-    ) -> Result<HeldState, String> {
+    ) -> Result<HeldState, Unmade> {
         let held = self.make_place_whole(launch, role, fix_of, notes_of, checkouts)?;
         self.keep_origin(&held);
         Ok(held)
@@ -814,11 +853,10 @@ impl Engine {
         fix_of: Option<&FixOf>,
         notes_of: Option<&NotesOf>,
         checkouts: Option<&[CheckoutHeld]>,
-    ) -> Result<HeldState, String> {
-        let resolution = self
-            .resolve_launch(launch, role, fix_of, notes_of, checkouts, Resolving::Asked)
-            .map_err(|lacking| lacking.words)?;
-        self.make_resolved(launch, resolution, None)
+    ) -> Result<HeldState, Unmade> {
+        let resolution =
+            self.resolve_launch(launch, role, fix_of, notes_of, checkouts, Resolving::Asked)?;
+        Ok(self.make_resolved(launch, resolution, None)?)
     }
 
     /// The repository's default branch for a launch: the one the host's
@@ -835,12 +873,20 @@ impl Engine {
     /// (flume-reads-whether-a-host-runs-sluice-from-one-fact,
     /// a-host-fetches-only-for-an-act-even-under-load,
     /// flumes-reads-start-no-git-process).
-    pub(crate) fn launch_default_branch(&self, repository: &str) -> Result<String, String> {
+    ///
+    /// A record that the fetcher refuses says nothing of the repository, so
+    /// it [passes](Lacking::passes), as the refusal of a base's head does.
+    pub(crate) fn launch_default_branch(&self, repository: &str) -> Result<String, Unmade> {
         if let Ok(branch) = self.history.default_branch(repository) {
             return Ok(branch);
         }
-        self.fetcher()?.record_default_branch(repository)?;
-        self.decided_branch(repository)
+        self.fetcher()?
+            .record_default_branch(repository)
+            .map_err(|words| Unmade {
+                words,
+                passes: true,
+            })?;
+        Ok(self.decided_branch(repository)?)
     }
 
     /// The branch an offer's decision reads the repository at, with no
@@ -879,6 +925,10 @@ impl Engine {
         resolving: Resolving,
     ) -> Result<Resolution, Lacking> {
         let repository = &launch.repository;
+        limits::Name::asked("the launch's name", &launch.name)
+            .map_err(|words| Lack::Kind.of(words))?;
+        limits::Branch::asked("the launch's base", &launch.base)
+            .map_err(|words| Lack::Repository.of(words))?;
         let kinds = self.resolver.kinds();
         let read = match resolving {
             // A decision records nothing: it reads the binding at the
@@ -895,11 +945,14 @@ impl Engine {
             // binding is read at it, so a launch never fails only because
             // the copy names none (a-host-fetches-only-for-an-act-even-under-load).
             Resolving::Asked | Resolving::Taken => {
-                self.launch_default_branch(repository).map_err(|reason| {
-                    Lack::Repository.of(format!(
-                        "{repository} names no default branch, and a launch could not record it: {reason}"
-                    ))
-                })?;
+                self.launch_default_branch(repository)
+                    .map_err(|unmade| Lacking {
+                        passes: unmade.passes,
+                        ..Lack::Repository.of(format!(
+                            "{repository} names no default branch, and a launch could not record it: {}",
+                            unmade.words
+                        ))
+                    })?;
                 kinds.read_binding(repository)
             }
         };
@@ -930,7 +983,10 @@ impl Engine {
             ),
             None => self
                 .base_read(repository, &launch.base, merge_queue.as_deref(), resolving)
-                .map_err(|words| Lack::Repository.of(words))?,
+                .map_err(|unmade| Lacking {
+                    passes: unmade.passes,
+                    ..Lack::Repository.of(unmade.words)
+                })?,
         };
         let kind_lacks = |words: String| Lack::Kind.of(words);
         let Resolved {
@@ -942,7 +998,12 @@ impl Engine {
         } = self
             .resolve_kind(launch, &base_revision)
             .map_err(kind_lacks)?;
+        limits::PlaceName::asked("the launch's name", &kind.name, &launch.name)
+            .map_err(kind_lacks)?;
         Self::runs(&kind, &from.identity).map_err(kind_lacks)?;
+        // Here and not where a file of kinds is read: an unfit one stops its
+        // own launches alone.
+        doors::kind(&kind).map_err(kind_lacks)?;
         let chart = self.chart_runs(&kind, &from.identity).map_err(kind_lacks)?;
         if let Some(address) = role {
             if let Some(reason) =
@@ -1049,16 +1110,6 @@ impl Engine {
                 )));
             }
         }
-        if let Some(charts) = &chart {
-            let paths = stage_paths(&charts.chart);
-            if let Some(stage) = launch.hold.iter().find(|stage| !paths.contains(stage)) {
-                return Err(kind_lacks(format!(
-                    "the launch holds the stage {stage}, which the kind {} does not hold: its stages are {} (47, 175)",
-                    from.identity,
-                    and_list(paths.clone())
-                )));
-            }
-        }
         let chart = match &chart {
             Some(charts) => {
                 let unstarted = |refusal: weir_engine::Refusal| {
@@ -1101,9 +1152,8 @@ impl Engine {
                 Lack::Repository.of(format!("the place's location could not be found: {reason}"))
             })?;
         let id = PlaceId::new(location.clone());
-        // A branch that stands is taken up only where flume kept it for the
-        // launch's kind and name and the launch names its head; that is
-        // decided before anything is made
+        // A branch that stands is taken up only where the launch names its
+        // head, whoever made it; that is decided before anything is made
         // (one-live-place-for-each-repository-kind-and-name).
         let take_up = match (checkouts, &launch.take_up) {
             (Some(_), Some(head)) => {
@@ -1112,13 +1162,30 @@ impl Engine {
                 )))
             }
             (Some(_), None) => None,
-            (None, named) => self.kept_branch(
-                repository,
-                &kind.name,
-                &launch.name,
-                &branch,
-                named.as_ref(),
-            )?,
+            (None, named) => self
+                .standing_branch(
+                    repository,
+                    &kind,
+                    &launch.name,
+                    &branch,
+                    &id,
+                    named.as_ref(),
+                )
+                .map_err(|lacking| {
+                    // The make that was cut off left the branch too.
+                    let left = place_seam.cut_off(&PlaceRef {
+                        repository: repository.clone(),
+                        location: location.clone(),
+                        branch: branch.clone(),
+                        base: launch.base.clone(),
+                        drive: LOCAL_DRIVE.into(),
+                    });
+                    let words = lacking.words;
+                    lacking.lack.of(match left {
+                        Some(left) => format!("{words}; at {location}, {left}"),
+                        None => words,
+                    })
+                })?,
         };
         // The launch's parameters are kept whole in the place's own folder,
         // and the place records the file's path alone
@@ -1169,13 +1236,32 @@ impl Engine {
         // before anything is made
         // (flume-refuses-a-launch-that-asks-for-more-than-it-runs).
         self.stream_terminal(&stream.name).map_err(stream_lacks)?;
+        // One that is named by what no event could hold is refused here too,
+        // and every other stream goes on.
+        if let Some(declared) = self.host_streams().get(&stream.name) {
+            if let Some(unfit) = self.stream_unfit(&stream.name, declared) {
+                return Err(stream_lacks(unfit));
+            }
+        }
+        // The place's own submission is the one that is none of an earlier
+        // place's of its name. Where that one cannot be read, its landing
+        // would be taken for the new place's, whose work would never land.
         let before = match (&merge_queue, kind.lands) {
             (Some(queue), true) => match crate::submit::on_base(
                 &launch.base,
                 queue.read_submission(repository, &branch),
             ) {
                 SubmissionRead::Found { submission } => Some(submission.id),
-                SubmissionRead::None | SubmissionRead::CouldNotRead { .. } => None,
+                SubmissionRead::None => None,
+                SubmissionRead::CouldNotRead { reason } => {
+                    let words = format!(
+                        "the last submission of {branch} could not be read, and its end would be taken for the new place's: {reason}"
+                    );
+                    return Err(Lacking {
+                        passes: true,
+                        ..Lack::Repository.of(words)
+                    });
+                }
             },
             _ => None,
         };
@@ -1197,7 +1283,7 @@ impl Engine {
             place: PlaceRecord {
                 id: id.clone(),
                 repository: repository.clone(),
-                address: named_as.address,
+                address: named_as.address.and_then(crate::address::recorded),
                 kind: kind.clone(),
                 declared,
                 kind_from: Some(from),
@@ -1214,9 +1300,6 @@ impl Engine {
                 every_stage,
                 repository_settings,
                 repository_agents,
-                hold: launch.hold.clone(),
-                hold_submission: launch.hold_submission,
-                hold_words: launch.hold_words.clone(),
                 recipients,
                 recipients_from,
                 stream,
@@ -1229,6 +1312,8 @@ impl Engine {
                 drive,
                 params: params.clone(),
                 claims_origin,
+                launch_id: launch.id.clone(),
+                take_up: launch.take_up.clone(),
             },
             phase: Phase::Making {
                 by: self.host.command(),
@@ -1275,7 +1360,6 @@ impl Engine {
             unsettled: vec![],
             uncarried: vec![],
             terminals: vec![],
-            holds: launch_holds(launch, self.host.now()),
             waiting: None,
             stall_after: launch.stall_after.unwrap_or(STALL_AFTER),
             fixes: vec![],
@@ -1285,7 +1369,7 @@ impl Engine {
             waits: vec![],
             chart,
             done_moves: vec![],
-            done_controls: vec![],
+            answered_controls: BTreeMap::new(),
             // A base place follows every take of its branch from its
             // launch
             // (a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask).
@@ -1294,6 +1378,7 @@ impl Engine {
                 ..TakeHeld::default()
             },
             start_holds: vec![],
+            asks: vec![],
         };
         // Each stage's agent resolved, and the stream's terminal asked
         // whether it starts the agent's program's kind, under no account's
@@ -1358,28 +1443,29 @@ impl Engine {
             merge_queue,
             base_revision,
             branch,
-            location,
             params,
             take_up,
         })
     }
 
-    /// The kept branch that a launch of `kind` named `name` takes up on
-    /// `branch`, as design decision 3's table says: none where the branch
-    /// does not stand and the launch names no head, or the branch stands
-    /// with no record for the launch's kind and name and the launch names
-    /// no head, so the place seam's make refuses it as before; the head and
-    /// the record's version where the record names the launch's kind and
-    /// name and the launch names the branch's head now; and otherwise a
-    /// refusal, naming the branch and its head. A record the store cannot
-    /// read refuses the launch, naming it, and is never read as absent
+    /// The branch that a launch of `kind` named `name` takes up on `branch`,
+    /// for the place `id`: none where the branch does not stand and the
+    /// launch names no head; the head, with the version of flume's record of
+    /// the branch where it kept it, where the launch names the branch's head
+    /// now, whoever made the branch; and otherwise a refusal, naming the
+    /// branch and its head. A launch that names no head is left to the write
+    /// of its first document where the host holds the place already, which
+    /// refuses it naming the place, and to the merge queue where a base
+    /// place's branch stands with no record. A record the store cannot read
+    /// refuses the launch, naming it, and is never read as absent
     /// (one-live-place-for-each-repository-kind-and-name).
-    fn kept_branch(
+    fn standing_branch(
         &self,
         repository: &str,
-        kind: &str,
+        kind: &Kind,
         name: &str,
         branch: &str,
+        id: &PlaceId,
         named: Option<&Revision>,
     ) -> Result<Option<TakeUp>, Lacking> {
         let refused = |words: String| Err(Lack::Repository.of(words));
@@ -1393,35 +1479,113 @@ impl Engine {
             repository: repository.to_string(),
             branch: branch.to_string(),
         };
-        let record = match self.store.read_host(&key) {
-            None => None,
-            Some(HostVersioned {
+        let record = match self.store.read_host_or_why(&key) {
+            Err(why) => return refused(format!("{key} could not be read: {why}")),
+            Ok(None) => None,
+            Ok(Some(HostVersioned {
                 version,
                 document: HostDocument::Kept(kept),
-            }) => (kept.kind == kind && kept.name == name).then_some(version),
-            Some(_) => {
+            })) => Some((version, kept)),
+            Ok(Some(_)) => {
                 return refused(format!(
                     "{key} could not be read: the host's store holds another document under it"
                 ))
             }
         };
-        match (record, named) {
-            (Some(version), Some(head)) if *head == standing => Ok(Some(TakeUp {
+        let only = "a launch takes it up only where it names that head";
+        match (named, record) {
+            (Some(head), record) if *head == standing => Ok(Some(TakeUp {
                 head: standing,
-                record: version,
+                record: record.map(|(version, _)| version),
             })),
-            (Some(_), _) => refused(format!(
-                "the branch {branch} that flume kept for {kind}--{name} stands at {standing}; a launch takes it up only where it names that head"
+            (Some(head), _) => refused(format!(
+                "the branch {branch} stands at {standing}, not at {head}; {only}"
             )),
-            (None, Some(head)) => refused(format!(
-                "the branch {branch} stands, and flume kept it for no place of the {kind} {name}, so no launch takes it up at {head}"
+            (None, Some((_, kept))) => {
+                // Its kind's whole identity, `<source>/<name>@<version>`, of
+                // which a place's name has the kind's name alone.
+                let kind = kept.kind.rsplit('/').next().unwrap_or_default();
+                let kind = kind.split('@').next().unwrap_or_default();
+                refused(format!(
+                    "the branch {branch} that flume kept for {kind}--{} stands at {standing}; {only}",
+                    kept.name
+                ))
+            }
+            (None, None) if crate::base::base_place(kind) || self.store.read(id).is_some() => {
+                Ok(None)
+            }
+            (None, None) => refused(format!(
+                "the branch {branch} of {}--{name} stands at {standing}, and flume did not make it; {only}",
+                kind.name
             )),
-            (None, None) => Ok(None),
         }
     }
 
-    /// Makes the place that `resolution` resolved `launch` to: its
-    /// parameters kept, its launch committed under `lease` where it is
+    /// The first held state of the place `held` written, with its launch
+    /// under `lease` where it is given, and its folder made, `params`
+    /// written in it where it is given. What stands at the folder goes
+    /// first, once no place stands at the place's path: it is of a place
+    /// that was tidied or whose making was cut off. The host's lock over the
+    /// place is held meanwhile, so no other launch at the path clears what
+    /// this one wrote. A place that stands is left as it is, its folder too,
+    /// and refuses the launch; a refusal leaves no folder. So does `stands`,
+    /// what stands already where the launch makes its place, so what stands
+    /// there once the launch is recorded is its own
+    /// (a-launch-makes-one-place-whole-or-leaves-nothing).
+    fn begin(
+        &self,
+        held: &HeldState,
+        params: Option<(&str, &str)>,
+        lease: Option<&LeaseFacts>,
+        stands: impl Fn() -> Option<String>,
+    ) -> Result<(), String> {
+        let id = &held.place.id;
+        if self.store.registered_at(id)?.is_some() {
+            // Read before the lock is asked for, since a place that stands
+            // can hold it for a whole settle.
+            return self.create_under(held, lease).map(drop);
+        }
+        let _settling = self.settling(id, true);
+        let writes = crate::joined::Writes {
+            now: self.host.now(),
+            cause: self.new_id(32),
+            random: String::new(),
+            known: Default::default(),
+            with: vec![],
+        };
+        self.store.let_go_unlaunched(id, &writes)?;
+        if self.store.registered_at(id)?.is_some() {
+            return self.create_under(held, lease).map(drop);
+        }
+        if let Some(what) = stands() {
+            return Err(what);
+        }
+        self.store.forget(id)?;
+        let wrote = params
+            .map_or(Ok(()), |(path, text)| {
+                self.store.write_file(id, path, text).map_err(|reason| {
+                    format!("the launch's parameters could not be kept in the place's own folder: {reason}")
+                })
+            })
+            .and_then(|()| self.make_folder(id));
+        let begun = wrote.and_then(|()| self.create_under(held, lease).map(drop));
+        if begun.is_err() {
+            let _ = self.store.forget(id);
+        }
+        begun
+    }
+
+    /// The folder of the place `id` made, where it does not stand, with the
+    /// file `made.jsonl` that its agents append to, empty
+    /// (a-stage-records-what-it-makes-and-flume-carries-it-as-written).
+    pub(crate) fn make_folder(&self, id: &PlaceId) -> Result<(), String> {
+        let made = self.store.create_file(id, &self.made_path(id), "");
+        made.map(drop)
+            .map_err(|why| format!("the folder of the place {id} could not be made: {why}"))
+    }
+
+    /// Makes the place that `resolution` resolved `launch` to: its folder
+    /// made and its parameters kept, its launch committed under `lease` where it is
     /// given and its first held state written, then its worktree, its
     /// readiness and its first stage, as [`Engine::make_place`] says.
     pub(crate) fn make_resolved(
@@ -1436,86 +1600,60 @@ impl Engine {
             merge_queue,
             base_revision,
             branch,
-            location,
             params,
             take_up,
         } = resolution;
+        // Named before it is written, so a refusal ends this launch alone.
+        let held = self.named(held);
         let repository = &launch.repository;
         let kind = held.place.kind.clone();
         let id = held.place.id.clone();
-        // The parameters are written once nothing refuses the launch before
-        // its held state's first write, and never over a place that stands.
-        // When that write is not taken, the folder goes. A refusal after it
-        // removes the folder with the place
-        // (a-launch-makes-one-place-whole-or-leaves-nothing).
-        let wrote = match (&launch.params, &params) {
-            (Some(text), Some(path)) if self.store.read(&id).is_none() => {
-                self.store.write_file(&id, path, text).map_err(|reason| {
-                    format!("the launch's parameters could not be kept in the place's own folder: {reason}")
-                })?;
-                true
+        let params = params.as_deref().zip(launch.params.as_deref());
+        let base = crate::base::base_place(&kind);
+        self.begin(&held, params, lease, || match (base, &merge_queue) {
+            (true, Some(queue)) => match queue.base_held(repository, &branch) {
+                BaseRevision::At { .. } => Some(format!("the branch {branch} already exists")),
+                BaseRevision::Refused { .. } | BaseRevision::Unlanded => None,
+            },
+            (true, None) => None,
+            (false, _) => {
+                let location = &held.place.location;
+                let stands = place_seam.stands(location);
+                stands.then(|| already_stands(place_seam.as_ref(), &held.place))
             }
-            _ => false,
-        };
-        if let Err(reason) = self.create_under(&held, lease) {
-            if wrote {
-                self.store.write(&id, None, None);
-            }
-            return Err(reason);
-        }
+        })?;
         if let (true, Some(queue)) = (crate::base::base_place(&kind), &merge_queue) {
             return self.open_base_place(&held, queue.as_ref());
         }
         if held.place.standing_role() {
             return self.open_standing_role(&held, place_seam.as_ref());
         }
-        let refused = match &take_up {
-            // A kept branch is taken up at its head, touching neither the
-            // branch nor its record where the take-up is refused
-            // (one-live-place-for-each-repository-kind-and-name).
-            Some(TakeUp { head, .. }) => {
-                match place_seam.take_up(repository, &branch, head, &location) {
-                    TakenUp::Made => None,
-                    TakenUp::NotAt { head: Some(at) } => Some(format!(
-                        "the branch {branch} stands at {at}, not at {head}, and was not taken up"
-                    )),
-                    TakenUp::NotAt { head: None } => {
-                        Some(format!("no branch {branch} stands to take up at {head}"))
-                    }
-                    TakenUp::LocationExists => {
-                        Some(format!("something already stands at {location}"))
-                    }
-                    TakenUp::Refused { reason } => {
-                        Some(format!("the place could not be made: {reason}"))
-                    }
-                }
-            }
-            None => match place_seam.make(repository, &base_revision, &branch, &location) {
-                MakeOutcome::Made => None,
-                MakeOutcome::BranchExists => Some(format!("the branch {branch} already exists")),
-                MakeOutcome::LocationExists => {
-                    Some(format!("something already stands at {location}"))
-                }
-                MakeOutcome::Refused { reason } => {
-                    Some(format!("the place could not be made: {reason}"))
-                }
-            },
-        };
-        if let Some(reason) = refused {
-            return Err(self.refuse_launch(&id, reason));
+        let head = take_up.as_ref().map(|take_up| &take_up.head);
+        if let Some(reason) = worktree_refused(place_seam.as_ref(), &held.place, head) {
+            return Err(self.refuse_launch(&held, reason));
         }
-        // The kept branch's record goes with its take-up. A removal that
+        self.stands_made(&id)?;
+        // The record of a kept branch goes with its take-up. A removal that
         // does not land refuses nothing, since a record of a live place's
         // branch takes no launch: the place's location is taken.
-        if let Some(TakeUp { record, .. }) = &take_up {
+        if let Some(TakeUp {
+            record: Some(record),
+            ..
+        }) = &take_up
+        {
             let key = HostKey::Kept {
                 repository: repository.clone(),
                 branch: branch.clone(),
             };
-            if let Written::Moved = self.store.write_host(&key, Some(*record), None) {
+            let unremoved = |why: &str| {
                 self.log(&format!(
-                    "{key} was not removed once the place {id} took it up: it moved"
+                    "{key} was not removed once the place {id} took it up: {why}"
                 ));
+            };
+            match self.store.write_host_or_why(&key, Some(*record), None) {
+                Ok(Written::Written { .. }) => {}
+                Ok(Written::Moved) => unremoved("it moved"),
+                Err(why) => unremoved(&why),
             }
         }
         // flume host claims the worktree as the place's one submitter
@@ -1523,23 +1661,38 @@ impl Engine {
         // refuses nothing of the launch
         // (a-worktree-names-its-one-submitter).
         self.claim_worktree(&id);
+        self.make_ready(&id, &base_revision, place_seam.as_ref())
+    }
+
+    /// The readiness of the place `id`, whose worktree stands, at `base`,
+    /// and its conclusion.
+    pub(crate) fn make_ready(
+        &self,
+        id: &PlaceId,
+        base: &Revision,
+        seam: &dyn Place,
+    ) -> Result<HeldState, String> {
         // Under flume host the readiness runs beside the place's task, and
         // its conclusion starts the stage that follows it, so the settle or
         // the act that made the place waits on none of it; the place is
         // being made meanwhile (a-readiness-runs-beside-its-places-task).
         if let Some(beside) = &self.beside {
-            let (place, base) = (id.clone(), base_revision.clone());
+            let (place, base) = (id.clone(), base.clone());
             beside(Box::new(move |core: &Engine| {
                 core.ready_beside(&place, &base)
             }));
-            return self
-                .store
-                .read(&id)
-                .map(|read| read.state.into_owned())
-                .ok_or_else(|| format!("the place {id} was removed while it was launched"));
         }
-        let readiness = place_seam.ready(&held.place.place_ref(), &base_revision);
-        self.conclude_ready(&id, readiness)
+        let held = self
+            .store
+            .read(id)
+            .map(|read| read.state.into_owned())
+            .ok_or_else(|| format!("the place {id} was removed while it was launched"))?;
+        if self.beside.is_some() {
+            return Ok(held);
+        }
+        self.making_written(id, SetupBegins)?;
+        let readiness = seam.ready(&held.place.place_ref(), base);
+        self.conclude_ready(id, readiness)
     }
 
     /// The readiness of the place `id` that a launch made, run beside its
@@ -1554,10 +1707,14 @@ impl Engine {
         if !matches!(read.state.phase, Phase::Making { .. }) {
             return;
         }
+        if let Err(why) = self.making_written(id, SetupBegins) {
+            return self.log(&why);
+        }
         let readiness = match self.bound(&read.state.place) {
             Ok(bound) => bound.place.ready(&read.state.place.place_ref(), base),
             Err(reason) => {
-                let reason = self.refuse_launch(id, reason);
+                self.fix_refused(&read.state, &reason);
+                let reason = self.refuse_launch(&read.state, reason);
                 self.log(&format!("the launch of {id} was refused: {reason}"));
                 return;
             }
@@ -1571,9 +1728,15 @@ impl Engine {
     /// launch: `readiness` written, then, for a statechart place, the place
     /// live and settled once, its first tick starting its first stage; for
     /// any other, its first stage started unless that readiness failed and
-    /// the kind waits on it, or a hold or the stage's own wait holds it,
-    /// and the place live. It gives the place's held state.
-    fn conclude_ready(&self, id: &PlaceId, readiness: Readiness) -> Result<HeldState, String> {
+    /// the kind waits on it, or the kind has the stage wait for its caller,
+    /// and the place live. It gives the place's held state. Where a store
+    /// refuses one of these writes, the place's settle takes the making over.
+    pub(crate) fn conclude_ready(
+        &self,
+        id: &PlaceId,
+        readiness: Readiness,
+    ) -> Result<HeldState, String> {
+        let readiness = named_steps(readiness);
         let held = self
             .store
             .read(id)
@@ -1586,11 +1749,7 @@ impl Engine {
             // A statechart place's first stage starts at its first tick, in
             // the one settle that its launch runs
             // (flume-runs-a-statechart-kind-on-the-familys-engine-and-decides-no-transition).
-            self.update(&id, |held| {
-                held.readiness = readiness.clone();
-                held.phase = Phase::Live;
-                Step::Write(())
-            });
+            self.making_written(&id, ReadyAndLive { readiness })?;
             self.settle_place(&id);
             return self
                 .store
@@ -1598,28 +1757,113 @@ impl Engine {
                 .map(|read| read.state.into_owned())
                 .ok_or_else(|| format!("the place {id} was removed while it was launched"));
         }
-        let first = &kind.stages[0];
-        let holds = held.hold_on(&first.name).is_some() || first.waits;
-        self.update(&id, |held| {
-            held.readiness = readiness.clone();
-            if failed && !kind.starts_unready {
-                held.stages[0].state = StageState::WaitingOnReadiness;
-            } else if holds {
-                held.stages[0].state = StageState::OnHold;
-            }
-            Step::Write(())
-        });
-        if !(failed && !kind.starts_unready) && !holds {
-            self.start_stage(&id, 0, None);
+        let waits = failed && !kind.starts_unready;
+        self.making_written(&id, PlaceReadied { readiness, waits })?;
+        if waits {
+            self.made_live(&id);
+        } else {
+            self.start_first(&id);
         }
-        self.update(&id, |held| {
-            held.phase = Phase::Live;
-            Step::Write(())
-        });
         self.store
             .read(&id)
             .map(|read| read.state.into_owned())
             .ok_or_else(|| format!("the place {id} was removed while it was launched"))
+    }
+
+    /// Records that what the place `id` stands on is made, before anything
+    /// is done in it. Or why that was not written, as
+    /// [`Engine::making_written`] says.
+    pub(crate) fn stands_made(&self, id: &PlaceId) -> Result<(), String> {
+        let made = self.go(id, crate::machine::going::Going::Made);
+        made.map_err(|why| self.making_left(id, &why))
+    }
+
+    /// Starts the first stage of the place `id`, whose setup ended, and the
+    /// place is live.
+    pub(crate) fn start_first(&self, id: &PlaceId) {
+        self.start_stage(id, 0, None);
+        self.made_live(id);
+    }
+
+    /// The place `id` made live. Its stage was started or waits, so the
+    /// launch stands, and a settle ends one that the store refused.
+    fn made_live(&self, id: &PlaceId) {
+        if let Err(why) = self.making_written(id, PlaceLive) {
+            self.log(&why);
+        }
+    }
+
+    /// Asks `ask`, a write of the making of the place `id`. Where it was not
+    /// written, this command makes the place no more: its next settle
+    /// finishes or undoes it, as one whose maker is gone. Or why it was not
+    /// (an-act-is-done-only-after-its-event-is-committed).
+    pub(crate) fn making_written<A: Decides>(&self, id: &PlaceId, ask: A) -> Result<(), String> {
+        let why = match self.ask_or_why(id, ask) {
+            Ok(Some(_)) => return Ok(()),
+            Ok(None) => "the place did not take it".to_string(),
+            Err(why) => why,
+        };
+        Err(self.making_left(id, &why))
+    }
+
+    /// Leaves the making of the place `id`, which was not written, for `why`,
+    /// to its settle, and says so.
+    fn making_left(&self, id: &PlaceId, why: &str) -> String {
+        self.store.let_go_making(id);
+        self.store.leave_setup(id);
+        format!("the making of the place {id} was not written, and is left to its settle: {why}")
+    }
+}
+
+/// The words that something stands at the location of `place`, and where a make
+/// was cut off there, how a person clears it.
+pub(crate) fn already_stands(seam: &dyn Place, place: &PlaceRecord) -> String {
+    let stands = format!("something already stands at {}", place.location);
+    let cut_off = cut_off(seam, place);
+    cut_off.map_or(stands.clone(), |words| format!("{stands}; {words}"))
+}
+
+/// What the place seam says of a make of `place` that was cut off: of its
+/// worktree, or of a standing role's checkouts.
+pub(crate) fn cut_off(seam: &dyn Place, place: &PlaceRecord) -> Option<String> {
+    if !place.standing_role() {
+        return seam.cut_off(&place.place_ref());
+    }
+    let of = |checkout: &CheckoutHeld| seam.cut_off(&checkout.place_ref(&place.location));
+    place.checkouts.iter().find_map(of)
+}
+
+/// Makes the worktree of `place` through `seam`, and answers why it could
+/// not: on its branch taken up at `head` where it is given, touching neither
+/// the branch nor a record of it where that is refused, else on its branch
+/// cut from the base's revision
+/// (one-live-place-for-each-repository-kind-and-name).
+pub(crate) fn worktree_refused(
+    seam: &dyn Place,
+    place: &PlaceRecord,
+    head: Option<&Revision>,
+) -> Option<String> {
+    let (repository, branch, location) = (&place.repository, &place.branch, &place.location);
+    let Some(head) = head else {
+        return match seam.make(repository, &place.base_revision, branch, location) {
+            MakeOutcome::Made => None,
+            MakeOutcome::BranchExists => Some(format!("the branch {branch} already exists")),
+            MakeOutcome::LocationExists => Some(already_stands(seam, place)),
+            MakeOutcome::Refused { reason } => {
+                Some(format!("the place could not be made: {reason}"))
+            }
+        };
+    };
+    match seam.take_up(repository, branch, head, location) {
+        TakenUp::Made => None,
+        TakenUp::NotAt { head: Some(at) } => Some(format!(
+            "the branch {branch} stands at {at}, not at {head}, and was not taken up"
+        )),
+        TakenUp::NotAt { head: None } => {
+            Some(format!("no branch {branch} stands to take up at {head}"))
+        }
+        TakenUp::LocationExists => Some(already_stands(seam, place)),
+        TakenUp::Refused { reason } => Some(format!("the place could not be made: {reason}")),
     }
 }
 
@@ -1665,7 +1909,11 @@ impl Lack {
 
     /// The refusal `words`, naming this lack.
     pub(crate) fn of(self, words: String) -> Lacking {
-        Lacking { lack: self, words }
+        Lacking {
+            lack: self,
+            words,
+            passes: false,
+        }
     }
 }
 
@@ -1675,6 +1923,45 @@ impl Lack {
 pub struct Lacking {
     pub lack: Lack,
     pub words: String,
+    /// Whether it says nothing of the launch, but of something that could
+    /// not be read now. What flume launches by itself is then asked again.
+    pub passes: bool,
+}
+
+/// Why a launch made no place, and whether it [passes](Lacking::passes).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Unmade {
+    pub words: String,
+    pub passes: bool,
+}
+
+impl Unmade {
+    /// The fetcher refused the head of `base` on `remote`, which says nothing
+    /// of the base itself.
+    fn head_refused(base: &str, remote: &str, reason: &str) -> Unmade {
+        Unmade {
+            words: format!("the head of {base} on {remote} was refused: {reason}"),
+            passes: true,
+        }
+    }
+}
+
+impl From<Lacking> for Unmade {
+    fn from(of: Lacking) -> Unmade {
+        Unmade {
+            words: of.words,
+            passes: of.passes,
+        }
+    }
+}
+
+impl From<String> for Unmade {
+    fn from(words: String) -> Unmade {
+        Unmade {
+            words,
+            passes: false,
+        }
+    }
 }
 
 /// What a launch's own resolution makes, with no write: the place's first
@@ -1685,18 +1972,18 @@ pub(crate) struct Resolution {
     pub merge_queue: Option<std::sync::Arc<dyn MergeQueue>>,
     pub base_revision: Revision,
     pub branch: String,
-    pub location: String,
     pub params: Option<String>,
-    /// The kept branch the place takes up, none where it cuts its branch.
+    /// The branch the place takes up, none where it cuts its branch.
     pub take_up: Option<TakeUp>,
 }
 
-/// A kept branch a launch takes up: the head it names, the branch's head
-/// now, and the version its record was read at, which the take-up removes
+/// A branch a launch takes up: the head it names, the branch's head now,
+/// and, where flume kept the branch, the version its record was read at,
+/// which the take-up removes
 /// (one-live-place-for-each-repository-kind-and-name).
 pub(crate) struct TakeUp {
     pub head: Revision,
-    pub record: u64,
+    pub record: Option<u64>,
 }
 
 impl Engine {
@@ -1737,8 +2024,9 @@ impl Engine {
         let roles = || read.get_or_init(|| self.host.roles());
         let standing = || self.standing_here(Standing::of(roles()));
         let (recipients, from) = if !launch.recipients.is_empty() {
-            (launch.recipients.clone(), RecipientsFrom::Launch)
-        } else if let Some(recipient) = self.host.recipient() {
+            let named = self.recipients_named(&launch.recipients)?;
+            (named, RecipientsFrom::Launch)
+        } else if let Some(recipient) = self.recipient_set()? {
             (vec![recipient], RecipientsFrom::Environment)
         } else if let Some((address, role)) = self.address_here(launch.from_place.as_ref()) {
             let from = if role {
@@ -1751,10 +2039,10 @@ impl Engine {
             address,
             agent,
             source,
-        } = standing().refused()?
+        } = standing()?.refused()?
         {
             (vec![address], RecipientsFrom::Standing { agent, source })
-        } else if let Some(session) = self.caller_session() {
+        } else if let Some(session) = self.caller_session()? {
             (vec![session], RecipientsFrom::Session)
         } else {
             match roles().answerer(stream) {
@@ -1786,6 +2074,9 @@ impl Engine {
                 }
             }
         };
+        for recipient in &recipients {
+            limits::Address::asked("the launch's recipient", recipient)?;
+        }
         for address in recipients.iter().filter(|name| is_address(name)) {
             let Err(reason) = roles().declared(address) else {
                 continue;
@@ -1878,7 +2169,8 @@ impl Engine {
     /// refused, naming the stream and what asked it: the selector that gave
     /// it, the launch, the drive or the live control whose move asks it. A
     /// stream that a live control drains for `drive` is refused too, naming
-    /// the stream and the control
+    /// the stream and the control, and so is one while the drive's live
+    /// controls cannot be read, with why
     /// (a-paused-stream-starts-no-agent-and-a-draining-stream-takes-no-place).
     pub(crate) fn stream_taken(
         &self,
@@ -1886,7 +2178,13 @@ impl Engine {
         drive: &str,
     ) -> Result<StreamHeld, String> {
         if self.host_streams().contains_key(&stream.name) {
-            if let Some(draining) = self.drive_controls(drive).draining(&stream.name) {
+            let controls = self.drive_controls(drive).map_err(|why| {
+                format!(
+                    "whether the stream {} drains for the drive {drive}'s places on this host cannot be read: {why}",
+                    stream.name
+                )
+            })?;
+            if let Some(draining) = controls.draining(&stream.name) {
                 return Err(format!(
                     "the stream {} drains for the drive {drive}'s places on this host, by the live control {}: it takes no new place of the drive",
                     stream.name, draining.control
@@ -1951,37 +2249,6 @@ fn sha256(text: &str) -> String {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()
-}
-
-/// The holds that a launch puts, each stage's with its words, and the
-/// submission's, each since the launch
-/// (a-stage-or-submission-on-hold-runs-only-on-a-retry-that-names-it).
-fn launch_holds(launch: &Launch, now: Seconds) -> Vec<Hold> {
-    let mut holds: Vec<Hold> = launch
-        .hold
-        .iter()
-        .map(|stage| Hold {
-            on: HoldOn::Stage {
-                stage: stage.clone(),
-            },
-            words: launch.hold_words.get(stage).cloned(),
-            since: now,
-            bound: None,
-            lapsed: None,
-            by: None,
-        })
-        .collect();
-    if launch.hold_submission {
-        holds.push(Hold {
-            on: HoldOn::Submission,
-            words: None,
-            since: now,
-            bound: None,
-            lapsed: None,
-            by: None,
-        });
-    }
-    holds
 }
 
 /// A launch's kind resolved: the kind, the declaration it came from, the
@@ -2501,15 +2768,15 @@ impl Engine {
     }
 }
 
-/// The origin each claim of the place `place` names, where a stage of
-/// `kind` proposes, named by the claims profile its repository binds;
-/// none where no stage proposes, as a kind that does not land reaches no
-/// merge queue. A launch is refused before anything is made, naming the
-/// kind and the stage, where a stage that proposes repeats, where the
-/// repository binds no claims profile, where a stage proposes a kind of
-/// claim the profile does not keep, and where the profile names no
-/// origin for the place
-/// (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
+/// The origin each claim of the place `place` names, named by the claims
+/// profile its repository binds, for each kind, since any agent of the
+/// place can propose; none where the repository binds none. A launch of a
+/// kind with a stage that delivers claims is refused before anything is
+/// made, naming the kind and the stage, where that stage repeats, where the
+/// repository binds no claims profile, and where the profile names no
+/// origin for the place; a kind that delivers none launches without one
+/// (a-stages-end-takes-the-policy-auto-or-manual,
+/// a-stage-that-proposes-waits-on-the-persons-round-in-boom,
 /// flume-refuses-a-launch-that-asks-for-more-than-it-runs).
 fn claims_origin(
     kind: &Kind,
@@ -2526,36 +2793,25 @@ fn claims_origin(
         .filter(|stage| stage.proposes())
         .collect();
     let Some(first) = proposing.first() else {
-        return Ok(None);
+        return Ok(
+            claims.and_then(|claims| match claims.origin(repository, drive, place) {
+                OriginNamed::Named(origin) => Some(origin),
+                OriginNamed::Refused { .. } => None,
+            }),
+        );
     };
     if let Some(stage) = proposing.iter().find(|stage| stage.repeats) {
         return Err(format!(
-            "{named}'s stage {} repeats per task group and proposes {}, and flume runs no repeating stage that proposes: a round of each repetition has no ruling (4)",
+            "{named}'s stage {} repeats per task group and proposes claims, and flume runs no repeating stage that proposes: a round of each repetition has no ruling (4)",
             stage.name,
-            and_list(stage.proposes.clone())
         ));
     }
     let (Some(claims), Some(profile)) = (claims, binding.claims.as_deref()) else {
         return Err(format!(
-            "{named}'s stage {} proposes {}, and {repository} binds no claims profile for it to propose through (4)",
+            "{named}'s stage {} proposes claims, and {repository} binds no claims profile for it to propose through (4)",
             first.name,
-            and_list(first.proposes.clone())
         ));
     };
-    let kept = claims.kinds();
-    for stage in &proposing {
-        if let Some(unkept) = stage
-            .proposes
-            .iter()
-            .find(|proposed| !kept.contains(proposed))
-        {
-            return Err(format!(
-                "{named}'s stage {} proposes {unkept}, a kind of claim the claims profile {profile} does not keep: it keeps {} (4)",
-                stage.name,
-                and_list(kept.clone())
-            ));
-        }
-    }
     match claims.origin(repository, drive, place) {
         OriginNamed::Named(origin) => Ok(Some(origin)),
         OriginNamed::Refused { reason } => Err(format!(
@@ -2579,7 +2835,6 @@ mod tests {
         git: Arc<FakeGit>,
         place: Arc<FakePlace>,
         fetcher: Arc<FakeFetcher>,
-        store: Arc<FakeStore>,
     }
 
     fn world(fetcher: bool) -> World {
@@ -2591,12 +2846,11 @@ mod tests {
         let resolver = Arc::new(FakeResolver::new(kinds));
         let place = Arc::new(FakePlace::new(git.clone()));
         resolver.bind_no_tool_place(place.clone());
-        let store = Arc::new(FakeStore::default());
         let fake_fetcher = Arc::new(FakeFetcher::new(git.clone(), host.clone()));
         let engine = Engine::new(
             resolver,
             Arc::new(FakeTerminal::new(host.clone())),
-            store.clone(),
+            Arc::new(FakeStore::default()),
             Arc::new(FakeDriveStores::default()),
             Arc::new(FakeHistory::new(git.clone())),
             host,
@@ -2615,7 +2869,6 @@ mod tests {
             git,
             place,
             fetcher: fake_fetcher,
-            store,
         }
     }
 
@@ -2641,17 +2894,15 @@ mod tests {
             !world.place.exists(&place_location("/r", "fix--one")),
             "nothing is made"
         );
-        assert!(
-            flume_seams::Store::read_every(world.store.as_ref()).is_empty(),
-            "no place is held"
-        );
+        assert!(world.engine.every_held().is_empty(), "no place is held");
         assert!(world.fetcher.log.calls().is_empty());
         world.git.default_unrecorded("/r");
         let refused = world
             .engine
             .launch_default_branch("/r")
             .expect_err("no record is asked of no fetcher");
-        assert!(refused.contains("no fetcher"), "{refused}");
+        assert!(refused.words.contains("no fetcher"), "{refused:?}");
+        assert!(!refused.passes, "a host with no fetcher has none later");
     }
 
     /// A launch's default branch where the copy names none: one record
@@ -2694,8 +2945,11 @@ mod tests {
             .refuse("/t", "origin", "could not read from remote");
         assert_eq!(
             world.engine.launch_default_branch("/t"),
-            Err("could not read from remote".into()),
-            "refused for the fetcher's words"
+            Err(super::Unmade {
+                words: "could not read from remote".into(),
+                passes: true,
+            }),
+            "refused for the fetcher's words, which pass"
         );
     }
 

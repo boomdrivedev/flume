@@ -35,6 +35,79 @@ impl Event {
             Event::MoveMade(event) => Some(&event.place),
             Event::MoveAnswered(event) => Some(&event.place),
             Event::MoveSigned(event) => Some(&event.place),
+            Event::MergeStatusChanged(event) => event.place.as_deref(),
+            Event::V9PlaceEnded(event) => Some(&event.place),
+            Event::V9PlaceLaunched(event) => Some(&event.place),
+            Event::AccountChanged(event) => Some(&event.place_id),
+            Event::ActEnded(event) => Some(&event.place_id),
+            Event::ActStarted(event) => Some(&event.place_id),
+            Event::AgentDialogClosed(event) => Some(&event.place_id),
+            Event::AgentDialogOpened(event) => Some(&event.place_id),
+            Event::BranchHeadMoved(event) => Some(&event.place_id),
+            Event::AgentOpened(event) => Some(&event.place_id),
+            Event::AgentStarted(event) => Some(&event.place_id),
+            Event::AnswerReceived(event) => Some(&event.place_id),
+            Event::BaseRevisionChanged(event) => Some(&event.place_id),
+            Event::CheckoutAdded(event) => Some(&event.place_id),
+            Event::CheckoutMoveFailed(event) => Some(&event.place_id),
+            Event::CheckoutMoved(event) => Some(&event.place_id),
+            Event::ConversationCarryFailed(event) => Some(&event.place_id),
+            Event::DecisionAnswered(event) => Some(&event.place_id),
+            Event::FinishRequested(event) => Some(&event.place_id),
+            Event::FixEnded(event) => Some(&event.place_id),
+            Event::FixLaunched(event) => Some(&event.place_id),
+            Event::ForecastChanged(event) => Some(&event.place_id),
+            Event::LandingRefused(event) => Some(&event.place_id),
+            Event::MoveClaimed(event) => Some(&event.place_id),
+            Event::MoveApplied(event) => Some(&event.place_id),
+            Event::WorktreeCreated(event) => Some(&event.place_id),
+            Event::V10PlaceEnded(event) => Some(&event.place_id),
+            Event::V10PlaceLaunched(event) => Some(&event.place_id),
+            Event::V10PlacePriorityChanged(event) => Some(&event.place_id),
+            Event::WorktreeRemoved(event) => Some(&event.place_id),
+            Event::PlaceProblemFound(event) => Some(&event.place_id),
+            Event::PlaceStreamChanged(event) => Some(&event.place_id),
+            Event::PlaceTidied(event) => Some(&event.place_id),
+            Event::PromptReceived(event) => Some(&event.place_id),
+            Event::PromptSent(event) => Some(&event.place_id),
+            Event::V10QuestionAnswered(event) => Some(&event.place_id),
+            Event::V10QuestionAsked(event) => Some(&event.place_id),
+            Event::ReadinessStepFinished(event) => Some(&event.place_id),
+            Event::RetryRequested(event) => Some(&event.place_id),
+            Event::RoleWakeFailed(event) => Some(&event.place_id),
+            Event::RoleWakeFailureEnded(event) => Some(&event.place_id),
+            Event::V10RoomWaitBegan(event) => Some(&event.place_id),
+            Event::V10RoomWaitEnded(event) => Some(&event.place_id),
+            Event::SessionAdded(event) => Some(&event.place_id),
+            Event::SessionClosed(event) => Some(&event.place_id),
+            Event::SessionIdled(event) => Some(&event.place_id),
+            Event::SessionKeptOpen(event) => Some(&event.place_id),
+            Event::V10StageEnded(event) => Some(&event.place_id),
+            Event::StageEntered(event) => Some(&event.place_id),
+            Event::StageHibernated(event) => Some(&event.place_id),
+            Event::StageLimitPassed(event) => Some(&event.place_id),
+            Event::StageRecovered(event) => Some(&event.place_id),
+            Event::StageRefused(event) => Some(&event.place_id),
+            Event::StageResumed(event) => Some(&event.place_id),
+            Event::V10StageStarted(event) => Some(&event.place_id),
+            Event::StageStopped(event) => Some(&event.place_id),
+            Event::StageStuck(event) => Some(&event.place_id),
+            Event::StartSettingsDiffered(event) => Some(&event.place_id),
+            Event::StopRequested(event) => Some(&event.place_id),
+            Event::SubmissionBlocked(event) => Some(&event.place_id),
+            Event::SubmissionEnded(event) => Some(&event.place_id),
+            Event::SubmissionQueued(event) => Some(&event.place_id),
+            Event::SubmissionRequested(event) => Some(&event.place_id),
+            Event::TakeEnded(event) => Some(&event.place_id),
+            Event::TakeQueued(event) => Some(&event.place_id),
+            Event::TakeRequested(event) => Some(&event.place_id),
+            Event::TransitionApplied(event) => Some(&event.place_id),
+            Event::WaitBegan(event) => Some(&event.place_id),
+            Event::WaitChanged(event) => Some(&event.place_id),
+            Event::WaitEnded(event) => Some(&event.place_id),
+            Event::WaitLimitPassed(event) => Some(&event.place_id),
+            Event::WaitStalled(event) => Some(&event.place_id),
+            Event::WorkSentBack(event) => Some(&event.place_id),
             Event::StageEnded(_)
             | Event::V2StageEnded(_)
             | Event::LaunchOffered(_)
@@ -51,7 +124,10 @@ impl Event {
             | Event::V9Delivery(_)
             | Event::V9Handover(_)
             | Event::V9Confirmation(_)
-            | Event::V9Known(_) => None,
+            | Event::V9Known(_)
+            | Event::V9LaunchOffered(_)
+            | Event::MergeCancelRequested(_)
+            | Event::MergeRequested(_) => None,
         }
     }
 
@@ -67,5 +143,46 @@ impl Event {
             Some(place) => format!("{refused}, in an event of the place {place}"),
             None => refused.to_string(),
         })
+    }
+}
+
+impl crate::host::Event {
+    /// The id of the place that an event of the computer's own store names,
+    /// none for one of an account, a kept branch, a stream or a terminal.
+    pub fn place(&self) -> Option<&str> {
+        use crate::host::Event::*;
+        match self {
+            AgentLeft(event) => Some(&event.place),
+            AgentRead(event) => Some(&event.place),
+            AgentRecordFound(event) => Some(&event.place),
+            AgentRegistered(event) => Some(&event.place),
+            CheckoutRegistered(event) => Some(&event.place),
+            CluesShown(event) => Some(&event.place),
+            ConversationProcessesRead(event) => Some(&event.place),
+            PlaceRegistered(event) => Some(&event.place),
+            PlaceUnregistered(event) => Some(&event.place),
+            ProcessTrackingEnded(event) => Some(&event.place),
+            ProcessTrackingStarted(event) => Some(&event.place),
+            ScreenRead(event) => Some(&event.place),
+            SessionNamed(event) => Some(&event.place),
+            StageOrdered(event) => Some(&event.place),
+            TerminalUsed(event) => Some(&event.place),
+            AccountRead(_)
+            | AccountSpent(_)
+            | BranchKept(_)
+            | BranchReleased(_)
+            | NotesLaunchEnded(_)
+            | NotesLaunchOwed(_)
+            | NotesRead(_)
+            | OriginAdded(_)
+            | RepositoriesChanged(_)
+            | StreamDrained(_)
+            | StreamPaused(_)
+            | StreamResumed(_)
+            | TerminalRecordChanged(_)
+            | TerminalRecordRemoved(_)
+            | WatchFinished(_)
+            | WatchStarted(_) => None,
+        }
     }
 }

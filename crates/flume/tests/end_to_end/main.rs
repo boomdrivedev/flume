@@ -11,6 +11,9 @@ mod common;
 #[path = "../profiles/mod.rs"]
 mod profiles;
 
+mod act_limits;
+mod answers;
+mod asked;
 mod attach;
 mod cloud;
 mod code_workspaces;
@@ -18,8 +21,12 @@ mod command_line;
 mod commands;
 mod drive_workspaces;
 mod dropped;
+mod event_forms;
+mod goings;
 mod host;
+mod real_stores;
 mod scratch;
 mod socket;
+mod stuck_agents;
 mod telemetry;
 mod views;

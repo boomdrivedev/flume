@@ -66,11 +66,6 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_agent_that_stopped_by_itself,
         },
         Scenario {
-            name: "agent processes: a place's start not live, written before any hold was recorded, is ended by its secret at the settle and recorded ended with no scope",
-            cites: &["45"],
-            run: a_start_written_before,
-        },
-        Scenario {
             name: "agent processes: where the host leaves 41 sleep at its next end and a fix's code agent stops by itself, three settles name 41 sleep once among the failures, ask the end at the first and the second alone, and record it ended at the second",
             cites: &["45"],
             run: a_process_left_then_ended,
@@ -405,26 +400,6 @@ fn an_agent_that_stopped_by_itself(_: &()) -> Outcome {
         1,
         "the holds the host was asked to end after the next settle"
     );
-    Ok(())
-}
-
-/// The agent-processes spec's scenario "A start written before".
-fn a_start_written_before(_: &()) -> Outcome {
-    let world = World::new();
-    world.host.has_scope(true);
-    let (id, start) = code_stopped(&world, "one")?;
-    let mut held = world.held(&id).ok_or("the place holds no state")?;
-    held.start_holds.clear();
-    world.store.put(&id, held);
-    world.settle(&id);
-    ensure_eq!(
-        ends_asked(&world),
-        vec![start.secret.0.clone()],
-        "the holds the host was asked to end"
-    );
-    let hold = held_hold(&world, &id, &start.identity)?;
-    ensure_eq!(hold.scope, None, "the scope of a hold recorded after");
-    ensure!(hold.ended_at.is_some(), "the hold is not recorded ended");
     Ok(())
 }
 

@@ -288,6 +288,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_refused_launch,
         },
         Scenario {
+            name: "base places: a fix whose launch finds that its base's queue cannot be read stays the base place's live fix, flume's log saying once that it waits, and is launched by a settle once the queue reads",
+            cites: &["3", "4", "203"],
+            run: a_fix_waits_for_the_merge_queue,
+        },
+        Scenario {
             name: "base places: a base place launched with mend at version 1, whose repository then declares mend at version 2, has its fix launched as repo/mend@1, refused naming it, and waits on its caller with the refusal's words",
             cites: &["21", "154", "203"],
             run: a_declaration_changed_after_the_launch,
@@ -296,6 +301,21 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "base places: a take asked of a base place waiting on its caller, main moved since its launch, logs take main into train/spring, answers take 1 of main at main's revision open, starts no agent, and status gives the take open",
             cites: &["1", "117", "212"],
             run: a_take_asked_waiting_on_its_caller,
+        },
+        Scenario {
+            name: "base places: a base place that landed after a stop cut off its second take is tidied, the take ended with no record, where the merge queue never got it",
+            cites: &["212", "63"],
+            run: a_landing_after_a_take_cut_off,
+        },
+        Scenario {
+            name: "base places: a base place that landed is kept while the merge queue has not taken in the request of its take",
+            cites: &["212", "63"],
+            run: a_landing_with_a_take_requested,
+        },
+        Scenario {
+            name: "base places: a base place that landed while a take is queued is tidied once the merge queue ended the take, which launches nothing",
+            cites: &["212", "63"],
+            run: a_landing_with_a_take_queued,
         },
         Scenario {
             name: "base places: a take asked while a change works on its branch logs take main into train/spring, and the change goes on working",
@@ -331,6 +351,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "take: a take a stop cut off is followed from the merge queue's records, or refused where they hold none",
             cites: &["212", "120", "77"],
             run: a_take_cut_off,
+        },
+        Scenario {
+            name: "submit: a base place's landing after a submit that a stop cut off, its branch in no copy of the host's: it waits while the branch cannot be read, and ends the place where the remote holds the branch no more, where no ref of it is left, and where the repository's own branch is gone",
+            cites: &["124", "120", "77"],
+            run: a_cut_off_landing_whose_branch_is_gone,
         },
         Scenario {
             name: "base places: a take held under test is read open by the settle after it, landed by the settle after the merge queue lands it, and the next settle acts on nothing, no inbox asked for the base place",
@@ -388,11 +413,6 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_take_the_merge_queue_made_after_a_landing,
         },
         Scenario {
-            name: "base places: a base place whose held state was written before it followed its branch's takes launches nothing for a take decided before, and a take made after it is read and acted on once",
-            cites: &["61", "212"],
-            run: a_take_decided_before_the_held_state_followed_takes,
-        },
-        Scenario {
             name: "base places: a settle of a base place whose kind names mend asks no forecast while a take the merge queue made itself is held under test, and status gives the take open and the base place waiting on the merge queue",
             cites: &["203", "212"],
             run: no_forecast_while_the_merge_queues_own_take_is_open,
@@ -411,11 +431,6 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "take: a held take whose entry is withdrawn, a newer take landed, ends withdrawn at the first settle, and the newer is counted landed at the second",
             cites: &["99", "212"],
             run: a_held_take_withdrawn_with_a_newer_landed,
-        },
-        Scenario {
-            name: "take: a record caught in the old way, open on a withdrawn entry with no revision and following no take, comes free in two settles",
-            cites: &["61", "212"],
-            run: a_record_caught_in_the_old_way,
         },
         Scenario {
             name: "take: a held take whose entry the merge queue no longer has is refused, saying so, and its caller's second ask is taken; one it could not read stays open",
@@ -481,7 +496,7 @@ pub(crate) fn train_on(world: &World, name: &str, base: &str) -> Result<PlaceId,
 
 /// The repository's kind that lands with one code stage delivering
 /// commits, the kind a base place's kind names for its fixes.
-fn mend() -> Kind {
+pub(crate) fn mend() -> Kind {
     kind(
         "mend",
         true,
@@ -491,7 +506,7 @@ fn mend() -> Kind {
 
 /// `train` naming `fix` the kind of its fixes, with `limit` its bound
 /// where one is given.
-fn train_naming(fix: &str, limit: Option<u32>) -> Kind {
+pub(crate) fn train_naming(fix: &str, limit: Option<u32>) -> Kind {
     Kind {
         fix: Some(fix.into()),
         fix_limit: limit,
@@ -653,10 +668,8 @@ fn the_merge_queue_refuses_the_branch(_: &()) -> Outcome {
 fn a_launch_that_died_while_making(_: &()) -> Outcome {
     let world = World::new();
     let id = spring(&world)?;
-    let mut held = world.held(&id).ok_or("no place")?;
     let by = world.host.another_command();
-    held.phase = Phase::Making { by: by.clone() };
-    let held = world.seed(&id, held);
+    let held = world.making(&id, by.clone());
     world.engine().settle(None);
     ensure!(
         world.held(&id).is_some(),
@@ -1096,8 +1109,20 @@ fn landed_with_no_inbox(_: &()) -> Outcome {
     world
         .queue
         .decide(REPOSITORY, "train/spring", flume_fakes::Plan::Land);
+    let stored = world
+        .held(&spring)
+        .and_then(|held| held.trace.map(|trace| trace.trace))
+        .ok_or("the base place names no trace")?;
     world.engine().settle(None);
     world.engine().settle(None);
+    ensure_eq!(
+        super::settling::ends_logged(&world, &stored),
+        vec![
+            ("SubmissionEnded".to_string(), "landed".into()),
+            ("PlaceEnded".to_string(), "landed".into()),
+        ],
+        "the ends in the log"
+    );
     let landed = world
         .queue
         .submissions(REPOSITORY, "train/spring")
@@ -1275,11 +1300,10 @@ fn the_landed_base_place_tidied(_: &()) -> Outcome {
         vec!["close train/spring into main".to_string()],
         "the merge queue's closes"
     );
-    ensure!(
-        world.place.log.calls().is_empty(),
-        "the place seam was asked: {:?}",
-        world.place.log.calls()
-    );
+    // Whether the branch holds what its base lacks is read for the end.
+    let mut asked = world.place.log.calls();
+    asked.retain(|call| !call.starts_with("unmerged_head "));
+    ensure!(asked.is_empty(), "the place seam was asked: {asked:?}");
     ensure!(
         world.held(&spring).is_none(),
         "the base place's held state stays"
@@ -2728,7 +2752,7 @@ fn a_launch_that_died_between_its_writing_and_its_making(_: &()) -> Outcome {
     let (head, onto) = forecast_conflict(&world, &[])?;
     let forecast = world.queue.forecast(REPOSITORY, "train/spring", "main");
     let now = world.host.now();
-    world.engine.update(&spring, |held| {
+    world.store.change(&spring, |held| {
         held.forecast = Some(ForecastHeld {
             at: now,
             forecast: forecast.clone(),
@@ -2745,7 +2769,6 @@ fn a_launch_that_died_between_its_writing_and_its_making(_: &()) -> Outcome {
             ended: FixEnded::Live,
             onto: None,
         });
-        flume_core::Step::Write(())
     });
     ensure!(world.held(&mend_fix(1)).is_none(), "the fix stands");
     world.engine().settle(None);
@@ -2995,6 +3018,54 @@ fn a_refused_launch(_: &()) -> Outcome {
     Ok(())
 }
 
+/// base-places' "The merge queue away as a fix is launched".
+fn a_fix_waits_for_the_merge_queue(_: &()) -> Outcome {
+    let away = "its records cannot be read now";
+    let world = World::new();
+    let spring = spring_mended(&world, None)?;
+    world.queue.refuse_branch(REPOSITORY, "train/spring", away);
+    main_moves_against(&world)?;
+    for _ in 0..3 {
+        world.engine().settle(None);
+        world.host.advance(60);
+    }
+    let ended = |world: &World| {
+        let held = world.held(&spring).ok_or("no base place")?;
+        let fixes = held.fixes.iter();
+        Ok::<_, String>(fixes.map(|fix| fix.ended.clone()).collect::<Vec<_>>())
+    };
+    ensure_eq!(ended(&world)?, vec![FixEnded::Live], "the fixes while away");
+    ensure!(world.held(&mend_fix(1)).is_none(), "a fix was launched");
+    let said = world.host.logged.calls();
+    let said = said
+        .iter()
+        .filter(|line| line.contains("the fix 1 of the base place") && line.contains(away));
+    ensure_eq!(said.count(), 1, "the lines of the log that say it waits");
+
+    // The base's head is asked of the remote first, and the fetcher is away.
+    world.queue.read_branch(REPOSITORY, "train/spring");
+    world.base_on_the_queues_remote("train/spring")?;
+    let words = "the fetcher is away";
+    world
+        .fetcher
+        .refuse(REPOSITORY, flume_fakes::QUEUE_REMOTE, words);
+    for _ in 0..3 {
+        world.engine().settle(None);
+        world.host.advance(60);
+    }
+    ensure_eq!(ended(&world)?, vec![FixEnded::Live], "the fetcher away");
+    ensure!(world.held(&mend_fix(1)).is_none(), "a fix was launched");
+
+    world.fetcher.answer(REPOSITORY, flume_fakes::QUEUE_REMOTE);
+    world.engine().settle(None);
+    ensure!(
+        world.held(&mend_fix(1)).is_some(),
+        "the fix was not launched"
+    );
+    ensure_eq!(ended(&world)?, vec![FixEnded::Live], "the fixes after");
+    Ok(())
+}
+
 fn a_declaration_changed_after_the_launch(_: &()) -> Outcome {
     let world = World::new();
     let spring = spring_mended(&world, None)?;
@@ -3178,7 +3249,7 @@ fn a_take_refused(_: &()) -> Outcome {
         Some((1, refused_with)),
         "status's take"
     );
-    ensure_eq!(world.store.read_every().len(), 1, "the places standing");
+    ensure_eq!(world.store.places().len(), 1, "the places standing");
     ensure_eq!(status.waits_on, before.waits_on, "whom it waits on");
     ensure_eq!(
         status.waiting_on.map(|waiting| waiting.why),
@@ -3201,7 +3272,7 @@ fn a_take_cut_off(_: &()) -> Outcome {
         let words = halted(|| take(&world, &spring))?;
         ensure_eq!(words, STOPPED, "the words the take ended with");
         world.restart_after_a_halt();
-        let places = world.store.read_every().len();
+        let places = world.store.places().len();
         world.settle(&spring);
         let held = world.held(&spring).ok_or("no base place")?.take;
         ensure_eq!(
@@ -3209,7 +3280,7 @@ fn a_take_cut_off(_: &()) -> Outcome {
             (1, false, false),
             "the take, counted once"
         );
-        ensure_eq!(world.store.read_every().len(), places, "places launched");
+        ensure_eq!(world.store.places().len(), places, "places launched");
         if makes {
             let entry = world
                 .queue
@@ -3244,6 +3315,77 @@ fn a_take_cut_off(_: &()) -> Outcome {
     Ok(())
 }
 
+/// How the branch of a landed base place is gone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Gone {
+    /// From its remote, whose copy the host fetched no more since.
+    FromItsRemote,
+    /// From its remote, and a fetch pruned the last ref of it.
+    Pruned,
+    /// From the repository, whose own branch the merge queue landed.
+    FromTheRepository,
+}
+
+/// merge-queue-profile's "A base place's branch gone after its landing".
+fn a_cut_off_landing_whose_branch_is_gone(_: &()) -> Outcome {
+    let ways = [Gone::FromItsRemote, Gone::Pruned, Gone::FromTheRepository];
+    let failed: Vec<String> = ways
+        .into_iter()
+        .filter_map(|gone| {
+            let words = a_landing_whose_branch_is_gone(gone).err()?;
+            Some(format!("{gone:?}: {words}"))
+        })
+        .collect();
+    ensure!(failed.is_empty(), "{failed:?}");
+    Ok(())
+}
+
+fn a_landing_whose_branch_is_gone(gone: Gone) -> Outcome {
+    const STOPPED: &str = "submit: flume host stops";
+    let train = "train/spring";
+    let remote = flume_fakes::QUEUE_REMOTE;
+    let world = World::new();
+    let id = spring(&world)?;
+    world.commit(train, &["src/spring.rs"]);
+    if gone != Gone::FromTheRepository {
+        world.base_on_the_queues_remote(train)?;
+    }
+    world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
+    world.queue.halted_makes_its_entry(true);
+    world.queue.hold_submits().halt(STOPPED);
+    let words = halted(|| {
+        world
+            .engine()
+            .retry(&id, flume_core::Retry::Submission, None, false)
+    })?;
+    ensure_eq!(words, STOPPED, "the words the submit ended with");
+    world.restart_after_a_halt();
+    world
+        .queue
+        .decide(REPOSITORY, train, flume_fakes::Plan::Land);
+    world.queue.copy_lacks(REPOSITORY, train);
+    world.git.head_unread(REPOSITORY, train, true);
+    world
+        .fetcher
+        .refuse(REPOSITORY, remote, "the fetcher is away");
+    for _ in 0..3 {
+        world.settle(&id);
+        ensure!(world.held(&id).is_some(), "it ended, its branch unread");
+        world.host.advance(60);
+    }
+
+    world.git.head_unread(REPOSITORY, train, false);
+    world.git.drop_remote_branch(REPOSITORY, remote, train);
+    match gone {
+        Gone::FromItsRemote => world.fetcher.answer(REPOSITORY, remote),
+        Gone::Pruned | Gone::FromTheRepository => world.git.delete_branch(REPOSITORY, train),
+    }
+    world.settle(&id);
+    ensure!(world.held(&id).is_none(), "the landed base place is kept");
+    ensure_eq!(world.queue.log.count("submit"), 1, "the submits");
+    Ok(())
+}
+
 /// The state of the take status gives `place`, none where it gives none.
 fn take_state(world: &World, place: &PlaceId) -> Result<Option<flume_core::TakeState>, String> {
     Ok(world.status(place)?.take.map(|take| take.state))
@@ -3258,6 +3400,116 @@ fn reads_taken(world: &World) -> usize {
         .iter()
         .filter(|call| call.as_str() == "read_taken train/spring from main")
         .count()
+}
+
+/// settling's "A base place that lands after a take was cut off".
+fn a_landing_after_a_take_cut_off(_: &()) -> Outcome {
+    const STOPPED: &str = "take: flume host stops";
+    let world = World::new();
+    let spring = spring(&world)?;
+    world
+        .queue
+        .plan_takes(vec![flume_fakes::Plan::Hold, flume_fakes::Plan::Hold]);
+    take_answered(&take(&world, &spring))?;
+    world
+        .queue
+        .decide_take(REPOSITORY, "train/spring", flume_fakes::Plan::Land);
+    world.settle(&spring);
+    let held = world.held(&spring).ok_or("no base place")?;
+    ensure!(!held.take.open(), "the first take is open");
+    let stored = held.trace.ok_or("the base place names no trace")?.trace;
+    world.host.advance(60);
+    world.queue.halted_makes_its_entry(false);
+    world.queue.hold_takes().halt(STOPPED);
+    let words = halted(|| take(&world, &spring))?;
+    ensure_eq!(words, STOPPED, "the words the take ended with");
+    world.restart_after_a_halt();
+    world.queue.hand_landing(REPOSITORY, "train/spring", "main");
+    world.host.advance(60);
+    world.engine().settle(None);
+    world.engine().settle(None);
+    ensure!(world.held(&spring).is_none(), "the landed place is kept");
+    ensure_eq!(
+        take_ends(&world, &stored),
+        vec!["landed", "no_record"],
+        "the takes' ends in the log"
+    );
+    Ok(())
+}
+
+/// settling's "A base place that lands while its take is a request".
+fn a_landing_with_a_take_requested(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring(&world)?;
+    world.queue.plan_takes(vec![flume_fakes::Plan::Request {
+        then: Box::new(flume_fakes::Plan::Land),
+        to_place: false,
+    }]);
+    take_answered(&take(&world, &spring))?;
+    let taken = world.held(&spring).ok_or("no base place")?.take;
+    ensure!(
+        taken.id.is_none() && taken.request.is_some(),
+        "the take is no request: {taken:?}"
+    );
+    world.queue.hand_landing(REPOSITORY, "train/spring", "main");
+    world.engine().settle(None);
+    world.engine().settle(None);
+    let held = world
+        .held(&spring)
+        .ok_or("tidied with its take a request")?;
+    ensure!(
+        matches!(held.phase, Phase::Over { .. }) && held.take.open(),
+        "the place while its take is a request: {:?}, {:?}",
+        held.phase,
+        held.take
+    );
+    Ok(())
+}
+
+/// How each take of the place `stored` ended, as its log gives it.
+fn take_ends(world: &World, stored: &str) -> Vec<serde_json::Value> {
+    let events = world.drive.events();
+    events
+        .iter()
+        .filter(|event| event.place() == Some(stored) && event.name().ends_with(".TakeEnded"))
+        .map(|event| event.args()["outcome"].clone())
+        .collect()
+}
+
+/// settling's "A base place that lands while a take is queued".
+fn a_landing_with_a_take_queued(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring(&world)?;
+    world
+        .queue
+        .plan_takes(vec![flume_fakes::Plan::Hold, flume_fakes::Plan::Hold]);
+    take_answered(&take(&world, &spring))?;
+    let taken = world.held(&spring).ok_or("train--spring is gone")?.take;
+    ensure!(taken.open(), "the take is not open: {taken:?}");
+    world.queue.hand_landing(REPOSITORY, "train/spring", "main");
+    world.engine().settle(None);
+    let held = world.held(&spring).ok_or("tidied with its take queued")?;
+    ensure!(
+        matches!(held.phase, Phase::Over { .. }) && held.take.open(),
+        "the place while its take is queued: {:?}, {:?}",
+        held.phase,
+        held.take
+    );
+    world.queue.decide_take(
+        REPOSITORY,
+        "train/spring",
+        flume_fakes::Plan::Fail("the checks failed".into()),
+    );
+    let stored = held.trace.ok_or("the base place names no trace")?.trace;
+    world.engine().settle(None);
+    ensure!(world.held(&spring).is_none(), "the landed place is kept");
+    ensure_eq!(
+        take_ends(&world, &stored),
+        vec!["failed"],
+        "the take's ends in the log"
+    );
+    ensure_eq!(world.queue.log.count("submit"), 0, "submits");
+    Ok(())
 }
 
 fn a_take_read_under_test_then_landed(_: &()) -> Outcome {
@@ -3336,7 +3588,7 @@ fn a_clean_take(_: &()) -> Outcome {
             .any(|end| matches!(end.of, EndOf::Take { .. })),
         "a landed take recorded an end"
     );
-    ensure_eq!(world.store.read_every().len(), 1, "the places standing");
+    ensure_eq!(world.store.places().len(), 1, "the places standing");
     ensure_eq!(
         status.waits_on,
         Some(flume_core::WaitsOn::Caller),
@@ -3363,7 +3615,7 @@ fn a_take_withdrawn(_: &()) -> Outcome {
         Some((1, flume_core::TakeState::Withdrawn)),
         "status's take"
     );
-    ensure_eq!(world.store.read_every().len(), 1, "the places standing");
+    ensure_eq!(world.store.places().len(), 1, "the places standing");
     ensure_eq!(status.waits_on, before.waits_on, "whom it waits on");
     ensure_eq!(
         status.waiting_on.map(|waiting| waiting.why),
@@ -3467,7 +3719,7 @@ fn a_failed_take_with_no_fix_kind(_: &()) -> Outcome {
     )]);
     take_answered(&take(&world, &spring))?;
     world.settle(&spring);
-    ensure_eq!(world.store.read_every().len(), 1, "the places standing");
+    ensure_eq!(world.store.places().len(), 1, "the places standing");
     let words = waiting_words(&world, &spring)?;
     ensure!(
         words.contains("take 1") && words.contains("test"),
@@ -3572,45 +3824,6 @@ fn a_take_the_merge_queue_made_after_a_landing(_: &()) -> Outcome {
     let held = world.held(&spring).ok_or("train--spring is gone")?;
     ensure_eq!(held.fixes.len(), 1, "the fixes after the second settle");
     ensure_eq!(held.take.takes, 1, "the takes after the second settle");
-    Ok(())
-}
-
-fn a_take_decided_before_the_held_state_followed_takes(_: &()) -> Outcome {
-    let world = World::new();
-    let spring = spring_mended(&world, None)?;
-    let mut before = world.held(&spring).ok_or("train--spring is gone")?;
-    before.take = TakeHeld::default();
-    world.seed(&spring, before);
-    let landed = world.commit("main", &["README.md"]);
-    let decided = the_merge_queues_take(&world, take_in_conflict(&landed));
-    world.engine().settle(None);
-    let held = world.held(&spring).ok_or("train--spring is gone")?;
-    ensure!(held.fixes.is_empty(), "fixes: {:?}", held.fixes);
-    ensure_eq!(held.take.takes, 0, "the takes counted");
-    ensure!(held.take.follows, "the base place follows no take after");
-    ensure_eq!(
-        held.take.before,
-        Some(decided.id),
-        "the take decided before, never acted on"
-    );
-    let after = the_merge_queues_take(&world, take_in_conflict(&landed));
-    world.engine().settle(None);
-    world.engine().settle(None);
-    let held = world.held(&spring).ok_or("train--spring is gone")?;
-    ensure_eq!(
-        held.take.takes,
-        1,
-        "the takes counted once one is made after"
-    );
-    let fix = fix_held(&world, &spring, 1)?;
-    ensure_eq!(
-        fix.cause,
-        FixCause::TakeConflicted {
-            submission: after.id
-        },
-        "mend--spring-1's cause"
-    );
-    ensure_eq!(held.fixes.len(), 1, "the fixes");
     Ok(())
 }
 
@@ -3856,23 +4069,6 @@ fn a_held_take_withdrawn_with_a_newer_landed(_: &()) -> Outcome {
     let moved = world.commit("main", &["CHANGELOG.md"]);
     let newer = a_take_landed(&world, &moved);
     comes_free_in_two(&world, &spring, &held, newer)
-}
-
-/// base-places' "A record caught in the old way".
-fn a_record_caught_in_the_old_way(_: &()) -> Outcome {
-    let world = World::new();
-    let spring = spring(&world)?;
-    let withdrawn = the_merge_queues_take(&world, SubmissionState::Withdrawn);
-    let moved = world.commit("main", &["CHANGELOG.md"]);
-    let newer = a_take_landed(&world, &moved);
-    let mut caught = world.held(&spring).ok_or("train--spring is gone")?;
-    caught.take = TakeHeld {
-        takes: 1,
-        id: Some(withdrawn.id.clone()),
-        ..TakeHeld::default()
-    };
-    world.seed(&spring, caught);
-    comes_free_in_two(&world, &spring, &withdrawn.id, newer)
 }
 
 /// base-places' "A take whose entry is gone".

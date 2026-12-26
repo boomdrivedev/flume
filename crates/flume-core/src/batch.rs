@@ -29,11 +29,12 @@ use crate::deliveries::{
 use crate::ends::{carried_item, notice_of};
 use crate::hibernate::hibernation_claimed;
 use crate::joined::SharedState;
+use crate::machine::asks::requests::DeliveriesOwed;
 use crate::message::is_message_key;
 use crate::open_sessions::waits_on_answer;
 use crate::standing::{Reached, Standing};
 use crate::start::Starts;
-use crate::{Engine, Step};
+use crate::Engine;
 use flume_seams::*;
 
 /// Whether `key` is the delivery of a drop's or a done's end, which no
@@ -310,9 +311,9 @@ impl Engine {
         let owes = self
             .store
             .read(id)
-            .is_some_and(|read| self.owes_deliveries(&read.state));
+            .is_some_and(|read| crate::deliveries::owes(&read.state));
         if owes {
-            self.update(id, |_| Step::Write(()));
+            self.ask(id, DeliveriesOwed);
         }
     }
 
@@ -614,7 +615,7 @@ impl Engine {
         let AgentAt { held, start, .. } = at;
         let conversation = held
             .index_of(&start.identity)
-            .is_none_or(|index| held.declared(index).conversation);
+            .is_none_or(|index| held.declared(index).talk());
         !conversation
             && at.read().waits
             && self.agent(&start.program).is_some_and(|agent| {
@@ -741,6 +742,8 @@ impl Engine {
                     self.log(&format!(
                         "a delivery handed to {recipient} was not recorded: {why}"
                     ));
+                    let of = unrecorded(&delivery.key, recipient);
+                    self.store.tried_again().refused(&of, self.host.now());
                     answered.push(Claimed {
                         key: delivery.key.clone(),
                         recipient: recipient.to_string(),
@@ -764,7 +767,9 @@ impl Engine {
     /// claim answered sent whose hand-over its store lacks, in the store of
     /// its delivery, and lets go of it; a claim still sending is recorded
     /// by none, since its send may never have typed, and one whose store
-    /// cannot be read stays.
+    /// cannot be read stays. One whose record a store refused is not sent
+    /// again: its record alone is tried again, each time after a longer
+    /// wait.
     fn record_answered(&self) {
         let claims = self.claims_read();
         if claims.iter().all(|claim| claim.sending) {
@@ -776,7 +781,11 @@ impl Engine {
             if owing.unread(&claim.drive) {
                 continue;
             }
+            let of = unrecorded(&claim.key, &claim.recipient);
             if stands(claim, &owing) {
+                if !self.store.tried_again().due(&of, self.host.now()) {
+                    continue;
+                }
                 let recorded = self.hand_over(
                     std::slice::from_ref(&claim.key),
                     &claim.recipient,
@@ -787,24 +796,34 @@ impl Engine {
                 if let Some(Err(why)) = recorded.first() {
                     self.host
                         .log(&format!("a claim answered sent was not recorded: {why}"));
+                    self.store.tried_again().refused(&of, self.host.now());
                     continue;
                 }
             }
+            self.store.tried_again().over(&of);
             let_go.push(claim.which());
         }
         self.release_claims(&let_go);
     }
 }
 
+/// What the hand-over by notice of the delivery under `key` to `recipient`
+/// is called while a store refuses its record.
+fn unrecorded(key: &str, recipient: &str) -> String {
+    format!("{key}\n{recipient}")
+}
+
 /// How many times a write of a recipient's notices reads again where its
 /// version moved.
 const TRIES: usize = 8;
 
-/// The times of a recipient's notices, a document of the host's own
+/// The times of a recipient's notices, which this process keeps in its
+/// memory alone, as [`crate::machine::computer::Documents`] holds them: no
+/// store has an event of them, so after a restart one notice may come twice
 /// (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
 impl Engine {
-    /// The times of `recipient`'s notices as the host's document holds
-    /// them; none where it holds none.
+    /// The times of `recipient`'s notices as this process keeps them; none
+    /// where it keeps none.
     pub(crate) fn notice_times(&self, recipient: &str) -> Option<NoticeTimes> {
         match self.store.read_host(&notices_key(recipient))?.document {
             HostDocument::Notices(times) => Some(times),
@@ -889,7 +908,7 @@ impl Engine {
     }
 }
 
-/// The host's document of the times of `recipient`'s notices.
+/// The key of the times of `recipient`'s notices.
 fn notices_key(recipient: &str) -> HostKey {
     HostKey::Notices {
         recipient: recipient.to_string(),

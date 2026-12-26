@@ -40,6 +40,10 @@ pub struct FakePlace {
     /// The gate each readiness waits at, where a test set one, before it
     /// logs anything or runs a step.
     ready_gate: Mutex<Option<Gate>>,
+    /// The gate each removal waits at, where a test set one.
+    remove_gate: Mutex<Option<Gate>>,
+    /// The gate each make of a worktree waits at.
+    make_gate: Mutex<Option<Gate>>,
     pub log: Log,
 }
 
@@ -74,6 +78,8 @@ impl FakePlace {
             git,
             state: Mutex::default(),
             ready_gate: Mutex::default(),
+            remove_gate: Mutex::default(),
+            make_gate: Mutex::default(),
             log: Log::default(),
         }
     }
@@ -84,6 +90,22 @@ impl FakePlace {
     pub fn hold_readiness(&self) -> Gate {
         let gate = Gate::default();
         *lock(&self.ready_gate) = Some(gate.clone());
+        gate
+    }
+
+    /// Each make of a worktree from now on waits at a gate until the test
+    /// opens it, once it is logged; it answers the gate.
+    pub fn hold_makes(&self) -> Gate {
+        let gate = Gate::default();
+        *lock(&self.make_gate) = Some(gate.clone());
+        gate
+    }
+
+    /// Each removal of a place from now on waits at a gate until the test
+    /// opens it, once it is logged; it answers the gate.
+    pub fn hold_removals(&self) -> Gate {
+        let gate = Gate::default();
+        *lock(&self.remove_gate) = Some(gate.clone());
         gate
     }
 
@@ -170,17 +192,6 @@ impl FakePlace {
         state.worktrees.contains_key(location) || state.checkouts.contains_key(location)
     }
 
-    /// Whether anything stands at `location` or under it: a place, a
-    /// checkout or what no make put there.
-    pub fn stands(&self, location: &str) -> bool {
-        let state = lock(&self.state);
-        let under = format!("{location}/");
-        let at = |held: &str| held == location || held.starts_with(&under);
-        state.worktrees.keys().any(|held| at(held))
-            || state.checkouts.keys().any(|held| at(held))
-            || state.occupied.iter().any(|held| at(held))
-    }
-
     /// The revision the checkout at `location` stands at, none where no
     /// checkout stands there.
     pub fn checkout(&self, location: &str) -> Option<Revision> {
@@ -220,6 +231,26 @@ impl FakePlace {
 }
 
 impl Place for FakePlace {
+    /// Whether anything stands at `location` or under it: a place, a
+    /// checkout or what no make put there.
+    fn stands(&self, location: &str) -> bool {
+        let state = lock(&self.state);
+        let under = format!("{location}/");
+        let at = |held: &str| held == location || held.starts_with(&under);
+        state.worktrees.keys().any(|held| at(held))
+            || state.checkouts.keys().any(|held| at(held))
+            || state.occupied.iter().any(|held| at(held))
+    }
+
+    fn cut_off(&self, place: &PlaceRef) -> Option<String> {
+        match self.read(place) {
+            PlaceRead::Live { holds, .. } if holds.lock.as_deref() == Some("initializing") => {
+                Some("a make was cut off there".into())
+            }
+            _ => None,
+        }
+    }
+
     fn location(&self, repository: &str, place: &str) -> Result<String, String> {
         let state = lock(&self.state);
         match &state.unlocated {
@@ -242,6 +273,10 @@ impl Place for FakePlace {
     ) -> MakeOutcome {
         self.log
             .push(format!("make {repository} {revision} {branch} {location}"));
+        let gate = lock(&self.make_gate).clone();
+        if let Some(gate) = gate {
+            gate.pass();
+        }
         let mut state = lock(&self.state);
         if let Some(reason) = &state.refusal {
             return MakeOutcome::Refused {
@@ -277,9 +312,14 @@ impl Place for FakePlace {
         if state.worktrees.contains_key(location) || state.occupied.contains(location) {
             return TakenUp::LocationExists;
         }
-        state
-            .worktrees
-            .insert(location.into(), (repository.into(), branch.into()));
+        // As git does, a branch that a worktree stands on is on no other.
+        let on = (repository.to_string(), branch.to_string());
+        if let Some((at, _)) = state.worktrees.iter().find(|(_, held)| **held == on) {
+            return TakenUp::Refused {
+                reason: format!("'{branch}' is already used by worktree at '{at}'"),
+            };
+        }
+        state.worktrees.insert(location.into(), on);
         TakenUp::Made
     }
 
@@ -345,11 +385,23 @@ impl Place for FakePlace {
 
     fn remove(&self, place: &PlaceRef) -> Removed {
         self.log.push(format!("remove {}", place.location));
+        let gate = lock(&self.remove_gate).clone();
+        if let Some(gate) = gate {
+            gate.pass();
+        }
         let mut state = lock(&self.state);
         if let Some((step, words)) = state.teardown.get(&place.location) {
             return Removed::Refused {
                 step: step.clone(),
                 words: words.clone(),
+            };
+        }
+        // Git keeps a worktree that is locked.
+        let lock = state.holds.get(&place.location);
+        if let Some(lock) = lock.and_then(|holds| holds.lock.clone()) {
+            return Removed::Refused {
+                step: "remove".into(),
+                words: format!("{} is locked: {lock}", place.location),
             };
         }
         state.worktrees.remove(&place.location);
@@ -380,6 +432,14 @@ impl Place for FakePlace {
         }
         self.git.delete_branch(repository, branch);
         BranchRemoved::Removed
+    }
+
+    fn unmerged_head(&self, repository: &str, branch: &str, base: &str) -> Option<Revision> {
+        self.log
+            .push(format!("unmerged_head {repository} {branch} {base}"));
+        let head = self.git.branch_head(repository, branch)?;
+        let lacking = self.git.lacking(repository, branch, base);
+        (!lacking.is_empty()).then_some(head)
     }
 
     fn make_checkouts(&self, location: &str, checkouts: &[Checkout]) -> MakeOutcome {

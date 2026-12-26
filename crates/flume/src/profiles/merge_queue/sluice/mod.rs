@@ -201,12 +201,14 @@ use crate::git::Reader;
 use crate::line::{Bounds, Until};
 use crate::shell;
 use crate::version::Version;
+use flume_seams::doors;
+use flume_seams::limits::EntryId;
 use flume_seams::{
     BaseLives, BaseRevision, BranchClosed, BranchHold, BranchOpened, Confirmed, Contester,
     CopiesRead, Forecast, Inbox, LandsOn, LastRead, MergeQueue, Owed, PassedOver, PlaceRef,
     ReadAcross, ReadyStep, RemoteCopy, RepositoryRead, RequestRead, Revision, Seconds, Stepped,
-    Submission, SubmissionOutcome, SubmissionRead, SubmissionState, SubmitHead, Submitted,
-    WorktreeClaimed, WorktreeReleased,
+    Submission, SubmissionOf, SubmissionOutcome, SubmissionRead, SubmissionState, SubmitHead,
+    Submitted, WorktreeClaimed, WorktreeReleased,
 };
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -861,7 +863,10 @@ fn forecast_of(
                 .filter_map(Value::as_str)
                 .map(str::to_string)
                 .collect();
-            let entries = contesters(conflict);
+            let entries = match contesters(conflict) {
+                Ok(entries) => entries,
+                Err(reason) => return Forecast::CouldNotRead { reason },
+            };
             let with: Vec<String> = entries.iter().map(Contester::named).collect();
             let met = if with.is_empty() {
                 base.to_string()
@@ -943,7 +948,11 @@ fn newest_read(branch: &str, newest: Option<Value>, status: &Value) -> Submissio
     let Some(record) = newest else {
         return SubmissionRead::None;
     };
-    match (id(&record), state(&record)) {
+    let found = id(&record);
+    if let Some(Err(reason)) = found.as_ref().map(|id| EntryId::id("sluice", id)) {
+        return SubmissionRead::CouldNotRead { reason };
+    }
+    match (found, state(&record)) {
         (Some(id), Ok(state)) => SubmissionRead::Found {
             submission: Submission {
                 branch_hold: hold_of(status, &id).filter(|_| state == SubmissionState::Waiting),
@@ -1029,7 +1038,7 @@ fn request(record: &Value) -> Option<String> {
     }
     let from = record.get("from").and_then(|from| text(from, "worktree"))?;
     let number = from.strip_prefix("pull/")?;
-    number.parse::<u64>().is_ok().then(|| number.to_string())
+    number.parse::<u64>().ok().map(|number| number.to_string())
 }
 
 /// The head a record's submission was made at, none where it gives none.
@@ -1130,22 +1139,20 @@ fn contested(record: &Value) -> Vec<String> {
 /// itself. A record, a forecast and a submit's decided answer read them
 /// alike
 /// (a-conflict-names-what-is-contested-and-every-entry-it-is-contested-with).
-fn contesters(conflict: &Value) -> Vec<Contester> {
-    conflict
-        .get("with")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| {
-            Some(Contester {
-                id: id(entry)?,
-                from: entry
-                    .get("from")
-                    .and_then(|from| text(from, "head").or_else(|| text(from, "worktree")))
-                    .unwrap_or_default(),
-            })
-        })
-        .collect()
+/// They are all of them or none is read: an id that no event could hold, or
+/// more entries than one holds, is why the conflict was not read.
+fn contesters(conflict: &Value) -> Result<Vec<Contester>, String> {
+    const CALL: &str = "sluice's conflict";
+    let with = conflict.get("with").and_then(Value::as_array);
+    let mut entries = vec![];
+    for entry in with.into_iter().flatten() {
+        let Some(id) = id(entry) else { continue };
+        let from = entry
+            .get("from")
+            .and_then(|from| text(from, "head").or_else(|| text(from, "worktree")));
+        entries.push(doors::entry(CALL, &id, from.as_deref())?);
+    }
+    doors::entries(CALL, entries)
 }
 
 /// The entries a conflict record conflicts with, each by its id and
@@ -1224,7 +1231,11 @@ fn state(record: &Value) -> Result<SubmissionState, String> {
                 .and_then(|tested| text(tested, "on"))
                 .map(Revision::new),
             words: said(record),
-            with: record.get("conflict").map(contesters).unwrap_or_default(),
+            with: record
+                .get("conflict")
+                .map(contesters)
+                .transpose()?
+                .unwrap_or_default(),
         },
         "withdrawn" => SubmissionState::Withdrawn,
         // 152: held, the forge having refused its landing.
@@ -1256,7 +1267,8 @@ fn branch_table<'a>(policy: &'a toml::Table, base: &str) -> Option<&'a toml::Tab
 }
 
 /// The policy at the base's revision: the local base's, else a remote's
-/// tracking copy's; none where neither holds one. Read in flume's own
+/// tracking copy's; none where neither holds one, and refused where one of
+/// them stands and cannot be read. Read in flume's own
 /// process, with no git process (flumes-reads-start-no-git-process).
 fn policy(repository: &str, base: &str) -> Result<Option<toml::Table>, String> {
     let reader = Reader::at(repository);
@@ -1268,7 +1280,7 @@ fn policy(repository: &str, base: &str) -> Result<Option<toml::Table>, String> {
             .map(|remote| format!("refs/remotes/{remote}/{base}")),
     );
     for revision in revisions {
-        if reader.commit(&revision).is_err() {
+        if reader.reference(&revision)?.is_none() {
             continue;
         }
         if let Some(text) = reader.file(&revision, POLICY)? {
@@ -1402,7 +1414,9 @@ impl Sluice {
     /// merge it by itself, as its hello names it, or refuses it, its
     /// `claimed` refusal among them, in sluice's words; a request held, the
     /// entry it took in, or the entry with the outcome sluice decided as it
-    /// took it in; a take's entry read as [`as_taken`] reads it. It starts
+    /// took it in; a take's entry, which has no `asked` head, read as
+    /// [`as_taken`] reads it. An entry of another commit than `asked` is
+    /// answered as another. It starts
     /// no sluice command (a-worktree-names-its-one-submitter).
     fn submitted(
         &self,
@@ -1410,7 +1424,7 @@ impl Sluice {
         ask: &Value,
         branch: &str,
         target: &str,
-        taken: bool,
+        asked: Option<&Revision>,
     ) -> Submitted {
         let args = ["submit"];
         let host = match self.host() {
@@ -1448,9 +1462,9 @@ impl Sluice {
                 reason: words(&args, &stdout, &stderr),
             };
         };
-        let entry = match taken {
-            true => as_taken(entry),
-            false => entry,
+        let entry = match asked {
+            None => as_taken(entry),
+            Some(_) => entry,
         };
         // On a base that takes pull requests, sluice answers the request
         // it opened or updated and no entry where intake has not taken it
@@ -1470,6 +1484,13 @@ impl Sluice {
                 },
             };
         };
+        // sluice may have taken the work in under it, and nothing can ask
+        // after it, so the caller hears that it is not known.
+        if let Err(why) = EntryId::id("sluice submit", &id) {
+            return Submitted::Refused {
+                reason: format!("what came of the submit is not known: {why}"),
+            };
+        }
         let state = match entry.get("state") {
             Some(_) => match state(&entry) {
                 Ok(state) => state,
@@ -1477,16 +1498,25 @@ impl Sluice {
             },
             None => SubmissionState::Waiting,
         };
+        // The commit that the submission sluice names has, which is another
+        // than the one asked for where the submission's number was used
+        // before. An earlier sluice says none.
+        let holds = text(&entry, "head_revision").map(Revision::new);
+        let another = asked.is_some_and(|asked| holds.as_ref().is_some_and(|of| of != asked));
+        // The entry's id is sluice's, whichever entry it gives back.
         let submission = Submission {
             id,
             branch: branch.into(),
             target: target.into(),
             state,
             request: request(&entry),
-            head: head(&entry),
+            head: holds.or_else(|| head(&entry)),
             priority: priority(&entry),
             branch_hold: None,
         };
+        if another {
+            return Submitted::Another { submission };
+        }
         if !matches!(
             submission.state,
             SubmissionState::Landed { .. }
@@ -1511,7 +1541,13 @@ impl Sluice {
 }
 
 impl MergeQueue for Sluice {
-    fn submit(&self, place: &PlaceRef, head: &SubmitHead, priority: i64) -> Submitted {
+    fn submit(
+        &self,
+        place: &PlaceRef,
+        of: &SubmissionOf,
+        head: &SubmitHead,
+        priority: i64,
+    ) -> Submitted {
         // A base place's branch is submitted by name from the repository,
         // which holds no worktree of it, and every other place from its
         // worktree (a-submission-by-name-is-the-branchs-own-work).
@@ -1526,12 +1562,22 @@ impl MergeQueue for Sluice {
                 Some(branch),
                 &place.drive,
                 priority,
+                Some(of),
             ),
-            SubmitHead::Worktree { .. } => {
-                ask::submit(&place.location, &place.base, None, &place.drive, priority)
-            }
+            SubmitHead::Worktree { .. } => ask::submit(
+                &place.location,
+                &place.base,
+                None,
+                &place.drive,
+                priority,
+                Some(of),
+            ),
         };
-        self.submitted(place, &ask, &place.branch, &place.base, false)
+        let asked = match head {
+            SubmitHead::Worktree { head } => head,
+            SubmitHead::Branch { revision, .. } => revision,
+        };
+        self.submitted(place, &ask, &place.branch, &place.base, Some(asked))
     }
 
     fn checks(&self, place: &PlaceRef) -> String {
@@ -1552,8 +1598,9 @@ impl MergeQueue for Sluice {
             Some(&place.base),
             &place.drive,
             priority,
+            None,
         );
-        self.submitted(place, &ask, &place.base, &place.branch, true)
+        self.submitted(place, &ask, &place.base, &place.branch, None)
     }
 
     fn claim_worktree(&self, place: &PlaceRef) -> WorktreeClaimed {
@@ -1750,11 +1797,15 @@ impl MergeQueue for Sluice {
                 )),
             };
             let handed = match id(record) {
-                Some(submission) => reading.map(|outcome| Owed {
-                    submission,
-                    outcome,
-                    key: owed(record),
-                }),
+                Some(submission) => {
+                    EntryId::id("sluice", &submission)
+                        .and(reading)
+                        .map(|outcome| Owed {
+                            submission,
+                            outcome,
+                            key: owed(record),
+                        })
+                }
                 None => Err(format!("sluice gave an outcome with no id: {record}")),
             };
             match handed {
@@ -2047,6 +2098,8 @@ fn gone(branch: &str, stdout: &str, stderr: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flume_fakes::a_submission;
+    use flume_seams::LaunchedBy;
 
     /// merge-queue-profile's "Where each base lives, with no call": in a
     /// clone whose `origin` counts each `upload-pack`, with the profile's
@@ -2083,6 +2136,17 @@ mod tests {
         );
         assert_eq!(seam.base_lives(&clone, "local"), BaseLives::Local);
         assert_eq!(seam.base_lives(&clone, "trial"), BaseLives::Unlanded);
+        assert_eq!(
+            seam.base_lives(&clone, "gone"),
+            BaseLives::Unlanded,
+            "a base with no ref left"
+        );
+        let torn = at.join(".git/refs/heads/torn");
+        std::fs::write(torn, format!("{}\n", "1".repeat(40))).expect("a torn ref");
+        assert!(
+            matches!(seam.base_lives(&clone, "torn"), BaseLives::Refused { .. }),
+            "a base whose ref stands and cannot be read"
+        );
         assert!(!counter.exists(), "origin answered a call");
         assert_eq!(
             answers.ran.lock().expect("the calls").clone(),
@@ -2335,7 +2399,102 @@ mod tests {
             "priority": 0,
             "no_wait": true,
             "json": true,
+            "launch": {
+                "launch_id": null,
+                "place_id": a_submission().place,
+                "lease_number": null,
+                "launch_event_number": null,
+                "submission_number": 1,
+            },
         })
+    }
+
+    /// merge-queue-profile's "By hand, under a lease, and a take".
+    #[test]
+    fn a_submit_names_whose_submission_it_is_and_a_take_none() {
+        let (seam, host, _) = StandInHost::new(Some("0.122.0"), answers_each);
+        let place = host.place();
+        let by_name = SubmitHead::Branch {
+            branch: "train/a".into(),
+            revision: Revision::new("aaa111"),
+        };
+        let of = |launch, number| SubmissionOf {
+            launch,
+            number,
+            ..a_submission()
+        };
+        let caller = |launch: Option<&str>| LaunchedBy::Caller {
+            launch: launch.map(String::from),
+        };
+        let lease = LaunchedBy::Lease {
+            launch: "launch-a".into(),
+            number: 3,
+        };
+        seam.submit(&place, &of(caller(None), 1), &from_its_worktree(), 0);
+        seam.submit(
+            &place,
+            &of(caller(Some("unit-7")), 2),
+            &from_its_worktree(),
+            0,
+        );
+        seam.submit(&place, &of(lease, 4), &by_name, 0);
+        seam.take(&place, &Revision::new("bbb222"), 0);
+        let named = |launch: Option<&str>, lease: Option<i64>, number: u32| {
+            Some(serde_json::json!({
+                "launch_id": launch,
+                "place_id": a_submission().place,
+                "lease_number": lease,
+                "launch_event_number": null,
+                "submission_number": number,
+            }))
+        };
+        let asked: Vec<Option<Value>> = host
+            .asks()
+            .iter()
+            .map(|ask| ask.get("launch").cloned())
+            .collect();
+        assert_eq!(
+            asked,
+            [
+                named(None, None, 1),
+                named(Some("unit-7"), None, 2),
+                named(Some("launch-a"), Some(3), 4),
+                None,
+            ]
+        );
+    }
+
+    /// merge-queue-profile's "The entry that the answer names".
+    #[test]
+    fn a_submit_follows_the_entry_that_the_answer_names() {
+        const EARLIER: &str = r#"{"id":4,"submission_id":"s-earlier","head_revision":"aaa111","branch":"main","ahead":[],"already_submitted":true}"#;
+        const ANOTHER: &str = r#"{"id":4,"submission_id":"s-earlier","head_revision":"bbb222","branch":"main","ahead":[]}"#;
+        const NEITHER: &str = r#"{"id":4,"branch":"main","ahead":[]}"#;
+        for (entry, head, other) in [
+            (EARLIER, Some("aaa111"), false),
+            (ANOTHER, Some("bbb222"), true),
+            (NEITHER, None, false),
+        ] {
+            let (seam, host, _) = StandInHost::answering(
+                Some("0.122.0"),
+                std::sync::Arc::new(move |_: &Value| Some(submitted_lines(entry, 0))),
+            );
+            let place = host.place();
+            let (submission, another) =
+                match seam.submit(&place, &a_submission(), &from_its_worktree(), 0) {
+                    Submitted::Submitted { submission } => (submission, false),
+                    Submitted::Another { submission } => (submission, true),
+                    answered => panic!("the submit was answered {answered:?}"),
+                };
+            assert_eq!(submission.id, "4", "the entry followed");
+            assert_eq!(submission.head, head.map(Revision::new));
+            assert_eq!(another, other, "whether it has another commit");
+            // A take asks for no number, so none was used before.
+            assert!(matches!(
+                seam.take(&place, &Revision::new("ccc333"), 0),
+                Submitted::Submitted { submission } if submission.id == "4"
+            ));
+        }
     }
 
     /// merge-queue-profile's "Three submits".
@@ -2347,8 +2506,8 @@ mod tests {
             branch: "train/a".into(),
             revision: Revision::new("aaa111"),
         };
-        seam.submit(&place, &from_its_worktree(), 5);
-        seam.submit(&place, &by_name, 0);
+        seam.submit(&place, &a_submission(), &from_its_worktree(), 5);
+        seam.submit(&place, &a_submission(), &by_name, 0);
         seam.take(&place, &Revision::new("bbb222"), -3);
         let named: Vec<Value> = host
             .asks()
@@ -2482,7 +2641,7 @@ mod tests {
         };
         for head in [from_its_worktree(), by_name] {
             assert_eq!(
-                seam.submit(&place, &head, 0),
+                seam.submit(&place, &a_submission(), &head, 0),
                 Submitted::Refused {
                     reason: "sluice 0.95.1 is too old to be handed this work; flume needs sluice 0.114.0 or later, the first release that takes a submission's drive".into(),
                 },
@@ -2506,7 +2665,8 @@ mod tests {
         ];
         for (version, said) in named {
             let (seam, host, ran) = StandInHost::new(version, answers_each);
-            let Submitted::Refused { reason } = seam.submit(&host.place(), &from_its_worktree(), 0)
+            let Submitted::Refused { reason } =
+                seam.submit(&host.place(), &a_submission(), &from_its_worktree(), 0)
             else {
                 panic!("{version:?} was handed the work");
             };
@@ -2528,7 +2688,8 @@ mod tests {
     fn a_sluice_that_takes_no_drive_is_handed_no_work() {
         for version in ["0.97.0", "0.113.0", "0.0.0", "0.114.0-rc.1"] {
             let (seam, host, ran) = StandInHost::new(Some(version), answers_each);
-            let Submitted::Refused { reason } = seam.submit(&host.place(), &from_its_worktree(), 0)
+            let Submitted::Refused { reason } =
+                seam.submit(&host.place(), &a_submission(), &from_its_worktree(), 0)
             else {
                 panic!("{version} was handed the work");
             };
@@ -2551,7 +2712,8 @@ mod tests {
         for version in ["0.114.0", "0.122.0", "0.122.0-bolt.a-bolt.1", "1.0.0"] {
             let (seam, host, ran) = StandInHost::new(Some(version), answers_each);
             let place = host.place();
-            let Submitted::Submitted { submission } = seam.submit(&place, &from_its_worktree(), 0)
+            let Submitted::Submitted { submission } =
+                seam.submit(&place, &a_submission(), &from_its_worktree(), 0)
             else {
                 panic!("{version} was handed no work");
             };
@@ -2578,7 +2740,7 @@ mod tests {
         for place in [attached, host.place()] {
             assert!(
                 matches!(
-                    seam.submit(&place, &from_its_worktree(), 0),
+                    seam.submit(&place, &a_submission(), &from_its_worktree(), 0),
                     Submitted::Submitted { .. }
                 ),
                 "{place:?}"
@@ -2622,7 +2784,8 @@ mod tests {
             submitted_lines(&format!("{document}\n"), 7)
         }
         let (seam, host, _) = StandInHost::new(Some("0.122.0"), claimed);
-        let Submitted::Refused { reason } = seam.submit(&host.place(), &from_its_worktree(), 0)
+        let Submitted::Refused { reason } =
+            seam.submit(&host.place(), &a_submission(), &from_its_worktree(), 0)
         else {
             panic!("a claimed submit was taken");
         };
@@ -2905,6 +3068,30 @@ mod tests {
                 "would conflict: README.md, src/lib.rs with #7 (unit/x), #9 (unit/y)\n\n"
             ),
             "{words}"
+        );
+    }
+
+    /// The entries of a conflict decide, so they are read all of them or not
+    /// at all, and an id that no event holds is no entry's.
+    #[test]
+    fn a_conflicts_entries_are_read_whole_or_not_at_all() {
+        let entry = |id: Value| serde_json::json!({"id": id, "from": {"head": "unit/x"}});
+        let with = |entries: Vec<Value>| serde_json::json!({ "with": entries });
+        let many = |count: u32| with((0..count).map(|id| entry(id.into())).collect());
+        assert_eq!(contesters(&many(500)).map(|with| with.len()), Ok(500));
+        let unread = contesters(&many(501)).expect_err("too many");
+        assert!(unread.contains("not read"), "{unread}");
+        for id in ["e".repeat(65), "/start".into(), String::new()] {
+            let unread = contesters(&with(vec![entry(1.into()), entry(id.into())]));
+            assert!(unread.is_err_and(|why| why.contains("an id")));
+        }
+        let record = serde_json::json!({
+            "id": "e".repeat(65), "state": "waiting", "branch": "main",
+        });
+        let read = newest_read("unit/x", Some(record), &Value::Null);
+        assert!(
+            matches!(read, SubmissionRead::CouldNotRead { .. }),
+            "{read:?}"
         );
     }
 
@@ -3661,7 +3848,7 @@ mod tests {
                 seam.read_submissions(&place.repository, &["fix/one"]);
             }),
             ("submit", |seam, place| {
-                seam.submit(place, &from_its_worktree(), 0);
+                seam.submit(place, &a_submission(), &from_its_worktree(), 0);
             }),
             ("claim", |seam, place| {
                 seam.claim_worktree(place);

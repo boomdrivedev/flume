@@ -198,7 +198,7 @@ impl std::fmt::Display for BaseCount {
 /// stage's state as a word, the agent the stage runs if one is live, the
 /// count of the places on its base, and the short form of the place's
 /// line, `code 1/2 · run 1 · tasks 2/5 · working`, which a terminal shows
-/// beside the agent; none in clues written before.
+/// beside the agent.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Clues {
     pub stage: String,
@@ -225,7 +225,7 @@ pub enum Shown {
 /// live agent, and what holds the places of its repository on its base;
 /// none when it holds none; and each thing that holds the places of its
 /// repository on its base, one for each of the terminal's sessions that
-/// has one, none when it holds none and in an answer written before.
+/// has one, none when it holds none.
 /// Status gives them. The settle alone shows the clues, and a plugin of
 /// the terminal's copies none.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -816,8 +816,18 @@ pub trait Terminal: Send + Sync {
     }
 
     /// The session the calling command runs in, as the terminal names
-    /// it, a launch's default recipient; none when it names none.
-    fn session(&self) -> Option<String>;
+    /// it, a launch's default recipient; none when it names none. Or why
+    /// the terminal could not keep what that name stands for.
+    fn session(&self) -> Result<Option<String>, String>;
+
+    /// The session `named`, as a person types it or a setting gives it, by
+    /// the one address that flume keeps, compares and delivers to, which
+    /// holds no path; none when `named` is no address of this terminal's.
+    /// Or why the terminal could not keep what the address stands for.
+    fn address(&self, named: &str) -> Result<Option<String>, String> {
+        let _ = named;
+        Ok(None)
+    }
 
     /// The part named `session`, the terminal's own when none, shown to
     /// a person in `view`: a terminal view answers a command or a
@@ -1027,8 +1037,8 @@ mod tests {
         fn setup(&self) -> Vec<String> {
             vec![]
         }
-        fn session(&self) -> Option<String> {
-            None
+        fn session(&self) -> Result<Option<String>, String> {
+            Ok(None)
         }
         fn attach(&self, _: Option<&str>, _: crate::View) -> Attached {
             Attached::Shown

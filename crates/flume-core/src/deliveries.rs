@@ -1,9 +1,10 @@
 //! flume's deliveries as events of its stores: each delivery of an end or
-//! a message, each hand-over, each confirm and each known name is an event
-//! of version 4 of flume's store, in the store of the drive of its place,
-//! and a message's in the store of `local`; a delivery's number is its
-//! place in its store's settled order, and a recipient holds one position
-//! in each store. The host keeps no document of deliveries
+//! a message, each hand-over, each confirm and each known name is one of
+//! weir's events, which flume commits as version 4's. Those of an end are
+//! in the store of the drive of its place. A message to an agent or a role
+//! is a delivery of flume's store of the host, never of a drive's. A
+//! delivery's number is its place in its store's settled order, and a
+//! recipient holds one position in each store. The host keeps no document of deliveries
 //! (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it,
 //! a-reader-keeps-its-own-position). weir's crate spells and reads each
 //! event and answers every call over a store's numbered events; flume
@@ -19,6 +20,7 @@
 use crate::answer::and_list;
 use crate::batch::of_an_over;
 use crate::ends::notice;
+use crate::machine::words::{clean, Known};
 use crate::{lock, Answer, Engine, KeyConfirmed};
 use chrono::{DateTime, SecondsFormat, Utc};
 use flume_seams::{
@@ -60,20 +62,32 @@ pub fn seconds(time: &str) -> Option<Seconds> {
 }
 
 /// One store's delivery events as they were read: each event of
-/// version 4 its host's copy committed, in the store's settled order, each
-/// with its number there, and the last number read, 0 where it gave none
-/// (a-reader-keeps-its-own-position).
+/// version 4 that this computer's own copy committed, in the order in which
+/// it committed them, each with its number, and the number up to which that
+/// order is settled, 0 where nothing is
+/// (a-reader-keeps-its-own-position). An event past it waits for the cloud,
+/// which can give it a higher number, so each read reads those again.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StoreEvents {
     pub events: Vec<Numbered>,
-    pub last: u64,
+    pub settled: u64,
 }
 
 impl StoreEvents {
+    /// The events whose order is settled.
+    pub fn settled(&self) -> &[Numbered] {
+        settled(&self.events, self.settled)
+    }
+
     /// Whether a delivery under `key` is among the events.
     pub fn holds(&self, key: &str) -> bool {
         holds(&self.events, key)
     }
+}
+
+/// Those of `events` that are numbered up to `last`.
+fn settled(events: &[Numbered], last: u64) -> &[Numbered] {
+    &events[..events.partition_point(|numbered| numbered.number.get() <= last)]
 }
 
 /// Whether `events` hold a delivery under `key`.
@@ -85,14 +99,18 @@ fn holds(events: &[Numbered], key: &str) -> bool {
 
 /// `added`, the events one of weir's calls gave, after `events`, each
 /// numbered past the last, so a later call of the same act reads them
-/// before the store numbers them.
+/// before the store numbers them. They are this computer's, as each event
+/// read is.
 fn append(events: &mut Vec<Numbered>, added: &[weir_delivery::Event]) {
+    let last = events.last();
+    let writer = last.map_or(String::new(), |numbered| numbered.writer.clone());
     let mut next = events.last().map_or(0, |numbered| numbered.number.get());
     for event in added {
         next += 1;
         if let Ok(number) = weir_delivery::Number::new(next) {
             events.push(Numbered {
                 number,
+                writer: writer.clone(),
                 event: event.clone(),
             });
         }
@@ -120,7 +138,7 @@ impl weir_delivery::Store for DriveDeliveries {
     type Error = String;
 
     fn read(&self) -> Result<Vec<Numbered>, String> {
-        self.store.deliveries(0)
+        Ok(self.store.deliveries(0)?.events)
     }
 
     fn add(&mut self, events: &[weir_delivery::Event]) -> Result<(), String> {
@@ -289,10 +307,11 @@ impl DeliveriesRead {
         self.read_after(drives, drive, &store, held)
     }
 
-    /// The events of `store`, an opening of `drive`'s store, read after
-    /// `held`, its reading so far. The reading is kept where the opening is
-    /// still the drive's, and never in place of a newer one, which it then
-    /// joins.
+    /// The events of `store`, an opening of `drive`'s store: the settled
+    /// ones of `held`, its reading so far, with each after them read now.
+    /// The reading is kept where the opening is still the drive's, and never
+    /// in place of one that another task made meanwhile: that one is read
+    /// on from.
     fn read_after(
         &self,
         drives: &dyn DriveStores,
@@ -300,25 +319,26 @@ impl DeliveriesRead {
         store: &Arc<dyn DriveStore>,
         mut held: Option<Arc<StoreEvents>>,
     ) -> Result<Arc<StoreEvents>, String> {
-        let after = held.as_ref().map_or(0, |held| held.last);
-        let given = store.deliveries(after).map_err(|why| {
-            format!(
-                "the deliveries of {} could not be read: {why}",
-                store_named(drive, store.id())
-            )
-        })?;
         loop {
-            let (before, last) = held
-                .as_ref()
-                .map_or((&[][..], 0), |held| (&held.events[..], held.last));
-            let new = &given[given.partition_point(|numbered| numbered.number.get() <= last)..];
-            if let (Some(held), true) = (&held, new.is_empty()) {
-                return Ok(held.clone());
+            let after = held.as_ref().map_or(0, |held| held.settled);
+            let given = store.deliveries(after).map_err(|why| {
+                format!(
+                    "the deliveries of {} could not be read: {why}",
+                    store_named(drive, store.id())
+                )
+            })?;
+            let before = held.as_ref().map_or(&[][..], |held| held.settled());
+            if let Some(held) = &held {
+                let tail = &held.events[before.len()..];
+                if given.settled.max(after) == held.settled && given.events == tail {
+                    return Ok(held.clone());
+                }
             }
-            let read = Arc::new(StoreEvents {
-                events: [before, new].concat(),
-                last: new.last().map_or(last, |numbered| numbered.number.get()),
-            });
+            let read = StoreEvents {
+                events: [before, &given.events[..]].concat(),
+                settled: given.settled.max(after),
+            };
+            let read = Arc::new(read);
             let mut stores = lock(&self.stores);
             if !std::ptr::addr_eq(Arc::as_ptr(store), Arc::as_ptr(&drives.store(drive))) {
                 return Ok(read);
@@ -409,7 +429,7 @@ fn store_owing(
     let mut place: BTreeMap<String, usize> = BTreeMap::new();
     let mut known = BTreeSet::new();
     let mut moves: BTreeMap<String, Vec<Moved>> = BTreeMap::new();
-    for Numbered { number, event } in events {
+    for Numbered { number, event, .. } in events {
         match event {
             weir_delivery::Event::Delivery(delivery) => {
                 let key = delivery.key().to_string();
@@ -560,7 +580,7 @@ pub fn owing(read: &Read, now: Seconds, own: &[String]) -> Owing {
                 continue;
             }
         };
-        owes.lasts.insert(drive.clone(), store.last);
+        owes.lasts.insert(drive.clone(), store.settled);
         owes.known.extend(known);
         for (reader, position) in positions {
             owes.positions.insert((drive.clone(), reader), position);
@@ -606,7 +626,7 @@ pub(crate) fn unconfirmed<'a>(owing: &'a Owing, recipient: &str) -> Vec<&'a EndD
 
 /// Each delivery of [`unconfirmed`] that `recipient` has not read: handed
 /// to it by nothing but notices, since an inbox, a wait, a session's
-/// start and a batch an earlier flume typed whole each gave its words
+/// start and a batch typed whole each gave its words
 /// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
 pub(crate) fn unread<'a>(owing: &'a Owing, recipient: &str) -> Vec<&'a EndDelivery> {
     unconfirmed(owing, recipient)
@@ -729,10 +749,69 @@ pub(crate) struct ToRecord {
     pub delivery: Option<weir_delivery::Delivery>,
 }
 
+/// Whether `held` holds an end with a delivery to record.
+pub(crate) fn owes(held: &HeldState) -> bool {
+    (0..held.ends.len()).any(|at| to_record(held, at).is_some())
+}
+
+/// What [`owed_deliveries`] gives.
+#[derive(Default)]
+pub(crate) struct ToOwe {
+    pub records: Vec<ToRecord>,
+    /// Why weir refused a delivery, each as flume's log says it.
+    pub refused: Vec<String>,
+}
+
+/// The deliveries that the write of `next` records, through weir's `record`
+/// over `store`, the deliveries of the store of its place's drive: one for
+/// each end that [`to_record`] gives, under its key. Its readers are the
+/// end's recipients. Its message is the end's notice as `next` stands but
+/// the way to confirm it, which a start's prompt adds for its recipient
+/// ([`crate::ends::carried_item`]). It stands from the time that the end was
+/// read, for `span`. A key that the store holds records nothing again
+/// (a-delivery-is-recorded-once-per-key-and-never-changes).
+pub(crate) fn owed_deliveries(
+    next: &HeldState,
+    store: &StoreEvents,
+    span: Seconds,
+    known: &Known,
+) -> ToOwe {
+    let mut owed = ToOwe::default();
+    let mut events = None;
+    for at in 0..next.ends.len() {
+        let Some((key, readers)) = to_record(next, at) else {
+            continue;
+        };
+        let events = events.get_or_insert_with(|| store.events.clone());
+        let readers: Vec<&str> = readers.iter().map(String::as_str).collect();
+        let end = &next.ends[at];
+        // The drive's store takes no path of the computer and no secret.
+        let said = clean(&notice(next, &end.of), known).words;
+        match weir_delivery::record(events, &key, &said, &readers, &time(end.read_at), span) {
+            Ok(Recorded::Add(delivery)) => {
+                append(events, &[delivery.clone().into()]);
+                owed.records.push(ToRecord {
+                    at,
+                    key,
+                    delivery: Some(delivery),
+                });
+            }
+            Ok(Recorded::Held { .. }) => owed.records.push(ToRecord {
+                at,
+                key,
+                delivery: None,
+            }),
+            Err(refusal) => owed.refused.push(format!(
+                "an end's delivery was not recorded: {key}: {refusal}"
+            )),
+        }
+    }
+    owed
+}
+
 /// Whether the end `at` of `held` has a delivery to record: an end with
 /// recipients whose delivery the held state does not mark recorded, of a
-/// place that holds a token, but a stall an earlier flume recorded, which
-/// is recorded once a settle has read whom it reaches
+/// place that holds a token, but a stall whose answerer could not be read
 /// (an-ends-delivery-is-committed-with-the-write-that-records-the-end).
 pub(crate) fn to_record(held: &HeldState, at: usize) -> Option<(String, Vec<String>)> {
     let end = &held.ends[at];
@@ -755,10 +834,21 @@ pub(crate) fn to_record(held: &HeldState, at: usize) -> Option<(String, Vec<Stri
 }
 
 impl Engine {
-    /// The readers the host names with storage of their own
+    /// The readers the host names with storage of their own, a terminal's
+    /// session among them by its address
     /// (a-reader-with-storage-of-its-own-is-named-by-the-hosts-configuration).
-    pub(crate) fn readers_with_storage(&self) -> Vec<String> {
-        self.host.readers_with_storage()
+    /// One whose address stands for nothing that could be kept is as it was
+    /// named, and flume's log says why.
+    pub fn readers_with_storage(&self) -> Vec<String> {
+        let named = self.host.readers_with_storage().into_iter();
+        named
+            .map(|reader| {
+                self.addressed(&reader).unwrap_or_else(|why| {
+                    self.log(&format!("host.readers_with_storage names {reader}: {why}"));
+                    reader
+                })
+            })
+            .collect()
     }
 
     /// The store of `drive`'s delivery events, read after the last number
@@ -849,67 +939,6 @@ impl Engine {
             self.log(&why);
         }
         Ok(())
-    }
-
-    /// Whether a write of `held` has a delivery of an end to record: an
-    /// end [`to_record`] gives, of a place whose drive's store speaks the
-    /// version of deliveries.
-    pub(crate) fn owes_deliveries(&self, held: &HeldState) -> bool {
-        (0..held.ends.len()).any(|at| to_record(held, at).is_some())
-            && self.drive_of(&held.place).speaks(DELIVERIES)
-    }
-
-    /// The deliveries the write of `next` records, through weir's `record`
-    /// over the events of the store of its place's drive read again before
-    /// it: one for each end [`to_record`] gives, under its key, its readers
-    /// the end's recipients, its message the end's notice as `next` stands
-    /// but the way to confirm it, which a start's prompt adds for its recipient
-    /// ([`crate::ends::carried_item`]), at the time the end was read, expiring
-    /// the host's span after it; none where the store does not speak the
-    /// version of deliveries. A key the store holds records nothing again
-    /// (a-delivery-is-recorded-once-per-key-and-never-changes). Why where
-    /// the store could not be read.
-    pub(crate) fn end_deliveries(&self, next: &HeldState) -> Result<Vec<ToRecord>, String> {
-        let wanted: Vec<(usize, String, Vec<String>)> = (0..next.ends.len())
-            .filter_map(|at| to_record(next, at).map(|(key, readers)| (at, key, readers)))
-            .collect();
-        if wanted.is_empty() || !self.drive_of(&next.place).speaks(DELIVERIES) {
-            return Ok(vec![]);
-        }
-        let drive = crate::drive::drive_of(&next.place);
-        let mut events = self.read_store(drive)?.events.clone();
-        let span = self.host.ends_expire();
-        let mut recorded = vec![];
-        for (at, key, readers) in wanted {
-            let readers: Vec<&str> = readers.iter().map(String::as_str).collect();
-            let end = &next.ends[at];
-            match weir_delivery::record(
-                &events,
-                &key,
-                &notice(next, &end.of),
-                &readers,
-                &time(end.read_at),
-                span,
-            ) {
-                Ok(Recorded::Add(delivery)) => {
-                    append(&mut events, &[delivery.clone().into()]);
-                    recorded.push(ToRecord {
-                        at,
-                        key,
-                        delivery: Some(delivery),
-                    });
-                }
-                Ok(Recorded::Held { .. }) => recorded.push(ToRecord {
-                    at,
-                    key,
-                    delivery: None,
-                }),
-                Err(refusal) => self.log(&format!(
-                    "an end's delivery was not recorded: {key}: {refusal}"
-                )),
-            }
-        }
-        Ok(recorded)
     }
 
     /// Names in flume's log each delivery of `keys` the store of `drive`
@@ -1272,7 +1301,7 @@ mod tests {
     use crate::{Defaults, Step};
     use flume_fakes::*;
     use flume_seams::{
-        Binding, DriveStore, EndHeld, Host, Over, Phase, PlaceId, Readiness, Settings, StageState,
+        Binding, DriveStore, EndHeld, Host, Over, Phase, PlaceId, Readiness, Settings,
         SubmissionHeld,
     };
     use proptest::prelude::*;
@@ -1280,7 +1309,7 @@ mod tests {
 
     /// The fakes an engine of these tests is built over.
     struct Fakes {
-        store: Arc<FakeStore>,
+        store: Arc<crate::kept::Kept>,
         drives: Arc<FakeDriveStores>,
         local: Arc<FakeDriveStore>,
         host: Arc<FakeHost>,
@@ -1290,9 +1319,10 @@ mod tests {
     /// flume's store.
     fn engine() -> (Engine, Fakes) {
         let host = Arc::new(FakeHost::default());
-        let store = Arc::new(FakeStore::default());
         let local = Arc::new(FakeDriveStore::default());
         let drives = Arc::new(FakeDriveStores::with_local(local.clone()));
+        let kept = crate::kept::Kept::new(FakeStore::default(), drives.clone(), host.clone());
+        let store = Arc::new(kept);
         let engine = built(&store, &drives, &host);
         (
             engine,
@@ -1308,7 +1338,7 @@ mod tests {
     /// An engine over `store`, `drives` and `host`, as a second command's
     /// over the same fakes.
     fn built(
-        store: &Arc<FakeStore>,
+        store: &Arc<crate::kept::Kept>,
         drives: &Arc<FakeDriveStores>,
         host: &Arc<FakeHost>,
     ) -> Engine {
@@ -1324,6 +1354,7 @@ mod tests {
                 send_backs: 2,
             },
         )
+        .with_held_states(store.states())
     }
 
     /// The place `fix--one`, token `0a1b2c3d`, for `ops`, under `id` in
@@ -1358,16 +1389,21 @@ mod tests {
         }
     }
 
-    /// A fix's code end, delivered.
-    fn code() -> EndHeld {
-        end(EndOf::Stage {
-            stage: "code".into(),
-            start: 1,
-            state: StageState::Delivered,
-            quiet_from: None,
-            answered: 0,
-            end: Box::default(),
+    /// The end of a place that was dropped.
+    fn dropped() -> EndHeld {
+        end(EndOf::Over {
+            over: Over::Dropped,
+            words: None,
+            head: None,
         })
+    }
+
+    /// Drops the place, whose write records its end.
+    fn drop_it(held: &mut HeldState) {
+        held.phase = Phase::Over {
+            over: Over::Dropped,
+            kept: None,
+        };
     }
 
     /// Commits to `store` the delivery under `key` for `readers`, as a
@@ -1505,8 +1541,7 @@ mod tests {
         assert!(due(Some(&times), waits, times.at + 10 * MINUTE));
         assert!(due(Some(&times), waits, times.at + 30 * MINUTE));
 
-        // Read by a hand-over an earlier flume recorded by `message`, and
-        // by an inbox: unconfirmed, no longer unread, never due.
+        // Read by a hand-over recorded by `message`, and by an inbox: unconfirmed, no longer unread, never due.
         engine.hand_over(
             std::slice::from_ref(&second),
             "ops",
@@ -1745,6 +1780,55 @@ mod tests {
         );
     }
 
+    #[test]
+    fn an_end_the_cloud_has_not_confirmed_is_handed_over_once() {
+        // With the cloud away, an end of this computer is pending from its
+        // commit; its confirm ends that, and a second confirm writes nothing.
+        // Then the cloud puts another computer's events before both: the end
+        // has a higher number, is the same end, and is pending for nobody
+        // (a-host-acts-only-on-the-deliveries-its-own-copy-of-a-store-committed).
+        let (engine, fakes) = engine();
+        fakes.local.hold_settling();
+        delivered(&fakes.local, &key(1), &["ops"]);
+        let pending = |read: &Owing| -> Vec<(String, u64)> {
+            unconfirmed(read, "ops")
+                .into_iter()
+                .map(|end| (end.key.clone(), end.number))
+                .collect()
+        };
+        assert_eq!(pending(&engine.owing()), [(key(1), 1)]);
+        // A reader with storage of its own waits for the settled order.
+        let settled = |engine: &Engine| match engine.read_after("ops", Some("local"), 0) {
+            Answer::ReadAfter { deliveries, .. } => deliveries.len(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(settled(&engine), 0);
+        assert!(engine.confirm("ops", &[key(1)]).refusal().is_none());
+        assert_eq!(pending(&engine.owing()), []);
+        let held = fakes.local.unsettled().len();
+        assert!(engine.confirm("ops", &[key(1)]).refusal().is_none());
+        engine.owing();
+        assert_eq!(fakes.local.unsettled().len(), held, "the store grew");
+
+        let other = FakeDriveStore::default();
+        delivered(&other, "fix--9/0a1b2c3d/stage/code/1/delivered", &["ops"]);
+        fakes.local.commit_as_another_host(&other.events());
+        assert_eq!(pending(&engine.owing()), []);
+        fakes.local.settle();
+        let read = engine.owing();
+        assert_eq!(pending(&read), []);
+        assert_eq!(read.deliveries.get(&key(1)).map(|end| end.number), Some(2));
+        assert_eq!(settled(&engine), 1);
+
+        // The next end is handed over, whatever number the first had.
+        delivered(&fakes.local, &key(2), &["ops"]);
+        let next: Vec<String> = pending(&engine.owing())
+            .into_iter()
+            .map(|end| end.0)
+            .collect();
+        assert_eq!(next, [key(2)]);
+    }
+
     /// The key of the code end of the fix `n`.
     fn key(n: usize) -> String {
         format!("fix--{n}/0a1b2c3d/stage/code/1/delivered")
@@ -1765,7 +1849,10 @@ mod tests {
     /// The numbers of the events `engine` reads of the store of `local`.
     fn numbers(engine: &Engine) -> Vec<u64> {
         let read = engine.read_store("local").expect("the store read");
-        assert_eq!(read.last, read.events.last().map_or(0, |e| e.number.get()));
+        assert_eq!(
+            read.settled,
+            read.events.last().map_or(0, |e| e.number.get())
+        );
         read.events.iter().map(|e| e.number.get()).collect()
     }
 
@@ -1918,15 +2005,15 @@ mod tests {
     /// live, its ends none.
     fn live(fakes: &Fakes) -> (PlaceId, HeldState) {
         let id = PlaceId::new("/r/places/fix--one");
-        let held = crate::tests::seeded(&fakes.local, document(&id.0, Phase::Live));
+        let held = document(&id.0, Phase::Live);
         fakes.store.put(&id, held.clone());
         (id, held)
     }
 
     #[test]
-    fn an_ends_delivery_is_committed_before_the_write_that_records_it() {
+    fn an_ends_delivery_is_committed_with_the_write_that_records_it() {
         // drive-stores' "An end's delivery is committed with the write that
-        // records the end": the write that records a code end commits its
+        // records the end": the write that records the end of a dropped place commits its
         // `v4.Delivery` under its key before the write lands, and marks the
         // end recorded; where the store refuses it, nothing is written, and
         // the end is recorded with its delivery by the next write that
@@ -1934,29 +2021,31 @@ mod tests {
         // (an-ends-delivery-is-committed-with-the-write-that-records-the-end).
         let (engine, fakes) = engine();
         let (id, held) = live(&fakes);
-        let key = held.place.delivery_key(&code().of).unwrap();
+        let key = held.place.delivery_key(&dropped().of).unwrap();
         fakes
             .local
             .refuse_holding("v4.Delivery", Some("the store is shut"));
         let refused = engine.update(&id, |held| {
-            held.ends.push(code());
+            drop_it(held);
             Step::Write(())
         });
         assert_eq!(refused, None, "a write whose delivery the store refused");
         assert!(fakes.store.held(&id).unwrap().ends.is_empty());
         fakes.local.refuse_holding("v4.Delivery", None);
-        let local = fakes.local.clone();
-        let seen: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
-        let at_write = seen.clone();
-        fakes
-            .store
-            .before_next_write(move || *at_write.lock().unwrap() = delivery_keys(&local));
+        let commits = fakes.local.taken().len();
         let written = engine.update(&id, |held| {
-            held.ends.push(code());
+            drop_it(held);
             Step::Write(())
         });
         assert_eq!(written, Some(()));
-        assert_eq!(*seen.lock().unwrap(), vec![key.clone()], "committed before");
+        let taken = fakes.local.taken().split_off(commits);
+        let names: Vec<_> = taken
+            .iter()
+            .flatten()
+            .map(flume_events::Event::name)
+            .collect();
+        assert_eq!(taken.len(), 1, "one commit: {names:?}");
+        assert_eq!(names, ["v10.PlaceEnded", "v4.Delivery"]);
         let ends = fakes.store.held(&id).unwrap().ends;
         assert_eq!(ends.len(), 1);
         assert!(ends[0].delivery_recorded);
@@ -1973,7 +2062,7 @@ mod tests {
         assert_eq!(logged.len(), 1, "{logged:?}");
         assert!(
             logged[0].starts_with(&format!(
-                "recorded the delivery {key}, numbered 2 in the store of the drive local, of \
+                "recorded the delivery {key}, numbered 6 in the store of the drive local, of \
                  /r/places/fix--one, owed to ops, expiring at "
             )),
             "{logged:?}"
@@ -1983,13 +2072,13 @@ mod tests {
     #[test]
     fn a_write_made_again_commits_one_delivery() {
         // drive-stores' "A write read again after a moved version": a write
-        // that records a code end commits its delivery, finds its version
+        // that records the end of a dropped place commits its delivery, finds its version
         // moved, and is made again; the store holds one `v4.Delivery`
         // under the end's key, and the log names it once
         // (a-delivery-is-recorded-once-per-key-and-never-changes).
         let (engine, fakes) = engine();
         let (id, held) = live(&fakes);
-        let key = held.place.delivery_key(&code().of).unwrap();
+        let key = held.place.delivery_key(&dropped().of).unwrap();
         let (moving, at) = (fakes.store.clone(), id.clone());
         fakes.store.before_next_write(move || {
             let mut moved = moving.held(&at).unwrap();
@@ -1997,9 +2086,7 @@ mod tests {
             moving.put(&at, moved);
         });
         let written = engine.update(&id, |held| {
-            if !held.ends.iter().any(|end| end.same(&code().of)) {
-                held.ends.push(code());
-            }
+            drop_it(held);
             Step::Write(())
         });
         assert_eq!(written, Some(()));
@@ -2021,14 +2108,16 @@ mod tests {
         // one `v4.Delivery` of flume's store of the host, keyed
         // `message/east/planner/<token>`, its one reader the address, none
         // in the store of `local` or of an attached drive, and given with
-        // `host` as the drive of its store; and a store of the host that
+        // `host` as the drive of its store, a path in its words as it was
+        // written, while no event of any drive's store holds them; and a store of the host that
         // speaks no version of deliveries records none, refusing the
         // message and naming `flume_host`
         // (a-message-to-a-roles-address-is-a-delivery-of-flumes-store-of-the-host).
         let (engine, fakes) = engine();
         let attached = fakes.drives.open("east");
+        let words = "the nightly job failed: read /Users/ada/work/spring/night.log";
         let key = engine
-            .record_message("east/planner", Some("ops"), "the nightly job failed")
+            .record_message("east/planner", Some("ops"), words)
             .unwrap();
         assert!(key.starts_with("message/east/planner/"), "{key}");
         assert_eq!(delivery_keys(&fakes.drives.host()), vec![key.clone()]);
@@ -2050,10 +2139,11 @@ mod tests {
         let message = &owes.deliveries[&key];
         assert_eq!(message.drive, HOST_STORE);
         assert_eq!(message.readers, ["east/planner"]);
-        assert_eq!(
-            message.message,
-            "ops messages east/planner:\nthe nightly job failed"
-        );
+        assert_eq!(message.message, format!("ops messages:\n{words}"));
+        for store in [&fakes.local, &attached] {
+            let events = format!("{:?}", store.events());
+            assert!(!events.contains("night.log"), "{events}");
+        }
 
         let (unspoken, fakes) = self::engine();
         fakes.drives.host().speak(&every_version_but(DELIVERIES));
@@ -2296,14 +2386,14 @@ mod tests {
     /// the store of `local`, and that delivery's key.
     fn owed_end(fakes: &Fakes) -> String {
         let id = PlaceId::new("/r/places/fix--one");
-        let mut held = document(&id.0, Phase::Live);
+        let over = flume_seams::Over::Done;
+        let mut held = document(&id.0, Phase::Over { over, kept: None });
         let mut nothing = end(EndOf::Nothing {
             words: "nothing left to do".into(),
-            head: None,
+            head: Some(commit(1)),
         });
         nothing.delivery_recorded = true;
         held.ends = vec![nothing];
-        let held = crate::tests::seeded(&fakes.local, held);
         let key = held.place.delivery_key(&held.ends[0].of).unwrap();
         fakes.store.put(&id, held);
         delivered(&fakes.local, &key, &["ops"]);
@@ -2469,14 +2559,15 @@ mod tests {
             &id.0,
             Phase::Tidied {
                 over: Over::Done,
-                at: 5,
+                at: 1_000_000,
                 pending_for: vec!["ops".into()],
             },
         );
-        let mut held = crate::tests::seeded(&fakes.local, held);
+        let mut held = held;
         let mut done = end(EndOf::Over {
             over: Over::Done,
             words: None,
+            head: None,
         });
         done.delivery_recorded = true;
         held.ends = vec![done];
@@ -2485,15 +2576,17 @@ mod tests {
         delivered(&fakes.local, &key, &["ops"]);
         assert!(engine.confirm("ops", &[key]).refusal().is_none());
         fakes.local.unreadable(Some("the store is shut"));
-        engine.settle_tidied(&id);
+        engine.settle_tidied(&id, &mut crate::Tidied::default());
+        fakes.local.unreadable(None);
         assert!(fakes.store.held(&id).is_some(), "removed while unread");
+        fakes.local.unreadable(Some("the store is shut"));
         let status = crate::EndStatus::of(&held.ends[0], &held.place, &engine.owing());
         assert_eq!(
             (status.delivery, status.pending_for),
             (None, vec!["ops".to_string()])
         );
         fakes.local.unreadable(None);
-        engine.settle_tidied(&id);
+        engine.settle_tidied(&id, &mut crate::Tidied::default());
         assert!(fakes.store.held(&id).is_none(), "kept once read");
     }
 
@@ -2559,6 +2652,7 @@ mod tests {
                 };
                 Numbered {
                     number: weir_delivery::Number::new(last).unwrap(),
+                    writer: "here".into(),
                     event,
                 }
             })
@@ -2575,7 +2669,7 @@ mod tests {
         own: &[String],
     ) -> Vec<ConfirmedBy> {
         let mut by: Vec<ConfirmedBy> = vec![];
-        for Numbered { number, event } in events {
+        for Numbered { number, event, .. } in events {
             let weir_delivery::Event::Confirmation(confirmation) = event else {
                 continue;
             };

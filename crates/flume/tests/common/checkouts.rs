@@ -284,7 +284,7 @@ impl Host {
                 }),
             );
             test(said).await;
-            tasks.stop().await;
+            super::stopped(&tasks).await;
         });
     }
 

@@ -2,7 +2,6 @@
 #![allow(clippy::all, clippy::pedantic, clippy::nursery, missing_docs)]
 ///One tool that the host runs: its name and its version.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-#[serde(deny_unknown_fields)]
 pub struct Tool {
     ///The tool's name: lowercase letters, digits and `-`, a letter or a digit first.
     pub name: ::std::string::String,
@@ -37,7 +36,6 @@ impl ::std::convert::From<::std::string::String> for Version {
     Debug
 )]
 #[event(name = "v5.Versions")]
-#[serde(deny_unknown_fields)]
 pub struct Versions {
     ///The Boomdrive set's version, as the set names it, or null where the host runs no set.
     #[serde(deserialize_with = "::std::option::Option::deserialize")]

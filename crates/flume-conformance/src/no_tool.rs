@@ -4,7 +4,8 @@
 //! (code-outside-a-profile-names-no-tool).
 //!
 //! The Rust that weir's generator writes from the pinned copy of the
-//! published schemas, `flume-events/src/generated/` and
+//! published schemas, `flume-events/src/generated/`,
+//! `flume-events/src/generated-host/` and
 //! `flume-host-socket/src/generated/`, is read by no search: its words are
 //! the published schemas', which the cloud defines and flume neither writes
 //! nor edits
@@ -53,8 +54,9 @@ pub fn in_profiles(path: &Path) -> bool {
 
 /// The folders, under `crates/`, of the Rust that weir's generator writes
 /// from the pinned copy of the published schemas.
-pub const PUBLISHED: [&str; 2] = [
+pub const PUBLISHED: [&str; 3] = [
     "flume-events/src/generated",
+    "flume-events/src/generated-host",
     "flume-host-socket/src/generated",
 ];
 
@@ -280,6 +282,9 @@ mod tests {
         )));
         assert!(!published(Path::new("flume-host-socket/src/lib.rs")));
         assert!(published(Path::new("flume-events/src/generated/v6.rs")));
+        assert!(published(Path::new(
+            "flume-events/src/generated-host/v1.rs"
+        )));
         assert!(!published(Path::new("flume-events/src/lib.rs")));
         assert!(!published(Path::new("flume/src/host/socket.rs")));
     }

@@ -1,29 +1,48 @@
-//! The store the core reads through: the store seam's profile, which holds
-//! each place's document, joined with flume's store of the place's drive,
-//! which holds each place's launch, its end, each run of its stages and
-//! each end of a run. A read of a place fills each fact its document lacks
-//! from the store's place by the document's trace, in the store of the
-//! drive the document names, so the core reads every place whole, and
-//! no fact lives in both. It is no profile of the store seam: the document
-//! the seam reads gives no held state until it is joined here
-//! (each-event-of-a-place-holds-its-own-facts,
-//! each-place-is-a-state-machine-built-from-its-events,
-//! a-read-document-gives-no-fact-of-flumes-store-before-its-join).
+//! The one way that the core reads and writes a place. A place is built
+//! from its events: those of its drive's store in that store's order, then
+//! those of this computer's own store, which says too which places are here
+//! and in which drive. A change is written as the events that make it, and
+//! no other record of a place stands
+//! (each-place-is-a-state-machine-built-from-its-events,
+//! a-hosts-own-bookkeeping-stays-apart-from-every-drive).
 
+use crate::again::Again;
+use crate::machine::changes;
+use crate::machine::closing::Closing;
+use crate::machine::computer::{self, Documents};
+use crate::machine::materials::{self, Material};
+use crate::machine::setup::SETUP;
+use crate::machine::state::{OpenAct, PlaceState, Reads};
+use crate::machine::turn::{Given, Turn};
+use crate::machine::words::{Known, LiveSecrets};
+use crate::unread::UnreadPlace;
+use flume_events::v10;
 use flume_seams::*;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-/// The store seam's profile and the core's drive stores, read as one
-/// store.
+/// What reads the decisions that stand in a statechart, and whether its run
+/// is over ([`Reads::standing`]).
+pub type Standing =
+    Arc<dyn Fn(&Kind, &ChartHeld) -> Option<(Vec<DecisionHeld>, bool)> + Send + Sync>;
+
+/// Gives the time now, a new id of what causes a change, and the home folder
+/// of the host's user.
+pub type Clock = Arc<dyn Fn() -> (Seconds, String, Option<String>) + Send + Sync>;
+
+/// The places of this computer and its own documents, read from the stores
+/// of `drives`, with the folders that `store` keeps for them.
 pub struct Joined {
     store: Arc<dyn Store>,
     drives: Arc<dyn DriveStores>,
     kept: Arc<HeldStates>,
+    standing: Standing,
+    /// When and by what each change of the computer's documents is made.
+    clock: Clock,
 }
 
-/// A held state as a join gives it, shared with every other reader of it.
+/// A held state as a read gives it, shared with every other reader of it.
 /// A clone copies nothing. A change copies the state first where another
 /// reader or [`HeldStates`] shares it, so what they hold stays as it was.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -62,304 +81,1328 @@ impl AsRef<HeldState> for SharedState {
     }
 }
 
-/// A place's held state as [`Joined`] reads it, with the version its
-/// document was read at.
+/// A place's held state as [`Joined`] reads it. Its version is the count of
+/// the place's events, which only grows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Read {
     pub version: u64,
     pub state: SharedState,
 }
 
-/// The held state each join last gave, by its place's drive and trace,
-/// with the document and the filling it was joined from: flume host's one
-/// memory, which it gives every engine it builds, or an engine's own. A
-/// join whose document is the one kept and whose filling equals the one
-/// kept gives the kept state. The filling is read from flume's store at
-/// each read, so no fact of the store is older than the read. A join that
-/// gives no state is not kept
-/// (a-read-document-gives-no-fact-of-flumes-store-before-its-join).
-#[derive(Default)]
-pub struct HeldStates {
-    kept: Mutex<BTreeMap<String, BTreeMap<String, KeptState>>>,
+/// A take that a look at the offers left: its launch, its lease's number and
+/// why.
+type LeftTake = (String, i64, String);
+
+/// A place that does not read, by its path, or by its id where that does not
+/// read either, and why.
+pub(crate) type Unread = (String, String);
+
+/// One reading of every place: each held state, as [`Joined::read_every`]
+/// gives them, and each drive that holds a place, one whose store could not
+/// be read among them; and each place that does not read.
+pub(crate) struct EveryPlace {
+    pub held: Vec<SharedState>,
+    pub drives: BTreeSet<String>,
+    pub unread: Vec<Unread>,
 }
 
-struct KeptState {
-    document: HeldDocument,
-    filling: Filling,
-    state: SharedState,
+/// The version of a drive's events that a place is decided in.
+const DECIDED: u32 = 10;
+
+/// Each place's state as this process last read or wrote it, by the place's
+/// id in the stores: flume host's one memory, which it gives every engine it
+/// builds, or an engine's own. It holds what no event says of a place while
+/// the process runs ([`changes::unsaid`]), and spares a read whose events
+/// did not grow from building the state again.
+#[derive(Default)]
+pub struct HeldStates {
+    kept: Mutex<BTreeMap<String, Kept>>,
+    /// The lock of each path that a launch makes a place at.
+    launches: Mutex<BTreeMap<String, Arc<Mutex<()>>>>,
+    /// Held by each write of an engine that has no queues, from its last look
+    /// at the events of a place until its own are committed.
+    writes: Mutex<()>,
+    /// What the last turn or launch of a place decided, by which a read of
+    /// that version knows what no event says of it.
+    expected: Mutex<BTreeMap<String, Arc<PlaceState>>>,
+    /// The open acts of each place that this process began, by their ids.
+    began: Mutex<BTreeMap<String, BTreeSet<String>>>,
+    /// The opens whose opener is done and which no store holds an end of.
+    left: Mutex<Vec<LeftOpen>>,
+    /// The ends of closes of agents that no store took, by their places.
+    closes: Mutex<Vec<(PlaceId, Closing)>>,
+    /// Each place that did not read as flume's log last said it, and why.
+    unread: Mutex<BTreeMap<String, String>>,
+    /// The places whose make was refused while no store took their end.
+    unmade: Mutex<BTreeSet<String>>,
+    /// The takes that the last look at each drive's offers left, and why.
+    takes_left: Mutex<BTreeMap<String, Vec<LeftTake>>>,
+    /// What flume launches by itself and waited to, as its log said it.
+    waits_told: Mutex<BTreeSet<String>>,
+    /// When the remote was last asked for the branch that each launch waits
+    /// for, by the launch.
+    branches_asked: Mutex<BTreeMap<String, Seconds>>,
+    /// The secrets of the starts of every place.
+    secrets: Arc<LiveSecrets>,
+    /// What a store refused and flume tries again by itself.
+    again: Again,
+    /// The computer's own documents.
+    computer: Documents,
+    /// Told of each change of them.
+    told: Option<Box<dyn Fn() + Send + Sync>>,
+}
+
+/// An open whose opener is done, and whose end the store did not take.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LeftOpen {
+    pub place: PlaceId,
+    pub identity: Identity,
+    /// What its stage closes as.
+    pub state: StageState,
+    pub words: String,
+}
+
+#[derive(Clone)]
+struct Kept {
+    version: u64,
+    state: Arc<PlaceState>,
+    held: SharedState,
 }
 
 impl HeldStates {
-    fn lock(&self) -> MutexGuard<'_, BTreeMap<String, BTreeMap<String, KeptState>>> {
+    /// An empty memory that calls `told` after each change of the computer's
+    /// own documents, one that no event says among them, so a reader that
+    /// keeps what it read of them reads again.
+    pub fn telling(told: impl Fn() + Send + Sync + 'static) -> HeldStates {
+        HeldStates {
+            told: Some(Box::new(told)),
+            ..HeldStates::default()
+        }
+    }
+
+    /// The secrets of the starts of every place that this process read or
+    /// wrote, which the check of each store asks.
+    pub fn live_secrets(&self) -> Arc<LiveSecrets> {
+        self.secrets.clone()
+    }
+
+    fn lock(&self) -> MutexGuard<'_, BTreeMap<String, Kept>> {
         self.kept.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// `document`, the one of `trace` in `drive`, joined with `filling`:
-    /// the kept state where it was joined from both, and otherwise a state
-    /// joined now and kept. None where the join gives none.
-    fn joined(
-        &self,
-        document: &HeldDocument,
-        trace: &str,
-        filling: Filling,
-    ) -> Option<SharedState> {
-        let drive = document.drive();
-        if let Some(kept) = self.lock().get(drive).and_then(|kept| kept.get(trace)) {
-            if kept.document.is_shared_with(document) && kept.filling == filling {
-                return Some(kept.state.clone());
-            }
-        }
-        let state = SharedState::from(document.joined(&filling).ok()?);
-        self.lock().entry(drive.to_string()).or_default().insert(
-            trace.to_string(),
-            KeptState {
-                document: document.clone(),
-                filling,
-                state: state.clone(),
-            },
-        );
-        Some(state)
+    fn launch_at(&self, path: &PlaceId) -> Arc<Mutex<()>> {
+        let mut launches = self.launches.lock().unwrap_or_else(PoisonError::into_inner);
+        launches.entry(path.0.clone()).or_default().clone()
     }
 
-    /// Lets go of each state whose document is not among `documents`, a
-    /// reading of every place.
-    fn keep_only(&self, documents: &[HeldRead]) {
-        let standing: BTreeSet<(&str, &str)> = documents
-            .iter()
-            .filter_map(|read| Some((read.document.drive(), read.document.trace()?)))
-            .collect();
-        self.lock().retain(|drive, kept| {
-            kept.retain(|trace, _| standing.contains(&(drive.as_str(), trace.as_str())));
-            !kept.is_empty()
-        });
+    /// The acts of the place `id` that this process began and whose ends do
+    /// not stand.
+    pub(crate) fn begun(&self, id: &str) -> BTreeSet<String> {
+        let began = self.began.lock().unwrap_or_else(PoisonError::into_inner);
+        began.get(id).cloned().unwrap_or_default()
+    }
+
+    /// Forgets the place `id`, which this computer registers no more.
+    fn forget(&self, id: &str) {
+        self.secrets.hold(id, vec![]);
+        self.lock().remove(id);
+        let mut expected = self.expected.lock().unwrap_or_else(PoisonError::into_inner);
+        expected.remove(id);
+        drop(expected);
+        let mut began = self.began.lock().unwrap_or_else(PoisonError::into_inner);
+        began.remove(id);
+        let mut unmade = self.unmade.lock().unwrap_or_else(PoisonError::into_inner);
+        unmade.remove(id);
+    }
+
+    /// Remembers `state`, which a turn decided on the place at the version
+    /// `at` and whose events go to the stores after this. Until they stand,
+    /// a read finds the place at that version, as it was.
+    pub(crate) fn expect(&self, id: &str, at: u64, state: PlaceState) {
+        self.secrets.hold(id, secrets_of(&state.held));
+        if state.written == at {
+            self.keep(id, at, state);
+            return;
+        }
+        let mut expected = self.expected.lock().unwrap_or_else(PoisonError::into_inner);
+        expected.insert(id.to_string(), Arc::new(state));
+    }
+
+    /// Remembers that this process begins the acts `begun` of the place `id`,
+    /// whose open acts are then `open`.
+    pub(crate) fn begin(&self, id: &str, begun: Vec<String>, open: &[OpenAct]) {
+        let mut began = self.began.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut acts = began.remove(id).unwrap_or_default();
+        acts.extend(begun);
+        acts.retain(|act| open.iter().any(|open| open.id == *act));
+        if !acts.is_empty() {
+            began.insert(id.to_string(), acts);
+        }
+    }
+
+    /// Whether this process began the act `act` and its end does not stand,
+    /// so that whoever asked for it here still does it.
+    pub fn began(&self, act: &str) -> bool {
+        let began = self.began.lock().unwrap_or_else(PoisonError::into_inner);
+        began.values().any(|acts| acts.contains(act))
+    }
+
+    /// The state that a turn expected of the place at `version`.
+    fn came(&self, id: &str, version: u64) -> Option<Arc<PlaceState>> {
+        let expected = self.expected.lock().unwrap_or_else(PoisonError::into_inner);
+        let state = expected.get(id);
+        state.filter(|state| state.written == version).cloned()
+    }
+
+    /// Keeps `state`, which this process wrote. A later turn's state that is
+    /// kept already stands.
+    fn keep(&self, id: &str, version: u64, state: PlaceState) -> Kept {
+        self.keep_over(id, version, state, |kept| kept.version <= version)
+    }
+
+    /// Keeps `state`, which a read built with no lock on the place after it
+    /// saw the version `before` kept. A write or another read that kept this
+    /// version or a later one meanwhile stands, since a write's state holds
+    /// what no event says, the maker of a place among it.
+    fn keep_read(&self, id: &str, version: u64, state: PlaceState, before: Option<u64>) -> Kept {
+        self.keep_over(id, version, state, |kept| {
+            Some(kept.version) == before || kept.version < version
+        })
+    }
+
+    /// Keeps `state` where nothing is kept of the place, or where what is
+    /// kept gives way to it. Gives what is kept then.
+    fn keep_over(
+        &self,
+        id: &str,
+        version: u64,
+        state: PlaceState,
+        gives_way: impl Fn(&Kept) -> bool,
+    ) -> Kept {
+        let mut all = self.lock();
+        if let Some(stands) = all.get(id).filter(|kept| !gives_way(kept)) {
+            return stands.clone();
+        }
+        self.secrets.hold(id, secrets_of(&state.held));
+        let kept = Kept {
+            version,
+            held: state.held.clone().into(),
+            state: Arc::new(state),
+        };
+        all.insert(id.to_string(), kept.clone());
+        kept
     }
 }
 
+/// What a write of a place is given beside its state.
+pub struct Writes {
+    pub now: Seconds,
+    /// The id of what caused the change.
+    pub cause: String,
+    /// A secret text that the host drew for the change.
+    pub random: String,
+    /// What no event names of this computer: the home folder of its user,
+    /// and each live start's secret.
+    pub known: Known,
+    /// The events that go to the drive's store in the same write, after the
+    /// change's own.
+    pub with: Vec<Event>,
+}
+
+/// Whether nothing of the place is left but what this computer keeps of it:
+/// its launch was refused, or its worktree went.
+fn over(events: &[Event]) -> bool {
+    events.iter().any(|event| match event {
+        Event::V10PlaceEnded(ended) => matches!(ended.outcome, v10::Ended::Refused),
+        Event::WorktreeRemoved(_) | Event::PlaceTidied(_) => true,
+        _ => false,
+    })
+}
+
+/// The materials of one place, which its events name.
+struct Materials {
+    store: Arc<dyn Store>,
+    folder: PlaceId,
+    standing: Standing,
+    /// Why the first material that an event names could not be read, and
+    /// whether it is because it does not stand.
+    unread: Mutex<Option<(String, bool)>>,
+}
+
+impl Materials {
+    /// Or why a material could not be read: a place is never built with one
+    /// of them taken as empty
+    /// (a-document-flume-cannot-read-is-never-taken-as-absent-or-written-over).
+    fn whole(&self) -> Result<(), String> {
+        let unread = self.unread.lock().unwrap_or_else(PoisonError::into_inner);
+        unread.clone().map_or(Ok(()), |(why, _)| Err(why))
+    }
+
+    /// Whether a material that an event names does not stand.
+    fn lost(&self) -> bool {
+        let unread = self.unread.lock().unwrap_or_else(PoisonError::into_inner);
+        unread.as_ref().is_some_and(|(_, lost)| *lost)
+    }
+}
+
+impl Reads for Materials {
+    fn file(&self, fingerprint: &str) -> Option<String> {
+        let read = materials::read(&*self.store, &self.folder, fingerprint);
+        let why = match read {
+            Ok(Some(text)) => return Some(text),
+            Ok(None) => {
+                let folder = &self.folder;
+                let why = format!("the material {fingerprint} of the place {folder} is missing");
+                (why, true)
+            }
+            Err(why) => (why, false),
+        };
+        let mut unread = self.unread.lock().unwrap_or_else(PoisonError::into_inner);
+        unread.get_or_insert(why);
+        None
+    }
+
+    fn standing(&self, kind: &Kind, chart: &ChartHeld) -> Option<(Vec<DecisionHeld>, bool)> {
+        (self.standing)(kind, chart)
+    }
+}
+
+/// Where a place of this computer is recorded: its id in the stores, and the
+/// drive that holds its events.
+struct Registered {
+    id: String,
+    drive: String,
+    place: PlaceId,
+    records: Vec<host_store::Event>,
+}
+
+impl Registered {
+    /// Whether a stop cut its launch off between the two stores: its drive's
+    /// store holds none of its `events`, and this computer's own holds, since
+    /// it last let go of the place, those of one write alone, the launch's. A
+    /// refused launch asked again under the same id registers it anew. A place that did more stands,
+    /// though its drive's store shows nothing of it now, as one does that
+    /// another attachment opened.
+    fn cut(&self, events: &[Event]) -> bool {
+        let gone =
+            |record: &host_store::Event| matches!(record, host_store::Event::PlaceUnregistered(_));
+        let causes: BTreeSet<_> = self
+            .records
+            .iter()
+            .rev()
+            .take_while(|record| !gone(record))
+            .map(|record| record.args()["cause"].to_string())
+            .collect();
+        events.is_empty() && causes.len() <= 1
+    }
+}
+
+/// A place as one turn finds it.
+pub(crate) struct At {
+    pub(crate) id: String,
+    pub(crate) drive: String,
+    kept: Kept,
+    materials: Materials,
+    /// The id of the place that it fixes, or whose notes it is made from.
+    of_place: Option<String>,
+}
+
+/// What a turn makes of a place: its next state, and what is to be written.
+pub(crate) struct Changed {
+    pub(crate) state: PlaceState,
+    pub(crate) written: crate::machine::turn::Written,
+}
+
+impl At {
+    pub(crate) fn held(&self) -> &SharedState {
+        &self.kept.held
+    }
+
+    pub(crate) fn state(&self) -> &PlaceState {
+        &self.kept.state
+    }
+
+    pub(crate) fn version(&self) -> u64 {
+        self.kept.version
+    }
+
+    /// What `turn` writes of the place itself.
+    pub(crate) fn turned(&self, writes: &Writes, turn: impl FnOnce(&mut Turn)) -> Changed {
+        let held = &self.kept.held;
+        let given = given(&self.materials, held, writes, self.of_place.clone());
+        let mut of = Turn::new((*self.kept.state).clone(), given);
+        turn(&mut of);
+        let (state, written) = of.done();
+        Changed { state, written }
+    }
+
+    /// The events that make `next` of the place, and the state that they
+    /// give. Or why no events make it. Nothing is written.
+    pub(crate) fn changed(&self, next: &HeldState, writes: &Writes) -> Result<Changed, String> {
+        let given = given(&self.materials, next, writes, self.of_place.clone());
+        let mut turn = Turn::new((*self.kept.state).clone(), given);
+        changes::write(&mut turn, next)?;
+        let (mut state, written) = turn.done();
+        changes::unsaid(next, &mut state.held);
+        Ok(Changed { state, written })
+    }
+}
+
+fn given<'a>(
+    materials: &'a Materials,
+    next: &HeldState,
+    writes: &Writes,
+    of_place: Option<String>,
+) -> Given<'a> {
+    Given {
+        now: writes.now,
+        cause: writes.cause.clone(),
+        known: known(next, &writes.known),
+        reads: materials,
+        of_place,
+        random: writes.random.clone(),
+    }
+}
+
+/// The folders and the secrets that no event of the place `held` may hold.
+pub(crate) fn known(held: &HeldState, of: &Known) -> Known {
+    let some = |folder: &String| Some(folder.clone()).filter(|folder| !folder.is_empty());
+    let mut secrets = secrets_of(held);
+    secrets.extend(of.secrets.iter().cloned());
+    Known {
+        place: some(&held.place.location),
+        repository: some(&held.place.repository),
+        home: of.home.clone(),
+        secrets,
+    }
+}
+
+/// The secret of each start that the place `held` has.
+fn secrets_of(held: &HeldState) -> Vec<String> {
+    let starts = held.stages.iter().filter_map(|stage| stage.start.as_ref());
+    starts
+        .map(|start| start.secret.0.clone())
+        .chain(held.start_holds.iter().map(|hold| hold.secret.0.clone()))
+        .filter(|secret| !secret.is_empty())
+        .collect()
+}
+
 impl Joined {
-    /// The documents of `store` joined with the places of each store of
-    /// `drives`, each document with the store of its own drive.
-    pub fn new(store: Arc<dyn Store>, drives: Arc<dyn DriveStores>) -> Joined {
+    /// The places of this computer over the stores of `drives`.
+    pub fn new(
+        store: Arc<dyn Store>,
+        drives: Arc<dyn DriveStores>,
+        standing: Standing,
+        clock: Clock,
+    ) -> Joined {
         Joined {
             store,
             drives,
             kept: Arc::default(),
+            standing,
+            clock,
         }
     }
 
-    /// The same join keeping the states it gives in `kept`.
-    pub fn with_states(self, kept: Arc<HeldStates>) -> Joined {
-        Joined { kept, ..self }
+    /// The same places, their states kept in `kept`.
+    pub fn with_states(&self, kept: Arc<HeldStates>) -> Joined {
+        Joined {
+            kept,
+            ..self.again()
+        }
     }
 
-    /// The same documents joined with the stores of `drives`.
+    /// The same places, read from the stores of `drives`.
     pub fn with_drives(&self, drives: Arc<dyn DriveStores>) -> Joined {
         Joined {
-            store: self.store.clone(),
             drives,
+            ..self.again()
+        }
+    }
+
+    /// Each place that this computer's own store registers, by its path, in
+    /// the store's order. Or why that store cannot be read.
+    pub(crate) fn places(&self) -> Result<Vec<PlaceId>, String> {
+        Ok(self.registered()?.into_iter().map(|of| of.place).collect())
+    }
+
+    fn again(&self) -> Joined {
+        Joined {
+            store: self.store.clone(),
+            drives: self.drives.clone(),
             kept: self.kept.clone(),
+            standing: self.standing.clone(),
+            clock: self.clock.clone(),
         }
     }
 
-    /// Every place's document, the states kept of others let go.
-    fn documents(&self) -> Vec<HeldRead> {
-        let documents = self.store.read_every();
-        self.kept.keep_only(&documents);
-        documents
-    }
-}
-
-/// One reading of every place: each held state, as [`Joined::read_every`]
-/// joins them, and each drive a document names, one whose store could not
-/// be read among them.
-pub(crate) struct EveryPlace {
-    pub held: Vec<SharedState>,
-    pub drives: BTreeSet<String>,
-}
-
-/// Why a place's work is over, as its end in the store gives it; none for
-/// an end that made no place, or a landing with no commit.
-fn over_of(ended: &EndedFacts) -> Option<Over> {
-    match ended.outcome.as_str() {
-        "landed" => Some(Over::Landed {
-            commit: Revision::new(ended.commit.as_deref()?),
-        }),
-        "dropped" => Some(Over::Dropped),
-        "done" => Some(Over::Done),
-        _ => None,
-    }
-}
-
-/// What `place`, the store's place of a document, fills the document
-/// with: its launch, why its work is over, each stage's count of runs, and
-/// each of `ends`, the document's ends of runs, paired in order with the
-/// next end of the store's run of its stage and start, its state from the
-/// end's outcome and its time from `ended_at`. None where an end of the
-/// document has no end of the store's to pair, or a time cannot be read.
-fn filling(place: &PlaceFacts, ends: &[RunEndRead]) -> Option<Filling> {
-    let launch = &place.launch;
-    let mut taken: BTreeMap<(&str, u32), usize> = BTreeMap::new();
-    let ends = ends
-        .iter()
-        .map(|end| {
-            let next = taken.entry((&end.stage, end.start)).or_default();
-            let ended = place
-                .run(&end.stage, i64::from(end.start))?
-                .ends
-                .get(*next)?;
-            *next += 1;
-            Some((
-                StageState::of_outcome(&ended.outcome)?,
-                rfc3339_read(&ended.ended_at)?,
-            ))
-        })
-        .collect::<Option<Vec<_>>>()?;
-    Some(Filling {
-        name: launch.name.clone(),
-        branch: launch.branch.clone(),
-        base: launch.base.clone(),
-        repository: launch.repository.clone(),
-        kind: launch.kind.clone(),
-        launched_at: rfc3339_read(&launch.launched_at)?,
-        over: place.ended.as_ref().and_then(over_of),
-        runs: place
-            .stages
-            .iter()
-            .map(|stage| {
-                (
-                    stage.name.clone(),
-                    u32::try_from(stage.runs.len()).unwrap_or(u32::MAX),
-                )
-            })
-            .collect(),
-        ends,
-    })
-}
-
-/// The document `read` joined with `place`, the store's place of its
-/// trace, as a held state with the version it was read at: the facts its
-/// launch, its end, its stages' runs and their ends give. None where an
-/// end of a run the document holds has no end of the store's to pair, or
-/// the document's work is over and the store holds no end of the place
-/// that a place's work can be over by.
-fn joined(read: &HeldRead, place: &PlaceFacts, kept: &HeldStates) -> Option<Read> {
-    let filling = filling(place, &read.document.run_ends())?;
-    Some(Read {
-        version: read.version,
-        state: kept.joined(&read.document, read.document.trace()?, filling)?,
-    })
-}
-
-/// Each drive that one of `documents` names.
-fn drives_of(documents: &[HeldRead]) -> BTreeSet<String> {
-    documents
-        .iter()
-        .map(|read| read.document.drive().to_string())
-        .collect()
-}
-
-/// Each of `documents` of a drive that `stores` holds, joined with the
-/// place of its trace among that drive's places.
-fn joined_every(
-    documents: &[HeldRead],
-    stores: &BTreeMap<String, Vec<PlaceFacts>>,
-    kept: &HeldStates,
-) -> Vec<Read> {
-    let by_id: BTreeMap<&str, BTreeMap<&str, &PlaceFacts>> = stores
-        .iter()
-        .map(|(drive, places)| {
-            let places = places
-                .iter()
-                .map(|place| (place.id.as_str(), place))
-                .collect();
-            (drive.as_str(), places)
-        })
-        .collect();
-    documents
-        .iter()
-        .filter_map(|read| {
-            let places = by_id.get(read.document.drive())?;
-            let place = *places.get(read.document.trace()?)?;
-            joined(read, place, kept)
-        })
-        .collect()
-}
-
-impl Joined {
-    /// The place's document joined with the place of its trace in the
-    /// store of the drive the document names; none for a document with no
-    /// trace, one whose place the store holds no launch of, an over one
-    /// whose place the store holds no end of, one holding an end of a run
-    /// the store holds no end of, or while the store cannot be read.
-    pub fn read(&self, place: &PlaceId) -> Option<Read> {
-        let read = self.store.read(place)?;
-        let drive = self.drives.store(read.document.drive());
-        let facts = drive.place(read.document.trace()?).ok()??;
-        joined(&read, &facts, &self.kept)
+    /// [`HeldStates::began`].
+    pub(crate) fn began(&self, act: &str) -> bool {
+        self.kept.began(act)
     }
 
-    /// Every place's document joined with the places of the store of its
-    /// own drive, each drive's store read once, for those places alone; none
-    /// of a drive whose store cannot be read.
-    pub fn read_every(&self) -> Vec<Read> {
-        self.join_every(&self.documents())
-    }
-
-    /// Every place's held state and each drive a document names, from one
-    /// read of the documents and of each drive's store.
-    pub(crate) fn every_place(&self) -> EveryPlace {
-        let documents = self.documents();
-        EveryPlace {
-            drives: drives_of(&documents),
-            held: self
-                .join_every(&documents)
-                .into_iter()
-                .map(|read| read.state)
-                .collect(),
+    /// Keeps `open` until its end stands, for the place's settle to write
+    /// ([`Joined::left_opens`]).
+    pub(crate) fn leave_open(&self, open: LeftOpen) {
+        let mut left = self
+            .kept
+            .left
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if !left.contains(&open) {
+            left.push(open);
         }
     }
 
-    /// Each of `documents` joined with the place of its trace. Each drive's
-    /// store is read once, for the places of these documents alone: a store
-    /// keeps every place that ended, and most have no document.
-    fn join_every(&self, documents: &[HeldRead]) -> Vec<Read> {
-        let mut asked: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
-        for read in documents {
-            if let Some(trace) = read.document.trace() {
-                asked
-                    .entry(read.document.drive())
-                    .or_default()
-                    .insert(trace.to_string());
+    /// The opens of `place` whose end is still to be written.
+    pub(crate) fn left_opens(&self, place: &PlaceId) -> Vec<LeftOpen> {
+        let left = self
+            .kept
+            .left
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let of_place = left.iter().filter(|open| open.place == *place);
+        of_place.cloned().collect()
+    }
+
+    /// Forgets `open`, whose end stands.
+    pub(crate) fn forget_open(&self, open: &LeftOpen) {
+        let mut left = self
+            .kept
+            .left
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        left.retain(|kept| kept != open);
+    }
+
+    fn materials(&self, id: &str) -> Materials {
+        Materials {
+            store: self.store.clone(),
+            folder: PlaceId::new(id),
+            standing: self.standing.clone(),
+            unread: Mutex::default(),
+        }
+    }
+
+    /// Each place that this computer's own store registers, in order of its
+    /// path; and each whose records do not read, by its id, and why, which
+    /// holds back no other. Or why that store cannot be read.
+    fn registry(&self) -> Result<(Vec<Registered>, Vec<Unread>), String> {
+        let host = self.drives.host_records();
+        let (mut places, mut unread) = (vec![], vec![]);
+        for id in host.registered()? {
+            match self.registered_as(&id) {
+                Ok(of) => places.extend(of),
+                Err(why) => unread.push((id, why)),
             }
         }
-        let stores = asked
-            .into_iter()
-            .filter_map(|(drive, traces)| {
-                let places = self.drives.store(drive).places_of(&traces).ok()?;
-                Some((drive.to_string(), places))
+        places.sort_by(|one, other| one.place.cmp(&other.place));
+        Ok((places, unread))
+    }
+
+    /// The places of [`Joined::registry`] that read.
+    fn registered(&self) -> Result<Vec<Registered>, String> {
+        Ok(self.registry()?.0)
+    }
+
+    /// Those of `unread` that nobody was told of since they came to read so.
+    pub(crate) fn newly_unread(&self, unread: &[Unread]) -> Vec<Unread> {
+        let told = self.kept.unread.lock();
+        let mut told = told.unwrap_or_else(PoisonError::into_inner);
+        let was = std::mem::replace(&mut *told, unread.iter().cloned().collect());
+        let new = unread
+            .iter()
+            .filter(|(place, why)| was.get(place) != Some(why));
+        new.cloned().collect()
+    }
+
+    /// Why the place `id` does not read, or none where it reads or this
+    /// computer registers none.
+    pub(crate) fn why_unread(&self, id: &str) -> Option<String> {
+        let read = match self.registered_as(id) {
+            Ok(Some(of)) => self.state_of(&of).map(drop),
+            Ok(None) => Ok(()),
+            Err(why) => Err(why),
+        };
+        read.err()
+    }
+
+    /// Those of `left`, the takes of the drive `drive` that a look left with
+    /// why, that nobody was told of since the last look that left them so.
+    pub(crate) fn newly_left(&self, drive: &str, left: &[LeftTake]) -> Vec<LeftTake> {
+        let told = self.kept.takes_left.lock();
+        let mut told = told.unwrap_or_else(PoisonError::into_inner);
+        let was = told.insert(drive.to_string(), left.to_vec());
+        let was = was.unwrap_or_default();
+        left.iter()
+            .filter(|of| !was.contains(of))
+            .cloned()
+            .collect()
+    }
+
+    /// Whether nobody was told yet that `what`, which flume launches by
+    /// itself, waits.
+    pub(crate) fn newly_waits(&self, what: &str) -> bool {
+        let told = self.kept.waits_told.lock();
+        let mut told = told.unwrap_or_else(PoisonError::into_inner);
+        told.insert(what.to_string())
+    }
+
+    /// Whether the remote is asked now, at `now`, for the branch that the
+    /// launch `launch` waits for: at first, and then once in `every`.
+    pub(crate) fn asks_branch(&self, launch: &str, now: Seconds, every: Seconds) -> bool {
+        let asked = self.kept.branches_asked.lock();
+        let mut asked = asked.unwrap_or_else(PoisonError::into_inner);
+        asked.retain(|_, at| now - *at < every);
+        if asked.contains_key(launch) {
+            return false;
+        }
+        asked.insert(launch.to_string(), now);
+        true
+    }
+
+    /// Every offer that the last look at each drive's left, and why.
+    pub(crate) fn waiting_offers(&self) -> Vec<crate::WaitingOffer> {
+        let left = self.kept.takes_left.lock();
+        let left = left.unwrap_or_else(PoisonError::into_inner);
+        let of_drive = |(drive, left): (&String, &Vec<LeftTake>)| {
+            let drive = drive.clone();
+            let of = left.clone().into_iter();
+            of.map(move |(launch_id, lease, reason)| crate::WaitingOffer {
+                drive: drive.clone(),
+                launch_id,
+                lease,
+                reason,
             })
-            .collect();
-        joined_every(documents, &stores, &self.kept)
+        };
+        left.iter().flat_map(of_drive).collect()
     }
 
-    /// Each drive that a place's document names, in order of its id.
+    /// What the offer of the launch `launch` in the drive `drive` waits on,
+    /// with its lease, as the last look at the drive's offers left it.
+    pub(crate) fn left_of(&self, drive: &str, launch: &str) -> Vec<(i64, String)> {
+        let left = self.kept.takes_left.lock();
+        let left = left.unwrap_or_else(PoisonError::into_inner);
+        let of_drive = left.get(drive).into_iter().flatten();
+        of_drive
+            .filter(|(of, _, _)| of == launch)
+            .map(|(_, lease, words)| (*lease, words.clone()))
+            .collect()
+    }
+
+    /// The place whose id is `id`, where this computer registers it. Or why
+    /// its own store cannot be read.
+    fn registered_as(&self, id: &str) -> Result<Option<Registered>, String> {
+        let records = self.drives.host_records().records_of(id)?;
+        let last = records.iter().rev().find_map(|record| match record {
+            host_store::Event::PlaceRegistered(of) => Some(Some((
+                of.drive_id.to_string(),
+                PlaceId::new(of.path.to_string()),
+            ))),
+            host_store::Event::PlaceUnregistered(_) => Some(None),
+            _ => None,
+        });
+        Ok(last.flatten().map(|(drive, place)| Registered {
+            id: id.to_string(),
+            drive,
+            place,
+            records,
+        }))
+    }
+
+    /// The place at `place` that this computer registers. Or why its own
+    /// store cannot be read.
+    fn find(&self, place: &PlaceId) -> Result<Option<Registered>, String> {
+        match self.drives.host_records().registered_at(&place.0)? {
+            Some(id) => self.registered_as(&id),
+            None => Ok(None),
+        }
+    }
+
+    /// The state of `of` from its events as the stores hold them now. None
+    /// where the store of its drive holds no launch of it. Or why a store
+    /// cannot be read.
+    ///
+    /// A write puts the computer's own events before the drive's, so the
+    /// drive's are read first: whatever a read across a write finds of the
+    /// drive's, it finds what the computer's own store says of it too.
+    fn state_of(&self, of: &Registered) -> Result<Option<Kept>, String> {
+        let events = self.drives.store(&of.drive).events_of(&of.id)?;
+        let records = self.drives.host_records().records_of(&of.id)?;
+        let version = (events.len() + records.len()) as u64;
+        let before = self.kept.lock().get(&of.id).cloned();
+        if let Some(kept) = before.as_ref().filter(|kept| kept.version == version) {
+            return Ok(Some(kept.clone()));
+        }
+        let materials = self.materials(&of.id);
+        let built = PlaceState::build(&of.drive, &events, &records, &materials);
+        materials.whole()?;
+        let Some(mut state) = built else {
+            return Ok(None);
+        };
+        let seen = before.as_ref().map(|kept| kept.version);
+        // What the process remembers of the place, from the turn whose events
+        // now stand, or from the last read.
+        match (self.kept.came(&of.id, version), before) {
+            (Some(came), _) => changes::unsaid(&came.held, &mut state.held),
+            (None, Some(before)) => changes::unsaid(&before.held, &mut state.held),
+            (None, None) => {}
+        }
+        Ok(Some(self.kept.keep_read(&of.id, version, state, seen)))
+    }
+
+    /// The place's state from its events; none for a place that this
+    /// computer does not register, one with no launch in its drive's store,
+    /// or while a store cannot be read.
+    pub fn read(&self, place: &PlaceId) -> Option<Read> {
+        self.read_or_why(place).ok()?
+    }
+
+    /// [`Joined::read`], or why a store or a material cannot be read.
+    pub fn read_or_why(&self, place: &PlaceId) -> Result<Option<Read>, String> {
+        let Some(of) = self.find(place)? else {
+            return Ok(None);
+        };
+        Ok(self.state_of(&of)?.map(|kept| Read {
+            version: kept.version,
+            state: kept.held,
+        }))
+    }
+
+    /// The place's state with what its next events must name.
+    pub fn place_state(&self, place: &PlaceId) -> Option<Arc<PlaceState>> {
+        Some(self.state_of(&self.find(place).ok()??).ok()??.state)
+    }
+
+    /// The state of every place of this computer, in order of the places;
+    /// none of a drive whose store cannot be read.
+    pub fn read_every(&self) -> Vec<Read> {
+        self.read_each(&self.registered().unwrap_or_default())
+    }
+
+    /// The state of each of `registered`. A place that it lacks keeps its
+    /// memory, since it may have been launched after the list was read: a
+    /// place leaves the memory only as this computer registers it no more
+    /// ([`Joined::forget_place`]).
+    fn read_each(&self, registered: &[Registered]) -> Vec<Read> {
+        registered
+            .iter()
+            .filter_map(|of| {
+                let kept = self.state_of(of).ok()??;
+                Some(Read {
+                    version: kept.version,
+                    state: kept.held,
+                })
+            })
+            .collect()
+    }
+
+    /// Every place's held state, each drive that holds one, a drive whose
+    /// store cannot be read among them, and each place that does not read. A
+    /// drive whose store does not open is no fault of a place of it.
+    pub(crate) fn every_place(&self) -> EveryPlace {
+        let (registered, mut unread) = self.registry().unwrap_or_default();
+        let mut held = vec![];
+        for of in &registered {
+            match self.state_of(of) {
+                Ok(kept) => held.extend(kept.map(|kept| kept.held)),
+                Err(why) => {
+                    if self.drives.store(&of.drive).events_of("").is_ok() {
+                        unread.push((of.place.0.clone(), why));
+                    }
+                }
+            }
+        }
+        EveryPlace {
+            drives: registered.into_iter().map(|of| of.drive).collect(),
+            held,
+            unread,
+        }
+    }
+
+    /// Each drive that holds a place of this computer, in order of its id.
     pub fn drives(&self) -> BTreeSet<String> {
-        drives_of(&self.store.read_every())
+        let registered = self.registered().unwrap_or_default();
+        registered.into_iter().map(|of| of.drive).collect()
     }
 
-    /// Every document of a drive that `stores` holds, joined with the
-    /// places `stores` gives for its drive, as one read of each store gave
-    /// them; none of a document of another drive. A run that reads each
-    /// store once reads every place through it.
-    pub fn read_every_in(&self, stores: &BTreeMap<String, Vec<PlaceFacts>>) -> Vec<Read> {
-        joined_every(&self.documents(), stores, &self.kept)
+    /// Makes the place `next` with its launch, under `lease` where it is
+    /// given. Or why not: a place stands at its path already, or a store
+    /// refused it.
+    pub fn launch(
+        &self,
+        next: &HeldState,
+        lease: Option<&LeaseFacts>,
+        writes: Writes,
+    ) -> Result<u64, String> {
+        let id = crate::drive::store_id(next.trace.as_ref())
+            .ok_or_else(|| format!("the launch of {} named no trace", next.place.id))?;
+        self.speaks(crate::drive::drive_of(&next.place))?;
+        let launch = self.kept.launch_at(&next.place.id);
+        let one = launch.lock().unwrap_or_else(PoisonError::into_inner);
+        self.let_go_unlaunched(&next.place.id, &writes)?;
+        if self.find(&next.place.id)?.is_some() {
+            return Err(format!("the place {} already stands", next.place.id));
+        }
+        let params = next.place.params.as_ref();
+        let params = params.and_then(|path| self.store.read_file(&next.place.id, path));
+        let materials = self.materials(&id);
+        let given = given(&materials, next, &writes, self.of_place(next));
+        let turn = changes::launch(next, lease, params.as_deref(), given)?;
+        let (mut state, written) = turn.done();
+        changes::unsaid(next, &mut state.held);
+        let version = state.written;
+        // The first turn of the place, which can come before this launch goes
+        // on, finds what the launch made.
+        self.kept.forget(&id);
+        let begun = state.acts.iter().map(|act| act.id.clone()).collect();
+        self.kept.begin(&id, begun, &state.acts);
+        self.kept.expect(&id, 0, state.clone());
+        let with = writes.with.clone();
+        let drive = crate::drive::drive_of(&next.place);
+        if let Err(why) = self.commit(&id, drive, written, with) {
+            self.kept.forget(&id);
+            // What this leaves goes before the next launch or start.
+            let _ = self.let_go_unlaunched(&next.place.id, &writes);
+            return Err(why);
+        }
+        self.kept.keep(&id, version, state);
+        drop(one);
+        self.prove(&id);
+        Ok(version)
     }
 
-    /// The place's next held state, written by the profile as its
-    /// document. The write is all or nothing. It takes only while the
-    /// document still stands at the version `at`, or, when `at` is none,
-    /// only while the place has no document.
-    pub fn write(&self, place: &PlaceId, at: Option<u64>, next: Option<&HeldState>) -> Written {
-        self.store.write(place, at, next)
+    /// Lets go of what a cut left of the places of `drive`, before a queue of
+    /// that drive runs: a place whose launch was cut off between the two stores,
+    /// and one whose launch was refused or whose worktree went and that lost
+    /// its folders already (a-launch-makes-one-place-whole-or-leaves-nothing).
+    /// A place that a launch of this process makes now stands.
+    pub fn let_go_left(&self, drive: &str, writes: &Writes) -> Result<(), String> {
+        for of in self.registered()? {
+            if of.drive != drive {
+                continue;
+            }
+            let launch = self.kept.launch_at(&of.place);
+            let Ok(_one) = launch.try_lock() else {
+                continue;
+            };
+            // A place whose events do not read is let go of by no guess.
+            let Ok(events) = self.drives.store(&of.drive).events_of(&of.id) else {
+                continue;
+            };
+            if of.cut(&events) || over(&events) && self.lost(&of, &events) {
+                self.let_go(&of, writes)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Lets go of the place at `place` where its launch was cut off between
+    /// the two stores. A store that cannot be read leaves it.
+    pub fn let_go_unlaunched(&self, place: &PlaceId, writes: &Writes) -> Result<(), String> {
+        let Some(of) = self.find(place)? else {
+            return Ok(());
+        };
+        match self.drives.store(&of.drive).events_of(&of.id) {
+            Ok(events) if of.cut(&events) => self.let_go(&of, writes),
+            Ok(_) | Err(_) => Ok(()),
+        }
+    }
+
+    /// Whether the folder that holds what `events` name does not stand.
+    fn lost(&self, of: &Registered, events: &[Event]) -> bool {
+        let materials = self.materials(&of.id);
+        PlaceState::build(&of.drive, events, &of.records, &materials);
+        materials.lost()
+    }
+
+    /// Lets go of `of`, which has no queue: its folders go, and this computer
+    /// registers it no more.
+    fn let_go(&self, of: &Registered, writes: &Writes) -> Result<(), String> {
+        self.remove_folder(&of.place);
+        let event = host_store::Event::from(host_store::v1::PlaceUnregistered {
+            at: rfc3339_of(writes.now).into(),
+            cause: writes.cause.clone().into(),
+            place: of.id.clone().into(),
+        });
+        self.drives.host_records().record(&[event])?;
+        self.forget_place(&of.id);
+        Ok(())
+    }
+
+    /// Removes the folder of the place at `place`. The one of its materials,
+    /// by which its events read, stays until [`Joined::forget_place`].
+    pub(crate) fn remove_folder(&self, place: &PlaceId) {
+        self.store.remove(place);
+    }
+
+    /// Forgets the place `id`, which its queue let go of, and removes the
+    /// folder of its materials.
+    pub(crate) fn forget_place(&self, id: &str) {
+        self.store.remove(&PlaceId::new(id));
+        self.kept.forget(id);
+    }
+
+    /// Removes the place at `place`, for a test that needs it gone with no
+    /// act that ends it.
+    pub fn remove(&self, place: &PlaceId, writes: &Writes) -> Result<(), String> {
+        match self.find(place)? {
+            Some(of) => self.let_go(&of, writes),
+            None => {
+                self.store.remove(place);
+                Ok(())
+            }
+        }
+    }
+
+    /// What a store refused and this process tries again by itself.
+    pub(crate) fn tried_again(&self) -> &Again {
+        &self.kept.again
+    }
+
+    /// [`HeldStates::begun`].
+    pub(crate) fn begun(&self, id: &str) -> BTreeSet<String> {
+        self.kept.begun(id)
+    }
+
+    /// The secrets of the starts of every place that this process knows.
+    pub(crate) fn live_secrets(&self) -> Arc<LiveSecrets> {
+        self.kept.live_secrets()
+    }
+
+    /// The id in the stores of a place of this computer.
+    pub fn id_of(&self, place: &PlaceId) -> Option<String> {
+        Some(self.find(place).ok()??.id)
+    }
+
+    /// The id of the place that `next` fixes, or whose notes it is made
+    /// from.
+    fn of_place(&self, next: &HeldState) -> Option<String> {
+        let fixes = next.place.fix_of.as_ref().map(|of| &of.place);
+        let notes = next.place.notes_of.as_ref().map(|of| &of.place);
+        self.id_of(fixes.or(notes)?)
+    }
+
+    fn speaks(&self, drive: &str) -> Result<(), String> {
+        match self.drives.store(drive).speaks(DECIDED) {
+            true => Ok(()),
+            false => Err(format!(
+                "the store of the drive {drive} does not take version {DECIDED} of flume's events"
+            )),
+        }
+    }
+
+    /// The place at `place` as its events stand, for one turn of it. None
+    /// where [`Joined::read`] gives none.
+    pub(crate) fn at(&self, place: &PlaceId) -> Result<Option<At>, String> {
+        match self.find(place)? {
+            Some(of) => self.at_of(&of),
+            None => Ok(None),
+        }
+    }
+
+    /// [`Joined::at`] of the place `id`, by its id in the stores.
+    pub(crate) fn at_id(&self, id: &str) -> Result<Option<At>, String> {
+        match self.registered_as(id)? {
+            Some(of) => self.at_of(&of),
+            None => Ok(None),
+        }
+    }
+
+    pub(crate) fn places_of_drive(&self, drive: &str) -> Result<Vec<String>, String> {
+        let places = self.registered()?.into_iter();
+        Ok(places
+            .filter(|of| of.drive == drive)
+            .map(|of| of.id)
+            .collect())
+    }
+
+    /// The id in the stores and the drive of the place at `place`.
+    pub(crate) fn registered_at(
+        &self,
+        place: &PlaceId,
+    ) -> Result<Option<(String, String)>, String> {
+        Ok(self.find(place)?.map(|of| (of.id, of.drive)))
+    }
+
+    fn at_of(&self, of: &Registered) -> Result<Option<At>, String> {
+        let Some(kept) = self.state_of(of)? else {
+            return Ok(None);
+        };
+        Ok(Some(At {
+            id: of.id.clone(),
+            drive: of.drive.clone(),
+            of_place: self.of_place(&kept.held),
+            materials: self.materials(&of.id),
+            kept,
+        }))
+    }
+
+    /// Writes the change of the place from its state at the version `at` to
+    /// `next`, or nothing where it moved on since.
+    pub fn write_state(
+        &self,
+        place: &PlaceId,
+        at: u64,
+        next: &HeldState,
+        writes: Writes,
+    ) -> Result<Written, String> {
+        match self.at(place)?.filter(|now| now.version() == at) {
+            Some(at) => self.write(&at, at.changed(next, &writes)?, writes.with),
+            None => Ok(Written::Moved),
+        }
+    }
+
+    /// Holds the place `id`, as the last write left it, against the state
+    /// that its events alone give, where the stores ask for it.
+    fn prove(&self, id: &str) {
+        if !self.drives.proves() {
+            return;
+        }
+        let kept = self.kept.lock().get(id).cloned();
+        let of = self.registered_as(id).unwrap_or_default();
+        let (Some(kept), Some(of)) = (kept, of) else {
+            return;
+        };
+        let Ok(events) = self.drives.store(&of.drive).events_of(id) else {
+            return;
+        };
+        if (events.len() + of.records.len()) as u64 != kept.version {
+            return;
+        }
+        let materials = self.materials(id);
+        let mut told = PlaceState::build(&of.drive, &events, &of.records, &materials)
+            .expect("a place that was written has a launch");
+        changes::unsaid(&kept.held, &mut told.held);
+        let mut lost = changes::differences(&told.held, &kept.held);
+        let beside = |of: &PlaceState| {
+            format!(
+                "{:?} {:?} {:?} {:?} {:?} {:?}",
+                of.runs, of.acts, of.setup, of.waits, of.run_ends, of.limits_told
+            )
+        };
+        if beside(&told) != beside(&kept.state) {
+            lost.push(format!(
+                "beside: {} is not {}",
+                beside(&told),
+                beside(&kept.state)
+            ));
+        }
+        assert!(
+            lost.is_empty(),
+            "the events of {} alone do not give its state: {}",
+            of.place,
+            lost.join("; ")
+        );
+    }
+
+    /// Writes `changed`, which an engine with no queues decided on the place
+    /// `at`: its events, and `with` after them in the same write. Nothing is
+    /// written where the place moved on since. Or why a store refused it, and
+    /// nothing of the change stands.
+    pub(crate) fn write(
+        &self,
+        at: &At,
+        changed: Changed,
+        with: Vec<Event>,
+    ) -> Result<Written, String> {
+        self.speaks(&at.drive)?;
+        let one = self.kept.writes.lock();
+        let one = one.unwrap_or_else(PoisonError::into_inner);
+        let stands = match self.find(&at.kept.held.place.id)? {
+            Some(of) => self.state_of(&of)?,
+            None => None,
+        };
+        if stands.map(|kept| kept.version) != Some(at.kept.version) {
+            return Ok(Written::Moved);
+        }
+        self.kept
+            .secrets
+            .hold(&at.id, secrets_of(&changed.state.held));
+        self.commit(&at.id, &at.drive, changed.written, with)?;
+        let open = &changed.state.acts;
+        let was = &at.kept.state.acts;
+        let begun = open.iter().filter(|act| !was.contains(act));
+        let begun = begun.map(|act| act.id.clone()).collect();
+        self.kept.begin(&at.id, begun, open);
+        let version = changed.state.written;
+        self.kept.keep(&at.id, version, changed.state);
+        drop(one);
+        self.prove(&at.id);
+        Ok(Written::Written { version })
+    }
+
+    /// Writes the texts that events of the place `id` name.
+    pub(crate) fn write_materials(&self, id: &str, texts: &[Material]) -> Result<(), String> {
+        let folder = PlaceId::new(id);
+        for Material { text, .. } in texts {
+            materials::write(&*self.store, &folder, text)?;
+        }
+        Ok(())
+    }
+
+    /// Commits what a turn wrote: its materials, then the events of this
+    /// computer's own store, then those of the drive's, so nothing is named
+    /// before it stands
+    /// (an-act-is-done-only-after-its-event-is-committed).
+    fn commit(
+        &self,
+        id: &str,
+        drive: &str,
+        written: crate::machine::turn::Written,
+        with: Vec<Event>,
+    ) -> Result<(), String> {
+        self.write_materials(id, &written.materials)?;
+        if !written.local.is_empty() {
+            self.drives.host_records().record(&written.local)?;
+        }
+        let mut events = written.events;
+        events.extend(with);
+        if events.is_empty() {
+            return Ok(());
+        }
+        self.drives.store(drive).commit(&events).map(|_| ())
+    }
+
+    /// Writes `next` as it stands, whatever stood at its path before: a
+    /// place that a test needs in a state that acts would reach. Its trace
+    /// is made from its path where it names none.
+    pub fn put(&self, next: &HeldState, mut writes: Writes) -> Result<(), String> {
+        let place = &next.place.id;
+        // What each launch records, where the state names none, and the
+        // time of the act that the state is at.
+        let mut first = next.clone();
+        let trace = materials::fingerprint(&place.0)[..32].to_string();
+        let record = &mut first.place;
+        record.token.get_or_insert_with(|| trace[..8].to_string());
+        record.base_from.get_or_insert(BaseFrom::NoOrigin);
+        record.recipients_from.get_or_insert(RecipientsFrom::Launch);
+        if first
+            .stages
+            .iter()
+            .all(|stage| stage.starts == 0 && stage.start.is_none())
+        {
+            first.current = None;
+        }
+        writes.now = match &first.phase {
+            Phase::Gone { at, .. } => at.unwrap_or(writes.now),
+            Phase::Tidied { at, .. } => *at,
+            _ => writes.now,
+        };
+        // A state that another host's clock made stands from its own newest
+        // time on.
+        let times = first.stages.iter().flat_map(|stage| {
+            let start = stage.start.as_ref();
+            let sent = start.and_then(|start| start.prompt.sendings.last().copied());
+            [
+                stage.since,
+                sent,
+                start.map(|start| start.started_at),
+                start.map(|start| start.last_head_move),
+            ]
+        });
+        let ends = first.ends.iter().map(|end| Some(end.read_at));
+        let newest = times.chain(ends).flatten().max();
+        if matches!(first.phase, Phase::Live | Phase::Making { .. }) {
+            writes.now = newest.unwrap_or_default().max(writes.now);
+        }
+        let stream = first.place.stream.name.clone();
+        for stage in &mut first.stages {
+            let Some(start) = &mut stage.start else {
+                continue;
+            };
+            start.stream.get_or_insert_with(|| stream.clone());
+            // An agent opened beside a pane opens in no session of its own.
+            if start.settings.beside.is_none() {
+                start.session.get_or_insert(SessionHeld {
+                    name: None,
+                    from: SessionFrom::Own,
+                });
+            }
+            if !matches!(stage.state, StageState::Delivered | StageState::Finished) {
+                stage.counts.get_or_insert_with(|| start.counted());
+            }
+            if let Some(begun) = start.begun_at {
+                stage.since.get_or_insert(begun);
+                start.prompt.received_at.get_or_insert(begun);
+            }
+        }
+        let next = &first.clone();
+        let Some(at) = self.at(place)? else {
+            let trace = materials::fingerprint(&place.0)[..32].to_string();
+            first.trace.get_or_insert_with(|| TraceHeld {
+                span: crate::machine::state::span_id(&trace),
+                trace,
+                from: writes.now,
+                ended: None,
+            });
+            self.launch(&first, None, writes)?;
+            return Ok(());
+        };
+        let changed = at.changed(next, &writes)?;
+        match self.write(&at, changed, writes.with)? {
+            Written::Written { .. } => Ok(()),
+            Written::Moved => Err(format!("the place {place} moved while it was put")),
+        }
+    }
+
+    /// Keeps the waits of the place's trace that are open, while the process
+    /// runs.
+    pub(crate) fn keep_waits(&self, place: &PlaceId, waits: Vec<WaitHeld>) {
+        self.remember(place, |held| held.waits = waits);
+    }
+
+    /// Nobody in this process runs the setup of the place any more, though its
+    /// act has no end: the store refused the write of that end. So the place's
+    /// next settle runs it again.
+    pub(crate) fn leave_setup(&self, place: &PlaceId) {
+        let kept = self.kept.lock();
+        let one = kept.iter().find(|(_, kept)| kept.held.place.id == *place);
+        let Some((id, one)) = one else {
+            return;
+        };
+        let others: Vec<_> = (one.state.acts.iter())
+            .filter(|act| act.kind != SETUP)
+            .cloned()
+            .collect();
+        self.kept.begin(id, vec![], &others);
+    }
+
+    /// Names no maker of the place any more, where it is still being made,
+    /// so its next settle takes the making over. Only this process knows a
+    /// place's maker, so it needs no store, which may be the one that
+    /// refused the maker's write.
+    pub(crate) fn let_go_making(&self, place: &PlaceId) {
+        self.remember(place, |held| {
+            if let Phase::Making { by } = &mut held.phase {
+                by.clear();
+            }
+        });
+    }
+
+    /// Changes what this process alone knows of the place
+    /// ([`changes::unsaid`]).
+    fn remember(&self, place: &PlaceId, change: impl FnOnce(&mut HeldState)) {
+        let mut kept = self.kept.lock();
+        let one = kept.values_mut().find(|kept| kept.held.place.id == *place);
+        let Some(one) = one else {
+            return;
+        };
+        let mut state = (*one.state).clone();
+        change(&mut state.held);
+        if state.held == one.state.held {
+            return;
+        }
+        one.held = state.held.clone().into();
+        one.state = Arc::new(state);
+    }
+
+    /// Removes the folder of a place that was not made, where none stands at
+    /// its path and none is launched there now. Or why that is not known.
+    pub fn forget(&self, place: &PlaceId) -> Result<(), String> {
+        let launch = self.kept.launch_at(place);
+        let Ok(_one) = launch.try_lock() else {
+            return Ok(());
+        };
+        if self.find(place)?.is_none() {
+            self.store.remove(place);
+        }
+        Ok(())
+    }
+
+    /// Keeps that the make of the place `id` was refused, so it made nothing,
+    /// while no store took the end of its launch.
+    pub(crate) fn keep_unmade(&self, id: &str) {
+        let unmade = self.kept.unmade.lock();
+        let mut unmade = unmade.unwrap_or_else(PoisonError::into_inner);
+        unmade.insert(id.to_string());
+    }
+
+    /// Whether [`Joined::keep_unmade`] keeps the place `id`.
+    pub(crate) fn unmade(&self, id: &str) -> bool {
+        let unmade = self.kept.unmade.lock();
+        unmade.unwrap_or_else(PoisonError::into_inner).contains(id)
+    }
+
+    /// The places of the repository at `repository` on `base` that this
+    /// computer registers, whose events do not read here and whose work is
+    /// not over, as their drives say. One whose drive cannot say is among
+    /// them. One that this computer's own records do not say the path of goes
+    /// by its short name, and by its base in whatever drive holds it.
+    pub(crate) fn unread_on(&self, repository: &str, base: &str) -> Vec<PlaceId> {
+        let (registered, unread) = self.registry().unwrap_or_default();
+        let on_base = |facts: &PlaceFacts| facts.ended.is_none() && facts.launch.base == base;
+        let of_repository = |of: &Registered| {
+            let mut records = of.records.iter().rev();
+            let path = records.find_map(|record| match record {
+                host_store::Event::PlaceRegistered(at) => Some(at.repository_path.to_string()),
+                _ => None,
+            });
+            path.as_deref() == Some(repository)
+        };
+        let stands_on = |of: &Registered| {
+            let drive = self.drives.store(&of.drive);
+            let opens = drive.events_of("").is_ok();
+            opens
+                && drive
+                    .place(&of.id)
+                    .map_or(true, |facts| facts.as_ref().is_some_and(on_base))
+        };
+        let by_id: Vec<PlaceId> = unread
+            .iter()
+            .filter_map(|(id, _)| self.facts_of(id).ok())
+            .filter(|unread| on_base(&unread.facts))
+            .map(|unread| PlaceId::new(unread.short()))
+            .collect();
+        let by_path = registered
+            .iter()
+            .filter(|of| of_repository(of) && self.state_of(of).is_err() && stands_on(of))
+            .map(|of| of.place.clone());
+        by_path.chain(by_id).collect()
+    }
+
+    /// What the drives say of the place `id`, which does not read here: the
+    /// first drive of a place of this computer that holds it. Or why none does.
+    pub(crate) fn facts_of(&self, id: &str) -> Result<UnreadPlace, String> {
+        let mut drives = self.drives();
+        drives.insert(LOCAL_DRIVE.to_string());
+        let mut whys = vec![];
+        for drive in drives {
+            match self.drives.store(&drive).place(id) {
+                Ok(Some(facts)) => return Ok(UnreadPlace { drive, facts }),
+                Ok(None) => {}
+                Err(why) => whys.push(why),
+            }
+        }
+        match whys.is_empty() {
+            true => Err(format!("no drive that is open here holds the place {id}")),
+            false => Err(whys.join("; ")),
+        }
+    }
+
+    /// [`Joined::facts_of`] of the place that this computer holds at `place`.
+    pub(crate) fn unread_at(&self, place: &PlaceId) -> Result<UnreadPlace, String> {
+        match self.drives.host_records().registered_at(&place.0)? {
+            Some(id) => self.facts_of(&id),
+            None => Err(format!("no place {place} stands on this host")),
+        }
+    }
+
+    /// Keeps `closing`, the end of a close of an agent of `place` that no
+    /// store took, for the place's next settle to say again.
+    pub(crate) fn owes_close(&self, place: &PlaceId, closing: Closing) {
+        let owed = self.kept.closes.lock();
+        let mut owed = owed.unwrap_or_else(PoisonError::into_inner);
+        owed.push((place.clone(), closing));
+    }
+
+    /// The ends of closes that `place` still owes its store, each once.
+    pub(crate) fn closes_owed(&self, place: &PlaceId) -> Vec<Closing> {
+        let owed = self.kept.closes.lock();
+        let mut owed = owed.unwrap_or_else(PoisonError::into_inner);
+        let (of_place, rest): (Vec<_>, Vec<_>) = owed.drain(..).partition(|(at, _)| at == place);
+        *owed = rest;
+        of_place.into_iter().map(|(_, closing)| closing).collect()
     }
 
     pub fn folder(&self, place: &PlaceId) -> String {
@@ -391,17 +1434,82 @@ impl Joined {
         self.store.read_file(place, path)
     }
 
+    /// The computer's own document under `key`; none where none stands, or
+    /// while it cannot be read.
     pub fn read_host(&self, key: &HostKey) -> Option<HostVersioned> {
-        self.store.read_host(key)
+        self.read_host_or_why(key).ok()?
     }
 
+    /// [`Joined::read_host`], or why the computer's own store or a file
+    /// cannot be read.
+    pub fn read_host_or_why(&self, key: &HostKey) -> Result<Option<HostVersioned>, String> {
+        let records = self.drives.host_records();
+        self.kept.computer.read(&*records, &*self.store, key)
+    }
+
+    /// [`Joined::write_host_or_why`], a write that was refused answered as
+    /// moved, since nothing of it stands.
     pub fn write_host(
         &self,
         key: &HostKey,
         at: Option<u64>,
         next: Option<&HostDocument>,
     ) -> Written {
-        self.store.write_host(key, at, next)
+        let written = self.write_host_or_why(key, at, next);
+        written.unwrap_or(Written::Moved)
+    }
+
+    /// Writes the events that make `next` of the document under `key`, where
+    /// it stands at the version `at`, or where none stands and `at` is none.
+    /// Or why they are not written, and nothing of `next` stands
+    /// (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
+    pub fn write_host_or_why(
+        &self,
+        key: &HostKey,
+        at: Option<u64>,
+        next: Option<&HostDocument>,
+    ) -> Result<Written, String> {
+        let (now, cause, home) = (self.clock)();
+        // Read before the documents are held, since it reads every place.
+        let program = self.program_of(next);
+        let given = computer::Given {
+            now,
+            cause,
+            program,
+            known: Known {
+                home,
+                secrets: self.live_secrets().every(),
+                ..Known::default()
+            },
+        };
+        let records = self.drives.host_records();
+        let documents = &self.kept.computer;
+        let written = documents.write(&*records, &*self.store, key, at, next, &given)?;
+        let changed = matches!(written, Written::Written { version } if Some(version) != at);
+        if let Some(told) = self.kept.told.as_ref().filter(|_| changed) {
+            told();
+        }
+        Ok(written)
+    }
+
+    /// The program of the start that reported the reading that `next` holds.
+    fn program_of(&self, next: Option<&HostDocument>) -> Option<String> {
+        let Some(HostDocument::Account(AccountDocument {
+            reading: Some(reading),
+            ..
+        })) = next
+        else {
+            return None;
+        };
+        self.read_every().iter().find_map(|read| {
+            let mut starts = read
+                .state
+                .stages
+                .iter()
+                .filter_map(|stage| stage.start.as_ref());
+            let start = starts.find(|start| start.identity.to_string() == reading.agent)?;
+            Some(start.program.clone())
+        })
     }
 }
 

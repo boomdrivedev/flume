@@ -37,6 +37,24 @@ pub const STAGE_VARIABLE: &str = "FLUME_STAGE";
 /// start it is of.
 pub const RECORD_VARIABLE: &str = "FLUME_RECORD";
 
+/// The variable naming the recipient that a command of flume's acts as. Each
+/// start of an agent and of a command's run is given its own place's address
+/// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+pub const RECIPIENT_VARIABLE: &str = "FLUME_RECIPIENT";
+
+/// Each variable that is one start's alone, so nothing that outlives the
+/// start or is no part of it, as a terminal's server, is started with one.
+pub const OF_ONE_START: [&str; 8] = [
+    RECIPIENT_VARIABLE,
+    AGENT_VARIABLE,
+    "FLUME_SECRET",
+    PLACE_VARIABLE,
+    PLACE_ID_VARIABLE,
+    STAGE_VARIABLE,
+    RECORD_VARIABLE,
+    CONFLICT_REVISION_VARIABLE,
+];
+
 /// The start's record within its run's folder.
 const RECORD: &str = "record.json";
 

@@ -37,7 +37,7 @@
 //! and where that host process ended with the chore's check waiting, a
 //! settle's read starts another, which lands it.
 
-use super::walk::{stage, unlink_user_scratch, user_scratch, Walk, USER_SCRATCH};
+use super::walk::{finish, stage, unlink_user_scratch, user_scratch, Walk, USER_SCRATCH};
 use crate::common::*;
 use flume::profiles::fetcher::sluice::SluiceFetcher;
 use flume::profiles::merge_queue::sluice::{for_place, Sluice, EQUIP};
@@ -45,6 +45,7 @@ use flume::profiles::place::git_worktree::{GitWorktree, Login};
 use flume::profiles::place_data;
 use flume_conformance::scenario::pass_all;
 use flume_conformance::seams::merge_queue::{self, MergeQueueHarness};
+use flume_fakes::a_submission;
 use flume_seams::*;
 use serde_json::{json, Value};
 use std::cell::RefCell;
@@ -59,8 +60,23 @@ fn from_worktree(head: &Revision) -> SubmitHead {
     SubmitHead::Worktree { head: head.clone() }
 }
 
+/// The submission of `place` alone: sluice takes each launch's submission
+/// once, so every place has a launch of its own.
+fn submission_of(place: &PlaceRef) -> SubmissionOf {
+    SubmissionOf {
+        launch: LaunchedBy::Caller {
+            launch: Some(format!("the launch of {} on {}", place.branch, place.base)),
+        },
+        ..a_submission()
+    }
+}
+
 const POLICY: &str =
     "[tests]\nrunner = \"command\"\ncommand = \"sh check.sh\"\n\n[branches.main]\n";
+
+/// The policy with a table for `bolt/*` beside main's, so sluice lands on
+/// `bolt/x` what is cut from main.
+const BOLTS: &str = "[tests]\nrunner = \"command\"\ncommand = \"sh check.sh\"\n\n[branches.main]\n\n[branches.\"bolt/*\"]\n";
 
 /// The policy with a table for `train/*` beside main's, so sluice opens,
 /// lands on and closes `train/a`.
@@ -483,11 +499,7 @@ impl Harness {
             &at.to_string_lossy(),
             "main",
         ]);
-        fs::write(
-            at.join(".config/sluice.toml"),
-            format!("{POLICY}\n[branches.\"bolt/*\"]\n"),
-        )
-        .expect("bolt/x's policy");
+        fs::write(at.join(".config/sluice.toml"), BOLTS).expect("bolt/x's policy");
         git(&at, &["add", ".config/sluice.toml"]);
         git(
             &at,
@@ -496,6 +508,7 @@ impl Harness {
                 "core.hooksPath=/dev/null",
                 "commit",
                 "--quiet",
+                "--allow-empty",
                 "-m",
                 "bolt/x's policy",
             ],
@@ -503,18 +516,24 @@ impl Harness {
         other
     }
 
-    /// `other`'s records locked, as [`MergeQueueHarness::refuse_another`]
-    /// gives them: the folder first, so sluice's host process, which writes
-    /// a branch's records as a new file in place of the old one, puts no
-    /// readable one there after the file is locked.
+    /// `other`'s records made unreadable, as
+    /// [`MergeQueueHarness::refuse_another`] gives them. A sluice that keeps
+    /// them in files has them locked: the folder first, so its host process,
+    /// which writes a branch's records as a new file in place of the old
+    /// one, puts no readable one there after the file is locked. A sluice
+    /// that keeps them in its store has `other`'s document there damaged.
     fn lock_records(&self, other: &str) {
         let records = self.repository.dir.join(".git/sluice").join(other);
         let file = records.join("branch.json");
-        assert!(file.exists(), "{other}'s records at {file:?}");
-        fs::set_permissions(&records, fs::Permissions::from_mode(0o500))
-            .expect("the records' folder locked");
-        fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).expect("the records locked");
-        self.locked.borrow_mut().extend([file, records]);
+        if file.exists() {
+            fs::set_permissions(&records, fs::Permissions::from_mode(0o500))
+                .expect("the records' folder locked");
+            fs::set_permissions(&file, fs::Permissions::from_mode(0o000))
+                .expect("the records locked");
+            self.locked.borrow_mut().extend([file, records]);
+        } else {
+            self.damage_records(other);
+        }
         let deadline = Instant::now() + Duration::from_secs(30);
         while self
             .sluice_ran(&self.repository.dir, &["status", other, "--all", "--json"])
@@ -528,6 +547,33 @@ impl Harness {
         }
     }
 
+    /// `other`'s document damaged in the tables of sluice's store, while no
+    /// host process of sluice's has them open. The table and its columns are
+    /// sluice's own, so a sluice that names them otherwise fails here.
+    fn damage_records(&self, other: &str) {
+        self.daemon.borrow_mut().take();
+        let mut damaged = 0;
+        let stores = self.home.join("state/sluice/host/stores");
+        for store in fs::read_dir(&stores).expect("sluice's stores").flatten() {
+            for file in fs::read_dir(store.path()).expect("a store").flatten() {
+                let name = file.file_name().to_string_lossy().into_owned();
+                if !name.starts_with("state") || !name.ends_with(".db") {
+                    continue;
+                }
+                let tables = rusqlite::Connection::open(file.path()).expect("the store's tables");
+                damaged += tables
+                    .execute(
+                        r#"update "queue_documents" set "body" = 'no document'
+                           where "branch" = ? and "name" = 'branch'"#,
+                        [other],
+                    )
+                    .expect("the store's documents");
+            }
+        }
+        assert!(damaged > 0, "no store of sluice's holds {other}'s document");
+        self.daemon();
+    }
+
     /// `bolt/x`, whose records sluice cannot read, owing the place an
     /// outcome: the place's own work submitted to it and decided, and then
     /// its records locked. The inbox reads a branch's records for each
@@ -538,7 +584,8 @@ impl Harness {
             Path::new(&place.location),
             &["submit", other, "--no-wait", "--json"],
         );
-        let id = entry["id"].as_u64().expect("the submission to bolt/x");
+        let id = entry["id"].as_u64();
+        assert!(id.is_some(), "the submission to {other}: {entry}");
         self.release();
         let deadline = Instant::now() + Duration::from_secs(90);
         loop {
@@ -547,7 +594,7 @@ impl Harness {
                 .as_array()
                 .into_iter()
                 .flatten()
-                .find(|record| record["id"] == id);
+                .find(|record| record["id"].as_u64() == id);
             if record.is_some_and(|record| self.is_owed(other, record)) {
                 break;
             }
@@ -767,9 +814,8 @@ impl MergeQueueHarness for Harness {
     }
 
     /// `bolt/x`, its policy naming it, given a submission from `unit/x`,
-    /// whose records sluice then cannot read: `branch.json` locked in a
-    /// folder no process may write, so sluice's host process, which passes
-    /// the branch, cannot write it whole again. The branch is given once
+    /// whose records sluice then cannot read, as [`Harness::lock_records`]
+    /// makes them. The branch is given once
     /// `sluice status bolt/x` refuses it, read until it does within 30
     /// seconds; it and the inbox refuse the branch from then on, as sluice
     /// refused one whose policy it could no longer read on deneb on
@@ -920,8 +966,12 @@ fn a_base_places_branch_over_a_scratch_repository() {
         drive: "local".into(),
     };
     let head = Revision::new(git(&fix, &["rev-parse", "HEAD"]));
-    let Submitted::Submitted { .. } = harness.seam.submit(&fix_place, &from_worktree(&head), 0)
-    else {
+    let Submitted::Submitted { .. } = harness.seam.submit(
+        &fix_place,
+        &submission_of(&fix_place),
+        &from_worktree(&head),
+        0,
+    ) else {
         panic!("the fix's submit to train/a was refused");
     };
     let landed = read_until_decided(&harness.seam, &repository, "train/a", "fix/a");
@@ -959,6 +1009,7 @@ fn a_base_places_branch_over_a_scratch_repository() {
     };
     let submission = match seam.submit(
         &base_place,
+        &submission_of(&base_place),
         &SubmitHead::Branch {
             branch: "train/a".into(),
             revision: Revision::new(train.clone()),
@@ -1083,7 +1134,10 @@ fn a_base_places_branch_forecast_over_a_scratch_repository() {
             drive: "local".into(),
         };
         let head = Revision::new(git(&location, &["rev-parse", "HEAD"]));
-        let Submitted::Submitted { .. } = harness.seam.submit(&place, &from_worktree(&head), 0)
+        let Submitted::Submitted { .. } =
+            harness
+                .seam
+                .submit(&place, &submission_of(&place), &from_worktree(&head), 0)
         else {
             panic!("{name}'s submit to {from} was refused");
         };
@@ -1234,7 +1288,11 @@ fn lands(harness: &Harness, name: &str, from: &str, file: &str, text: &str) {
         drive: "local".into(),
     };
     let head = Revision::new(git(&location, &["rev-parse", "HEAD"]));
-    let Submitted::Submitted { .. } = harness.seam.submit(&place, &from_worktree(&head), 0) else {
+    let Submitted::Submitted { .. } =
+        harness
+            .seam
+            .submit(&place, &submission_of(&place), &from_worktree(&head), 0)
+    else {
         panic!("{name}'s submit to {from} was refused");
     };
     let landed = read_until_decided(&harness.seam, &repository, from, name);
@@ -1509,7 +1567,9 @@ fn a_submission_from_a_herdr_panes_hook_names_the_place_and_no_session() {
         .with_env("HERDR_ENV", Some("1"))
         .with_env("TMUX", Some("/nowhere/tmux,1,0"))
         .with_env("TMUX_PANE", Some("%1"));
-    let Submitted::Submitted { submission } = seam.submit(&place, &from_worktree(&head), 0) else {
+    let Submitted::Submitted { submission } =
+        seam.submit(&place, &a_submission(), &from_worktree(&head), 0)
+    else {
         panic!("the submit was refused");
     };
     assert_eq!(submission.state, SubmissionState::Waiting, "the answer");
@@ -1557,7 +1617,9 @@ fn a_submission_from_a_rex_block_names_no_session() {
             "REX_BLOCK",
             Some("block:01a1d7f4-c986-716b-904e-a3b017e8d18f"),
         );
-    let Submitted::Submitted { submission } = seam.submit(&place, &from_worktree(&head), 0) else {
+    let Submitted::Submitted { submission } =
+        seam.submit(&place, &a_submission(), &from_worktree(&head), 0)
+    else {
         panic!("the submit was refused");
     };
     assert_eq!(submission.state, SubmissionState::Waiting, "the answer");
@@ -1594,7 +1656,9 @@ fn a_failed_entry_is_given_with_sluices_notice_until_it_is_confirmed() {
     let harness = Harness::new();
     let (place, head) = harness.place();
     harness.will_fail("test x failed");
-    harness.seam.submit(&place, &from_worktree(&head), 0);
+    harness
+        .seam
+        .submit(&place, &a_submission(), &from_worktree(&head), 0);
     harness.decide("fix/one");
     let record = harness.record("fix/one").expect("sluice's entry");
     let Inbox::Outcomes { outcomes, .. } = harness.seam.inbox(&place) else {
@@ -1650,6 +1714,7 @@ fn every_branch_asked_at_once_is_read_from_sluice_hosts_socket_with_no_sluice_co
     let two_head = Revision::new(git(Path::new(&two.location), &["rev-parse", "HEAD"]));
     let submitted = |place: &PlaceRef, head: &Revision| match harness.seam.submit(
         place,
+        &submission_of(place),
         &from_worktree(head),
         0,
     ) {
@@ -1725,7 +1790,9 @@ fn a_queue_the_settles_never_step_is_decided_by_sluices_host_process() {
     let (place, head) = harness.place();
     let (seam, asked) = harness.counting();
     harness.hold();
-    let Submitted::Submitted { .. } = seam.submit(&place, &from_worktree(&head), 0) else {
+    let Submitted::Submitted { .. } =
+        seam.submit(&place, &a_submission(), &from_worktree(&head), 0)
+    else {
         panic!("the submit was refused");
     };
     match seam.read_submission(&place.repository, &place.branch).read {
@@ -1781,7 +1848,9 @@ fn a_conflicts_base_revision_and_words_are_sluices() {
     let harness = Harness::new();
     let (place, head) = harness.place();
     let base = harness.on_main("work.rs", "the base's own\n");
-    harness.seam.submit(&place, &from_worktree(&head), 0);
+    harness
+        .seam
+        .submit(&place, &a_submission(), &from_worktree(&head), 0);
     harness.decide("fix/one");
     let record = harness.record("fix/one").expect("sluice's entry");
     let Inbox::Outcomes { outcomes, .. } = harness.seam.inbox(&place) else {
@@ -1827,7 +1896,7 @@ fn a_conflict_sluice_answers_at_the_submit_is_its_outcome_never_a_refusal() {
         &["submit", "main", "--no-wait", "--json"],
     );
     let seam = harness.deciding(&place);
-    let answer = seam.submit(&place, &from_worktree(&head), 0);
+    let answer = seam.submit(&place, &a_submission(), &from_worktree(&head), 0);
     let record = harness.record("fix/one").expect("sluice's entry");
     assert_eq!(record["state"], "conflict", "{record}");
     let Submitted::Decided {
@@ -1896,7 +1965,7 @@ fn a_settle_beside_the_stand_ins_submit_collects_at_most_the_outcome_its_answer_
     harness.on_main("work.rs", "the base's own\n");
     let seam = harness.deciding(&place);
     let (answer, collected) = std::thread::scope(|scope| {
-        let submit = scope.spawn(|| seam.submit(&place, &from_worktree(&head), 0));
+        let submit = scope.spawn(|| seam.submit(&place, &a_submission(), &from_worktree(&head), 0));
         let mut collected = vec![];
         while !submit.is_finished() {
             if let Inbox::Outcomes { outcomes, .. } = seam.inbox(&place) {
@@ -1963,7 +2032,7 @@ fn a_pull_request_with_no_entry_is_held_and_the_entry_taken_in_from_it_is_read_t
     });
     let request = super::walk::PULL_REQUEST.to_string();
     assert_eq!(
-        seam.submit(&place, &from_worktree(&head), 0),
+        seam.submit(&place, &a_submission(), &from_worktree(&head), 0),
         Submitted::Requested {
             request: request.clone()
         }
@@ -2038,10 +2107,12 @@ fn a_branch_whose_records_sluice_cannot_read_is_passed_over_and_the_landing_coll
     // inbox passes the branch over with sluice's words, and the place's
     // landing on main is collected until it is confirmed
     // (a-branch-that-cannot-be-read-is-refused-alone).
-    let harness = Harness::new();
+    let harness = Harness::with_policy(BOLTS);
     let (place, head) = harness.place();
     let other = harness.refuse_another_owing(&place);
-    harness.seam.submit(&place, &from_worktree(&head), 0);
+    harness
+        .seam
+        .submit(&place, &a_submission(), &from_worktree(&head), 0);
     harness.decide("fix/one");
     let landed = harness.record("fix/one").expect("the entry decided");
     assert_eq!(landed["state"], "landed", "{landed}");
@@ -2431,30 +2502,29 @@ fn s109_a_submitted_chore_with_no_agent_lands_by_a_watchs_settles_alone() {
 
 /// place-submitter's "A script's submit refused, flume host's taken":
 /// with flume host and the pinned sluice host running, a fix launched in a
-/// scratch repository with its submission held is claimed by flume host at
-/// its launch; a script run in its worktree, whose words no guard reads,
+/// scratch repository is claimed by flume host at its launch; while its
+/// agent works, a script run in its worktree, whose words no guard reads,
 /// runs `sluice submit main --no-wait`, which sluice refuses, exiting 7
 /// and saying that only flume host's socket submits `fix/one`, and queues
-/// nothing; the fix's retried submission, which flume host makes, is
-/// queued and lands (a-worktree-names-its-one-submitter).
+/// nothing; the fix's submission, which flume host makes once code
+/// delivers, is queued and lands (a-worktree-names-its-one-submitter).
 #[test]
 fn a_place_is_submitted_only_by_flume_host() {
     let walk = Walk::new("only-flume-host");
-    let place = walk.launch(
-        "fix",
-        "one",
-        &["--brief", "fix the parser", "--hold-submission"],
-    );
-    walk.agent(
+    let place = walk.launch("fix", "one", &["--brief", "fix the parser"]);
+    let (committed, tried) = (walk.signal("committed"), walk.signal("tried"));
+    let agent = walk.start_agent(
         &place,
         json!([
             { "write": { "path": "parser.rs", "text": "fn parse() {}\n" } },
             { "bash": "git add -A && git commit --quiet -m 'fix the parser'" },
+            { "bash": format!("touch '{}'", committed.display()) },
+            { "wait_for": tried },
         ]),
     );
-    walk.until(&place, "its code delivered and its agent ended", |status| {
-        stage(status, "code")["state"] == "delivered" && status["agent"].is_null()
-    });
+    while !committed.exists() {
+        std::thread::sleep(Duration::from_millis(100));
+    }
     let listed = walk
         .command("sluice", Path::new(&place))
         .args(["protect", "--list", "--json"])
@@ -2487,7 +2557,9 @@ fn a_place_is_submitted_only_by_flume_host() {
         Vec::<Value>::new(),
         "queued by the script"
     );
-    walk.flume(&["retry", &place, "--submission"]);
+    fs::write(&tried, "").expect("the stand-in let go");
+    let ran = finish(agent);
+    assert_eq!(ran.code, 0, "the stand-in: {}", ran.out);
     walk.until(&place, "landed and tidied", Value::is_null);
     let submissions = walk.submissions();
     assert_eq!(submissions.len(), 1, "{submissions:?}");

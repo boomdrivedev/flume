@@ -8,11 +8,16 @@
 //! compares the mode its session runs in, which 2.1.322 gives no
 //! SessionStart input, and blocks the prompt when it is another
 //! (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
-//! Both read that record from the file `FLUME_RECORD` names, and ask flume
-//! host nothing where the agent matches.
+//! Both read that record from the file `FLUME_RECORD` names.
+//! A hook writes no store and builds no core. What it has to say it leaves
+//! as a message in the place's own folder, whether or not flume host
+//! answers ([`crate::messages`]), and flume host writes it to the start's
+//! record ([`take`]). What it needs the core for flume host answers
+//! ([`answered`]); where none does, that is not done
+//! (each-command-of-flume-asks-flume-host).
 //! The plugin's module runs `usage` with each report of the program's
-//! usage windows, which it keeps beside the start's record and has the
-//! core take as the account's reading ([`windows`];
+//! usage windows, which flume host keeps beside the start's record and
+//! takes as the account's reading ([`windows`];
 //! an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
 //! SessionStart and UserPromptSubmit keep the inbox their session names,
 //! where flume posts its notices ([`inbox`];
@@ -42,17 +47,19 @@
 //! blocked prompt's or a stop's.
 
 use super::inbox;
-use super::record::{self, Asking, Failure, Inbox, Record, Started};
+use super::record::{self, Asking, Failure, Inbox, KeptWindows, Record, Started};
 use super::{
     as_received, collapsed, digest, guard, mode, status_line, transcript, windows, wrapper, AGENT,
     BRANCH, PLACE, SECRET, STAGE,
 };
 use crate::commands::print::copies_lines;
 use crate::host::process::{parent_executable, program_path};
+use crate::messages::{self, Message, Untaken};
 use flume_core::{
     read_record, variable_digest, Answer, CopiesStatus, Engine, Refresh, RECORD_VARIABLE,
 };
 use flume_seams::{ModeBegan, PlaceId, Secret, StartRecord, Unsettled};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -147,8 +154,8 @@ pub struct Start {
     /// place has one: none in a standing role's session, which the guard
     /// leaves alone (a-worktree-names-its-one-submitter).
     pub branch: Option<String>,
-    /// The file of the start's record; none in an agent an earlier flume
-    /// started.
+    /// The file of the start's record, by which its hooks find the place's
+    /// own folder.
     pub record_file: Option<String>,
     /// The plugin's own directory, whose manifest names its version.
     pub plugin_root: Option<PathBuf>,
@@ -159,6 +166,8 @@ pub struct Start {
     /// The socket the host's flume host answers on, as the environment
     /// names it; none where it names none.
     pub host: Option<PathBuf>,
+    /// Why flume host did not answer this hook, once it did not.
+    unanswered: std::cell::RefCell<Option<String>>,
 }
 
 impl Start {
@@ -178,6 +187,7 @@ impl Start {
                 .ok(),
             env,
             ran,
+            unanswered: std::cell::RefCell::default(),
         }
     }
 
@@ -207,44 +217,207 @@ impl Start {
             .unwrap_or_default()
     }
 
-    /// The start's record, the folder found through the core with the
-    /// start's secret.
-    fn record(&self, build: &dyn Fn() -> Result<Engine, String>) -> Result<Record, String> {
-        self.record_in(&build()?)
-    }
-
-    /// The start's record, the folder found through `core` with the
-    /// start's secret.
-    fn record_in(&self, core: &Engine) -> Result<Record, String> {
+    /// The place's own folder and the start's record, with the start's
+    /// identity and secret. They come from the file that the environment
+    /// names, which asks flume host nothing, so an agent that is up says so
+    /// also where flume host is slow or away. An environment that names no
+    /// file, and a file that cannot be read or is not this start's, are
+    /// refused: a start whose place was tidied is over
+    /// (flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it).
+    fn own(&self) -> Result<Own<'_>, String> {
         let (Some(agent), Some(secret)) = (&self.agent, &self.secret) else {
             return Err(format!(
                 "this agent was not started by flume: {AGENT} or {SECRET} is not set"
             ));
         };
-        let folder = core.agent_folder(agent, secret)?;
-        Ok(Record::named(&folder, agent))
+        let file = self.record_file.as_ref().ok_or_else(|| {
+            format!("{RECORD_VARIABLE} is not set, so the place's folder is not known")
+        })?;
+        let secret = Secret(secret.clone());
+        let (folder, recorded) = read_record(file, agent, &secret)?;
+        Ok(Own {
+            folder,
+            recorded,
+            agent,
+            secret,
+        })
+    }
+
+    /// Leaves `word` for flume host and tells it so. A file of another start
+    /// leaves nothing; a message that cannot be written is said.
+    fn say(&self, word: &Word) {
+        if let Ok(own) = self.own() {
+            match own.leave(word) {
+                Ok(()) => self.tell(),
+                Err(why) => self.unanswered(why),
+            }
+        }
+    }
+
+    /// Tells flume host that a message was left. Where it does not answer,
+    /// the message stands until its next look.
+    fn tell(&self) {
+        if let (Some(place), Some(socket)) = (&self.place, &self.host) {
+            if let Err(why) = crate::served::left_at(socket, place) {
+                self.unanswered(why);
+            }
+        }
+    }
+
+    /// Asks flume host to settle the place, which takes in each message
+    /// first: once the agent is quiet where `on_quiet`, waiting at most
+    /// [`SETTLE_WITHIN`] for the ask to be taken.
+    fn settle(&self, on_quiet: bool) {
+        if let (Some(place), Some(socket)) = (&self.place, &self.host) {
+            let settling = crate::served::Settling {
+                place: place.clone(),
+                on_quiet,
+            };
+            if let Err(why) = crate::served::settle_within(socket, &settling, SETTLE_WITHIN) {
+                self.unanswered(why);
+            }
+        }
+    }
+
+    /// Keeps `why` flume host did not answer, the first alone, which the
+    /// hook's process says once on its error stream.
+    fn unanswered(&self, why: String) {
+        self.unanswered.borrow_mut().get_or_insert(why);
+    }
+
+    /// Why flume host did not answer the hook, where it did not.
+    pub fn why_unanswered(&self) -> Option<String> {
+        self.unanswered.borrow().clone()
+    }
+
+    /// The inbox that the session names in the hook's environment, now,
+    /// and nothing of the token beside the address
+    /// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
+    fn inbox(&self) -> Option<Inbox> {
+        let address = self.env.get(inbox::VARIABLE)?;
+        (!address.is_empty()).then(|| Inbox {
+            address: address.clone(),
+            at: now(),
+        })
     }
 }
 
-/// The place's own folder and the record of the start `agent`, whose
-/// secret is `secret`, for the acks. They come from the file that the
-/// environment names, which asks flume host nothing, so an agent that is
-/// up says so also where flume host is slow or away. A file that cannot be
-/// read, or that is not this start's, refuses the ack: a start whose place
-/// was tidied is over. Only where the environment names no file is the
-/// core built, which reaches flume host first
-/// (flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it,
-/// each-command-of-flume-asks-flume-host).
-fn recorded(
-    start: &Start,
-    agent: &str,
-    secret: &str,
-    build: &dyn Fn() -> Result<Engine, String>,
-) -> Result<(String, StartRecord), String> {
-    match &start.record_file {
-        Some(file) => read_record(file, agent, &Secret(secret.to_string())),
-        None => build()?.start_record(agent, secret),
+/// What a start's own file gives to the start it is of.
+struct Own<'a> {
+    folder: String,
+    recorded: StartRecord,
+    agent: &'a str,
+    secret: Secret,
+}
+
+impl Own<'_> {
+    fn leave(&self, word: &Word) -> Result<(), String> {
+        let said = serde_json::to_value(word).map_err(|error| error.to_string())?;
+        messages::leave(
+            &self.folder,
+            &Message {
+                agent: self.agent.to_string(),
+                said: messages::Said::Hook(said),
+            },
+        )
+        .map(drop)
     }
+
+    fn record(&self) -> Record {
+        Record::named(&self.folder, self.agent)
+    }
+
+    /// Each word of this start that stands and is not taken in, in order.
+    /// Read before the record, so a word taken in meanwhile is in one of
+    /// the two.
+    fn left(&self) -> Vec<Word> {
+        messages::left_by(&self.folder, self.agent)
+            .into_iter()
+            .filter_map(|said| serde_json::from_value(said).ok())
+            .collect()
+    }
+}
+
+/// What a hook leaves for flume host, which [`take`] writes to the start's
+/// record.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "word", rename_all = "snake_case")]
+pub enum Word {
+    /// The started ack.
+    Started {
+        started: Started,
+        inbox: Option<Inbox>,
+    },
+    /// The agent began otherwise than its start recorded.
+    Otherwise {
+        otherwise: record::Unsettled,
+        inbox: Option<Inbox>,
+    },
+    /// The received ack, by the prompt's digest.
+    Received {
+        digest: String,
+        inbox: Option<Inbox>,
+    },
+    /// A person is asked to answer a call.
+    Asking { asking: Asking },
+    /// The call that a person was asked to answer ran.
+    Answered,
+    /// The turn failed.
+    Failed {
+        failure: Failure,
+        last_words: String,
+    },
+    /// The session ended.
+    Ended { reason: String },
+    /// The guard refused an act.
+    Refused { act: String },
+    /// The program reported its usage windows.
+    Windows { windows: KeptWindows },
+}
+
+/// Writes what the message `id` of the start `agent` says to the start's
+/// record in the place's own `folder`, as flume host takes the message in:
+/// written again, it changes nothing more. Whether the core is to take the
+/// account's reading from the record now.
+pub fn take(folder: &str, agent: &str, id: &str, said: &Value) -> Result<bool, Untaken> {
+    let word: Word =
+        serde_json::from_value(said.clone()).map_err(|error| Untaken::Unread(error.to_string()))?;
+    let record = Record::named(folder, agent);
+    let keep = |inbox: &Option<Inbox>| {
+        inbox
+            .as_ref()
+            .map_or(Ok(()), |inbox| record.set_inbox(inbox))
+    };
+    let written = match &word {
+        Word::Started { started, inbox } => keep(inbox)
+            .and_then(|()| record.ack_started(started))
+            .and_then(|()| record.clear_asking()),
+        Word::Otherwise { otherwise, inbox } => {
+            keep(inbox).and_then(|()| record.set_unsettled(otherwise))
+        }
+        Word::Received { digest, inbox } => keep(inbox)
+            .and_then(|()| record.ack_received(digest))
+            .and_then(|()| record.clear_asking())
+            .and_then(|()| record.clear_failure()),
+        Word::Asking { asking } => record.mark_asking(asking),
+        Word::Answered => record.clear_asking(),
+        Word::Failed {
+            failure,
+            last_words,
+        } => record
+            .set_failure(failure)
+            .and_then(|()| record.set_last_words(last_words)),
+        Word::Ended { reason } => record.mark_ended(reason),
+        Word::Refused { act } => record.refuse(id, act),
+        Word::Windows { windows } => {
+            return record
+                .keep_windows(windows)
+                .map_err(|error| Untaken::Failed(format!("{}: {error}", record.dir().display())));
+        }
+    };
+    written
+        .map(|()| false)
+        .map_err(|error| Untaken::Failed(format!("{}: {error}", record.dir().display())))
 }
 
 /// How this process began otherwise than the start's record says its
@@ -303,25 +476,6 @@ pub fn compare_mode(recorded: &StartRecord, began: Option<&str>) -> Option<ModeB
     })
 }
 
-/// The inbox the session names in the hook's environment kept in the
-/// start's record, the last report standing: called only once the start's
-/// secret is read to be its own, and keeping nothing of the token beside
-/// the address. An address that cannot be written leaves the notice to the
-/// pane, and holds up nothing
-/// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
-fn keep_inbox(start: &Start, record: &Record) {
-    if let Some(address) = start
-        .env
-        .get(inbox::VARIABLE)
-        .filter(|address| !address.is_empty())
-    {
-        let _ = record.set_inbox(&Inbox {
-            address: address.clone(),
-            at: now(),
-        });
-    }
-}
-
 /// The started ack: the start's session, its transcript, how it began, the
 /// plugin's version and the transcript's length now, which an ack already
 /// written keeps ([`Record::ack_started`]), taken only with the start's
@@ -335,22 +489,11 @@ fn keep_inbox(start: &Start, record: &Record) {
 /// name alone, and flume host is asked to settle the place, which ends
 /// the agent once quiet and starts its stage afresh
 /// (flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it).
-pub fn ack_started(
-    start: &Start,
-    started: &Started,
-    build: &dyn Fn() -> Result<Engine, String>,
-) -> Result<String, String> {
-    let (Some(agent), Some(secret)) = (&start.agent, &start.secret) else {
-        return Err(format!(
-            "this agent was not started by flume: {AGENT} or {SECRET} is not set"
-        ));
-    };
-    let (folder, recorded) = recorded(start, agent, secret, build)?;
-    let record = Record::named(&folder, agent);
-    keep_inbox(start, &record);
+pub fn ack_started(start: &Start, started: &Started) -> Result<String, String> {
+    let own = start.own()?;
     let unsettled = compare(
-        &recorded,
-        &Secret(secret.clone()),
+        &own.recorded,
+        &own.secret,
         |name| start.env.get(name).cloned(),
         start.ran.as_deref(),
         start.env.get("PATH").map_or("", String::as_str),
@@ -359,7 +502,7 @@ pub fn ack_started(
     if unsettled != Unsettled::default() {
         return Err(began_otherwise(
             start,
-            &record,
+            &own,
             unsettled,
             &started.session_id,
             &started.transcript_path,
@@ -369,11 +512,13 @@ pub fn ack_started(
         from: transcript::length(Path::new(&started.transcript_path)),
         ..started.clone()
     };
-    record
-        .ack_started(&started)
-        .and_then(|()| record.clear_asking())
-        .map_err(|error| format!("{}: {error}", record.dir().display()))?;
-    Ok(format!("{agent} started in session {}", started.session_id))
+    let words = format!("{} started in session {}", own.agent, started.session_id);
+    own.leave(&Word::Started {
+        started,
+        inbox: start.inbox(),
+    })?;
+    start.tell();
+    Ok(words)
 }
 
 /// Why a received ack was not taken.
@@ -417,19 +562,23 @@ pub fn ack_received(
     began: Option<&str>,
     session: &str,
     transcript: &str,
-    build: &dyn Fn() -> Result<Engine, String>,
 ) -> Result<String, Unacked> {
-    let (Some(agent), Some(secret)) = (&start.agent, &start.secret) else {
-        return Err(Unacked::Failed(format!(
-            "this agent was not started by flume: {AGENT} or {SECRET} is not set"
-        )));
-    };
-    let (folder, recorded) = recorded(start, agent, secret, build).map_err(Unacked::Failed)?;
-    let record = Record::named(&folder, agent);
-    keep_inbox(start, &record);
-    let first = !record.received_any() && record.unsettled().is_none();
-    if let Some(mode) = first.then(|| compare_mode(&recorded, began)).flatten() {
-        let started = record.started();
+    let own = start.own().map_err(Unacked::Failed)?;
+    let (left, record) = (own.left(), own.record());
+    let first = !left
+        .iter()
+        .any(|word| matches!(word, Word::Received { .. } | Word::Otherwise { .. }))
+        && !record.received_any()
+        && record.unsettled().is_none();
+    if let Some(mode) = first.then(|| compare_mode(&own.recorded, began)).flatten() {
+        let started = left
+            .into_iter()
+            .rev()
+            .find_map(|word| match word {
+                Word::Started { started, .. } => Some(started),
+                _ => None,
+            })
+            .or_else(|| record.started());
         let (session, transcript) = started.as_ref().map_or((session, transcript), |started| {
             (
                 started.session_id.as_str(),
@@ -441,15 +590,16 @@ pub fn ack_received(
             ..Unsettled::default()
         };
         return Err(Unacked::Mode(began_otherwise(
-            start, &record, unsettled, session, transcript,
+            start, &own, unsettled, session, transcript,
         )));
     }
-    record
-        .ack_received(digest)
-        .and_then(|()| record.clear_asking())
-        .and_then(|()| record.clear_failure())
-        .map_err(|error| Unacked::Failed(format!("{}: {error}", record.dir().display())))?;
-    Ok(format!("{agent} received the prompt {digest}"))
+    own.leave(&Word::Received {
+        digest: digest.to_string(),
+        inbox: start.inbox(),
+    })
+    .map_err(Unacked::Failed)?;
+    start.tell();
+    Ok(format!("{} received the prompt {digest}", own.agent))
 }
 
 /// How long in all an ack waits on flume host to take the settle of an
@@ -459,40 +609,34 @@ pub fn ack_received(
 /// (each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up).
 const SETTLE_WITHIN: Duration = Duration::from_secs(5);
 
-/// The agent's record told that it began as `unsettled` says, in
-/// `session` with `transcript` and the transcript's length now, and flume
-/// host asked to settle the place, for at most [`SETTLE_WITHIN`]: flume
-/// reads what was written at its next look where it does not take the ask.
-/// It gives the words saying so, or why the record could not be written.
+/// flume host told that the agent began as `unsettled` says, in `session`
+/// with `transcript` and the transcript's length now, and asked to settle
+/// the place, for at most [`SETTLE_WITHIN`]: it reads what was left at its
+/// next look where it does not take the ask. It gives the words saying so,
+/// or why the message could not be left.
 fn began_otherwise(
     start: &Start,
-    record: &Record,
+    own: &Own<'_>,
     unsettled: Unsettled,
     session: &str,
     transcript: &str,
 ) -> String {
-    let agent = start.agent.as_deref().unwrap_or_default();
-    let written = record.set_unsettled(&record::Unsettled {
-        unsettled: unsettled.clone(),
-        session_id: session.to_string(),
-        transcript_path: transcript.to_string(),
-        from: transcript::length(Path::new(transcript)),
+    let left = own.leave(&Word::Otherwise {
+        otherwise: record::Unsettled {
+            unsettled: unsettled.clone(),
+            session_id: session.to_string(),
+            transcript_path: transcript.to_string(),
+            from: transcript::length(Path::new(transcript)),
+        },
+        inbox: start.inbox(),
     });
-    if let Err(error) = written {
-        return format!("{}: {error}", record.dir().display());
+    if let Err(why) = left {
+        return why;
     }
-    if let (Some(place), Some(socket)) = (&start.place, &start.host) {
-        let _ = crate::served::settle_within(
-            socket,
-            &crate::served::Settling {
-                place: place.clone(),
-                on_quiet: false,
-            },
-            SETTLE_WITHIN,
-        );
-    }
+    start.settle(false);
     format!(
-        "{agent} began {}, not as its start recorded, so it is not its stage's agent",
+        "{} began {}, not as its start recorded, so it is not its stage's agent",
+        own.agent,
         unsettled.words()
     )
 }
@@ -524,28 +668,24 @@ fn remote_reason(act: &str, command: &str, copies: &CopiesStatus) -> String {
     lines.join("\n")
 }
 
-/// The words refusing `line`, which runs the call to a remote `act`, and
-/// the refusal recorded, where the core answers that the host's fetcher
-/// names a refresh, whatever the place's binding names; none where the
-/// host's fetcher names none, the core was built with no host's fetcher,
-/// or no core is built, and nothing recorded then
+/// The words refusing the call to a remote `act`, where the core answers
+/// that the host's fetcher names a refresh, whatever the place's binding
+/// names; none where the host's fetcher names none or the core was built
+/// with no host's fetcher
 /// (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs,
 /// flume-reads-whether-a-host-runs-sluice-from-one-fact).
 fn remote_refused(
     start: &Start,
     build: &dyn Fn() -> Result<Engine, String>,
-    line: &str,
     act: &str,
-) -> Option<String> {
-    let place = start.place.as_ref()?;
-    let core = build().ok()?;
-    let Refresh::Kept { command, copies } = core.refresh(&PlaceId::new(place.clone())) else {
-        return None;
+) -> Result<Option<String>, String> {
+    let Some(place) = &start.place else {
+        return Ok(None);
     };
-    if let Ok(record) = start.record_in(&core) {
-        let _ = record.refuse(&format!("{act}: {}", collapsed(line)));
-    }
-    Some(remote_reason(act, &command, &copies))
+    Ok(match build()?.refresh(&PlaceId::new(place.clone())) {
+        Refresh::Kept { command, copies } => Some(remote_reason(act, &command, &copies)),
+        _ => None,
+    })
 }
 
 /// A PreToolUse refusal with `reason`, as Claude Code reads it.
@@ -560,30 +700,104 @@ fn denied(reason: &str) -> String {
     .to_string()
 }
 
+/// What the hook for `event` with `input` needs of the core, which flume
+/// host answers for the hook's process: the status line, what waits on a
+/// session that flume did not start, the refusal of a call to a remote, and
+/// the words that a stop is blocked with. Nothing for each other hook. It
+/// writes nothing.
+pub fn answered(
+    event: &str,
+    input: &str,
+    start: &Start,
+    build: &dyn Fn() -> Result<Engine, String>,
+) -> Result<String, String> {
+    if event == status_line::EVENT {
+        // The line is empty where no core is built, so the build is asked
+        // for its refusal first.
+        let core = std::cell::Cell::new(Some(build()?));
+        return Ok(status_line::line(
+            start.place.as_deref(),
+            start.agent.as_deref(),
+            &|| core.take().map_or_else(build, Ok),
+        ));
+    }
+    match (event, &start.agent) {
+        ("session-start", None) => caller_session_start(input, build),
+        ("stop", Some(agent)) => Ok(match build()?.stop_check(agent) {
+            Answer::StopCheck { words: Some(words) } => {
+                json!({ "decision": "block", "reason": words }).to_string()
+            }
+            _ => String::new(),
+        }),
+        ("pre-tool-use", Some(_)) => {
+            let input: Value = serde_json::from_str(input).unwrap_or(Value::Null);
+            let line = input["tool_input"]["command"].as_str().unwrap_or_default();
+            let Some(act) = guard::remote_call(line) else {
+                return Ok(String::new());
+            };
+            Ok(remote_refused(start, build, &act)?
+                .map(|reason| denied(&reason))
+                .unwrap_or_default())
+        }
+        _ => Ok(String::new()),
+    }
+}
+
 /// What the hook for `event` does with `input`, in the start `start`
-/// names: the JSON Claude Code reads, or nothing. Outside an agent flume
-/// started it does nothing, but SessionStart, which gives the session
-/// what waits on it ([`caller_session_start`]); it never fails.
+/// names, as [`hook_asking`] does it, what it needs of the core answered by
+/// a core that `build` gives.
 pub fn hook(
     event: &str,
     input: &str,
     start: &Start,
     build: &dyn Fn() -> Result<Engine, String>,
 ) -> String {
+    hook_asking(event, input, start, &|| {
+        answered(event, input, start, build)
+    })
+}
+
+/// What the hook for `event` does with `input`, in the start `start`
+/// names: the JSON Claude Code reads, or nothing. What it has to say it
+/// leaves for flume host as a message ([`Word`]), and what it needs of the
+/// core `asks` gives ([`answered`]), or why it gave nothing, which is then
+/// not done. Outside an agent flume started it does nothing, but
+/// SessionStart, which gives the session what waits on it
+/// ([`caller_session_start`]); it never fails.
+pub fn hook_asking(
+    event: &str,
+    input: &str,
+    start: &Start,
+    asks: &dyn Fn() -> Result<String, String>,
+) -> String {
+    let asked = || {
+        asks().unwrap_or_else(|why| {
+            start.unanswered(why);
+            String::new()
+        })
+    };
     if event == status_line::EVENT {
-        return status_line::line(start.place.as_deref(), start.agent.as_deref(), build);
-    }
-    if event == windows::EVENT {
-        if let (Some(agent), Some(secret)) = (&start.agent, &start.secret) {
-            windows::hook(input, agent, secret, now(), build);
-        }
-        return String::new();
+        return match (&start.place, &start.agent) {
+            (Some(_), Some(_)) => asked(),
+            _ => String::new(),
+        };
     }
     if start.agent.is_none() || start.secret.is_none() {
         return match event {
-            "session-start" => caller_session_start(input, build),
+            "session-start" => asked(),
             _ => String::new(),
         };
+    }
+    if event == windows::EVENT {
+        if let Some(windows) = windows::report(input) {
+            start.say(&Word::Windows {
+                windows: KeptWindows {
+                    taken_at: now(),
+                    windows,
+                },
+            });
+        }
+        return String::new();
     }
     let input: Value = serde_json::from_str(input).unwrap_or(Value::Null);
     // A subagent's input carries its id; the acks skip it, and the guard
@@ -599,7 +813,7 @@ pub fn hook(
                 plugin_version: start.plugin_version(),
                 from: 0,
             };
-            let _ = ack_started(start, &started, build);
+            let _ = ack_started(start, &started);
             String::new()
         }
         "user-prompt-submit" if !subagent => {
@@ -609,7 +823,6 @@ pub fn hook(
                 input[mode::FIELD].as_str(),
                 &text("session_id"),
                 &text("transcript_path"),
-                build,
             );
             match acked {
                 // The prompt is held back, so the agent takes no turn in
@@ -632,34 +845,40 @@ pub fn hook(
                     return String::new();
                 }
                 if let Some(act) = guard::refused(line) {
-                    if let Ok(record) = start.record(build) {
-                        let _ = record.refuse(&format!("{act}: {}", collapsed(line)));
-                    }
+                    start.say(&Word::Refused {
+                        act: format!("{act}: {}", collapsed(line)),
+                    });
                     return denied(&guard_reason(&act));
                 }
                 // A call to a remote is refused only where the host's
-                // fetcher names a refresh, which the core reads, so the
-                // core is built only for a line that calls one
+                // fetcher names a refresh, which the core reads, so it is
+                // asked only for a line that calls one
                 // (flume-reads-whether-a-host-runs-sluice-from-one-fact).
-                guard::remote_call(line)
-                    .and_then(|act| remote_refused(start, build, line, &act))
-                    .map(|reason| denied(&reason))
-                    .unwrap_or_default()
+                let Some(act) = guard::remote_call(line) else {
+                    return String::new();
+                };
+                let refusal = asked();
+                if !refusal.is_empty() {
+                    start.say(&Word::Refused {
+                        act: format!("{act}: {}", collapsed(line)),
+                    });
+                }
+                refusal
             }
             Some(tool @ ("AskUserQuestion" | "ExitPlanMode")) => {
-                mark(start, build, &input, tool, true);
+                mark(start, &input, tool, true);
                 String::new()
             }
             _ => String::new(),
         },
         "permission-request" => {
             let tool = text("tool_name");
-            mark(start, build, &input, &tool, false);
+            mark(start, &input, &tool, false);
             String::new()
         }
         "post-tool-use" => {
-            if let Ok(record) = start.record(build) {
-                if let Some(mark) = record.asking() {
+            if let Ok(own) = start.own() {
+                if let Some(mark) = asking(&own) {
                     let answers = match &mark.tool_use_id {
                         Some(id) => input["tool_use_id"] == id.as_str(),
                         None => {
@@ -668,39 +887,54 @@ pub fn hook(
                         }
                     };
                     if answers {
-                        let _ = record.clear_asking();
+                        start.say(&Word::Answered);
                     }
                 }
             }
             String::new()
         }
-        "stop" => stop(start, build),
+        "stop" => {
+            let blocked = asked();
+            if blocked.is_empty() {
+                start.settle(true);
+            }
+            blocked
+        }
         "stop-failure" => {
-            if let Ok(record) = start.record(build) {
+            if let Ok(own) = start.own() {
                 let error = text("error");
                 let said = [text("last_assistant_message"), text("error_details")]
                     .into_iter()
                     .find(|words| !words.trim().is_empty());
-                let _ = record.set_failure(&Failure {
+                let failure = Failure {
                     error: error.clone(),
                     words: said.clone().unwrap_or_default(),
                     at: now(),
-                });
+                };
                 let words = match (said, error.is_empty()) {
                     (Some(said), false) => format!("{said} ({error})"),
                     (Some(said), true) => said,
                     (None, false) => format!("the turn failed: {error}"),
                     (None, true) => "the turn failed".to_string(),
                 };
-                let _ = record.set_last_words(&words);
+                let left = own.leave(&Word::Failed {
+                    failure,
+                    last_words: words,
+                });
+                if let Err(why) = left {
+                    start.unanswered(why);
+                }
             }
-            failed(start);
+            // A failed turn waits on no quiet, so a stage whose agent
+            // stopped at its usage limit moves with no caller's act
+            // (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
+            start.settle(false);
             String::new()
         }
         "session-end" => {
-            if let Ok(record) = start.record(build) {
-                let _ = record.mark_ended(&text("reason"));
-            }
+            start.say(&Word::Ended {
+                reason: text("reason"),
+            });
             String::new()
         }
         _ => String::new(),
@@ -718,28 +952,28 @@ pub fn hook(
 /// command, or flume cannot be reached
 /// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
 /// It holds up no start past the hook's own timeout, and fails nothing.
-fn caller_session_start(input: &str, build: &dyn Fn() -> Result<Engine, String>) -> String {
+fn caller_session_start(
+    input: &str,
+    build: &dyn Fn() -> Result<Engine, String>,
+) -> Result<String, String> {
     let input: Value = serde_json::from_str(input).unwrap_or(Value::Null);
     if input["agent_id"].is_string() {
-        return String::new();
+        return Ok(String::new());
     }
-    let Ok(core) = build() else {
-        return String::new();
-    };
-    let Some(words) = core
-        .session_inbox()
+    let Some(words) = build()?
+        .session_inbox()?
         .as_ref()
         .and_then(flume_core::session_words)
     else {
-        return String::new();
+        return Ok(String::new());
     };
-    json!({
+    Ok(json!({
         "hookSpecificOutput": {
             "hookEventName": "SessionStart",
             "additionalContext": words,
         }
     })
-    .to_string()
+    .to_string())
 }
 
 /// The host's clock, in seconds.
@@ -751,69 +985,28 @@ fn now() -> u64 {
 
 /// Leaves the asking mark on the call `input` names: by its id where
 /// `by_id`, else by its tool and input.
-fn mark(
-    start: &Start,
-    build: &dyn Fn() -> Result<Engine, String>,
-    input: &Value,
-    tool: &str,
-    by_id: bool,
-) {
-    if let Ok(record) = start.record(build) {
-        let _ = record.mark_asking(&Asking {
+fn mark(start: &Start, input: &Value, tool: &str, by_id: bool) {
+    start.say(&Word::Asking {
+        asking: Asking {
             tool_use_id: by_id
                 .then(|| input["tool_use_id"].as_str().map(str::to_string))
                 .flatten(),
             tool_name: tool.to_string(),
             tool_input: input["tool_input"].clone(),
-        });
-    }
+        },
+    });
 }
 
-/// The Stop hook: the stop blocked with the core's stop-check words where
-/// it answers some, never a conversation's agent; else flume host asked
-/// to settle the place once its agent is quiet, so the place moves on the
-/// moment its agent is quiet. It starts no process: a terminal closing
-/// the agent's pane, as herdr 0.9.5 does once the settle ends the agent,
-/// ends only this client and never the settle, which is flume host's.
-/// When no flume host takes the ask, the next settle of the resident or
-/// a caller moves the place (nothing-detached;
-/// a-session-in-a-herdr-pane-is-herdrs-child-and-flume-owns-its-place).
-fn stop(start: &Start, build: &dyn Fn() -> Result<Engine, String>) -> String {
-    let agent = start.agent.as_deref().unwrap_or_default();
-    let words = match build().map(|core| core.stop_check(agent)) {
-        Ok(Answer::StopCheck { words }) => words,
-        _ => None,
-    };
-    if let Some(words) = words {
-        return json!({ "decision": "block", "reason": words }).to_string();
-    }
-    if let (Some(place), Some(socket)) = (&start.place, &start.host) {
-        let _ = crate::served::settle_at(
-            socket,
-            &crate::served::Settling {
-                place: place.clone(),
-                on_quiet: true,
-            },
-        );
-    }
-    String::new()
-}
-
-/// A failed turn's settle: flume host is asked to settle the place at
-/// once, waiting on no quiet, so a stage whose agent stopped at its usage
-/// limit moves with no caller's act
-/// (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
-/// Where flume host does not take the ask, the next settle reads it.
-fn failed(start: &Start) {
-    if let (Some(place), Some(socket)) = (&start.place, &start.host) {
-        let _ = crate::served::settle_at(
-            socket,
-            &crate::served::Settling {
-                place: place.clone(),
-                on_quiet: false,
-            },
-        );
-    }
+/// The call that a person is asked to answer now: the record's mark, moved
+/// on by each word that is not taken in.
+fn asking(own: &Own<'_>) -> Option<Asking> {
+    let left = own.left();
+    left.into_iter()
+        .fold(own.record().asking(), |mark, word| match word {
+            Word::Asking { asking } => Some(asking),
+            Word::Answered | Word::Started { .. } | Word::Received { .. } => None,
+            _ => mark,
+        })
 }
 
 #[cfg(test)]

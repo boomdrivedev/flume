@@ -1,69 +1,33 @@
 //! What a place waits on its caller for, recorded in flume and never in
-//! a caller's memory: a hold put at the launch or after it, with its
-//! words and since when, ended only by a retry naming it
-//! (a-stage-or-submission-on-hold-runs-only-on-a-retry-that-names-it);
-//! the move a waiting place waits on and since when, read by the settle
-//! from the held state alone; and a place waiting under no hold's words
-//! past its bound read stalled, which each recipient is delivered once
+//! a caller's memory: the move a waiting place waits on and since when, read by the settle
+//! from the held state alone; and a place waiting past its bound read stalled, which each recipient is delivered once
 //! (a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes).
-//! A hold's event is the caller's to see, and a stage waiting for room
-//! waits on the host, never on its caller.
+//! A stage waiting for room waits on the host, never on its caller.
 
 use super::role_waking::answerer_behind;
-use super::settling::{construct_begun, deliver_fix, fix_begun, write_change};
+use super::settling::{deliver_fix, fix_begun};
 use super::stage_runs::east_and_west;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::{Act, Answer, Collected, PlaceStatus, Retry, Waits};
-use flume_fakes::Plan;
+use flume_core::{Act, Answer, Collected, Retry, Waits};
 use flume_seams::*;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
         Scenario {
-            name: "caller waits: a hold on code put while construct works, for a card's answer, starts no code at construct's delivery until a retry names code",
-            cites: &["130", "47", "49", "8"],
-            run: a_hold_for_a_cards_answer,
+            name: "caller waits: a place of the longest name that its agent's address holds asks, is answered and is sent a message, and a launch of one character more is refused and makes nothing",
+            cites: &["2", "43"],
+            run: a_place_of_the_longest_name_is_answered,
         },
         Scenario {
-            name: "caller waits: a hold on a fix's submission put after the launch submits nothing until a retry names the submission",
-            cites: &["130", "47", "49", "111"],
-            run: a_hold_on_the_submission,
+            name: "caller waits: a stage its kind has wait starts nothing at the delivery before it, waits on a retry of it for kind_waits since that delivery, stalls after five minutes, and the retry starts it",
+            cites: &["130", "8", "49", "43"],
+            run: a_stage_its_kind_has_wait_waits_on_its_caller,
         },
         Scenario {
-            name: "caller waits: a fix of its base's failed checks, launched on the base with the failure's words as its brief and its submission held, is cut from the base's current revision, its code delivers and the place waits on the hold, and a retry naming the submission submits it and it lands",
-            cites: &["S64", "7", "22", "47", "49", "111", "131"],
+            name: "caller waits: a fix of its base's failed checks, launched on the base with the failure's words as its brief, is cut from the base's current revision, and its code delivers, is submitted and lands",
+            cites: &["S64", "7", "22", "111", "131"],
             run: s64_a_fix_of_its_bases_failed_checks,
-        },
-        Scenario {
-            name: "caller waits: a hold on the stage whose agent works is refused naming the stage, and nothing changes",
-            cites: &["130", "47", "8"],
-            run: a_hold_on_a_running_stage,
-        },
-        Scenario {
-            name: "caller waits: a hold on a repeating code stage while its repetition on group 2 works lets that repetition go on, starts no next one at its delivery, status giving code on hold with the words and naming group 3, and a retry of code starts group 3",
-            cites: &["142", "130", "47", "49", "S51"],
-            run: a_hold_on_a_running_repeating_stage,
-        },
-        Scenario {
-            name: "caller waits: a hold on a place whose work is over, a stage it has not, a second hold and a submission undecided are each refused naming why",
-            cites: &["130", "47", "63", "111"],
-            run: holds_refused,
-        },
-        Scenario {
-            name: "caller waits: a hold on a stage waiting for room takes it out of the queue, and its retry queues it again",
-            cites: &["130", "70", "47", "49"],
-            run: a_hold_on_a_stage_waiting_for_room,
-        },
-        Scenario {
-            name: "caller waits: a change launched with code held with words leaves code on hold with them at construct's delivery, and is never stalled",
-            cites: &["130", "7", "47"],
-            run: held_at_the_launch_with_words,
-        },
-        Scenario {
-            name: "caller waits: a hold whose words name another place stays when that place lands, until a retry names it",
-            cites: &["130", "70", "72", "47"],
-            run: another_place_lands,
         },
         Scenario {
             name: "caller waits: a lost stage waits on a retry since that reading, and five minutes on it is stalled",
@@ -81,17 +45,12 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: the_launchs_bound,
         },
         Scenario {
-            name: "caller waits: a place held with its caller's words for a day is never stalled and no stall is delivered",
-            cites: &["130", "47", "43"],
-            run: a_held_place_is_not_stalled,
-        },
-        Scenario {
             name: "caller waits: a place launched from the pane ops stalls in east, behind which acme declares east/operator with a run, and its stall is handed once to ops by notice and stands pending for ops and east/operator, whose run the settle wakes and whose inbox gives the stall with the stop-short's words and key",
             cites: &["193", "130", "43", "132", "S94"],
             run: the_stall_reaches_the_answerer,
         },
         Scenario {
-            name: "caller waits: a construct in east whose recipient is east/planner, stopped short naming ops and neither held nor answered for five minutes, stalls to east/planner, east/ops and east/operator, once each",
+            name: "caller waits: a construct in east whose recipient is east/planner, stopped short naming ops and not answered for five minutes, stalls to east/planner, east/ops and east/operator, once each",
             cites: &["130", "41", "43", "193"],
             run: the_role_a_question_named,
         },
@@ -106,63 +65,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: the_answerer_is_the_recipient,
         },
         Scenario {
-            name: "caller waits: a stall an earlier flume recorded, delivered to nobody, is delivered once to east/operator, now standing behind the place's stream, at the next settle, with the stop-short it waits on, and to no one again after",
-            cites: &["130", "43", "193"],
-            run: a_stall_from_the_earlier_release,
-        },
-        Scenario {
-            name: "caller waits: a role's run holds the waiting move of a construct ended short needing an answer with east-planner has it for an hour; status gives the hold with its words, since when and its bound, and the place is not stalled while it holds",
-            cites: &["130", "47", "56"],
-            run: a_role_takes_the_question,
-        },
-        Scenario {
-            name: "caller waits: a later hold on the waiting move, passed to east/design for an hour, gives its words, since when and bound in place of the first",
-            cites: &["130", "47"],
-            run: the_question_passed_on,
-        },
-        Scenario {
-            name: "caller waits: a retry naming construct while a hold on the waiting move stands ends the hold, and a drop ends another with its place",
-            cites: &["130", "49", "52"],
-            run: the_move_made,
-        },
-        Scenario {
-            name: "caller waits: a hold on the waiting move of a place whose construct works is refused naming the place and that it waits on no move of its caller's, a bound on a stage's hold is refused, and nothing changes",
-            cites: &["130", "47"],
-            run: nothing_waits,
-        },
-        Scenario {
-            name: "caller waits: a place in east whose recipient is east/planner stops short naming west/design; west/design's run holds the waiting move on the user's card for a day; the place is not stalled that day; at the day the watch's settle lapses the hold, status says it lapsed and when, and the stall naming its words is delivered to east/planner, west/design and east/operator once each; the operator's run holds again and nothing more is delivered",
-            cites: &["S98", "130", "41", "132", "193"],
-            run: s98_the_users_question_held_and_lapsed,
-        },
-        Scenario {
             name: "caller waits: a stage waiting for room an hour waits on the host, never on its caller, and is never stalled",
             cites: &["130", "70", "56"],
             run: a_long_queue,
         },
     ]
-}
-
-/// The place an answer acted on, or what the answer was.
-fn acted(answer: &Answer) -> Result<PlaceStatus, String> {
-    match answer {
-        Answer::Acted {
-            status: Some(status),
-            ..
-        } => Ok(status.clone()),
-        other => Err(format!("the act answered {other:?}")),
-    }
-}
-
-/// The hold a place's status gives on `on`.
-fn hold_of(status: &PlaceStatus, on: &HoldOn) -> Option<Hold> {
-    status.holds.iter().find(|hold| &hold.on == on).cloned()
-}
-
-fn on_stage(stage: &str) -> HoldOn {
-    HoldOn::Stage {
-        stage: stage.into(),
-    }
 }
 
 /// The stall ends the place records.
@@ -232,99 +139,55 @@ pub fn construct_asks(
     Ok((id, asked))
 }
 
-fn a_hold_for_a_cards_answer(_: &()) -> Outcome {
+fn a_stage_its_kind_has_wait_waits_on_its_caller(_: &()) -> Outcome {
     let world = World::new();
-    let id = construct_begun(&world, "plan")?;
-    world.host.advance(30);
-    let held_at = world.host.now();
-    let words = "waiting on the user's card about the schema";
-    let status = acted(&world.engine.hold(&id, on_stage("code"), words, None, None))?;
-    ensure_eq!(
-        hold_of(&status, &on_stage("code")),
-        Some(Hold {
-            on: on_stage("code"),
-            words: Some(words.into()),
-            since: held_at,
-            bound: None,
-            lapsed: None,
-            by: None,
-        }),
-        "the hold the act answers"
-    );
-    write_change(&world, "plan");
-    world.host.advance(10);
+    let check = stage("check", Some(Deliverable::Commits), "{{brief}}");
+    let mut code = stage("code", Some(Deliverable::Commits), "{{brief}}");
+    code.policy = Policy::Manual;
+    world
+        .kinds
+        .set_kinds(REPOSITORY, vec![kind("mend", true, vec![code, check])]);
+    launched(&world.engine.launch(&launch("mend", "one", Some("mend it"))))?;
+    let id = World::id("mend", "one");
+    world.settle(&id);
+    world.commit("mend/one", &["mend.rs"]);
     let delivered_at = world.host.now();
     world.settle(&id);
-    world.settle(&id);
+    let waits = |world: &World| -> Result<_, String> {
+        let status = world.status(&id)?;
+        let waiting = status.waiting_on.ok_or("the place waits on nobody")?;
+        Ok((
+            (waiting.act, waiting.stage, waiting.why, waiting.since),
+            status.stalled,
+        ))
+    };
+    let on = (
+        Act::Retry,
+        Some("check".to_string()),
+        Waits::KindWaits,
+        Some(delivered_at),
+    );
     ensure_eq!(
-        world.stage_state(&id, "code"),
-        Some(StageState::OnHold),
-        "code at construct's delivery"
+        (world.stage_state(&id, "check"), waits(&world)?),
+        (Some(StageState::WaitingOnCaller), (on.clone(), false)),
+        "the stage and the move the place waits on"
     );
     ensure_eq!(world.terminal.log.count("open"), 1, "agents opened");
-    let status = world.status(&id)?;
-    ensure_eq!(
-        hold_of(&status, &on_stage("code")).and_then(|hold| hold.words),
-        Some(words.to_string()),
-        "the hold's words status gives"
-    );
-    let waiting = status.waiting_on.ok_or("the place waits on nobody")?;
-    ensure_eq!(
-        (waiting.act, waiting.stage.as_deref(), waiting.why),
-        (Act::Retry, Some("code"), Waits::OnHold),
-        "the move"
-    );
-    ensure_eq!(waiting.words.as_deref(), Some(words), "the move's words");
-    ensure_eq!(waiting.since, Some(delivered_at), "since when");
+    world.host.advance(5 * 60);
+    world.settle(&id);
+    ensure_eq!(waits(&world)?, (on, true), "the move, five minutes on");
+    ensure_eq!(stalls(&world, &id).len(), 1, "stalls recorded");
     let retried = world
         .engine
-        .retry(&id, Retry::Stage("code".into()), None, false);
+        .retry(&id, Retry::Stage("check".into()), None, false);
     ensure!(retried.refusal().is_none(), "the retry: {retried:?}");
     world.settle(&id);
-    ensure!(
-        world
-            .stage_state(&id, "code")
-            .is_some_and(StageState::running),
-        "code did not start on the retry"
-    );
-    let status = world.status(&id)?;
-    ensure!(status.holds.is_empty(), "the retry left {:?}", status.holds);
-    ensure_eq!(status.waiting_on, None, "the move once code runs");
-    Ok(())
-}
-
-fn a_hold_on_the_submission(_: &()) -> Outcome {
-    let world = World::new();
-    world.queue.plan_submits(vec![Plan::Hold]);
-    let id = fix_begun(&world, "one")?;
-    let words = "until the release window opens";
-    acted(
-        &world
-            .engine
-            .hold(&id, HoldOn::Submission, words, None, None),
-    )?;
-    deliver_fix(&world, &id);
-    world.settle(&id);
-    world.settle(&id);
-    ensure_eq!(world.queue.log.count("submit"), 0, "submissions");
-    let status = world.status(&id)?;
-    ensure!(
-        status.submission.as_ref().is_some_and(|s| s.held),
-        "status gives the submission not held"
-    );
-    let waiting = status.waiting_on.ok_or("the place waits on nobody")?;
     ensure_eq!(
-        (waiting.act, waiting.stage, waiting.why, waiting.words),
-        (Act::Retry, None, Waits::OnHold, Some(words.to_string())),
-        "the move"
+        world.stage_state(&id, "check"),
+        Some(StageState::Begun),
+        "the stage once retried"
     );
-    let retried = world.engine.retry(&id, Retry::Submission, None, false);
-    ensure!(retried.refusal().is_none(), "the retry: {retried:?}");
-    ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
-    ensure!(
-        world.status(&id)?.holds.is_empty(),
-        "the submission still held"
-    );
+    ensure_eq!(world.terminal.log.count("open"), 2, "agents opened");
     Ok(())
 }
 
@@ -335,8 +198,7 @@ fn s64_a_fix_of_its_bases_failed_checks(_: &()) -> Outcome {
         .git
         .branch_head(REPOSITORY, "main")
         .ok_or("main has no head")?;
-    let mut fix = launch("fix", "main-checks", Some(failure));
-    fix.hold_submission = true;
+    let fix = launch("fix", "main-checks", Some(failure));
     launched(&world.engine.launch(&fix))?;
     let id = World::id("fix", "main-checks");
     world.settle(&id);
@@ -353,294 +215,9 @@ fn s64_a_fix_of_its_bases_failed_checks(_: &()) -> Outcome {
     );
     deliver_fix(&world, &id);
     world.settle(&id);
-    world.settle(&id);
-    ensure_eq!(
-        world.stage_state(&id, "code"),
-        Some(StageState::Delivered),
-        "code"
-    );
-    ensure_eq!(world.queue.log.count("submit"), 0, "submissions held");
-    let status = world.status(&id)?;
-    ensure!(
-        status.submission.as_ref().is_some_and(|s| s.held),
-        "status gives the submission not held"
-    );
-    let waiting = status.waiting_on.ok_or("the place waits on nobody")?;
-    ensure_eq!(
-        (waiting.act, waiting.stage, waiting.why),
-        (Act::Retry, None, Waits::OnHold),
-        "the move the place waits on"
-    );
-    let retried = world.engine.retry(&id, Retry::Submission, None, false);
-    ensure!(retried.refusal().is_none(), "the retry: {retried:?}");
     ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
     world.settle(&id);
     ensure!(world.held(&id).is_none(), "the fix did not land");
-    Ok(())
-}
-
-fn a_hold_on_a_running_stage(_: &()) -> Outcome {
-    let world = World::new();
-    let id = fix_begun(&world, "one")?;
-    let before = world.held(&id).ok_or("no place")?;
-    let reason = refused(&world.engine.hold(&id, on_stage("code"), "wait", None, None))?;
-    ensure!(reason.contains("code"), "the refusal: {reason}");
-    ensure_eq!(world.held(&id), Some(before), "the held state");
-    ensure!(
-        world
-            .stage_state(&id, "code")
-            .is_some_and(StageState::running),
-        "code no longer runs"
-    );
-    Ok(())
-}
-
-fn a_hold_on_a_running_repeating_stage(_: &()) -> Outcome {
-    use super::repeating_stages::{branch, code_begun, group_of, GROUPS};
-    let world = World::new();
-    let id = code_begun(&world, "plan", &[])?;
-    world.tick_groups(&branch("plan"), "plan", GROUPS, 2);
-    world.settle(&id);
-    let second = World::identity("change", "plan", "code", 2);
-    ensure_eq!(
-        group_of(&world, &id)?.and_then(|group| group.number),
-        Some("2".to_string()),
-        "the repetition working"
-    );
-    let words = "waiting on the user's card about group 3's schema";
-    let status = acted(&world.engine.hold(&id, on_stage("code"), words, None, None))?;
-    ensure_eq!(
-        hold_of(&status, &on_stage("code")).and_then(|hold| hold.words),
-        Some(words.to_string()),
-        "the hold the act answers"
-    );
-    ensure_eq!(
-        status.agent.as_ref().map(|agent| agent.identity.clone()),
-        Some(second.to_string()),
-        "the repetition going on"
-    );
-    ensure!(
-        world
-            .stage_state(&id, "code")
-            .is_some_and(StageState::running),
-        "the repetition no longer runs"
-    );
-    world.host.advance(10 * 60);
-    world.tick_groups(&branch("plan"), "plan", GROUPS, 4);
-    let delivered_at = world.host.now();
-    world.settle(&id);
-    world.settle(&id);
-    ensure_eq!(
-        world.stage_state(&id, "code"),
-        Some(StageState::OnHold),
-        "code once the repetition on group 2 delivered"
-    );
-    ensure_eq!(
-        world.terminal.log.count("open"),
-        3,
-        "agents opened: construct's and two repetitions'"
-    );
-    let status = world.status(&id)?;
-    let waiting = status.waiting_on.ok_or("the place waits on nobody")?;
-    ensure_eq!(
-        (waiting.act, waiting.stage.as_deref(), waiting.why),
-        (Act::Retry, Some("code"), Waits::OnHold),
-        "the move"
-    );
-    ensure_eq!(waiting.words.as_deref(), Some(words), "the move's words");
-    ensure_eq!(
-        waiting.since,
-        Some(delivered_at),
-        "since the repetition's end, not code's first start"
-    );
-    ensure_eq!(
-        status.stages[1]
-            .group
-            .as_ref()
-            .map(|group| (group.place, group.of, group.number.clone())),
-        Some((3, 3, Some("3".to_string()))),
-        "the group the held stage would take"
-    );
-    let retried = world
-        .engine
-        .retry(&id, Retry::Stage("code".into()), None, false);
-    ensure!(retried.refusal().is_none(), "the retry: {retried:?}");
-    ensure!(
-        world
-            .stage_state(&id, "code")
-            .is_some_and(StageState::running),
-        "code did not start on the retry"
-    );
-    let held = world.held(&id).ok_or("the place is gone")?;
-    let start = held.stages[1].start.clone().ok_or("no start")?;
-    ensure_eq!(
-        (start.identity, start.group.and_then(|group| group.number)),
-        (
-            World::identity("change", "plan", "code", 3),
-            Some("3".to_string())
-        ),
-        "the retry's repetition"
-    );
-    ensure!(held.holds.is_empty(), "the retry left {:?}", held.holds);
-    Ok(())
-}
-
-fn holds_refused(_: &()) -> Outcome {
-    let world = World::new();
-    world.queue.plan_submits(vec![Plan::Hold]);
-    let id = construct_begun(&world, "plan")?;
-    let reason = refused(&world.engine.hold(&id, on_stage("review"), "x", None, None))?;
-    ensure!(reason.contains("review"), "no stage: {reason}");
-    acted(
-        &world
-            .engine
-            .hold(&id, on_stage("code"), "first", None, None),
-    )?;
-    let reason = refused(
-        &world
-            .engine
-            .hold(&id, on_stage("code"), "second", None, None),
-    )?;
-    ensure!(
-        reason.contains("code") && reason.contains("already"),
-        "a second hold: {reason}"
-    );
-    let fix = fix_begun(&world, "one")?;
-    deliver_fix(&world, &fix);
-    world.settle(&fix);
-    ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
-    let reason = refused(&world.engine.hold(&fix, HoldOn::Submission, "x", None, None))?;
-    ensure!(
-        reason.contains("submission"),
-        "a submission undecided: {reason}"
-    );
-    let dropped = world.engine.drop_place(&fix, true);
-    ensure!(dropped.refusal().is_none(), "the drop: {dropped:?}");
-    let reason = refused(&world.engine.hold(&fix, on_stage("code"), "x", None, None))?;
-    ensure!(
-        reason.contains("over") || reason.contains("no place"),
-        "a place whose work is over: {reason}"
-    );
-    Ok(())
-}
-
-fn a_hold_on_a_stage_waiting_for_room(_: &()) -> Outcome {
-    let world = World::new();
-    world.host.set_bound(Some(1));
-    let one = fix_begun(&world, "one")?;
-    let two = fix_begun(&world, "two")?;
-    ensure_eq!(
-        world.stage_state(&two, "code"),
-        Some(StageState::WaitingForRoom),
-        "two's code"
-    );
-    acted(
-        &world
-            .engine
-            .hold(&two, on_stage("code"), "after one lands", None, None),
-    )?;
-    ensure_eq!(
-        world.stage_state(&two, "code"),
-        Some(StageState::OnHold),
-        "two's code held"
-    );
-    world
-        .terminal
-        .kill(&World::identity("fix", "one", "code", 1));
-    world.engine().settle(None);
-    ensure_eq!(
-        world.stage_state(&two, "code"),
-        Some(StageState::OnHold),
-        "two's code once the host has room"
-    );
-    ensure_eq!(world.terminal.log.count("open"), 1, "agents opened");
-    let retried = world
-        .engine
-        .retry(&two, Retry::Stage("code".into()), None, false);
-    ensure!(retried.refusal().is_none(), "the retry: {retried:?}");
-    ensure!(
-        world
-            .stage_state(&two, "code")
-            .is_some_and(StageState::running),
-        "two's code did not start on the retry"
-    );
-    ensure_eq!(
-        world.stage_state(&one, "code"),
-        Some(StageState::Lost),
-        "one's code"
-    );
-    Ok(())
-}
-
-fn held_at_the_launch_with_words(_: &()) -> Outcome {
-    let world = World::new();
-    world.terminal.add_session("ops", AgentState::Waiting);
-    let mut launch = launch("change", "plan", Some("plan it"));
-    launch.recipients = vec!["ops".into()];
-    launch.hold = vec!["code".into()];
-    launch
-        .hold_words
-        .insert("code".into(), "waiting on the schema card".into());
-    launched(&world.engine.launch(&launch))?;
-    let id = World::id("change", "plan");
-    world.settle(&id);
-    write_change(&world, "plan");
-    world.settle(&id);
-    world.settle(&id);
-    ensure_eq!(
-        world.stage_state(&id, "code"),
-        Some(StageState::OnHold),
-        "code at construct's delivery"
-    );
-    let waiting = world
-        .status(&id)?
-        .waiting_on
-        .ok_or("the place waits on nobody")?;
-    ensure_eq!(
-        (
-            waiting.stage.as_deref(),
-            waiting.why,
-            waiting.words.as_deref()
-        ),
-        (
-            Some("code"),
-            Waits::OnHold,
-            Some("waiting on the schema card")
-        ),
-        "the move"
-    );
-    world.host.advance(24 * 60 * 60);
-    world.settle(&id);
-    ensure!(!world.status(&id)?.stalled, "a held place stalled");
-    ensure!(stalls(&world, &id).is_empty(), "a stall recorded");
-    ensure!(stall_notices(&world, "ops").is_empty(), "a stall delivered");
-    Ok(())
-}
-
-fn another_place_lands(_: &()) -> Outcome {
-    let world = World::new();
-    let id = construct_begun(&world, "plan")?;
-    acted(
-        &world
-            .engine
-            .hold(&id, on_stage("code"), "until fix--one lands", None, None),
-    )?;
-    write_change(&world, "plan");
-    world.settle(&id);
-    let fix = fix_begun(&world, "one")?;
-    deliver_fix(&world, &fix);
-    world.engine().settle(None);
-    world.engine().settle(None);
-    ensure!(world.held(&fix).is_none(), "fix--one did not land");
-    ensure_eq!(
-        world.stage_state(&id, "code"),
-        Some(StageState::OnHold),
-        "code once fix--one landed"
-    );
-    ensure!(
-        hold_of(&world.status(&id)?, &on_stage("code")).is_some(),
-        "the hold ended"
-    );
     Ok(())
 }
 
@@ -735,7 +312,6 @@ fn stalled_after_five_minutes(_: &()) -> Outcome {
                 addressee: None,
             })),
             answerer_read: true,
-            lapsed: None,
         },
         "the stall"
     );
@@ -760,39 +336,6 @@ fn the_launchs_bound(_: &()) -> Outcome {
     world.settle(&id);
     ensure!(world.status(&id)?.stalled, "not stalled at thirty minutes");
     ensure_eq!(stalls(&world, &id).len(), 1, "stalls recorded");
-    Ok(())
-}
-
-fn a_held_place_is_not_stalled(_: &()) -> Outcome {
-    let world = World::new();
-    world.terminal.add_session("ops", AgentState::Waiting);
-    world.host.set_recipient(Some("ops"));
-    let id = construct_begun(&world, "plan")?;
-    let words = "until the user rules on the schema";
-    let held_at = world.host.now();
-    acted(&world.engine.hold(&id, on_stage("code"), words, None, None))?;
-    write_change(&world, "plan");
-    world.settle(&id);
-    for _ in 0..24 {
-        world.host.advance(60 * 60);
-        world.settle(&id);
-    }
-    let status = world.status(&id)?;
-    ensure_eq!(
-        hold_of(&status, &on_stage("code")),
-        Some(Hold {
-            on: on_stage("code"),
-            words: Some(words.into()),
-            since: held_at,
-            bound: None,
-            lapsed: None,
-            by: None,
-        }),
-        "the hold and since when"
-    );
-    ensure!(!status.stalled, "a held place stalled");
-    ensure!(stalls(&world, &id).is_empty(), "a stall recorded");
-    ensure!(stall_notices(&world, "ops").is_empty(), "a stall delivered");
     Ok(())
 }
 
@@ -1076,337 +619,34 @@ fn the_answerer_is_the_recipient(_: &()) -> Outcome {
     Ok(())
 }
 
-fn a_stall_from_the_earlier_release(_: &()) -> Outcome {
+fn a_place_of_the_longest_name_is_answered(_: &()) -> Outcome {
+    let around = "place/change--/01234567".len();
+    let name = "n".repeat(200 - around);
     let world = World::new();
-    east_and_west(&world);
-    world.terminal.add_session("ops", AgentState::Waiting);
-    let (id, asked) = asks_in_east(&world, &["ops"], None)?;
-    world.host.advance(STALL_AFTER);
-    world.settle(&id);
-    // The held state as an earlier flume wrote it: a place with no
-    // recipient, its stall delivered to nobody, naming no answerer and no
-    // stop-short, its ends keyed by a token of its own, so no store holds
-    // a delivery of them.
-    let read = world.store.versioned(&id).ok_or("no place")?;
-    let mut json = serde_json::to_value(&read.state).map_err(|error| error.to_string())?;
-    json["place"]["recipients"] = serde_json::json!([]);
-    json["place"]["token"] = serde_json::json!("0e0e0e0e");
-    for end in json["ends"].as_array_mut().ok_or("no ends")? {
-        if end["of"] == "stall" {
-            let end = end.as_object_mut().ok_or("an end")?;
-            for field in [
-                "answerer",
-                "stop_short",
-                "answerer_read",
-                "delivery_recorded",
-            ] {
-                end.remove(field);
-            }
-        }
-    }
-    let earlier: HeldState = serde_json::from_value(json).map_err(|error| error.to_string())?;
-    ensure!(
-        matches!(
-            world.store.write(&id, Some(read.version), Some(&earlier)),
-            Written::Written { .. }
-        ),
-        "the earlier held state was not written"
-    );
-    answerer_behind(&world, "east");
-    world.settle(&id);
-    ensure!(
-        world.held(&World::id("turn", "east-operator")).is_some(),
-        "no run of east/operator woken at the next settle"
-    );
-    for _ in 0..3 {
-        world.host.advance(30);
-        world.engine().settle(None);
-    }
-    let stall = stalls(&world, &id).pop().ok_or("no stall")?;
-    let held = world.held(&id).ok_or("no place")?;
-    ensure_eq!(
-        world
-            .end_status(&held, &stall)
-            .deliveries
-            .iter()
-            .map(|delivery| delivery.recipient.clone())
-            .collect::<Vec<_>>(),
-        vec!["east/operator".to_string()],
-        "the stall's deliveries"
-    );
-    ensure_eq!(
-        stall.of,
-        EndOf::Stall {
-            since: asked,
-            waiting: "a retry of construct".into(),
-            answerer: Some("east/operator".into()),
-            stop_short: Some(Box::new(StopShortWaited {
-                words: Some("Which design does the brief mean?".into()),
-                needs: Some(StopKind::NeedsAnswer),
-                key: construct_short_key(),
-                addressee: None,
-            })),
-            answerer_read: true,
-            lapsed: None,
-        },
-        "the stall read for its answerer"
-    );
-    ensure_eq!(stalls(&world, &id).len(), 1, "stalls recorded");
-    Ok(())
-}
-
-/// The hold on the waiting move a place's status gives.
-fn waiting_hold(status: &PlaceStatus) -> Option<Hold> {
-    hold_of(status, &HoldOn::Waiting)
-}
-
-fn a_role_takes_the_question(_: &()) -> Outcome {
-    let world = World::new();
-    east_and_west(&world);
-    answerer_behind(&world, "east");
-    let (id, _) = asks_in_east(&world, &["east/planner"], None)?;
-    world.host.advance(60);
-    let held_at = world.host.now();
-    let words = "east-planner has it";
-    let status = acted(
-        &world
-            .engine
-            .hold(&id, HoldOn::Waiting, words, Some(60 * 60), None),
-    )?;
-    let due = Hold {
-        on: HoldOn::Waiting,
-        words: Some(words.into()),
-        since: held_at,
-        bound: Some(60 * 60),
-        lapsed: None,
-        by: None,
+    let (id, _) = construct_asks(&world, &name, &["ops"], None)?;
+    let address = world.address(&id)?;
+    ensure_eq!(address.chars().count(), 200, "the address of its agent");
+    let answering = flume_core::Answering {
+        by: Some(address.clone()),
+        ..flume_core::Answering::default()
     };
-    ensure_eq!(waiting_hold(&status), Some(due.clone()), "the hold acted");
-    for _ in 0..10 {
-        world.host.advance(5 * 60);
-        world.settle(&id);
-    }
-    let status = world.status(&id)?;
-    ensure_eq!(waiting_hold(&status), Some(due), "the hold status gives");
-    ensure!(!status.stalled, "the place stalled while it holds");
-    ensure!(stalls(&world, &id).is_empty(), "a stall recorded");
-    ensure_eq!(
-        status
-            .waiting_on
-            .map(|waiting| (waiting.stage, waiting.why)),
-        Some((Some("construct".to_string()), Waits::Answer)),
-        "the move held"
-    );
-    Ok(())
-}
+    let target = flume_core::Retry::Stage("construct".into());
+    let words = Some("the newer one".to_string());
+    let answered = world
+        .engine
+        .retry_answering(&id, target, words, false, &answering);
+    ensure!(answered.refusal().is_none(), "the answer: {answered:?}");
+    let sent = world
+        .engine
+        .message_agent(&address, "look at the newest", &answering);
+    ensure!(sent.refusal().is_none(), "the message: {sent:?}");
 
-fn the_question_passed_on(_: &()) -> Outcome {
     let world = World::new();
-    east_and_west(&world);
-    let (id, _) = asks_in_east(&world, &["east/planner"], None)?;
-    acted(&world.engine.hold(
-        &id,
-        HoldOn::Waiting,
-        "east-planner has it",
-        Some(60 * 60),
-        None,
-    ))?;
-    world.host.advance(20 * 60);
-    world.settle(&id);
-    let passed_at = world.host.now();
-    let words = "passed to east/design";
-    acted(
-        &world
-            .engine
-            .hold(&id, HoldOn::Waiting, words, Some(60 * 60), None),
-    )?;
-    let status = world.status(&id)?;
-    ensure_eq!(
-        status
-            .holds
-            .iter()
-            .filter(|hold| hold.on == HoldOn::Waiting)
-            .count(),
-        1,
-        "holds on the waiting move"
-    );
-    ensure_eq!(
-        waiting_hold(&status),
-        Some(Hold {
-            on: HoldOn::Waiting,
-            words: Some(words.into()),
-            since: passed_at,
-            bound: Some(60 * 60),
-            lapsed: None,
-            by: None,
-        }),
-        "the hold in place of the first"
-    );
-    world.host.advance(50 * 60);
-    world.settle(&id);
-    ensure!(
-        stalls(&world, &id).is_empty(),
-        "stalled at the first hold's bound"
-    );
-    Ok(())
-}
-
-fn the_move_made(_: &()) -> Outcome {
-    let world = World::new();
-    east_and_west(&world);
-    let (id, _) = asks_in_east(&world, &["east/planner"], None)?;
-    acted(&world.engine.hold(
-        &id,
-        HoldOn::Waiting,
-        "east-planner has it",
-        Some(60 * 60),
-        None,
-    ))?;
-    let retried = world.engine.retry(
-        &id,
-        Retry::Stage("construct".into()),
-        Some("The first design.".into()),
-        false,
-    );
-    ensure!(retried.refusal().is_none(), "the retry: {retried:?}");
-    let status = world.status(&id)?;
-    ensure_eq!(waiting_hold(&status), None, "the hold once the retry ran");
-    world.settle(&id);
-    ensure_eq!(
-        waiting_hold(&world.status(&id)?),
-        None,
-        "the hold once the place settled"
-    );
-    let other = World::new();
-    east_and_west(&other);
-    let (dropped, _) = asks_in_east(&other, &["east/planner"], None)?;
-    acted(
-        &other
-            .engine
-            .hold(&dropped, HoldOn::Waiting, "mine", None, None),
-    )?;
-    other.engine.drop_place(&dropped, true);
-    ensure!(
-        other
-            .held(&dropped)
-            .is_none_or(|held| held.holds.iter().all(|hold| hold.on != HoldOn::Waiting)),
-        "the hold outlived its dropped place"
-    );
-    Ok(())
-}
-
-fn nothing_waits(_: &()) -> Outcome {
-    let world = World::new();
-    let id = construct_begun(&world, "plan")?;
-    let before = world.held(&id).ok_or("no place")?;
-    let reason = refused(
-        &world
-            .engine
-            .hold(&id, HoldOn::Waiting, "mine", Some(60), None),
-    )?;
-    ensure!(
-        reason.contains(&id.0) && reason.contains("waits on no move of its caller's"),
-        "the refusal: {reason}"
-    );
-    let reason = refused(
-        &world
-            .engine
-            .hold(&id, on_stage("code"), "later", Some(60), None),
-    )?;
-    ensure!(
-        reason.contains("bound"),
-        "the refusal of a stage's bound: {reason}"
-    );
-    ensure_eq!(world.held(&id), Some(before), "the held state");
-    Ok(())
-}
-
-fn s98_the_users_question_held_and_lapsed(_: &()) -> Outcome {
-    let world = World::new();
-    world.agent.give_channel();
-    east_and_west(&world);
-    answerer_behind(&world, "east");
-    answerer_behind(&world, "west");
-    world.host.set_role(
-        "west/design",
-        Some(RoleRun {
-            answers: Some("a decision west's design has not made".into()),
-            ..super::role_waking::planner_run(None, None)
-        }),
-    );
-    world.keep_watch();
-    let (id, _) = asks_in_east(&world, &["east/planner"], Some("west/design"))?;
-    world.engine().settle(None);
-    ensure!(
-        world.held(&World::id("turn", "west-design")).is_some(),
-        "no run of west/design woken"
-    );
-    world.host.advance(60);
-    let held_at = world.host.now();
-    let words = "on the user's card req_01K";
-    acted(
-        &world
-            .engine
-            .hold(&id, HoldOn::Waiting, words, Some(24 * 60 * 60), None),
-    )?;
-    for _ in 0..23 {
-        world.host.advance(60 * 60);
-        world.engine().settle(None);
-    }
-    ensure!(!world.status(&id)?.stalled, "stalled under the hold");
-    ensure!(stalls(&world, &id).is_empty(), "a stall under the hold");
-    world.host.advance(60 * 60);
-    let lapsed_at = world.host.now();
-    world.engine().settle(None);
-    world.engine().settle(None);
-    let status = world.status(&id)?;
-    ensure_eq!(
-        waiting_hold(&status),
-        Some(Hold {
-            on: HoldOn::Waiting,
-            words: Some(words.into()),
-            since: held_at,
-            bound: Some(24 * 60 * 60),
-            lapsed: Some(lapsed_at),
-            by: None,
-        }),
-        "the hold lapsed, and when, as status gives it"
-    );
-    ensure!(status.stalled, "status does not say stalled");
-    let stall = stalls(&world, &id).pop().ok_or("no stall")?;
-    ensure!(
-        matches!(&stall.of, EndOf::Stall { since, lapsed: Some(lapsed), .. }
-            if *since == lapsed_at && lapsed == words),
-        "the stall: {:?}",
-        stall.of
-    );
-    ensure_eq!(
-        stall_reached(&world, &id)?,
-        vec![
-            "east/operator".to_string(),
-            "east/planner".to_string(),
-            "west/design".to_string()
-        ],
-        "the stall's deliveries"
-    );
-    world.host.advance(60);
-    acted(&world.engine.hold(
-        &id,
-        HoldOn::Waiting,
-        "east-operator: the user was asked on req_01K",
-        Some(24 * 60 * 60),
-        None,
-    ))?;
-    for _ in 0..3 {
-        world.host.advance(60 * 60);
-        world.engine().settle(None);
-    }
-    ensure_eq!(stalls(&world, &id).len(), 1, "stalls recorded");
-    ensure_eq!(
-        stall_reached(&world, &id)?.len(),
-        3,
-        "the stall's deliveries after the second hold"
-    );
-    ensure!(!world.status(&id)?.stalled, "stalled under the second hold");
+    let longer = launch("change", &format!("{name}n"), Some("plan it"));
+    let refused = world.engine.launch(&longer);
+    let why = refused.refusal().unwrap_or_default();
+    ensure!(why.contains("the launch's name has"), "{refused:?}");
+    ensure_eq!(world.place.log.count("make"), 0, "the places made");
+    ensure_eq!(world.drive.events().len(), 0, "the events");
     Ok(())
 }

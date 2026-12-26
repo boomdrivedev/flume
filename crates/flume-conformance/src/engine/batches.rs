@@ -15,7 +15,7 @@ use super::role_waking::{configure_at, configure_turn, fix_for, planner_run};
 use super::settling::deliver_fix;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::message::message_words;
+use flume_core::message::stored_words;
 use flume_core::{way_to_stop_short, Answer, Retry};
 use flume_fakes::Plan;
 use flume_seams::*;
@@ -435,7 +435,7 @@ fn prompt_of(world: &World, id: &PlaceId, start: u32) -> String {
 /// (a-message-to-a-roles-address-is-a-delivery-of-flumes-store-of-the-host).
 fn recorded_message(world: &World, address: &str, words: &str) -> Result<String, String> {
     let key = format!("message/{address}/0a1b2c3d");
-    let message = message_words(address, Some("ops"), words);
+    let message = stored_words(Some("ops"), words);
     world.record(HOST_STORE, &key, &message, &[address])?;
     Ok(key)
 }

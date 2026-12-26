@@ -7,38 +7,40 @@
 //! each-wait-of-a-place-on-its-caller-is-one-question). Each scenario
 //! cites the clauses of the waits it holds.
 
-use super::caller_waits::stall_and_settle;
-use super::drive_store::{agreeing_with, facts_of_status, status_agreeing_with};
+use super::drive_store::{
+    agreeing_with, facts_of_status, status_agreeing_with, wait_ended_at, waits_on_caller,
+};
+use super::selected::STAGE_STARTED;
 use super::settling::{fix_begun, write_change};
 use super::world::{launch, launched, World};
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::{Answering, MemberMove, MovesDone, Retry, Step};
+use flume_core::{Answering, MemberMove, MovesDone, Retry};
 use flume_seams::*;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
         Scenario {
-            name: "question moves: a stop-short the place waits on takes answer, retry, hold and drop",
+            name: "question moves: a stop-short the place waits on takes answer, retry and drop",
             cites: &["42", "130"],
             run: a_stop_short_waited_on,
         },
         Scenario {
-            name: "question moves: a statechart decision the place waits on takes answer, hold and drop",
+            name: "question moves: a statechart decision the place waits on takes answer and drop",
             cites: &["176", "130"],
             run: a_decision,
         },
         Scenario {
-            name: "question moves: a lost agent's question takes retry, hold and drop",
+            name: "question moves: a lost agent's question takes retry and drop",
             cites: &["45", "130"],
             run: a_lost_agent,
         },
         Scenario {
-            name: "question moves: a stage held at the launch takes retry and drop",
+            name: "question moves: a stage its kind has wait takes retry and drop",
             cites: &["47", "130"],
-            run: a_stage_on_hold,
+            run: a_stage_its_kind_has_wait,
         },
         Scenario {
-            name: "question moves: the delivered last stage of a kind that does not land takes hold and drop",
+            name: "question moves: the delivered last stage of a kind that does not land takes drop",
             cites: &["114", "130"],
             run: a_kind_that_does_not_land_delivered,
         },
@@ -53,7 +55,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_move_its_question_takes_no_longer,
         },
         Scenario {
-            name: "question moves: a retry with words and a hold with none are answered not done, naming the move and what it takes, and nothing is started or held",
+            name: "question moves: a retry with words and an answer with none are answered not done, naming the move, and nothing is started",
             cites: &["45", "47", "49"],
             run: words_a_move_does_not_take,
         },
@@ -83,19 +85,24 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_members_answer_to_a_decision,
         },
         Scenario {
+            name: "question moves: a member's answer to a decision that the store refuses is answered not done with the store's words, and the decision holds no answer",
+            cites: &["176", "130"],
+            run: a_members_answer_the_store_refuses,
+        },
+        Scenario {
             name: "question moves: a member's retry of a lost stage starts its run 2 as flume retry does, and is answered done",
             cites: &["45", "49"],
             run: a_members_retry_of_a_lost_stage,
         },
         Scenario {
-            name: "question moves: a member's hold holds the waiting move with its words, the place is not stalled, and it is answered done",
-            cites: &["47", "130"],
-            run: a_members_hold,
+            name: "question moves: a retry whose claim the store refuses is answered not done with the store's words, and starts no agent",
+            cites: &["45", "49"],
+            run: a_claim_the_store_refuses,
         },
         Scenario {
-            name: "question moves: flume hold on the waiting move with words of more than 8,000 characters is refused, naming the bound, and one of 8,000 reaches the store's question whole",
-            cites: &["47", "130"],
-            run: a_holds_words_bounded,
+            name: "question moves: a member's hold is answered not done, with the words that work has no hold, and the question takes retry and drop as before",
+            cites: &["49", "130"],
+            run: a_members_hold,
         },
         Scenario {
             name: "question moves: a member's drop ends the place dropped in the store, and is answered done",
@@ -108,9 +115,9 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_drop_flume_drop_refuses,
         },
         Scenario {
-            name: "question moves: the question's moves are committed before the move's answer",
+            name: "question moves: a member's retry of a lost stage ends its wait and starts its run 2 in the store before the move's answer",
             cites: &["102", "103"],
-            run: the_questions_moves_before_the_answer,
+            run: the_wait_over_before_the_answer,
         },
         Scenario {
             name: "question moves: a move read again by a core built afresh is answered once, and its act runs once",
@@ -143,7 +150,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_record_goes_with_its_answer,
         },
         Scenario {
-            name: "question moves: a move brings its own place into line, and no other",
+            name: "question moves: a move commits events of its own place, and none of another",
             cites: &["49", "102"],
             run: a_move_changes_its_own_place,
         },
@@ -169,20 +176,8 @@ fn words(moves: &[&str]) -> Vec<String> {
     moves.iter().map(|word| (*word).to_string()).collect()
 }
 
-/// The world's store brought into line, as each run of flume host's lead
-/// does first.
-fn keep(world: &World) -> Outcome {
-    let kept = world.engine().keep_drives(&[LOCAL_DRIVE.to_string()]);
-    ensure!(
-        kept.refused.is_empty(),
-        "the store refused: {:?}",
-        kept.refused
-    );
-    Ok(())
-}
-
 /// The id of the place `id` in flume's store.
-fn store_id(world: &World, id: &PlaceId) -> Result<String, String> {
+pub(super) fn store_id(world: &World, id: &PlaceId) -> Result<String, String> {
     world
         .held(id)
         .and_then(|held| held.trace.map(|trace| trace.trace))
@@ -199,12 +194,24 @@ fn stored(world: &World, id: &PlaceId) -> Result<PlaceFacts, String> {
 }
 
 /// The store's question of the place `id` whose key begins with `key`.
-fn question(world: &World, id: &PlaceId, key: &str) -> Result<QuestionFacts, String> {
+pub(super) fn question(world: &World, id: &PlaceId, key: &str) -> Result<QuestionFacts, String> {
     stored(world, id)?
         .questions
         .into_iter()
         .find(|question| question.key.starts_with(key))
         .ok_or_else(|| format!("the store holds no question {key}"))
+}
+
+/// The moves that the question of the place `id` whose key begins with `key`
+/// takes now; none where the place asks no such question. The store's
+/// question keeps the moves that it took as it was asked.
+fn taken_now(world: &World, id: &PlaceId, key: &str) -> Result<Vec<String>, String> {
+    let held = world.held(id).ok_or("the place is gone")?;
+    Ok(flume_core::drive::held_questions(&held)
+        .into_iter()
+        .find(|question| question.facts.key.starts_with(key))
+        .map(|question| question.facts.moves)
+        .unwrap_or_default())
 }
 
 /// Status and the store hold the place `id` alike, as the drive store's
@@ -225,7 +232,7 @@ fn agreeing_with_status(world: &World, id: &PlaceId) -> Outcome {
 /// A member's move `made` with `words` on the question `asked` of the
 /// store's place `place`, committed to the world's store as its sync would
 /// bring it, under an id of `n`: its id.
-fn make(
+pub(super) fn make(
     world: &World,
     place: &str,
     asked: &str,
@@ -254,7 +261,7 @@ fn make(
 
 /// A member's move on the question of the place `id` whose key begins
 /// with `key`: its id.
-fn make_on(
+pub(super) fn make_on(
     world: &World,
     id: &PlaceId,
     key: &str,
@@ -268,7 +275,7 @@ fn make_on(
 
 /// flume host doing the moves with no answer, through the world's
 /// engine, as a host that is not attached.
-fn answer_moves(world: &World) -> Result<MovesDone, String> {
+pub(super) fn answer_moves(world: &World) -> Result<MovesDone, String> {
     let done = world.engine.answer_moves(LOCAL_DRIVE, None)?;
     ensure!(
         done.refused.is_empty(),
@@ -303,7 +310,7 @@ fn answered_done(world: &World, id: &str) -> Outcome {
 
 /// The store's answer of the move `id`: not done, its words holding each
 /// of `naming`.
-fn answered_not_done(world: &World, id: &str, naming: &[&str]) -> Outcome {
+pub(super) fn answered_not_done(world: &World, id: &str, naming: &[&str]) -> Outcome {
     let answer = answer_of(world, id)?;
     ensure!(!answer.done, "the move was done: {answer:?}");
     let words = answer.words.unwrap_or_default();
@@ -317,8 +324,8 @@ fn answered_not_done(world: &World, id: &str, naming: &[&str]) -> Outcome {
 }
 
 /// The fix `name` launched, its code stage begun and stopped short
-/// needing an answer, settled, and the store brought into line.
-fn fix_asking(world: &World, name: &str) -> Result<PlaceId, String> {
+/// needing an answer, settled.
+pub(super) fn fix_asking(world: &World, name: &str) -> Result<PlaceId, String> {
     let id = fix_begun(world, name)?;
     let start = world
         .held(&id)
@@ -332,12 +339,11 @@ fn fix_asking(world: &World, name: &str) -> Result<PlaceId, String> {
     );
     ensure!(asked.refusal().is_none(), "the stop-short: {asked:?}");
     world.settle(&id);
-    keep(world)?;
     Ok(id)
 }
 
 /// The key of the fix's code stage's first stop-short.
-fn asking_key() -> EndKey {
+pub(super) fn asking_key() -> EndKey {
     EndKey::Stage {
         stage: "code".into(),
         start: 1,
@@ -346,9 +352,8 @@ fn asking_key() -> EndKey {
     }
 }
 
-/// The fix `name` begun, its code stage's agent lost, settled, and the
-/// store brought into line.
-fn fix_lost(world: &World, name: &str) -> Result<PlaceId, String> {
+/// The fix `name` begun, its code stage's agent lost, settled.
+pub(super) fn fix_lost(world: &World, name: &str) -> Result<PlaceId, String> {
     let id = fix_begun(world, name)?;
     world
         .terminal
@@ -359,7 +364,6 @@ fn fix_lost(world: &World, name: &str) -> Result<PlaceId, String> {
         Some(StageState::Lost),
         "the code stage"
     );
-    keep(world)?;
     Ok(id)
 }
 
@@ -375,7 +379,7 @@ fn a_stop_short_waited_on(_: &()) -> Outcome {
     let id = fix_asking(&world, "one")?;
     ensure_eq!(
         question(&world, &id, &asking_key().to_string())?.moves,
-        words(&["answer", "retry", "hold", "drop"]),
+        words(&["answer", "retry", "drop"]),
         "the stop-short's moves"
     );
     Ok(())
@@ -384,10 +388,9 @@ fn a_stop_short_waited_on(_: &()) -> Outcome {
 fn a_decision(_: &()) -> Outcome {
     let world = World::new();
     let id = super::statecharts::to_decision(&world)?;
-    keep(&world)?;
     ensure_eq!(
         question(&world, &id, "main#1")?.moves,
-        words(&["answer", "hold", "drop"]),
+        words(&["answer", "drop"]),
         "the decision's moves"
     );
     Ok(())
@@ -398,30 +401,29 @@ fn a_lost_agent(_: &()) -> Outcome {
     let id = fix_lost(&world, "one")?;
     ensure_eq!(
         question(&world, &id, "wait/lost/code/")?.moves,
-        words(&["retry", "hold", "drop"]),
+        words(&["retry", "drop"]),
         "the lost wait's moves"
     );
     Ok(())
 }
 
-fn a_stage_on_hold(_: &()) -> Outcome {
+fn a_stage_its_kind_has_wait(_: &()) -> Outcome {
     let world = World::new();
-    let mut launch = launch("change", "plan", Some("plan it"));
-    launch.hold = vec!["code".into()];
-    launch
-        .hold_words
-        .insert("code".into(), "waiting on the schema card".into());
-    launched(&world.engine.launch(&launch))?;
+    world.has_wait("change", &["code"]);
+    launched(
+        &world
+            .engine
+            .launch(&launch("change", "plan", Some("plan it"))),
+    )?;
     let id = World::id("change", "plan");
     world.settle(&id);
     write_change(&world, "plan");
     world.settle(&id);
     world.settle(&id);
-    keep(&world)?;
     ensure_eq!(
-        question(&world, &id, "wait/on_hold/code/")?.moves,
+        question(&world, &id, "wait/kind_waits/code/")?.moves,
         words(&["retry", "drop"]),
-        "the hold's moves"
+        "the wait's moves"
     );
     Ok(())
 }
@@ -436,10 +438,9 @@ fn a_kind_that_does_not_land_delivered(_: &()) -> Outcome {
         .waiting_on
         .ok_or("the place waits on nobody")?;
     ensure_eq!(waiting.why, Waits::Delivered, "the move the place waits on");
-    keep(&world)?;
     ensure_eq!(
         question(&world, &id, "wait/delivered/")?.moves,
-        words(&["hold", "drop"]),
+        words(&["drop"]),
         "the moves of the wait on done"
     );
     Ok(())
@@ -460,13 +461,18 @@ fn answered(_: &()) -> Outcome {
         },
     );
     ensure!(retried.refusal().is_none(), "the retry: {retried:?}");
-    keep(&world)?;
-    let asked = question(&world, &id, &asking_key().to_string())?;
+    let key = asking_key().to_string();
+    let asked = question(&world, &id, &key)?;
     ensure!(asked.answer.is_some(), "the question holds no answer");
     ensure_eq!(
-        asked.moves,
+        taken_now(&world, &id, &key)?,
         Vec::<String>::new(),
-        "the answered question's moves"
+        "the moves the answered question takes now"
+    );
+    ensure_eq!(
+        asked.moves,
+        words(&["answer", "retry", "drop"]),
+        "the store's moves of the question, as asked"
     );
     Ok(())
 }
@@ -495,17 +501,15 @@ fn words_a_move_does_not_take(_: &()) -> Outcome {
     let id = fix_lost(&world, "one")?;
     let opened = world.terminal.log.count("open");
     let retry = make_on(&world, &id, "wait/lost/code/", "retry", Some("now"), 1)?;
-    let hold = make_on(&world, &id, "wait/lost/code/", "hold", None, 2)?;
+    let answer = make_on(&world, &id, "wait/lost/code/", "answer", None, 2)?;
     answer_moves(&world)?;
     answered_not_done(&world, &retry, &["retry", "takes no words"])?;
-    answered_not_done(&world, &hold, &["hold", "takes words"])?;
+    answered_not_done(&world, &answer, &["answer"])?;
     ensure_eq!(
         world.terminal.log.count("open"),
         opened,
         "agents opened by the moves"
     );
-    let held = world.held(&id).ok_or("the place is gone")?;
-    ensure!(held.holds.is_empty(), "a hold was put: {:?}", held.holds);
     Ok(())
 }
 
@@ -545,6 +549,7 @@ fn a_place_this_host_does_not_hold(_: &()) -> Outcome {
             launched_at: "2026-11-30T09:15:00Z".into(),
             stream: Some(DEFAULT_STREAM.into()),
             priority: Some(0),
+            launch_id: None,
         },
     );
     let asked = QuestionFacts {
@@ -554,7 +559,7 @@ fn a_place_this_host_does_not_hold(_: &()) -> Outcome {
         words: Some("lost".into()),
         addressee: None,
         asked_at: "2026-11-30T09:20:00Z".into(),
-        moves: words(&["retry", "hold", "drop"]),
+        moves: words(&["retry", "drop"]),
         hold: None,
         answer: None,
     };
@@ -598,14 +603,17 @@ fn a_members_answer_to_a_stop_short(_: &()) -> Outcome {
         Some(MEMBER.to_string()),
         "who the store's answer names"
     );
-    ensure_eq!(asked.moves, Vec::<String>::new(), "the question's moves");
+    ensure_eq!(
+        taken_now(&world, &id, &key)?,
+        Vec::<String>::new(),
+        "the moves the question takes now"
+    );
     Ok(())
 }
 
 fn a_members_answer_to_a_decision(_: &()) -> Outcome {
     let world = World::new();
     let id = super::statecharts::to_decision(&world)?;
-    keep(&world)?;
     let made = make_on(&world, &id, "main#1", "answer", Some("retry"), 1)?;
     answer_moves(&world)?;
     answered_done(&world, &made)?;
@@ -627,6 +635,54 @@ fn a_members_answer_to_a_decision(_: &()) -> Outcome {
         Some(MEMBER.to_string()),
         "who the store's answer names"
     );
+    // One turn takes the answer and ends the move.
+    let taken = world.drive.taken();
+    let turn: Vec<&str> = taken
+        .iter()
+        .find(|events| {
+            events
+                .iter()
+                .any(|event| matches!(event, Event::MoveAnswered(_)))
+        })
+        .ok_or("no commit holds the move's answer")?
+        .iter()
+        .map(Event::name)
+        .collect();
+    ensure!(
+        turn.contains(&"v10.QuestionAnswered") && turn.contains(&"v10.MoveClaimed"),
+        "the turn of the move's answer: {turn:?}"
+    );
+    Ok(())
+}
+
+fn a_claim_the_store_refuses(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_lost(&world, "one")?;
+    let made = make_on(&world, &id, "wait/lost/code/", "retry", None, 1)?;
+    world
+        .drive
+        .refuse_holding("v10.MoveClaimed", Some("the disk is full"));
+    answer_moves(&world)?;
+    answered_not_done(&world, &made, &["the disk is full"])?;
+    ensure_eq!(code_runs(&world, &id)?, 1, "the code stage's runs");
+    Ok(())
+}
+
+/// The member gets the words of the store that refused the answer, and is
+/// never told that no such place stands
+/// (an-act-is-done-only-after-its-event-is-committed).
+fn a_members_answer_the_store_refuses(_: &()) -> Outcome {
+    const FULL: &str = "the store's disk is full";
+    let world = World::new();
+    let id = super::statecharts::to_decision(&world)?;
+    let made = make_on(&world, &id, "main#1", "answer", Some("retry"), 1)?;
+    let refused = "v10.DecisionAnswered";
+    world.drive.refuse_holding(refused, Some(FULL));
+    answer_moves(&world)?;
+    answered_not_done(&world, &made, &[FULL])?;
+    let chart = world.held(&id).and_then(|held| held.chart);
+    let answers = chart.map(|chart| chart.answers.len());
+    ensure_eq!(answers, Some(0), "the answers that the decision holds");
     Ok(())
 }
 
@@ -644,9 +700,22 @@ fn a_members_retry_of_a_lost_stage(_: &()) -> Outcome {
         "the code stage did not start again"
     );
     ensure_eq!(
-        question(&world, &id, "wait/lost/code/")?.moves,
+        taken_now(&world, &id, "wait/lost/code/")?,
         Vec::<String>::new(),
-        "the lost wait's moves"
+        "the moves the lost wait's question takes now"
+    );
+    let asked = question(&world, &id, "wait/lost/code/")?;
+    ensure_eq!(
+        (asked.answer, asked.moves),
+        (None, words(&["retry", "drop"])),
+        "the store's question of the lost wait, as asked"
+    );
+    let place = store_id(&world, &id)?;
+    let events = world.drive.events();
+    let waits = waits_on_caller(&events, &place, "code");
+    ensure!(
+        waits.len() == 1 && wait_ended_at(&events, &waits[0]).is_some(),
+        "the store holds not one lost wait, ended: {waits:?}"
     );
     Ok(())
 }
@@ -663,69 +732,17 @@ fn a_members_hold(_: &()) -> Outcome {
         1,
     )?;
     answer_moves(&world)?;
-    answered_done(&world, &made)?;
-    let held = world.held(&id).ok_or("the place is gone")?;
-    let hold = held
-        .holds
-        .iter()
-        .find(|hold| hold.on == HoldOn::Waiting)
-        .ok_or("no hold on the waiting move")?;
-    ensure_eq!(
-        (hold.words.as_deref(), hold.by.as_deref()),
-        (Some("on the person's desk"), Some(MEMBER)),
-        "the hold's words and who held it"
-    );
-    // The store's question holds the hold, with who held it, and takes no
-    // hold while it stands; status and the store agree.
+    answered_not_done(&world, &made, &["work has no hold"])?;
     let asked = question(&world, &id, "wait/lost/code/")?;
     ensure_eq!(
-        (
-            asked.hold.as_ref().map(|hold| hold.words.as_str()),
-            asked.hold.as_ref().and_then(|hold| hold.by.as_deref()),
-            asked.moves,
-        ),
-        (
-            Some("on the person's desk"),
-            Some(MEMBER),
-            vec!["retry".to_string(), "drop".to_string()]
-        ),
-        "the store's question of the held wait"
+        (asked.hold, asked.moves),
+        (None, words(&["retry", "drop"])),
+        "the store's question once the hold was answered"
     );
-    agreeing_with_status(&world, &id)?;
-    stall_and_settle(&world, &id);
-    ensure!(!world.status(&id)?.stalled, "the held place stalled");
-    Ok(())
-}
-
-fn a_holds_words_bounded(_: &()) -> Outcome {
-    let world = World::new();
-    let id = fix_lost(&world, "one")?;
-    let long = "w".repeat(8001);
-    let refused = world
-        .engine
-        .hold(&id, HoldOn::Waiting, &long, None, Some("east/ops"));
-    let refusal = refused.refusal().ok_or("the long hold was taken")?;
-    ensure!(
-        refusal.contains("8000") && refusal.contains("8001"),
-        "the refusal: {refusal}"
-    );
-    ensure!(
-        world
-            .held(&id)
-            .is_some_and(|held| held.holds.iter().all(|hold| hold.on != HoldOn::Waiting)),
-        "a hold stands on the waiting move"
-    );
-    let whole = "w".repeat(8000);
-    let taken = world
-        .engine
-        .hold(&id, HoldOn::Waiting, &whole, None, Some("east/ops"));
-    ensure!(taken.refusal().is_none(), "flume hold: {taken:?}");
-    keep(&world)?;
-    let asked = question(&world, &id, "wait/lost/code/")?;
     ensure_eq!(
-        asked.hold.map(|hold| hold.words),
-        Some(whole),
-        "the store's hold of the question"
+        taken_now(&world, &id, "wait/lost/code/")?,
+        words(&["retry", "drop"]),
+        "the moves the question takes now"
     );
     agreeing_with_status(&world, &id)
 }
@@ -770,10 +787,12 @@ fn a_drop_flume_drop_refuses(_: &()) -> Outcome {
     Ok(())
 }
 
-fn the_questions_moves_before_the_answer(_: &()) -> Outcome {
+fn the_wait_over_before_the_answer(_: &()) -> Outcome {
     let world = World::new();
     let id = fix_lost(&world, "one")?;
-    let asked = question(&world, &id, "wait/lost/code/")?;
+    let place = store_id(&world, &id)?;
+    let waits = waits_on_caller(&world.drive.events(), &place, "code");
+    ensure_eq!(waits.len(), 1, "code's waits on the caller");
     let made = make_on(&world, &id, "wait/lost/code/", "retry", None, 1)?;
     let before = world.drive.commits().len();
     answer_moves(&world)?;
@@ -787,25 +806,19 @@ fn the_questions_moves_before_the_answer(_: &()) -> Outcome {
         .filter(|(_, taken)| *taken)
         .flat_map(|(events, _)| events)
         .collect();
-    let closed = events
+    let over = wait_ended_at(&events, &waits[0])
+        .ok_or_else(|| format!("the lost wait did not end: {events:?}"))?;
+    let started = events
         .iter()
-        .position(|event| {
-            matches!(event, Event::QuestionMovesChanged(changed)
-                if *changed.question == asked.id && changed.moves.is_empty())
-        })
-        .ok_or_else(|| {
-            format!(
-                "no QuestionMovesChanged of the question {} with no move: {events:?}",
-                asked.id
-            )
-        })?;
+        .position(|event| event.name() == STAGE_STARTED)
+        .ok_or("no run of code was committed")?;
     let answered = events
         .iter()
         .position(|event| matches!(event, Event::MoveAnswered(answer) if *answer.id == made))
         .ok_or("no answer of the move was committed")?;
     ensure!(
-        closed < answered,
-        "the move's answer was committed before its question's moves: {events:?}"
+        over < answered && started < answered,
+        "the move's answer was committed before the wait's end or the run: {events:?}"
     );
     Ok(())
 }
@@ -828,7 +841,7 @@ fn a_move_read_again(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The moves a document of the place `id` records done, by their ids.
+/// The moves the held state of the place `id` records done, by their ids.
 fn recorded(world: &World, id: &PlaceId) -> Vec<String> {
     world
         .held(id)
@@ -964,7 +977,6 @@ fn an_act_that_refuses_after_its_record(_: &()) -> Outcome {
     let identity = World::identity("fix", "one", "code", 1);
     world.terminal.set_state(&identity, AgentState::Stopped);
     world.settle(&id);
-    keep(&world)?;
     world.terminal.refuse_opens("no room in the terminal");
     let made = make_on(&world, &id, &key, "answer", Some("local"), 1)?;
     // The store refuses the first answer, as a restart before it would
@@ -1023,13 +1035,18 @@ fn an_answer_the_terminal_does_not_hand(_: &()) -> Outcome {
     world.terminal.cannot_send();
     let made = make_on(&world, &id, &key, "answer", Some("main"), 1)?;
     // The store refuses the first answer, as a restart before it would
-    // leave it: the claim the act never took is let go all the same.
+    // leave it: the claim stands until the answer ends it, and says that the
+    // act never took the move.
     world
         .drive
         .refuse_holding("v1.MoveAnswered", Some("the disk is full"));
     let first = world.engine.answer_moves(LOCAL_DRIVE, None)?;
     ensure_eq!(first.refused.len(), 1, "the answers the store refused");
-    ensure_eq!(recorded(&world, &id), Vec::<String>::new(), "the records");
+    let claims = world.held(&id).ok_or("no place")?.done_moves;
+    ensure!(
+        claims.iter().all(|claim| !claim.taken),
+        "a move is recorded as taken: {claims:?}"
+    );
     // A core built afresh reads the move again, and answers it alike.
     world.drive.refuse_holding("v1.MoveAnswered", None);
     let again = world.engine().answer_moves(LOCAL_DRIVE, None)?;
@@ -1040,12 +1057,16 @@ fn an_answer_the_terminal_does_not_hand(_: &()) -> Outcome {
     );
     answered_not_done(&world, &made, &["the terminal did not send the words"])?;
     ensure_eq!(recorded(&world, &id), Vec::<String>::new(), "the records");
-    keep(&world)?;
     let asked = question(&world, &id, &key)?;
     ensure_eq!(
         (asked.answer, asked.moves),
-        (None, words(&["answer", "retry", "hold", "drop"])),
+        (None, words(&["answer", "retry", "drop"])),
         "the store's question, its answer and its moves"
+    );
+    ensure_eq!(
+        taken_now(&world, &id, &key)?,
+        words(&["answer", "retry", "drop"]),
+        "the moves the question takes now"
     );
     agreeing_with_status(&world, &id)
 }
@@ -1072,6 +1093,7 @@ fn a_retry_claimed_after_a_retry(_: &()) -> Outcome {
                 id: "019ad3b0-1a00-7b11-8c22-3d44e55f6001".into(),
                 question: key.clone(),
                 r#move: "retry".into(),
+                host: None,
             }),
             ..Answering::default()
         },
@@ -1102,13 +1124,12 @@ fn a_record_goes_with_its_answer(_: &()) -> Outcome {
     // A record of a move this store does not hold, as one of another
     // drive's store.
     let elsewhere = "019ad3b0-1a00-7b11-8c22-3d44e55f60ff";
-    world.engine.update(&id, |held| {
+    world.store.change(&id, |held| {
         held.done_moves.push(MoveDone {
             id: elsewhere.into(),
             taken: true,
             words: None,
         });
-        Step::Write(())
     });
     // A run whose answer the store refuses again keeps both.
     let again = world.engine.answer_moves(LOCAL_DRIVE, None)?;
@@ -1137,8 +1158,7 @@ fn a_move_changes_its_own_place(_: &()) -> Outcome {
     let id = fix_lost(&world, "one")?;
     let other = fix_lost(&world, "two")?;
     let other_place = store_id(&world, &other)?;
-    // The other place's wait moves on, which no run of the lead has yet
-    // brought into flume's store.
+    // The other place's wait is over before the move is made.
     let retried = world
         .engine
         .retry(&other, Retry::Stage("code".into()), None, false);
@@ -1162,8 +1182,8 @@ fn a_move_changes_its_own_place(_: &()) -> Outcome {
     );
     ensure_eq!(
         question(&world, &other, "wait/lost/code/")?.moves,
-        words(&["retry", "hold", "drop"]),
-        "the other place's question, which the lead brings into line"
+        words(&["retry", "drop"]),
+        "the other place's question in the store, as asked"
     );
     Ok(())
 }
@@ -1192,12 +1212,6 @@ fn a_move_in_an_attached_drives_store(_: &()) -> Outcome {
         "the code stage"
     );
     let hosts = |drive: &str| (drive == "drv-a").then_some("hst-a");
-    let kept = world.engine().keep_drives(&world.drives.drives()?);
-    ensure!(
-        kept.refused.is_empty(),
-        "the stores refused: {:?}",
-        kept.refused
-    );
     let place = store_id(&world, &id)?;
     let stored = attached
         .place(&place)?

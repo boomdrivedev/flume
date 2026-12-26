@@ -30,12 +30,19 @@
 //! hibernate time, the settle hibernates it
 //! (a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume).
 
+use crate::machine::asks::runs::{
+    AgentRead, IdleBegun, IdleOver, LeftInPane, OwnWorkReported, ReadOut, StageEnded, StageIdled,
+    StartEnds, UnreadReported,
+};
 use crate::open_sessions::last_answer;
-use crate::reading::lines_from;
 use crate::reading::{repeats_on, AgentReading, Facts};
 use crate::start::Starts;
-use crate::{Engine, Step, HIBERNATE_AFTER, QUIET_LIMIT};
+use crate::{Engine, HIBERNATE_AFTER, QUIET_LIMIT};
 use flume_seams::*;
+
+/// The file in a start's own folder that keeps what its agent said that each
+/// task of its own work is, as the place's caller was told of them.
+pub const OWN_TASKS: &str = "own-tasks.json";
 
 impl Engine {
     /// Reads the begun stage at `at`, else the current one, a session of a
@@ -66,7 +73,7 @@ impl Engine {
             // person's, sent nothing and never ended by a settle; its
             // caller's stop, drop or done ends it
             // (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
-            if declared.conversation {
+            if declared.talk() {
                 return false;
             }
             return self.end_foreign(id, &start, &reading);
@@ -85,10 +92,12 @@ impl Engine {
         }
         let foreign = reading.started == Reading::No || reading.own_record == Reading::No;
         let gone = reading.state == AgentState::Stopped || foreign;
-        if gone && !declared.conversation {
+        if gone && !declared.talk() {
             let facts = self.facts(&held, &bound, Some(index));
             if facts.delivered && declared.proposes() {
-                return self.wait_on_round(id, index, &start, false);
+                return self
+                    .wait_on_round(id, index, &start, false)
+                    .unwrap_or(false);
             }
             if facts.delivered {
                 let state = delivered_state(&held, index, &facts);
@@ -97,7 +106,7 @@ impl Engine {
         }
         if !foreign
             && self.read_spent(id, index, &start, &reading, || {
-                !declared.conversation && self.facts(&held, &bound, Some(index)).delivered
+                !declared.talk() && self.facts(&held, &bound, Some(index)).delivered
             })
         {
             return true;
@@ -110,25 +119,18 @@ impl Engine {
             let stands = self.stands(id, &start) != AgentState::Stopped;
             // An agent the terminal brought back in a conversation's pane is
             // left there, sent nothing: a person may be at it.
-            let left = stands && declared.conversation;
+            let left = stands && declared.talk();
             let end = StageEnd {
                 left_in_pane: left,
                 ..self.read_out(&held, &start, false)
             };
-            self.end_start(
-                id,
-                &identity,
-                |_, state| {
-                    *state = StageState::Lost;
-                },
-                Some(end),
-            );
+            self.end_start(id, &identity, StartEnds::Lost, Some(end));
             if stands && !left {
                 self.end_foreign(id, &start, &reading);
             }
             return true;
         }
-        if declared.conversation {
+        if declared.talk() {
             return declared.hibernates && self.idle(id, &start, &reading);
         }
         let facts = self.facts(&held, &bound, Some(index));
@@ -144,11 +146,10 @@ impl Engine {
             if self.waited_at(id) {
                 return false;
             }
-            return self.wait_on_round(id, index, &start, true);
+            return self.wait_on_round(id, index, &start, true).unwrap_or(false);
         }
         if facts.delivered && reading.quiet() {
-            if let Closed::Refused { reason } = self.agent_on(&start).close() {
-                self.failed_end(id, &identity, &reason);
+            if self.close_agent(id, &start).is_err() {
                 return false;
             }
             let state = delivered_state(&held, index, &facts);
@@ -176,53 +177,22 @@ impl Engine {
                 reading.unread().join(", ")
             ));
         }
-        self.with_start(id, &identity, |start, state| {
-            // Since when a settle read the agent asking a person, so the
-            // place's wait on a person opens and ends at the settles that
-            // read it (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
-            match (asking, start.asking_since) {
-                (true, None) => start.asking_since = Some(now),
-                (false, Some(_)) => start.asking_since = None,
-                _ => {}
-            }
-            match (unread, start.unread_since) {
-                (true, None) => start.unread_since = Some(now),
-                (false, Some(_)) => start.unread_since = None,
-                _ => {}
-            }
-            match (on_own_work, start.own_work_since) {
-                (true, None) => start.own_work_since = Some(now),
-                (false, Some(_)) => start.own_work_since = None,
-                _ => {}
-            }
-            if start.last_head != facts.head {
-                start.last_head = facts.head.clone();
-                start.last_head_move = now;
-                start.first_quiet = None;
-            }
-            if facts.delivered {
-                start.first_quiet = None;
-                start.past_limit = false;
-                if *state == StageState::Stuck {
-                    *state = StageState::Begun;
-                }
-                return;
-            }
-            if reading.quiet() {
-                let since = *start.first_quiet.get_or_insert(now);
-                if now.saturating_sub(since) >= limit {
-                    *state = StageState::Stuck;
-                }
-            } else {
-                start.first_quiet = None;
-                if *state == StageState::Stuck {
-                    *state = StageState::Begun;
-                }
-                if reading.state == AgentState::Working {
-                    start.past_limit = now.saturating_sub(working_from(start, answered)) >= limit;
-                }
-            }
-        });
+        self.ask(
+            id,
+            AgentRead {
+                identity: identity.clone(),
+                at: now,
+                limit,
+                asking,
+                unread,
+                on_own_work,
+                quiet: reading.quiet(),
+                working: reading.state == AgentState::Working,
+                head: facts.head,
+                delivered: facts.delivered,
+                answered,
+            },
+        );
         if unread {
             self.report_unread(id, &identity, now, limit, &reading.unread());
         }
@@ -261,39 +231,15 @@ impl Engine {
         limit: Seconds,
         unread: &[String],
     ) {
-        self.update(id, |held| {
-            let Some(index) = held.index_of(identity) else {
-                return Step::Keep(());
-            };
-            let stage = &held.stages[index];
-            let Some(start) = stage.start.as_ref().filter(|start| !start.exited()) else {
-                return Step::Keep(());
-            };
-            let Some(since) = start.unread_since else {
-                return Step::Keep(());
-            };
-            let from = working_from(start, last_answer(held, index, start));
-            if now.saturating_sub(from) < limit {
-                return Step::Keep(());
-            }
-            let of = EndOf::Unread {
-                stage: stage.name.clone(),
-                start: start.n,
-                since,
+        self.ask(
+            id,
+            UnreadReported {
+                identity: identity.clone(),
+                at: now,
+                limit,
                 unread: unread.to_vec(),
-            };
-            if held.ends.iter().any(|end| end.same(&of)) {
-                return Step::Keep(());
-            }
-            held.ends.push(EndHeld {
-                of,
-                read_at: now,
-                delivery_recorded: false,
-                answer: None,
-                claim: None,
-            });
-            Step::Write(())
-        });
+            },
+        );
     }
 
     /// Records, once for the start under `identity`, the report that a
@@ -303,7 +249,10 @@ impl Engine {
     /// agent took in its session and the head's last move, so an agent's
     /// work before its wait counts for none of it. The report is an end of
     /// the place owed to each of its recipients, naming `tasks`, each task
-    /// of its own work its profile named. The agent is not quiet, so its
+    /// of its own work its profile named, by its id alone: what the agent
+    /// said that the task is are its own words, which stay on its computer:
+    /// in the start's folder, as [`OWN_TASKS`], beside what `flume status`
+    /// reads of the agent. The agent is not quiet, so its
     /// stage is not ended or read stuck and the agent is not ended. A start
     /// whose own work a reading saw end before its limit, or that has its
     /// report, records none
@@ -318,39 +267,34 @@ impl Engine {
         limit: Seconds,
         tasks: &[OwnTask],
     ) {
-        self.update(id, |held| {
-            let Some(index) = held.index_of(identity) else {
-                return Step::Keep(());
-            };
-            let stage = &held.stages[index];
-            let Some(start) = stage.start.as_ref().filter(|start| !start.exited()) else {
-                return Step::Keep(());
-            };
-            let Some(since) = start.own_work_since else {
-                return Step::Keep(());
-            };
-            let from = working_from(start, last_answer(held, index, start)).max(since);
-            if now.saturating_sub(from) < limit {
-                return Step::Keep(());
-            }
-            let of = EndOf::OwnWork {
-                stage: stage.name.clone(),
-                start: start.n,
-                since,
-                tasks: tasks.to_vec(),
-            };
-            if held.ends.iter().any(|end| end.same(&of)) {
-                return Step::Keep(());
-            }
-            held.ends.push(EndHeld {
-                of,
-                read_at: now,
-                delivery_recorded: false,
-                answer: None,
-                claim: None,
-            });
-            Step::Write(())
-        });
+        let reported = self.ask(
+            id,
+            OwnWorkReported {
+                identity: identity.clone(),
+                at: now,
+                limit,
+                tasks: tasks
+                    .iter()
+                    .map(|task| OwnTask {
+                        description: None,
+                        ..task.clone()
+                    })
+                    .collect(),
+            },
+        );
+        if reported != Some(true) || tasks.iter().all(|task| task.description.is_none()) {
+            return;
+        }
+        let folder = crate::command::run_folder(&self.store.folder(id), identity);
+        let text = serde_json::to_string(tasks).unwrap_or_default();
+        let written = self
+            .store
+            .write_file(id, &format!("{folder}/{OWN_TASKS}"), &text);
+        if let Err(why) = written {
+            self.log(&format!(
+                "what the tasks of the agent {identity} are could not be kept: {why}"
+            ));
+        }
     }
 
     /// Ends short, needing an answer, the stage `start` runs, where a
@@ -360,7 +304,7 @@ impl Engine {
     /// command that clears it, [`crate::ends::clear_command`]; it carries
     /// what a stuck end carries, the agent's last words and the commits
     /// since the start, and keeps the agent open for the answer until
-    /// `now` and the start's `keep_open` where its terminal hands a running
+    /// this stop and the start's `keep_open` where its terminal hands a running
     /// agent words, as an agent's own stop-short does. Its one end is the
     /// one notice its place's recipients are sent. It ends no agent, and
     /// writes nothing when another settle moved the stage or read its
@@ -387,33 +331,24 @@ impl Engine {
             return false;
         }
         let words = crate::ends::idle_words(&held, index, &start.identity, limit);
-        let open_until = self
+        let keep_open = self
             .sends(start)
-            .then(|| now.saturating_add(crate::agent_acts::keep_open(start)));
+            .then(|| crate::agent_acts::keep_open(start));
         let end = StageEnd {
             words: Some(words),
             needs: Some(StopKind::NeedsAnswer),
-            open_until,
             idle_since: Some(since),
             ..self.read_out(&held, start, false)
         };
-        self.update(id, |held| {
-            let Some(index) = held.index_of(&start.identity) else {
-                return Step::Keep(false);
-            };
-            let stage = &mut held.stages[index];
-            let same = stage.state == StageState::Stuck
-                && stage
-                    .start
-                    .as_ref()
-                    .is_some_and(|start| !start.exited() && start.first_quiet == Some(since));
-            if !same {
-                return Step::Keep(false);
-            }
-            stage.state = StageState::EndedShort;
-            stage.end = Some(end.clone());
-            Step::Write(true)
-        })
+        self.ask(
+            id,
+            StageIdled {
+                identity: start.identity.clone(),
+                since,
+                keep_open,
+                end,
+            },
+        )
         .unwrap_or(false)
     }
 
@@ -437,13 +372,21 @@ impl Engine {
         let since = match (quiet, start.first_quiet) {
             (false, None) => return false,
             (false, Some(_)) => {
-                self.with_start(id, &start.identity, |start, _| start.first_quiet = None);
+                self.ask(
+                    id,
+                    IdleOver {
+                        identity: start.identity.clone(),
+                    },
+                );
                 return false;
             }
             (true, None) => {
-                self.with_start(id, &start.identity, |start, _| {
-                    start.first_quiet.get_or_insert(now);
-                });
+                self.ask(
+                    id,
+                    IdleBegun {
+                        identity: start.identity.clone(),
+                    },
+                );
                 return false;
             }
             (true, Some(since)) => since,
@@ -462,8 +405,9 @@ impl Engine {
             .is_some_and(|read| self.waits_at(&read.state).is_some())
     }
 
-    /// A stuck stage's end carries what was read of its agent while it
-    /// stays stuck, and a stage that is stuck no more carries none.
+    /// A stuck stage carries its agent's last words while it stays stuck,
+    /// and one that is stuck no more carries none. What else the agent left
+    /// is read when the stage ends.
     fn mark_stuck(&self, id: &PlaceId, start: &StartHeld) {
         let Some(read) = self.store.read(id) else {
             return;
@@ -473,14 +417,14 @@ impl Engine {
         };
         let stage = &read.state.stages[index];
         let end = match (stage.state, stage.end.is_some()) {
-            (StageState::Stuck, false) => Some(self.read_out(&read.state, start, false)),
+            (StageState::Stuck, false) => Some(StageEnd {
+                last_words: self.last_said(&read.state, start),
+                ..StageEnd::default()
+            }),
             (StageState::Begun, true) => None,
             _ => return,
         };
-        self.update(id, |held| {
-            held.stages[index].end = end.clone();
-            Step::Write(())
-        });
+        self.ask(id, ReadOut { stage: index, end });
     }
 
     /// The step after `begun_after` for the never-begun stage at `at`, else
@@ -516,25 +460,14 @@ impl Engine {
         if self.stands(id, &start) == AgentState::Stopped {
             return false;
         }
-        if held.declared(index).conversation {
-            let identity = &start.identity;
+        if held.declared(index).talk() {
             return self
-                .update(id, |held| {
-                    let Some(index) = held.index_of(identity) else {
-                        return Step::Keep(false);
-                    };
-                    let stage = &mut held.stages[index];
-                    if stage.state != StageState::NeverBegun {
-                        return Step::Keep(false);
-                    }
-                    match stage.end.as_mut() {
-                        Some(end) if !end.left_in_pane => {
-                            end.left_in_pane = true;
-                            Step::Write(true)
-                        }
-                        _ => Step::Keep(false),
-                    }
-                })
+                .ask(
+                    id,
+                    LeftInPane {
+                        identity: start.identity,
+                    },
+                )
                 .unwrap_or(false);
         }
         let reading = self.read_agent(id, &start);
@@ -547,13 +480,11 @@ impl Engine {
     /// (flume-never-ends-an-agent-that-is-not-quiet-unless-forced). True
     /// when it was ended; false where nothing stands.
     fn end_foreign(&self, id: &PlaceId, start: &StartHeld, reading: &AgentReading) -> bool {
-        let identity = &start.identity;
         let stands = self.stands(id, start);
         if stands == AgentState::Stopped || !reading.quiet_as(stands) {
             return false;
         }
-        if let Closed::Refused { reason } = self.agent_on(start).close() {
-            self.failed_end(id, identity, &reason);
+        if self.close_agent(id, start).is_err() {
             return false;
         }
         true
@@ -595,18 +526,16 @@ impl Engine {
             if !self.observe(id, start, crate::Look::Life).exited() {
                 continue;
             }
-            let on = self.agent_on(start);
             let stands = self.stands(id, start);
             if stands == AgentState::Stopped {
                 continue;
             }
             let identity = &start.identity;
-            let why = if held.declared(at).conversation {
+            let why = if held.declared(at).talk() {
                 Some("in its conversation's pane".to_string())
             } else if !self.read_agent(id, start).quiet_as(stands) {
                 Some("not quiet".to_string())
-            } else if let Closed::Refused { reason } = on.close() {
-                self.failed_end(id, identity, &reason);
+            } else if let Err(reason) = self.close_agent(id, start) {
                 Some(format!("not ended: {reason}"))
             } else {
                 self.log(&format!(
@@ -645,12 +574,12 @@ impl Engine {
         head: Revision,
         report: Option<String>,
     ) -> bool {
-        self.ended_with(id, identity, state, head, report, |_| true)
+        self.ended_with(id, identity, state, head, report, None)
     }
 
-    /// [`Engine::ended`], in the one write where `with` holds of the held
-    /// state it reads and changes it first: so a round's end is taken with
-    /// the stage's end, once (every-act-of-flume-is-safe-to-repeat).
+    /// [`Engine::ended`] by the person's round where `round` gives the entry
+    /// of its newest act: the round's end is taken in the one write of the
+    /// stage's end, once (every-act-of-flume-is-safe-to-repeat).
     pub(crate) fn ended_with(
         &self,
         id: &PlaceId,
@@ -658,84 +587,40 @@ impl Engine {
         state: StageState,
         head: Revision,
         report: Option<String>,
-        with: impl Fn(&mut HeldState) -> bool,
+        round: Option<u64>,
     ) -> bool {
-        let lines = self.store.made(id);
-        self.update(id, |held| {
-            let Some(index) = held.index_of(identity) else {
-                return Step::Keep(false);
-            };
-            if !with(held) {
-                return Step::Keep(false);
-            }
-            let stage = &mut held.stages[index];
-            // A lost or hibernating stage has no agent to end, and ends at
-            // its caller's finish (a-conversation-ends-only-on-its-callers-finish).
-            // A stage ends once: only while it runs, waits on its answer, or
-            // is lost or hibernating, never again once ended.
-            let lost = matches!(stage.state, StageState::Lost | StageState::Hibernating);
-            let ends = lost || stage.state.running() || stage.state == StageState::EndedShort;
-            let Some(start) = stage.start.as_mut().filter(|_| ends) else {
-                return Step::Keep(false);
-            };
-            start.first_quiet = None;
-            start.past_limit = false;
-            stage.state = state;
-            stage.untaken = None;
-            if state == StageState::Repeating {
-                stage.end = None;
-                return Step::Write(true);
-            }
-            let from = stage
-                .start
-                .as_ref()
-                .map_or(0, |start| lines_from(Some(&*stage), start));
-            stage.made_from = None;
-            let made = lines
-                .iter()
-                .skip(from)
-                .map(|line| Made::read(line))
-                .collect();
-            stage.end = Some(StageEnd {
-                head: Some(head.clone()),
-                report: report.clone(),
-                made,
-                ..StageEnd::default()
-            });
-            // The stage's delivery, or its caller's finish, lets go of
-            // its count, so its next start counts afresh; any other end
-            // keeps it (a-deliverable-counts-only-when-made-since-its-stage-started).
-            if matches!(state, StageState::Delivered | StageState::Finished) {
-                stage.counts = None;
-            }
-            // A statechart place is submitted once its run is over, never
-            // at a session's delivery.
-            if index + 1 == held.stages.len() && held.place.kind.lands && held.chart.is_none() {
-                held.submission.due = true;
-                held.submission.cut_off = false;
-            }
-            Step::Write(true)
-        })
-        .unwrap_or(false)
+        self.ended_or_why(id, identity, state, head, report, round)
+            .unwrap_or_else(|why| {
+                self.log(&why);
+                false
+            })
     }
 
-    /// Reports, as a failure, an end flume asked for that the agent did not
-    /// take (flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
-    pub(crate) fn failed_end(&self, id: &PlaceId, identity: &Identity, reason: &str) {
-        let failure = format!("{identity} did not end when closed: {reason}");
-        self.update(id, |held| {
-            if held.failures.last() != Some(&failure) {
-                held.failures.push(failure.clone());
-            }
-            Step::Write(())
-        });
+    /// [`Engine::ended_with`], or why the store refused the write.
+    pub(crate) fn ended_or_why(
+        &self,
+        id: &PlaceId,
+        identity: &Identity,
+        state: StageState,
+        head: Revision,
+        report: Option<String>,
+        round: Option<u64>,
+    ) -> Result<bool, String> {
+        let ended = StageEnded {
+            identity: identity.clone(),
+            state,
+            head,
+            report,
+            lines: self.store.made(id),
+            round,
+        };
+        Ok(self.ask_or_why(id, ended)?.unwrap_or(false))
     }
 }
 
 /// How long the start's conversation may idle before it is hibernated:
-/// its settings' `hibernate_after` as resolved at its start, flume's own
-/// hour for a start written before it resolved one or one whose value no
-/// longer reads. None for `0`, which hibernates it never on its idling
+/// its settings' `hibernate_after` as resolved at its start, and flume's
+/// own hour where they hold none that reads. None for `0`, which hibernates it never on its idling
 /// (an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order).
 pub(crate) fn hibernate_after(start: &StartHeld) -> Option<Seconds> {
     let after = start
@@ -745,18 +630,6 @@ pub(crate) fn hibernate_after(start: &StartHeld) -> Option<Seconds> {
         .and_then(|given| read_span(given).ok())
         .unwrap_or(HIBERNATE_AFTER);
     (after > 0).then_some(after)
-}
-
-/// Since when a start's agent counts toward its stage's working limit: the
-/// latest of the stage's beginning, `answered`, the last answer its agent
-/// took in its session, and the head's last move
-/// (a-quiet-stage-is-reported-stuck-and-a-long-one-working-past-its-limit-and-neither-is-ended).
-fn working_from(start: &StartHeld, answered: Option<Seconds>) -> Seconds {
-    start
-        .begun_at
-        .unwrap_or(start.started_at)
-        .max(start.last_head_move)
-        .max(answered.unwrap_or_default())
 }
 
 /// How a delivered start ends its stage: a repetition with a task of the

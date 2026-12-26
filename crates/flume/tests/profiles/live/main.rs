@@ -425,12 +425,14 @@ impl Live {
     /// identity and secret among it, which the agent's environment carries
     /// to its hooks.
     pub fn live_start(&self, place: &str) -> StartHeld {
-        let document = self
-            .store()
-            .read(&PlaceId::new(place))
-            .unwrap_or_else(|| panic!("no held document of {place}"))
-            .document;
-        let document = serde_json::to_value(document).expect("the document as JSON");
+        let state = self.walk.home().join("state");
+        let stores = crate::common::held::stores_of(
+            &state,
+            &crate::common::resident::user_scratch_of(&state),
+        );
+        let held = crate::common::held::held_in(&state.join("flume"), stores, place)
+            .unwrap_or_else(|| panic!("no store holds {place}"));
+        let document = serde_json::to_value(held).expect("the state as JSON");
         document["stages"]
             .as_array()
             .into_iter()

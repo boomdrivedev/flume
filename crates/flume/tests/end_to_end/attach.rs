@@ -5,7 +5,7 @@
 //! is kept in a store in memory, so the run needs no credential and
 //! touches no keychain.
 
-use crate::common::Scratch;
+use crate::common::{KeyRead, Scratch};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use flume::host::attach::{attach, TheCloud};
@@ -13,11 +13,13 @@ use flume_core::Answer;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
+use std::future::Future;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::sync::Mutex;
 use std::thread::JoinHandle;
 use weir_attach::{read_attachment, HostKey, KeyError, KeyName, KeyStore};
+use weir_bounded::Halt;
 
 /// A store in memory: each key by its name's account.
 #[derive(Default)]
@@ -32,9 +34,20 @@ impl KeyStore for Memory {
         Ok(())
     }
 
-    fn read(&self, name: &KeyName) -> Result<Option<HostKey>, KeyError> {
-        Ok(self.0.lock().unwrap().get(name.account()).cloned())
+    fn read<'a>(&'a self, name: &'a KeyName, _: &'a Halt) -> KeyRead<'a> {
+        let key = self.0.lock().unwrap().get(name.account()).cloned();
+        Box::pin(std::future::ready(Ok(key)))
     }
+}
+
+/// `call` run to its end on a runtime of one thread, as the command's own
+/// attach runs.
+fn on_a_runtime<T>(call: impl Future<Output = T>) -> T {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime")
+        .block_on(call)
 }
 
 /// The stores that the stand-in's cloud keeps for the drive `atlas`.
@@ -117,7 +130,7 @@ fn an_attach_writes_each_drives_stores_through_weirs_call() {
     let accounts = scratch.path("config/flume/accounts");
     let (origin, served) = worker();
     let store = Memory::default();
-    let answer = attach(
+    let answer = on_a_runtime(attach(
         &origin,
         "bda1.acct-1.code-7f3a.c2VjcmV0",
         false,
@@ -125,9 +138,9 @@ fn an_attach_writes_each_drives_stores_through_weirs_call() {
         "studio",
         &TheCloud,
         Ok(&store),
-    );
+    ));
     let (line, request) = served.join().expect("the stand-in's thread");
-    assert_eq!(line, "POST /host/v3/attach HTTP/1.1", "{request}");
+    assert_eq!(line, "POST /host/v7/attach HTTP/1.1", "{request}");
     assert_eq!(request["machine"], "studio", "{request}");
     let Answer::Attached { file, .. } = &answer else {
         panic!("not attached: {}", answer.to_json());

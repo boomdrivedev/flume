@@ -9,7 +9,6 @@
     Debug
 )]
 #[event(name = "v6.ReadingTaken")]
-#[serde(deny_unknown_fields)]
 pub struct ReadingTaken {
     ///flume's account, as the host's configuration names it in its pool: a login of the program that flume's agents run on, and no Account of Boomdrive's.
     pub account: ::std::string::String,
@@ -49,7 +48,6 @@ impl ::std::convert::From<::std::string::String> for Time {
 }
 ///One usage window that an account's program reported: its name as the program gives it, how much of it is used in hundredths of a percent, and when it resets, absent where the program gave no reset.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-#[serde(deny_unknown_fields)]
 pub struct UsageWindow {
     ///The window's name, as the program gives it.
     pub name: ::std::string::String,

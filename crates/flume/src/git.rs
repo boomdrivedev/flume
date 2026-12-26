@@ -32,8 +32,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
 use std::sync::Arc;
 use std::time::Duration;
-use weir_bounded::TRY_FOR;
-use weir_resident::children::{Call, Run, Stopped};
+use weir_bounded::{Halt, TRY_FOR};
+use weir_resident::children::{Call, Ended, Run, Stopped};
 
 /// The remote a repository's default branch, and a base no merge queue
 /// lands, are read from where it has one
@@ -44,7 +44,37 @@ pub const REMOTE: &str = "origin";
 /// children in flume host, a `Direct` on flume's state folder in every
 /// other process, and a test's own in a test. It is carried to each
 /// writer of a repository, never kept in a static.
-pub type ChildCall = Arc<dyn Run>;
+#[derive(Clone)]
+pub struct ChildCall {
+    runs: Arc<dyn Run>,
+    halt: Halt,
+}
+
+impl ChildCall {
+    /// The child calls that `runs` makes, which nothing halts.
+    pub fn of(runs: Arc<dyn Run>) -> ChildCall {
+        ChildCall {
+            runs,
+            halt: Halt::default(),
+        }
+    }
+
+    /// The same child calls, each ended once `halt` is set.
+    pub fn with_halt(self, halt: Halt) -> ChildCall {
+        ChildCall { halt, ..self }
+    }
+
+    /// Runs `call` to its end, its limit or the halt, whichever comes
+    /// first.
+    pub fn output(&self, call: Call) -> std::io::Result<Ended> {
+        self.runs.output(call, &self.halt)
+    }
+}
+
+/// The limit of a git process that reaches no remote. A checkout of a large
+/// repository on a loaded computer takes minutes, and none takes this long
+/// (every child call of weir-resident has a limit).
+pub const LOCAL_FOR: Duration = Duration::from_secs(600);
 
 /// A repository git is run in, for an act that writes it or a call to a
 /// remote alone: a worktree's add, prune and remove, a checkout's move, a
@@ -157,7 +187,7 @@ impl Git {
     }
 
     /// The call of git with `args`, the word for its child `git`.
-    fn call(&self, args: &[&str]) -> Call {
+    fn call(&self, args: &[&str], limit: Duration) -> Call {
         let mut command = Command::new("git");
         match &self.at {
             At::Directory(dir) => command.arg("-C").arg(dir),
@@ -167,14 +197,14 @@ impl Git {
         // A unit test's git reaches only the remotes the test makes.
         #[cfg(test)]
         crate::git_fence::fenced(&mut command);
-        Call::new("git", command)
+        Call::new("git", command, limit)
     }
 
-    /// git run with `args` to its end through the child call, with no
-    /// limit: its exit, output and errors once its group has ended, or why
+    /// git run with `args` to its end through the child call, at most
+    /// [`LOCAL_FOR`]: its exit, output and errors once its group has ended, or why
     /// it gave none.
     fn output(&self, args: &[&str]) -> Result<Exited, String> {
-        self.ended(self.call(args), args, None)
+        self.ended(self.call(args, LOCAL_FOR), args, None)
     }
 
     /// git run with `args`, a call to `remote` that weir-bounded calls
@@ -182,7 +212,7 @@ impl Git {
     /// past it, refused with weir-bounded's words, which name the call,
     /// the remote and the limit, and its output never read as its answer.
     fn reach(&self, args: &[&str], call: &str, remote: &str) -> Result<Exited, String> {
-        let limited = self.call(args).with_limit(self.remote_for);
+        let limited = self.call(args, self.remote_for);
         self.ended(limited, args, Some((call, remote)))
     }
 
@@ -208,7 +238,14 @@ impl Git {
             (Some(Stopped::Halted), Some((call, remote))) => {
                 return Err(weir_bounded::halted(call, remote))
             }
-            (Some(_), None) => {
+            (Some(Stopped::AtLimit), None) => {
+                return Err(weir_bounded::stopped(
+                    &named(),
+                    &self.path().display().to_string(),
+                    LOCAL_FOR,
+                ))
+            }
+            (Some(Stopped::Halted), None) => {
                 return Err(format!(
                     "{} was stopped before it ended, as its owner stopped",
                     named()
@@ -407,7 +444,9 @@ impl Git {
 #[cfg(test)]
 pub(crate) fn direct(state: &Path) -> ChildCall {
     std::fs::create_dir_all(state).expect("the test's state folder");
-    Arc::new(weir_resident::children::Direct::new(state).expect("the test's child call"))
+    ChildCall::of(Arc::new(
+        weir_resident::children::Direct::new(state).expect("the test's child call"),
+    ))
 }
 
 /// Whether `path` is a git directory itself, as a bare repository is.
@@ -674,8 +713,9 @@ impl Reader {
     }
 
     /// The commit the ref `name` names, as the copy holds it, with no call
-    /// to a remote; none where the copy holds no such ref or it names no
-    /// commit.
+    /// to a remote; none where the copy holds no such ref or what it names
+    /// is no commit. What it names that cannot be read is refused, so a ref
+    /// that stands is never taken for one that is gone.
     pub fn reference(&self, name: &str) -> Result<Option<String>, String> {
         let repo = self.open()?;
         let found = repo
@@ -684,13 +724,16 @@ impl Reader {
         let Some(mut found) = found else {
             return Ok(None);
         };
-        let Ok(id) = found.peel_to_id() else {
-            return Ok(None);
-        };
-        Ok(repo
-            .find_commit(id.detach())
-            .ok()
-            .map(|commit| commit.id.to_string()))
+        let unread =
+            |error: String| format!("what the ref {name} names could not be read: {error}");
+        let id = found
+            .peel_to_id()
+            .map_err(|error| unread(error.to_string()))?
+            .detach();
+        let object = repo
+            .find_object(id)
+            .map_err(|error| unread(error.to_string()))?;
+        Ok((object.kind == gix::object::Kind::Commit).then(|| id.to_string()))
     }
 
     /// The repository's default branch: where it has the remote, the
@@ -1593,7 +1636,7 @@ pub(crate) mod tests {
     /// it through a `Direct`.
     pub(crate) struct Recorded {
         direct: ChildCall,
-        pub(crate) calls: std::sync::Mutex<Vec<(Vec<String>, Option<Duration>)>>,
+        pub(crate) calls: std::sync::Mutex<Vec<(Vec<String>, Duration)>>,
     }
 
     impl Recorded {
@@ -1618,7 +1661,7 @@ pub(crate) mod tests {
     }
 
     impl Run for Recorded {
-        fn output(&self, call: Call) -> std::io::Result<weir_resident::children::Ended> {
+        fn output(&self, call: Call, halt: &Halt) -> std::io::Result<Ended> {
             let arguments = call
                 .command()
                 .get_args()
@@ -1628,7 +1671,7 @@ pub(crate) mod tests {
                 .lock()
                 .expect("the calls")
                 .push((arguments, call.limit()));
-            self.direct.output(call)
+            self.direct.clone().with_halt(halt.clone()).output(call)
         }
     }
 
@@ -1636,15 +1679,15 @@ pub(crate) mod tests {
     /// branch the remote lacks, read through the git fetcher, and a prune
     /// of the repository's worktrees give the one `git fetch`
     /// weir-bounded's `TRY_FOR`, call no `git ls-remote`, and give every
-    /// other call no limit.
+    /// other call [`LOCAL_FOR`].
     #[test]
-    fn only_a_call_to_a_remote_has_a_limit() {
+    fn the_limit_of_each_call() {
         use flume_seams::{Fetcher as _, HeadFor, RemoteHead};
         let scratch = Scratch::new("limits");
         let (clone, _) = cloned(&scratch, ":");
         let state = scratch.path("state");
         let recorded = Recorded::on(&state);
-        let calls: ChildCall = recorded.clone();
+        let calls = ChildCall::of(recorded.clone());
         let git = Git::at(&clone, &calls);
         assert_eq!(
             fetcher(&state, calls.clone()).head(&clone, REMOTE, "none", HeadFor::Launch),
@@ -1669,7 +1712,11 @@ pub(crate) mod tests {
             "a call that reaches no remote among {made:?}"
         );
         for (arguments, limit) in &made {
-            let wanted = reaching(arguments).then_some(TRY_FOR);
+            let wanted = if reaching(arguments) {
+                TRY_FOR
+            } else {
+                LOCAL_FOR
+            };
             assert_eq!(*limit, wanted, "the limit of git {arguments:?}");
         }
     }
@@ -1858,6 +1905,13 @@ pub(crate) mod tests {
             .delete_ref("refs/boomdrive/view")
             .expect("the ref deleted");
         assert_eq!(reader.reference("refs/boomdrive/view"), Ok(None));
+        let torn = Path::new(&clone).join(".git/refs/heads/torn");
+        std::fs::write(&torn, format!("{}\n", "1".repeat(40))).expect("a torn ref");
+        assert!(
+            reader.reference("refs/heads/torn").is_err(),
+            "a ref whose commit cannot be read is taken for none"
+        );
+        std::fs::remove_file(&torn).expect("the torn ref removed");
 
         git_at
             .set_config("boomdrive.drive", "home")

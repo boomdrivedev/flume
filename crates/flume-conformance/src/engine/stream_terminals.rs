@@ -318,13 +318,15 @@ fn a_start_written_before(_: &()) -> Outcome {
     let other = world.other_terminal("other");
     let fix = fix_on(&world, DEFAULT_STREAM, "one")?;
     let id = World::id("fix", "one");
-    let mut held = world.held(&id).ok_or("no held state")?;
-    for stage in &mut held.stages {
-        if let Some(start) = stage.start.as_mut() {
+    world.store.again(&id, |held| {
+        for start in held
+            .stages
+            .iter_mut()
+            .filter_map(|stage| stage.start.as_mut())
+        {
             start.terminal = None;
         }
-    }
-    world.seed(&id, held);
+    });
     world
         .host
         .set_display(DEFAULT_STREAM, Some("other"), None, None);

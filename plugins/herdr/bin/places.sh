@@ -92,6 +92,15 @@ forced() {
   case $answer in [yY]*) echo --force ;; esac
 }
 
+# `flume` with the words given, for a note: its output, then what it said on
+# its error stream but the lines that it still waits. The terminal shows that
+# stream as it comes, so a person sees that the command waits.
+noted() {
+  { flume "$@" 2>&1 >&3 | tee "$errs" >&2; } 3>&1
+  grep -v '^flume host still runs the command, ' "$errs"
+  rm -f "$errs"
+}
+
 act() {
   n=$1
   key=$2
@@ -112,13 +121,13 @@ act() {
   m)
     ask "words for its agent:"
     [ -n "$answer" ] || return
-    flume message "$place" "$answer" 2>&1
+    noted message "$place" "$answer"
     echo "$acted" >"$acts"
     ;;
   s)
     force=$(forced)
     # shellcheck disable=SC2086 # --force or nothing.
-    flume stop "$place" $force 2>&1
+    noted stop "$place" $force
     echo "$acted" >"$acts"
     ;;
   r)
@@ -128,9 +137,9 @@ act() {
     force=$(forced)
     # shellcheck disable=SC2086 # --force or nothing.
     if [ -n "$words" ]; then
-      flume retry "$place" --stage "$stage" --words "$words" $force 2>&1
+      noted retry "$place" --stage "$stage" --words "$words" $force
     else
-      flume retry "$place" --stage "$stage" $force 2>&1
+      noted retry "$place" --stage "$stage" $force
     fi
     echo "$acted" >"$acts"
     ;;
@@ -151,15 +160,16 @@ key() {
 # subshell whose words are the note.
 acts=$state/popup.$$.acted
 acted=1
+errs=$state/popup.$$.err
 if [ -t 0 ]; then
   saved=$(stty -g)
-  trap 'stty "$saved" 2>/dev/null; printf "\033[?1049l\033[?25h"; rm -f "$status" "$acts"' EXIT
+  trap 'stty "$saved" 2>/dev/null; printf "\033[?1049l\033[?25h"; rm -f "$status" "$acts" "$errs"' EXIT
   trap 'exit 0' INT TERM HUP
   # The alternate screen, so closing leaves the pane as it was.
   printf '\033[?1049h'
   raw
 else
-  trap 'rm -f "$status" "$acts"' EXIT
+  trap 'rm -f "$status" "$acts" "$errs"' EXIT
 fi
 
 esc=$(printf '\033')

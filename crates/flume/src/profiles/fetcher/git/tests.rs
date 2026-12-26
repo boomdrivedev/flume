@@ -63,7 +63,8 @@ fn a_launch_fetches_and_the_other_acts_read_the_copy() {
     let pushed = ahead(&scratch);
     let recorded = Recorded::on(&scratch.path("state"));
     let (now, clock) = clock();
-    let fetcher = GitFetcher::new(&scratch.path("state"), recorded.clone(), clock);
+    let calls = ChildCall::of(recorded.clone());
+    let fetcher = GitFetcher::new(&scratch.path("state"), calls, clock);
     for act in [HeadFor::Move, HeadFor::Submit, HeadFor::Take] {
         assert_eq!(
             fetcher.head(&clone, "origin", "main", act),
@@ -137,7 +138,8 @@ fn a_refused_fetch_stands_for_its_floor() {
     );
     let recorded = Recorded::on(&scratch.path("state"));
     let (now, clock) = clock();
-    let fetcher = GitFetcher::new(&scratch.path("state"), recorded.clone(), clock);
+    let calls = ChildCall::of(recorded.clone());
+    let fetcher = GitFetcher::new(&scratch.path("state"), calls, clock);
     let RemoteHead::Refused { reason: first } =
         fetcher.head(&clone, "origin", "main", HeadFor::Launch)
     else {

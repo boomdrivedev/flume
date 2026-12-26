@@ -1,6 +1,5 @@
-//! A caller's hold and keyed answers through the command line over the
-//! fakes: `needs --to`, `hold --waiting`, `retry --answers` and `message
-//! --answers`. Each command's words are parsed as flume's binary parses
+//! A caller's keyed answers through the command line over the fakes:
+//! `needs --to`, `retry --answers` and `message --answers`. Each command's words are parsed as flume's binary parses
 //! them and asked of one core built over the conformance world, whose
 //! change `plan` in `east` waits on construct's stop-short naming `ops`.
 //! The fakes keep construct's agent open for its answer, which the
@@ -12,8 +11,8 @@ use crate::common;
 use flume::commands;
 use flume_conformance::engine::caller_acts::asks_ops;
 use flume_conformance::engine::role_waking::{configure_at, planner_run};
-use flume_conformance::engine::world::{launch, launched, World};
-use flume_core::{Answer, PlaceStatus};
+use flume_conformance::engine::world::{launch, launched, Offer, World};
+use flume_core::{Answer, LaunchOrEnd, PlaceStatus};
 use flume_seams::*;
 use serde_json::Value;
 
@@ -98,45 +97,17 @@ fn closes(world: &World) -> usize {
 }
 
 #[test]
-fn a_hold_on_the_waiting_move_then_a_retry_naming_its_key() {
-    // The hold answers with its words and bound, and the retry with the
-    // place's status, its answer recorded on the stop-short with its key
-    // and the hold ended.
+fn a_retry_naming_its_key() {
+    // The retry answers with the place's status, its answer recorded on the
+    // stop-short with its key.
     let world = World::new();
     let (id, _) = asks_ops(&world, None).expect("construct asks ops");
-    let place = &id.to_string();
-    let held = acted(
-        answered(
-            &world,
-            &[
-                "hold",
-                place,
-                "on the user's card",
-                "--waiting",
-                "--for",
-                "1h",
-                "--json",
-            ],
-        ),
-        Act::Hold,
-    );
-    let hold = held
-        .holds
-        .iter()
-        .find(|hold| hold.on == HoldOn::Waiting)
-        .unwrap_or_else(|| panic!("no hold on the waiting move: {:?}", held.holds));
-    assert_eq!(
-        (hold.words.as_deref(), hold.bound, hold.lapsed),
-        (Some("on the user's card"), Some(60 * 60), None)
-    );
-    assert!(!held.stalled, "stalled under the hold");
-
     let retried = acted(
         answered(
             &world,
             &[
                 "retry",
-                place,
+                &id.to_string(),
                 "--stage",
                 "construct",
                 "--answers",
@@ -157,13 +128,52 @@ fn a_hold_on_the_waiting_move_then_a_retry_naming_its_key() {
         ),
         ("yes", Act::Retry, Some(KEY.to_string()))
     );
-    assert!(
-        !retried.holds.iter().any(|hold| hold.on == HoldOn::Waiting),
-        "the hold outlived the move: {:?}",
-        retried.holds
-    );
 }
 
+#[test]
+fn no_command_takes_a_hold() {
+    // Work has no hold: the command, the launch's options, the MCP tool's
+    // arguments and an offer that asks for one are each refused, and
+    // nothing is launched (each-wait-names-whom-or-what-it-waits-on).
+    let world = World::new();
+    let launching = [
+        "launch", "--kind", "fix", "--name", "one", "--base", "main", "--brief", "x",
+    ];
+    let with = |more: &[&'static str]| [&launching[..], more].concat();
+    for (words, unknown) in [
+        (vec!["hold", "fix--one", "--submission", "x"], "'hold'"),
+        (with(&["--hold", "code"]), "'--hold'"),
+        (with(&["--hold-submission"]), "'--hold-submission'"),
+    ] {
+        let (text, code) = run(&world, &words);
+        assert_eq!(code, 2, "{words:?}: {text}");
+        assert!(text.contains(unknown), "{words:?}: {text}");
+    }
+    for (argument, given) in [
+        ("hold", serde_json::json!(["code"])),
+        ("hold_submission", serde_json::json!(true)),
+    ] {
+        let mut arguments = serde_json::json!({ "kind": "fix", "name": "one", "brief": "x" });
+        arguments[argument] = given;
+        let (answer, error) = over_mcp(&world, "launch", arguments);
+        assert!(error, "{argument}: {answer}");
+        let reason = answer["refused"]["refusal"]["reason"].to_string();
+        assert!(
+            reason.contains(&format!("takes no argument {argument}")),
+            "{reason}"
+        );
+    }
+    world.offers_drive().speak(flume_events::VERSIONS);
+    world.keep_clone();
+    let mut offer = Offer::new("launch-a", 1, world.host.now() + 30 * 60);
+    offer.hold_submission = true;
+    world.bring_offer(&offer);
+    world.decide_offers().expect("the offers decided");
+    let declines = world.declines();
+    assert_eq!(declines.len(), 1, "the declines: {declines:?}");
+    assert!(declines[0].4.contains("work has no hold"), "{declines:?}");
+    assert_eq!(world.place.log.count("make"), 0, "places made");
+}
 /// A keyed answer by `verb`, `message` or its alias `tell`: construct's
 /// agent kept open takes it as its answer, recorded by a message with the
 /// key; a second naming the key is refused, naming the answer taken.
@@ -310,30 +320,31 @@ fn tell_runs_as_message() {
 
 #[test]
 fn a_bound_and_a_key_in_a_wrong_form() {
-    // A hold's bound in a wrong form and a key in a wrong form are each
-    // refused naming the forms, nothing held and no agent ended.
+    // A stall's bound in a wrong form and a key in a wrong form are each
+    // refused naming the forms, nothing launched and no agent ended.
     let world = World::new();
     let (id, _) = asks_ops(&world, None).expect("construct asks ops");
     let place = &id.to_string();
+    let made = world.place.log.count("make");
     let reason = refused(
         &world,
         &[
-            "hold",
-            place,
-            "words",
-            "--waiting",
-            "--for",
+            "launch",
+            "--kind",
+            "fix",
+            "--name",
+            "one",
+            "--base",
+            "main",
+            "--brief",
+            "x",
+            "--stall-after",
             "soon",
             "--json",
         ],
     );
     assert_eq!(reason, "soon is no time: it is <n>, <n>s, <n>m or <n>h");
-    let held = world.held(&id).expect("the place");
-    assert!(
-        !held.holds.iter().any(|hold| hold.on == HoldOn::Waiting),
-        "a hold was put: {:?}",
-        held.holds
-    );
+    assert_eq!(world.place.log.count("make"), made, "places made");
 
     let closed = closes(&world);
     let reason = refused(
@@ -349,29 +360,6 @@ fn a_bound_and_a_key_in_a_wrong_form() {
         world.stage_state(&id, "construct"),
         Some(StageState::EndedShort)
     );
-}
-
-#[test]
-fn a_bound_on_a_stage_hold() {
-    // A bound is the waiting move's alone, refused on a stage's hold by
-    // the core, nothing held.
-    let world = World::new();
-    let (id, _) = asks_ops(&world, None).expect("construct asks ops");
-    let reason = refused(
-        &world,
-        &[
-            "hold",
-            &id.to_string(),
-            "after review",
-            "--stage",
-            "verify",
-            "--for",
-            "1h",
-            "--json",
-        ],
-    );
-    assert!(reason.contains("a bound is given only"), "{reason}");
-    assert!(world.held(&id).expect("the place").holds.is_empty());
 }
 
 #[test]
@@ -543,7 +531,9 @@ fn a_target_names_an_address_or_a_place() {
 /// The child call of a command over the fakes: the kit's scripted call,
 /// which answers no git, since a place named by its location runs none.
 fn no_git() -> Result<flume::git::ChildCall, String> {
-    Ok(std::sync::Arc::new(weir_resident::kit::Scripted::default()))
+    Ok(flume::git::ChildCall::of(std::sync::Arc::new(
+        weir_resident::kit::Scripted::default(),
+    )))
 }
 
 /// What `flume relay` wrote, line by line as JSON, serving the place
@@ -590,12 +580,14 @@ fn relay_writes_screens_and_types_each_line_of_input() {
     let world = World::new();
     let place = a_live_fix(&world);
     world.terminal.log.clear();
+    let events = world.drive.events();
     let (lines, code) = relay(
         &world,
         &place,
         "{\"text\":\"yes\"}\n{\"keys\":[\"ctrl+c\",\"enter\"]}\n",
     );
     assert_eq!(code, 0, "{lines:?}");
+    assert_eq!(world.drive.events(), events, "a relay writes no event");
     assert_eq!(lines.first(), Some(&serde_json::json!({"screen": "ready"})));
     let agent = World::identity("fix", "one", "code", 1).to_string();
     assert_eq!(
@@ -746,10 +738,6 @@ fn each_commands_help_says_its_words() {
         ("needs", "a role alone, `<role>`, is the place's own stream's, and an address, `<stream>/<role>`, any stream's"),
         ("needs", "in place of the place's recipients"),
         ("needs", "--found The stage found work a stage before its own must do again"),
-        ("hold", "--waiting"),
-        ("hold", "--for <TIME>"),
-        ("hold", "hold the move the place waits on its caller for"),
-        ("hold", "once it passes, the hold lapses and the place stalls at once"),
         ("retry", "--answers <KEY>"),
         ("retry", "taken only while the place waits on that stop-short and only once"),
         ("message", "--answers <KEY>"),
@@ -769,7 +757,7 @@ fn each_commands_help_says_its_words() {
         ("inbox", "an end the inbox gives stays owed until its recipient confirms it or a later delivery"),
         ("inbox", "`--after` reads past a reader's own position in a drive's store, recording nothing"),
         ("inbox", "--drive <DRIVE>"),
-        ("inbox", "a tidied document's `<place>@<at>` naming that one alone"),
+        ("inbox", "once it was tidied, those kept for it, each as `<place>@<at>`, which names that one alone"),
         ("confirm", "<KEY>..."),
         ("confirm", "--recipient <RECIPIENT>"),
         ("confirm", "a hand-over delivers nothing until its recipient confirms it"),
@@ -805,7 +793,6 @@ fn each_commands_help_says_its_words() {
     for (command, unsaid) in [
         ("needs", "partition"),
         ("needs", "cannot deliver past"),
-        ("hold", "partition"),
         ("retry", "partition"),
         ("message", "partition"),
         ("message", "--within"),
@@ -900,7 +887,7 @@ fn a_watch_with_a_place_named_or_no_bound_is_refused_settling_nothing() {
     let world = World::new();
     launched(&world.engine.launch(&launch("fix", "one", Some("x")))).expect("the fix");
     let id = World::id("fix", "one");
-    let version = world.store.read(&id).expect("the fix's document").version;
+    let before = world.held(&id).expect("the fix");
     assert_eq!(
         refused(&world, &["settle", &id.0, "--every", "2m", "--json"]),
         format!("--every settles the places where something is pending as a caller's watch over the host, and takes no place: {} was named", id.0)
@@ -909,11 +896,7 @@ fn a_watch_with_a_place_named_or_no_bound_is_refused_settling_nothing() {
         let reason = refused(&world, &["settle", "--every", bound, "--json"]);
         assert!(reason.contains(bound), "--every {bound}: {reason}");
     }
-    assert_eq!(
-        world.store.read(&id).map(|read| read.version),
-        Some(version),
-        "the fix's document after the refusals"
-    );
+    assert_eq!(world.held(&id), Some(before), "the fix after the refusals");
     assert!(
         world.store.read_host(&HostKey::Watch).is_none(),
         "a watch recorded by a refused settle"
@@ -1176,8 +1159,7 @@ fn flume_host_reads_a_repositorys_binding_beside_the_places_and_no_line() {
 }
 
 /// command-line's "A kept branch refused and then taken up": a fix
-/// launched through the command line with its stage held, so no agent
-/// starts, a commit made on its branch, and the fix dropped and tidied, its
+/// launched through the command line, a commit made on its branch, and the fix dropped and tidied, its
 /// branch kept and printed; then a launch of the same fix naming no head,
 /// refused naming the branch and its head with nothing made, and one
 /// naming that head with `--take-up`, which answers the place on the
@@ -1200,6 +1182,7 @@ fn a_launch_takes_up_the_branch_flume_kept_by_its_head() {
             claims: None,
         },
     );
+    world.stands_unready(&repository, "fix");
     let launch = |more: &[&str]| -> Vec<String> {
         [
             "--repository",
@@ -1213,8 +1196,6 @@ fn a_launch_takes_up_the_branch_flume_kept_by_its_head() {
             "main",
             "--brief",
             "x",
-            "--hold",
-            "code",
         ]
         .iter()
         .chain(more)
@@ -1271,6 +1252,101 @@ fn a_launch_takes_up_the_branch_flume_kept_by_its_head() {
         "the branch's head"
     );
     assert_eq!(world.place.log.count("make"), 1, "makes");
+}
+
+/// A launch of the fix `one` under an id of the caller's own, asked twice
+/// through the command line over a scratch repository: the second answers
+/// with the place of the first, in its JSON and in the words that a person
+/// reads, exits 0 and makes nothing. `flume launches` then gives the id with
+/// the launch and, once a commit is made and the fix is dropped, the id, the
+/// reason and the head of the branch that flume keeps with the end
+/// (every-act-of-flume-is-safe-to-repeat).
+#[test]
+fn a_launch_by_its_id_is_answered_once_made_and_read_to_its_end() {
+    let scratch = common::Repository::new("launch-id");
+    let folder = scratch.name();
+    let repository = commands::place::repository(Some(&scratch.dir)).expect("the repository");
+    let world = World::new();
+    world.git.init(&repository, "main");
+    world.kinds.set_binding(
+        &repository,
+        Binding {
+            place: Some("trees".into()),
+            change: Some("plans".into()),
+            merge_queue: Some("queue".into()),
+            claims: None,
+        },
+    );
+    world.stands_unready(&repository, "fix");
+    let ask = [
+        "--repository",
+        &folder,
+        "launch",
+        "--kind",
+        "fix",
+        "--name",
+        "one",
+        "--base",
+        "main",
+        "--brief",
+        "x",
+        "--id",
+        "try-1",
+    ];
+    let first = match answered(&world, &[&ask[..], &["--json"]].concat()) {
+        Answer::Launched { place } => place,
+        other => panic!("the first ask answered {other:?}"),
+    };
+    assert_eq!(first.launch_id.as_deref(), Some("try-1"));
+    let stands = match answered(&world, &[&ask[..], &["--json"]].concat()) {
+        Answer::AlreadyLaunched {
+            launch_id,
+            place,
+            end: None,
+            ..
+        } => {
+            assert_eq!(launch_id, "try-1");
+            place
+        }
+        other => panic!("the second ask answered {other:?}"),
+    };
+    assert_eq!(first.store_id.as_ref(), Some(&stands));
+    let (said, code) = run(&world, &ask);
+    assert_eq!(code, 0, "{said}");
+    assert!(
+        said.contains("the launch try-1 started already") && said.contains("nothing was started"),
+        "{said}"
+    );
+    assert_eq!(world.place.log.count("make"), 1, "makes");
+
+    let head = world.git.commit(&repository, "fix/one", &["fixed.rs"]);
+    let (dropped, code) = run(&world, &["drop", &first.place.0, "--force"]);
+    assert_eq!(code, 0, "the drop: {dropped}");
+    let read = match answered(&world, &["launches", "--after", "0", "--json"]) {
+        Answer::Launches { launches, .. } => launches,
+        other => panic!("launches answered {other:?}"),
+    };
+    let ids: Vec<Option<&str>> = read
+        .iter()
+        .map(|read| match &read.facts {
+            LaunchOrEnd::Launch(launch) => launch.launch_id.as_deref(),
+            LaunchOrEnd::End(end) => end.launch_id.as_deref(),
+        })
+        .collect();
+    assert_eq!(ids, vec![Some("try-1"); 2], "{read:?}");
+    let end = match &read[1].facts {
+        LaunchOrEnd::End(end) => end,
+        other => panic!("the second line is {other:?}"),
+    };
+    assert_eq!(end.reason.as_deref(), Some("its caller dropped it"));
+    assert_eq!(end.head.as_ref(), Some(&head.0));
+    let (said, _) = run(&world, &["launches", "--after", "0"]);
+    assert!(
+        said.contains("(launch try-1)")
+            && said.contains("its caller dropped it")
+            && said.contains(&format!("its branch kept at {head}")),
+        "{said}"
+    );
 }
 
 /// `words` as the command's words.

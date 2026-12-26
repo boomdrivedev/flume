@@ -6,7 +6,8 @@
 //! sources of kinds it declares and its lock of kinds beside them, the
 //! recipient the calling command's environment names, the host user's
 //! login environment, a start's hold and its end, which [`hold`] makes,
-//! the room lock at `$XDG_STATE_HOME/flume/room.lock`,
+//! the locks over the host's room and over each place's settle, which
+//! [`locks`] holds in flume host's memory,
 //! and the lock `flume kinds lock` holds while it writes a lock of kinds,
 //! at `$XDG_STATE_HOME/flume/kinds-lock.lock`, and the host's own reading
 //! of an account from the file its `usage` names, which [`usage`] reads
@@ -37,6 +38,7 @@ pub mod exit;
 pub mod follows;
 pub mod history;
 pub mod hold;
+mod locks;
 pub mod mark;
 pub mod process;
 pub mod repositories;
@@ -150,42 +152,6 @@ impl RealHost {
             recipient(),
         ))
     }
-
-    /// The room lock's file.
-    pub fn room_lock(&self) -> PathBuf {
-        self.state.join("room.lock")
-    }
-
-    /// The file of the lock over `place`'s settle: `settles/<key>.lock`
-    /// under flume's state directory, the key the first 16 hex digits of
-    /// the SHA-256 of the place's id, so any id names a file. Each place's
-    /// stays once made, as the room lock's does: a lock file removed while
-    /// a settle holds it would let a second settle of the place take a new
-    /// one.
-    pub fn settle_lock_file(&self, place: &PlaceId) -> PathBuf {
-        use sha2::{Digest, Sha256};
-        let key: String = Sha256::digest(place.0.as_bytes())
-            .iter()
-            .take(8)
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
-        self.state.join("settles").join(format!("{key}.lock"))
-    }
-}
-
-/// The file at `path` opened to be locked, made with its folder where it
-/// is not; panics, naming `what` and the file, where it cannot be.
-fn lock_file(path: &Path, what: &str) -> fs::File {
-    path.parent()
-        .map_or(Ok(()), fs::create_dir_all)
-        .and_then(|()| {
-            OpenOptions::new()
-                .create(true)
-                .truncate(false)
-                .write(true)
-                .open(path)
-        })
-        .unwrap_or_else(|error| panic!("{what} {} cannot be opened: {error}", path.display()))
 }
 
 /// The file of the advisory lock `flume kinds lock` holds, under flume's
@@ -265,9 +231,7 @@ pub fn login_environment_of(
 /// The recipient the command's environment names in `$FLUME_RECIPIENT`,
 /// none where it is unset or empty.
 pub fn recipient() -> Option<String> {
-    std::env::var(RECIPIENT)
-        .ok()
-        .filter(|recipient| !recipient.is_empty())
+    crate::commands::asked::var(RECIPIENT).filter(|recipient| !recipient.is_empty())
 }
 
 /// The machine's own name, from `gethostname` through nix, which telemetry
@@ -556,47 +520,12 @@ impl Host for RealHost {
     }
 
     fn room(&self) -> RoomGuard {
-        let path = self.room_lock();
-        let file = path
-            .parent()
-            .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|()| {
-                OpenOptions::new()
-                    .create(true)
-                    .truncate(false)
-                    .write(true)
-                    .open(&path)
-            })
-            .and_then(|file| file.lock().map(|()| file))
-            .unwrap_or_else(|error| {
-                panic!("the room lock {} cannot be taken: {error}", path.display())
-            });
-        RoomGuard::new(file)
+        // One that waits is given.
+        locks::take(&self.state, "the room", true).unwrap_or_else(|| RoomGuard::new(()))
     }
 
-    /// An advisory lock on the place's own file under `settles/`, so a
-    /// settle in any command of flume's on the host waits for, or passes
-    /// over, the one settle of that place that runs, and for no other.
     fn settle_lock(&self, place: &PlaceId, waits: bool) -> Option<RoomGuard> {
-        let path = self.settle_lock_file(place);
-        let file = lock_file(&path, "the lock of a place's settle");
-        if waits {
-            file.lock().unwrap_or_else(|error| {
-                panic!(
-                    "the lock of a place's settle {} cannot be taken: {error}",
-                    path.display()
-                )
-            });
-            return Some(RoomGuard::new(file));
-        }
-        match file.try_lock() {
-            Ok(()) => Some(RoomGuard::new(file)),
-            Err(fs::TryLockError::WouldBlock) => None,
-            Err(fs::TryLockError::Error(error)) => panic!(
-                "the lock of a place's settle {} cannot be taken: {error}",
-                path.display()
-            ),
-        }
+        locks::take(&self.state, &place.0, waits)
     }
 
     fn max_settles(&self) -> usize {

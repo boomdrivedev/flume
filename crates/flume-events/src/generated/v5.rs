@@ -9,7 +9,6 @@
     Debug
 )]
 #[event(name = "v5.LaunchDeclined")]
-#[serde(deny_unknown_fields)]
 pub struct LaunchDeclined {
     ///When the host declined it.
     pub at: Time,

@@ -11,8 +11,9 @@
 //! run folder as a command's is
 //! (flume-runs-every-program-its-terminal-can-start-under-a-profile).
 
+use crate::machine::asks::runs::{RunBegun, StartEnds};
 use crate::Engine;
-use flume_seams::{Identity, PlaceId, Ran, StageEnd, StageState, StartHeld};
+use flume_seams::{Identity, PlaceId, Ran, Secret, StageEnd, StageState, StartHeld, StartRecord};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -53,7 +54,7 @@ pub const CODE: &str = "code";
 /// The launcher's word, `launched.json`: when it read the start, whether
 /// the start matched its record, the variables that differed, each by its
 /// name alone, whether the program differed, and the process the launcher
-/// becomes, none in a word written before.
+/// becomes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LaunchedWord {
     pub at: flume_seams::Seconds,
@@ -106,6 +107,101 @@ fn word_once(
     Err(format!(
         "a launcher already ran under {identity}, as {first}, so nothing was run"
     ))
+}
+
+/// The launcher's word on the start of `record`, taken at `at`: each
+/// variable that the record names compared with `env` by its digest keyed by
+/// `secret`, and `program`, the one the launcher is to become, compared with
+/// the record's as the launcher's `find` finds it. `pid` is the process that
+/// the launcher becomes.
+fn compared(
+    record: &StartRecord,
+    secret: &Secret,
+    env: &BTreeMap<String, String>,
+    program: &str,
+    find: &dyn Fn(&str) -> Option<String>,
+    pid: u32,
+    at: flume_seams::Seconds,
+) -> LaunchedWord {
+    let differed: Vec<String> = record
+        .env
+        .iter()
+        .filter(|(name, digest)| {
+            env.get(*name).is_none_or(|value| {
+                &crate::start_record::variable_digest(secret, name, value) != *digest
+            })
+        })
+        .map(|(name, _)| name.clone())
+        .collect();
+    let program = program != find(&record.program).unwrap_or_else(|| record.program.clone());
+    LaunchedWord {
+        at,
+        matched: differed.is_empty() && !program,
+        differed,
+        program,
+        pid: Some(pid),
+    }
+}
+
+/// flume's launcher's word on its own start, and whether the start is an
+/// agent's, not a command's run. `file` holds the start's record, and is
+/// taken only for `identity` with its `secret`
+/// ([`crate::start_record::read_record`]). The rest is as
+/// [`Engine::launched`] takes it. The word is written once beside the
+/// record, readable by the host's user alone, where the place's next settle
+/// reads it. It asks flume host nothing, so a program starts also where
+/// flume host is away
+/// (flume-runs-every-program-its-terminal-can-start-under-a-profile).
+pub fn launched_here(
+    file: &str,
+    identity: &str,
+    secret: &str,
+    env: &BTreeMap<String, String>,
+    program: &str,
+    find: &dyn Fn(&str) -> Option<String>,
+    pid: u32,
+) -> Result<(LaunchedWord, bool), String> {
+    let secret = Secret(secret.to_string());
+    let (_, record) = crate::start_record::read_record(file, identity, &secret)?;
+    let ran = std::path::Path::new(file)
+        .parent()
+        .ok_or_else(|| format!("{file} is in no run's folder"))?;
+    let at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    let word = compared(&record, &secret, env, program, find, pid, at);
+    word_once(identity, &word, |text| create(&ran.join(LAUNCHED), text))?;
+    Ok((word, !ran.join(SCRIPT).exists()))
+}
+
+/// The file at `path` written holding `text` whole only where none stands
+/// there, readable by the host's user alone: none once written, and the text
+/// that stands otherwise. Two writers of one path never both write.
+fn create(path: &std::path::Path, text: &str) -> Result<Option<String>, String> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let could_not =
+        |error: std::io::Error| format!("{} could not be written: {error}", path.display());
+    let beside = path.with_extension(format!("{}.tmp", std::process::id()));
+    let linked = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&beside)
+        .and_then(|mut open| {
+            open.write_all(text.as_bytes())?;
+            open.sync_all()
+        })
+        .and_then(|()| std::fs::hard_link(&beside, path));
+    let _ = std::fs::remove_file(&beside);
+    match linked {
+        Ok(()) => Ok(None),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            std::fs::read_to_string(path).map(Some).map_err(could_not)
+        }
+        Err(error) => Err(could_not(error)),
+    }
 }
 
 /// What the launcher's ask answered: its word, the place of its start,
@@ -190,27 +286,15 @@ impl Engine {
         pid: u32,
     ) -> Result<Launch, String> {
         let (place, start) = self.live_start(identity, secret)?;
-        let differed: Vec<String> = start
-            .start_record
-            .env
-            .iter()
-            .filter(|(name, digest)| {
-                env.get(*name).is_none_or(|value| {
-                    &crate::start_record::variable_digest(&start.secret, name, value) != *digest
-                })
-            })
-            .map(|(name, _)| name.clone())
-            .collect();
-        let recorded =
-            find(&start.start_record.program).unwrap_or_else(|| start.start_record.program.clone());
-        let program = program != recorded;
-        let word = LaunchedWord {
-            at: self.host.now(),
-            matched: differed.is_empty() && !program,
-            differed,
+        let word = compared(
+            &start.start_record,
+            &start.secret,
+            env,
             program,
-            pid: Some(pid),
-        };
+            find,
+            pid,
+            self.host.now(),
+        );
         let path = format!(
             "{}/{LAUNCHED}",
             run_folder(&self.store.folder(&place), &start.identity)
@@ -297,12 +381,9 @@ impl Engine {
             )
         });
         let place = &held.place;
-        let head = self
-            .history
-            .head(&place.repository, &place.branch)
-            .unwrap_or_else(|| place.base_revision.clone());
+        let head = self.history.head(&place.repository, &place.branch);
         let ended = |words: Option<String>| StageEnd {
-            head: Some(head.clone()),
+            head: head.clone(),
             words,
             ran: Some(Ran {
                 exit,
@@ -311,7 +392,13 @@ impl Engine {
             ..StageEnd::default()
         };
         let (state, end) = match (exit, otherwise) {
-            (Some(0), None) if self.history.holds_since(&place.repository, &head, &start.start_head) => {
+            (Some(0), None)
+                if self.history.holds_since(
+                    &place.repository,
+                    head.as_ref().unwrap_or(&place.base_revision),
+                    place.counts_from(&start.start_head),
+                ) =>
+            {
                 (StageState::Delivered, ended(None))
             }
             (Some(0), None) => (
@@ -334,13 +421,7 @@ impl Engine {
             ),
             (None, None) => {
                 if launched.is_some() && stage.state != StageState::Begun {
-                    let now = self.host.now();
-                    self.with_start(id, &start.identity, |start, state| {
-                        if !start.exited() {
-                            *state = StageState::Begun;
-                            start.begun_at.get_or_insert(now);
-                        }
-                    });
+                    self.ask(id, RunBegun { identity: start.identity.clone() });
                     return true;
                 }
                 // A run stops with no exit recorded once its watch hears its
@@ -359,17 +440,8 @@ impl Engine {
         // The run ended by its own records: its pane or block goes, and a
         // terminal that leaves a run's end to a person, as the printed
         // command does, keeps it with nothing to end.
-        let _ = self.agent_on(&start).close();
-        self.end_start(
-            id,
-            &start.identity,
-            |start, held_state| {
-                if !start.exited() {
-                    *held_state = state;
-                }
-            },
-            Some(end),
-        );
+        let _ = self.close_agent(id, &start);
+        self.end_start(id, &start.identity, StartEnds::Ran(state), Some(end));
         true
     }
 }

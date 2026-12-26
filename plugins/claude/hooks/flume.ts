@@ -13,7 +13,7 @@
 // The place's line under the prompt: the plugin pins the line
 // `flume hook status-line` prints as its own status line, at the session's
 // start, after each tool call, at each turn's end and every ten seconds, so
-// a hold, a stall or a stop-short shows while the session is idle. The
+// a stall or a stop-short shows while the session is idle. The
 // words are the core's; the module computes none, decides nothing and
 // writes nothing of flume's
 // (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).

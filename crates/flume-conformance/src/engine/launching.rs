@@ -5,10 +5,10 @@
 
 use super::agent_modes::mode_from;
 use super::agent_settings::{to_code, to_verify};
-use super::selected::V8_STAGE_STARTED;
+use super::selected::STAGE_STARTED;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::{Act, Retry, WaitingOn, Waits};
+use flume_core::Retry;
 use flume_fakes::{Log, QUEUE_REMOTE};
 use flume_seams::*;
 
@@ -20,9 +20,9 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_fix_launched,
         },
         Scenario {
-            name: "launch: the first stage on hold starts no agent, and reads on hold with its words",
+            name: "launch: a first stage that is manual starts its agent at the launch, and the place waits on nobody",
             cites: &["7", "47", "130", "I6"],
-            run: the_first_stage_on_hold,
+            run: a_first_stage_that_is_manual,
         },
         Scenario {
             name: "launch: recipients named, from the caller's environment, or the launching session, fixed at the launch",
@@ -130,9 +130,14 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_change_name_taken,
         },
         Scenario {
-            name: "launch: a change launched naming no version runs change@13, the newest of flume's own, its region main at propose with one session whose agent is in full from the kind, and status names flume/change@13",
+            name: "launch: a change launched naming no version runs change@14, the newest of flume's own, its region main at propose with one session whose agent is in full from the kind, and status names flume/change@14",
             cites: &["22", "154", "19", "162"],
             run: no_version_named,
+        },
+        Scenario {
+            name: "launch: a change launched as change@13 runs change@13, its region main at propose with one session whose agent is in full from the kind, and status names flume/change@13",
+            cites: &["22", "154", "19", "162"],
+            run: change_13_named,
         },
         Scenario {
             name: "launch: a change launched as change@12 runs change@12, its region main at propose with one session whose agent is in full from the kind, and status names flume/change@12",
@@ -190,7 +195,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: change_1_named,
         },
         Scenario {
-            name: "launch: a launch naming change@14 is refused naming it and the versions flume holds, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 and 13, nothing made",
+            name: "launch: a launch naming change@15 is refused naming it and the versions flume holds, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 and 14, nothing made",
             cites: &["4", "22", "154"],
             run: a_version_flume_does_not_hold,
         },
@@ -200,7 +205,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_version_the_repository_does_not_hold,
         },
         Scenario {
-            name: "launch: a change named with no version, in a repository that locks nothing, is named flume/change@13 by status, one named change@12 flume/change@12, one named change@11 flume/change@11, one named change@10 flume/change@10, one named change@9 flume/change@9, one named change@8 flume/change@8, one named change@7 flume/change@7, one named change@6 flume/change@6, one named change@5 flume/change@5, one named change@3 flume/change@3, one named change@2 flume/change@2, and one named change@1 flume/change@1",
+            name: "launch: a change named with no version, in a repository that locks nothing, is named flume/change@14 by status, one named change@13 flume/change@13, one named change@12 flume/change@12, one named change@11 flume/change@11, one named change@10 flume/change@10, one named change@9 flume/change@9, one named change@8 flume/change@8, one named change@7 flume/change@7, one named change@6 flume/change@6, one named change@5 flume/change@5, one named change@3 flume/change@3, one named change@2 flume/change@2, and one named change@1 flume/change@1",
             cites: &["22", "154", "19"],
             run: the_identity_status_names,
         },
@@ -213,6 +218,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "launch: a stream whose multiplexer names a terminal profile flume does not carry is refused, naming the stream, the name and the terminal profiles carried, nothing made",
             cites: &["4", "190"],
             run: a_streams_multiplexer_flume_does_not_carry,
+        },
+        Scenario {
+            name: "launch: a launch from a session whose terminal cannot keep what its address stands for is refused in the store's words, nothing made, and takes no answerer in its place",
+            cites: &["7", "193"],
+            run: a_launch_whose_session_is_not_kept_is_refused,
+        },
+        Scenario {
+            name: "launch: a recipient that no event could hold, by the flag or by the environment, refuses the launch by its field before anything is fetched or made",
+            cites: &["7", "193"],
+            run: a_recipient_that_no_event_holds_refuses_the_launch,
         },
         Scenario {
             name: "launch: a launch from no session naming no recipient takes the answerer behind its stream, east/operator, which status gives as from the stream's answerer declared by acme",
@@ -270,7 +285,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_place_held_with_no_address,
         },
         Scenario {
-            name: "launch: a launch naming a role's address and a name no pane holds keeps both as its recipients, from the launch, as they were after a hold and a retry",
+            name: "launch: a launch naming a role's address and a name no pane holds keeps both as its recipients, from the launch, as they were after a refused submission and its retry",
             cites: &["7", "8"],
             run: a_role_and_a_reader_beside_it,
         },
@@ -305,7 +320,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: the_drive_after_a_restart,
         },
         Scenario {
-            name: "launch: a place of local holds no drive in its document",
+            name: "launch: a place launched with no drive named is of local: its events are in the store of local, and its held state holds no drive",
             cites: &["8", "103"],
             run: a_place_of_local,
         },
@@ -405,17 +420,17 @@ fn no_drive_named(_: &()) -> Outcome {
     Ok(())
 }
 
-/// launching's "The drive after a restart": the code stage held at the
-/// launch, the attachments then naming no drive, and the stage started by
+/// launching's "The drive after a restart": the code stage waiting
+/// for its caller, the attachments then naming no drive, and the stage started by
 /// a core built afresh.
 fn the_drive_after_a_restart(_: &()) -> Outcome {
     let world = attached_to(&["drv-a"]);
-    let mut held = naming("one", Some("drv-a"));
-    held.hold = vec!["code".into()];
-    launched(&world.engine.launch(&held))?;
+    world.stands_unready(REPOSITORY, "fix");
+    launched(&world.engine.launch(&naming("one", Some("drv-a"))))?;
     world.host.set_attached_drives(&[]);
     world.terminal.comes_up(AgentState::Unknown);
     let id = World::id("fix", "one");
+    world.stands_ready(REPOSITORY);
     let answer = world.engine().retry(&id, Retry::Current, None, false);
     ensure!(answer.refusal().is_none(), "the retry: {answer:?}");
     ensure_eq!(
@@ -428,7 +443,7 @@ fn the_drive_after_a_restart(_: &()) -> Outcome {
             store
                 .events()
                 .iter()
-                .filter(|event| event.name() == V8_STAGE_STARTED)
+                .filter(|event| event.name() == STAGE_STARTED)
                 .count()
         })
     };
@@ -446,16 +461,19 @@ fn the_drive_after_a_restart(_: &()) -> Outcome {
 fn a_place_of_local(_: &()) -> Outcome {
     let world = World::new();
     launched(&world.engine.launch(&naming("one", None)))?;
-    let read = world
-        .store
-        .read(&World::id("fix", "one"))
-        .ok_or("no document of the place")?;
-    let document = serde_json::to_value(&read.document).map_err(|error| error.to_string())?;
+    let held = world.held(&World::id("fix", "one")).ok_or("no place")?;
+    ensure_eq!(held.place.drive, "local", "the place's drive");
+    let state = serde_json::to_value(&held).map_err(|error| error.to_string())?;
     ensure!(
-        document.pointer("/place/drive").is_none(),
-        "the document names a drive: {document}"
+        state.pointer("/place/drive").is_none(),
+        "the held state holds a drive: {state}"
     );
-    ensure_eq!(read.document.drive(), "local", "the document's drive");
+    let trace = held.trace.ok_or("the held state names no trace")?;
+    ensure!(
+        world.drive.place(&trace.trace)?.is_some(),
+        "local's store holds no place {}",
+        trace.trace
+    );
     Ok(())
 }
 
@@ -575,9 +593,8 @@ fn a_place_held_with_no_address(_: &()) -> Outcome {
     world
         .host
         .set_settings(Some("acme/acme"), "chore", every_stage_model("haiku"));
-    let mut held = launch("chore", "one", Some("x"));
-    held.hold = vec!["code".into()];
-    launched(&world.engine.launch(&held))?;
+    world.stands_unready(REPOSITORY, "chore");
+    launched(&world.engine.launch(&launch("chore", "one", Some("x"))))?;
     let id = World::id("chore", "one");
     ensure_eq!(
         world.held(&id).ok_or("no place")?.place.address,
@@ -587,6 +604,7 @@ fn a_place_held_with_no_address(_: &()) -> Outcome {
     world
         .git
         .set_origin_url(REPOSITORY, "git@github.com:acme/acme.git");
+    world.stands_ready(REPOSITORY);
     if let Some(reason) = world
         .engine
         .retry(&id, Retry::Stage("code".into()), None, false)
@@ -608,11 +626,17 @@ fn a_place_held_with_no_address(_: &()) -> Outcome {
 
 fn the_identity_status_names(_: &()) -> Outcome {
     let world = World::with_every_own_version();
-    let thirteen = launched_as(&world, "change", "thirteen")?;
+    let fourteen = launched_as(&world, "change", "fourteen")?;
+    ensure_eq!(
+        fourteen.identity.as_deref(),
+        Some("flume/change@14"),
+        "the identity of a change named with no version"
+    );
+    let thirteen = launched_as(&world, "change@13", "thirteen")?;
     ensure_eq!(
         thirteen.identity.as_deref(),
         Some("flume/change@13"),
-        "the identity of a change named with no version"
+        "the identity of change@13"
     );
     let twelve = launched_as(&world, "change@12", "twelve")?;
     ensure_eq!(
@@ -716,7 +740,11 @@ fn launched_as(world: &World, kind: &str, name: &str) -> Result<flume_core::Plac
 }
 
 fn no_version_named(_: &()) -> Outcome {
-    a_chart_change_launched("change", 13)
+    a_chart_change_launched("change", 14)
+}
+
+fn change_13_named(_: &()) -> Outcome {
+    a_chart_change_launched("change@13", 13)
 }
 
 fn change_12_named(_: &()) -> Outcome {
@@ -913,10 +941,10 @@ fn change_1_named(_: &()) -> Outcome {
 
 fn a_version_flume_does_not_hold(_: &()) -> Outcome {
     let world = World::with_every_own_version();
-    let reason = refused(&world.engine.launch(&launch("change@14", "plan", Some("x"))))?;
+    let reason = refused(&world.engine.launch(&launch("change@15", "plan", Some("x"))))?;
     ensure!(
-        reason.contains("change@14")
-            && reason.contains("versions 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13"),
+        reason.contains("change@15")
+            && reason.contains("versions 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14"),
         "the refusal names not the version and the versions held: {reason}"
     );
     nothing_made(&world)
@@ -996,34 +1024,25 @@ fn a_fix_launched(_: &()) -> Outcome {
     Ok(())
 }
 
-fn the_first_stage_on_hold(_: &()) -> Outcome {
+fn a_first_stage_that_is_manual(_: &()) -> Outcome {
     let world = World::new();
-    let mut held = launch("fix", "held", Some("x"));
-    let words = "until the release branch is cut";
-    held.hold = vec!["code".into()];
-    held.hold_words = [("code".to_string(), words.to_string())].into();
-    let now = world.host.now();
-    let place = launched(&world.engine.launch(&held))?;
-    ensure_eq!(place.stages[0].state, StageState::OnHold, "the code stage");
-    ensure_eq!(world.place.log.count("ready"), 1, "readiness");
-    ensure_eq!(world.terminal.log.count("open"), 0, "agents opened");
-    ensure_eq!(
-        place.hold_words.get("code").map(String::as_str),
-        Some(words),
-        "the hold's words status gives"
+    let mut code = stage("code", Some(Deliverable::Commits), "{{brief}}");
+    code.policy = Policy::Manual;
+    world
+        .kinds
+        .set_kinds(REPOSITORY, vec![kind("mend", true, vec![code])]);
+    let place = launched(&world.engine.launch(&launch("mend", "one", Some("x"))))?;
+    ensure!(
+        place.stages[0].state.running(),
+        "the code stage: {:?}",
+        place.stages[0].state
     );
-    ensure_eq!(
-        place.waiting_on,
-        Some(WaitingOn {
-            act: Act::Retry,
-            stage: Some("code".into()),
-            why: Waits::OnHold,
-            since: Some(now),
-            words: Some(words.into()),
-            open_until: None,
-            closed: None,
-        }),
-        "the move the place waits on"
+    ensure_eq!(world.place.log.count("ready"), 1, "readiness");
+    ensure_eq!(world.terminal.log.count("open"), 1, "agents opened");
+    ensure!(
+        place.waiting_on.is_none(),
+        "the place waits on {:?}",
+        place.waiting_on
     );
     Ok(())
 }
@@ -1811,6 +1830,70 @@ fn a_launch_from_no_session_takes_its_streams_answerer(_: &()) -> Outcome {
     Ok(())
 }
 
+/// A launch from a session whose terminal cannot keep what its address
+/// stands for says so, and goes to nobody else, though an answerer stands
+/// behind its stream.
+fn a_launch_whose_session_is_not_kept_is_refused(_: &()) -> Outcome {
+    let world = World::new();
+    from_no_session(&world);
+    declares(&world, "acme", "east/operator", true);
+    world.terminal.set_session(Some("ops"));
+    world.terminal.refuse_session(Some("the store is full"));
+    let answer = world.engine.launch(&fix_in("east", "one", &[]));
+    let refusal = answer.refusal().ok_or("the launch was taken")?;
+    ensure!(refusal.contains("the store is full"), "{refusal}");
+    ensure!(
+        world.store.held(&World::id("fix", "one")).is_none(),
+        "a place was made"
+    );
+    world.terminal.refuse_session(None);
+    launched(&world.engine().launch(&fix_in("east", "one", &[])))?;
+    ensure_eq!(
+        recipients_of(&world, "one")?,
+        (vec!["ops".to_string()], Some(RecipientsFrom::Session)),
+        "the place's recipients once the session is kept"
+    );
+    Ok(())
+}
+
+/// A recipient of a launch is an asked name, by the flag and by the
+/// environment alike: one that no event could hold refuses the launch, naming
+/// its field, before the fetcher is asked anything.
+fn a_recipient_that_no_event_holds_refuses_the_launch(_: &()) -> Outcome {
+    let token = ["ghp_", "0123456789abcdefghijABCDEFGHIJ012345"].concat();
+    let long = "o".repeat(201);
+    let unfit = [
+        "",
+        "two\nlines",
+        "/start",
+        "ops at /home/someone/ops",
+        &token,
+        &long,
+    ];
+    for name in unfit {
+        let world = World::new();
+        world.fetcher.log.clear();
+        world.host.set_recipient(None);
+        let by_flag = world.engine().launch(&fix_in("default", "one", &[name]));
+        world.host.set_recipient(Some(name));
+        let by_variable = world.engine().launch(&fix_in("default", "one", &[]));
+        for (answer, field) in [
+            (by_flag, "--recipient "),
+            (by_variable, "$FLUME_RECIPIENT "),
+        ] {
+            let refusal = answer.refusal().ok_or("the launch was taken")?;
+            ensure!(refusal.starts_with(field), "{refusal}");
+            ensure!(!refusal.contains(&token), "a secret in {refusal}");
+        }
+        ensure_eq!(world.fetcher.log.calls(), Vec::<String>::new(), "fetches");
+        ensure!(
+            world.store.held(&World::id("fix", "one")).is_none(),
+            "a place was made"
+        );
+    }
+    Ok(())
+}
+
 /// Each stream has its own answerer, and a launch in each takes its own.
 fn each_stream_its_own_answerer(_: &()) -> Outcome {
     let world = World::new();
@@ -1977,11 +2060,14 @@ fn a_carried_address(_: &()) -> Outcome {
 
 /// A role's address and a reader beside it: the recipients
 /// `madswan/planner` and `boomdrive`, a name no pane holds, each from the
-/// launch and as they were after a hold and a retry
+/// launch and as they were after a refused submission and its retry
 /// (a-launch-fixes-what-its-place-runs).
 fn a_role_and_a_reader_beside_it(_: &()) -> Outcome {
     let world = World::new();
-    world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
+    world.queue.plan_submits(vec![
+        flume_fakes::Plan::Refuse("the queue is closed".into()),
+        flume_fakes::Plan::Hold,
+    ]);
     declares(&world, "acme", "madswan/planner", false);
     let named = fix_in("madswan", "one", &["madswan/planner", "boomdrive"]);
     launched(&world.engine.launch(&named))?;
@@ -1996,19 +2082,15 @@ fn a_role_and_a_reader_beside_it(_: &()) -> Outcome {
         "the place's recipients and where they came from"
     );
     world.settle(&id);
-    let held = world
-        .engine
-        .hold(&id, HoldOn::Submission, "until the review", None, None);
-    ensure!(held.refusal().is_none(), "the hold: {held:?}");
     super::settling::deliver_fix(&world, &id);
     world.settle(&id);
     let retried = world.engine.retry(&id, Retry::Submission, None, false);
     ensure!(retried.refusal().is_none(), "the retry: {retried:?}");
-    ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
+    ensure_eq!(world.queue.log.count("submit"), 2, "submissions");
     ensure_eq!(
         recipients_of(&world, "one")?,
         both,
-        "the place's recipients after a hold and a retry"
+        "the place's recipients after a refused submission and its retry"
     );
     Ok(())
 }

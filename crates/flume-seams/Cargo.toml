@@ -12,8 +12,12 @@ flume-events = { path = "../flume-events" }
 # `rc` writes and reads a held document through the `Arc` it is shared by.
 serde = { workspace = true, features = ["rc"] }
 serde_json = { workspace = true, features = ["raw_value"] }
+# The digest of a name that a tool gave and that a form cannot hold.
+sha2.workspace = true
 weir-delivery.workspace = true
 weir-engine.workspace = true
+# What a secret and a path of a computer look like in words from outside.
+weir-words.workspace = true
 time.workspace = true
 
 [lib]

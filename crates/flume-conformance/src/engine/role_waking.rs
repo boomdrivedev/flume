@@ -25,12 +25,13 @@
 
 use super::settling::deliver_fix;
 use super::world::*;
+use crate::kept::Kept;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{
     AddressStatus, Answer, Answering, Engine, PendingEnd, PlaceStatus, Retry, StandingFound,
     StandingStatus, Woke,
 };
-use flume_fakes::{FakeAgent, FakeHistory, FakeStore};
+use flume_fakes::{FakeAgent, FakeHistory};
 use flume_seams::*;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -98,6 +99,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: launched_again_after_a_landing,
         },
         Scenario {
+            name: "launching: a name used again after its place landed: a launch while the merge queue cannot be read is refused with its words and makes nothing; once it reads, the place launched is live until its own submission lands",
+            cites: &["3", "4"],
+            run: launched_again_while_the_queue_is_unread,
+        },
+        Scenario {
             name: "role waking: a role's run runs in its address's stream, from the launch, under its kind's label, and one whose address names a stream the host does not declare is not woken",
             cites: &["132", "143", "193", "180", "S99"],
             run: a_role_in_its_stream,
@@ -153,9 +159,9 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: s99_one_declaration_two_streams,
         },
         Scenario {
-            name: "role waking: a run of east/planner an earlier flume made as turn--planner is found by its role, no run launched for the next end, which is delivered into its pane",
+            name: "role waking: a run of east/planner made as turn--planner while its entry named it planner is found by its role once the entry names no name, no run launched for the next end, which is delivered into its pane",
             cites: &["132", "3", "193"],
-            run: a_run_an_earlier_flume_named,
+            run: a_run_under_its_entrys_earlier_name,
         },
         Scenario {
             name: "role waking: an end for east/planner whose run's agent waits in its session before its start took its prompt is typed into its pane never, and goes in that prompt, recorded handed to the address once the prompt is received and sent by no settle again, a role's run's first prompt carrying its batch",
@@ -638,7 +644,7 @@ fn the_runs_session(_: &()) -> Outcome {
 /// Runs `then` at the first write after the history has been asked
 /// whether a branch is valid, as a launch asks just before it creates its
 /// place's document; re-armed at each write before that.
-fn at_the_create(store: Arc<FakeStore>, history: Arc<FakeHistory>, then: Box<dyn FnOnce() + Send>) {
+fn at_the_create(store: Arc<Kept>, history: Arc<FakeHistory>, then: Box<dyn FnOnce() + Send>) {
     let again = store.clone();
     store.before_next_write(move || {
         if history.log.count("valid_branch") > 0 {
@@ -678,14 +684,10 @@ fn two_settles_at_once(_: &()) -> Outcome {
         *ran.lock().unwrap_or_else(|poisoned| poisoned.into_inner()),
         "the other settle did not run"
     );
-    ensure!(
-        world
-            .store
-            .log
-            .calls()
-            .iter()
-            .any(|call| call == &format!("write {} at new moved", planner_id())),
-        "the second launch was not refused at its create"
+    ensure_eq!(
+        world.history.log.count("valid_branch"),
+        2,
+        "the launches that came to their create"
     );
     ensure_eq!(runs(&world), vec![planner_id()], "the runs made");
     let opened = World::identity("turn", "east-planner", "plan", 1);
@@ -931,6 +933,39 @@ fn launched_again_after_a_landing(_: &()) -> Outcome {
             .is_some_and(|submission| submission.read == SubmissionRead::None),
         "status reads the earlier place's submission as its own"
     );
+    Ok(())
+}
+
+/// launching's "A name used again while the merge queue cannot be read".
+fn launched_again_while_the_queue_is_unread(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_for(&world, "one", &["operator"])?;
+    deliver_fix(&world, &id);
+    world.settle(&id);
+    ensure!(world.held(&id).is_none(), "the landed place's own document");
+    let again = launch("fix", "one", Some("mend it again"));
+
+    world.queue.unreadable("the merge queue is away");
+    let made = world.place.log.count("make");
+    let refused = world.engine.launch(&again);
+    ensure!(
+        refused.refusal().is_some_and(|why| {
+            why.contains("fix/one") && why.contains("the merge queue is away")
+        }),
+        "the launch while the queue is away: {refused:?}"
+    );
+    ensure!(world.held(&id).is_none(), "a place stands");
+    ensure_eq!(world.place.log.count("make"), made, "the makes");
+
+    world.queue.readable();
+    world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
+    launched(&world.engine.launch(&again))?;
+    world.settle(&id);
+    deliver_fix(&world, &id);
+    world.settle(&id);
+    let held = world.held(&id).ok_or("the place launched again is gone")?;
+    ensure_eq!(held.phase, Phase::Live, "the place with its work queued");
+    ensure!(held.submission.id.is_some(), "its work was not submitted");
     Ok(())
 }
 
@@ -1436,12 +1471,11 @@ fn s99_one_declaration_two_streams(_: &()) -> Outcome {
     Ok(())
 }
 
-/// A run an earlier flume named: a run of the planner made as
-/// `turn--planner`, as an earlier flume named every run by its role alone,
-/// its role the address, is found by its role once the entry names no name,
-/// and the next end for the address goes into its pane with no run
-/// launched.
-fn a_run_an_earlier_flume_named(_: &()) -> Outcome {
+/// A run under its entry's earlier name: a run of the planner made as
+/// `turn--planner` while the role's entry named it `planner` is found by its
+/// role, which is read before any name, once the entry names no name. The
+/// next end for the address goes into its pane with no run launched.
+fn a_run_under_its_entrys_earlier_name(_: &()) -> Outcome {
     let world = World::new();
     world.keep_watch();
     configure_turn(
@@ -1572,7 +1606,7 @@ fn a_run_not_yet_given_its_prompt(_: &()) -> Outcome {
 /// Runs `then` at the first write after the run's agent was read for
 /// whether its prompt was received, as a settle writes that it was; re-armed
 /// at each write before that.
-fn at_the_receipt(store: Arc<FakeStore>, agent: Arc<FakeAgent>, then: Box<dyn FnOnce() + Send>) {
+fn at_the_receipt(store: Arc<Kept>, agent: Arc<FakeAgent>, then: Box<dyn FnOnce() + Send>) {
     let again = store.clone();
     store.before_next_write(move || {
         if agent.log.count("received") > 0 {

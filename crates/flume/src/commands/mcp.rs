@@ -10,7 +10,8 @@
 //! its caller's environment, so a launch from a role's run reports to its
 //! address
 //! (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
-//! Each call builds the core afresh, as each command does.
+//! Each act is one command, which flume host runs
+//! (each-command-of-flume-asks-flume-host).
 //!
 //! Before each tool call the server reads the host's version from flume
 //! host's hello. Where the host's names a version and its own names none
@@ -93,8 +94,6 @@ fn tools() -> Value {
                     "brief": text("The brief, as text."),
                     "base": text("The base the place is cut from and lands on."),
                     "recipient": texts("Each recipient of the place's ends: a session's name or a role's address."),
-                    "hold": texts("Each stage held, as `<stage>` or `<stage>=<words>`."),
-                    "hold_submission": { "type": "boolean", "description": "Hold the place's submission." },
                     "mark": text("The caller's mark."),
                     "priority": { "type": "integer", "description": "The place's priority." },
                     "stall_after": text("How long the place waits on its caller before it is said stalled."),
@@ -102,7 +101,8 @@ fn tools() -> Value {
                     "stream": text("The stream the place runs in."),
                     "intent": text("The intent the place serves."),
                     "drive": text("The drive whose store holds the place, by its id; the host's own, `local`, where no attachment of the host names it."),
-                    "take_up": text("The head of the kept branch that the launch takes up: the full id of the head of the branch flume kept for the launch's repository, kind and name, which a refusal of a launch over a kept branch names.")
+                    "take_up": text("The head of the branch that the launch takes up: the full id of the head of the branch that the launch's kind and name give, whoever made it, which a refusal of a launch over a branch that stands names."),
+                    "id": text("An id of the caller's own for this launch: 1 to 64 letters, digits, `_` and `-`. The launch starts once for its id: asked again with it, flume starts nothing and answers with the place that the id has and how it ended. A new try takes a new id.")
                 },
                 "required": ["kind", "name"],
                 "additionalProperties": false
@@ -182,22 +182,16 @@ fn words(name: &str, arguments: &Value) -> Option<Vec<String>> {
                 ("intent", "intent"),
                 ("drive", "drive"),
                 ("take_up", "take-up"),
+                ("id", "id"),
             ] {
                 flag(&mut words, key, long);
             }
-            for (key, long) in [
-                ("recipient", "recipient"),
-                ("hold", "hold"),
-                ("agent", "agent"),
-            ] {
+            for (key, long) in [("recipient", "recipient"), ("agent", "agent")] {
                 for value in arguments[key].as_array().into_iter().flatten() {
                     if let Some(value) = value.as_str() {
                         words.extend([format!("--{long}"), value.to_string()]);
                     }
                 }
-            }
-            if arguments["hold_submission"].as_bool() == Some(true) {
-                words.push("--hold-submission".into());
             }
             if let Some(priority) = arguments["priority"].as_i64() {
                 words.push(format!("--priority={priority}"));
@@ -223,16 +217,42 @@ fn words(name: &str, arguments: &Value) -> Option<Vec<String>> {
     Some(words)
 }
 
+/// The refusal of a call of the tool `name` whose `arguments` name one that
+/// the tool does not have, naming each: the command line refuses an option
+/// it does not have, and an argument left out unsaid would do other work
+/// than the call asks for. None where the tool has each.
+fn unknown(name: &str, arguments: &Value) -> Option<String> {
+    let tools = tools();
+    let tool = tools
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|tool| tool["name"] == name)?;
+    let taken = &tool["inputSchema"]["properties"];
+    let unknown: Vec<&str> = arguments
+        .as_object()
+        .into_iter()
+        .flat_map(|given| given.keys())
+        .filter(|key| taken.get(key.as_str()).is_none())
+        .map(String::as_str)
+        .collect();
+    (!unknown.is_empty()).then(|| format!("{name} takes no argument {}", unknown.join(", ")))
+}
+
+/// What a tool's act runs through: the command line's words, the program's
+/// name first, answered as the command answers them. `flume mcp` asks flume
+/// host for each (each-command-of-flume-asks-flume-host).
+pub type Acts<'a> = dyn Fn(Vec<String>) -> super::Outcome + 'a;
+
 /// An act's tool's answer to `arguments`: the command line's answer to
 /// the same words, as its JSON, a refusal marked an error.
-fn act(
-    name: &str,
-    arguments: &Value,
-    env: &super::Env<'_>,
-    build: &dyn Fn() -> Result<Engine, String>,
-    calls: &super::Calls<'_>,
-    repository: Option<&Path>,
-) -> Option<Value> {
+fn act(name: &str, arguments: &Value, acts: &Acts<'_>, repository: Option<&Path>) -> Option<Value> {
+    if let Some(reason) = unknown(name, arguments) {
+        return Some(json!({
+            "content": [{ "type": "text", "text": Answer::refused(reason).to_json() }],
+            "isError": true,
+        }));
+    }
     let mut argv = vec!["flume".to_string(), "--json".to_string()];
     if let Some(repository) = repository {
         argv.extend([
@@ -241,9 +261,7 @@ fn act(
         ]);
     }
     argv.extend(words(name, arguments)?);
-    // `build` is the one the server was handed, which reaches flume host
-    // before each build, so the act reaches it once.
-    let outcome = super::run_with(argv, env, build, calls, &|| Ok(()));
+    let outcome = acts(argv);
     Some(json!({
         "content": [{ "type": "text", "text": outcome.text.trim() }],
         "isError": outcome.code != 0,
@@ -253,15 +271,20 @@ fn act(
 /// The status tool's answer to `arguments`: the status's JSON, as the
 /// host's flume host gives it, a refusal marked an error
 /// (flume-host-serves-status-and-its-subscription-on-its-socket).
-fn status(arguments: &Value, repository: Option<&Path>) -> Value {
+fn status(
+    arguments: &Value,
+    build: &dyn Fn() -> Result<Engine, String>,
+    repository: Option<&Path>,
+) -> Value {
     let answer = (|| -> Result<Answer, String> {
+        let folder = place::working();
         let named = arguments["place"]
             .as_str()
             .filter(|place| !place.is_empty())
-            .map(|place| place::place(place, repository))
+            .map(|place| place::place(place, repository, &folder, &super::held_by(build)))
             .transpose()?;
         let repositories = if arguments["binding"].as_bool() == Some(true) {
-            vec![place::repository(repository)?]
+            vec![place::repository_in(repository, &folder)?]
         } else {
             vec![]
         };
@@ -331,9 +354,8 @@ fn act_named(name: &Value) -> bool {
 /// session.
 fn answer(
     request: &Value,
-    env: &super::Env<'_>,
     build: &dyn Fn() -> Result<Engine, String>,
-    calls: &super::Calls<'_>,
+    acts: &Acts<'_>,
     repository: Option<&Path>,
     own: Option<&str>,
     host: &HostVersion<'_>,
@@ -357,8 +379,8 @@ fn answer(
             let arguments = &request["params"]["arguments"];
             match older(own, host) {
                 Some(refused) => refused,
-                None if name == "status" => status(arguments, repository),
-                None => act(name, arguments, env, build, calls, repository)?,
+                None if name == "status" => status(arguments, build, repository),
+                None => act(name, arguments, acts, repository)?,
             }
         }
         "tools/call" => {
@@ -379,18 +401,34 @@ fn answer(
     Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
 }
 
-/// Serves requests read from `input`, one a line, answering each on
-/// `output`, until `input` ends: a server of version `own`, none where its
-/// package names none, which reads the host's version through `host` at
-/// each tool call, each act's core built by `build` and its reads of a
-/// repository run through `calls`.
+/// Serves as [`serve_through`] does, each act run in this process, its core
+/// built by `build` and its reads of a repository run through `calls`.
 #[allow(clippy::too_many_arguments)]
 pub fn serve(
     input: impl BufRead,
-    mut output: impl Write,
+    output: impl Write,
     env: &super::Env<'_>,
     build: &dyn Fn() -> Result<Engine, String>,
     calls: &super::Calls<'_>,
+    repository: Option<&Path>,
+    own: Option<&str>,
+    host: &HostVersion<'_>,
+) {
+    // `build` is the one the server was handed, which reaches flume host
+    // before each build, so the act reaches it once.
+    let acts = |argv: Vec<String>| super::run_with(argv, env, build, calls, &|| Ok(()));
+    serve_through(input, output, build, &acts, repository, own, host);
+}
+
+/// Serves requests read from `input`, one a line, answering each on
+/// `output`, until `input` ends: a server of version `own`, none where its
+/// package names none, which reads the host's version through `host` at
+/// each tool call and answers each act's tool through `acts`.
+pub(super) fn serve_through(
+    input: impl BufRead,
+    mut output: impl Write,
+    build: &dyn Fn() -> Result<Engine, String>,
+    acts: &Acts<'_>,
     repository: Option<&Path>,
     own: Option<&str>,
     host: &HostVersion<'_>,
@@ -403,7 +441,7 @@ pub fn serve(
             continue;
         }
         let reply = match serde_json::from_str::<Value>(&line) {
-            Ok(request) => answer(&request, env, build, calls, repository, own, host),
+            Ok(request) => answer(&request, build, acts, repository, own, host),
             Err(error) => Some(json!({
                 "jsonrpc": "2.0",
                 "id": null,
@@ -667,9 +705,7 @@ mod tests {
                 "name": "tidy",
                 "brief": "--tidy the notes",
                 "recipient": ["east/planner", "ops"],
-                "hold": ["verify=after review"],
                 "agent": ["model=opus"],
-                "hold_submission": true,
                 "priority": -2,
             }),
         );
@@ -688,11 +724,8 @@ mod tests {
                     "east/planner",
                     "--recipient",
                     "ops",
-                    "--hold",
-                    "verify=after review",
                     "--agent",
                     "model=opus",
-                    "--hold-submission",
                     "--priority=-2",
                 ]
                 .map(str::to_string)
@@ -739,6 +772,29 @@ mod tests {
             ),
             Some(
                 ["launch", "--kind", "fix", "--name", "one", "--drive", "drv-a"]
+                    .map(str::to_string)
+                    .to_vec()
+            )
+        );
+    }
+
+    /// command-line's "An id over MCP": the `launch` tool's input takes
+    /// `id`, a string, which the tool turns into `--id`.
+    #[test]
+    fn the_launch_tools_input_takes_an_id() {
+        let tools = tools();
+        let launch = tools
+            .as_array()
+            .expect("the tools")
+            .iter()
+            .find(|tool| tool["name"] == "launch")
+            .expect("the launch tool");
+        assert_eq!(launch["inputSchema"]["properties"]["id"]["type"], "string");
+        let asked = json!({"kind": "fix", "name": "one", "id": "try-1"});
+        assert_eq!(
+            words("launch", &asked),
+            Some(
+                ["launch", "--kind", "fix", "--name", "one", "--id", "try-1"]
                     .map(str::to_string)
                     .to_vec()
             )

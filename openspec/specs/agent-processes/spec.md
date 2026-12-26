@@ -43,25 +43,6 @@ Once the terminal answers a close of a start's agent closed, the core SHALL ask 
 - **WHEN** a caller drops a fix whose code stage's agent is quiet
 - **THEN** the fake terminal closed the agent, and the fake host was asked to end the start's hold
 
-### Requirement: A start no longer live has its hold ended once
-
-Each settle of a place SHALL ask the host to end the hold of each start that is not live and whose hold the place does not record ended, an agent that stopped by itself and a start its stage's next start replaced among them, and SHALL record each that the host answers ended. A start written before, with no hold recorded, SHALL be ended by its secret and recorded with no scope.
-
-#### Scenario: An agent that stopped by itself
-
-- **WHEN** the fake terminal reads a fix's code agent stopped with nothing delivered, and the place is settled
-- **THEN** the stage is lost, the fake host was asked once to end the start's hold, and the place records it ended at the fake clock's time
-
-#### Scenario: The next settle
-
-- **WHEN** the place is settled again
-- **THEN** the fake host is asked to end no hold
-
-#### Scenario: A start written before
-
-- **WHEN** a place's held state holds a start that is not live, written before any hold was recorded, and the place is settled
-- **THEN** the fake host was asked to end the hold of that start's secret, and the place records it ended with no scope
-
 ### Requirement: A hold that leaves a process is named and ended again
 
 Where the host answers that an end left a process, the core SHALL name the host's words once among the place's failures, SHALL record no end, and SHALL ask again at each settle until the host answers ended (`every-process-of-a-stages-agent-ends-with-the-agent`).
@@ -138,3 +119,17 @@ On Linux, where the host's process table shows a process caught in its exec, wit
 
 - **WHEN** the unit test `a_process_caught_in_its_exec_is_read_once_its_exec_lays_out_its_environment` reads a process from a scratch table whose `stat` shows memory and no code and whose `environ` is empty until the read's first pause, and its code and environment after the pause
 - **THEN** the read pauses once and holds the environment, and a process whose environment is empty, one with no memory, one not in the table, and one still caught in its exec when the bound passes are read as none
+
+### Requirement: The hold of a start no longer live is ended once
+
+Each settle of a place SHALL ask the host to end the hold of each start that is not live and whose hold the place does not record ended, an agent that stopped by itself and a start its stage's next start replaced among them, and SHALL record each that the host answers ended.
+
+#### Scenario: An agent that stopped by itself
+
+- **WHEN** the fake terminal reads a fix's code agent stopped with nothing delivered, and the place is settled
+- **THEN** the stage is lost, the fake host was asked once to end the start's hold, and the place records it ended at the fake clock's time
+
+#### Scenario: The next settle
+
+- **WHEN** the place is settled again
+- **THEN** the fake host is asked to end no hold

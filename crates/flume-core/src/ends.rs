@@ -11,9 +11,7 @@
 //! sent no notice, its ends pending until it collects them by the inbox
 //! or a wait; and no notice carries a drop's or a done's end, which
 //! stands pending for the place's recipients that are no role's address
-//! until each collects it. A notice an earlier flume claimed on the place
-//! is read as before, an answered one recorded once, and none is claimed
-//! there now. A place whose work is over and whose worktree is gone keeps
+//! until each collects it. A place whose work is over and whose worktree is gone keeps
 //! its document alone, apart from a live place's, while an end of it
 //! stands pending, and it goes once every end is delivered or its caller
 //! drops it.
@@ -21,9 +19,10 @@
 use crate::acts::unanswered_start;
 use crate::answer::and_list;
 use crate::joined::SharedState;
-use crate::message::{is_message_key, sent};
+use crate::machine::asks::requests::{KeptForEnds, StillPending};
+use crate::message::{is_message_key, sent, shown};
 use crate::prompt::group_name;
-use crate::{Engine, Step};
+use crate::{Engine, Tidied};
 use flume_seams::*;
 
 /// How much of a brief's first line a notice gives.
@@ -202,8 +201,8 @@ fn span_words(span: Seconds) -> String {
 /// `now`: its message as recorded, when that was and how long ago, and the
 /// command that confirms it as that recipient ([`confirm_command`]), since a
 /// caller's own name, its session's in a pane, is often not the name the
-/// delivery is owed under. A message an earlier flume recorded with the way
-/// to confirm already in it, `; confirm: flume confirm <key>`, is given with
+/// delivery is owed under. A message that a store's log holds with the way
+/// to confirm at its end, `; confirm: flume confirm <key>`, is given with
 /// that taken off and the recipient's put in its stead
 /// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
 pub fn carried_item(delivery: &EndDelivery, recipient: &str, now: Seconds) -> String {
@@ -216,6 +215,7 @@ pub fn carried_item(delivery: &EndDelivery, recipient: &str, now: Seconds) -> St
     let message = message
         .strip_suffix(&format!("; confirm: flume confirm {key}"))
         .unwrap_or(message);
+    let message = shown(key, message);
     format!(
         "{message}\nRecorded {}, {}; confirm: {}",
         crate::deliveries::time(*recorded_at),
@@ -440,6 +440,7 @@ pub fn what_ended(of: &EndOf) -> String {
         EndOf::Over {
             over,
             words: Some(words),
+            ..
         } => format!("{}: {words}", over.word()),
         EndOf::Over { over, .. } => over.word().into(),
         EndOf::Nothing { words, .. } => words.clone(),
@@ -471,24 +472,23 @@ fn take_words(take: u32, verdict: &Verdict) -> String {
 }
 
 impl Engine {
-    /// The document of a place whose worktree and branch are gone, kept
+    /// The held state of a place whose worktree and branch are gone, kept
     /// apart from a live place's under its id and the tidy's time while
     /// an end of it stands pending, naming the recipients it waits on, or
-    /// while it records a member's move or a live control whose answer
+    /// while it records a member's move whose answer
     /// flume's store does not yet hold, and holding no line of what its
     /// stages made; none
     /// kept where nothing is pending and nothing recorded; or why it
     /// could not be written, so the tidy keeps the place's own document
     /// and no pending end and no record is left with none
-    /// (flume-host-does-a-members-move-once-while-its-question-takes-it,
-    /// flume-host-does-each-live-control-once-and-its-record-decides-the-answer).
+    /// (flume-host-does-a-members-move-once-while-its-question-takes-it).
     pub(crate) fn keep_for_ends(
         &self,
         held: &HeldState,
         over: &Over,
     ) -> Result<Option<PlaceId>, String> {
         let pending = held.pending_for(&self.owing());
-        if pending.is_empty() && held.done_moves.is_empty() && held.done_controls.is_empty() {
+        if pending.is_empty() && held.done_moves.is_empty() {
             return Ok(None);
         }
         let at = match &held.phase {
@@ -496,74 +496,40 @@ impl Engine {
             _ => self.host.now(),
         };
         let id = PlaceId::new(format!("{}@{at}", held.place.location));
-        let mut kept = held.clone();
-        kept.place.id = id.clone();
-        // The tidy ended every hold of the place before it kept this.
-        kept.start_holds.clear();
-        kept.phase = Phase::Tidied {
-            over: over.clone(),
-            at,
-            pending_for: pending.clone(),
-        };
-        // The made lines go with the place's folder, so the document kept
-        // for its ends holds none of them
-        // (a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it).
-        // Its tidy ended every agent of it, so no start of the document
-        // kept is live (one-observation-says-whether-a-starts-agent-lives).
-        let now = self.host.now();
-        for stage in &mut kept.stages {
-            if let Some(start) = stage.start.as_mut().filter(|start| !start.exited()) {
-                start.observed = Some(Observed {
-                    observation: Observation::Exited { exit: Exit::Ended },
-                    at: now,
-                });
-            }
-            if let Some(end) = stage.end.as_mut() {
-                end.made.clear();
-            }
-        }
-        match self.store.write(&id, None, Some(&kept)) {
-            Written::Written { .. } => Ok(Some(id)),
-            Written::Moved => match self.store.read(&id) {
-                Some(_) => Ok(Some(id)),
-                None if pending.is_empty() => Err(format!(
-                    "the document {id} kept for the members' moves and live controls it records could not be written"
-                )),
-                None => Err(format!(
-                    "the document {id} kept for its ends pending for {} could not be written",
-                    and_list(&pending)
-                )),
+        let kept = self.ask_or_why(
+            &held.place.id,
+            KeptForEnds {
+                id: id.clone(),
+                over: over.clone(),
+                at,
+                pending,
             },
+        );
+        match kept {
+            Ok(Some(())) => Ok(Some(id)),
+            Ok(None) => Err(format!(
+                "the place {} could not be kept for its ends",
+                held.place.id
+            )),
+            Err(why) => Err(why),
         }
     }
 
-    /// A tidied place's document: removed once no end of it stands
-    /// pending, as each store reads it, and it records no member's move
-    /// and no live control, and otherwise kept naming the recipients it
-    /// waits on, so a document
-    /// whose store cannot be read stays; true when it changed something.
+    /// A tidied place's held state: let go of once no end of it stands
+    /// pending, as each store reads it, and it records no member's move,
+    /// and otherwise kept naming the recipients it waits on, so one whose store cannot be read stays; true when it changed something.
     /// The store's log keeps every delivery of its ends
     /// (flume-host-does-a-members-move-once-while-its-question-takes-it,
     /// a-prune-keeps-each-readers-position-and-the-logs-last-number).
-    pub(crate) fn settle_tidied(&self, id: &PlaceId) -> bool {
+    pub(crate) fn settle_tidied(&self, id: &PlaceId, tidied: &mut Tidied) -> bool {
         let Some(read) = self.store.read(id) else {
             return false;
         };
         let pending = read.state.pending_for(&self.owing());
-        if pending.is_empty()
-            && read.state.done_moves.is_empty()
-            && read.state.done_controls.is_empty()
-        {
-            return self.remove_held(id);
+        if pending.is_empty() && read.state.done_moves.is_empty() {
+            return self.let_go_or_say(id, tidied);
         }
-        self.update(id, |held| match &mut held.phase {
-            Phase::Tidied { pending_for, .. } if *pending_for != pending => {
-                *pending_for = pending.clone();
-                Step::Write(true)
-            }
-            _ => Step::Keep(false),
-        })
-        .unwrap_or(false)
+        self.ask(id, StillPending { pending }).unwrap_or(false)
     }
 
     /// The documents a place's name reads, as status and the inbox read
@@ -635,7 +601,7 @@ mod tests {
         assert_eq!(words.chars().count(), 80);
         let message = delivery(
             "message/east/ops/0a1b2c3d",
-            &crate::message::message_words("east/ops", Some("ops"), &format!("{words}\nmore")),
+            &crate::message::stored_words(Some("ops"), &format!("{words}\nmore")),
         );
         let end = delivery(
             KEY,
@@ -654,10 +620,7 @@ mod tests {
         );
         // A message that names no one, one from an agent, and a name a
         // shell would split.
-        let unnamed = delivery(
-            "message/ops/0a1b2c3d",
-            "A message to ops:\nlook\u{2028}here",
-        );
+        let unnamed = delivery("message/ops/0a1b2c3d", "A message:\nlook\u{2028}here");
         assert_eq!(
             notice_of("the desk", &[&unnamed]),
             "flume: 1 waits for the desk. A message: \"look here\". Read it: flume inbox --recipient 'the desk'"

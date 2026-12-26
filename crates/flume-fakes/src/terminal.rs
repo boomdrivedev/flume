@@ -107,6 +107,8 @@ struct TerminalState {
     /// the words.
     sends_unanswered_to: BTreeMap<String, String>,
     during_send: Option<DuringSend>,
+    /// What happens while the next close of an agent runs.
+    during_close: Option<DuringSend>,
     /// The answer of each send to an agent, where a test scripted one.
     send_answers: Option<Sent>,
     open_refusal: Option<String>,
@@ -118,6 +120,8 @@ struct TerminalState {
     close_refused: BTreeSet<String>,
     sent: Vec<(String, String)>,
     session: Option<String>,
+    /// Why what that session stands for cannot be kept, where it cannot.
+    session_refused: Option<String>,
     opens_as: OpensAs,
     /// The tabs made, oldest first, each a place's in one session.
     tabs: Vec<Tab>,
@@ -473,6 +477,7 @@ impl FakeTerminal {
                 sends_refused_to: BTreeMap::new(),
                 sends_unanswered_to: BTreeMap::new(),
                 during_send: None,
+                during_close: None,
                 send_answers: None,
                 open_refusal: None,
                 open_unanswered: None,
@@ -480,6 +485,7 @@ impl FakeTerminal {
                 close_refused: BTreeSet::new(),
                 sent: vec![],
                 session: None,
+                session_refused: None,
                 opens_as: OpensAs::Running,
                 tabs: vec![],
                 workspaces: BTreeSet::new(),
@@ -657,6 +663,12 @@ impl FakeTerminal {
     /// is in flight, and then goes on as it would.
     pub fn during_next_send(&self, during: impl FnOnce() + Send + 'static) {
         lock(&self.state).during_send = Some(Box::new(during));
+    }
+
+    /// `during` happens while the next close of an agent runs, before the
+    /// agent ends.
+    pub fn during_next_close(&self, during: impl FnOnce() + Send + 'static) {
+        lock(&self.state).during_close = Some(Box::new(during));
     }
 
     /// Each send to an agent answers `answer`, where one is given, and as
@@ -903,6 +915,12 @@ impl FakeTerminal {
     /// The session the calling command runs in, as the terminal names it.
     pub fn set_session(&self, session: Option<&str>) {
         lock(&self.state).session = session.map(str::to_string);
+    }
+
+    /// The terminal cannot keep what the calling command's session stands
+    /// for, for `why`, or can again.
+    pub fn refuse_session(&self, why: Option<&str>) {
+        lock(&self.state).session_refused = why.map(str::to_string);
     }
 
     /// What the terminal shows of the agent, or that it shows nothing.
@@ -1558,6 +1576,10 @@ impl Terminal for FakeTerminal {
 
     fn close(&self, agent: &Identity) -> Closed {
         self.log.push(format!("close {agent}"));
+        let during = lock(&self.state).during_close.take();
+        if let Some(during) = during {
+            during();
+        }
         let key = agent.to_string();
         let mut state = lock(&self.state);
         if !state.holds || state.close_refused.contains(&key) {
@@ -1703,9 +1725,13 @@ impl Terminal for FakeTerminal {
         lock(&self.state).setup.clone()
     }
 
-    fn session(&self) -> Option<String> {
+    fn session(&self) -> Result<Option<String>, String> {
         self.log.push("session");
-        lock(&self.state).session.clone()
+        let state = lock(&self.state);
+        match &state.session_refused {
+            Some(why) => Err(why.clone()),
+            None => Ok(state.session.clone()),
+        }
     }
 
     fn attach(&self, session: Option<&str>, view: View) -> Attached {

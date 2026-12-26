@@ -3,7 +3,7 @@
 # status.json; settle shows, as flume's herdr profile does at a settle
 # that changes a place's clues, each pane's title, agent and row the test
 # wrote in shows, one tab-separated line each, through herdr's
-# report-metadata.
+# report-metadata. An act says the test's says on its error stream.
 printf '%s\n' "$*" >>"$FAKE/flume-calls"
 case $1 in
 status)
@@ -19,5 +19,9 @@ settle)
   fi
   echo '{"settled":{"places":[],"tidy":{}}}'
   ;;
-*) echo '{"acted":{}}' ;;
+*)
+  # What the test has the act say on its error stream.
+  [ -f "$FAKE/says" ] && cat "$FAKE/says" >&2
+  echo '{"acted":{}}'
+  ;;
 esac

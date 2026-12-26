@@ -12,15 +12,26 @@ use crate::host::{self, RealHost};
 use flume_core::{Defaults, Engine};
 use flume_seams::{
     Agent, Binding, BranchRemoved, Change, Checkout, Fetcher, Host as _, Kinds, MakeOutcome,
-    MergeQueue, Moved, Place, PlaceRead, PlaceRef, Readiness, ReadyStep, Removed, Resolver,
-    Revision, Settings, TakenUp, Terminal, Window,
+    MergeQueue, Moved, Place, PlaceRead, PlaceRef, Readiness, ReadyStep, RecordsOf, Removed,
+    Resolver, Revision, Settings, TakenUp, Terminal, Window,
 };
 use place::git_worktree::{self, GitWorktree, Login, PlaceData, Step};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use terminal::records::beside_flume_host;
 use weir_bounded::Halt;
+
+/// The variables that name the terminal session a command runs in.
+pub fn session_variables() -> Vec<&'static str> {
+    vec![
+        "HERDR_PANE_ID",
+        "HERDR_SOCKET_PATH",
+        "REX_BLOCK",
+        "REX_SERVER",
+    ]
+}
 
 // ---- the place seam's profiles: a profile unit appends its module line below ----
 pub mod place {
@@ -49,6 +60,7 @@ pub mod terminal {
     pub mod common;
     pub mod herdr;
     pub mod printed;
+    pub mod records;
     pub mod rex;
     pub mod unanswered;
 }
@@ -82,6 +94,7 @@ pub mod store {
 // ---- the drive store seam's profiles: a profile unit appends its module line below ----
 pub mod drive {
     pub mod livestore;
+    pub mod queues;
 }
 
 // ---- the window seam's profiles: a profile unit appends its module line below ----
@@ -159,12 +172,14 @@ impl fmt::Debug for BuiltIn {
 /// The terminal profiles that a command built, by name. The command builds
 /// each profile at most once, so the host's own terminal is the same one
 /// that the core is built with. The struct also holds flume's state
-/// directory, where the terminals keep their records. The directory is
-/// unset until the core is built over the resolver
+/// directory, where a terminal keeps the files that another program holds,
+/// and the records that the terminals keep in the computer's own store. The
+/// directory is unset until the core is built over the resolver
 /// (each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened).
 #[derive(Default)]
 struct Terminals {
     state: OnceLock<PathBuf>,
+    records: OnceLock<RecordsOf>,
     built: Mutex<BTreeMap<String, Arc<dyn Terminal>>>,
 }
 
@@ -218,8 +233,17 @@ impl BuiltIn {
         &self.calls
     }
 
-    /// The same profiles, with the terminals' records under flume's state
-    /// directory `state`, where the core built over them keeps them. So a
+    /// The same profiles, with the terminals' records those that `records`
+    /// gives: flume host's own, which it alone writes, one for every core it
+    /// builds. Profiles given none read flume host's over its socket
+    /// ([`terminal::records`]).
+    pub fn with_terminal_records(self, records: RecordsOf) -> BuiltIn {
+        let _ = self.terminals.records.set(records);
+        self
+    }
+
+    /// The same profiles over flume's state directory `state`, where the
+    /// core built over them keeps its own. So a
     /// resolver that wraps these profiles gives terminals by name before
     /// [`core_with`] builds the core over it
     /// (each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened).
@@ -229,8 +253,8 @@ impl BuiltIn {
     }
 
     /// The terminal profile that `name` names, or the printed command where
-    /// `name` is none. The profile keeps its records under flume's state
-    /// directory `state`. The call gives the profile built before for this
+    /// `name` is none, over flume's state directory `state` and the
+    /// terminals' records. The call gives the profile built before for this
     /// command, or builds one now and keeps it. Where no profile has the
     /// name, the call gives a refusal that names the profiles there are
     /// (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed).
@@ -248,7 +272,11 @@ impl BuiltIn {
         if let Some(built) = built.get(name) {
             return Ok(built.clone());
         }
-        let profile = terminal(Some(name), state, self.login.as_deref())?;
+        let records = self
+            .terminals
+            .records
+            .get_or_init(|| beside_flume_host(state));
+        let profile = terminal(Some(name), state, records, self.login.as_deref())?;
         built.insert(name.into(), profile.clone());
         Ok(profile)
     }
@@ -360,8 +388,8 @@ impl Resolver for BuiltIn {
     /// The terminal profile named `profile`, built at most once for the
     /// command. The host's own terminal is the same one that the core is
     /// built with. None for a name that the resolver does not hold. None
-    /// also before the core is built over the resolver, while no state
-    /// directory holds the records
+    /// also before the core is built over the resolver, while it names no
+    /// state directory
     /// (each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened).
     fn terminal(&self, profile: &str) -> Option<Arc<dyn Terminal>> {
         if !terminal_profiles().iter().any(|name| name == profile) {
@@ -493,6 +521,18 @@ impl BoundPlace {
 }
 
 impl Place for BoundPlace {
+    fn stands(&self, location: &str) -> bool {
+        self.bound(PlaceData::default()).stands(location)
+    }
+
+    fn cut_off(&self, place: &PlaceRef) -> Option<String> {
+        // The merge queue names the base's remote, which only what was cut
+        // off needs.
+        self.bound(PlaceData::default()).cut_off(place)?;
+        let data = self.data(&place.base, None).unwrap_or_default();
+        self.bound(data).cut_off(place)
+    }
+
     fn location(&self, repository: &str, place: &str) -> Result<String, String> {
         self.bound(PlaceData::default()).location(repository, place)
     }
@@ -558,6 +598,14 @@ impl Place for BoundPlace {
         }
     }
 
+    fn unmerged_head(&self, repository: &str, branch: &str, base: &str) -> Option<Revision> {
+        match self.data(base, None) {
+            Ok(data) => self.bound(data).unmerged_head(repository, branch, base),
+            // Nothing judges the branch, so it is kept.
+            Err(_) => git_worktree::branch_head(repository, branch),
+        }
+    }
+
     /// The checkouts of a standing role take no readiness and no teardown.
     /// So the profile reads nothing of the merge queue's for them
     /// (a-place-is-made-ready-only-by-its-merge-queues-equipping).
@@ -599,24 +647,28 @@ pub fn terminal_profiles() -> Vec<String> {
 }
 
 /// The terminal profile that `name` binds for the host, or a refusal that
-/// names the profiles there are. The profile keeps its records under
-/// flume's state directory `state`. Where `login` is given, the profile's
+/// names the profiles there are. The profile keeps what it makes in the
+/// records that `records` gives by its name, and the files that another
+/// program holds, a server's socket among them, under flume's state
+/// directory `state`. Where `login` is given, the profile's
 /// panes get exactly `login` as the host user's login environment
 /// (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed).
 pub fn terminal(
     name: Option<&str>,
     state: &Path,
+    records: &RecordsOf,
     login: Option<&[(String, String)]>,
 ) -> Result<Arc<dyn Terminal>, String> {
     match name {
         None | Some(terminal::printed::NAME) => Ok(Arc::new(terminal::printed::Printed::new(
             flume_binary(),
-            state.join("terminal/printed"),
+            records(terminal::printed::NAME),
         ))),
         Some(terminal::herdr::NAME) => {
             let mut herdr = terminal::herdr::Herdr::new(
                 terminal::herdr::Server::Session(terminal::herdr::SESSION.into()),
                 state.join("terminal/herdr"),
+                records(terminal::herdr::NAME),
             )
             .with_caller(terminal::herdr::caller())
             .with_plugin(terminal::herdr::plugin_state(state));
@@ -626,7 +678,8 @@ pub fn terminal(
             Ok(Arc::new(herdr))
         }
         Some(terminal::rex::NAME) => {
-            let mut rex = terminal::rex::Rex::new(state.join("terminal/rex"))
+            let records = records(terminal::rex::NAME);
+            let mut rex = terminal::rex::Rex::new(state.join("terminal/rex"), records)
                 .with_caller(terminal::rex::caller());
             if let Some(login) = login {
                 rex = rex.with_login(login);
@@ -688,22 +741,25 @@ pub fn window(name: &str, login: Option<&[(String, String)]>) -> Option<Arc<dyn 
 ///
 /// The call refuses a configuration that it cannot read, and names the
 /// fault (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
-/// The core hands its signals to the command's telemetry. The managed
-/// layer's `[telemetry]` chose that telemetry when the command built its
-/// first engine (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
+/// The core hands its signals to the process's telemetry, which sends as the
+/// managed layer's `[telemetry]` says at each build
+/// (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
 /// Each wait of the core's on another tool's resident ends once `halt` is
 /// set, the halt of the process that builds it
-/// (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
-pub fn core(calls: ChildCall, halt: Halt) -> Result<Engine, String> {
+/// (no-wait-on-another-tool-holds-a-resident-past-its-bounds). Its terminals
+/// keep their records in `records`, flume host's own, where it is given, and
+/// otherwise read those of the host's flume host.
+pub fn core(calls: ChildCall, halt: Halt, records: Option<RecordsOf>) -> Result<Engine, String> {
     let config = HostConfig::of_host()?;
     let telemetry = crate::telemetry::held(config.telemetry.as_ref());
-    Ok(core_over(
-        &config::flume_state()?,
-        config,
-        host::recipient(),
-        BuiltIn::new(calls).with_halt(halt),
-    )?
-    .with_telemetry(telemetry))
+    let mut profiles = BuiltIn::new(calls).with_halt(halt);
+    if let Some(records) = records {
+        profiles = profiles.with_terminal_records(records);
+    }
+    Ok(
+        core_over(&config::flume_state()?, config, host::recipient(), profiles)?
+            .with_telemetry(telemetry),
+    )
 }
 
 /// The child call of a process with no runtime: weir-resident's `Direct`
@@ -713,7 +769,7 @@ pub fn core(calls: ChildCall, halt: Halt) -> Result<Engine, String> {
 pub fn direct(state: &Path) -> Result<ChildCall, String> {
     std::fs::create_dir_all(state)
         .and_then(|()| weir_resident::children::Direct::new(state))
-        .map(|direct| Arc::new(direct) as ChildCall)
+        .map(|direct| ChildCall::of(Arc::new(direct)))
         .map_err(|error| {
             format!(
                 "flume's child call on its state folder {} could not be made: {error}",
@@ -782,7 +838,7 @@ pub fn core_with(
     let named = config.terminal.as_deref();
     let own = match resolver.terminal(named.unwrap_or(terminal::printed::NAME)) {
         Some(own) => own,
-        None => terminal(named, state, login.as_deref())?,
+        None => terminal(named, state, &beside_flume_host(state), login.as_deref())?,
     };
     let halt = Halt::default();
     core_built(state, config, recipient, resolver, calls, halt, login, own)
@@ -999,23 +1055,81 @@ pub async fn drive_store(
     drive: &str,
     attached: Option<weir_resident::sync::Attached>,
     tasks: &weir_resident::tasks::Tasks,
+    live: Arc<flume_core::machine::words::LiveSecrets>,
+) -> Result<drive::livestore::LiveStoreDrive, String> {
+    opened(
+        folders,
+        drive,
+        drive::livestore::DRIVE,
+        attached,
+        tasks,
+        live,
+    )
+    .await
+}
+
+/// The computer's own store, `flume_host`, which holds the events of
+/// `flume-host-store` and the deliveries to the roles of this computer. No
+/// `host.toml` attaches it, so it has no backend and never syncs
+/// (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
+pub async fn host_store(
+    folders: &weir_resident::store::Folders,
+    tasks: &weir_resident::tasks::Tasks,
+    live: Arc<flume_core::machine::words::LiveSecrets>,
+) -> Result<drive::livestore::LiveStoreDrive, String> {
+    opened(
+        folders,
+        flume_seams::HOST_STORE,
+        drive::livestore::HOST,
+        None,
+        tasks,
+        live,
+    )
+    .await
+}
+
+/// The folders of this computer that flume knows as it opens a store, none of
+/// which an event may hold but in a field for a path: its user's home, and
+/// flume's data folder and state folder.
+fn known_folders(folders: &weir_resident::store::Folders) -> Vec<String> {
+    [&folders.data, &folders.state]
+        .into_iter()
+        .map(|folder| folder.to_string_lossy().into_owned())
+        .chain(std::env::var("HOME"))
+        .collect()
+}
+
+/// Opens the store of `drive`, which holds what `holds` says. Its commit
+/// refuses an event that holds a secret, or a path of this computer in a
+/// field that is for none
+/// (each-event-of-a-place-holds-its-own-facts).
+async fn opened(
+    folders: &weir_resident::store::Folders,
+    drive: &str,
+    holds: drive::livestore::Holds,
+    attached: Option<weir_resident::sync::Attached>,
+    tasks: &weir_resident::tasks::Tasks,
+    live: Arc<flume_core::machine::words::LiveSecrets>,
 ) -> Result<drive::livestore::LiveStoreDrive, String> {
     let mut opening = weir_resident::store::Opening::new(
         folders,
         flume_core::drive::STORE,
         drive,
-        drive::livestore::schema(),
-        drive::livestore::SPOKEN,
+        (holds.schema)(),
+        holds.spoken,
         weir_resident::store::Build::new(crate::version::REVISION, crate::version::BUILD),
     );
     opening.attached = attached;
+    opening.fields = (holds.fields)();
+    opening.fields.folders = known_folders(folders);
+    opening.fields.own = Some(Arc::new(drive::livestore::LiveStarts(live)));
     let open = weir_resident::store::open(opening, tasks.tracker(), tasks.token().child_token())
         .await
         .map_err(|error| error.to_string())?;
     Ok(drive::livestore::LiveStoreDrive::new(
         open,
         tokio::runtime::Handle::current(),
-        drive::livestore::SPOKEN.versions,
+        holds.versions,
     ))
 }
 
@@ -1024,12 +1138,20 @@ pub async fn drive_store(
 /// (code-outside-a-profile-names-no-tool).
 pub type OpenDrive = drive::livestore::LiveStoreDrive;
 
+/// The queues that give each place its turns.
+pub use drive::queues::PlaceQueues;
+
 /// weir-resident's wait on the moves with no answer in flume's store, as
 /// the drive store's profile gives it from `LiveStoreDrive::follow_moves`.
 /// So flume host's lead names no item of LiveStore
 /// (code-outside-a-profile-names-no-tool,
 /// a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute).
 pub use drive::livestore::MovesWait;
+
+/// weir-resident's wait on a store's shut alone, as the drive store's profile
+/// gives it from `LiveStoreDrive::follow_shut`. So flume host's lead names no
+/// item of LiveStore (code-outside-a-profile-names-no-tool).
+pub use drive::livestore::ShutWait;
 
 /// weir-resident's wait on the live controls that the host has not answered
 /// in flume's store, as the drive store's profile gives it from
@@ -1052,34 +1174,70 @@ pub fn hook_reads_input(event: &str) -> bool {
 }
 
 /// What the agent program's hook for `event` answers to `input`, in the
-/// agent that this process's environment names. The hook builds the core
-/// with `build` where it needs one. Outside an agent that flume started,
-/// only SessionStart's hook answers, with what waits on the session that
-/// the terminal names.
-pub fn hook(event: &str, input: &str, build: &dyn Fn() -> Result<Engine, String>) -> String {
-    agent::claude::hook::hook(
+/// agent that this process's environment names, and why flume host did not
+/// answer the hook, where it did not. What the hook has to say it leaves as
+/// a message in the place's own folder ([`crate::messages`]). What it needs
+/// of the core `asks` gives, as [`hook_answered`] does. Outside an agent
+/// that flume started, only SessionStart's hook answers, with what waits on
+/// the session that the terminal names.
+pub fn hook(
+    event: &str,
+    input: &str,
+    asks: &dyn Fn() -> Result<String, String>,
+) -> (String, Option<String>) {
+    let start = agent::claude::hook::Start::of_process();
+    let text = agent::claude::hook::hook_asking(event, input, &start, asks);
+    (text, start.why_unanswered())
+}
+
+/// What the hook for `event` with `input` needs of the core that `build`
+/// gives, for the caller whose command runs on this thread
+/// ([`crate::commands::asked::var`]). It writes nothing.
+pub fn hook_answered(
+    event: &str,
+    input: &str,
+    build: &dyn Fn() -> Result<Engine, String>,
+) -> Result<String, String> {
+    let env = crate::commands::asked::names()
+        .into_iter()
+        .filter_map(|name| Some((name.to_string(), crate::commands::asked::var(name)?)))
+        .collect();
+    agent::claude::hook::answered(
         event,
         input,
-        &agent::claude::hook::Start::of_process(),
+        &agent::claude::hook::Start::of(env, None),
         build,
     )
 }
 
-/// The started ack of the agent that this process's environment names.
-/// The ack carries the agent's session, transcript, source and plugin
-/// version, and measures the transcript's length. flume takes the ack only
-/// where the start's record matches it. Where the start resumes a session,
-/// the match includes that session
+/// Writes what a hook of the start `agent` said in the message `id` to the
+/// record in the place's own `folder`, as its program's profile keeps it.
+/// Whether the core is to take the account's reading from the record now.
+pub fn take_said(
+    folder: &str,
+    agent: &str,
+    id: &str,
+    said: &serde_json::Value,
+) -> Result<bool, crate::messages::Untaken> {
+    agent::claude::hook::take(folder, agent, id, said)
+}
+
+/// The started ack of the agent that this process's environment names, and
+/// why flume host did not hear of it, where it did not. The ack carries the
+/// agent's session, transcript, source and plugin version, and measures the
+/// transcript's length. It is left for flume host only where the start's
+/// record matches it. Where the start resumes a session, the match includes
+/// that session
 /// (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
 pub fn ack_started(
     session: &str,
     transcript: &str,
     source: &str,
     plugin_version: &str,
-    build: &dyn Fn() -> Result<Engine, String>,
-) -> Result<String, String> {
-    agent::claude::hook::ack_started(
-        &agent::claude::hook::Start::of_process(),
+) -> (Result<String, String>, Option<String>) {
+    let start = agent::claude::hook::Start::of_process();
+    let acked = agent::claude::hook::ack_started(
+        &start,
         &agent::claude::record::Started {
             session_id: session.into(),
             transcript_path: transcript.into(),
@@ -1087,31 +1245,23 @@ pub fn ack_started(
             plugin_version: plugin_version.into(),
             from: 0,
         },
-        build,
-    )
+    );
+    (acked, start.why_unanswered())
 }
 
 /// The received ack of the agent that this process's environment names,
-/// with the digest of the submitted prompt
+/// with the digest of the submitted prompt, and why flume host did not hear
+/// of it, where it did not
 /// (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
-/// At the start's first prompt, flume refuses the ack where the session's
+/// At the start's first prompt, the ack is refused where the session's
 /// mode, in its program's word, differs from the start's recorded mode
 /// (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word,
 /// an-agents-mode-is-one-of-flumes-four-or-its-programs-own-mapped-exactly).
-pub fn ack_received(
-    digest: &str,
-    mode: Option<&str>,
-    build: &dyn Fn() -> Result<Engine, String>,
-) -> Result<String, String> {
-    agent::claude::hook::ack_received(
-        &agent::claude::hook::Start::of_process(),
-        digest,
-        mode,
-        "",
-        "",
-        build,
-    )
-    .map_err(agent::claude::hook::Unacked::words)
+pub fn ack_received(digest: &str, mode: Option<&str>) -> (Result<String, String>, Option<String>) {
+    let start = agent::claude::hook::Start::of_process();
+    let acked = agent::claude::hook::ack_received(&start, digest, mode, "", "")
+        .map_err(agent::claude::hook::Unacked::words);
+    (acked, start.why_unanswered())
 }
 
 #[cfg(test)]

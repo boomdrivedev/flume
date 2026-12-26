@@ -19,11 +19,15 @@
 //! - Version 7: a launch's offer with its parameters.
 //! - Version 8: a run's start, which says whether it runs an agent or a
 //!   command.
-//! - Version 9: a delivery's four events in weir's one form, and a member's
-//!   signed claim of a move.
+//! - Version 9: a delivery's four events in weir's one form, a member's
+//!   signed claim of a move, an offer that names a saved commit, and a merge
+//!   that a caller asks for.
+//! - Version 10: every fact of a place, each event naming its place, its
+//!   lease, its cause and its time.
 //!
 //! flume makes no event of versions 6, 7 and 9, and does nothing of one.
-//! This crate also says what the events mean.
+//! [`host`] holds the events of the computer's own store, which never leave
+//! it. This crate also says what the events mean.
 
 // The Rust that `cargo run -p flume-events --example schema-generated --
 // --write` writes from the pinned copy. events:schema-generated checks it
@@ -32,8 +36,19 @@
 #[path = "generated/mod.rs"]
 mod generated;
 
-pub use generated::{check, v1, v2, v3, v4, v5, v6, v7, v8, v9, Event, NAMES, VERSIONS};
+pub use generated::{
+    check, v1, v10, v2, v3, v4, v5, v6, v7, v8, v9, Event, NAMES, SKIPPABLE, VERSIONS,
+};
 pub use weir_instance::{Failure, Refused};
+
+/// The events of the computer's own store, in the Rust that weir's generator
+/// writes from `stores/flume-host-store/` of the published schemas. They say
+/// what is so on this computer alone, such as a path, a pane or a process, and
+/// the store that holds them has no way to sync
+/// (a-hosts-own-bookkeeping-stays-apart-from-every-drive).
+#[rustfmt::skip]
+#[path = "generated-host/mod.rs"]
+pub mod host;
 
 /// The version of flume's store that holds a delivery's four events,
 /// `Delivery`, `Handover`, `Confirmation` and `Known`, as flume makes

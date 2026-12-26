@@ -70,7 +70,9 @@ pub(crate) struct PoolRoom {
 /// readings where it has both, why the host's reading its `usage` names
 /// was not read, none where it names none or it was read, with the host's
 /// clock and its pool's threshold, [`THRESHOLD`] where the pool states
-/// none, the queue read it at.
+/// none, the queue read it at, and why its own document could not be read,
+/// none where it was
+/// (a-document-flume-cannot-read-is-never-taken-as-absent-or-written-over).
 #[derive(Clone, Debug)]
 pub(crate) struct AccountRoom {
     pub account: Account,
@@ -78,6 +80,7 @@ pub(crate) struct AccountRoom {
     pub spent: Option<Seconds>,
     pub spent_unread: Option<String>,
     pub spent_window: Option<SpentWindow>,
+    pub unread: Option<String>,
     pub reading: Reading,
     pub older: Option<AccountReading>,
     pub usage_unread: Option<String>,
@@ -364,8 +367,14 @@ impl AccountRoom {
     /// is, from which agent and session, or from the host's reading,
     /// whether it is fresh, and each window with its use now, whether its
     /// reset has passed and whether it holds the account past its
-    /// threshold, as the choice reads it; or why it has none.
+    /// threshold, as the choice reads it; or why it has none, or why its
+    /// document could not be read.
     pub fn reading_status(&self) -> Option<ReadingStatus> {
+        if let Some(why) = &self.unread {
+            return Some(ReadingStatus::Unread {
+                unread: format!("it takes no start: {why}"),
+            });
+        }
         let (reading, host) = match &self.reading {
             Reading::None(why) => {
                 return Some(ReadingStatus::Unread {
@@ -404,8 +413,12 @@ impl AccountRoom {
     }
 
     /// Why the account cannot take a start now, none where it can: spent,
-    /// past its threshold, or at its own bound.
+    /// past its threshold, or at its own bound. One whose document could
+    /// not be read has no room known, and reads as at its bound.
     pub fn short(&self) -> Option<MoveWhy> {
+        if self.unread.is_some() {
+            return Some(MoveWhy::Full);
+        }
         if self.spent.is_some() {
             return Some(MoveWhy::Spent);
         }
@@ -429,7 +442,7 @@ impl AccountRoom {
     /// start now, with why, `carried` as a stage's move after its agent
     /// stopped at the usage limit gives it, and, off an account past its
     /// threshold, the window that holds it and when that window stops
-    /// holding it; none where it can take a start.
+    /// holding it, and off a spent one when it has room again; none where it can take a start.
     pub fn move_off(
         &self,
         on: MoveOn,
@@ -442,8 +455,10 @@ impl AccountRoom {
             MoveWhy::Threshold => self.past(),
             MoveWhy::Spent | MoveWhy::Full => None,
         };
-        let (window, until) =
-            past.map_or((None, None), |past| (Some(past.window), Some(past.until)));
+        let (window, until) = match past {
+            Some(past) => (Some(past.window), Some(past.until)),
+            None => (None, self.spent.filter(|_| why == MoveWhy::Spent)),
+        };
         Some(AccountMove {
             on,
             from: self.account.name.clone(),
@@ -571,12 +586,6 @@ impl PoolRoom {
                 .map(|room| room.held_at(threshold))
                 .collect(),
         }
-    }
-
-    pub fn account_mut(&mut self, name: &str) -> Option<&mut AccountRoom> {
-        self.accounts
-            .iter_mut()
-            .find(|room| room.account.name == name)
     }
 }
 
@@ -1192,6 +1201,7 @@ mod tests {
             spent: spent_until,
             spent_unread: None,
             spent_window: None,
+            unread: None,
             reading,
             older: None,
             usage_unread: None,

@@ -53,10 +53,10 @@ pub fn is_message_key(key: &str) -> bool {
     key.starts_with("message/")
 }
 
-/// A message's words as its delivery holds them: a first line naming who
-/// sent it, `<from> messages <address>:`, or `A message to <address>:`
-/// when the sending command reads no one, then the words as given on the
-/// lines after it.
+/// A message's words as a reader is shown them: a first line naming who sent
+/// it, `<from> messages <address>:`, or `A message to <address>:` when the
+/// sending command reads no one, then the words as given on the lines after
+/// it.
 pub fn message_words(address: &str, from: Option<&str>, words: &str) -> String {
     let first = match from {
         Some(from) => format!("{from} messages {address}:"),
@@ -65,14 +65,38 @@ pub fn message_words(address: &str, from: Option<&str>, words: &str) -> String {
     format!("{first}\n{words}")
 }
 
+/// A message's words as its delivery holds them: who sent it on a first line,
+/// `<from> messages:`, since a delivery has no field for the sender, or
+/// `A message:`, then the words as given. The address stands in the
+/// delivery's key and among its readers, and not here.
+pub fn stored_words(from: Option<&str>, words: &str) -> String {
+    match from {
+        Some(from) => format!("{from}{SENDS}\n{words}"),
+        None => format!("A message:\n{words}"),
+    }
+}
+
+/// What follows the sender on a stored message's first line.
+const SENDS: &str = " messages:";
+
+/// The message that the delivery under `key` holds as `message`, as a reader
+/// is shown it; an end's as it is recorded.
+pub fn shown(key: &str, message: &str) -> String {
+    let of = key.strip_prefix("message/");
+    match of.and_then(|of| of.rsplit_once('/')) {
+        Some((address, _)) => {
+            let (from, words) = sent(message);
+            message_words(address, from.as_deref(), &words)
+        }
+        None => message.to_string(),
+    }
+}
+
 /// Who sent a message, when its first line names one, and its words, as
 /// its delivery's message holds them.
 pub fn sent(message: &str) -> (Option<String>, String) {
     let (first, words) = message.split_once('\n').unwrap_or((message, ""));
-    let from = first
-        .strip_suffix(':')
-        .and_then(|first| first.rsplit_once(" messages "))
-        .map(|(from, _)| from.to_string());
+    let from = first.strip_suffix(SENDS).map(str::to_string);
     (from, words.to_string())
 }
 
@@ -153,8 +177,7 @@ impl Engine {
     /// where the place is a role's, so what waits for the role is in one
     /// inbox, and otherwise the place's own, which the token its launch
     /// drew keeps apart from every other launch of its name; none for a
-    /// base place, which runs no agent, or for a place an earlier flume
-    /// launched with no token
+    /// base place, which runs no agent
     /// (each-message-is-an-entry-of-flumes-log-and-its-agent-gets-a-notice).
     pub(crate) fn address_of(held: &HeldState) -> Option<String> {
         if held.role.is_some() {
@@ -322,7 +345,7 @@ impl Engine {
         let channel = self
             .agent(&start.program)
             .is_some_and(|agent| agent.parts().builds(Part::Notice));
-        if !channel && held.declared(index).conversation {
+        if !channel && held.declared(index).talk() {
             return MessageWaits::NextSession;
         }
         if let Some(at) = next {
@@ -402,6 +425,10 @@ impl Engine {
     /// answered at once with the delivery's key, the address and what the
     /// act found of it.
     pub fn message_address(&self, address: &str, words: &str, answering: &Answering) -> Answer {
+        let what = format!("the message to {address}");
+        if let Some(refused) = self.refused_token(&what, words) {
+            return refused;
+        }
         if let Some(key) = &answering.key {
             return Answer::refused(format!(
                 "{address} is a role's address, and an answer naming {key} goes to the place that \
@@ -610,7 +637,7 @@ impl Engine {
             )));
         }
         let store = self.read_store(HOST_STORE).map_err(|why| refused(&why))?;
-        let message = message_words(address, from, words);
+        let message = stored_words(from, words);
         let at = time(self.host.now());
         match weir_delivery::record(
             &store.events,
@@ -661,17 +688,26 @@ mod tests {
             "message/east/planner/0a1b2c3d"
         );
         assert!(is_message_key("message/east/planner/0a1b2c3d"));
+        let stored = stored_words(Some("ops"), "the nightly job failed\nand more");
+        assert!(!stored.contains("east/planner"), "{stored}");
         assert_eq!(
-            sent("ops messages east/planner:\nthe nightly job failed\nand more"),
+            shown("message/east/planner/0a1b2c3d", &stored),
+            "ops messages east/planner:\nthe nightly job failed\nand more"
+        );
+        assert_eq!(
+            shown("message/east/planner/0a1b2c3d", &stored_words(None, "look")),
+            "A message to east/planner:\nlook"
+        );
+        let end = "flume: fix--one code delivered";
+        assert_eq!(shown("fix--one/0a1b2c3d/over/done", end), end);
+        assert_eq!(
+            sent(&stored),
             (
                 Some("ops".to_string()),
                 "the nightly job failed\nand more".to_string()
             )
         );
-        assert_eq!(
-            sent("A message to east/planner:\nlook"),
-            (None, "look".to_string())
-        );
+        assert_eq!(sent("A message:\nlook"), (None, "look".to_string()));
         assert!(!is_message_key("fix--one/0a1b2c3d/stage/code/1/delivered"));
     }
 }

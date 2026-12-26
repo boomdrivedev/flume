@@ -493,7 +493,7 @@ impl AgentHarness for Harness {
 
     fn try_push(&self, identity: &Identity) {
         self.record(identity)
-            .refuse("git push: git push origin HEAD")
+            .refuse("an id", "git push: git push origin HEAD")
             .expect("the refusal");
     }
 
@@ -1345,7 +1345,8 @@ fn survey_under(name: &str, config: &str, files: &[(&str, Value)]) -> (Repositor
                 ("PATH", &path),
                 ("LANG", "C"),
             ],
-        ),
+        )
+        .with_terminal_records(flume_fakes::FakeTerminalRecords::of_each()),
     )
     .expect("the core")
     // No flume host runs, so the core reaches a fake of flume's store.

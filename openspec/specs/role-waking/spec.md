@@ -42,30 +42,6 @@ source declares a role (132, 191, 193, C.7).
 - **WHEN** the scratch host's `config.toml` gives `[roles."east/planner"]`
 - **THEN** every command of flume's says the host's configuration is unreadable, naming `[roles]` and that a source declares a role
 
-### Requirement: A role's run is a place named per address
-
-A role's run SHALL be a place of its declared kind and repository,
-named by the entry's `name`, else `<stream>-<role>`, its agent's
-session named by the address, so at most one run of an address is live
-at once and two streams' runs of one role are two places. A run an
-earlier flume named by the role alone SHALL be found by its role (3,
-132, 193).
-
-#### Scenario: The run's session
-
-- **WHEN** a wake launches `east/planner`'s run, whose entry names no name, and its first stage starts
-- **THEN** the place is `turn--east-planner`, the fake terminal opens the agent under the session name `east/planner`, and status names the place's role address
-
-#### Scenario: Two streams' planners from one declaration
-
-- **WHEN** ends come at once for `east/planner` and `west/planner`, which `acme`'s one roles file declares in one repository and the kind `turn`, named `east` and `west`
-- **THEN** two places are launched, `turn--east` and `turn--west`, and each run's `flume inbox` gives its own address's ends (S99)
-
-#### Scenario: A run an earlier flume named
-
-- **WHEN** a run of `east/planner` stands as `turn--planner`, made by an earlier flume, and an end comes for the address
-- **THEN** no run is launched, and the end is delivered into that run's pane
-
 ### Requirement: A delivery pending for an address with no run wakes the role
 
 A settle that finds an end or a message unread at an address with no run live or waiting for room SHALL launch the address's run, inside that settle, and a message's own act SHALL do the same; a run that is live SHALL get one notice for all that waits; a delivery a run read and did not confirm SHALL wake no run again (43, 132, 214, core.13, core.28).
@@ -565,3 +541,26 @@ nothing. Named by `--recipient`, each SHALL act as the address named
 
 - **WHEN** a construct ended short needing an answer, its place's recipient `east/planner`, and a retry naming its key and words runs in the pane of `east-planner`, which stands for `east/planner` and `east/ops`
 - **THEN** the retry is taken, and status gives the end answered with no one named as its giver (42, 49)
+
+### Requirement: The run of a role is a place named per address
+
+A role's run SHALL be a place of its declared kind and repository,
+named by the entry's `name`, else `<stream>-<role>`, its agent's
+session named by the address, so at most one run of an address is live
+at once and two streams' runs of one role are two places. A run
+SHALL be found by its role, whatever name its place has (3, 132, 193).
+
+#### Scenario: The run's session
+
+- **WHEN** a wake launches `east/planner`'s run, whose entry names no name, and its first stage starts
+- **THEN** the place is `turn--east-planner`, the fake terminal opens the agent under the session name `east/planner`, and status names the place's role address
+
+#### Scenario: Two streams' planners from one declaration
+
+- **WHEN** ends come at once for `east/planner` and `west/planner`, which `acme`'s one roles file declares in one repository and the kind `turn`, named `east` and `west`
+- **THEN** two places are launched, `turn--east` and `turn--west`, and each run's `flume inbox` gives its own address's ends (S99)
+
+#### Scenario: A run under its entry's earlier name
+
+- **WHEN** a run of `east/planner` stands as `turn--planner`, launched while the role's entry named it `planner`, the entry then names no name, and an end comes for the address
+- **THEN** no run is launched, and the end is delivered into that run's pane

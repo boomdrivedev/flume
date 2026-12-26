@@ -1,6 +1,6 @@
 ---
 title: New to flume
-description: What flume is, and the words the rest of the site uses for it, a launch, a kind, a stage, a place, a hold and the host's queue.
+description: What flume is, and the words the rest of the site uses for it, a launch, a kind, a stage, a place, an end and the host's queue.
 sidebar:
   order: -3
 ---
@@ -67,16 +67,16 @@ agent says it started, and counts it sent only when the agent says it
 received it: Claude Code's own hooks tell flume both.
 [The Claude Code plugin](/guides/claude-code/) says how.
 
-## Holds, ends and who is told
+## Waits, ends and who is told
 
 flume runs a kind through on its own: a stage's delivery starts the
-next stage, and the last stage's delivery submits the place. A **hold**
-stops that at a stage or at the submission, with your words saying what
-it waits for, until you retry it. Each **end** of a stage, a
+next stage, and the last stage's delivery submits the place. It
+waits on you where a stage's agent asks a question, where something
+fails, or where the kind says a stage waits for your retry. Each **end** of a stage, a
 submission's outcome and a stall goes once to each **recipient** of the
 place, and stays pending until it is delivered.
-[Callers, holds and ends](/guides/callers-and-holds/) covers who
-answers a place, holds, `flume wait`, `flume inbox` and stalls, and
+[Callers, waits and ends](/guides/callers-and-waits/) covers who
+answers a place, `flume wait`, `flume inbox` and stalls, and
 [roles and wake](/guides/roles-and-wake/) covers a recipient that
 is a role of a stream rather than a session.
 
@@ -91,8 +91,8 @@ Every launch is taken, and none is refused for want of room. A host
 with no bound has no queue. The [configuration reference](/reference/configuration/)
 lists the setting.
 
-flume runs no process of its own between commands. A **settle** moves
-places on: it reads each stage's deliverable, starts the next stage,
+One process, `flume host`, runs flume's work on a host, and each command
+asks it. A **settle** moves places on: it reads each stage's deliverable, starts the next stage,
 submits, reads the merge queue's outcome, delivers ends and tidies.
 Under herdr, flume's plugin runs `flume settle` whenever an agent
 changes state; without it, each command of flume's that acts settles

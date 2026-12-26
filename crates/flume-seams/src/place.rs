@@ -153,6 +153,19 @@ pub trait Place: Send + Sync {
     /// why it cannot say.
     fn location(&self, repository: &str, place: &str) -> Result<String, String>;
 
+    /// Whether anything stands at `location`, whoever put it there. A launch
+    /// is refused before it is recorded where something does, so what stands
+    /// there later is its own.
+    fn stands(&self, location: &str) -> bool;
+
+    /// Where a make of `place` was cut off in the middle and what it left
+    /// still stands at its location: that, and what a person runs to clear it,
+    /// in words. None for anything else that stands there, which can be
+    /// somebody's work, and where nothing does.
+    fn cut_off(&self, _place: &PlaceRef) -> Option<String> {
+        None
+    }
+
     /// A worktree at `location` on a new branch at `revision`.
     fn make(
         &self,
@@ -162,8 +175,8 @@ pub trait Place: Send + Sync {
         location: &str,
     ) -> MakeOutcome;
 
-    /// A worktree at `location` on the branch `branch`, which stands at
-    /// `head`, with no hook run and no branch cut, moved or removed. It is
+    /// A worktree at `location` on the branch `branch`, whoever made it,
+    /// which stands at `head`, with no hook run and no branch cut, moved or removed. It is
     /// refused naming the branch's head where the branch stands at another,
     /// or none where it stands not, and refused where something stands at
     /// the location; a take-up that fails leaves nothing of its own at the
@@ -196,6 +209,13 @@ pub trait Place: Send + Sync {
         base: &str,
         ended_at: Option<&Revision>,
     ) -> BranchRemoved;
+
+    /// The head of `branch` where [`Place::remove_branch`], given no commit
+    /// that its work ended at, would keep it: by the same judgement, with
+    /// nothing moved or removed. None where the base holds each change of
+    /// the branch, and where no such branch stands. Where the judgement
+    /// cannot be made, the branch is kept, so its head is given.
+    fn unmerged_head(&self, repository: &str, branch: &str, base: &str) -> Option<Revision>;
 
     /// A standing role's checkouts made under `location`, each at
     /// `<location>/<folder>` detached at its revision on no branch, with

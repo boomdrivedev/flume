@@ -152,6 +152,11 @@ pub fn scenarios<H: PlaceHarness>() -> Vec<Scenario<H>> {
             run: remove_branch_at_the_commit_ended_at::<H>,
         },
         Scenario {
+            name: "place: unmerged-head gives a branch's head where its base lacks a change of it, and none once the base holds the change or the branch is gone, and moves nothing",
+            cites: &["82", "67"],
+            run: unmerged_head_judges_as_remove_branch::<H>,
+        },
+        Scenario {
             name: "place: a standing role's checkouts are made under the location, each detached at its revision on no branch",
             cites: &["78", "80", "193"],
             run: checkouts_made_under_the_location::<H>,
@@ -498,7 +503,12 @@ fn make_refuses_an_existing_branch<H: PlaceHarness>(harness: &H) -> Outcome {
 fn make_refuses_an_existing_location<H: PlaceHarness>(harness: &H) -> Outcome {
     let (repository, _, revision) = harness.repository();
     let location = location(harness, &repository, "occupied")?;
+    ensure!(!harness.seam().stands(&location), "a free location stands");
     harness.occupy(&location);
+    ensure!(
+        harness.seam().stands(&location),
+        "what stands reads as free"
+    );
     let outcome = harness
         .seam()
         .make(&repository, &revision, "fix/occupied", &location);
@@ -660,6 +670,43 @@ fn remove_branch_judges_by_change<H: PlaceHarness>(harness: &H) -> Outcome {
         BranchRemoved::Gone,
         "a branch removed already"
     );
+    Ok(())
+}
+
+/// seam-contracts' "Unmerged-head over each place profile": the judgement
+/// is remove-branch's own, read before the branch's place goes and after,
+/// and the branch stands as it stood
+/// (a-branch-goes-only-when-its-base-holds-each-change-of-it).
+fn unmerged_head_judges_as_remove_branch<H: PlaceHarness>(harness: &H) -> Outcome {
+    let (place, _) = made(harness, "kept")?;
+    let (repository, branch, base) = (&place.repository, &place.branch, &place.base);
+    let read = || harness.seam().unmerged_head(repository, branch, base);
+    ensure_eq!(read(), None, "a branch with no commit of its own");
+    let commit = harness.commit(&place);
+    ensure_eq!(read(), Some(commit.clone()), "a branch the base lacks");
+    ensure!(
+        matches!(harness.seam().read(&place), PlaceRead::Live { .. }),
+        "the reading touched the place"
+    );
+    ensure_eq!(harness.seam().remove(&place), Removed::Removed, "remove");
+    ensure_eq!(read(), Some(commit.clone()), "a branch with no worktree");
+    ensure_eq!(
+        harness.head(repository, branch),
+        Some(commit.clone()),
+        "the branch's head after its readings"
+    );
+    harness.apply_to_base(repository, base, &commit);
+    ensure_eq!(read(), None, "a branch whose change its base holds");
+    ensure!(
+        harness.head(repository, branch).is_some(),
+        "the reading removed the branch"
+    );
+    ensure_eq!(
+        harness.seam().remove_branch(repository, branch, base, None),
+        BranchRemoved::Removed,
+        "remove-branch of the branch read as merged"
+    );
+    ensure_eq!(read(), None, "a branch that stands not");
     Ok(())
 }
 

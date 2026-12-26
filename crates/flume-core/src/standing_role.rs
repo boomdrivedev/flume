@@ -25,14 +25,15 @@
 //! in a checkout. `standing.rs` keeps its own meaning, a standing agent
 //! flume did not open.
 
+use crate::machine::asks::charts::{CheckoutsMoved, RoleMade};
 use crate::prompt::asks;
-use crate::{Bound, Engine, Step};
+use crate::{Bound, Engine};
 use flume_seams::*;
 
 /// Whether `kind` is a standing role's kind: one stage, a conversation
 /// its kind hibernates.
 pub(crate) fn standing_role(kind: &Kind) -> bool {
-    matches!(kind.stages.as_slice(), [stage] if stage.conversation && stage.hibernates)
+    matches!(kind.stages.as_slice(), [stage] if stage.talk() && stage.hibernates)
 }
 
 /// The parts of a stage's prompt nothing fills for a place with no
@@ -118,8 +119,8 @@ impl Engine {
                 let unread = |why: String| {
                     format!("the standing role {address}'s repository {repository} {why}")
                 };
-                let base = self.launch_default_branch(repository).map_err(|reason| {
-                    unread(format!("has no default branch git names: {reason}"))
+                let base = self.launch_default_branch(repository).map_err(|unmade| {
+                    unread(format!("has no default branch git names: {}", unmade.words))
                 })?;
                 let binding = match kinds.read_binding(repository) {
                     BindingRead::Read { binding } => binding,
@@ -139,10 +140,13 @@ impl Engine {
                         merge_queue.as_deref(),
                         crate::launch::Resolving::Offered,
                     )
-                    .map_err(|reason| unread(format!("could not be read: {reason}")))?;
+                    .map_err(|of| unread(format!("could not be read: {}", of.words)))?;
                 Ok(CheckoutHeld {
                     repository: repository.clone(),
-                    address: self.repository_name(repository).address,
+                    address: self
+                        .repository_name(repository)
+                        .address
+                        .and_then(crate::address::recorded),
                     folder: checkout_folder(repository),
                     base,
                     binding,
@@ -171,7 +175,7 @@ impl Engine {
         let made = seam.make_checkouts(location, &checkouts(&held.place));
         let refused = match made {
             MakeOutcome::Made => None,
-            MakeOutcome::LocationExists => Some(format!("something already stands at {location}")),
+            MakeOutcome::LocationExists => Some(crate::launch::already_stands(seam, &held.place)),
             MakeOutcome::BranchExists => Some(format!(
                 "the checkouts at {location} could not be made: the place seam named a branch, and \
                  a standing role's checkouts are on none"
@@ -181,21 +185,13 @@ impl Engine {
             )),
         };
         if let Some(reason) = refused {
-            return Err(self.refuse_launch(id, reason));
+            return Err(self.refuse_launch(held, reason));
         }
-        let first = &held.place.kind.stages[0];
-        if held.hold_on(&first.name).is_some() || first.waits {
-            self.update(id, |held| {
-                held.stages[0].state = StageState::OnHold;
-                Step::Write(())
-            });
-        } else {
-            self.start_stage(id, 0, None);
+        self.stands_made(id)?;
+        self.start_stage(id, 0, None);
+        if let Err(why) = self.making_written(id, RoleMade) {
+            self.log(&why);
         }
-        self.update(id, |held| {
-            held.phase = Phase::Live;
-            Step::Write(())
-        });
         self.store
             .read(id)
             .map(|read| read.state.into_owned())
@@ -249,6 +245,7 @@ impl Engine {
                             bound.merge_queue.as_deref(),
                             HeadFor::Move,
                         )
+                        .map_err(|unread| unread.words)
                     })
                     .map_err(|reason| unmoved(None, reason))?;
                 match seam.move_checkout(&checkout.place_ref(&place.location), &tip) {
@@ -264,20 +261,7 @@ impl Engine {
                 }
             })
             .collect();
-        self.update(id, |held| {
-            for (checkout, outcome) in held.place.checkouts.iter_mut().zip(&outcomes) {
-                match outcome {
-                    Ok((revision, from)) => {
-                        checkout.revision = revision.clone();
-                        checkout.base_from = Some(*from);
-                        checkout.moved_at = Some(now);
-                        checkout.unmoved = None;
-                    }
-                    Err(unmoved) => checkout.unmoved = Some(unmoved.clone()),
-                }
-            }
-            Step::Write(())
-        });
+        self.ask(id, CheckoutsMoved { at: now, outcomes });
     }
 }
 

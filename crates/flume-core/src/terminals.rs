@@ -15,6 +15,7 @@
 //! its tidy to each terminal its starts recorded.
 
 use crate::Engine;
+use flume_seams::limits::{Address, List};
 use flume_seams::*;
 use std::sync::Arc;
 
@@ -237,9 +238,8 @@ impl AgentOn<'_> {
 
 impl Engine {
     /// The terminal the start's agent opened in: the profile it recorded
-    /// through the resolver, the host's own where it records none, as a
-    /// start written before does; or why none answers for it, a profile
-    /// the resolver no longer carries.
+    /// through the resolver, the host's own where it records none; or why
+    /// none answers for it, a profile the resolver no longer carries.
     pub(crate) fn terminal_of(&self, start: &StartHeld) -> Result<Arc<dyn Terminal>, String> {
         let Some(held) = &start.terminal else {
             return Ok(self.terminal.clone());
@@ -409,11 +409,63 @@ impl Engine {
     }
 
     /// The calling command's session, as the first terminal the host
-    /// binds that names one names it.
-    pub fn caller_session(&self) -> Option<String> {
-        self.host_terminals()
-            .iter()
-            .find_map(|bound| bound.terminal.session())
+    /// binds that names one names it. Or why what it stands for could not
+    /// be kept.
+    pub fn caller_session(&self) -> Result<Option<String>, String> {
+        for bound in self.host_terminals() {
+            if let Some(session) = bound.terminal.session()? {
+                return Ok(Some(session));
+            }
+        }
+        Ok(None)
+    }
+
+    /// `named`, a session as a person types it or a setting gives it, by
+    /// the one address that flume keeps, compares and delivers to, as the
+    /// first terminal that knows its form gives it; `named` itself where
+    /// none does. Or why what the address stands for could not be kept.
+    pub fn addressed(&self, named: &str) -> Result<String, String> {
+        for profile in self.resolver.terminal_profiles() {
+            let Some(terminal) = self.resolver.terminal(&profile) else {
+                continue;
+            };
+            if let Some(address) = terminal.address(named)? {
+                return Ok(address);
+            }
+        }
+        Ok(named.to_string())
+    }
+
+    /// Why no event could hold what the stream `name`, declared as `stream`, is
+    /// named by, the host's pool among it where it gives none of its own.
+    pub(crate) fn stream_unfit(&self, name: &str, stream: &Stream) -> Option<String> {
+        let pool = self.host.pool_for(name).map(|pool| pool.name);
+        crate::room::unfit_of(name, stream, pool.as_deref())
+    }
+
+    /// The recipients `named`, as a launch's caller gives them, each by its
+    /// address and once. Or why an event could not hold one, or them all.
+    pub(crate) fn recipients_named(&self, named: &[String]) -> Result<Vec<String>, String> {
+        const FIELD: &str = "--recipient";
+        let mut addresses: Vec<String> = vec![];
+        for recipient in named {
+            let address = Address::asked(FIELD, &self.addressed(recipient)?)?.to_string();
+            // One session may be named by its address and by its socket.
+            if !addresses.contains(&address) {
+                addresses.push(address);
+            }
+        }
+        List::whole(FIELD, addresses).map(List::into_vec)
+    }
+
+    /// The recipient that the command's environment names, by its address;
+    /// none where it names none. Or why an event could not hold it.
+    pub(crate) fn recipient_set(&self) -> Result<Option<String>, String> {
+        let Some(named) = self.host.recipient() else {
+            return Ok(None);
+        };
+        let address = Address::asked("$FLUME_RECIPIENT", &self.addressed(&named)?)?;
+        Ok(Some(address.to_string()))
     }
 
     /// The terminal that holds the recipient's session named `recipient`,

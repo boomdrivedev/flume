@@ -85,12 +85,12 @@ push or a rebase (22, 28, 71, 140, 157, C.2).
 #### Scenario: The kinds built in
 
 - **WHEN** flume's own kinds are read
-- **THEN** they are fix@1 and fix@2 on `fix/`, chore@1 and chore@2 on `chore/`, and change@1 to change@13 on `change/`, change@1 to change@5 each with construct, code and verify, change@2's code repeating per task group and the others' not, the stages of change@4, change@5, chore@2 and fix@2 each giving its one agent the mode `full` and no other simple version's stages giving one, all landing, each simple version's last stage's `on_fail` `code`, and change@6 to change@13 the statechart kinds of propose, apply and verify
+- **THEN** they are fix@1 and fix@2 on `fix/`, chore@1 and chore@2 on `chore/`, and change@1 to change@14 on `change/`, change@1 to change@5 each with construct, code and verify, change@2's code repeating per task group and the others' not, the stages of change@4, change@5, chore@2 and fix@2 each giving its one agent the mode `full` and no other simple version's stages giving one, all landing, each simple version's last stage's `on_fail` `code`, and change@6 to change@14 the statechart kinds of propose, apply and verify
 
 #### Scenario: Each version's prompts are its own
 
 - **WHEN** flume's own declarations are read
-- **THEN** each version's prompts are read from its own directory, change@1's code prompt is the one flume held before change@2, change@2's construct and verify are change@1's, change@3's three prompts are none of change@1's or change@2's, change@4's, chore@2's and fix@2's are as their versions' before them with the one way to ask, change@5's three, change@6's three and change@7's three are none of an earlier version's, change@8's propose is change@7's and its apply and verify are change@7's with one paragraph added, change@9's verify is change@8's and its propose and apply are change@8's with one paragraph added, change@10's propose and verify are change@9's and its apply is change@9's with one paragraph added, change@11's verify is change@10's, its apply change@10's with no `partial:` line, and its propose change@10's with one paragraph added, change@12's propose and apply are change@11's and its verify is change@11's with one paragraph added, and change@13's three are change@12's (156, 157)
+- **THEN** each version's prompts are read from its own directory, change@1's code prompt is the one flume held before change@2, change@2's construct and verify are change@1's, change@3's three prompts are none of change@1's or change@2's, change@4's, chore@2's and fix@2's are as their versions' before them with the one way to ask, change@5's three, change@6's three and change@7's three are none of an earlier version's, change@8's propose is change@7's and its apply and verify are change@7's with one paragraph added, change@9's verify is change@8's and its propose and apply are change@8's with one paragraph added, change@10's propose and verify are change@9's and its apply is change@9's with one paragraph added, change@11's verify is change@10's, its apply change@10's with no `partial:` line, and its propose change@10's with one paragraph added, change@12's propose and apply are change@11's and its verify is change@11's with one paragraph added, change@13's three are change@12's, and change@14's three are change@13's with its commits' words and one paragraph added (156, 157)
 
 #### Scenario: No prompt asks to submit
 
@@ -404,12 +404,7 @@ as, and ignored (4, 23, 84; weir 57; weir record 0005; core.4).
 
 ### Requirement: A base place's launch resolves the landing fix the profile reads
 
-A base place launched under a kind the kinds profile read SHALL resolve
-the landing fix its kind names as a launch's whole identity resolves,
-at the version the identity names, and hold it with where it came from;
-a landing fix that resolves to no kind SHALL refuse the launch, naming
-it, before the merge queue opens anything (4, 21, 23, 154, 203; core.8,
-core.34).
+A base place launched under a kind the kinds profile read SHALL resolve the landing fix its kind names as a launch's whole identity resolves, at the version the identity names, and hold it with where it came from; a landing fix that resolves to no kind SHALL refuse the launch, naming it, before the merge queue opens anything (4, 21, 23, 154, 203; core.8, core.34).
 
 #### Scenario: The landing fix held through the profile
 
@@ -419,7 +414,7 @@ core.34).
 #### Scenario: A landing fix at a version the repository does not declare
 
 - **WHEN** the scratch repository's `train` gives `landing_fix = "repo/mend@2"` while it declares `mend` at version 1, and `train--spring` is launched on `main`
-- **THEN** the launch is refused naming `repo/mend@2` and that the repository declares `mend` at version 1, the fake merge queue logs no open, and the store holds no document of the place (4, 154; core.8, core.34)
+- **THEN** the launch is refused naming `repo/mend@2` and that the repository declares `mend` at version 1, the fake merge queue logs no open, and no place of it stands on the host (4, 154; core.8, core.34)
 
 ### Requirement: A stage's hibernate read through weir's crate
 
@@ -681,30 +676,6 @@ A declaration's agents table, a kind's, a stage's, or a repository's for every k
 - **WHEN** a package's kind declares a stage whose `agents` entry gives `drive_variables = ["TOOL_DRIVE"]`
 - **THEN** a launch of that kind is refused naming the stage's `drive_variables`, and nothing is made
 
-### Requirement: A stage's proposes read through weir's crate
-
-The kinds profile SHALL read the kinds of claims a stage proposes from weir-kinds' `Stage`'s `proposes` alone, at the revision the tree pins, in the order written. A stage that leaves it out or declares it empty SHALL propose nothing, a held state written before SHALL read none, and flume's own kinds SHALL propose nothing (`flume-defines-no-field-of-the-kind-format`).
-
-#### Scenario: A stage that proposes read
-
-- **WHEN** a scratch repository's declaration gives its conversation stage `conclude` `proposes = ["narrative", "decision"]`, its stage `review` `proposes = []`, and its stage `gather` no `proposes`
-- **THEN** the kind is read with conclude proposing `narrative` then `decision`, and review and gather proposing nothing
-
-#### Scenario: A proposes weir refuses
-
-- **WHEN** a scratch repository's declaration gives a stage `proposes = "decision"`
-- **THEN** a launch of its kind is refused naming the stage's field `proposes`, and nothing is made
-
-#### Scenario: flume's own kinds propose nothing
-
-- **WHEN** each of flume's own kinds is read
-- **THEN** none of its stages proposes
-
-#### Scenario: A stage held before
-
-- **WHEN** a held state written before this change, its stages with no `proposes`, is read
-- **THEN** each of its stages proposes nothing, and written again it reads the same
-
 ### Requirement: The binding names a claims profile
 
 The binding SHALL take `claims` from the `[profiles]` table as it takes `merge_queue`, a profile's name. A table that names none SHALL leave the claim store unbound, and a value that is not a profile's name SHALL be refused naming `profiles.claims` (`each-seam-is-bound-by-naming-one-profile-and-none-is-guessed`).
@@ -933,7 +904,7 @@ it where a lock records it
 
 #### Scenario: A bare change runs change@9
 
-- **WHEN** a change named with no version is launched by a flume that holds change@1 to change@13, in a repository whose lock records `flume/change@9` at the hash flume holds it at
+- **WHEN** a change named with no version is launched by a flume that holds change@1 to change@14, in a repository whose lock records `flume/change@9` at the hash flume holds it at
 - **THEN** status names `flume/change@9`, its apply holds no paragraph that delivers all the change names, and change@9 hashes to the hash its release records
 
 ### Requirement: change@10 is change@9 whose apply delivers all its change names or stops short
@@ -963,7 +934,7 @@ no `partial:` line its apply's agent gives
 
 #### Scenario: A bare change runs change@10
 
-- **WHEN** a change named with no version is launched by a flume that holds change@1 to change@13, in a repository whose lock records `flume/change@10` at the hash flume holds it at
+- **WHEN** a change named with no version is launched by a flume that holds change@1 to change@14, in a repository whose lock records `flume/change@10` at the hash flume holds it at
 - **THEN** status names `flume/change@10`, its apply holds the paragraph as released, `partial:` line and all, and change@10 hashes to the hash its release records
 
 ### Requirement: change@11 is change@10 whose apply carries no partial line and whose propose covers all its change names
@@ -998,7 +969,7 @@ unambiguous to me"). A bare change SHALL run it where a lock records it.
 
 #### Scenario: A bare change runs change@11
 
-- **WHEN** a change named with no version is launched by a flume that holds change@1 to change@13, in a repository whose lock records `flume/change@11` at the hash flume holds it at
+- **WHEN** a change named with no version is launched by a flume that holds change@1 to change@14, in a repository whose lock records `flume/change@11` at the hash flume holds it at
 - **THEN** status names `flume/change@11`, its verify holds no paragraph that writes nothing inside the place while the checks run, and change@11 hashes to the hash its release records
 
 ### Requirement: change@12 is change@11 whose verify writes nothing inside the place while the checks run
@@ -1022,7 +993,7 @@ flume's own change@12 SHALL be change@11's statechart at version 12, its propose
 
 #### Scenario: A bare change runs change@12
 
-- **WHEN** a change named with no version is launched by a flume that holds change@1 to change@13, in a repository whose lock records `flume/change@12` at the hash flume holds it at
+- **WHEN** a change named with no version is launched by a flume that holds change@1 to change@14, in a repository whose lock records `flume/change@12` at the hash flume holds it at
 - **THEN** status names `flume/change@12`, each session of its propose, apply and verify passes `full` from its kind, and change@12 hashes to the hash its release records
 
 ### Requirement: change@13 is change@12 whose stages each give their agent's window
@@ -1033,7 +1004,7 @@ own `autoCompactWindow` under `programs.claude.settings`: 600000 for
 propose and verify, which compare, and 400000 for apply, which builds.
 flume SHALL hold no field of its own for it, and a host's own value
 comes first (`each-stage-of-a-kind-declares-its-agents-window`). A bare
-change SHALL run change@13.
+change SHALL run it where a lock records it.
 
 #### Scenario: change@13 read
 
@@ -1042,10 +1013,86 @@ change SHALL run change@13.
 
 #### Scenario: Each stage's agent takes its window
 
-- **WHEN** a bare change runs through with the stand-in for Claude Code
+- **WHEN** a change runs through with the stand-in for Claude Code
 - **THEN** status gives `programs.claude.settings.autoCompactWindow` from the kind as 600000 for propose's agent, 400000 for apply's and 600000 for verify's
 
 #### Scenario: A bare change runs change@13
 
-- **WHEN** a change named with no version is launched by a flume that holds change@1 to change@13, in a repository that locks nothing
+- **WHEN** a change named with no version is launched by a flume that holds change@1 to change@14, in a repository whose lock records `flume/change@13` at the hash flume holds it at
 - **THEN** status names `flume/change@13`, each session of its propose, apply and verify passes `full` from its kind, and change@13 hashes to the hash its release records
+
+### Requirement: What a stage proposes is read through weir's crate
+
+The kinds profile SHALL read that a stage proposes from the deliverable `claims` of weir-kinds' `Stage` alone, and its `policy` from that `Stage` too, at the revision the tree pins. A stage that does not deliver `claims` SHALL propose nothing, and flume's own kinds SHALL propose nothing (`flume-defines-no-field-of-the-kind-format`).
+
+#### Scenario: A stage's policy read
+
+- **WHEN** a scratch repository's declaration gives its stage `gather` `deliverables = ["commits"]` and no `policy`, its stage `review` `deliverables = ["claims"]` and `policy = "manual"`, and its stage `conclude` `policy = "manual"` and no deliverable
+- **THEN** the kind is read with gather `auto` and review and conclude `manual`, and review alone proposes
+
+#### Scenario: A policy weir refuses
+
+- **WHEN** a scratch repository's declaration gives a stage `policy = "sometimes"`
+- **THEN** a launch of its kind is refused naming the stage's field `policy`, and nothing is made
+
+#### Scenario: flume's own kinds propose nothing
+
+- **WHEN** each of flume's own kinds is read
+- **THEN** none of its stages proposes
+
+### Requirement: change@14 is change@13 whose agents make one commit for each task
+
+flume's own change@14 SHALL be change@13's statechart at version 14, its
+three prompts change@13's but for what they say of commits: one for the
+proposal, one for each task and one for the archive
+(`flumes-kinds-make-one-commit-for-each-task-with-its-tick`). Each prompt
+SHALL say that a stage hands on what it wrote. A bare change SHALL run
+change@14.
+
+#### Scenario: change@14 read
+
+- **WHEN** flume's own change@14 is read
+- **THEN** it is change@13's statechart at version 14, each stage's one agent in `full` with change@13's window, and each prompt, its words on commits and its paragraph on handing on taken back, is change@13's
+
+#### Scenario: propose makes one commit
+
+- **WHEN** change@14's propose prompt is rendered for a place named `plan`
+- **THEN** it asks for one commit that holds the whole change, made once the strict check and the archive check pass, and for one more where the stage is started again with the change committed
+
+#### Scenario: apply makes one commit for each task
+
+- **WHEN** change@14's apply prompt is rendered for a place named `plan`
+- **THEN** it asks for one commit for each task, with its code, its test and its tick, rules out a commit of a tick, a report or a document alone unless it is all that the task made, and holds no "Commit as you go"
+
+#### Scenario: apply sent back commits its fix whole
+
+- **WHEN** change@14's apply prompt is rendered with a conflict's words
+- **THEN** it asks for the base's revision merged and committed first, for an archive undone in one commit, and for the fix, its test and its ticked task in one commit, and never for a rebase
+
+#### Scenario: verify makes one commit
+
+- **WHEN** change@14's verify prompt is rendered for a place named `plan`
+- **THEN** it asks for one commit that holds the archive, the report and every spec the archive wrote, and, where the work goes back, for one that holds the report alone
+
+#### Scenario: Each stage hands on what it wrote
+
+- **WHEN** change@14's three prompts are rendered for a place named `plan`
+- **THEN** each says once that a stage hands on what it wrote and never what its agent remembers, and no prompt of change@13 does
+
+#### Scenario: A bare change runs change@14
+
+- **WHEN** a change named with no version is launched by a flume that holds change@1 to change@14, in a repository that locks nothing
+- **THEN** status names `flume/change@14`, each session of its propose, apply and verify passes `full` from its kind, and change@14 hashes to the hash its release records
+
+### Requirement: change@14 names its landing's type
+
+flume's own change@14 SHALL give `lands_as = "feat"` in its declaration,
+the type its landing's subject takes, as weir's format spells it
+(`flume-lands-a-place-under-its-title-and-its-kinds-type`). Every
+earlier version of flume's own kinds SHALL keep its declaration, which
+gives none.
+
+#### Scenario: The type in the declaration
+
+- **WHEN** each `kind.toml` under flume's own kinds is read as TOML
+- **THEN** change@14's gives `lands_as` as `feat` beside `lands = true`, and no other gives `lands_as`

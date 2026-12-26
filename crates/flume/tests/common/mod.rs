@@ -12,16 +12,21 @@ pub mod checkouts;
 pub mod engine;
 pub mod flume_host;
 pub mod git_fence;
+pub mod held;
 pub mod own_home;
 pub mod refresh_host;
 pub mod resident;
 pub mod system_startup;
 pub mod window;
 
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Once;
+use weir_attach::{HostKey, KeyError};
+use weir_resident::tasks::Tasks;
 
 static ISOLATED: Once = Once::new();
 static COUNT: AtomicUsize = AtomicUsize::new(0);
@@ -91,10 +96,10 @@ pub fn direct(state: &Path) -> flume::git::ChildCall {
 pub fn calls() -> flume::git::ChildCall {
     let state = Scratch::new("state");
     let direct = weir_resident::children::Direct::new(&state.root).expect("the test's child call");
-    std::sync::Arc::new(OwnState {
+    flume::git::ChildCall::of(std::sync::Arc::new(OwnState {
         direct,
         _state: state,
-    })
+    }))
 }
 
 /// A `Direct` that owns its scratch state folder.
@@ -107,9 +112,23 @@ impl weir_resident::children::Run for OwnState {
     fn output(
         &self,
         call: weir_resident::children::Call,
+        halt: &weir_resident::children::Halt,
     ) -> std::io::Result<weir_resident::children::Ended> {
-        self.direct.output(call)
+        self.direct.output(call, halt)
     }
+}
+
+/// A read of a host's key, as a test's store of keys gives it to weir.
+pub type KeyRead<'a> = Pin<Box<dyn Future<Output = Result<Option<HostKey>, KeyError>> + Send + 'a>>;
+
+/// Stops `tasks`, all the tasks of a test's resident and never one scope of
+/// them, and returns once each has ended. It waits with no bound: weir's own
+/// stop is bounded on tokio's clock, and a test's paused clock can pass that
+/// bound at once while a task still ends.
+pub async fn stopped(tasks: &Tasks) {
+    tasks.token().cancel();
+    tasks.tracker().close();
+    tasks.tracker().wait().await;
 }
 
 /// A directory of its own under the system's temporary directory,

@@ -52,7 +52,10 @@ const REPOSITORY: &str = "/repository";
 /// while the checks run, the report among it; then change@13, change@12
 /// at version 13, whose windows are its agent's program's own and so its
 /// profile's to give
-/// (each-stage-of-a-kind-declares-its-agents-window)
+/// (each-stage-of-a-kind-declares-its-agents-window); then change@14,
+/// change@13 at version 14 whose apply adds one line, that each task is one
+/// commit with its tick
+/// (flumes-kinds-make-one-commit-for-each-task-with-its-tick)
 /// (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands,
 /// each-next-version-of-a-family-kind-is-a-statechart-kind,
 /// flumes-own-kinds-give-their-agents-full-and-one-way-to-ask,
@@ -65,17 +68,15 @@ pub fn flumes_own() -> Vec<Kind> {
     let stage = |name: &str, deliverable: Deliverable, prompt: &str| Stage {
         name: name.into(),
         prompt: prompt.into(),
-        conversation: false,
+        policy: Policy::Auto,
         deliverables: vec![deliverable],
         agents: vec![Settings::default()],
-        waits: false,
         quiet_limit: None,
         send_back_to: None,
         send_back_limit: None,
         makes: vec![],
         repeats: false,
         hibernates: false,
-        proposes: vec![],
     };
     let mut code = stage(
         "code",
@@ -334,7 +335,20 @@ pub fn flumes_own() -> Vec<Kind> {
     if let Some(chart) = windowed.statechart.as_mut() {
         chart.text = CHANGE_6.replacen("version = 6", "version = 13", 1);
     }
-    own.push(windowed);
+    own.push(windowed.clone());
+    let mut committing = windowed;
+    committing.version = 14;
+    if let Some(chart) = committing.statechart.as_mut() {
+        chart.text = CHANGE_6.replacen("version = 6", "version = 14", 1);
+        if let Some(stage) = chart.stages.get_mut("main.apply") {
+            stage.prompt = stage.prompt.as_ref().map(|prompt| {
+                format!(
+                    "{prompt}\n\nMake one commit for each task, with its code, its test and its tick."
+                )
+            });
+        }
+    }
+    own.push(committing);
     own
 }
 
