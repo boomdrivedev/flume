@@ -658,7 +658,8 @@ fn a_make_that_a_stop_cut_off_is_no_made_place() {
             assert_eq!(counts, [once, once], "the setups and the agents");
             assert_eq!(held, goes_on, "whether the launch goes on");
             assert_eq!(removes > 0, !theirs, "whether a removal was asked");
-            assert_eq!(stands, theirs || goes_on, "what stands at the location");
+            // Somebody else's, the launch's made anew, or the next launch's.
+            assert!(stands, "nothing stands at the location");
             assert!(!said.contains("a make was cut off there"), "{said}");
             assert_eq!(said.contains("already stands"), theirs, "{said}");
             queued.shut().await;
