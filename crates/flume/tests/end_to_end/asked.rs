@@ -163,6 +163,28 @@ fn a_command_that_waits_says_so_beside_its_answer() {
     assert_eq!(ended, ("{}".into(), "10s".into(), 0));
 }
 
+/// A command that waited and then failed exits as its failure does. Words
+/// for the error stream follow the lines there, and a refusal that is the
+/// command's answer is its output, as it is where nothing waited.
+#[test]
+fn a_command_that_waits_and_fails_says_both() {
+    let failed = &[r#"{"err":"error: no such stage"}"#, r#"{"exit":2}"#];
+    let (out, err, code) = waited("waits-3", &["settle"], failed);
+    assert_eq!(
+        (out.as_str(), err.as_str(), code),
+        ("", "10s\n20s\nerror: no such stage", 2)
+    );
+    let refused = &[r#"{"error":"it runs no command"}"#];
+    let (out, err, code) = waited("waits-4", &["settle", "--json"], refused);
+    let answer: serde_json::Value = serde_json::from_str(&out).expect("one JSON");
+    let reason = answer["refused"]["refusal"]["reason"].as_str();
+    assert!(
+        reason.is_some_and(|reason| reason.contains("it runs no command")),
+        "{answer}"
+    );
+    assert_eq!((err.as_str(), code), ("10s\n20s", 1));
+}
+
 /// each-command-of-flume-asks-flume-host's "No flume host", by flume's own
 /// binary on a host of the test's own: each command that acts on a place or
 /// reads the places, and the two that serve a person's own screen, `relay`
