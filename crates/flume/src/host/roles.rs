@@ -381,9 +381,10 @@ impl Entry<'_> {
         Ok(given)
     }
 
-    /// The pane `key` gives, by its label or by its address, whose socket's
-    /// path is taken out of it where it is used.
-    fn pane(&self, key: &str) -> Result<Option<String>, String> {
+    /// What `key` gives, which may hold a path and may not be empty: a
+    /// program by its path, or a pane by its address, whose socket's path is
+    /// taken out of it where it is used.
+    fn not_empty(&self, key: &str) -> Result<Option<String>, String> {
         match self.text(key)? {
             Some(value) if value.is_empty() => Err(format!("[{}] {key} is empty", self.at)),
             given => Ok(given),
@@ -499,11 +500,11 @@ fn settings_of(
         .transpose()?
         .unwrap_or_default();
     Ok(Settings {
-        program: entry.name("program")?,
+        program: entry.not_empty("program")?,
         model: per_program("model")?,
         effort: per_program("effort")?,
         instructions: entry.text("instructions")?,
-        beside: entry.pane("beside")?,
+        beside: entry.not_empty("beside")?,
         session: entry.name("session")?,
         mode,
         keep_open: super::config::keep_open_of(table, at)?,

@@ -1218,6 +1218,34 @@ fn a_sources_roles_name_each_run() {
     assert!(host.roles().refused.is_empty(), "{:?}", host.roles());
 }
 
+/// A role's program may be named by its path, and a role whose priority no
+/// event could hold falls out alone.
+#[test]
+fn a_roles_program_may_be_a_path() {
+    let scratch = Scratch::new("roles-program");
+    let (host, _) = roles_host(
+        &scratch,
+        &[(
+            "acme",
+            "[roles.\"east/planner\"]\nrepository = \"/r\"\nkind = \"turn\"\n\
+             [roles.\"east/planner\".agents]\nprogram = \"/opt/agent/bin/agent\"\n\
+             [roles.\"west/planner\"]\nrepository = \"/r\"\nkind = \"turn\"\n\
+             priority = 9007199254740992\n",
+        )],
+    );
+    let role = host.role("east/planner").expect("the role");
+    assert_eq!(
+        role.agents.every_stage.program.as_deref(),
+        Some("/opt/agent/bin/agent")
+    );
+    let refused = format!("{:?}", host.roles().refused);
+    assert!(
+        refused.contains("west/planner") && refused.contains("priority"),
+        "{refused}"
+    );
+    assert!(!refused.contains("east/planner"), "{refused}");
+}
+
 /// A roles file is read as it stands: the source's program writes its
 /// roles file beside it and renames it over the first, and the next ask
 /// reads `east/ops` beside `east/planner`, nothing of flume's run between;
