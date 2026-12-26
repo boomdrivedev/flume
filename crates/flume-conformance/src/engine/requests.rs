@@ -4,6 +4,7 @@
 
 use super::live_controls::moved_by_control as moved;
 use super::open_sessions::stops_short;
+use super::selected::STAGE_STARTED;
 use super::statecharts::to_decision;
 use super::world::*;
 use crate::ensure;
@@ -1216,6 +1217,160 @@ pub fn differences() -> Vec<String> {
         }));
     }
     each_at_once(cases)
+}
+
+/// The words that the store refuses a commit in.
+const FULL: &str = "the store's disk is full";
+
+/// Asks each request in each state of a place that takes it, while the store
+/// refuses every commit, and gives each case that comes to anything but this:
+/// the asker is refused with the store's words, the place and its events
+/// stand as they stood, and no act of the request ran. A member's move is no
+/// case here, since its answer is an event of its own.
+pub fn refused_by_the_store() -> Vec<String> {
+    let mut cases: Vec<Box<dyn FnOnce() -> Option<String> + Send>> = vec![];
+    for row in table().into_iter().filter(|row| row.request != "move") {
+        for &of in row.of {
+            for &state in row.taken.iter().filter(|state| states(of).contains(state)) {
+                let request = row.request;
+                cases.push(Box::new(move || {
+                    let found = refused_whole(request, of, state);
+                    found
+                        .err()
+                        .map(|why| format!("{request} of a {of:?} in {state:?}: {why}"))
+                }));
+            }
+        }
+    }
+    each_at_once(cases)
+}
+
+/// How often each call that acts for a place was made: the terminal's open,
+/// close and send, the merge queue's submit and take, and the place's make
+/// and remove.
+fn acts(world: &World) -> [usize; 7] {
+    [
+        world.terminal.log.count("open"),
+        world.terminal.log.count("close"),
+        world.terminal.log.count("send"),
+        world.queue.log.count("submit"),
+        world.queue.log.count("take"),
+        world.place.log.count("make"),
+        world.place.log.count("remove"),
+    ]
+}
+
+/// Asks `request` of a place of `of` in `state` while the stores refuse every
+/// commit, and says what of [`refused_by_the_store`] did not hold.
+fn refused_whole(request: &str, of: Of, state: State) -> Result<(), String> {
+    let (world, id) = standing(of, state)?;
+    world.drive.refuse_every(Some(FULL));
+    // A message is an entry of the host's own store.
+    world.drives.host().refuse_every(Some(FULL));
+    let (stood, mut ran) = (stands(&world, &id), acts(&world));
+    let events = world.drive.events();
+    let why = asked(&world, &world.engine, &id, of, request);
+    in_the_stores_words(why.clone())?;
+    // A retry with no words closes the agent kept open before its first
+    // commit, since no event begins that close yet (task 5.7), and flume
+    // host knows that the agent is gone. Once an event does, this exception
+    // goes.
+    let closes_first =
+        request.starts_with("retry") && request != "retry with words" && state == State::Short;
+    ran[1] += usize::from(closes_first);
+    let now = acts(&world);
+    ensure!(now == ran, "it acted {now:?} and not {ran:?}: {why:?}");
+    ensure!(world.drive.events() == events, "an event was written");
+    ensure!(
+        closes_first || stands(&world, &id) == stood,
+        "the place stands otherwise: {why:?}"
+    );
+    Ok(())
+}
+
+/// The event that ends an act of a place.
+const ACT_ENDED: &str = "v10.ActEnded";
+
+/// Asks each request whose act runs before the store refuses its record, and
+/// gives each whose asker is not refused with the store's words.
+pub fn refused_after_the_act() -> Vec<String> {
+    let mut cases: Vec<Box<dyn FnOnce() -> Option<String> + Send>> = vec![];
+    let of_a_place = [
+        ("launch", Of::Base, State::Tidied, false),
+        ("retry the submission", Of::Base, State::Waiting, false),
+        ("take", Of::Base, State::Waiting, false),
+        ("answer", Of::Patch, State::Short, false),
+        ("hibernate", Of::Patch, State::Quiet, false),
+        ("stop", Of::Patch, State::Quiet, true),
+        ("finish", Of::Talk, State::Quiet, true),
+    ];
+    for (request, of, state, once_closed) in of_a_place {
+        cases.push(Box::new(move || {
+            let found = standing(of, state).and_then(|(world, id)| {
+                if once_closed {
+                    let drive = world.drive.clone();
+                    let refuses = move || drive.refuse_every(Some(FULL));
+                    world.terminal.during_next_close(refuses);
+                } else {
+                    world.drive.refuse_holding(ACT_ENDED, Some(FULL));
+                }
+                // A submission that landed at once would end the place's work.
+                world.queue.plan_submits(vec![Plan::Hold]);
+                let ran = acts(&world);
+                let why = asked(&world, &world.engine, &id, of, request);
+                ensure!(
+                    acts(&world) != ran || request == "launch",
+                    "no act ran: {why:?}"
+                );
+                in_the_stores_words(why)
+            });
+            let found = found.err();
+            found.map(|why| format!("{request} of a {of:?} in {state:?}: {why}"))
+        }));
+    }
+    cases.push(Box::new(|| {
+        let found = a_readiness_unrecorded().err();
+        found.map(|why| format!("a retry that makes its place ready: {why}"))
+    }));
+    cases.push(Box::new(|| {
+        let found = a_commands_run_unrecorded().err();
+        found.map(|why| format!("a retry of a command's run: {why}"))
+    }));
+    each_at_once(cases)
+}
+
+/// A request refused in the words `why` was refused with the store's.
+fn in_the_stores_words(why: Option<String>) -> Result<(), String> {
+    let why = why.ok_or("it was taken")?;
+    ensure!(
+        why.contains(FULL),
+        "it was refused without the store's words: {why}"
+    );
+    Ok(())
+}
+
+/// A retry whose readiness ran, where the store refuses its end.
+fn a_readiness_unrecorded() -> Result<(), String> {
+    let world = World::new();
+    world.stands_unready(REPOSITORY, "fix");
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    world.stands_ready(REPOSITORY);
+    world.drive.refuse_holding(ACT_ENDED, Some(FULL));
+    let id = World::id("fix", "one");
+    let answer = world.engine.retry(&id, Retry::Current, None, false);
+    ensure!(world.terminal.log.count("open") == 0, "an agent opened");
+    in_the_stores_words(answer.refusal().map(str::to_string))
+}
+
+/// A retry of a command's run, where the store refuses the new run's start.
+fn a_commands_run_unrecorded() -> Result<(), String> {
+    let world = World::new();
+    let id = super::command_stages::begun_move(&world, "a")?;
+    let runs = world.terminal.log.count("run");
+    world.drive.refuse_holding(STAGE_STARTED, Some(FULL));
+    let answer = world.engine.retry(&id, Retry::Current, None, false);
+    ensure!(world.terminal.log.count("run") == runs, "a run was made");
+    in_the_stores_words(answer.refusal().map(str::to_string))
 }
 
 /// What each of `cases` answers, in their order. Each has a world of its own,

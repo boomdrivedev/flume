@@ -809,12 +809,27 @@ impl Engine {
     /// again
     /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
     ///
-    /// The error is why nothing was submitted. A submit that the merge
-    /// queue refused was made, its refusal the place's verdict.
+    /// The error is why nothing was submitted, or the store's words where
+    /// the merge queue answered and the store refused the record of it. A
+    /// submit that the merge queue refused was made, its refusal the place's
+    /// verdict.
     pub(crate) fn submit_here(&self, id: &PlaceId, retried: bool) -> Result<(), String> {
         let none =
             || format!("the place {id} has no submission to make: it is not live, or none is due");
-        let unwritten = || format!("the submission of the place {id} could not be written");
+        let written = |written: Result<bool, String>| {
+            let unwritten = format!("the submission of the place {id} could not be written");
+            match written {
+                Ok(true) => Ok(()),
+                Ok(false) => Err(unwritten),
+                Err(why) => {
+                    self.log(&why);
+                    Err(format!("{unwritten}: {why}"))
+                }
+            }
+        };
+        let landed = |commit| {
+            written(self.over_or_why(id, Over::Landed { commit }, None, OverWith::Nothing))
+        };
         let unread = |reason: String| {
             format!(
                 "nothing of the place {id} is submitted while what became of its last submission cannot be read: {reason}"
@@ -866,17 +881,11 @@ impl Engine {
             .as_ref()
             .and_then(|own| landed_on(own, &held.place.base))
         {
-            return self
-                .over(id, Over::Landed { commit })
-                .then_some(())
-                .ok_or_else(unwritten);
+            return landed(commit);
         }
         if cut_off {
             if let Some(made) = own.as_ref().filter(|own| own.target == held.place.base) {
-                return self
-                    .made_before_the_end(id, made)
-                    .then_some(())
-                    .ok_or_else(unwritten);
+                return written(self.made_before_the_end(id, made));
             }
             if lapsed {
                 return Err(past());
@@ -887,12 +896,7 @@ impl Engine {
             .map_err(unread)?
         {
             Previous::None => None,
-            Previous::Landed(commit) => {
-                return self
-                    .over(id, Over::Landed { commit })
-                    .then_some(())
-                    .ok_or_else(unwritten);
-            }
+            Previous::Landed(commit) => return landed(commit),
             Previous::Earlier(earlier) => Some(earlier),
         };
         // An entry of the place's own that the queue holds, one whose
@@ -905,15 +909,12 @@ impl Engine {
             });
         if !stands && !base_place(&held.place.kind) {
             if let Some(nothing) = self.nothing_left(&held, queue.as_ref()) {
-                return self
-                    .ends_with_nothing(id, retried, nothing)
-                    .then_some(())
-                    .ok_or_else(unwritten);
+                return written(self.ends_with_nothing(id, retried, nothing));
             }
         }
         let before = newest.map(|newest| newest.id);
         self.collect_before(id, retried);
-        let claimed = self.ask(
+        let claimed = self.ask_or_why(
             id,
             SubmissionClaimed {
                 retried,
@@ -922,8 +923,11 @@ impl Engine {
                 before: before.clone(),
             },
         );
-        let Some(Some((place, prior, priority))) = claimed else {
-            return Err(claimed.map_or_else(unwritten, |_| none()));
+        let (place, prior, priority) = match claimed {
+            Ok(Some(Some(claimed))) => claimed,
+            Ok(Some(None)) => return Err(none()),
+            Ok(None) => return written(Ok(false)),
+            Err(why) => return written(Err(why)),
         };
         let head = if base_place(&place.kind) {
             match self.base_place_head(&place, queue.as_ref()) {
@@ -934,8 +938,7 @@ impl Engine {
                 Err(reason) => {
                     let reason =
                         format!("the head of {} could not be read: {reason}", place.branch);
-                    self.submitted(id, None, None, &prior, before, Some(reason));
-                    return Ok(());
+                    return self.submitted(id, None, None, &prior, before, Some(reason));
                 }
             }
         } else {
@@ -977,18 +980,18 @@ impl Engine {
                 outcome,
                 key,
             } => {
-                self.submitted(id, Some(&submission), None, &prior, before, None);
+                self.submitted(id, Some(&submission), None, &prior, before, None)?;
                 self.outcome(id, outcome, || {
                     if let Some(key) = &key {
                         let _ = queue.confirm(&place.place_ref(), key);
                     }
                 });
+                Ok(())
             }
             Submitted::Refused { reason } => {
                 self.refused_at_submit(id, queue.as_ref(), &place, &prior, before, reason)
             }
         }
-        Ok(())
     }
 
     /// The end of a place that holds no change against its base: the head
@@ -1037,8 +1040,13 @@ impl Engine {
     /// it so, while it is live with no agent running and its submission is
     /// due or `retried`. The head is never read again for the end, so a
     /// commit made since the comparison leaves the branch at another.
-    fn ends_with_nothing(&self, id: &PlaceId, retried: bool, nothing: NothingLeft) -> bool {
-        self.over_when(
+    fn ends_with_nothing(
+        &self,
+        id: &PlaceId,
+        retried: bool,
+        nothing: NothingLeft,
+    ) -> Result<bool, String> {
+        self.over_or_why(
             id,
             Over::Done,
             None,
@@ -1068,7 +1076,7 @@ impl Engine {
         prior: &SubmissionHeld,
         before: Option<String>,
         reason: String,
-    ) {
+    ) -> Result<(), String> {
         let own = match on_base(
             &place.base,
             queue.read_submission(&place.repository, &place.branch),
@@ -1081,8 +1089,10 @@ impl Engine {
             _ => None,
         };
         if let Some(commit) = own.as_ref().and_then(|own| landed_on(own, &place.base)) {
-            self.over_when(id, Over::Landed { commit }, None, OverWith::SubmitCounted);
-            return;
+            return self
+                .over_or_why(id, Over::Landed { commit }, None, OverWith::SubmitCounted)
+                .map(drop)
+                .map_err(|why| self.unrecorded(id, why));
         }
         match own.filter(|own| own.state.open()) {
             Some(open) => self.stays_open(id, &open, prior),
@@ -1093,11 +1103,12 @@ impl Engine {
     /// The entry `made`, which the merge queue made of a submit that flume
     /// host's end cut off, taken as the place's submission: counted once,
     /// in the one write that clears the mark, its state read by the settles
-    /// after as any submission's. True when it was written now
+    /// after as any submission's. True when it was written now, or why the
+    /// store refused it
     /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
-    fn made_before_the_end(&self, id: &PlaceId, made: &Submission) -> bool {
-        self.ask(id, MadeBeforeTheEnd { made: made.clone() })
-            .unwrap_or(false)
+    fn made_before_the_end(&self, id: &PlaceId, made: &Submission) -> Result<bool, String> {
+        let made = MadeBeforeTheEnd { made: made.clone() };
+        Ok(self.ask_or_why(id, made)?.unwrap_or(false))
     }
 
     /// The submit counted, in one write, with the place's submission kept
@@ -1105,14 +1116,21 @@ impl Engine {
     /// its id, its request or the place's before the submit, and the
     /// place's earlier entry it never reads as its own as it stood before
     /// the submit, so a settle reads `open` again until it is decided.
-    fn stays_open(&self, id: &PlaceId, open: &Submission, prior: &SubmissionHeld) {
-        self.ask(
+    fn stays_open(
+        &self,
+        id: &PlaceId,
+        open: &Submission,
+        prior: &SubmissionHeld,
+    ) -> Result<(), String> {
+        self.ask_or_why(
             id,
             StaysOpen {
                 open: open.clone(),
                 prior: prior.clone(),
             },
-        );
+        )
+        .map(drop)
+        .map_err(|why| self.unrecorded(id, why))
     }
 
     /// Collects the place's inbox before flume submits it anew after an
@@ -1159,8 +1177,8 @@ impl Engine {
         prior: &SubmissionHeld,
         before: Option<String>,
         refused: Option<String>,
-    ) {
-        self.ask(
+    ) -> Result<(), String> {
+        self.ask_or_why(
             id,
             SubmitAnswered {
                 submission: submission.cloned(),
@@ -1169,7 +1187,20 @@ impl Engine {
                 before,
                 refused,
             },
+        )
+        .map(drop)
+        .map_err(|why| self.unrecorded(id, why))
+    }
+
+    /// The words for the asker of a submit of the place `id` whose answer
+    /// from the merge queue the store refused with `why`. flume's log holds
+    /// them too, since a settle that submits waits on no answer.
+    fn unrecorded(&self, id: &PlaceId, why: String) -> String {
+        let words = format!(
+            "the merge queue answered the submission of the place {id}, which was not recorded: {why}"
         );
+        self.log(&words);
+        words
     }
 
     /// Acts on an outcome of the place's submission, or its refusal at

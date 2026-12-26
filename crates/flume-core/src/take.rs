@@ -100,28 +100,26 @@ impl Engine {
                 SubmissionRead::Found { submission } => Some(submission.id),
                 SubmissionRead::None | SubmissionRead::CouldNotRead { .. } => None,
             };
-            let claimed = self.ask(
+            let claimed = self.ask_or_why(
                 place,
                 TakeClaimed {
                     was: was.clone(),
                     before: before.clone(),
                 },
             );
+            let unwritten = format!("the base place {place}'s take could not be written");
             match claimed {
-                Some(TakeClaim::Claimed(priority)) => break (before, priority),
-                Some(TakeClaim::Moved) => {
+                Ok(Some(TakeClaim::Claimed(priority))) => break (before, priority),
+                Ok(Some(TakeClaim::Moved)) => {
                     was = self
                         .store
                         .read(place)
                         .and_then(|read| read.state.take.id.clone());
                 }
-                Some(TakeClaim::Open) => return self.acted(Act::Take, place),
-                Some(TakeClaim::Refused(why)) => return Answer::refused(why),
-                None => {
-                    return Answer::refused(format!(
-                        "the base place {place}'s take could not be written"
-                    ))
-                }
+                Ok(Some(TakeClaim::Open)) => return self.acted(Act::Take, place),
+                Ok(Some(TakeClaim::Refused(why))) => return Answer::refused(why),
+                Ok(None) => return Answer::refused(unwritten),
+                Err(why) => return Answer::refused(format!("{unwritten}: {why}")),
             }
         };
         let revision = self.revision_of(repository, base, queue.as_ref(), HeadFor::Take);
@@ -153,7 +151,7 @@ impl Engine {
             let revision = revision.as_ref().ok();
             self.fix_when(record, queue.as_ref(), outcome, revision, false, busy)
         });
-        let fix = self.ask(
+        let fix = self.ask_or_why(
             place,
             TakeAnswered {
                 revision: revision.ok(),
@@ -167,8 +165,14 @@ impl Engine {
                 places,
             },
         );
-        if let Some(Some((number, found))) = fix {
-            self.launch_fix(place, number, Some(&found));
+        match fix {
+            Ok(Some(Some((number, found)))) => self.launch_fix(place, number, Some(&found)),
+            Ok(_) => {}
+            Err(why) => {
+                return Answer::refused(format!(
+                    "the merge queue answered the take of the base place {place}, which was not recorded: {why}"
+                ))
+            }
         }
         self.contested(place);
         self.acted(Act::Take, place)

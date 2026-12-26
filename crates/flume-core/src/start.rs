@@ -1284,13 +1284,19 @@ impl Engine {
         };
         let mut claimed = Err(Start::NoPlace);
         for _ in 0..CLAIMS {
-            let told = match self.ask(id, ask.clone()) {
-                Some(Claimed::Not(start)) => {
+            let told = match self.ask_or_why(id, ask.clone()) {
+                Ok(Some(Claimed::Not(start))) => {
                     claimed = Err(start);
                     break;
                 }
-                Some(told) => told,
-                None => break,
+                Ok(Some(told)) => told,
+                Ok(None) => break,
+                Err(why) => {
+                    claimed = Err(Start::Unrecorded(format!(
+                        "{why}; the stage starts again at the next settle"
+                    )));
+                    break;
+                }
             };
             let Ok(((terminal, named), opens_in)) = &terminal else {
                 break;
@@ -1817,7 +1823,20 @@ impl Engine {
         ended: StartEnds,
         end: Option<StageEnd>,
     ) {
-        self.ask(
+        if let Err(why) = self.end_start_or_why(id, identity, ended, end) {
+            self.log(&why);
+        }
+    }
+
+    /// [`Engine::end_start`], or why the store refused the write.
+    pub(crate) fn end_start_or_why(
+        &self,
+        id: &PlaceId,
+        identity: &Identity,
+        ended: StartEnds,
+        end: Option<StageEnd>,
+    ) -> Result<(), String> {
+        let written = self.ask_or_why(
             id,
             StartEnded {
                 identity: identity.clone(),
@@ -1827,6 +1846,7 @@ impl Engine {
         );
         // What the start's watch heard of the close is written with it.
         self.record_of(id, Some(identity));
+        written.map(drop)
     }
 }
 

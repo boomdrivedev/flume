@@ -177,7 +177,7 @@ impl Engine {
             }
         };
         self.stands_made(id)?;
-        self.ask(id, BaseOpened { revision });
+        self.making_written(id, BaseOpened { revision })?;
         self.store
             .read(id)
             .map(|read| read.state.into_owned())

@@ -300,6 +300,33 @@ fn today_answers_each_request_as_the_table_says() {
     );
 }
 
+/// A request whose turn the store refuses starts no act and leaves the place
+/// as it stood, and its asker gets the store's words
+/// (an-act-is-done-only-after-its-event-is-committed).
+#[test]
+fn a_request_the_store_refuses_answers_the_stores_words() {
+    let found = engine::requests::refused_by_the_store();
+    assert!(
+        found.is_empty(),
+        "{} requests that the store refuses come to something else:\n{}",
+        found.len(),
+        found.join("\n")
+    );
+}
+
+/// A request whose act ran, and whose record the store then refuses, gives
+/// its asker the store's words and never says that it was done.
+#[test]
+fn an_act_the_store_does_not_record_answers_the_stores_words() {
+    let found = engine::requests::refused_after_the_act();
+    assert!(
+        found.is_empty(),
+        "{} requests answer something else:\n{}",
+        found.len(),
+        found.join("\n")
+    );
+}
+
 /// Every scenario again, on a clock that moves one second at each reading.
 /// What a scenario comes to is not asked here, since most name their times:
 /// the events of each write give the place as the write left it, so no fact

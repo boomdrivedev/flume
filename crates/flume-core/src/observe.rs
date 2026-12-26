@@ -841,7 +841,7 @@ mod tests {
         );
         assert!(engine.watches.holds(&start.identity));
         world.terminal.kill(&start.identity);
-        assert!(engine.wait_on_round(&id, 0, &start, false));
+        assert_eq!(engine.wait_on_round(&id, 0, &start, false), Ok(true));
         let held = world.store.held(&id).expect("the place");
         let recorded = held.stages[0].start.as_ref().expect("its start");
         assert!(recorded.exited(), "{recorded:?}");

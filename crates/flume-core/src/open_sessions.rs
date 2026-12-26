@@ -126,17 +126,24 @@ impl Engine {
             by: answering.by.clone(),
             key: answering.key.clone(),
         };
-        let recorded = self
-            .ask(
-                id,
-                SessionAnswered {
-                    kept: kept.clone(),
-                    answer,
-                    ask,
-                    made: answering.made.clone(),
-                },
-            )
-            .unwrap_or(false);
+        let recorded = self.ask_or_why(
+            id,
+            SessionAnswered {
+                kept: kept.clone(),
+                answer,
+                ask,
+                made: answering.made.clone(),
+            },
+        );
+        let recorded = match recorded {
+            Ok(recorded) => recorded.unwrap_or(false),
+            Err(why) => {
+                return Answer::refused(format!(
+                "the agent of the stage {} of {id} took the answer, which was not recorded: {why}",
+                kept.stage
+            ))
+            }
+        };
         if !recorded {
             return Answer::refused(format!(
                 "the stage {} of {id} moved on before its answer was recorded",

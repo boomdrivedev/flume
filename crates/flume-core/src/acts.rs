@@ -224,8 +224,9 @@ impl Engine {
             if let Err(reason) = self.close_agent(id, start) {
                 return Err(format!("the run {identity} did not end: {reason}"));
             }
-            self.end_start(id, &identity, StartEnds::Stopped, None);
-            return Ok(());
+            return self
+                .end_start_or_why(id, &identity, StartEnds::Stopped, None)
+                .map_err(|why| format!("the run {identity} ended, which was not recorded: {why}"));
         }
         let reading = self.read_agent(id, start);
         let starting = (read.state.stages[index].state == StageState::Starting)
@@ -245,14 +246,16 @@ impl Engine {
         // stop, recorded as its close in the write that ends it, so its
         // exit reads as the stop's and never as its own end
         // (an-agent-that-needs-an-answer-is-kept-open-for-a-time).
-        self.ask(
+        let stopped = self.ask_or_why(
             id,
             SessionStopped {
                 identity: identity.clone(),
             },
         );
-        self.end_start(id, &identity, StartEnds::StoppedByCaller, starting);
-        Ok(())
+        let ended = self.end_start_or_why(id, &identity, StartEnds::StoppedByCaller, starting);
+        stopped
+            .and(ended)
+            .map_err(|why| format!("the agent {identity} ended, which was not recorded: {why}"))
     }
 
     /// Ends the agent flume left in the pane of `start`, a lost
@@ -757,14 +760,14 @@ impl Engine {
                 .failed()
                 .map(|step| format!("{}: {}", step.step, step.words));
             let waits = failed.is_some() && !held.place.kind.starts_unready;
-            self.ask(
-                place,
-                ReadinessRead {
-                    stage: index,
-                    readiness,
-                    waits,
-                },
-            );
+            let read = ReadinessRead {
+                stage: index,
+                readiness,
+                waits,
+            };
+            if let Err(why) = self.ask_or_why(place, read) {
+                return Answer::refused(format!("the place's readiness was not recorded: {why}"));
+            }
             if let Some(failed) = failed.filter(|_| waits) {
                 if given {
                     return Answer::refused(format!(
@@ -796,10 +799,11 @@ impl Engine {
         };
         if hibernating(&read.state).is_some() || hibernated_waiting(&read.state).is_some() {
             return match self.stop_hibernated(place) {
-                true => self.acted(Act::Stop, place),
-                false => Answer::refused(format!(
+                Ok(true) => self.acted(Act::Stop, place),
+                Ok(false) => Answer::refused(format!(
                     "the place {place} moved before its hibernating stage was stopped"
                 )),
+                Err(why) => Answer::refused(why),
             };
         }
         if read.state.live_start().is_none() {
@@ -822,13 +826,13 @@ impl Engine {
             by: None,
             forced: force,
         };
-        match self.end_agent(place, force, Some(stop)) {
-            Ok(()) => {
-                // An agent kept open whose close read hibernated, not yet
-                // ended: its caller's stop is the cause now.
-                self.stop_hibernated(place);
-                self.acted(Act::Stop, place)
-            }
+        // An agent kept open whose close read hibernated, not yet ended: its
+        // caller's stop is the cause now.
+        let stopped = self
+            .end_agent(place, force, Some(stop))
+            .and_then(|()| self.stop_hibernated(place));
+        match stopped {
+            Ok(_) => self.acted(Act::Stop, place),
             Err(reason) => Answer::refused(reason),
         }
     }
@@ -914,11 +918,14 @@ impl Engine {
                     and_list(pending)
                 ));
             }
-            let removed = documents
-                .iter()
-                .filter(|held| self.remove_held(&held.place.id))
-                .map(|held| held.place.id.clone())
-                .collect();
+            let mut removed = vec![];
+            for held in &documents {
+                let id = &held.place.id;
+                if let Err(why) = self.let_go_of(id) {
+                    return Answer::refused(format!("the place {id} was not let go of: {why}"));
+                }
+                removed.push(id.clone());
+            }
             return Answer::Acted {
                 act: Act::Drop,
                 place: place.clone(),
@@ -1090,7 +1097,9 @@ impl Engine {
             }
         }
         if proposes {
-            self.wait_on_round(place, index, &start, running);
+            if let Err(why) = self.wait_on_round(place, index, &start, running) {
+                return Answer::refused(why);
+            }
             let waits = self.store.read(place).is_some_and(|read| {
                 read.state.stages[index]
                     .start
@@ -1113,7 +1122,20 @@ impl Engine {
             .history
             .head(&held.place.repository, &held.place.branch)
             .unwrap_or_else(|| held.place.base_revision.clone());
-        self.ended(place, &start.identity, StageState::Finished, head, None);
+        let ended = self.ended_or_why(
+            place,
+            &start.identity,
+            StageState::Finished,
+            head,
+            None,
+            None,
+        );
+        if let Err(why) = ended {
+            return Answer::refused(format!(
+                "the conversation {} ended, which was not recorded: {why}",
+                held.stages[index].name
+            ));
+        }
         self.settle_place(place);
         self.acted(Act::Finish, place)
     }
@@ -1184,7 +1206,7 @@ impl Engine {
                 return Answer::refused(reason);
             }
         }
-        let refused = self.ask(
+        let refused = self.ask_or_why(
             place,
             DecisionAnswered {
                 region: region.to_string(),
@@ -1195,9 +1217,10 @@ impl Engine {
             },
         );
         match refused {
-            None => Answer::refused(self.no_place(place)),
-            Some(Some(reason)) => Answer::refused(reason),
-            Some(None) => self.acted(Act::Decide, place),
+            Err(why) => Answer::refused(why),
+            Ok(None) => Answer::refused(self.no_place(place)),
+            Ok(Some(Some(reason))) => Answer::refused(reason),
+            Ok(Some(None)) => self.acted(Act::Decide, place),
         }
     }
 
@@ -1347,7 +1370,9 @@ impl Engine {
     /// until the bound and the readings of its receipt pass. The mark is
     /// cleared once the hand ends, whatever it came to. So no settle
     /// hibernates the agent, and no caller's hibernate is taken unforced,
-    /// while the mark stands.
+    /// while the mark stands. Nothing is typed where the store refuses the
+    /// mark or the record of a sending, and the answer is the store's words
+    /// (an-act-is-done-only-after-its-event-is-committed).
     pub(crate) fn hand(
         &self,
         place: &PlaceId,
@@ -1363,7 +1388,7 @@ impl Engine {
         };
         let folder = self.store.folder(place);
         let deadline = self.host.now() + ANSWER_BOUND;
-        let _handing = Handing::mark(self, place, identity, deadline + 2 * RECEIVED_WITHIN);
+        let _handing = Handing::mark(self, place, identity, deadline + 2 * RECEIVED_WITHIN)?;
         loop {
             let state = self.state_of(Some(agent.as_ref()), place, start);
             let asking = self.read_asking(agent.as_ref(), &folder, start);
@@ -1402,14 +1427,17 @@ impl Engine {
             // this command's take of the stop-short's answer, where it
             // hands one, before a word is typed.
             let sent_at = self.host.now();
-            self.ask(
+            self.ask_or_why(
                 place,
                 WordsSent {
                     identity: identity.clone(),
                     command: command.clone(),
                     sent_at,
                 },
-            );
+            )
+            .map_err(|why| {
+                format!("a sending to the agent {identity} was not recorded, so nothing more was typed: {why}")
+            })?;
             let answer = if watched {
                 match self
                     .agent_on(start)
@@ -1462,9 +1490,10 @@ impl Engine {
     /// A stop of the place's hibernating stage: no agent to end, its
     /// hibernation over and the stage stopped, or, where it waits on its
     /// answer and its agent's close reads hibernated, its close read
-    /// stopped, in one write; true when it was written.
-    fn stop_hibernated(&self, place: &PlaceId) -> bool {
-        self.ask(place, HibernatedStopped).unwrap_or(false)
+    /// stopped, in one write; true when it was written, or why the store
+    /// refused it.
+    fn stop_hibernated(&self, place: &PlaceId) -> Result<bool, String> {
+        Ok(self.ask_or_why(place, HibernatedStopped)?.unwrap_or(false))
     }
 
     /// The answer to a retry of the submission, from what became of it:
@@ -1519,20 +1548,25 @@ struct Handing<'a> {
 }
 
 impl<'a> Handing<'a> {
-    fn mark(engine: &'a Engine, place: &PlaceId, identity: &Identity, until: Seconds) -> Self {
-        engine.ask(
-            place,
-            HandingMarked {
-                identity: identity.clone(),
-                until,
-            },
-        );
-        Handing {
+    fn mark(
+        engine: &'a Engine,
+        place: &PlaceId,
+        identity: &Identity,
+        until: Seconds,
+    ) -> Result<Self, String> {
+        let marked = HandingMarked {
+            identity: identity.clone(),
+            until,
+        };
+        engine
+            .ask_or_why(place, marked)
+            .map_err(|why| format!("nothing was typed to the agent {identity}: {why}"))?;
+        Ok(Handing {
             engine,
             place: place.clone(),
             identity: identity.clone(),
             until,
-        }
+        })
     }
 }
 
@@ -1843,14 +1877,18 @@ impl Engine {
             ask,
         };
         let on_branch = read.and_then(|read| self.on_branch_count(&read.state));
-        let claimed = self.ask(
-            place,
-            AnswerClaimed {
-                key: key.clone(),
-                claim: claim.clone(),
-                on_branch,
-            },
-        );
+        let claimed = self
+            .ask_or_why(
+                place,
+                AnswerClaimed {
+                    key: key.clone(),
+                    claim: claim.clone(),
+                    on_branch,
+                },
+            )
+            .map_err(|why| {
+                format!("the answer to the stop-short {key} of the place {place} was not taken, and nothing was typed: {why}")
+            })?;
         match claimed {
             Some(Ok(())) => Ok(Claimed {
                 engine: self,
@@ -2020,12 +2058,12 @@ impl Engine {
         ) {
             return Answer::refused(reason);
         }
-        self.ask(
-            place,
-            MoveTaken {
-                made: answering.made.clone(),
-            },
-        );
+        let taken = MoveTaken {
+            made: answering.made.clone(),
+        };
+        if let Err(why) = self.ask_or_why(place, taken) {
+            return Answer::refused(why);
+        }
         match self.start_stage(place, index, None) {
             Start::Opened(_) | Start::Held(_) | Start::NeverBegun(_) | Start::WaitingForRoom => {
                 self.settle_place(place);

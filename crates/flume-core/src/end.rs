@@ -91,7 +91,9 @@ impl Engine {
         if gone && !declared.talk() {
             let facts = self.facts(&held, &bound, Some(index));
             if facts.delivered && declared.proposes() {
-                return self.wait_on_round(id, index, &start, false);
+                return self
+                    .wait_on_round(id, index, &start, false)
+                    .unwrap_or(false);
             }
             if facts.delivered {
                 let state = delivered_state(&held, index, &facts);
@@ -140,7 +142,7 @@ impl Engine {
             if self.waited_at(id) {
                 return false;
             }
-            return self.wait_on_round(id, index, &start, true);
+            return self.wait_on_round(id, index, &start, true).unwrap_or(false);
         }
         if facts.delivered && reading.quiet() {
             if self.close_agent(id, &start).is_err() {
@@ -557,18 +559,32 @@ impl Engine {
         report: Option<String>,
         round: Option<u64>,
     ) -> bool {
-        self.ask(
-            id,
-            StageEnded {
-                identity: identity.clone(),
-                state,
-                head,
-                report,
-                lines: self.store.made(id),
-                round,
-            },
-        )
-        .unwrap_or(false)
+        self.ended_or_why(id, identity, state, head, report, round)
+            .unwrap_or_else(|why| {
+                self.log(&why);
+                false
+            })
+    }
+
+    /// [`Engine::ended_with`], or why the store refused the write.
+    pub(crate) fn ended_or_why(
+        &self,
+        id: &PlaceId,
+        identity: &Identity,
+        state: StageState,
+        head: Revision,
+        report: Option<String>,
+        round: Option<u64>,
+    ) -> Result<bool, String> {
+        let ended = StageEnded {
+            identity: identity.clone(),
+            state,
+            head,
+            report,
+            lines: self.store.made(id),
+            round,
+        };
+        Ok(self.ask_or_why(id, ended)?.unwrap_or(false))
     }
 }
 

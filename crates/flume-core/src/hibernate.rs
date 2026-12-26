@@ -235,20 +235,18 @@ impl Engine {
         self.record(place);
         let room = self.host.room();
         let order = self.queue().next_order();
-        let woken = self
-            .ask(
-                place,
-                ResumeWaits {
-                    index,
-                    by,
-                    order,
-                    words: words.clone(),
-                    with,
-                },
-            )
-            .unwrap_or(false);
+        let woken = self.ask_or_why(
+            place,
+            ResumeWaits {
+                index,
+                by,
+                order,
+                words: words.clone(),
+                with,
+            },
+        );
         drop(room);
-        if !woken {
+        if !woken?.unwrap_or(false) {
             return Err(format!(
                 "the place {place} moved before its hibernating stage was resumed"
             ));
@@ -305,8 +303,9 @@ impl Engine {
     /// its agent ended once quiet, or working where `force`; true where
     /// this call recorded the hibernation, false where another had or the
     /// place moved on; refused where the agent is not quiet and not
-    /// forced, a message is being handed to it, or the terminal did not
-    /// end it
+    /// forced, a message is being handed to it, the terminal did not end
+    /// it, or the store refused a write of it, whose words flume's log holds
+    /// too, since a settle waits on no answer
     /// (flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
     pub(crate) fn hibernate_stage(
         &self,
@@ -389,7 +388,7 @@ impl Engine {
             ));
         }
         let claimed = self
-            .ask(
+            .ask_or_why(
                 id,
                 HibernationClaimed {
                     index: due.index,
@@ -397,6 +396,7 @@ impl Engine {
                     why,
                 },
             )
+            .inspect_err(|why| self.log(why))?
             .unwrap_or(false);
         if !claimed {
             return Ok(false);
@@ -418,14 +418,15 @@ impl Engine {
     /// session, `since` now, and the round it last took is kept
     /// (a-stage-that-proposes-waits-on-the-persons-round-in-boom,
     /// a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume).
-    /// True when it changed something.
+    /// True when it changed something; or why the agent did not end or the
+    /// store refused a write of it, the store's words in flume's log too.
     pub(crate) fn wait_on_round(
         &self,
         id: &PlaceId,
         index: usize,
         start: &StartHeld,
         close: bool,
-    ) -> bool {
+    ) -> Result<bool, String> {
         let identity = start.identity.clone();
         let observation = self.observe(id, start, crate::Look::Life);
         let live = !observation.exited();
@@ -434,7 +435,7 @@ impl Engine {
             .last()
             .map_or(start.started_at, |resume| resume.at);
         let claimed = self
-            .ask(
+            .ask_or_why(
                 id,
                 RoundWaited {
                     index,
@@ -443,21 +444,22 @@ impl Engine {
                     began,
                 },
             )
+            .inspect_err(|why| self.log(why))?
             .unwrap_or(false);
         if !claimed {
-            return false;
+            return Ok(false);
         }
         // The exit written with the round drops the start's watch, as every
         // write of an exit does.
         if !live {
             self.forget_watch(&identity);
-            return true;
+            return Ok(true);
         }
         let due = Due {
             index,
             start: start.clone(),
         };
-        self.end_hibernated(id, &due, close).unwrap_or(false)
+        self.end_hibernated(id, &due, close)
     }
 
     /// Ends the agent of the start `due` holds, whose hibernation is
@@ -485,7 +487,7 @@ impl Engine {
             return Ok(false);
         }
         let recorded = self
-            .ask(
+            .ask_or_why(
                 id,
                 HibernationEnded {
                     index: due.index,
@@ -493,6 +495,8 @@ impl Engine {
                     observation,
                 },
             )
+            .map_err(|why| format!("the agent {identity} ended, which was not recorded: {why}"))
+            .inspect_err(|why| self.log(why))?
             .unwrap_or(false);
         if recorded {
             self.forget_watch(identity);
