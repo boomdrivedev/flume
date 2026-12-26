@@ -610,9 +610,9 @@ pub(crate) struct StoppedShort {
     pub addressee: Option<String>,
     pub made: Vec<Made>,
     pub group: Option<GroupHeld>,
-    /// Until when the agent is kept open for its answer; none where it is
-    /// not kept open.
-    pub open_until: Option<Seconds>,
+    /// How long after this stop the agent is kept open for its answer; none
+    /// where it is not kept open.
+    pub keep_open: Option<Seconds>,
 }
 
 impl Decides for StoppedShort {
@@ -641,7 +641,7 @@ impl Decides for StoppedShort {
             addressee: self.addressee.clone(),
             made: self.made.clone(),
             group: self.group.clone().map(Box::new),
-            open_until: self.open_until,
+            open_until: self.keep_open.map(|of| now.saturating_add(of)),
             ..StageEnd::default()
         });
         Step::Write(true)

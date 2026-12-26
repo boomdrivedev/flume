@@ -1049,6 +1049,8 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
+    use crate::machine::asks::runs::StageIdled;
+    use crate::machine::decide::{Decides, Step};
     use crate::telemetry::tests::{World, REPOSITORY};
     use flume_seams::*;
 
@@ -1157,6 +1159,53 @@ mod tests {
             "its exit recorded"
         );
         assert_eq!(running(&world), 0, "its room free at its exit");
+    }
+
+    /// The clock moves at each reading here, so a limit that was counted from
+    /// an earlier reading than the end's own is short of the span.
+    #[test]
+    fn an_agent_is_kept_open_its_whole_span_from_the_end_as_recorded() {
+        flume_fakes::with_a_clock_that_moves(|| {
+            let world = World::new();
+            let (id, start) = begun(&world, "one");
+            let answer = world.engine().needs(
+                &start.identity.to_string(),
+                &start.secret.0,
+                "which way?",
+                StopKind::NeedsAnswer,
+            );
+            assert!(answer.refusal().is_none(), "{answer:?}");
+            let held = world.store.held(&id).expect("the place");
+            let EndOf::Stage { end, .. } = &held.ends[0].of else {
+                panic!("no end of the stop-short: {:?}", held.ends);
+            };
+            assert_eq!(
+                end.open_until,
+                Some(held.ends[0].read_at + crate::KEEP_OPEN)
+            );
+        });
+    }
+
+    #[test]
+    fn a_stuck_stages_agent_is_kept_open_from_its_end_as_recorded() {
+        let world = World::new();
+        let (id, start) = begun(&world, "one");
+        let mut held = world.store.held(&id).expect("the place");
+        held.stages[0].state = StageState::Stuck;
+        held.stages[0]
+            .start
+            .as_mut()
+            .expect("its start")
+            .first_quiet = Some(100);
+        let idled = StageIdled {
+            identity: start.identity,
+            since: 100,
+            keep_open: Some(5),
+            end: StageEnd::default(),
+        };
+        assert_eq!(idled.decide(&mut held, 200), Step::Write(true));
+        let end = held.stages[0].end.as_ref().expect("its end");
+        assert_eq!(end.open_until, Some(205));
     }
 
     #[test]

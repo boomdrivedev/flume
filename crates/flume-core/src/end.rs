@@ -304,7 +304,7 @@ impl Engine {
     /// command that clears it, [`crate::ends::clear_command`]; it carries
     /// what a stuck end carries, the agent's last words and the commits
     /// since the start, and keeps the agent open for the answer until
-    /// `now` and the start's `keep_open` where its terminal hands a running
+    /// this stop and the start's `keep_open` where its terminal hands a running
     /// agent words, as an agent's own stop-short does. Its one end is the
     /// one notice its place's recipients are sent. It ends no agent, and
     /// writes nothing when another settle moved the stage or read its
@@ -331,13 +331,12 @@ impl Engine {
             return false;
         }
         let words = crate::ends::idle_words(&held, index, &start.identity, limit);
-        let open_until = self
+        let keep_open = self
             .sends(start)
-            .then(|| now.saturating_add(crate::agent_acts::keep_open(start)));
+            .then(|| crate::agent_acts::keep_open(start));
         let end = StageEnd {
             words: Some(words),
             needs: Some(StopKind::NeedsAnswer),
-            open_until,
             idle_since: Some(since),
             ..self.read_out(&held, start, false)
         };
@@ -346,6 +345,7 @@ impl Engine {
             StageIdled {
                 identity: start.identity.clone(),
                 since,
+                keep_open,
                 end,
             },
         )

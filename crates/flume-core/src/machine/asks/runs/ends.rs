@@ -690,13 +690,16 @@ impl Decides for StageEnded {
 pub(crate) struct StageIdled {
     pub identity: Identity,
     pub since: Seconds,
+    /// How long after this end the agent is kept open for its answer; none
+    /// where it is not kept open.
+    pub keep_open: Option<Seconds>,
     pub end: StageEnd,
 }
 
 impl Decides for StageIdled {
     type Told = bool;
 
-    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<bool> {
+    fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<bool> {
         let Some(index) = held.index_of(&self.identity) else {
             return Step::Keep(false);
         };
@@ -710,7 +713,10 @@ impl Decides for StageIdled {
             return Step::Keep(false);
         }
         stage.state = StageState::EndedShort;
-        stage.end = Some(self.end.clone());
+        stage.end = Some(StageEnd {
+            open_until: self.keep_open.map(|of| now.saturating_add(of)),
+            ..self.end.clone()
+        });
         Step::Write(true)
     }
 }

@@ -125,8 +125,7 @@ impl Engine {
         // sent back or stopped, and asks no answer.
         let answers = kind == StopKind::NeedsAnswer
             || (held.chart.is_none() && !crate::submit::found_goes_back(&held, index));
-        let open_until = (answers && self.sends(&start))
-            .then(|| self.host.now().saturating_add(keep_open(&start)));
+        let keep_open = (answers && self.sends(&start)).then(|| keep_open(&start));
         // The agent stops short with words its prompt gave it, which no
         // settle may yet have read received: its receipt is read from the
         // agent now and recorded with the end, so it is
@@ -150,7 +149,7 @@ impl Engine {
                 addressee,
                 made,
                 group: start.group.clone(),
-                open_until,
+                keep_open,
             },
         );
         match taken {
