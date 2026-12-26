@@ -1847,9 +1847,18 @@ impl DriveLead {
                 self.moves.lock().await.remove(drive);
                 self.offers.lock().await.remove(drive);
                 self.opened.fill(drive, Ok(store.clone()));
-                self.queue(drive, &store).await.inspect_err(|why| {
-                    self.opened.fill(drive, Err(why.clone()));
-                })
+                let Err(why) = self.queue(drive, &store).await else {
+                    return Ok(());
+                };
+                // It is no longer one that the lead opened, so the next run
+                // opens it again.
+                self.drives.lock().await.remove(drive);
+                self.opened.queues.shut(drive).await;
+                self.opened.fill(drive, Err(why.clone()));
+                match store.shut().await {
+                    Ok(()) => Err(why),
+                    Err(shut) => Err(format!("{why}; and it did not shut: {shut}")),
+                }
             }
             Err(why) => {
                 self.opened.fill(drive, Err(why.clone()));

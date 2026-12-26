@@ -129,6 +129,11 @@ fn a_kept_document_let_go(_: &()) -> Outcome {
         kept_documents(&world).is_empty(),
         "a document kept with nothing pending, after the watch's settle"
     );
+    ensure_eq!(
+        world.place.log.count("remove_branch"),
+        1,
+        "how often its branch was cleaned"
+    );
     Ok(())
 }
 

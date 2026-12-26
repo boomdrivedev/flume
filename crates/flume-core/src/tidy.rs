@@ -269,9 +269,11 @@ impl Engine {
             self.forget_watch(&start.identity);
         }
         // A standing role's place has no branch: none is removed or kept
-        // for it.
+        // for it. That of a place that has its tidied name went already, and
+        // a later place can stand on one of its name.
+        let renamed = id.0 != place.location;
         let removed = match (base, &bound.merge_queue) {
-            _ if place.standing_role() => BranchRemoved::Gone,
+            _ if place.standing_role() || renamed => BranchRemoved::Gone,
             (true, Some(queue)) => {
                 match queue.close(&place.repository, &place.branch, &place.base) {
                     BranchClosed::Removed => BranchRemoved::Removed,
@@ -291,7 +293,7 @@ impl Engine {
         };
         // remove-branch's answer, and none for a base place or a standing
         // role's place, whose branch it never judged.
-        let judged = !base && !place.standing_role();
+        let judged = !base && !place.standing_role() && !renamed;
         match removed {
             BranchRemoved::Kept { commits } => {
                 if let Err(words) = self.record_kept(place) {

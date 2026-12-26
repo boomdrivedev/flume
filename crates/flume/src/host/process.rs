@@ -51,6 +51,10 @@ pub fn run_bounded_read(
     run_under(command, bound, true)
 }
 
+/// How long the rest of an ended child's output is waited for, where a
+/// process that it left running holds the pipe.
+const REST: Duration = Duration::from_secs(5);
+
 /// What a thread of its own reads of a child's pipe.
 struct Reading {
     read: Arc<Mutex<Vec<u8>>>,
@@ -105,8 +109,9 @@ fn run_under(
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {
-                let errors = errors.map(|read| read.by(deadline)).unwrap_or_default();
-                let output = output.map(|read| read.by(deadline));
+                let ends = deadline.min(Instant::now() + REST);
+                let errors = errors.map(|read| read.by(ends)).unwrap_or_default();
+                let output = output.map(|read| read.by(ends));
                 return Ok((
                     Bounded::Exited {
                         success: status.success(),
@@ -682,6 +687,27 @@ mod tests {
         assert_eq!(program_path("agent", &path), Some(second.join("agent")));
         assert_eq!(program_path("other", &path), None);
         let _ = std::fs::remove_dir_all(&scratch);
+    }
+
+    #[test]
+    fn a_process_that_outlives_its_command_holds_it_back_for_seconds_alone() {
+        let mut command = Command::new("sh");
+        command.args(["-c", "set -m; sleep 30 & echo $! >&2; echo went"]);
+        let begun = Instant::now();
+        let (ended, output) = run_under(command, Duration::from_secs(300), true).expect("a run");
+        assert!(matches!(ended, Bounded::Exited { success: true, .. }));
+        assert!(begun.elapsed() < Duration::from_secs(25), "waited for it");
+        assert_eq!(output.as_deref().map(str::trim), Some("went"));
+        let Bounded::Exited { errors, .. } = ended else {
+            unreachable!()
+        };
+        let left: libc::pid_t = errors
+            .lines()
+            .last()
+            .and_then(|id| id.parse().ok())
+            .expect("its id");
+        // SAFETY: a signal to the one process that this test began.
+        unsafe { libc::kill(left, libc::SIGKILL) };
     }
 
     #[test]
