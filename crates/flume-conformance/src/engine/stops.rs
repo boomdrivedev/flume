@@ -4,7 +4,7 @@
 //! (an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated,
 //! an-act-is-done-only-after-its-event-is-committed).
 
-use super::base_places::{spring_mended, take, takes};
+use super::base_places::{forecast_conflict, mend_fix, spring_mended, take, takes};
 use super::hibernation::{closed, research, talk_of};
 use super::launch_ids::fix_of;
 use super::open_sessions::asking;
@@ -61,6 +61,25 @@ const ACTS: &[Act] = &[
         },
         again: Again::Flume,
         done: |world, _| world.place.log.count("make"),
+    },
+    Act {
+        name: "a base place's fix set up",
+        kind: ActKind::RunSetup,
+        before: |world| {
+            spring_mended(world, None)?;
+            world.commit("main", &["README.md"]);
+            forecast_conflict(world, &[])?;
+            Ok(mend_fix(1))
+        },
+        act: |world, _| world.settle(&World::id("train", "spring")),
+        ask_again: |world, _| world.settle(&World::id("train", "spring")),
+        again: Again::Flume,
+        // A setup whose end is not written is run again, and may be.
+        done: |world, id| {
+            let fix = format!("ready {} ", id.0);
+            let ran = world.place.log.of("ready");
+            usize::from(ran.iter().any(|one| one.starts_with(&fix)))
+        },
     },
     Act {
         name: "an agent opened",

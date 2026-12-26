@@ -908,9 +908,11 @@ impl Engine {
     /// checkouts made so far, and what stands at its location, are removed
     /// by the place seam with no teardown, and no branch is removed. The
     /// launch's end, `refused`, for `why`, is committed before anything is removed,
-    /// so no launch leaves a place the store reads as live. When the store
-    /// refuses the end, nothing is removed, and the next settle tries
-    /// again (a-launch-makes-one-place-whole-or-leaves-nothing).
+    /// so no launch leaves a place the store reads as live. A base place's
+    /// fix is then written refused onto its base place, so its number is
+    /// not launched again. When a store refuses either, nothing is removed,
+    /// and the next settle tries again
+    /// (a-launch-makes-one-place-whole-or-leaves-nothing).
     pub(crate) fn undo(&self, held: &HeldState, why: &str) -> bool {
         let place = &held.place;
         let Ok(bound) = self.bound(place) else {
@@ -921,6 +923,9 @@ impl Engine {
                 "the launch of {}, refused since {why}, was not undone: {refused}",
                 place.id
             ));
+            return false;
+        }
+        if !self.fix_refused(held, why) {
             return false;
         }
         if place.standing_role() {

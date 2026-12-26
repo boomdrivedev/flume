@@ -1604,6 +1604,7 @@ impl Engine {
         let readiness = match self.bound(&read.state.place) {
             Ok(bound) => bound.place.ready(&read.state.place.place_ref(), base),
             Err(reason) => {
+                self.fix_refused(&read.state, &reason);
                 let reason = self.refuse_launch(id, reason);
                 self.log(&format!("the launch of {id} was refused: {reason}"));
                 return;

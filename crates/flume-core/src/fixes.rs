@@ -747,6 +747,37 @@ impl Engine {
         true
     }
 
+    /// Writes onto its base place that the fix `held`, whose making cannot
+    /// be finished, was refused for `why`. Its number gives its id in the
+    /// store, which that launch has spent, so it is never launched again,
+    /// and the base place waits on its caller. True once written or where
+    /// nothing is to be written, as for a place that is no fix.
+    pub(crate) fn fix_refused(&self, held: &HeldState, why: &str) -> bool {
+        let Some(of) = &held.place.fix_of else {
+            return true;
+        };
+        let base = match self.store.read_or_why(&of.place) {
+            Ok(Some(read)) => read.state,
+            Ok(None) => return true,
+            Err(why) => {
+                self.log(&format!(
+                    "the refusal of {} was not written onto {}: {why}",
+                    held.place.id, of.place
+                ));
+                return false;
+            }
+        };
+        let fixes_as = base.place.fixes_as.as_ref();
+        let identity = fixes_as.map_or_else(String::new, |of| of.identity.spelled.clone());
+        let refused = FixRefused {
+            number: of.number,
+            identity,
+            reason: why.into(),
+            said: Found::again(&base, &of.cause).said,
+        };
+        self.ask(&of.place, refused).is_some()
+    }
+
     /// Writes how the fix `held` ended onto its base place's fixes, by
     /// compare-and-set, once its work is over: landed with its commit, or
     /// dropped, the base place then waiting on its caller with words

@@ -13,7 +13,8 @@
 //!
 //! A launch with an id whose maker is gone is finished by the place's next
 //! settle, since its caller asks again for the same work
-//! (an-act-is-done-only-after-its-event-is-committed).
+//! (an-act-is-done-only-after-its-event-is-committed). So is a base
+//! place's fix, whose id in the store its base's record of it names.
 
 use crate::drive::LOCAL_DRIVE;
 use crate::machine::asks::runs::{MakingClaimed, PlaceLive};
@@ -182,12 +183,13 @@ impl Engine {
     }
 
     /// Whether the making of `held`, whose maker is gone, is finished and
-    /// not undone: its launch has an id, it was not refused, and it is no
+    /// not undone: its launch has an id, or it is a base place's fix, whose
+    /// number gives one id in the store; it was not refused, and it is no
     /// base place and no standing role, whose making is one ask that
     /// cannot be read back.
     pub(crate) fn finishes(&self, held: &HeldState) -> bool {
         let place = &held.place;
-        place.launch_id.is_some()
+        (place.launch_id.is_some() || place.fix_of.is_some())
             && !crate::base::base_place(&place.kind)
             && !place.standing_role()
             && !self
