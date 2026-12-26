@@ -547,10 +547,11 @@ impl Engine {
             let on_branch = self.on_branch(&held.place);
             if !on_branch.is_empty() {
                 return Answer::refused(format!(
-                    "the base place {place} is submitted once no place on its branch {} is live, and {} {} (203)",
+                    "the base place {place} is submitted once no place on its branch {} is live, and {} {} (203){}",
                     held.place.branch,
                     and_list(on_branch.iter().map(ToString::to_string).collect()),
-                    if on_branch.len() == 1 { "is" } else { "are" }
+                    if on_branch.len() == 1 { "is" } else { "are" },
+                    self.unread_words(&held.place)
                 ));
             }
             // Its submission waits on its take, so it never lands on its
@@ -896,6 +897,9 @@ impl Engine {
         force: bool,
         made: Option<&MemberMove>,
     ) -> Answer {
+        if made.is_none() && self.store.read_or_why(place).is_err() {
+            return self.drop_unread(place, force);
+        }
         let words = match made {
             Some(_) => "a member dropped it",
             None => "its caller dropped it",
@@ -921,11 +925,12 @@ impl Engine {
                 let on_branch = self.on_branch(&held.place);
                 if !on_branch.is_empty() {
                     return Answer::refused(format!(
-                        "the base place {place}'s branch {} is the base of {}, which {} live; drop {} first (52, 204)",
+                        "the base place {place}'s branch {} is the base of {}, which {} live; drop {} first (52, 204){}",
                         held.place.branch,
                         and_list(on_branch.iter().map(ToString::to_string).collect()),
                         if on_branch.len() == 1 { "is" } else { "are" },
-                        if on_branch.len() == 1 { "it" } else { "them" }
+                        if on_branch.len() == 1 { "it" } else { "them" },
+                        self.unread_words(&held.place)
                     ));
                 }
             }

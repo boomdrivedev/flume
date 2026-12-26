@@ -39,6 +39,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_fix_or_its_base_that_does_not_read,
         },
         Scenario {
+            name: "goings: a place that does not read holds its base place's submission and drop; its caller's forced drop records its end alone, and the base place is submitted",
+            cites: &["77", "203", "204"],
+            run: a_place_that_does_not_read_is_dropped_by_force,
+        },
+        Scenario {
             name: "goings: a close whose end the store refuses is recorded after a retry began the next start",
             cites: &["77", "31"],
             run: a_closes_end_said_after_the_next_start,
@@ -215,7 +220,7 @@ fn a_place_whose_records_do_not_read(_: &()) -> Outcome {
     let stopped = world.engine().stop(&two, true);
     ensure!(stopped.refusal().is_none(), "the other's stop: {stopped:?}");
 
-    let dropped = world.engine().drop_place(&World::id("build", "one"), true);
+    let dropped = world.engine().drop_place(&World::id("build", "one"), false);
     let why = dropped.refusal().unwrap_or_default();
     ensure!(why.contains(unread), "the drop of the one: {dropped:?}");
     Ok(())
@@ -280,7 +285,10 @@ fn a_fix_or_its_base_that_does_not_read(_: &()) -> Outcome {
     let submitted = engine.retry(&spring, Retry::Submission, None, false);
     for answer in [submitted, engine.drop_place(&spring, true)] {
         let why = answer.refusal().unwrap_or_default();
-        ensure!(why.contains(&one), "the act on its base place: {answer:?}");
+        ensure!(
+            why.contains("mend--spring-1 --force"),
+            "the act on its base place: {answer:?}"
+        );
     }
     for _ in 0..2 {
         world.settle(&spring);
@@ -302,6 +310,53 @@ fn a_fix_or_its_base_that_does_not_read(_: &()) -> Outcome {
     own.unreadable_place(&base, None);
     world.engine().settle(None);
     ensure_eq!(ended()?[0], FixEnded::Dropped, "how the fix ended");
+    Ok(())
+}
+
+fn a_place_that_does_not_read_is_dropped_by_force(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring_mended(&world, None)?;
+    world.commit("main", &["README.md"]);
+    forecast_conflict(&world, &[])?;
+    world.settle(&spring);
+    let fix = mend_fix(1);
+    let held = world.held(&fix).ok_or("no fix")?;
+    let one = held.trace.ok_or("no trace")?.trace;
+    let unread = "an event of a later flume";
+    world.drives.host().unreadable_place(&one, Some(unread));
+    let of_fix = || {
+        let events = world.drive.events();
+        let mut names = vec![];
+        for event in events.iter().filter(|event| event.place() == Some(&one)) {
+            names.push(event.name().to_string());
+        }
+        names
+    };
+    let before = of_fix();
+
+    let kept = world.engine().drop_place(&fix, false);
+    let why = kept.refusal().unwrap_or_default();
+    ensure!(why.contains(unread) && why.contains("--force"), "{kept:?}");
+    ensure_eq!(of_fix(), before, "its events after a drop with no force");
+    let closes = world.terminal.log.count("close");
+    let dropped = world.engine().drop_place(&fix, true);
+    ensure!(dropped.refusal().is_none(), "the forced drop: {dropped:?}");
+    let mut due = before;
+    due.push("v10.PlaceEnded".into());
+    ensure_eq!(of_fix(), due, "its events after the forced drop");
+    ensure!(world.place.exists(&fix.0), "its worktree went");
+    let head = world.git.branch_head(REPOSITORY, &held.place.branch);
+    ensure!(head.is_some(), "its branch went");
+    ensure_eq!(world.terminal.log.count("close"), closes, "the closes");
+
+    let submits = world.queue.log.count("submit");
+    world.settle(&spring);
+    let submitted = world
+        .engine()
+        .retry(&spring, Retry::Submission, None, false);
+    ensure!(submitted.refusal().is_none(), "the submit: {submitted:?}");
+    world.settle(&spring);
+    ensure_eq!(world.queue.log.count("submit"), submits + 1, "the submits");
     Ok(())
 }
 
@@ -341,7 +396,10 @@ fn a_command_that_no_terminal_reads(_: &()) -> Outcome {
     world.terminal.send_exit(&run, Exit::Code { code: 2 });
     world.settle(&id);
     let held = world.held(&id).ok_or("no place")?;
-    let live = held.live_start().map(|(_, start)| start.identity.clone());
-    ensure!(live != Some(run), "the run is live once its exit was heard");
+    let mut starts = held.stages.iter().filter_map(|stage| stage.start.as_ref());
+    ensure!(
+        starts.all(|start| start.identity != run || start.exited()),
+        "the run is live once its exit was heard"
+    );
     Ok(())
 }

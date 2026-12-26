@@ -14,6 +14,7 @@ use crate::machine::setup::SETUP;
 use crate::machine::state::{OpenAct, PlaceState, Reads};
 use crate::machine::turn::{Given, Turn};
 use crate::machine::words::{Known, LiveSecrets};
+use crate::unread::UnreadPlace;
 use flume_events::v10;
 use flume_seams::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -1261,7 +1262,7 @@ impl Joined {
     /// computer registers, whose events do not read here and whose work is
     /// not over, as their drives say. One whose drive cannot say is among
     /// them. One that this computer's own records do not say the path of goes
-    /// by its id, and by its base in whatever drive holds it.
+    /// by its short name, and by its base in whatever drive holds it.
     pub(crate) fn unread_on(&self, repository: &str, base: &str) -> Vec<PlaceId> {
         let (registered, unread) = self.registry().unwrap_or_default();
         let on_base = |facts: &PlaceFacts| facts.ended.is_none() && facts.launch.base == base;
@@ -1281,21 +1282,44 @@ impl Joined {
                     .place(&of.id)
                     .map_or(true, |facts| facts.as_ref().is_some_and(on_base))
         };
-        let by_id = unread.iter().map(|(id, _)| id).filter(|id| {
-            let mut drives: BTreeSet<&str> =
-                registered.iter().map(|of| of.drive.as_str()).collect();
-            drives.insert(LOCAL_DRIVE);
-            drives.into_iter().any(|drive| {
-                let facts = self.drives.store(drive).place(id);
-                facts.is_ok_and(|facts| facts.as_ref().is_some_and(on_base))
-            })
-        });
-        let by_id: Vec<PlaceId> = by_id.map(PlaceId::new).collect();
+        let by_id: Vec<PlaceId> = unread
+            .iter()
+            .filter_map(|(id, _)| self.facts_of(id).ok())
+            .filter(|unread| on_base(&unread.facts))
+            .map(|unread| PlaceId::new(unread.short()))
+            .collect();
         let by_path = registered
             .iter()
             .filter(|of| of_repository(of) && self.state_of(of).is_err() && stands_on(of))
             .map(|of| of.place.clone());
         by_path.chain(by_id).collect()
+    }
+
+    /// What the drives say of the place `id`, which does not read here: the
+    /// first drive of a place of this computer that holds it. Or why none does.
+    pub(crate) fn facts_of(&self, id: &str) -> Result<UnreadPlace, String> {
+        let mut drives = self.drives();
+        drives.insert(LOCAL_DRIVE.to_string());
+        let mut whys = vec![];
+        for drive in drives {
+            match self.drives.store(&drive).place(id) {
+                Ok(Some(facts)) => return Ok(UnreadPlace { drive, facts }),
+                Ok(None) => {}
+                Err(why) => whys.push(why),
+            }
+        }
+        match whys.is_empty() {
+            true => Err(format!("no drive that is open here holds the place {id}")),
+            false => Err(whys.join("; ")),
+        }
+    }
+
+    /// [`Joined::facts_of`] of the place that this computer holds at `place`.
+    pub(crate) fn unread_at(&self, place: &PlaceId) -> Result<UnreadPlace, String> {
+        match self.drives.host_records().registered_at(&place.0)? {
+            Some(id) => self.facts_of(&id),
+            None => Err(format!("no place {place} stands on this host")),
+        }
     }
 
     /// Keeps `closing`, the end of a close of an agent of `place` that no

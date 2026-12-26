@@ -76,6 +76,7 @@ mod telemetry;
 mod terminals;
 mod tidy;
 mod uncarried;
+mod unread;
 mod unsettled;
 mod wait;
 mod wake;

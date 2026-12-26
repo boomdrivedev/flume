@@ -51,6 +51,7 @@ use crate::base::base_place;
 use crate::joined::SharedState;
 use crate::launch::and_list;
 use crate::machine::asks::merges::{FixOver, FixRefused, WaitLanded, WaitUnlanded};
+use crate::machine::turn::fix_place;
 use crate::Engine;
 use flume_seams::*;
 
@@ -664,7 +665,7 @@ impl Engine {
     /// read. So whether it stands is not known, and the base place waits.
     fn fix_unread(&self, base: &PlaceId, number: u32) -> bool {
         let base = self.store.id_of(base);
-        let fix = base.map(|base| crate::machine::turn::fix_place(&base, number));
+        let fix = base.map(|base| fix_place(&base, number));
         fix.is_some_and(|fix| self.store.why_unread(&fix).is_some())
     }
 
@@ -749,8 +750,35 @@ impl Engine {
         let Some(fix) = held.fixes.iter().find(|fix| fix.ended == FixEnded::Live) else {
             return false;
         };
-        if self.fix_standing(id, fix.number).is_none() && !self.fix_unread(id, fix.number) {
+        if self.fix_standing(id, fix.number).is_some() {
+            return true;
+        }
+        if !self.fix_unread(id, fix.number) {
             self.launch_fix(id, fix.number, None);
+            return true;
+        }
+        // Its caller dropped it while it did not read, which its drive says.
+        let of = self.store.id_of(id);
+        let unread = of.map(|of| self.store.facts_of(&fix_place(&of, fix.number)));
+        if let Some(unread) = unread.and_then(Result::ok) {
+            if unread.facts.ended.is_some() {
+                let of = FixOf {
+                    place: id.clone(),
+                    number: fix.number,
+                    cause: fix.cause.clone(),
+                };
+                let short = unread.short();
+                let (ended, how) = (FixEnded::Dropped, "was dropped");
+                self.ask(
+                    id,
+                    FixOver {
+                        of,
+                        short,
+                        ended,
+                        how,
+                    },
+                );
+            }
         }
         true
     }
