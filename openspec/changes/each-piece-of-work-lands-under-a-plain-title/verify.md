@@ -1,20 +1,30 @@
 # Verify
 
-The checks pass, OpenSpec finds the change whole, and the work meets each requirement. One scenario, the landing through the pinned sluice, was read and not run at this stage.
+One of the repository's checks fails, `flume:test`, on one end-to-end test, so the change is not archived. OpenSpec finds the change whole, and the work meets each requirement. One scenario, the landing through the pinned sluice, was read and not run at this stage.
 
 ## The repository's checks
 
-`sluice exec bolt/flume-next`, run once at `0d874635ef` against `bolt/flume-next` at `eb641c6`: `passed: 24 tasks`, `recorded 24 results under their keys for 0d87463`.
+`sluice exec bolt/flume-next`, run once at `453c761c2e` against `bolt/flume-next` at `eb641c6`, exit 1: `Tasks: 24 completed (12 cached), 1 failed`, `failed: flume:test`, `recorded 12 results under their keys for 453c761`.
 
-- Tests passed: seams 212, core 285, fakes 120, conformance 73, flume 1504 with 2 ignored, `plugin-claude:test`, `nix:test` and `root:fence`.
-- Every format, lint and typecheck task that the change affects passed, with `root:openspec`, `plugin-claude:validate` and `site:build`.
+The one failure, in the `end_to_end` tests (640 passed, 1 failed, 2 ignored):
+
+```text
+---- commands::a_launcher_that_finds_its_start_otherwise_runs_nothing stdout ----
+panicked at crates/flume/tests/end_to_end/commands.rs:4383:63:
+the start's identity: Error("invalid type: null, expected struct Identity", line: 0, column: 0)
+```
+
+- The test launches a third place, `fix--three`, then reads its first stage's start from the held state. That read gave no identity. The launch itself exited 0, and the same test's launches of `fix--one` and `fix--two` before it had their starts.
+- This change touches no file under `crates/flume/tests/end_to_end/`, and the test launches with no title. The report of the run at `0d874635ef` counts no failure in `flume:test`. The test may therefore fail only at times, but its cause was not found here, and it was not run again.
+- Every other task that the change affects passed: the other crates' tests, `plugin-claude:test`, `nix:test`, `root:fence`, `root:openspec`, `plugin-claude:validate`, `site:build`, and every format, lint and typecheck task.
 - sluice left out `site:release`, which runs only in its pool `forge`.
 - `check-tools` is in no gate, so it did not run.
 
 ## OpenSpec
 
-- `openspec instructions apply --change each-piece-of-work-lands-under-a-plain-title --json`: 12 tasks, 12 complete, 0 remaining.
+- `openspec instructions apply --change each-piece-of-work-lands-under-a-plain-title --json`: 13 tasks, 13 complete, 0 remaining.
 - `openspec validate each-piece-of-work-lands-under-a-plain-title --strict`: valid.
+- `openspec archive` was not run, since a check fails.
 
 ## Requirements and scenarios
 
@@ -44,3 +54,4 @@ Read in the code, beside the tests:
 - `flume launch --help` says what the requirement asks for: the line the work lands under, the name in words where none is given, and that a title with its own type keeps it.
 - The default branch is read only for a fix whose title has no type of its own, from this host's copy, with no call to a remote.
 - The work follows the design's six decisions and touches no file under `crates/flume/src/profiles/kinds/weir/own/`.
+- `flumes_own_change_lands_as_feat`, the check of task 1.5, passed: the kinds profile gives `feat` for change@14 and nothing for flume's other kinds.
