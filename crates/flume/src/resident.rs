@@ -3668,6 +3668,26 @@ mod tests {
         keeps.open().await
     }
 
+    /// [`opens`], the store of the host holding the records that the store of
+    /// the host of `world` holds before a drive's store opens.
+    async fn opens_with(
+        keeps: &DriveLead,
+        opened: &Arc<Opened>,
+        world: &flume_conformance::engine::world::World,
+    ) -> Vec<String> {
+        keeps
+            .open_host()
+            .await
+            .expect("the store of the host opens");
+        let (records, held) = (opened.host_records(), world.drives.host().records());
+        keeps
+            .tasks
+            .core(move |_| records.record(&held))
+            .await
+            .expect("the store of the host takes the world's records");
+        keeps.open().await
+    }
+
     /// A launched place, as the store gives it.
     fn launched(id: &str) -> flume_seams::PlaceFacts {
         flume_seams::PlaceFacts::launched(
@@ -3940,14 +3960,17 @@ mod tests {
         kit::run(Setup::default(), |kit| async move {
             let (world, _, place) = a_lost_fix();
             let opened = Arc::new(Opened::default());
-            opened.fill_host(world.drives.host());
             let keeps = DriveLead::new(
                 world_cores(&world),
                 folders_of(&kit),
                 kit.tasks().clone(),
                 opened.clone(),
             );
-            assert_eq!(opens(&keeps).await, Vec::<String>::new(), "the store opens");
+            assert_eq!(
+                opens_with(&keeps, &opened, &world).await,
+                Vec::<String>::new(),
+                "the store opens"
+            );
             // The open store holds the place's launch, its run and the
             // delivery of each of its ends, as the acts of the place
             // committed them.
@@ -4065,7 +4088,6 @@ mod tests {
             let accounts = accounts_in(kit.state());
             attach_drives(&accounts, &["drv-a"]);
             let opened = Arc::new(Opened::default());
-            opened.fill_host(world.drives.host());
             let keeps = DriveLead::new(
                 world_cores(&world),
                 folders_of(&kit),
@@ -4081,7 +4103,11 @@ mod tests {
                     "local".to_string()
                 ]
             );
-            assert_eq!(opens(&keeps).await, Vec::<String>::new(), "the stores open");
+            assert_eq!(
+                opens_with(&keeps, &opened, &world).await,
+                Vec::<String>::new(),
+                "the stores open"
+            );
             assert_eq!(
                 opened.drives(),
                 Ok(vec![
@@ -4315,7 +4341,6 @@ mod tests {
                 .expect("the account's folder");
             std::fs::write(&file, "not toml [").expect("a host.toml that does not read");
             let opened = Arc::new(Opened::default());
-            opened.fill_host(world.drives.host());
             let keeps = DriveLead::new(
                 world_cores(&world),
                 folders_of(&kit),
@@ -4323,7 +4348,7 @@ mod tests {
                 opened.clone(),
             )
             .with_accounts(accounts);
-            let refused = opens(&keeps).await;
+            let refused = opens_with(&keeps, &opened, &world).await;
             assert!(
                 refused.len() == 1
                     && refused[0].contains("flume_drv-a")
@@ -4553,7 +4578,6 @@ mod tests {
             let accounts = accounts_in(kit.state());
             attach_drives(&accounts, &["drv-a"]);
             let opened = Arc::new(Opened::default());
-            opened.fill_host(world.drives.host());
             let keeps = DriveLead::new(
                 world_cores(&world),
                 folders_of(&kit),
@@ -4561,7 +4585,11 @@ mod tests {
                 opened.clone(),
             )
             .with_accounts(accounts);
-            assert_eq!(opens(&keeps).await, Vec::<String>::new(), "the stores open");
+            assert_eq!(
+                opens_with(&keeps, &opened, &world).await,
+                Vec::<String>::new(),
+                "the stores open"
+            );
             assert_eq!(
                 opened.drives(),
                 Ok(vec!["drv-a".to_string(), "local".to_string()])
@@ -4684,7 +4712,6 @@ mod tests {
             let accounts = accounts_in(kit.state());
             attach_drives(&accounts, &["drv-a"]);
             let opened = Arc::new(Opened::default());
-            opened.fill_host(world.drives.host());
             let keeps = DriveLead::new(
                 world_cores(&world),
                 folders_of(&kit),
@@ -4692,7 +4719,11 @@ mod tests {
                 opened.clone(),
             )
             .with_accounts(accounts);
-            assert_eq!(opens(&keeps).await, Vec::<String>::new(), "the stores open");
+            assert_eq!(
+                opens_with(&keeps, &opened, &world).await,
+                Vec::<String>::new(),
+                "the stores open"
+            );
             let say: Say = Arc::new(|_| {});
             run_once(&keeps, &mut BTreeSet::new(), &say).await;
             let mut followed = keeps
@@ -4755,7 +4786,6 @@ mod tests {
             let accounts = accounts_in(kit.state());
             attach_drives(&accounts, &["drv-a"]);
             let opened = Arc::new(Opened::default());
-            opened.fill_host(world.drives.host());
             let keeps = DriveLead::new(
                 world_cores(&world),
                 folders_of(&kit),
@@ -4763,7 +4793,11 @@ mod tests {
                 opened.clone(),
             )
             .with_accounts(accounts);
-            assert_eq!(opens(&keeps).await, Vec::<String>::new(), "the stores open");
+            assert_eq!(
+                opens_with(&keeps, &opened, &world).await,
+                Vec::<String>::new(),
+                "the stores open"
+            );
             let mut followed = keeps
                 .follow_offers("drv-a")
                 .await
@@ -5004,14 +5038,17 @@ mod tests {
             let (world, id, place) = a_lost_fix();
             assert_eq!(world.held(&id).expect("the place").priority, 0);
             let opened = Arc::new(Opened::default());
-            opened.fill_host(world.drives.host());
             let keeps = DriveLead::new(
                 world_cores(&world),
                 folders_of(&kit),
                 kit.tasks().clone(),
                 opened.clone(),
             );
-            assert_eq!(opens(&keeps).await, Vec::<String>::new(), "the store opens");
+            assert_eq!(
+                opens_with(&keeps, &opened, &world).await,
+                Vec::<String>::new(),
+                "the store opens"
+            );
             let drive = opened.store(flume_core::drive::LOCAL_DRIVE);
             let events = world.drive.events();
             let seeding = drive.clone();
