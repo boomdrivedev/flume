@@ -219,7 +219,7 @@ impl Engine {
             host_store::Event::PlaceUnregistered(_) => Some(None),
             _ => None,
         });
-        let here = newest.flatten().filter(|of| of.drive.as_str() == drive);
+        let here = newest.flatten().filter(|of| of.drive_id.as_str() == drive);
         Ok(here.map(|of| PlaceId::new(of.path.to_string())))
     }
 
@@ -229,7 +229,7 @@ impl Engine {
     pub(crate) fn registered_here(&self, drive: &str, id: &str) -> Result<bool, String> {
         let records = self.drives.host_records().records_of(id)?;
         Ok(records.iter().any(|record| {
-            matches!(record, host_store::Event::PlaceRegistered(of) if of.drive.as_str() == drive)
+            matches!(record, host_store::Event::PlaceRegistered(of) if of.drive_id.as_str() == drive)
         }))
     }
 

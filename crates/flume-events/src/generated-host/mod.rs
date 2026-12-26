@@ -17,7 +17,6 @@ pub const NAMES: &[&str] = &[
     "v1.CheckoutRegistered",
     "v1.CluesShown",
     "v1.ConversationProcessesRead",
-    "v1.EntryPassedOver",
     "v1.NotesLaunchEnded",
     "v1.NotesLaunchOwed",
     "v1.NotesRead",
@@ -33,7 +32,6 @@ pub const NAMES: &[&str] = &[
     "v1.StreamDrained",
     "v1.StreamPaused",
     "v1.StreamResumed",
-    "v1.SubmissionUnread",
     "v1.TerminalRecordChanged",
     "v1.TerminalRecordRemoved",
     "v1.TerminalUsed",
@@ -55,13 +53,7 @@ pub fn check(
 /// version and then by name: a reader that does not know one of
 /// these events may pass over it. Every other event is critical,
 /// and a reader that does not know it stops at it.
-pub const SKIPPABLE: &[&str] = &[
-    "v1.CluesShown",
-    "v1.EntryPassedOver",
-    "v1.ScreenRead",
-    "v1.SessionNamed",
-    "v1.SubmissionUnread",
-];
+pub const SKIPPABLE: &[&str] = &["v1.CluesShown", "v1.ScreenRead", "v1.SessionNamed"];
 /// Each event of each version: `<Name>` in the lowest version that
 /// holds `<Name>`, and `V<N><Name>` in each later version `<N>`.
 #[derive(Clone, Debug)]
@@ -77,7 +69,6 @@ pub enum Event {
     CheckoutRegistered(v1::CheckoutRegistered),
     CluesShown(v1::CluesShown),
     ConversationProcessesRead(v1::ConversationProcessesRead),
-    EntryPassedOver(v1::EntryPassedOver),
     NotesLaunchEnded(v1::NotesLaunchEnded),
     NotesLaunchOwed(v1::NotesLaunchOwed),
     NotesRead(v1::NotesRead),
@@ -93,7 +84,6 @@ pub enum Event {
     StreamDrained(v1::StreamDrained),
     StreamPaused(v1::StreamPaused),
     StreamResumed(v1::StreamResumed),
-    SubmissionUnread(v1::SubmissionUnread),
     TerminalRecordChanged(v1::TerminalRecordChanged),
     TerminalRecordRemoved(v1::TerminalRecordRemoved),
     TerminalUsed(v1::TerminalUsed),
@@ -153,11 +143,6 @@ impl ::std::convert::From<v1::CluesShown> for Event {
 impl ::std::convert::From<v1::ConversationProcessesRead> for Event {
     fn from(event: v1::ConversationProcessesRead) -> Self {
         Event::ConversationProcessesRead(event)
-    }
-}
-impl ::std::convert::From<v1::EntryPassedOver> for Event {
-    fn from(event: v1::EntryPassedOver) -> Self {
-        Event::EntryPassedOver(event)
     }
 }
 impl ::std::convert::From<v1::NotesLaunchEnded> for Event {
@@ -235,11 +220,6 @@ impl ::std::convert::From<v1::StreamResumed> for Event {
         Event::StreamResumed(event)
     }
 }
-impl ::std::convert::From<v1::SubmissionUnread> for Event {
-    fn from(event: v1::SubmissionUnread) -> Self {
-        Event::SubmissionUnread(event)
-    }
-}
 impl ::std::convert::From<v1::TerminalRecordChanged> for Event {
     fn from(event: v1::TerminalRecordChanged) -> Self {
         Event::TerminalRecordChanged(event)
@@ -283,7 +263,6 @@ impl Event {
             Event::CheckoutRegistered(_) => "v1.CheckoutRegistered",
             Event::CluesShown(_) => "v1.CluesShown",
             Event::ConversationProcessesRead(_) => "v1.ConversationProcessesRead",
-            Event::EntryPassedOver(_) => "v1.EntryPassedOver",
             Event::NotesLaunchEnded(_) => "v1.NotesLaunchEnded",
             Event::NotesLaunchOwed(_) => "v1.NotesLaunchOwed",
             Event::NotesRead(_) => "v1.NotesRead",
@@ -299,7 +278,6 @@ impl Event {
             Event::StreamDrained(_) => "v1.StreamDrained",
             Event::StreamPaused(_) => "v1.StreamPaused",
             Event::StreamResumed(_) => "v1.StreamResumed",
-            Event::SubmissionUnread(_) => "v1.SubmissionUnread",
             Event::TerminalRecordChanged(_) => "v1.TerminalRecordChanged",
             Event::TerminalRecordRemoved(_) => "v1.TerminalRecordRemoved",
             Event::TerminalUsed(_) => "v1.TerminalUsed",
@@ -321,7 +299,6 @@ impl Event {
             Event::CheckoutRegistered(_) => 1,
             Event::CluesShown(_) => 1,
             Event::ConversationProcessesRead(_) => 1,
-            Event::EntryPassedOver(_) => 1,
             Event::NotesLaunchEnded(_) => 1,
             Event::NotesLaunchOwed(_) => 1,
             Event::NotesRead(_) => 1,
@@ -337,7 +314,6 @@ impl Event {
             Event::StreamDrained(_) => 1,
             Event::StreamPaused(_) => 1,
             Event::StreamResumed(_) => 1,
-            Event::SubmissionUnread(_) => 1,
             Event::TerminalRecordChanged(_) => 1,
             Event::TerminalRecordRemoved(_) => 1,
             Event::TerminalUsed(_) => 1,
@@ -360,7 +336,6 @@ impl Event {
             Event::CheckoutRegistered(event) => ::serde_json::to_value(event),
             Event::CluesShown(event) => ::serde_json::to_value(event),
             Event::ConversationProcessesRead(event) => ::serde_json::to_value(event),
-            Event::EntryPassedOver(event) => ::serde_json::to_value(event),
             Event::NotesLaunchEnded(event) => ::serde_json::to_value(event),
             Event::NotesLaunchOwed(event) => ::serde_json::to_value(event),
             Event::NotesRead(event) => ::serde_json::to_value(event),
@@ -376,7 +351,6 @@ impl Event {
             Event::StreamDrained(event) => ::serde_json::to_value(event),
             Event::StreamPaused(event) => ::serde_json::to_value(event),
             Event::StreamResumed(event) => ::serde_json::to_value(event),
-            Event::SubmissionUnread(event) => ::serde_json::to_value(event),
             Event::TerminalRecordChanged(event) => ::serde_json::to_value(event),
             Event::TerminalRecordRemoved(event) => ::serde_json::to_value(event),
             Event::TerminalUsed(event) => ::serde_json::to_value(event),
@@ -480,11 +454,6 @@ impl Event {
                     .map(Event::ConversationProcessesRead)
                     .map_err(|_| unread())
             }
-            "v1.EntryPassedOver" => {
-                ::serde_json::from_value(args)
-                    .map(Event::EntryPassedOver)
-                    .map_err(|_| unread())
-            }
             "v1.NotesLaunchEnded" => {
                 ::serde_json::from_value(args)
                     .map(Event::NotesLaunchEnded)
@@ -558,11 +527,6 @@ impl Event {
             "v1.StreamResumed" => {
                 ::serde_json::from_value(args)
                     .map(Event::StreamResumed)
-                    .map_err(|_| unread())
-            }
-            "v1.SubmissionUnread" => {
-                ::serde_json::from_value(args)
-                    .map(Event::SubmissionUnread)
                     .map_err(|_| unread())
             }
             "v1.TerminalRecordChanged" => {
@@ -640,9 +604,6 @@ impl Event {
                 Event::ConversationProcessesRead(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
-                Event::EntryPassedOver(event) => {
-                    ::livestore_schema::EventInput::from(event.clone())
-                }
                 Event::NotesLaunchEnded(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
@@ -686,9 +647,6 @@ impl Event {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
                 Event::StreamResumed(event) => {
-                    ::livestore_schema::EventInput::from(event.clone())
-                }
-                Event::SubmissionUnread(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
                 Event::TerminalRecordChanged(event) => {

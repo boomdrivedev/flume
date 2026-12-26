@@ -254,7 +254,7 @@ fn chart(turn: &mut Turn, next: &HeldState) {
     for (path, stage) in &chart.stages {
         let held = was.stages.get(path).map_or(0, |held| held.entry);
         if stage.entry != held {
-            turn.stage_entered(path, stage.entry, 0);
+            turn.stage_entered(path, stage.entry);
         }
     }
     let known = turn.stages.len();
@@ -1139,7 +1139,7 @@ fn beside(turn: &mut Turn, next: &HeldState) {
         .cloned()
         .collect();
     for role in woken {
-        turn.role_woken(&role);
+        turn.role_wake_over(&role);
     }
     for (role, why) in &next.unwoken {
         if turn.unwoken.get(role) != Some(why) {
@@ -1350,8 +1350,8 @@ fn questions(turn: &mut Turn, next: &HeldState) {
                 _ => None,
             });
             let by = match facts.addressee {
-                Some(_) => v10::AnsweredBy::Agent,
-                None => v10::AnsweredBy::Person,
+                Some(_) => "agent",
+                None => "person",
             };
             turn.asked(
                 &facts.id,

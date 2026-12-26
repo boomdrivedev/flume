@@ -419,7 +419,7 @@ fn the_schemas_versions_and_names_are_weirs() {
 
 /// The events of version 10, as the design of the change
 /// `flume-decides-each-change-of-a-place-in-one-function` lists them.
-const TEN: [&str; 71] = [
+const TEN: [&str; 70] = [
     "AccountChanged",
     "ActEnded",
     "ActStarted",
@@ -445,9 +445,9 @@ const TEN: [&str; 71] = [
     "PlaceEnded",
     "PlaceLaunched",
     "PlacePriorityChanged",
+    "PlaceProblemFound",
     "PlaceStreamChanged",
     "PlaceTidied",
-    "PromotionPolicyRaised",
     "PromptReceived",
     "PromptSent",
     "QuestionAnswered",
@@ -455,7 +455,7 @@ const TEN: [&str; 71] = [
     "ReadinessStepFinished",
     "RetryRequested",
     "RoleWakeFailed",
-    "RoleWoken",
+    "RoleWakeFailureEnded",
     "RoomWaitBegan",
     "RoomWaitEnded",
     "SessionAdded",
@@ -487,7 +487,6 @@ const TEN: [&str; 71] = [
     "WaitEnded",
     "WaitLimitPassed",
     "WaitStalled",
-    "WorkSaved",
     "WorkSentBack",
     "WorktreeCreated",
     "WorktreeRemoved",
@@ -495,7 +494,7 @@ const TEN: [&str; 71] = [
 
 /// The events of the computer's own store, version 1, as that design lists
 /// them.
-const HOST_ONE: [&str; 33] = [
+const HOST_ONE: [&str; 31] = [
     "AccountRead",
     "AccountSpent",
     "AgentLeft",
@@ -507,7 +506,6 @@ const HOST_ONE: [&str; 33] = [
     "CheckoutRegistered",
     "CluesShown",
     "ConversationProcessesRead",
-    "EntryPassedOver",
     "NotesLaunchEnded",
     "NotesLaunchOwed",
     "NotesRead",
@@ -523,7 +521,6 @@ const HOST_ONE: [&str; 33] = [
     "StreamDrained",
     "StreamPaused",
     "StreamResumed",
-    "SubmissionUnread",
     "TerminalRecordChanged",
     "TerminalRecordRemoved",
     "TerminalUsed",
@@ -609,19 +606,13 @@ fn version_10_marks_only_the_designs_events_skippable() {
             "v10.BranchHeadMoved",
             "v10.CheckoutMoveFailed",
             "v10.RoleWakeFailed",
-            "v10.RoleWoken",
+            "v10.RoleWakeFailureEnded",
             "v10.StageLimitPassed",
         ]
     );
     assert_eq!(
         flume_events::host::SKIPPABLE,
-        [
-            "v1.CluesShown",
-            "v1.EntryPassedOver",
-            "v1.ScreenRead",
-            "v1.SessionNamed",
-            "v1.SubmissionUnread",
-        ]
+        ["v1.CluesShown", "v1.ScreenRead", "v1.SessionNamed",]
     );
 }
 

@@ -80,9 +80,9 @@ pub const NAMES: &[&str] = &[
     "v10.PlaceEnded",
     "v10.PlaceLaunched",
     "v10.PlacePriorityChanged",
+    "v10.PlaceProblemFound",
     "v10.PlaceStreamChanged",
     "v10.PlaceTidied",
-    "v10.PromotionPolicyRaised",
     "v10.PromptReceived",
     "v10.PromptSent",
     "v10.QuestionAnswered",
@@ -90,7 +90,7 @@ pub const NAMES: &[&str] = &[
     "v10.ReadinessStepFinished",
     "v10.RetryRequested",
     "v10.RoleWakeFailed",
-    "v10.RoleWoken",
+    "v10.RoleWakeFailureEnded",
     "v10.RoomWaitBegan",
     "v10.RoomWaitEnded",
     "v10.SessionAdded",
@@ -122,7 +122,6 @@ pub const NAMES: &[&str] = &[
     "v10.WaitEnded",
     "v10.WaitLimitPassed",
     "v10.WaitStalled",
-    "v10.WorkSaved",
     "v10.WorkSentBack",
     "v10.WorktreeCreated",
     "v10.WorktreeRemoved",
@@ -158,7 +157,7 @@ pub const SKIPPABLE: &[&str] = &[
     "v10.BranchHeadMoved",
     "v10.CheckoutMoveFailed",
     "v10.RoleWakeFailed",
-    "v10.RoleWoken",
+    "v10.RoleWakeFailureEnded",
     "v10.StageLimitPassed",
 ];
 /// Each event of each version: `<Name>` in the lowest version that
@@ -230,9 +229,9 @@ pub enum Event {
     V10PlaceEnded(v10::PlaceEnded),
     V10PlaceLaunched(v10::PlaceLaunched),
     V10PlacePriorityChanged(v10::PlacePriorityChanged),
+    PlaceProblemFound(v10::PlaceProblemFound),
     PlaceStreamChanged(v10::PlaceStreamChanged),
     PlaceTidied(v10::PlaceTidied),
-    PromotionPolicyRaised(v10::PromotionPolicyRaised),
     PromptReceived(v10::PromptReceived),
     PromptSent(v10::PromptSent),
     V10QuestionAnswered(v10::QuestionAnswered),
@@ -240,7 +239,7 @@ pub enum Event {
     ReadinessStepFinished(v10::ReadinessStepFinished),
     RetryRequested(v10::RetryRequested),
     RoleWakeFailed(v10::RoleWakeFailed),
-    RoleWoken(v10::RoleWoken),
+    RoleWakeFailureEnded(v10::RoleWakeFailureEnded),
     V10RoomWaitBegan(v10::RoomWaitBegan),
     V10RoomWaitEnded(v10::RoomWaitEnded),
     SessionAdded(v10::SessionAdded),
@@ -272,7 +271,6 @@ pub enum Event {
     WaitEnded(v10::WaitEnded),
     WaitLimitPassed(v10::WaitLimitPassed),
     WaitStalled(v10::WaitStalled),
-    WorkSaved(v10::WorkSaved),
     WorkSentBack(v10::WorkSentBack),
     WorktreeCreated(v10::WorktreeCreated),
     WorktreeRemoved(v10::WorktreeRemoved),
@@ -602,6 +600,11 @@ impl ::std::convert::From<v10::PlacePriorityChanged> for Event {
         Event::V10PlacePriorityChanged(event)
     }
 }
+impl ::std::convert::From<v10::PlaceProblemFound> for Event {
+    fn from(event: v10::PlaceProblemFound) -> Self {
+        Event::PlaceProblemFound(event)
+    }
+}
 impl ::std::convert::From<v10::PlaceStreamChanged> for Event {
     fn from(event: v10::PlaceStreamChanged) -> Self {
         Event::PlaceStreamChanged(event)
@@ -610,11 +613,6 @@ impl ::std::convert::From<v10::PlaceStreamChanged> for Event {
 impl ::std::convert::From<v10::PlaceTidied> for Event {
     fn from(event: v10::PlaceTidied) -> Self {
         Event::PlaceTidied(event)
-    }
-}
-impl ::std::convert::From<v10::PromotionPolicyRaised> for Event {
-    fn from(event: v10::PromotionPolicyRaised) -> Self {
-        Event::PromotionPolicyRaised(event)
     }
 }
 impl ::std::convert::From<v10::PromptReceived> for Event {
@@ -652,9 +650,9 @@ impl ::std::convert::From<v10::RoleWakeFailed> for Event {
         Event::RoleWakeFailed(event)
     }
 }
-impl ::std::convert::From<v10::RoleWoken> for Event {
-    fn from(event: v10::RoleWoken) -> Self {
-        Event::RoleWoken(event)
+impl ::std::convert::From<v10::RoleWakeFailureEnded> for Event {
+    fn from(event: v10::RoleWakeFailureEnded) -> Self {
+        Event::RoleWakeFailureEnded(event)
     }
 }
 impl ::std::convert::From<v10::RoomWaitBegan> for Event {
@@ -812,11 +810,6 @@ impl ::std::convert::From<v10::WaitStalled> for Event {
         Event::WaitStalled(event)
     }
 }
-impl ::std::convert::From<v10::WorkSaved> for Event {
-    fn from(event: v10::WorkSaved) -> Self {
-        Event::WorkSaved(event)
-    }
-}
 impl ::std::convert::From<v10::WorkSentBack> for Event {
     fn from(event: v10::WorkSentBack) -> Self {
         Event::WorkSentBack(event)
@@ -904,9 +897,9 @@ impl Event {
             Event::V10PlaceEnded(_) => "v10.PlaceEnded",
             Event::V10PlaceLaunched(_) => "v10.PlaceLaunched",
             Event::V10PlacePriorityChanged(_) => "v10.PlacePriorityChanged",
+            Event::PlaceProblemFound(_) => "v10.PlaceProblemFound",
             Event::PlaceStreamChanged(_) => "v10.PlaceStreamChanged",
             Event::PlaceTidied(_) => "v10.PlaceTidied",
-            Event::PromotionPolicyRaised(_) => "v10.PromotionPolicyRaised",
             Event::PromptReceived(_) => "v10.PromptReceived",
             Event::PromptSent(_) => "v10.PromptSent",
             Event::V10QuestionAnswered(_) => "v10.QuestionAnswered",
@@ -914,7 +907,7 @@ impl Event {
             Event::ReadinessStepFinished(_) => "v10.ReadinessStepFinished",
             Event::RetryRequested(_) => "v10.RetryRequested",
             Event::RoleWakeFailed(_) => "v10.RoleWakeFailed",
-            Event::RoleWoken(_) => "v10.RoleWoken",
+            Event::RoleWakeFailureEnded(_) => "v10.RoleWakeFailureEnded",
             Event::V10RoomWaitBegan(_) => "v10.RoomWaitBegan",
             Event::V10RoomWaitEnded(_) => "v10.RoomWaitEnded",
             Event::SessionAdded(_) => "v10.SessionAdded",
@@ -946,7 +939,6 @@ impl Event {
             Event::WaitEnded(_) => "v10.WaitEnded",
             Event::WaitLimitPassed(_) => "v10.WaitLimitPassed",
             Event::WaitStalled(_) => "v10.WaitStalled",
-            Event::WorkSaved(_) => "v10.WorkSaved",
             Event::WorkSentBack(_) => "v10.WorkSentBack",
             Event::WorktreeCreated(_) => "v10.WorktreeCreated",
             Event::WorktreeRemoved(_) => "v10.WorktreeRemoved",
@@ -1020,9 +1012,9 @@ impl Event {
             Event::V10PlaceEnded(_) => 10,
             Event::V10PlaceLaunched(_) => 10,
             Event::V10PlacePriorityChanged(_) => 10,
+            Event::PlaceProblemFound(_) => 10,
             Event::PlaceStreamChanged(_) => 10,
             Event::PlaceTidied(_) => 10,
-            Event::PromotionPolicyRaised(_) => 10,
             Event::PromptReceived(_) => 10,
             Event::PromptSent(_) => 10,
             Event::V10QuestionAnswered(_) => 10,
@@ -1030,7 +1022,7 @@ impl Event {
             Event::ReadinessStepFinished(_) => 10,
             Event::RetryRequested(_) => 10,
             Event::RoleWakeFailed(_) => 10,
-            Event::RoleWoken(_) => 10,
+            Event::RoleWakeFailureEnded(_) => 10,
             Event::V10RoomWaitBegan(_) => 10,
             Event::V10RoomWaitEnded(_) => 10,
             Event::SessionAdded(_) => 10,
@@ -1062,7 +1054,6 @@ impl Event {
             Event::WaitEnded(_) => 10,
             Event::WaitLimitPassed(_) => 10,
             Event::WaitStalled(_) => 10,
-            Event::WorkSaved(_) => 10,
             Event::WorkSentBack(_) => 10,
             Event::WorktreeCreated(_) => 10,
             Event::WorktreeRemoved(_) => 10,
@@ -1137,9 +1128,9 @@ impl Event {
             Event::V10PlaceEnded(event) => ::serde_json::to_value(event),
             Event::V10PlaceLaunched(event) => ::serde_json::to_value(event),
             Event::V10PlacePriorityChanged(event) => ::serde_json::to_value(event),
+            Event::PlaceProblemFound(event) => ::serde_json::to_value(event),
             Event::PlaceStreamChanged(event) => ::serde_json::to_value(event),
             Event::PlaceTidied(event) => ::serde_json::to_value(event),
-            Event::PromotionPolicyRaised(event) => ::serde_json::to_value(event),
             Event::PromptReceived(event) => ::serde_json::to_value(event),
             Event::PromptSent(event) => ::serde_json::to_value(event),
             Event::V10QuestionAnswered(event) => ::serde_json::to_value(event),
@@ -1147,7 +1138,7 @@ impl Event {
             Event::ReadinessStepFinished(event) => ::serde_json::to_value(event),
             Event::RetryRequested(event) => ::serde_json::to_value(event),
             Event::RoleWakeFailed(event) => ::serde_json::to_value(event),
-            Event::RoleWoken(event) => ::serde_json::to_value(event),
+            Event::RoleWakeFailureEnded(event) => ::serde_json::to_value(event),
             Event::V10RoomWaitBegan(event) => ::serde_json::to_value(event),
             Event::V10RoomWaitEnded(event) => ::serde_json::to_value(event),
             Event::SessionAdded(event) => ::serde_json::to_value(event),
@@ -1179,7 +1170,6 @@ impl Event {
             Event::WaitEnded(event) => ::serde_json::to_value(event),
             Event::WaitLimitPassed(event) => ::serde_json::to_value(event),
             Event::WaitStalled(event) => ::serde_json::to_value(event),
-            Event::WorkSaved(event) => ::serde_json::to_value(event),
             Event::WorkSentBack(event) => ::serde_json::to_value(event),
             Event::WorktreeCreated(event) => ::serde_json::to_value(event),
             Event::WorktreeRemoved(event) => ::serde_json::to_value(event),
@@ -1537,6 +1527,11 @@ impl Event {
                     .map(Event::V10PlacePriorityChanged)
                     .map_err(|_| unread())
             }
+            "v10.PlaceProblemFound" => {
+                ::serde_json::from_value(args)
+                    .map(Event::PlaceProblemFound)
+                    .map_err(|_| unread())
+            }
             "v10.PlaceStreamChanged" => {
                 ::serde_json::from_value(args)
                     .map(Event::PlaceStreamChanged)
@@ -1545,11 +1540,6 @@ impl Event {
             "v10.PlaceTidied" => {
                 ::serde_json::from_value(args)
                     .map(Event::PlaceTidied)
-                    .map_err(|_| unread())
-            }
-            "v10.PromotionPolicyRaised" => {
-                ::serde_json::from_value(args)
-                    .map(Event::PromotionPolicyRaised)
                     .map_err(|_| unread())
             }
             "v10.PromptReceived" => {
@@ -1587,9 +1577,9 @@ impl Event {
                     .map(Event::RoleWakeFailed)
                     .map_err(|_| unread())
             }
-            "v10.RoleWoken" => {
+            "v10.RoleWakeFailureEnded" => {
                 ::serde_json::from_value(args)
-                    .map(Event::RoleWoken)
+                    .map(Event::RoleWakeFailureEnded)
                     .map_err(|_| unread())
             }
             "v10.RoomWaitBegan" => {
@@ -1745,11 +1735,6 @@ impl Event {
             "v10.WaitStalled" => {
                 ::serde_json::from_value(args)
                     .map(Event::WaitStalled)
-                    .map_err(|_| unread())
-            }
-            "v10.WorkSaved" => {
-                ::serde_json::from_value(args)
-                    .map(Event::WorkSaved)
                     .map_err(|_| unread())
             }
             "v10.WorkSentBack" => {
@@ -1979,13 +1964,13 @@ impl Event {
                 Event::V10PlacePriorityChanged(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
+                Event::PlaceProblemFound(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
                 Event::PlaceStreamChanged(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
                 Event::PlaceTidied(event) => {
-                    ::livestore_schema::EventInput::from(event.clone())
-                }
-                Event::PromotionPolicyRaised(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
                 Event::PromptReceived(event) => {
@@ -2009,7 +1994,7 @@ impl Event {
                 Event::RoleWakeFailed(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
-                Event::RoleWoken(event) => {
+                Event::RoleWakeFailureEnded(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
                 Event::V10RoomWaitBegan(event) => {
@@ -2103,9 +2088,6 @@ impl Event {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
                 Event::WaitStalled(event) => {
-                    ::livestore_schema::EventInput::from(event.clone())
-                }
-                Event::WorkSaved(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
                 Event::WorkSentBack(event) => {

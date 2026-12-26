@@ -638,7 +638,7 @@ impl Joined {
         let records = self.drives.host_records().records_of(id)?;
         let last = records.iter().rev().find_map(|record| match record {
             host_store::Event::PlaceRegistered(of) => Some(Some((
-                of.drive.to_string(),
+                of.drive_id.to_string(),
                 PlaceId::new(of.path.to_string()),
             ))),
             host_store::Event::PlaceUnregistered(_) => Some(None),

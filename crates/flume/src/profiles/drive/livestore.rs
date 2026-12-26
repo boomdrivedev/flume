@@ -1575,9 +1575,9 @@ pub fn schema() -> SchemaBuilder {
         .materialize::<v10::PlaceLaunched, _>(|e, _| kept(&e.place_id, &e))
         .materialize::<v10::PlacePriorityChanged, _>(|e, _| kept(&e.place_id, &e))
         .materialize::<v10::WorktreeRemoved, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::PlaceProblemFound, _>(|e, _| kept(&e.place_id, &e))
         .materialize::<v10::PlaceStreamChanged, _>(|e, _| kept(&e.place_id, &e))
         .materialize::<v10::PlaceTidied, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::PromotionPolicyRaised, _>(|e, _| kept(&e.place_id, &e))
         .materialize::<v10::PromptReceived, _>(|e, _| kept(&e.place_id, &e))
         .materialize::<v10::PromptSent, _>(|e, _| kept(&e.place_id, &e))
         .materialize::<v10::QuestionAnswered, _>(|e, _| kept(&e.place_id, &e))
@@ -1585,7 +1585,7 @@ pub fn schema() -> SchemaBuilder {
         .materialize::<v10::ReadinessStepFinished, _>(|e, _| kept(&e.place_id, &e))
         .materialize::<v10::RetryRequested, _>(|e, _| kept(&e.place_id, &e))
         .materialize::<v10::RoleWakeFailed, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::RoleWoken, _>(|e, _| kept(&e.place_id, &e))
+        .materialize::<v10::RoleWakeFailureEnded, _>(|e, _| kept(&e.place_id, &e))
         .materialize::<v10::RoomWaitBegan, _>(|e, _| kept(&e.place_id, &e))
         .materialize::<v10::RoomWaitEnded, _>(|e, _| kept(&e.place_id, &e))
         .materialize::<v10::SessionAdded, _>(|e, _| kept(&e.place_id, &e))
@@ -1617,7 +1617,6 @@ pub fn schema() -> SchemaBuilder {
         .materialize::<v10::WaitEnded, _>(|e, _| kept(&e.place_id, &e))
         .materialize::<v10::WaitLimitPassed, _>(|e, _| kept(&e.place_id, &e))
         .materialize::<v10::WaitStalled, _>(|e, _| kept(&e.place_id, &e))
-        .materialize::<v10::WorkSaved, _>(|e, _| kept(&e.place_id, &e))
         .materialize::<v10::WorkSentBack, _>(|e, _| kept(&e.place_id, &e))
         // A lease's first take in the store's order takes its row, and a
         // later take of the same lease changes nothing. A rebase applies
@@ -1735,7 +1734,6 @@ pub fn host_schema() -> SchemaBuilder {
         .materialize::<host::CheckoutRegistered, _>(|e, _| kept(&e.place, &e))
         .materialize::<host::CluesShown, _>(|e, _| kept(&e.place, &e))
         .materialize::<host::ConversationProcessesRead, _>(|e, _| kept(&e.place, &e))
-        .materialize::<host::EntryPassedOver, _>(|e, _| kept(&e.place, &e))
         .materialize::<host::NotesLaunchEnded, _>(|e, _| own(&e))
         .materialize::<host::NotesLaunchOwed, _>(|e, _| own(&e))
         .materialize::<host::NotesRead, _>(|e, _| own(&e))
@@ -1751,7 +1749,6 @@ pub fn host_schema() -> SchemaBuilder {
         .materialize::<host::StreamDrained, _>(|e, _| own(&e))
         .materialize::<host::StreamPaused, _>(|e, _| own(&e))
         .materialize::<host::StreamResumed, _>(|e, _| own(&e))
-        .materialize::<host::SubmissionUnread, _>(|e, _| kept(&e.place, &e))
         .materialize::<host::TerminalRecordChanged, _>(|e, _| own(&e))
         .materialize::<host::TerminalRecordRemoved, _>(|e, _| own(&e))
         .materialize::<host::TerminalUsed, _>(|e, _| kept(&e.place, &e))
@@ -2002,7 +1999,7 @@ mod tests {
                 ("v1.BranchReleased", "/repository_path"),
                 ("v1.CheckoutRegistered", "/folder_path"),
                 ("v1.CheckoutRegistered", "/repository_path"),
-                ("v1.OriginAdded", "/path"),
+                ("v1.OriginAdded", "/place_path"),
                 ("v1.OriginAdded", "/repository_path"),
                 ("v1.PlaceRegistered", "/location_path"),
                 ("v1.PlaceRegistered", "/path"),

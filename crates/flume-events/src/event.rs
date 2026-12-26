@@ -65,9 +65,9 @@ impl Event {
             Event::V10PlaceLaunched(event) => Some(&event.place_id),
             Event::V10PlacePriorityChanged(event) => Some(&event.place_id),
             Event::WorktreeRemoved(event) => Some(&event.place_id),
+            Event::PlaceProblemFound(event) => Some(&event.place_id),
             Event::PlaceStreamChanged(event) => Some(&event.place_id),
             Event::PlaceTidied(event) => Some(&event.place_id),
-            Event::PromotionPolicyRaised(event) => Some(&event.place_id),
             Event::PromptReceived(event) => Some(&event.place_id),
             Event::PromptSent(event) => Some(&event.place_id),
             Event::V10QuestionAnswered(event) => Some(&event.place_id),
@@ -75,7 +75,7 @@ impl Event {
             Event::ReadinessStepFinished(event) => Some(&event.place_id),
             Event::RetryRequested(event) => Some(&event.place_id),
             Event::RoleWakeFailed(event) => Some(&event.place_id),
-            Event::RoleWoken(event) => Some(&event.place_id),
+            Event::RoleWakeFailureEnded(event) => Some(&event.place_id),
             Event::V10RoomWaitBegan(event) => Some(&event.place_id),
             Event::V10RoomWaitEnded(event) => Some(&event.place_id),
             Event::SessionAdded(event) => Some(&event.place_id),
@@ -107,7 +107,6 @@ impl Event {
             Event::WaitEnded(event) => Some(&event.place_id),
             Event::WaitLimitPassed(event) => Some(&event.place_id),
             Event::WaitStalled(event) => Some(&event.place_id),
-            Event::WorkSaved(event) => Some(&event.place_id),
             Event::WorkSentBack(event) => Some(&event.place_id),
             Event::StageEnded(_)
             | Event::V2StageEnded(_)
@@ -160,7 +159,6 @@ impl crate::host::Event {
             CheckoutRegistered(event) => Some(&event.place),
             CluesShown(event) => Some(&event.place),
             ConversationProcessesRead(event) => Some(&event.place),
-            EntryPassedOver(event) => Some(&event.place),
             PlaceRegistered(event) => Some(&event.place),
             PlaceUnregistered(event) => Some(&event.place),
             ProcessTrackingEnded(event) => Some(&event.place),
@@ -168,7 +166,6 @@ impl crate::host::Event {
             ScreenRead(event) => Some(&event.place),
             SessionNamed(event) => Some(&event.place),
             StageOrdered(event) => Some(&event.place),
-            SubmissionUnread(event) => Some(&event.place),
             TerminalUsed(event) => Some(&event.place),
             AccountRead(_)
             | AccountSpent(_)

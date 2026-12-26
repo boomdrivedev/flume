@@ -1592,7 +1592,7 @@ fn an_answer_of_no_control_is_refused() {
 
 /// A launch's id reads from a launch of version 10 and, under a lease, from
 /// one of version 3, and an end of version 10 gives the id, its reason and
-/// the head of the branch that flume keeps.
+/// the head of its branch.
 #[test]
 fn a_launchs_id_and_an_ends_reason_and_head_fold() {
     let mut folded = 0;
@@ -1608,7 +1608,7 @@ fn a_launchs_id_and_an_ends_reason_and_head_fold() {
             let read = facts.ended.expect("the place's end");
             assert_eq!(json!(facts.launch.launch_id), fields["launch_id"]);
             assert_eq!(json!(read.launch_id), end["launch_id"]);
-            assert_eq!(json!(read.head), end["kept_branch_head"]);
+            assert_eq!(json!(read.head), end["branch_head"]);
             let words = end["reason"].get("text").cloned().unwrap_or(Value::Null);
             assert_eq!(json!(read.reason), words);
             folded += 1;

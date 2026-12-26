@@ -429,7 +429,7 @@ fn launch_event(
             .into(),
         takes_base_after_landing: next.take.follows.into(),
         intent: Some(v10::IntentOrNoneInner {
-            digest: digest(intent_digest).into(),
+            digest: Some(digest(intent_digest)).into(),
             name: name(intent).into(),
         })
         .into(),
@@ -519,7 +519,6 @@ fn launch_event(
             .map(|chart| texts.material(&chart.template))
             .into(),
         delivery_key_random_part: place.token.clone().unwrap_or_default().into(),
-        variable_names: vec![],
     }
 }
 
@@ -882,6 +881,7 @@ impl<'a> Turn<'a> {
                 act_id: act.to_string(),
                 outcome: result,
                 external_message: words,
+                result_file: None,
             }
         );
     }
@@ -902,6 +902,7 @@ impl<'a> Turn<'a> {
                 act_id: act.to_string(),
                 outcome: result,
                 external_message: words,
+                result_file: None,
             }
         );
     }
@@ -920,6 +921,7 @@ impl<'a> Turn<'a> {
                 act_id: act.to_string(),
                 outcome: v10::ActResult::Failed,
                 external_message: words,
+                result_file: None,
             }
         );
     }
@@ -989,7 +991,9 @@ impl<'a> Turn<'a> {
             self,
             PlaceEnded {
                 landed_revision: commit,
-                kept_branch_head: revision_or(head),
+                branch_head: revision_or(head),
+                is_branch_kept: head.is_some(),
+                had_nothing_to_land: false,
                 launch_id: launch,
                 outcome: outcome,
                 reason: words,
@@ -1126,13 +1130,12 @@ impl<'a> Turn<'a> {
         );
     }
 
-    pub fn stage_entered(&mut self, stage: &str, entry: u32, made: usize) {
+    pub fn stage_entered(&mut self, stage: &str, entry: u32) {
         drive!(
             self,
             StageEntered {
-                stage: stage.to_string(),
+                stage_path: stage.to_string(),
                 entry: i64::from(entry),
-                recorded_item_count: whole(made),
             }
         );
     }
@@ -1148,7 +1151,7 @@ impl<'a> Turn<'a> {
         drive!(
             self,
             SessionAdded {
-                stage: session.stage.clone(),
+                stage_path: session.stage.clone(),
                 entry: i64::from(session.entry),
                 session: i64::from(session.n),
                 declaration_file: file,
@@ -1162,7 +1165,7 @@ impl<'a> Turn<'a> {
             DecisionAnswered {
                 answer: given.answer.clone(),
                 answer_id: given.id.clone(),
-                answered_by: given.by.clone(),
+                answered_by: Some(given.by.clone()),
                 region: given.region.clone(),
                 prerequisites: waits.iter().map(work).collect::<Vec<_>>(),
             }
@@ -1192,7 +1195,7 @@ impl<'a> Turn<'a> {
 
     pub fn room_wait(&mut self, index: usize, room: &RoomWait, counts: Option<&Counted>) {
         let stage = self.stage_name(index);
-        let words = self.text(room.words.as_deref().unwrap_or_default());
+        let words = self.text_or(room.words.as_deref());
         let carry = room.carry.as_ref().and_then(|carry| {
             let run_id = self.state.run_id(index, carry.start.start)?.to_string();
             Some((carry.clone(), run_id))
@@ -1211,6 +1214,7 @@ impl<'a> Turn<'a> {
         let counted = counts.map(|of| v10::CountedOrNoneInner {
             started_at: time(of.at).into(),
             boom_entry: read_entry(of.boom.as_ref()).into(),
+            boom_entry_unread_reason: None.into(),
             branch_head: of.head.0.clone().into(),
             recorded_item_count: whole(of.made_from).into(),
             run_number: i64::from(of.start.max(1)).into(),
@@ -1319,6 +1323,7 @@ impl<'a> Turn<'a> {
                 wait_id: wait.to_string(),
                 reason: words,
                 unanswered_claim_count: waiting.map(whole),
+                unanswered_claims: vec![],
                 queue_entries: entries(on),
             }
         );
@@ -1388,7 +1393,7 @@ impl<'a> Turn<'a> {
             StageRefused {
                 stage: stage,
                 unfilled_part: part.map(name),
-                missing_setting: setting.map(name),
+                is_setting_missing: setting.is_some(),
                 reason: words,
             }
         );
@@ -1415,6 +1420,7 @@ impl<'a> Turn<'a> {
         let counted = start.counts.as_ref().map(|of| v10::CountedOrNoneInner {
             started_at: time(of.at).into(),
             boom_entry: read_entry(of.boom.as_ref()).into(),
+            boom_entry_unread_reason: None.into(),
             branch_head: of.head.0.clone().into(),
             recorded_item_count: whole(of.made_from).into(),
             run_number: i64::from(of.start.max(1)).into(),
@@ -1456,10 +1462,11 @@ impl<'a> Turn<'a> {
                 pool: account.map(|of| of.pool.clone()),
                 account: account.map(|of| of.name.clone()),
                 account_source: account.map(|of| spelled(&of.from)),
-                branch_head: start.head.0.clone(),
+                branch_head: Some(start.head.0).filter(|head| !head.is_empty()),
                 recorded_item_count: whole(start.made_from),
                 deliverable_baseline: counted,
                 boom_entry: read_entry(start.file.boom.as_ref()),
+                boom_entry_unread_reason: None,
                 instructions: words,
                 group: group,
                 allowed_addressees: start
@@ -1469,7 +1476,7 @@ impl<'a> Turn<'a> {
                     .collect::<Vec<_>>(),
                 earlier_conversation: carried,
                 session_name: session.and_then(|of| of.name.clone()),
-                session_source: session.map_or(v10::SessionSource::Own, |of| enumed(&of.from)),
+                session_source: session.map(|of| spelled(&of.from).replace('-', "_")),
                 label: label.map(|of| of.name.clone()),
                 label_source: label.map(|of| spelled(&of.from).replace('-', "_")),
                 stream: start.stream,
@@ -1576,13 +1583,13 @@ impl<'a> Turn<'a> {
 
     pub fn stage_stuck(&mut self, index: usize, quiet_since: Seconds, words: Option<&str>) {
         let run_id = self.run(index);
-        let words = self.text_or(words);
+        let words = words.map(|words| self.hidden(words));
         drive!(
             self,
             StageStuck {
                 run_id: run_id,
                 quiet_since_at: time(quiet_since),
-                reason: words,
+                last_words_file: words,
             }
         );
     }
@@ -1665,6 +1672,7 @@ impl<'a> Turn<'a> {
                     .iter()
                     .map(|of| of.0.clone().into())
                     .collect::<Vec<_>>(),
+                undelivered_commit_count: whole(end.commits.len()),
                 recorded_items_file: made,
                 group: group,
                 exit_code: end.ran.as_ref().and_then(|ran| ran.exit).map(i64::from),
@@ -1712,7 +1720,7 @@ impl<'a> Turn<'a> {
                 from_account: of.from.clone(),
                 to_account: of.to.clone(),
                 reason: enumed::<v10::AccountWhy>(&of.why),
-                conversation_carried: of.carried.unwrap_or_default(),
+                conversation_carried: of.carried,
                 usage_window: of.window.clone(),
                 account_full_until_at: time_or(of.until),
             }
@@ -1790,7 +1798,7 @@ impl<'a> Turn<'a> {
         key: &str,
         stage: Option<String>,
         words: Option<&str>,
-        by: v10::AnsweredBy,
+        by: &'static str,
         addressee: Option<String>,
         moves: Vec<v10::Move>,
     ) {
@@ -1801,8 +1809,9 @@ impl<'a> Turn<'a> {
                 question_id: id.to_string(),
                 question_key: key.to_string(),
                 stage: stage,
+                region_state: None,
                 question_text: words,
-                answerer_kind: by,
+                answerer_kind: Some(by.to_string()),
                 addressee: addressee,
                 allowed_moves: moves,
             }
@@ -1850,9 +1859,10 @@ impl<'a> Turn<'a> {
             Act::Retry => v10::AnswerAct::Retry,
             _ => v10::AnswerAct::Message,
         };
-        let counted = v10::Counted {
+        let counted = v10::CountedOrNoneInner {
             started_at: time(ask.at).into(),
             boom_entry: read_entry(ask.boom.as_ref()).into(),
+            boom_entry_unread_reason: None.into(),
             branch_head: ask.head.0.clone().into(),
             recorded_item_count: whole(ask.made_from).into(),
             run_number: i64::from(n).into(),
@@ -1868,7 +1878,7 @@ impl<'a> Turn<'a> {
                 prerequisites: Vec::<v10::Work>::new(),
                 answered_by: answer.by.clone(),
                 sent_at: time_or(answer.session.as_ref().map(|session| session.sent_at)),
-                deliverable_baseline: counted,
+                deliverable_baseline: Some(counted),
             }
         );
     }
@@ -1886,7 +1896,7 @@ impl<'a> Turn<'a> {
             self,
             MoveClaimed {
                 move_id: made.to_string(),
-                place_changed: taken
+                is_applied: taken
             }
         );
     }
@@ -1977,6 +1987,7 @@ impl<'a> Turn<'a> {
                 stage: stage.map(str::to_string),
                 instructions: words,
                 prerequisites: waits.iter().map(work).collect::<Vec<_>>(),
+                requested_by: None,
                 forced: forced,
             }
         );
@@ -2002,6 +2013,7 @@ impl<'a> Turn<'a> {
             FinishRequested {
                 run_id: run_id,
                 instructions: words,
+                requested_by: None,
                 forced: forced
             }
         );
@@ -2215,10 +2227,10 @@ impl<'a> Turn<'a> {
         );
     }
 
-    pub fn role_woken(&mut self, role: &str) {
+    pub fn role_wake_over(&mut self, role: &str) {
         drive!(
             self,
-            RoleWoken {
+            RoleWakeFailureEnded {
                 role: role.to_string()
             }
         );
@@ -2231,7 +2243,7 @@ impl<'a> Turn<'a> {
         local!(
             self,
             PlaceRegistered {
-                drive: drive,
+                drive_id: drive,
                 location_path: location.to_string(),
                 path: place.0.clone(),
                 repository_path: repository.to_string(),
@@ -2419,9 +2431,6 @@ impl<'a> Turn<'a> {
         local!(
             self,
             ConversationProcessesRead {
-                // No look reads the process that an agent left in its pane
-                // has; whether one is there, each look asks the terminal.
-                left: None,
                 processes: live.iter().map(process).collect::<Vec<_>>(),
                 stage: stage,
                 unread_words: unread.map(str::to_string),
@@ -2449,8 +2458,6 @@ impl<'a> Turn<'a> {
             self,
             AgentLeft {
                 end: end,
-                // No look reads which process it is.
-                process: None,
                 run_id: run_id,
             }
         );

@@ -489,7 +489,7 @@ impl Engine {
             host_store::v1::PlaceRegistered {
                 at: at.clone().into(),
                 cause: cause.clone().into(),
-                drive: of.to_string().into(),
+                drive_id: of.to_string().into(),
                 location_path: folder.clone().into(),
                 path: folder.clone().into(),
                 place: place.to_string().into(),
@@ -577,7 +577,9 @@ impl Engine {
             at: at.into(),
             cause: self.new_id(32).into(),
             landed_revision: None::<String>.into(),
-            kept_branch_head: None::<String>.into(),
+            branch_head: None::<String>.into(),
+            is_branch_kept: false.into(),
+            had_nothing_to_land: false.into(),
             launch_id: Some(lease.launch.clone()).into(),
             lease: Some(v10::LeaseOrNoneInner {
                 launch_id: lease.launch.clone().into(),

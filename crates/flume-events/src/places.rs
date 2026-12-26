@@ -1339,14 +1339,14 @@ impl Places {
             | Event::MoveApplied(_)
             | Event::WorktreeCreated(_)
             | Event::WorktreeRemoved(_)
+            | Event::PlaceProblemFound(_)
             | Event::PlaceTidied(_)
-            | Event::PromotionPolicyRaised(_)
             | Event::PromptReceived(_)
             | Event::PromptSent(_)
             | Event::ReadinessStepFinished(_)
             | Event::RetryRequested(_)
             | Event::RoleWakeFailed(_)
-            | Event::RoleWoken(_)
+            | Event::RoleWakeFailureEnded(_)
             | Event::SessionAdded(_)
             | Event::SessionClosed(_)
             | Event::SessionIdled(_)
@@ -1374,7 +1374,6 @@ impl Places {
             | Event::WaitEnded(_)
             | Event::WaitLimitPassed(_)
             | Event::WaitStalled(_)
-            | Event::WorkSaved(_)
             | Event::WorkSentBack(_) => {}
             Event::MoveMade(made) => {
                 let Some(place) = self.places.get_mut(made.place.as_str()) else {
@@ -1888,6 +1887,6 @@ fn ended_of_v10(ended: &v10::PlaceEnded) -> EndedFacts {
         ended_at: ended.at.0.clone(),
         launch_id: ended.launch_id.0.clone(),
         reason: ended.reason.as_ref().map(|of| of.text.to_string()),
-        head: ended.kept_branch_head.0.clone(),
+        head: ended.branch_head.0.clone(),
     }
 }

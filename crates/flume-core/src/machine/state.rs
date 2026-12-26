@@ -194,8 +194,6 @@ pub struct PlaceState {
     pub waits: Vec<OpenWait>,
     /// Each question asked, by its key.
     pub questions: BTreeMap<String, Question>,
-    /// The commit of the newest work saved, and its stage.
-    pub saved: Option<(Revision, String)>,
     pub promotion: String,
     /// How many events of the place both stores hold.
     pub written: u64,
@@ -360,7 +358,7 @@ fn verdict(files: Files, of: &Ending) -> Verdict {
             files: lines(files, of.files_file),
             words: words(),
         },
-        v10::Verdict::Withdrawn => Verdict::Withdrawn,
+        v10::Verdict::Withdrawn | v10::Verdict::NoRecord => Verdict::Withdrawn,
         v10::Verdict::Refused => Verdict::Refused { reason: words() },
     }
 }
@@ -540,7 +538,9 @@ impl PlaceState {
                     let intent = of.intent.as_ref();
                     IntentKey::Launch {
                         name: intent.map_or(of.place_name.to_string(), |of| of.name.to_string()),
-                        digest: intent.map_or(String::new(), |of| of.digest.to_string()),
+                        digest: intent
+                            .and_then(|of| of.digest.0.clone())
+                            .unwrap_or_default(),
                     }
                 }),
                 fixes_as: settings.fixes_as,
@@ -632,7 +632,6 @@ impl PlaceState {
             setup: LastSetup::None,
             waits: vec![],
             questions: BTreeMap::new(),
-            saved: None,
             promotion: spelled(&of.promotion_policy),
             written: 1,
             last: at(&of.at),
@@ -800,10 +799,6 @@ impl PlaceState {
                 };
                 at(&of.at)
             }
-            PromotionPolicyRaised(of) => {
-                self.promotion = "manual".to_string();
-                at(&of.at)
-            }
             PlaceStreamChanged(of) => {
                 self.held.place.stream = StreamHeld {
                     name: of.stream.to_string(),
@@ -854,7 +849,7 @@ impl PlaceState {
             }
             StageEntered(of) => {
                 if let Some(chart) = &mut self.held.chart {
-                    let stage = chart.stages.entry(of.stage.to_string()).or_default();
+                    let stage = chart.stages.entry(of.stage_path.to_string()).or_default();
                     stage.entry = count(*of.entry);
                 }
                 at(&of.at)
@@ -866,7 +861,7 @@ impl PlaceState {
                     let n = count(*of.session);
                     let mut stage = stage_held(&read.name);
                     stage.session = Some(ChartSession {
-                        stage: of.stage.to_string(),
+                        stage: of.stage_path.to_string(),
                         entry,
                         n,
                         file: read.file,
@@ -916,7 +911,7 @@ impl PlaceState {
                         id: of.answer_id.to_string(),
                         region: of.region.to_string(),
                         answer: of.answer.to_string(),
-                        by: of.answered_by.to_string(),
+                        by: of.answered_by.0.clone().unwrap_or_default(),
                         at: at(&of.at),
                     });
                 }
@@ -957,7 +952,7 @@ impl PlaceState {
                     let stage = &mut self.held.stages[index];
                     put(stage, StageState::Refused, at(&of.at));
                     stage.refused_part = of.unfilled_part.0.clone().map(|_| words.clone());
-                    stage.refused_setting = of.missing_setting.0.clone().map(|_| words);
+                    stage.refused_setting = of.is_setting_missing.then_some(words);
                 }
                 at(&of.at)
             }
@@ -1024,12 +1019,9 @@ impl PlaceState {
                 self.limits_told.insert(of.run_id.to_string());
                 at(&of.at)
             }
-            WorkSaved(of) => {
-                self.saved = Some((revision(&of.branch_head), of.stage.to_string()));
-                at(&of.at)
-            }
             StageStuck(of) => {
-                let words = text_of(files, &of.reason);
+                let file = of.last_words_file.as_deref();
+                let words = file.and_then(|file| files.file(file));
                 if let Some(stage) = self.running(&of.run_id) {
                     if let Some(start) = &mut stage.start {
                         start.first_quiet = Some(at(&of.quiet_since_at));
@@ -1098,12 +1090,6 @@ impl PlaceState {
                 // names no stage adds none.
                 if let Some(stage) = &of.stage.0 {
                     let why = same(&of.reason).unwrap_or(MoveWhy::Spent);
-                    // It says so of a start that goes on from an earlier
-                    // agent's conversation, and of no other.
-                    let goes_on = self.stage_at(stage).is_some_and(|index| {
-                        let start = self.held.stages[index].start.as_ref();
-                        start.is_some_and(|start| start.conversation.is_some())
-                    });
                     self.held.moves.push(AccountMove {
                         on: MoveOn::Stage {
                             stage: stage.clone(),
@@ -1112,7 +1098,7 @@ impl PlaceState {
                         to: of.to_account.to_string(),
                         why,
                         at: at(&of.at),
-                        carried: goes_on.then_some(*of.conversation_carried),
+                        carried: of.conversation_carried.0,
                         window: of.usage_window.0.clone(),
                         until: at_of(&of.account_full_until_at.0),
                     });
@@ -1315,7 +1301,7 @@ impl PlaceState {
                 self.held.unwoken.insert(of.role.to_string(), words);
                 at(&of.at)
             }
-            RoleWoken(of) => {
+            RoleWakeFailureEnded(of) => {
                 self.held.unwoken.remove(&*of.role);
                 at(&of.at)
             }
@@ -1332,7 +1318,7 @@ impl PlaceState {
                 at(&of.at)
             }
             MoveClaimed(of) => {
-                self.move_done(&of.move_id).taken |= *of.place_changed;
+                self.move_done(&of.move_id).taken |= *of.is_applied;
                 at(&of.at)
             }
             MoveApplied(of) => {
@@ -1740,7 +1726,7 @@ impl PlaceState {
         // land: no caller says that one is done. Its end names the head that
         // it was read at, and any other end that of the branch flume keeps.
         if let Some(words) = words {
-            let head = revision_of(&of.kept_branch_head.0);
+            let head = revision_of(&of.branch_head.0);
             let of = match (&over, head) {
                 (Over::Done, head @ Some(_)) if self.held.place.kind.lands => {
                     EndOf::Nothing { words, head }
@@ -1856,7 +1842,7 @@ impl PlaceState {
         // A stage that waits already waits since then.
         stage.wait_recorded = stage.since;
         stage.room = Some(RoomWait {
-            words: Some(text(files, &of.instructions)).filter(|words| !words.is_empty()),
+            words: text_of(files, &of.instructions),
             carry,
             ..RoomWait::default()
         });
@@ -2128,7 +2114,7 @@ impl PlaceState {
             pool_from: file.pool_from,
         });
         let counts = of.deliverable_baseline.as_ref().map(counted);
-        let head = revision(&of.branch_head);
+        let head = revision(of.branch_head.as_deref().unwrap_or_default());
         self.held.current = Some(index);
         self.repository.clone_from(&file.repository);
         let own = Counted {
@@ -2213,7 +2199,11 @@ impl PlaceState {
             // An agent opened beside a pane opens in no session of its own.
             session: file.settings.beside.is_none().then(|| SessionHeld {
                 name: of.session_name.0.clone(),
-                from: same(&of.session_source).unwrap_or(SessionFrom::Own),
+                from: of
+                    .session_source
+                    .as_deref()
+                    .and_then(word)
+                    .unwrap_or(SessionFrom::Own),
             }),
             label: file.label.or_else(|| {
                 Some(LabelHeld {
@@ -2479,12 +2469,12 @@ impl PlaceState {
             v10::AnswerAct::Message => Act::Message,
             v10::AnswerAct::Retry => Act::Retry,
         };
-        let asked = Ask {
-            at: at(&of.deliverable_baseline.started_at),
-            head: revision(&of.deliverable_baseline.branch_head),
-            made_from: size(*of.deliverable_baseline.recorded_item_count),
-            boom: of.deliverable_baseline.boom_entry.map(boom_entry),
-        };
+        let asked = of.deliverable_baseline.as_ref().map(|from| Ask {
+            at: at(&from.started_at),
+            head: revision(&from.branch_head),
+            made_from: size(*from.recorded_item_count),
+            boom: from.boom_entry.map(boom_entry),
+        });
         self.question_answered(&of.question_id);
         let Some(run) = self.runs.get(&*of.run_id).copied() else {
             return received;
@@ -2515,7 +2505,7 @@ impl PlaceState {
                 stage.end = None;
                 if let Some(start) = &mut stage.start {
                     start.answered += 1;
-                    start.asked = Some(asked);
+                    start.asked = asked;
                     start.first_quiet = None;
                 }
             }
@@ -2526,7 +2516,7 @@ impl PlaceState {
             let question = stage.end.as_ref().and_then(|end| end.words.clone());
             if let Some(start) = stage.start.as_mut().filter(|of| of.hibernated.is_some()) {
                 start.answered += 1;
-                start.asked = Some(asked);
+                start.asked = asked;
                 stage.untaken = Some(Untaken {
                     question: Some(question.unwrap_or_default()),
                     words: Some(words),
@@ -2775,8 +2765,6 @@ impl PlaceState {
                     });
                 }
             }
-            // Each settle reads the merge queue again.
-            SubmissionUnread(_) | EntryPassedOver(_) => {}
             _ => {}
         }
     }

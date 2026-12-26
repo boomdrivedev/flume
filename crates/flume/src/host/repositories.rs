@@ -130,7 +130,7 @@ fn changes(stood: Option<&Held>, given: &Held) -> Vec<Event> {
             Event::from(v1::RepositoriesChanged {
                 at: now.clone().into(),
                 cause: cause.clone().into(),
-                drive: drive.clone().into(),
+                drive_id: drive.clone().into(),
                 repositories: repositories.map(Into::into).collect(),
             })
         })
@@ -210,7 +210,7 @@ fn read(records: &dyn HostRecords) -> Result<Option<Held>, String> {
     for (_, event) in records.own_records(0)? {
         if let Event::RepositoriesChanged(of) = event {
             let names = of.repositories.into_iter().map(|name| name.0).collect();
-            held.get_or_insert_default().insert(of.drive.0, names);
+            held.get_or_insert_default().insert(of.drive_id.0, names);
         }
     }
     Ok(held.map(folded).map(some_named))
