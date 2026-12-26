@@ -1450,9 +1450,8 @@ impl<'a> Turn<'a> {
             .collect();
         let own = match &start.file.own {
             None => v10::OwnSettings::None,
-            Some(own) if own.files.iter().any(|file| !file.left_out.is_empty()) => {
-                v10::OwnSettings::Refused
-            }
+            // Also where flume left out a key that it sets itself: the
+            // program took the rest. One that refuses them starts no agent.
             Some(_) => v10::OwnSettings::Passed,
         };
         // A command is named by its file, whose folder is of this computer.

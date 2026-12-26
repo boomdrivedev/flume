@@ -727,3 +727,36 @@ fn a_failure_whose_words_begin_with_random_reads_back() {
     let text = hidden("a secret", &"0a".repeat(32));
     assert_eq!(shown(text), "a secret");
 }
+
+/// A start whose settings held a key that flume sets itself passed the rest
+/// to its program, which refused none.
+#[test]
+fn a_key_left_out_of_a_programs_settings_is_no_refusal() {
+    let world = World::new();
+    let now = world.host.now();
+    reads_back(&world, &held(), |next| {
+        next.current = Some(0);
+        let mut start = start(1, now);
+        start.begun_at = None;
+        start.own = Some(OwnHeld {
+            files: vec![OwnFile {
+                layer: Layer::Host,
+                written: "a.json".into(),
+                read: "/a.json".into(),
+                left_out: vec!["hooks".into()],
+            }],
+            passed: Some("--settings".into()),
+        });
+        let stage = &mut next.stages[0];
+        stage.state = StageState::Starting;
+        stage.since = Some(now);
+        stage.starts = 1;
+        stage.start = Some(start);
+    });
+    let said = the_one(&world, |event| match event {
+        Event::V10StageStarted(of) => Some(of),
+        _ => None,
+    });
+    let said = serde_json::to_value(&said.program_settings_status).expect("a word");
+    assert_eq!(said, "passed");
+}

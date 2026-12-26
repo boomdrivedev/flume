@@ -122,6 +122,8 @@ pub const NEVER: &[Never] = &[
     never("RetryRequested", "/target", &["current"]),
     // Kinds, seams::Layer: the source of a setting is one of nine words.
     never("StageStarted", "/setting_sources/*/source", &["largest"]),
+    // turn.rs, `started`: a program that refuses its settings starts nothing.
+    never("StageStarted", "/program_settings_status", &["refused"]),
     never("WaitBegan", "/waiting_on", &["stop", "work"]),
     // changes.rs, `rounds`: a wait on a round alone changes, by its claims.
     never("WaitChanged", "/queue_entries", &["largest"]),
@@ -1402,7 +1404,7 @@ fn starts(t: &mut Table) {
     };
     t.launch("/program_settings_status", word("none"), BEGUN, |h| start(h).own = None);
     t.launch("/program_settings_status", word("passed"), BEGUN, move |h| own(h, vec![]));
-    t.launch("/program_settings_status", word("refused"), BEGUN, move |h| own(h, vec!["hooks".into()]));
+    t.launch("/program_settings_status", word("passed"), BEGUN, move |h| own(h, vec!["hooks".into()])).what = "a key left out";
 
     t.event = "StageRefused";
     let refused = |h: &mut HeldState, part: Option<String>, setting: Option<String>| {
