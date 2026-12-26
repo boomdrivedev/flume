@@ -93,6 +93,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_stop_of_an_agent_let_go,
         },
         Scenario {
+            name: "hibernation: Stopped while it hibernates: a forced stop of talk, whose agent is closed for its hibernation and whose exit is not heard yet, is taken; talk reads stopped once flume host starts anew, and nothing of it is resumed",
+            cites: &["39", "212", "213"],
+            run: a_stop_of_a_stage_that_hibernates,
+        },
+        Scenario {
             name: "hibernation: Let go otherwise first: the same code agent's account spent within its hour lets it go by its account spent, not hibernated",
             cites: &["146", "198", "212"],
             run: let_go_otherwise_first,
@@ -814,6 +819,37 @@ fn a_stop_of_an_agent_let_go(_: &()) -> Outcome {
         (who, 1),
         "code's start and the agents opened, once it was answered"
     );
+    Ok(())
+}
+
+fn a_stop_of_a_stage_that_hibernates(_: &()) -> Outcome {
+    let world = World::new();
+    let id = research(&world, "one")?;
+    let talk = talk_of("one", 1);
+    world.terminal.hold_exit(&talk);
+    taken(&world.engine().hibernate(&id, false))?;
+    let stands = || -> Result<(Option<StageState>, bool), String> {
+        let hibernates = hibernation(&world, &id, "talk")?.is_some();
+        Ok((world.stage_state(&id, "talk"), hibernates))
+    };
+    ensure_eq!(
+        stands()?,
+        (Some(StageState::Begun), true),
+        "talk before its agent's exit is heard, and whether it hibernates"
+    );
+    // Its terminal closed it, and flume reads it as running until its exit
+    // is heard, so the stop is a forced one.
+    taken(&world.engine().stop(&id, true))?;
+    let stopped = (Some(StageState::Stopped), false);
+    ensure_eq!(stands()?, stopped, "talk once stopped");
+    world.terminal.send_exit(&talk, Exit::Gone);
+    world.settle(&id);
+    world.restart();
+    world.settle(&id);
+    ensure_eq!(stands()?, stopped, "talk after its exit and a restart");
+    let reason = refused(&world.engine().resume(&id))?;
+    ensure!(reason.contains("nothing to resume"), "{reason}");
+    ensure_eq!(world.terminal.log.count("open"), 1, "the agents opened");
     Ok(())
 }
 

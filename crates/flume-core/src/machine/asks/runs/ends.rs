@@ -556,8 +556,11 @@ impl StartEnds {
                 *state = StageState::NeverBegun;
             }
             StartEnds::Unsettled => *state = StageState::NeverBegun,
+            // A stopped stage hibernates no more, though its agent's close
+            // for that was claimed and its exit is not heard yet.
             StartEnds::Stopped => {
                 if *state == StageState::Starting || state.running() {
+                    start.hibernated = None;
                     *state = StageState::Stopped;
                 }
             }
@@ -565,6 +568,7 @@ impl StartEnds {
                 if *state == StageState::Starting {
                     *state = StageState::NeverBegun;
                 } else if state.running() {
+                    start.hibernated = None;
                     *state = StageState::Stopped;
                 }
             }
