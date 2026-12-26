@@ -28,7 +28,7 @@
 //! at the same revision for a repository's, on disk for a launch's, and
 //! from the binary for flume's own, whose versions are each a declaration
 //! of its own with its prompts beside it, change@1 to change@13, chore@1
-//! and chore@2, and fix@1 and fix@2 side by side, change@6 to change@13
+//! to chore@3, and fix@1 to fix@3 side by side, change@6 to change@13
 //! statechart kinds.
 //!
 //! A statechart kind, a table holding `regions`, is read by weir-kinds into
@@ -143,9 +143,9 @@ const KIND_TOML: &str = "kind.toml";
 /// flume's own kinds, one declaration per version, each in a directory of
 /// its own under `own/`, `<name>@<version>/kind.toml` with its prompts
 /// beside it under `prompts/`: change@1 to change@13 side by side, then
-/// chore@1 and chore@2, then fix@1 and fix@2, each name's versions in
-/// ascending order so its last is its newest. change@4 to change@13, chore@2
-/// and fix@2 give each stage's agent `full` and say in each prompt that
+/// chore@1 to chore@3, then fix@1 to fix@3, each name's versions in
+/// ascending order so its last is its newest. change@4 to change@13, chore@2,
+/// chore@3, fix@2 and fix@3 give each stage's agent `full` and say in each prompt that
 /// stopping short is its one way to ask
 /// (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask), change@5
 /// to change@13 work each change through OpenSpec's own commands,
@@ -176,7 +176,9 @@ const KIND_TOML: &str = "kind.toml";
 /// and change@13 is change@12 whose stages each give their agent's program
 /// its own auto-compact window, a larger one for propose and verify, which
 /// compare, than for apply, which builds
-/// (each-stage-of-a-kind-declares-its-agents-window).
+/// (each-stage-of-a-kind-declares-its-agents-window). chore@3 and fix@3 are
+/// chore@2 and fix@2 whose prompt has its agent leave to the merge queue
+/// what the merge queue checks.
 /// A released version's content never changes
 /// (a-kinds-content-matches-its-locks-hash-at-each-launch).
 const OWN: &[Own] = &[
@@ -431,6 +433,14 @@ const OWN: &[Own] = &[
         )],
     },
     Own {
+        identity: "flume/chore@3",
+        declaration: include_str!("own/chore@3/kind.toml"),
+        prompts: &[(
+            "prompts/code.md",
+            include_str!("own/chore@3/prompts/code.md"),
+        )],
+    },
+    Own {
         identity: "flume/fix@1",
         declaration: include_str!("own/fix@1/kind.toml"),
         prompts: &[("prompts/code.md", include_str!("own/fix@1/prompts/code.md"))],
@@ -439,6 +449,11 @@ const OWN: &[Own] = &[
         identity: "flume/fix@2",
         declaration: include_str!("own/fix@2/kind.toml"),
         prompts: &[("prompts/code.md", include_str!("own/fix@2/prompts/code.md"))],
+    },
+    Own {
+        identity: "flume/fix@3",
+        declaration: include_str!("own/fix@3/kind.toml"),
+        prompts: &[("prompts/code.md", include_str!("own/fix@3/prompts/code.md"))],
     },
 ];
 
@@ -495,7 +510,7 @@ impl Kinds for Weir {
     /// weir-kinds' package reader over its declaration and prompts by
     /// their paths within its version's directory, at the identity it is
     /// held at, with its content's hash over those paths and bytes; thirteen
-    /// versions of `change` and two each of `chore` and `fix` among them.
+    /// versions of `change` and three each of `chore` and `fix` among them.
     fn flumes_own(&self) -> Vec<Packaged> {
         OWN.iter()
             .map(|own| {
@@ -2847,7 +2862,7 @@ agents = [{ instructions = "keep it short" }]
     /// conflict's fix merges the revision the merge queue names, which the
     /// host's clone holds
     /// (an-agent-in-a-place-calls-no-git-remote-where-sluice-runs); change@1
-    /// to change@13, chore@1, chore@2, fix@1 and fix@2 among them.
+    /// to change@13, chore@1 to chore@3 and fix@1 to fix@3 among them.
     #[test]
     fn no_own_kind_tells_an_agent_to_call_a_remote() {
         let read: Vec<&str> = OWN.iter().map(|own| own.identity).collect();

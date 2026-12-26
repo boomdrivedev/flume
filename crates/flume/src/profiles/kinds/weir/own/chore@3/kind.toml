@@ -1,0 +1,20 @@
+# flume's own chore@3, one version of one kind, built into the binary and read
+# through weir-kinds like any other declaration. It is chore@2 at the next
+# version, its prompt saying in one paragraph more that its agent leaves to
+# the merge queue what the merge queue checks. It stays a simple kind, and
+# its step to a statechart comes as a later version. Each prompt is a path
+# beside this file, in this version's own directory. A kind a repository or
+# a launch declares by the same name stands over flume's own.
+
+[kinds.chore]
+version = 3
+branch = "chore"
+starts_unready = true
+lands = true
+
+[[kinds.chore.stages]]
+name = "code"
+prompt = "prompts/code.md"
+deliverables = ["commits"]
+agents = [{ mode = "full" }]
+on_fail = "code"

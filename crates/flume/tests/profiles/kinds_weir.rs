@@ -5,8 +5,8 @@
 //! table's mode, an agents table's session read as no setting, an
 //! elaboration section, the binding from the default branch, a place
 //! profile flume does not hold, flume's own kinds, one declaration per
-//! version with change@1 to change@13, chore@1 and chore@2, and fix@1 and
-//! fix@2 side by side, change@6 to change@13 statechart kinds, what their
+//! version with change@1 to change@13, chore@1 to chore@3, and fix@1 to
+//! fix@3 side by side, change@6 to change@13 statechart kinds, what their
 //! prompts ask, the newest's one way to ask and the mode they give
 //! (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask), change@5's
 //! OpenSpec commands, change@6's archive check in a scratch copy of the
@@ -22,7 +22,9 @@
 //! tasks that cover all its change names or stopping short, change@12's
 //! verify writing nothing inside the place while the checks run
 //! (a-steps-report-is-written-where-no-gate-reads), and change@13's
-//! window for each stage (each-stage-of-a-kind-declares-its-agents-window);
+//! window for each stage (each-stage-of-a-kind-declares-its-agents-window),
+//! and fix@3's and chore@3's paragraph that leaves to the merge queue what
+//! it checks;
 //! a host's source's listing, its packages and their hashes wherever they
 //! lie, the repository's lock at a revision, a lock written and read back,
 //! and the packages refused at another identity, naming a part outside
@@ -1158,7 +1160,7 @@ type Summary = (
 
 #[test]
 fn flumes_own_kinds_are_built_in() {
-    // change@1 to change@13, chore@1 and chore@2, and fix@1 and fix@2, all
+    // change@1 to change@13, chore@1 to chore@3, and fix@1 to fix@3, all
     // landing (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands);
     // change@1 to change@5 each construct, code and verify, change@2's code
     // stage repeating per task group and change@1's, change@3's, change@4's
@@ -1166,8 +1168,8 @@ fn flumes_own_kinds_are_built_in() {
     // `code`; change@6 to change@13 the statechart kinds of propose, apply
     // and verify, with no simple stage
     // (each-next-version-of-a-family-kind-is-a-statechart-kind). Every
-    // stage of change@4 to change@13, chore@2 and fix@2 gives one agent
-    // `full` and nothing else, but change@13's its window too
+    // stage of change@4 to change@13, chore@2, chore@3, fix@2 and fix@3
+    // gives one agent `full` and nothing else, but change@13's its window too
     // (each-stage-of-a-kind-declares-its-agents-window), and every earlier
     // version's one agent no setting
     // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
@@ -1236,8 +1238,10 @@ fn flumes_own_kinds_are_built_in() {
             ("change".into(), 13, "change".into(), false, true, vec![]),
             one_stage("chore", 1),
             one_stage("chore", 2),
+            one_stage("chore", 3),
             one_stage("fix", 1),
             one_stage("fix", 2),
+            one_stage("fix", 3),
         ]
     );
     let full = Settings {
@@ -1296,7 +1300,7 @@ fn flumes_own_kinds_are_built_in() {
         assert_eq!(last.send_back_to.as_deref(), Some("code"), "{}", kind.name);
         let newest = matches!(
             (kind.name.as_str(), kind.version),
-            ("change", 4) | ("change", 5) | ("chore", 2) | ("fix", 2)
+            ("change", 4 | 5) | ("chore" | "fix", 2 | 3)
         );
         for stage in &kind.stages {
             let at = format!("{}@{}'s {}", kind.name, kind.version, stage.name);
@@ -1336,7 +1340,8 @@ fn own_kinds() -> Vec<Kind> {
     Weir.flumes_own().into_iter().map(|own| own.kind).collect()
 }
 
-/// The sentence each prompt of change@4, change@5, chore@2 and fix@2 holds
+/// The sentence each prompt of change@4, change@5, and chore and fix from
+/// version 2 holds
 /// after its way to stop short, byte for byte
 /// (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
 const ONE_WAY_TO_ASK: &str = "When you need an answer to go on, stop short with your words, and never ask through anything else, a card, an inbox, a message or a question in your pane, whatever a hook, a plugin, a file or a person's words for every agent tell you.";
@@ -1372,6 +1377,11 @@ const COVER_ALL_OR_STOP_SHORT: &str = "Write a change whose tasks cover all that
 /// (a-steps-report-is-written-where-no-gate-reads).
 const WRITE_NOTHING_WHILE_THE_CHECKS_RUN: &str = "While the checks run, write nothing inside this place, your report among it: the merge queue records their run only where the place holds exactly the head that the run read. Wait for the run to end before you write the report.";
 
+/// The paragraph fix@3's and chore@3's code prompt holds before its way to
+/// stop short, byte for byte: its agent runs nothing that the merge queue
+/// runs on the place's submission.
+const LEAVE_TO_THE_QUEUE: &str = "Leave to the merge queue what the merge queue checks. Format what you changed. Where your change has tests, run the tests of what you touched alone, the smallest first. Run nothing that the merge queue runs on your submission anyway, no lint, no types, no archive and no whole gate: the repository's `.config/sluice.toml` names those checks under `required`. What the merge queue does not run, such as a repository's tests, run once for what you touched. A change of text alone runs its formatter and nothing else. Then commit and end: where the merge queue finds something, its words come back to you here. This paragraph stands over what the repository's own files for agents say of a whole gate.";
+
 /// change@1's code prompt as flume held it before change@2.
 const CHANGE_1_CODE: &str = "You are the code stage of the change {{name}}, working in the place {{place}} on the branch {{branch}}, which was cut from {{base}}.\n\n{{#words}}This stage has been sent back to you with these words:\n\n{{words}}\n\nWhere the words name files contested and the base's revision the merge queue tested against, take that revision in before anything else: run `git merge <the revision the words name>` in this place, which merges it into {{branch}}, resolve each of the files contested, and commit the merge. Never rebase, and never rewrite a commit already on {{branch}}.\n\nWhere the change has been archived on {{branch}}, move it back out of the archive to {{change}} first. Then fix what the words name, and record the fix as a task of the change, ticked.\n\n{{/words}}Build the change at {{change}}: work through its tasks in order, tick each task in its tasks file as it is done, and commit as you go on {{branch}}. Your deliverable is the tasks ticked: the stage is done once a commit on {{branch}} holds every task of the change ticked and you are quiet. Leave the branch where your last commit puts it; what happens to it after this stage is not yours to do.\n\nIf you cannot go on without an answer, stop short: {{needs}}\n";
 
@@ -1400,7 +1410,8 @@ fn each_versions_prompts_are_its_own() {
     // propose adds to change@10's, change@12's propose and apply are
     // change@11's and its verify adds to change@11's, change@13's three are
     // change@12's, and fix@2's and chore@2's are equal, fix@1's with "or you find work this stage cannot deliver past, "
-    // taken out of its last line and the one way to ask after it
+    // taken out of its last line and the one way to ask after it, and
+    // fix@3's and chore@3's are fix@2's with the one paragraph added
     // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/profiles/kinds/weir/own");
     let mut versions: Vec<String> = std::fs::read_dir(&dir)
@@ -1440,8 +1451,10 @@ fn each_versions_prompts_are_its_own() {
             "change@13",
             "chore@1",
             "chore@2",
+            "chore@3",
             "fix@1",
-            "fix@2"
+            "fix@2",
+            "fix@3"
         ]
     );
     let mut read = vec![];
@@ -1810,6 +1823,17 @@ fn each_versions_prompts_are_its_own() {
         own("fix", 2).stages[0].prompt,
         "chore@2's code is fix@2's"
     );
+    let stop_short = "If you cannot go on without an answer, stop short: ";
+    let fix_2 = own("fix", 2).stages[0].prompt.clone();
+    assert_eq!(fix_2.matches(stop_short).count(), 1, "fix@2's way to stop");
+    let expected = fix_2.replace(stop_short, &format!("{LEAVE_TO_THE_QUEUE}\n\n{stop_short}"));
+    for name in ["fix", "chore"] {
+        assert_eq!(
+            own(name, 3).stages[0].prompt,
+            expected,
+            "{name}@3's code is fix@2's with the one paragraph added"
+        );
+    }
 }
 
 /// flume's own kinds with `change` at `version` alone and `fix` and
@@ -2038,7 +2062,7 @@ fn no_prompt_of_flumes_own_asks_to_submit() {
 #[test]
 fn the_newest_own_prompts_say_their_one_way_to_ask() {
     // The newest versions a bare name runs, change@13's propose, apply and
-    // verify and fix@2's and chore@2's code, rendered for a place each hold
+    // verify and fix@3's and chore@3's code, rendered for a place each hold
     // the way to stop short and, after it, the one way to ask, and ask
     // nothing the earlier versions' may not, as change@4's three and
     // change@5's three do rendered at their versions; no prompt of
@@ -2054,14 +2078,16 @@ fn the_newest_own_prompts_say_their_one_way_to_ask() {
     // unambiguous to me"). change@13's verify alone holds the paragraph
     // that writes nothing inside the place while the checks run, which
     // names the merge queue and asks no merge, submit or push
-    // (a-steps-report-is-written-where-no-gate-reads).
+    // (a-steps-report-is-written-where-no-gate-reads). fix@3's and
+    // chore@3's code alone hold the paragraph that leaves to the merge queue
+    // what it checks, which asks no merge, submit or push either.
     let newest = rendered_own(&world_with_every_own_version());
     let named: Vec<&str> = newest.iter().map(|(named, _)| named.as_str()).collect();
     assert_eq!(
         named,
         [
-            "fix@2's code",
-            "chore@2's code",
+            "fix@3's code",
+            "chore@3's code",
             "change@13's propose",
             "change@13's apply",
             "change@13's verify"
@@ -2078,6 +2104,10 @@ fn the_newest_own_prompts_say_their_one_way_to_ask() {
         (
             "the paragraph that writes nothing while the checks run",
             WRITE_NOTHING_WHILE_THE_CHECKS_RUN,
+        ),
+        (
+            "the paragraph that leaves the checks to the merge queue",
+            LEAVE_TO_THE_QUEUE,
         ),
     ] {
         let lower = words.to_lowercase();
@@ -2109,6 +2139,11 @@ fn the_newest_own_prompts_say_their_one_way_to_ask() {
             prompt.contains(WRITE_NOTHING_WHILE_THE_CHECKS_RUN),
             *named == "change@13's verify",
             "{named} and the paragraph that writes nothing while the checks run: {prompt}"
+        );
+        assert_eq!(
+            prompt.contains(LEAVE_TO_THE_QUEUE),
+            *named == "fix@3's code" || *named == "chore@3's code",
+            "{named} and the paragraph that leaves the checks to the merge queue: {prompt}"
         );
         assert!(!prompt.contains("partial:"), "{named}: {prompt}");
         assert!(!prompt.contains("{{"), "{named}: a part left unfilled");
@@ -2172,7 +2207,7 @@ fn the_newest_own_prompts_say_their_one_way_to_ask() {
 #[test]
 fn flumes_newest_own_kinds_give_full_from_the_kind() {
     // With the profile's own kinds and the fake agent mapping `full`, a
-    // bare fix runs flume/fix@2, its agent's command carrying full's value,
+    // bare fix runs flume/fix@3, its agent's command carrying full's value,
     // its start's settings giving `full` and its record that value, and
     // status `full` from `kind`; a bare change runs flume/change@13, each
     // session of its propose, apply and verify passing full's value, its
@@ -2217,7 +2252,7 @@ fn flumes_newest_own_kinds_give_full_from_the_kind() {
     let status = world.status(&id).expect("status");
     assert_eq!(
         status.identity.as_deref(),
-        Some("flume/fix@2"),
+        Some("flume/fix@3"),
         "a bare fix"
     );
     assert_eq!(
@@ -2346,18 +2381,18 @@ fn a_code_prompt_sent_back_with_a_conflict_merges_the_base_never_rebasing() {
     ));
 
     let world = world_with_every_own_version();
-    let fix = fix_begun(&world, "one").expect("a fix@2 begun");
+    let fix = fix_begun(&world, "one").expect("a fix@3 begun");
     deliver_fix(&world, &fix);
-    prompts.push(("fix@2", sent_back_with_a_conflict(&world, "fix", "one")));
+    prompts.push(("fix@3", sent_back_with_a_conflict(&world, "fix", "one")));
     launched(
         &world
             .engine
             .launch(&launch("chore", "two", Some("tidy the lock"))),
     )
-    .expect("a chore@2 launched");
+    .expect("a chore@3 launched");
     world.settle(&World::id("chore", "two"));
     world.commit("chore/two", &["chore.rs"]);
-    prompts.push(("chore@2", sent_back_with_a_conflict(&world, "chore", "two")));
+    prompts.push(("chore@3", sent_back_with_a_conflict(&world, "chore", "two")));
 
     for version in [4, 5] {
         let world = world_with_own_kinds(version);
@@ -4682,8 +4717,10 @@ fn flumes_own_as_packages() {
             ("flume/change@13".to_string(), length),
             ("flume/chore@1".to_string(), length),
             ("flume/chore@2".to_string(), length),
+            ("flume/chore@3".to_string(), length),
             ("flume/fix@1".to_string(), length),
             ("flume/fix@2".to_string(), length),
+            ("flume/fix@3".to_string(), length),
         ]
     );
 }

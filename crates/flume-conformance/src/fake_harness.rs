@@ -52,7 +52,9 @@ const REPOSITORY: &str = "/repository";
 /// while the checks run, the report among it; then change@13, change@12
 /// at version 13, whose windows are its agent's program's own and so its
 /// profile's to give
-/// (each-stage-of-a-kind-declares-its-agents-window)
+/// (each-stage-of-a-kind-declares-its-agents-window); then chore@3 and
+/// fix@3, each the version before it at version 3 whose prompt leaves to
+/// the merge queue what it checks
 /// (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands,
 /// each-next-version-of-a-family-kind-is-a-statechart-kind,
 /// flumes-own-kinds-give-their-agents-full-and-one-way-to-ask,
@@ -333,6 +335,18 @@ pub fn flumes_own() -> Vec<Kind> {
         chart.text = CHANGE_6.replacen("version = 6", "version = 13", 1);
     }
     own.push(windowed);
+    for name in ["chore", "fix"] {
+        let mut leaving = own
+            .iter()
+            .find(|kind| kind.name == name && kind.version == 2)
+            .cloned()
+            .unwrap_or_else(|| panic!("the fake's own kinds hold {name}@2"));
+        leaving.version = 3;
+        leaving.stages[0]
+            .prompt
+            .push_str("\n\nRun nothing that the merge queue runs on your work anyway.");
+        own.push(leaving);
+    }
     own
 }
 
