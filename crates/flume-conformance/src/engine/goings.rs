@@ -3,9 +3,10 @@
 //! (an-act-is-done-only-after-its-event-is-committed, places-are-independent).
 
 use super::base_places::{forecast_conflict, mend_fix, spring_mended};
+use super::command_stages::begun_move;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::Answer;
+use flume_core::{Answer, Retry};
 use flume_seams::*;
 
 const FULL: &str = "the disk is full";
@@ -36,6 +37,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "goings: a base place waits while its fix does not read, and a fix that ended while its base does not read",
             cites: &["77"],
             run: a_fix_or_its_base_that_does_not_read,
+        },
+        Scenario {
+            name: "goings: a close whose end the store refuses is recorded after a retry began the next start",
+            cites: &["77", "31"],
+            run: a_closes_end_said_after_the_next_start,
+        },
+        Scenario {
+            name: "goings: a command whose terminal can neither close nor read it has ended once its exit was heard",
+            cites: &["31", "223"],
+            run: a_command_that_no_terminal_reads,
         },
         Scenario {
             name: "goings: a place whose records do not read is named by status and holds back no other",
@@ -257,5 +268,50 @@ fn a_fix_or_its_base_that_does_not_read(_: &()) -> Outcome {
     own.unreadable_place(&base, None);
     world.engine().settle(None);
     ensure_eq!(ended()?[0], FixEnded::Dropped, "how the fix ended");
+    Ok(())
+}
+
+fn a_closes_end_said_after_the_next_start(_: &()) -> Outcome {
+    let world = World::new();
+    let id = world.begun("build", Some(Deliverable::Commits), "one")?;
+    world.drive.refuse_holding("v10.ActEnded", Some(FULL));
+    world.engine().stop(&id, true);
+    let retried = world
+        .engine()
+        .retry(&id, Retry::Stage("work".into()), None, false);
+    let opened = world.terminal.log.count("open");
+    ensure_eq!(opened, 2, format!("the agents opened: {retried:?}"));
+    ensure_eq!(world.terminal.log.count("close"), 1, "the agents closed");
+    world.drive.refuse_holding("v10.ActEnded", None);
+    world.settle(&id);
+    let closes = outcomes(&world, "close_agent");
+    ensure_eq!(
+        closes.first(),
+        Some(&Some("done".to_string())),
+        "the close of the first start"
+    );
+    Ok(())
+}
+
+fn a_command_that_no_terminal_reads(_: &()) -> Outcome {
+    let world = World::new();
+    let id = begun_move(&world, "a")?;
+    let run = World::identity("update", "a", "main.move#1/1", 1);
+    world.terminal.refuse_close(&run);
+    world.terminal.set_state(&run, AgentState::Unknown);
+    let stopped = world.engine().stop(&id, false);
+    ensure!(
+        stopped.refusal().is_some(),
+        "the stop while it runs: {stopped:?}"
+    );
+    world.terminal.send_exit(&run, Exit::Code { code: 2 });
+    world.terminal.set_state(&run, AgentState::Unknown);
+    let stopped = world.engine().stop(&id, false);
+    ensure!(
+        stopped.refusal().is_none(),
+        "the stop after it: {stopped:?}"
+    );
+    world.settle(&id);
+    ensure_eq!(world.queue_running(), 0, "the runs that hold room");
     Ok(())
 }

@@ -6,7 +6,7 @@
 
 use super::changes::CLOSES;
 use super::queue::{ActCame, Asks, Standing};
-use super::state::OpenAct;
+use super::state::{OpenAct, PlaceState};
 use crate::joined::Changed;
 use crate::start::Starts;
 use crate::Engine;
@@ -20,9 +20,10 @@ const CLOSE: &str = "close_agent";
 pub(crate) enum Closing {
     /// The agent under `identity` is about to be closed.
     Begins { identity: Identity },
-    /// The close is over: the agent ended, or it did not, for `refused`.
+    /// The close `act` is over: the agent ended, or it did not, for
+    /// `refused`.
     Came {
-        identity: Identity,
+        act: String,
         refused: Option<String>,
     },
 }
@@ -33,13 +34,12 @@ impl Standing {
     /// once.
     pub(crate) fn closing(&self, cause: &str, closing: &Closing) -> Option<Changed> {
         let state = self.at.state();
-        let (Closing::Begins { identity } | Closing::Came { identity, .. }) = closing;
-        let index = state.held.index_of(identity);
-        let run = index.and_then(|index| state.current_run(index));
-        let open = state
-            .acts
-            .iter()
-            .find(|act| act.kind == CLOSE && !act.given && act.run_id.as_deref() == run);
+        let (index, open) = match closing {
+            Closing::Begins { identity } => {
+                (state.held.index_of(identity), close_of(state, identity))
+            }
+            Closing::Came { act, .. } => (None, state.acts.iter().find(|open| open.id == *act)),
+        };
         match (closing, open) {
             (Closing::Begins { .. }, None) => Some(self.turned(cause, |turn| {
                 turn.act_started(ActKind::CloseAgent, index, CLOSES);
@@ -56,6 +56,14 @@ impl Standing {
             (Closing::Begins { .. }, Some(_)) | (Closing::Came { .. }, None) => None,
         }
     }
+}
+
+/// The close of the agent under `identity` that is open.
+fn close_of<'a>(state: &'a PlaceState, identity: &Identity) -> Option<&'a OpenAct> {
+    let index = state.held.index_of(identity);
+    let run = index.and_then(|index| state.current_run(index));
+    let mut acts = state.acts.iter();
+    acts.find(|act| act.kind == CLOSE && !act.given && act.run_id.as_deref() == run)
 }
 
 /// What flume says of an agent under `identity` that did not take its end,
@@ -79,23 +87,48 @@ impl Engine {
         };
         let begun = self
             .told(place, Asks::Closing(begins))
-            .and_then(|told| told.ok_or_else(|| format!("no place {place} stands on this host")));
-        if let Err(why) = begun {
-            self.log(&format!("the agent {identity} was not closed: {why}"));
-            return Err(why);
-        }
+            .and_then(|told| told.ok_or_else(|| self.no_place(place)))
+            .and_then(|_| {
+                let state = self.store.place_state(place);
+                let act =
+                    state.and_then(|state| close_of(&state, &identity).map(|act| act.id.clone()));
+                act.ok_or_else(|| format!("its close is not among the acts of {place}"))
+            });
+        let act = match begun {
+            Ok(act) => act,
+            Err(why) => {
+                self.log(&format!("the agent {identity} was not closed: {why}"));
+                return Err(why);
+            }
+        };
         let agent = self.agent_on(start);
         let refused = match agent.close() {
-            Closed::Refused { .. } if agent.state() == AgentState::Stopped => None,
+            Closed::Refused { .. } if self.has_ended(place, start) => None,
             Closed::Refused { reason } => Some(reason),
             _ => None,
         };
         let came = Closing::Came {
             refused: refused.as_deref().map(|why| not_ended(&identity, why)),
-            identity,
+            act,
         };
         self.closed(place, came);
         refused.map_or(Ok(()), Err)
+    }
+
+    /// Whether the agent of `start` ended: its terminal reads it stopped, or
+    /// its watch heard its exit, as of a command that ran in a terminal that
+    /// flume only printed it for and cannot ask.
+    fn has_ended(&self, place: &PlaceId, start: &StartHeld) -> bool {
+        if self.agent_on(start).state() == AgentState::Stopped {
+            return true;
+        }
+        self.record_of(place, Some(&start.identity));
+        let state = self.store.place_state(place);
+        state.is_some_and(|state| {
+            let index = state.held.index_of(&start.identity);
+            let start = index.and_then(|index| state.held.stages[index].start.as_ref());
+            start.is_some_and(StartHeld::exited)
+        })
     }
 
     /// Records `came`, how a close of the place ended, or keeps it for the

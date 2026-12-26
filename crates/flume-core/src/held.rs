@@ -313,6 +313,15 @@ impl Engine {
         }
     }
 
+    /// Why an act of the place at `place`, which was not found, is refused:
+    /// it does not stand here, or it does and cannot be read.
+    pub(crate) fn no_place(&self, place: &PlaceId) -> String {
+        match self.store.read_or_why(place) {
+            Err(why) => format!("the place {place} cannot be read: {why}"),
+            Ok(_) => format!("no place {place} stands on this host"),
+        }
+    }
+
     /// The stores that the engine reads.
     pub fn drives_given(&self) -> Arc<dyn DriveStores> {
         self.drives.clone()
