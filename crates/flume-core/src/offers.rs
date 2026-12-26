@@ -371,6 +371,10 @@ impl Engine {
         place: &str,
         decided: &mut OffersDecided,
     ) -> Result<(), String> {
+        // One look at a time launches the take or ends it as refused, as one
+        // ask of a launch with an id does ([`Engine::launch_once`]).
+        let turn = PlaceId::new(format!("launch {}", offer.launch));
+        let _turn = self.host.settle_lock(&turn, true);
         let drive = self.drives.store(of);
         let launched = || {
             let read = drive.place(place).map(|place| place.is_some());
@@ -431,6 +435,11 @@ impl Engine {
                 let ended = if launched {
                     String::new()
                 } else {
+                    if let Err(why) = self.registers_refused(of, offer, place) {
+                        let words = format!("{words}; {why}").replace('\n', " ");
+                        decided.left.push((lease.launch, lease.number, words));
+                        return Ok(());
+                    }
                     match drive.commit(&self.refused_take(of, offer, place, &lease, &words)) {
                         Ok(_) => String::new(),
                         Err(why) => {
@@ -447,6 +456,40 @@ impl Engine {
             }
         }
         Ok(())
+    }
+
+    /// Registers the refused place `place` of `offer`, in the drive `of`, on
+    /// this computer and lets go of it, once: the host that registered a place
+    /// answers its moves and live controls. No folder of it was made, so
+    /// its path is flume's own folder for its id, and that stands for the
+    /// repository's too where the host keeps no clone.
+    fn registers_refused(&self, of: &str, offer: &OfferFacts, place: &str) -> Result<(), String> {
+        let host = self.drives.host_records();
+        if !host.records_of(place)?.is_empty() {
+            return Ok(());
+        }
+        let folder = self.store.folder(&PlaceId::new(place));
+        let clone = self.host.clone_of(&offer.offer.repository);
+        let at = rfc3339_of(self.host.now());
+        let cause = self.new_id(32);
+        host.record(&[
+            host_store::v1::PlaceRegistered {
+                at: at.clone().into(),
+                cause: cause.clone().into(),
+                drive: of.to_string().into(),
+                location_path: folder.clone().into(),
+                path: folder.clone().into(),
+                place: place.to_string().into(),
+                repository_path: clone.unwrap_or(folder).into(),
+            }
+            .into(),
+            host_store::v1::PlaceUnregistered {
+                at: at.into(),
+                cause: cause.into(),
+                place: place.to_string().into(),
+            }
+            .into(),
+        ])
     }
 
     /// The events of a launch from the host's won take of `offer`, as the

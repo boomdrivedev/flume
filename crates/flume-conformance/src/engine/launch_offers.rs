@@ -892,7 +892,25 @@ fn a_refused_take_ends_refused(stream: Option<&str>, priority: i64, held: &str) 
     let place = taken.taken[0].2.clone();
     world.host.remove_source("acme");
     store.settle();
+    // Another look at the same take comes as the first ends it, and waits.
+    let other = world.engine();
+    let host = world.host.clone();
+    let (looks, looked) = std::sync::mpsc::channel();
+    store.before_next_commit(move || {
+        let second = std::thread::spawn(move || other.decide_offers(OFFERED_DRIVE, HOST_ID));
+        let began = std::time::Instant::now();
+        while host.settles_waiting() == 0
+            && !second.is_finished()
+            && began.elapsed() < std::time::Duration::from_secs(5)
+        {
+            std::thread::yield_now();
+        }
+        let _ = looks.send(second);
+    });
     let decided = world.decide_offers()?;
+    let second = looked.recv().map_err(|why| why.to_string())?;
+    let second = second.join().map_err(|_| "the second look panicked")??;
+    ensure!(second.refused.is_empty(), "refused twice: {second:?}");
     ensure_eq!(
         decided.refused.len(),
         1,
@@ -939,6 +957,15 @@ fn a_refused_take_ends_refused(stream: Option<&str>, priority: i64, held: &str) 
     ensure!(
         world.store.places().is_empty(),
         "a place stands on the host"
+    );
+    let records = world.drives.host().records();
+    let own = records
+        .iter()
+        .filter(|event| event.place() == Some(place.as_str()));
+    ensure_eq!(
+        own.map(|event| event.name()).collect::<Vec<_>>(),
+        vec!["v1.PlaceRegistered", "v1.PlaceUnregistered"],
+        "what the host that refused it records of the place"
     );
     let again = world.decide_offers()?;
     ensure!(again.refused.is_empty(), "refused again: {again:?}");
