@@ -1231,7 +1231,8 @@ impl Opened {
         let opened = self.clone();
         let build = self.reads(build);
         Arc::new(move || {
-            let core = build()?;
+            // An exit is judged only once what its agent left is taken in.
+            let core = build()?.with_left(Arc::new(crate::messages::take_in_at_exit));
             Ok(match opened.queues.serves() {
                 true => core.with_turns(opened.queues.clone()),
                 false => core,

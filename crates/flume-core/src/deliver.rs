@@ -4,7 +4,8 @@
 //! at its start or, for a mode its program names only with a prompt, at
 //! its start's first prompt
 //! (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
-//! It is read never begun at once when its agent stops first, or at the
+//! It is read never begun at once when its agent stops first, what the
+//! agent left before its exit taken in and read, or at the
 //! stage's limit while it stays starting or so begun. The prompt is sent
 //! only once the agent said it started, waits, and is not asking. flume
 //! reads within 60 seconds of each sending whether it was received,
@@ -77,6 +78,8 @@ impl Engine {
     fn deliver_reading(&self, id: &PlaceId, at: Option<usize>, read_back: bool) -> bool {
         let mut sent = false;
         let mut read_again = false;
+        // Whether what the agent left was taken in since its exit was heard.
+        let mut left_taken = false;
         loop {
             let Some(read) = self.store.read(id) else {
                 return sent;
@@ -141,6 +144,12 @@ impl Engine {
                 // (every-step-of-a-start-reads-whether-its-agent-lives-first).
                 let stopped =
                     self.state_of(Some(agent.as_ref()), id, &start) == AgentState::Stopped;
+                // What it left before its exit may say that it started.
+                if stopped && !left_taken {
+                    left_taken = true;
+                    self.take_left(id);
+                    continue;
+                }
                 let trust = if !stopped && stage.state == StageState::Starting {
                     self.agent_on(&start).answer_trust()
                 } else {
@@ -206,6 +215,13 @@ impl Engine {
             // (a-start-holds-room-only-while-its-agent-lives, never-begun).
             let state = self.state_of(Some(agent.as_ref()), id, &start);
             if state == AgentState::Stopped {
+                // What it left before its exit may hold its prompt's
+                // receipt, with which the stage began and its end is read.
+                if !left_taken {
+                    left_taken = true;
+                    self.take_left(id);
+                    continue;
+                }
                 if carries(&start) {
                     return self.read_uncarried(id, index, &start, NOT_RECEIVED) || sent;
                 }

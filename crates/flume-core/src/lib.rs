@@ -252,11 +252,21 @@ pub struct Engine {
     /// now reads through, so it reads each start's watch once; none
     /// outside a status (one-observation-says-whether-a-starts-agent-lives).
     seen: Mutex<Option<Arc<observe::Seen>>>,
+    /// Takes in what a place's agent left for flume host, which a step
+    /// calls once it reads the agent exited and before it judges the
+    /// start; none in an engine whose agents leave nothing
+    /// (every-step-of-a-start-reads-whether-its-agent-lives-first).
+    left: Option<Left>,
 }
 
 /// The repositories and bases whose queue a command, or one watch's
 /// settle, drove a round of.
 pub type Stepped = Arc<Mutex<BTreeSet<(String, String)>>>;
+
+/// How flume host takes in what the agent of a place left in the place's
+/// folder: it gives what it refused, in words for flume's log. It is called
+/// within the place's settle, so it neither settles nor waits on a settle.
+pub type Left = Arc<dyn Fn(&Engine, &PlaceId) -> Vec<String> + Send + Sync>;
 
 /// How flume host runs work beside the task of a place: it runs each piece
 /// given it in a core of its own, a launch's readiness and its conclusion
@@ -398,6 +408,7 @@ impl Engine {
             watches: Arc::default(),
             turns: None,
             seen: Mutex::default(),
+            left: None,
         }
     }
 
@@ -416,6 +427,27 @@ impl Engine {
         Engine {
             beside: Some(beside),
             ..self
+        }
+    }
+
+    /// The engine taking in through `left` what a place's agent left, once
+    /// a step reads that agent exited, as flume host's own do.
+    pub fn with_left(self, left: Left) -> Engine {
+        Engine {
+            left: Some(left),
+            ..self
+        }
+    }
+
+    /// Takes in what the agent of the place `id` left before its exit, so
+    /// the step that heard the exit reads the agent's record whole. The
+    /// exit can be heard before flume host takes in the agent's last
+    /// messages.
+    pub(crate) fn take_left(&self, id: &PlaceId) {
+        if let Some(left) = &self.left {
+            for words in left(self, id) {
+                self.log(&words);
+            }
         }
     }
 

@@ -287,7 +287,7 @@ An act SHALL wait for its event to be written on the host, and SHALL NOT wait fo
 
 ### Requirement: What a hook leaves in the place's folder is taken once
 
-`flume host` SHALL take in each message that a hook or a run's wrapper left in a place's `messages/` folder, and SHALL commit what it says once, under the message's id. At its start it SHALL take in those left while it was stopped. It SHALL remove a message once its events are written or it is refused.
+`flume host` SHALL take in each message that a hook or a run's wrapper left in a place's `messages/` folder, and SHALL commit what it says once, under the message's id. At its start it SHALL take in those left while it was stopped, and once a settle reads a place's agent exited it SHALL take in those of that place before it judges the start. It SHALL remove a message once its events are written or it is refused.
 
 #### Scenario: Messages left while flume host was stopped
 

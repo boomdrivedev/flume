@@ -9,8 +9,9 @@
 //!
 //! A process that leaves a message builds no core and writes no store.
 //! flume host takes each message in, in order, at its start, when one who
-//! left a message says so, before a settle that a client asks for, and
-//! before it answers a status ([`take_in`]). It removes the file once what
+//! left a message says so, before a settle that a client asks for, before
+//! it answers a status, and once a settle reads the place's agent exited
+//! ([`take_in`]). It removes the file once what
 //! it says is written, or refused as one of a run that is over. A stop
 //! between the two has the message taken in again, which changes nothing.
 //! A file that does not read as a message stays where it is, and is said
@@ -206,6 +207,16 @@ pub fn take_in(engine: &Engine, place: &PlaceId) -> Taken {
     })
 }
 
+/// Takes in the messages of `place` within its settle, once the settle
+/// reads its agent exited, and gives each that was refused, in words. One
+/// that waits or does not read is said by status ([`left_standing`]) and
+/// by the next look of [`take_in_every`]. It waits on no settle: taking a
+/// message in writes its place's files and the account's reading alone.
+pub fn take_in_at_exit(engine: &Engine, place: &PlaceId) -> Vec<String> {
+    let taken = take_in(engine, place);
+    taken.refused.iter().map(|words| refused(words)).collect()
+}
+
 /// Each place's own folder in which the last look of this process left a
 /// message, with why it left each.
 static LEFT: Mutex<BTreeMap<String, Vec<String>>> = Mutex::new(BTreeMap::new());
@@ -235,6 +246,10 @@ fn take_in_from(folder: &str, take: impl FnMut(&str, &Message) -> Result<(), Unt
 
 fn not_a_message(words: &str) -> String {
     format!("a file is no hook's message, and stays: {words}")
+}
+
+fn refused(words: &str) -> String {
+    format!("a hook's message was refused and removed: {words}")
 }
 
 fn waiting(words: &str) -> String {
@@ -358,9 +373,7 @@ pub fn take_in_every(engine: &Engine, place: Option<&PlaceId>, say: &Say) {
     for place in places {
         let taken = take_in(engine, &place);
         for words in &taken.refused {
-            say(&format!(
-                "a hook's message was refused and removed: {words}"
-            ));
+            say(&refused(words));
         }
         if let Some(words) = &taken.waits {
             once(waiting(words));

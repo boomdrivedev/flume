@@ -129,6 +129,7 @@ impl Host {
         .with_fetcher(self.world.fetcher.clone())
         // One memory for every core, as flume host gives its own.
         .with_held_states(self.world.store.states())
+        .with_left(Arc::new(flume::messages::take_in_at_exit))
     }
 
     /// The place's own folder in the state directory.
@@ -246,23 +247,10 @@ impl Host {
         &self,
         agent: &Agent,
         event: &str,
-        mut input: Value,
+        input: Value,
         env: &[(String, String)],
     ) -> String {
-        let common = json!({
-            "session_id": "4e3c05c8-51c4-4449-8577-4f7038e394bf",
-            "transcript_path": agent.transcript,
-            "cwd": agent.place,
-            "hook_event_name": event_name(event),
-        });
-        for (key, value) in common.as_object().expect("an object") {
-            input
-                .as_object_mut()
-                .expect("an object")
-                .entry(key)
-                .or_insert(value.clone());
-        }
-        self.hook_given(event, &input.to_string(), env)
+        self.hook_given(event, &whole(agent, event, input), env)
     }
 
     /// The hook for `event` asked with `input` as written, in `env`.
@@ -279,15 +267,27 @@ impl Host {
         env: &[(String, String)],
         build: &dyn Fn() -> Result<Engine, String>,
     ) -> String {
+        let answer = self.hook_leaves(event, input, env, build);
+        self.take_in();
+        answer
+    }
+
+    /// The hook for `event` asked as [`Host::hook_over`] asks it, what it
+    /// leaves not taken in yet.
+    fn hook_leaves(
+        &self,
+        event: &str,
+        input: &str,
+        env: &[(String, String)],
+        build: &dyn Fn() -> Result<Engine, String>,
+    ) -> String {
         let env: BTreeMap<String, String> = env.iter().cloned().collect();
-        let answer = hook::hook(
+        hook::hook(
             event,
             input,
             &Start::of(env, Some(self.path("bin/claude"))),
             build,
-        );
-        self.take_in();
-        answer
+        )
     }
 
     /// Takes in what the hooks left, as flume host does.
@@ -436,6 +436,25 @@ fn event_name(word: &str) -> &'static str {
 pub fn decision(out: &str) -> Option<Value> {
     (!out.trim().is_empty())
         .then(|| serde_json::from_str(out.trim()).unwrap_or_else(|error| panic!("{error}: {out}")))
+}
+
+/// `input` over the fields every hook's input carries, for `event` in
+/// `agent`'s session.
+fn whole(agent: &Agent, event: &str, mut input: Value) -> String {
+    let common = json!({
+        "session_id": "4e3c05c8-51c4-4449-8577-4f7038e394bf",
+        "transcript_path": agent.transcript,
+        "cwd": agent.place,
+        "hook_event_name": event_name(event),
+    });
+    for (key, value) in common.as_object().expect("an object") {
+        input
+            .as_object_mut()
+            .expect("an object")
+            .entry(key)
+            .or_insert(value.clone());
+    }
+    input.to_string()
 }
 
 /// The host's pool `work` of one account, `work-1`, whose environment
@@ -1744,6 +1763,26 @@ struct Carried {
     env: Vec<(String, String)>,
 }
 
+/// The host's fill-first pool `work` of two accounts, `work-1` and
+/// `work-2`, whose configuration homes are `first` and `second`.
+fn two_accounts(host: &Host, first: &Path, second: &Path) {
+    let home = |name: &str, folder: &Path| Account {
+        program: "claude".into(),
+        env: BTreeMap::from([(
+            "CLAUDE_CONFIG_DIR".to_string(),
+            folder.to_string_lossy().into_owned(),
+        )]),
+        ..account(name, None)
+    };
+    pool(
+        &host.world,
+        "work",
+        Strategy::FillFirst,
+        vec![home("work-1", first), home("work-2", second)],
+    );
+    host.world.host.set_host_pool(Some("work"));
+}
+
 /// A fill-first pool of two accounts whose configuration homes are
 /// scratch folders, the second's `projects` a link to the first's: the
 /// fix's code agent under work-1 acks in `SESSION`, its transcript in
@@ -1757,21 +1796,7 @@ fn carried(host: &Host) -> Carried {
     let first = host.path("home-1");
     let second = host.path("home-2");
     std::fs::create_dir_all(&second).expect("the second home");
-    let home = |name: &str, folder: &Path| Account {
-        program: "claude".into(),
-        env: BTreeMap::from([(
-            "CLAUDE_CONFIG_DIR".to_string(),
-            folder.to_string_lossy().into_owned(),
-        )]),
-        ..account(name, None)
-    };
-    pool(
-        &host.world,
-        "work",
-        Strategy::FillFirst,
-        vec![home("work-1", &first), home("work-2", &second)],
-    );
-    host.world.host.set_host_pool(Some("work"));
+    two_accounts(host, &first, &second);
     let stopped = host.launch("fix");
     host.hold_lease(&stopped);
     let folder = first.join("projects").join(
@@ -1845,6 +1870,113 @@ fn carried(host: &Host) -> Carried {
         transcript,
         env,
     }
+}
+
+/// A fix's code agent under work-1 of two accounts, its start run under its
+/// lease, with the environment its hooks run in.
+fn leased_under_work_1(host: &Host) -> (Agent, Vec<(String, String)>) {
+    let (first, second) = (host.path("home-1"), host.path("home-2"));
+    for home in [&first, &second] {
+        std::fs::create_dir_all(home).expect("an account's home");
+    }
+    two_accounts(host, &first, &second);
+    let agent = host.launch("fix");
+    host.hold_lease(&agent);
+    let mut env = agent.env();
+    env.push((
+        "CLAUDE_CONFIG_DIR".into(),
+        first.to_string_lossy().into_owned(),
+    ));
+    (agent, env)
+}
+
+/// What the hooks of an agent say whose first turn stops at its account's
+/// limit and whose session then ends, in order.
+fn stopped_at_its_limit(agent: &Agent) -> [(&'static str, Value); 4] {
+    [
+        ("session-start", json!({ "source": "startup" })),
+        ("user-prompt-submit", json!({ "prompt": agent.prompt })),
+        (
+            "stop-failure",
+            json!({
+                "error": "rate_limit",
+                "last_assistant_message": "You've hit your session limit · resets 5pm (UTC)",
+            }),
+        ),
+        ("session-end", json!({ "reason": "other" })),
+    ]
+}
+
+/// The state of the place's first stage, its start's number and the name of
+/// that start's account.
+fn code_of(host: &Host, place: &str) -> (StageState, u32, Option<String>) {
+    let held = host
+        .engine()
+        .held(&PlaceId::new(place))
+        .expect("the place's state");
+    let stage = &held.state.stages[0];
+    let start = stage.start.as_ref().expect("code's start");
+    (
+        stage.state,
+        start.n,
+        start.account.as_ref().map(|account| account.name.clone()),
+    )
+}
+
+#[test]
+fn an_exit_heard_before_what_the_agent_left_goes_on_under_the_next_account() {
+    // The agent-observation spec's "An exit heard before what the agent
+    // left": the first `taken` messages of an agent stopped at its limit
+    // are taken in, the rest stand in the place's folder when
+    // its exit is heard. Whichever they are, its receipt and its limit are
+    // read before the start is judged, and code goes on under work-2
+    // (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
+    for taken in 0..3 {
+        let host = Host::new(&format!("left-{taken}"));
+        let (agent, env) = leased_under_work_1(&host);
+        let said = stopped_at_its_limit(&agent);
+        for (n, (event, input)) in said.into_iter().enumerate() {
+            // With its prompt's receipt taken in, the stage begins before
+            // the exit, whose settle then reads the stage's end.
+            if n == 2 && taken == 2 {
+                host.settle(&agent.place);
+                assert_eq!(code_of(&host, &agent.place).0, StageState::Begun);
+            }
+            if n < taken {
+                host.hook_in(&agent, event, input, &env);
+            } else {
+                let input = whole(&agent, event, input);
+                host.hook_leaves(event, &input, &env, &|| Ok(host.engine()));
+            }
+        }
+        host.end_lease(&agent);
+        host.settle(&agent.place);
+        let (state, start, account) = code_of(&host, &agent.place);
+        assert_eq!(
+            (state, start, account.as_deref()),
+            (StageState::Starting, 2, Some("work-2")),
+            "code after the exit, {taken} taken in"
+        );
+    }
+}
+
+#[test]
+fn an_exit_of_an_agent_that_left_nothing_is_never_begun() {
+    // The agent-observation spec's "An exit with nothing left": an agent
+    // that said it started and exits with no message of its prompt had not
+    // begun, and its stage waits on its caller (never-begun).
+    let host = Host::new("left-nothing");
+    let (agent, env) = leased_under_work_1(&host);
+    let [(event, input), ..] = stopped_at_its_limit(&agent);
+    host.hook_in(&agent, event, input, &env);
+    assert_eq!(code_of(&host, &agent.place).0, StageState::Starting);
+    host.end_lease(&agent);
+    host.settle(&agent.place);
+    assert_eq!(
+        code_of(&host, &agent.place),
+        (StageState::NeverBegun, 1, Some("work-1".into())),
+        "code after the exit"
+    );
 }
 
 /// Fills the transcript at `path` to `length` bytes with one record of

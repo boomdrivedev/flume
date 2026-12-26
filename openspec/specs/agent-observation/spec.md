@@ -134,6 +134,18 @@ Each step of a settle that acts on a start SHALL take whether its agent lives fr
 
 At the settle that writes a start's exit, a start still open SHALL close as its state names: one starting or started never begun, one begun delivered where its deliverable is met and lost otherwise, and one kept open let go. A carried start that said it started SHALL be read as a carried start that did not receive its prompt (`a-start-holds-room-only-while-its-agent-lives`, `never-begun`).
 
+An exit can be heard before `flume host` takes in what the agent left in its place's folder. Once a settle reads an agent exited, and before it judges the start, it SHALL take in each message that stands in the place's `messages/` folder and read the agent's record again: its word that it started, its prompt's receipt and its account's limit. A start whose agent received its prompt SHALL then be read as begun, and one whose account was spent SHALL go on under the pool's next account (`a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another`).
+
+#### Scenario: An exit heard before what the agent left
+
+- **WHEN** the test `an_exit_heard_before_what_the_agent_left_goes_on_under_the_next_account` has an agent under the first of two accounts take its prompt, stop at its account's limit and exit, with every message, all but its start's word, or all but its start's word and its prompt's receipt still standing when the settle reads its exit
+- **THEN** that settle starts the stage again under the second account, and the stage is not closed never begun or lost
+
+#### Scenario: An exit with nothing left
+
+- **WHEN** the test `an_exit_of_an_agent_that_left_nothing_is_never_begun` has an agent say it started and exit with no message standing
+- **THEN** the settle closes the stage never begun under its first account, and starts nothing
+
 #### Scenario: A started start whose agent exits
 
 - **WHEN** the engine scenario `observations: a start that said it started and exits closes never begun` launches a fix whose fake agent says it started and does not receive its prompt, and the fake terminal sends its program's exit before a second sending

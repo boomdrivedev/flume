@@ -67,7 +67,13 @@ impl Engine {
             return false;
         };
         let identity = start.identity.clone();
-        let reading = self.read_agent(id, &start);
+        let mut reading = self.read_agent(id, &start);
+        // The exit can be heard before what the agent left is taken in, a
+        // limit it stopped at among it, so its record is read again after.
+        if reading.state == AgentState::Stopped {
+            self.take_left(id);
+            reading = self.read_agent(id, &start);
+        }
         if held.stages[index].state == StageState::Lost {
             // An agent a conversation's lost stage left in its pane is a
             // person's, sent nothing and never ended by a settle; its
