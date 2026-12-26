@@ -21,6 +21,7 @@ mod command_line;
 mod commands;
 mod drive_workspaces;
 mod dropped;
+mod event_forms;
 mod goings;
 mod host;
 mod real_stores;
