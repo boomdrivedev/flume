@@ -179,6 +179,16 @@ impl Engine {
                         Some((None, "its worktree could not be read"))
                     }
                     Some(PlaceRead::Gone) => Some((Some(!makes), "its worktree does not stand")),
+                    // A make that a stop cut off leaves a locked worktree with
+                    // no files, and somebody else's can stand there since.
+                    Some(PlaceRead::Live { branch, holds, .. })
+                        if makes && (branch != place.branch || holds.any()) =>
+                    {
+                        Some((
+                            Some(false),
+                            "what stands there is no worktree as a make leaves it",
+                        ))
+                    }
                     Some(PlaceRead::Live { .. }) => Some((Some(makes), "its worktree stands")),
                 }
             }

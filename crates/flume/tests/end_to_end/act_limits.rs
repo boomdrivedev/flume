@@ -16,7 +16,10 @@ use flume_conformance::engine::settling::deliver_fix;
 use flume_conformance::engine::world::{halted, launch, launched, World, REPOSITORY};
 use flume_core::{Engine, HeldStates, Retry};
 use flume_fakes::Plan;
-use flume_seams::{DriveStore, Event, Halted, HostRecords, Launch, StageState, LOCAL_DRIVE};
+use flume_seams::{
+    DriveStore, Event, Halted, Holds, HostRecords, Launch, MakeOutcome, Place, StageState,
+    LOCAL_DRIVE,
+};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -574,6 +577,75 @@ fn a_setup_past_its_limit_waits_on_a_retry_after_a_stop() {
             assert_eq!(ran, 0, "the setups that flume ran by itself");
             assert_eq!(waits, (StageState::WaitingOnReadiness, Some(words)));
             assert_eq!(opened, 1, "the agents opened once it was retried");
+            queued.shut().await;
+        });
+    }
+}
+
+/// A make of a worktree that a stop cut off half done, with git's lock on it
+/// and no file, is no made place: nothing is set up and no agent runs there.
+/// Nor is a clean worktree that somebody else made at the place's location
+/// since. Each launch ends refused, and what stands there stays
+/// (a-launch-makes-one-place-whole-or-leaves-nothing).
+#[test]
+fn a_make_that_a_stop_cut_off_is_no_made_place() {
+    for (theirs, id) in [(false, Some("try-1")), (true, Some("try-1")), (true, None)] {
+        kit::run(Setup::default(), move |kit| async move {
+            let mut queued = Queued::open(kit).await;
+            let asked = queued.core(move |of, engine| {
+                let launch = Launch {
+                    id: id.map(Into::into),
+                    ..launch("fix", "one", Some("x"))
+                };
+                of.place.hold_makes().halt(NEVER_ANSWERS);
+                let asked = halted(|| engine().launch(&launch)).expect("the make is asked");
+                of.place.hold_makes().open();
+                let held = engine().held(&World::id("fix", "one")).expect("the place");
+                let place = &held.state.place;
+                let branch = if theirs { "theirs" } else { &place.branch };
+                let (at, from) = (&place.location, &place.base_revision);
+                let made = of.place.make(REPOSITORY, from, branch, at);
+                assert_eq!(made, MakeOutcome::Made);
+                if !theirs {
+                    let holds = Holds {
+                        uncommitted: vec!["README.md".into()],
+                        lock: Some("initializing".into()),
+                        ..Holds::default()
+                    };
+                    of.place.set_holds(at, holds);
+                }
+                asked
+            });
+            assert_eq!(asked.await, NEVER_ANSWERS);
+            queued.world.host.restart();
+            queued.starts_again().await;
+            let mut looked = queued.acts("create_place").await;
+            for _ in 0..100 {
+                if looked[0].2.is_some() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                looked = queued.acts("create_place").await;
+            }
+            let (outcome, words) = looked[0].2.clone().expect("the make's end");
+            assert_eq!(outcome, "failed", "{words}");
+            let after = queued.core(|of, engine| {
+                let id = World::id("fix", "one");
+                for _ in 0..3 {
+                    engine().settle(Some(&id));
+                    of.host.advance(1);
+                }
+                let counts = [
+                    of.place.log.count("ready"),
+                    of.terminal.log.count("open"),
+                    of.place.log.count("remove"),
+                ];
+                (of.place.exists(&id.0), counts, engine().held(&id).is_some())
+            });
+            let (stands, counts, held) = after.await;
+            assert!(stands, "what stood at the location went");
+            assert_eq!(counts, [0, 0, 0], "the setups, the agents and the removals");
+            assert!(!held, "the launch did not end");
             queued.shut().await;
         });
     }

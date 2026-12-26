@@ -958,9 +958,19 @@ impl Engine {
             return false;
         };
         // What stands is the launch's own, since nothing stood there before it
-        // was recorded, but where its make was refused. The store holds that
+        // was recorded, but where its make was refused, or where a worktree on
+        // another branch stands that nothing says it made. The store holds that
         // before the launch ends, so a removal that was cut off goes on.
         let id = crate::drive::store_id(held.trace.as_ref()).unwrap_or_default();
+        let others = !place.standing_role()
+            && !self.stood_made(&place.id)
+            && matches!(
+                bound.place.read(&place.place_ref()),
+                PlaceRead::Live { branch, .. } if branch != place.branch
+            );
+        if others {
+            self.store.keep_unmade(&id);
+        }
         if !self.refused(&place.id) && !self.store.unmade(&id) {
             if let Err(why) = self.stands_made(&place.id) {
                 self.log(&why);
