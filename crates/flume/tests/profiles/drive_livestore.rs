@@ -77,9 +77,15 @@ fn the_logs_searches_are_held_to_the_definition() {
             "v1.LiveControlAnswered",
         ]
     );
-    // The tests that search for a launch commit version 3's launch, so
-    // version 1's is never in their log.
-    let passed_over = [name_of::<v1::PlaceLaunched>()];
+    // The tests that search for a launch or for a run's end commit version
+    // 3's launch and the ends of versions 1 and 2, so no other version's is
+    // ever in their log.
+    let passed_over = [
+        name_of::<v1::PlaceLaunched>(),
+        name_of::<v9::PlaceLaunched>(),
+        name_of::<v10::PlaceLaunched>(),
+        name_of::<v10::StageEnded>(),
+    ];
     assert_eq!(unclassed(&SEARCHED, &passed_over), Vec::<&str>::new());
 }
 

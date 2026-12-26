@@ -18,6 +18,15 @@ The profile SHALL give the delivery events that its copy of the store holds afte
 
 ## MODIFIED Requirements
 
+### Requirement: The profile's tests search the store's log by generated names
+
+Each test of the profile that searches the store's event log for an event's name SHALL take the name from the event's generated type, and one test SHALL hold the names searched to the definition with flume-events' check (`a-reader-names-each-event-by-its-stores-generated-definition`).
+
+#### Scenario: The names searched held to the definition
+
+- **WHEN** the test `the_logs_searches_are_held_to_the_definition` checks the names that the profile's tests search the event log for as read, with `v1.PlaceLaunched`, `v9.PlaceLaunched`, `v10.PlaceLaunched` and `v10.StageEnded` passed over, since those tests commit version 3's launch and the ends of versions 1 and 2
+- **THEN** the names searched are `v3.PlaceLaunched`, `v1.StageEnded`, `v2.StageEnded`, `v1.MoveAnswered` and `v1.LiveControlAnswered`, and the check names nothing
+
 ### Requirement: The tables are what the events mean
 
 The places that the profile's tables give SHALL equal the places that flume's fold of the same events gives, for every event of version 1. What the profile gives of a place SHALL hold its launch's facts and its end, each run and each end of a run, each question once by its key, with its id, its time, its words now, its moves now, its last hold and when it ended, and its answer, and each move with its answer. The store SHALL keep a place after its end.
