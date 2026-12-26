@@ -559,6 +559,52 @@ fn flumes_own_kinds_declare_no_label() {
     assert_eq!(read, own.len(), "a declaration for each kind built in");
 }
 
+#[test]
+fn flumes_own_change_lands_as_feat() {
+    // change@14 gives the type its landing's subject takes, `feat`, beside
+    // `lands = true`, and no other version of flume's own gives one, since
+    // what a version holds never changes
+    // (flume-lands-a-place-under-its-title-and-its-kinds-type,
+    // a-kinds-content-matches-its-locks-hash-at-each-launch). Each
+    // declaration is read as TOML, since the seam carries no such key.
+    let own_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/profiles/kinds/weir/own");
+    let mut gives = vec![];
+    let mut read = 0;
+    for entry in std::fs::read_dir(&own_dir).expect("flume's own kinds' directory") {
+        let at = entry.expect("an entry").path().join("kind.toml");
+        let text = std::fs::read_to_string(&at)
+            .unwrap_or_else(|error| panic!("{}: {error}", at.display()));
+        let declaration: toml::Table = text
+            .parse()
+            .unwrap_or_else(|error| panic!("{}: {error}", at.display()));
+        let kinds = declaration["kinds"].as_table().expect("the kinds' table");
+        for (name, kind) in kinds {
+            if let Some(lands_as) = kind.get("lands_as") {
+                gives.push((
+                    format!("{name}@{}", kind["version"]),
+                    lands_as.as_str().map(str::to_string),
+                    kind.get("lands").and_then(toml::Value::as_bool),
+                ));
+            }
+        }
+        read += 1;
+    }
+    assert_eq!(
+        read,
+        Weir.flumes_own().len(),
+        "a declaration for each kind built in"
+    );
+    assert_eq!(
+        gives,
+        [(
+            "change@14".to_string(),
+            Some("feat".to_string()),
+            Some(true)
+        )],
+        "the versions that name their landing's type"
+    );
+}
+
 /// The report the walk of 2026-11-26 lacked: a repository with no
 /// declaration, then one naming sluice with no policy, then one whose
 /// policy lands its default branch, each read with no launch and every
