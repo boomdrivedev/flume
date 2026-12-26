@@ -2073,8 +2073,8 @@ fn checkouts_removed_to_the_group_folder() {
 }
 
 /// `git worktree add` with `args`, killed with every process of its own once
-/// git has locked the worktree and begun to write its files, as a stop of the
-/// computer leaves it.
+/// git has locked the worktree and begun to write its files, for which it holds
+/// the lock of the index, as a stop of the computer leaves it.
 fn cut_off(repository: &Repository, place: &PlaceRef, args: &[&str]) {
     use std::os::unix::process::CommandExt;
     repository.git(&["config", "filter.stuck.smudge", "sleep 600"]);
@@ -2089,7 +2089,12 @@ fn cut_off(repository: &Repository, place: &PlaceRef, args: &[&str]) {
     let location = Path::new(&place.location);
     let list = || repository.git(&["worktree", "list", "--porcelain"]);
     let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    while !(location.join(".git").exists() && list().contains("locked initializing")) {
+    let writes = || {
+        let link = std::fs::read_to_string(location.join(".git")).unwrap_or_default();
+        let gitdir = link.trim().strip_prefix("gitdir: ");
+        gitdir.is_some_and(|gitdir| location.join(gitdir).join("index.lock").exists())
+    };
+    while !(writes() && list().contains("locked initializing")) {
         assert!(std::time::Instant::now() < until, "git added nothing");
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
