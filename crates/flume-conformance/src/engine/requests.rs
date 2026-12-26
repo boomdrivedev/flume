@@ -9,11 +9,11 @@ use super::statecharts::to_decision;
 use super::world::*;
 use crate::ensure;
 use flume_core::{Answer, Answering, Engine, Retry};
-use flume_fakes::Plan;
+use flume_fakes::{FakeHost, Plan};
 use flume_seams::*;
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The place every case asks of: its kind, and what its one stage is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,8 +82,11 @@ enum Given {
     Taken,
     /// Taken, and nothing of the place changed.
     Same,
-    /// Refused, in these words.
+    /// Refused, in these words, and nothing was written.
     Refused(String),
+    /// Refused, in these words, and something of the place changed: the
+    /// events that were written.
+    RefusedAndWrote(String, Vec<String>),
 }
 
 /// A place `one` of `of` in `state`, in a world of its own.
@@ -265,15 +268,41 @@ fn asked(world: &World, engine: &Engine, id: &PlaceId, of: Of, request: &str) ->
     answer.refusal().map(str::to_string)
 }
 
-/// All that a request can change of a place: its state, its events, the
-/// messages and ends that wait, and what the merge queue was asked.
+/// All that a request can change of a place: its state, its events in the
+/// drive's store, the messages and ends that wait, and what the merge queue
+/// was asked. The host's own store takes its part of a turn first, so what
+/// the drive's then refuses can stand there. A live control's ask and its answer are
+/// the control's own record, which a refusal is written in.
 fn stands(world: &World, id: &PlaceId) -> impl PartialEq {
+    let control = |event: &Event| {
+        matches!(
+            event,
+            Event::LiveControlAsked(_) | Event::LiveControlAnswered(_)
+        )
+    };
+    let mut events = world.drive.events();
+    events.retain(|event| !control(event));
+    let mut held = world.held(id);
+    if let Some(held) = &mut held {
+        held.answered_controls.clear();
+        // The open spans of its trace, which no store holds.
+        held.waits.clear();
+    }
     (
-        world.held(id),
-        world.drive.events(),
+        held,
+        events,
         world.deliveries().len(),
         world.queue.log.count("submit"),
     )
+}
+
+/// The name of each event that the drive's store and the host's own hold.
+fn names(world: &World) -> [Vec<&'static str>; 2] {
+    let (drive, host) = (world.drive.events(), world.drives.host().records());
+    [
+        drive.iter().map(Event::name).collect(),
+        host.iter().map(host_store::Event::name).collect(),
+    ]
 }
 
 /// Asks `request` of the place and reads what it was given. A drop and a
@@ -289,9 +318,17 @@ fn answered(world: &World, engine: &Engine, id: &PlaceId, of: Of, request: &str)
             .filter(|event| of_a_place(event))
             .count()
     };
-    let (before, ended) = (stands(world, id), ends());
-    match asked(world, engine, id, of, request) {
-        Some(why) => Given::Refused(why),
+    let (before, had, ended) = (stands(world, id), names(world), ends());
+    let refused = asked(world, engine, id, of, request);
+    let of_host = |names: &[Vec<&'static str>; 2]| names[1].len();
+    let same = stands(world, id) == before && of_host(&names(world)) == of_host(&had);
+    match refused {
+        Some(why) if same => Given::Refused(why),
+        Some(why) => {
+            let new = names(world).into_iter().zip(&had);
+            let new = new.flat_map(|(now, had)| now.into_iter().skip(had.len()));
+            Given::RefusedAndWrote(why, new.map(str::to_string).collect())
+        }
         None if matches!(request.trim_end_matches('!'), "drop" | "done") => {
             if ends() > ended {
                 Given::Taken
@@ -299,7 +336,7 @@ fn answered(world: &World, engine: &Engine, id: &PlaceId, of: Of, request: &str)
                 Given::Same
             }
         }
-        None if stands(world, id) == before => Given::Same,
+        None if same => Given::Same,
         None => Given::Taken,
     }
 }
@@ -322,9 +359,24 @@ enum Act {
     RemovePlace,
 }
 
-/// How long a request of these cases may take while the act waits, in the
-/// test's own time, before it counts as waiting for the act's end.
-const AT_ONCE: Duration = Duration::from_secs(2);
+/// How long a test waits for what always comes, before it fails.
+const NEVER: Duration = Duration::from_secs(120);
+
+/// The request's answer where it comes while the act waits. None where the
+/// request waits for the lock over the place's settle, which the act holds
+/// until its end.
+fn at_once(host: &FakeHost, answer: &Receiver<Given>) -> Option<Given> {
+    let began = Instant::now();
+    while began.elapsed() < NEVER {
+        match answer.recv_timeout(Duration::from_millis(5)) {
+            Ok(given) => return Some(given),
+            Err(RecvTimeoutError::Disconnected) => return None,
+            Err(RecvTimeoutError::Timeout) if host.settles_waiting() > 0 => return None,
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+    }
+    None
+}
 
 /// What `request` is given while `act` of its place runs, and whether it
 /// waited for the act's end.
@@ -349,13 +401,16 @@ fn given_during(request: &'static str, act: Act) -> Result<(Given, bool), String
         let (world, id) = (world.clone(), id.clone());
         move || {
             let (say, answer) = channel();
+            let host = world.host.clone();
             std::thread::spawn(move || {
                 let engine = world.engine();
+                // What a settle reads by itself is read, as in each state.
+                engine.settle(Some(&id));
                 let given = answered(&world, &engine, &id, of, request);
                 let _ = say.send(given);
             });
-            let at_once = answer.recv_timeout(AT_ONCE);
-            let _ = tell.send((at_once.ok(), answer));
+            let at_once = at_once(&host, &answer);
+            let _ = tell.send((at_once, answer));
         }
     };
     let gate = match act {
@@ -424,7 +479,7 @@ fn ended(
     match at_once {
         Some(given) => Ok((given, false)),
         None => later
-            .recv_timeout(10 * AT_ONCE)
+            .recv_timeout(NEVER)
             .map(|given| (given, true))
             .map_err(|_| format!("the request asked during {act:?} was never answered")),
     }
@@ -1189,7 +1244,7 @@ pub fn differences() -> Vec<String> {
                         Ok(Given::Taken) => taken,
                         Ok(Given::Same) => same,
                         Ok(Given::Refused(why)) => refused.iter().any(|words| why.contains(words)),
-                        Err(_) => false,
+                        Ok(Given::RefusedAndWrote(..)) | Err(_) => false,
                     };
                     (!right).then(|| format!("{case}: {given:?}"))
                 }));
@@ -1200,11 +1255,14 @@ pub fn differences() -> Vec<String> {
         cases.push(Box::new(move || {
             let given = given_during(request, act);
             let right = match (&given, answer) {
-                (Ok((Given::Taken, _)), While::Taken) | (Ok((Given::Same, _)), While::Same) => true,
-                (Ok((Given::Refused(why), _)), While::Refused(words))
-                | (Ok((Given::Refused(why), true)), While::WaitsThenRefused(words)) => {
-                    why.contains(words)
-                }
+                (Ok((Given::Taken, false)), While::Taken)
+                | (Ok((Given::Same, false)), While::Same) => true,
+                (Ok((Given::Refused(why), false)), While::Refused(words)) => why.contains(words),
+                // What was written while it waited is the act's.
+                (
+                    Ok((Given::Refused(why) | Given::RefusedAndWrote(why, _), true)),
+                    While::WaitsThenRefused(words),
+                ) => why.contains(words),
                 _ => false,
             };
             (!right).then(|| format!("{request} while {act:?} runs: {given:?}"))
