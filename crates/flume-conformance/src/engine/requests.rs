@@ -1344,6 +1344,86 @@ pub fn refused_after_the_act() -> Vec<String> {
     each_at_once(cases)
 }
 
+/// Asks each request that ends an agent before the store refuses what comes
+/// after, and gives each whose asker is not told that the agent ended.
+pub fn refused_after_an_end() -> Vec<String> {
+    type Case = (&'static str, fn() -> Result<(), String>);
+    let cases: [Case; 3] = [
+        ("a retry", a_retry_unrecorded),
+        ("a stop", a_second_stop_unrecorded),
+        ("an answer to a decision", a_decision_unrecorded),
+    ];
+    let of = |(name, case): Case| -> Box<dyn FnOnce() -> Option<String> + Send> {
+        Box::new(move || case().err().map(|why| format!("{name}: {why}")))
+    };
+    each_at_once(cases.into_iter().map(of).collect())
+}
+
+/// A request refused in the words `why` says that `agent` ended, and then why
+/// it was refused.
+fn names_the_end(why: Option<String>, agent: &Identity) -> Result<(), String> {
+    let why = why.ok_or("it was taken")?;
+    ensure!(
+        why.contains(&format!("the agent {agent} ended, and then: ")),
+        "it does not say that {agent} ended: {why}"
+    );
+    Ok(())
+}
+
+/// A retry with no words of a stage whose agent is kept open for its answer.
+fn a_retry_unrecorded() -> Result<(), String> {
+    let (world, id) = standing(Of::Patch, State::Short)?;
+    let refused = "v10.RetryRequested";
+    world.drive.refuse_holding(refused, Some(FULL));
+    let why = asked(&world, &world.engine, &id, Of::Patch, "retry");
+    in_the_stores_words(why.clone())?;
+    names_the_end(why, &World::identity("patch", "one", "code", 1))
+}
+
+/// A stop of an agent that was let go to hibernate and still works: the stop
+/// is recorded, the agent ends, and the stop of its hibernation is refused.
+/// By whom is not asked: the machine refuses that write before the store
+/// does, since its events do not give the close as the ask leaves it.
+fn a_second_stop_unrecorded() -> Result<(), String> {
+    let (world, id) = standing(Of::Patch, State::Short)?;
+    let agent = World::identity("patch", "one", "code", 1);
+    world.terminal.set_state(&agent, AgentState::Working);
+    world.host.advance(flume_core::KEEP_OPEN + 60);
+    world.settle(&id);
+    let drive = world.drive.clone();
+    world.terminal.during_next_close(move || {
+        drive.refuse_holding("v10.StopRequested", Some(FULL));
+    });
+    let why = asked(&world, &world.engine, &id, Of::Patch, "stop!");
+    names_the_end(why, &agent)
+}
+
+/// An answer to a decision that stands while the stopped stage's agent runs.
+fn a_decision_unrecorded() -> Result<(), String> {
+    let world = World::new();
+    world
+        .kinds
+        .set_kinds(REPOSITORY, vec![super::statecharts::decide()]);
+    launched(&world.engine.launch(&launch("decide", "a", None)))?;
+    let id = World::id("decide", "a");
+    world.settle(&id);
+    let session = "main.work#1/1";
+    let place = ("decide", "a");
+    super::statecharts::stops_short(&world, place, session, "Stuck.", StopKind::FoundWork)?;
+    let agent = World::identity("decide", "a", session, 1);
+    world.terminal.set_state(&agent, AgentState::Working);
+    world.settle(&id);
+    world.settle(&id);
+    // A caller's watch, so the answer's own settle ends no agent.
+    world.keep_watch();
+    world.terminal.set_state(&agent, AgentState::Waiting);
+    let refused = "v10.DecisionAnswered";
+    world.drive.refuse_holding(refused, Some(FULL));
+    let why = asked(&world, &world.engine, &id, Of::Chart, "decide");
+    in_the_stores_words(why.clone())?;
+    names_the_end(why, &agent)
+}
+
 /// A request refused in the words `why` was refused with the store's.
 fn in_the_stores_words(why: Option<String>) -> Result<(), String> {
     let why = why.ok_or("it was taken")?;
@@ -1377,6 +1457,13 @@ fn a_commands_run_unrecorded(refused: &str, made: usize) -> Result<(), String> {
     let answer = world.engine.retry(&id, Retry::Current, None, false);
     let now = world.terminal.log.count("run");
     ensure!(now == runs + made, "{} runs were made", now - runs);
+    let ended = "the run flume:";
+    ensure!(
+        answer
+            .refusal()
+            .is_some_and(|why| why.starts_with(ended) && why.contains(" ended, and")),
+        "it does not say that the first run ended: {answer:?}"
+    );
     in_the_stores_words(answer.refusal().map(str::to_string))
 }
 

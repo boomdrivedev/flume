@@ -327,6 +327,19 @@ fn an_act_the_store_does_not_record_answers_the_stores_words() {
     );
 }
 
+/// A request that ended an agent before the store refused it tells its asker
+/// that the agent ended, beside the store's words.
+#[test]
+fn a_refusal_after_an_agents_end_names_the_agent() {
+    let found = engine::requests::refused_after_an_end();
+    assert!(
+        found.is_empty(),
+        "{} requests do not name it:\n{}",
+        found.len(),
+        found.join("\n")
+    );
+}
+
 /// Every scenario again, on a clock that moves one second at each reading.
 /// What a scenario comes to is not asked here, since most name their times:
 /// the events of each write give the place as the write left it, so no fact
