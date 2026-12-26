@@ -26,8 +26,8 @@ async fn answers(queued: &Queued) -> (MovesDone, ControlsDone) {
 }
 
 /// A member's `hold`, the move numbered `n`, on the one question of `place`,
-/// and a reprioritise `control` of it.
-async fn ask(queued: &Queued, place: &str, n: u8, control: &str) {
+/// and a reprioritise `control` of it: their events.
+async fn ask(queued: &Queued, place: &str, n: u8, control: &str) -> Vec<Event> {
     let drive = queued.drive.clone();
     let (place, control) = (place.to_string(), control.to_string());
     let asked = queued.core(move |_, _| {
@@ -48,39 +48,70 @@ async fn ask(queued: &Queued, place: &str, n: u8, control: &str) {
             at: "2026-12-11T08:00:00Z".into(),
             answers: vec![],
         };
-        let events = [stored.made_event(&made), control.asked_event()];
+        let events = vec![stored.made_event(&made), control.asked_event()];
         drive.commit(&events).expect("the store takes both");
+        events
     });
     asked.await
 }
 
-/// The names of the place's events, in order.
-async fn names(queued: &Queued, place: &str) -> Vec<String> {
+/// The place's events, in order.
+async fn events(queued: &Queued, place: &str) -> Vec<Event> {
     let (drive, place) = (queued.drive.clone(), place.to_string());
-    let read = queued.core(move |_, _| {
-        let events = drive.events_of(&place).expect("the events");
-        events
-            .iter()
-            .map(|event| event.name().to_string())
-            .collect()
-    });
+    let read = queued.core(move |_, _| drive.events_of(&place).expect("the events"));
     read.await
+}
+
+/// Their names.
+async fn names(queued: &Queued, place: &str) -> Vec<String> {
+    let events = events(queued, place).await;
+    events
+        .iter()
+        .map(|event| event.name().to_string())
+        .collect()
+}
+
+/// The host's store takes `events` of another host's, as the drive's sync
+/// brings them.
+async fn bring(queued: &Queued, events: Vec<Event>) {
+    let drive = queued.drive.clone();
+    let brought = queued.core(move |_, _| drive.commit(&events).expect("the store takes them"));
+    brought.await;
+}
+
+/// The one place of the host, by its id in the stores: a fix whose agent was
+/// lost, so that it asks a question.
+async fn lost(queued: &Queued) -> String {
+    let place = queued.core(|of, engine| {
+        let id = World::id("fix", "one");
+        launched(&engine().launch(&launch("fix", "one", Some("x")))).expect("the launch");
+        engine().settle(Some(&id));
+        of.terminal.kill(&World::identity("fix", "one", "code", 1));
+        engine().settle(Some(&id));
+        let places = engine().places_of_drive(LOCAL_DRIVE).expect("the places");
+        places.into_iter().next().expect("the place")
+    });
+    place.await
+}
+
+/// The host drops its place, and lets it go once its ends are confirmed.
+async fn let_go(queued: &Queued) {
+    let left = queued.core(|_, engine| {
+        let dropped = engine().drop_place(&World::id("fix", "one"), true);
+        assert!(dropped.refusal().is_none(), "{dropped:?}");
+        engine().settle(None);
+        engine().inbox("caller", None, true);
+        engine().settle(None);
+        engine().places_of_drive(LOCAL_DRIVE).expect("the places")
+    });
+    assert_eq!(left.await, Vec::<String>::new(), "the places");
 }
 
 #[test]
 fn a_standing_places_queue_answers_its_moves_and_controls_and_none_does_once_it_is_let_go() {
     kit::run(Setup::default(), |kit| async move {
         let queued = Queued::open(kit).await;
-        let place = queued.core(|of, engine| {
-            let id = World::id("fix", "one");
-            launched(&engine().launch(&launch("fix", "one", Some("x")))).expect("the launch");
-            engine().settle(Some(&id));
-            of.terminal.kill(&World::identity("fix", "one", "code", 1));
-            engine().settle(Some(&id));
-            let places = engine().places_of_drive(LOCAL_DRIVE).expect("the places");
-            places.into_iter().next().expect("the place")
-        });
-        let place = place.await;
+        let place = lost(&queued).await;
         ask(&queued, &place, 1, "ctl-1").await;
         let before = names(&queued, &place).await;
 
@@ -111,20 +142,53 @@ fn a_standing_places_queue_answers_its_moves_and_controls_and_none_does_once_it_
         assert_eq!((moves.answered.len(), controls.answered.len()), (0, 0));
 
         // The host lets the place go, and no queue is open.
-        let dropped = queued.core(|_, engine| {
-            let dropped = engine().drop_place(&World::id("fix", "one"), true);
-            assert!(dropped.refusal().is_none(), "{dropped:?}");
-            engine().settle(None);
-            engine().inbox("caller", None, true);
-            engine().settle(None);
-            engine().places_of_drive(LOCAL_DRIVE).expect("the places")
-        });
-        assert_eq!(dropped.await, Vec::<String>::new(), "the places");
+        let_go(&queued).await;
         ask(&queued, &place, 2, "ctl-2").await;
         queued.queues.shut(LOCAL_DRIVE).await;
         let (moves, controls) = answers(&queued).await;
         assert!(!moves.answered[0].1.done, "{moves:?}");
         assert!(!controls.answered[0].1.done, "{controls:?}");
         queued.shut().await;
+    });
+}
+
+/// question-moves' and live-controls' "An ended place of another host". Each
+/// host has its own store of the drive and of the host, and its own queues.
+#[test]
+fn an_ended_place_of_two_hosts_gets_one_answer_from_the_host_that_registered_it() {
+    kit::run(Setup::default(), |kit| async move {
+        let first = Queued::open_as(kit.clone(), "first").await;
+        let second = Queued::open_as(kit, "second").await;
+        let place = lost(&first).await;
+        let_go(&first).await;
+        let mut ended = events(&first, &place).await;
+        ended.extend(ask(&first, &place, 1, "ctl-1").await);
+        bring(&second, ended).await;
+        let before = events(&first, &place).await;
+        assert_eq!(events(&second, &place).await, before, "what was brought");
+
+        for _ in 0..2 {
+            let (moves, controls) = answers(&second).await;
+            assert_eq!((moves.left.len(), controls.left.len()), (1, 1));
+            assert_eq!((moves.answered.len(), controls.answered.len()), (0, 0));
+        }
+        assert_eq!(events(&second, &place).await, before, "the second host's");
+
+        let (moves, controls) = answers(&first).await;
+        assert!(!moves.answered[0].1.done, "{moves:?}");
+        assert!(!controls.answered[0].1.done, "{controls:?}");
+        let (moves, controls) = answers(&first).await;
+        assert_eq!((moves, controls), Default::default(), "answered again");
+        let after = events(&first, &place).await;
+        let answered = after[before.len()..].to_vec();
+        let names: Vec<&str> = answered.iter().map(Event::name).collect();
+        assert_eq!(names, [MOVE_ANSWERED, CONTROL_ANSWERED], "the answers");
+
+        // The answers reach the second host, and nothing is left there.
+        bring(&second, answered).await;
+        assert_eq!(answers(&second).await, Default::default());
+        assert_eq!(events(&second, &place).await, after, "the second host's");
+        first.shut().await;
+        second.shut().await;
     });
 }

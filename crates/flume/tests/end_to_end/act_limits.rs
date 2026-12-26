@@ -91,9 +91,14 @@ fn reads_of(world: Arc<World>, opened: Arc<Opened>, states: Arc<HeldStates>) -> 
 
 impl Queued {
     pub(super) async fn open(kit: Kit) -> Queued {
+        Queued::open_as(kit, "host").await
+    }
+
+    /// The host `name`, whose stores are its own.
+    pub(super) async fn open_as(kit: Kit, name: &str) -> Queued {
         let folders = Folders {
-            data: kit.data().to_path_buf(),
-            state: kit.state().to_path_buf(),
+            data: kit.data().join(name),
+            state: kit.state().join(name),
         };
         let tasks = kit.tasks().scope();
         let states = Arc::new(HeldStates::default());
