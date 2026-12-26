@@ -1131,24 +1131,32 @@ fn host_check(name: &str, args: &Value) -> Result<(), flume_events::Refused> {
 type Field = (&'static str, &'static str);
 
 /// The definitions, among those that the events of both stores share, whose
-/// text is an id, a revision, a fingerprint or a key. One that a schema names
-/// with `_or_none` behind it is the same, or null.
-const IDENTIFIERS: [&str; 18] = [
+/// text is an id, a revision, a fingerprint, a key, a name or a path of this
+/// computer. A long name with a digit, such as a branch with a ticket's
+/// number, has the look of a secret and is none. One that a schema names with
+/// `_or_none` behind it is the same, or null.
+const IDENTIFIERS: [&str; 24] = [
     "act_id",
+    "branch",
     "cause_id",
     "control_id",
     "end_key",
     "entry_id",
     "file",
+    HOST_PATH,
     "key",
+    "kind",
     "launch_id",
     "move_id",
+    "name",
+    "place_branch",
     "place_id",
     "planned_work_id",
     "question_id",
     "question_key",
     "revision",
     "run_id",
+    "stage",
     "token",
     "transition_id",
     "wait_id",
@@ -1200,8 +1208,8 @@ fn host_fields() -> Fields {
     }
 }
 
-/// Each field of the events `names` that holds an id, a revision, a
-/// fingerprint or a key.
+/// Each field of the events `names` that holds a text of [`IDENTIFIERS`] or
+/// of [`IDENTIFIER_FIELDS`].
 fn identifiers(names: &[&'static str]) -> Vec<Field> {
     let is = |definition: &str| {
         IDENTIFIERS.contains(&definition.strip_suffix("_or_none").unwrap_or(definition))
@@ -2083,6 +2091,68 @@ mod tests {
             assert!(refused.contains(field), "{refused}");
             for held in ["hosts", token.as_str(), own] {
                 assert!(!refused.contains(held), "{refused}");
+            }
+        }
+    }
+
+    /// A long branch with a ticket's number, and a path whose folder has such
+    /// a name, are no secret: the events that name them are taken, so a verdict
+    /// is recorded and a launch stands. A token of a known issuer is refused in
+    /// each of the fields, and a path in each but the path's own.
+    #[test]
+    fn a_long_name_with_a_number_is_no_secret() {
+        let token = ["ghp_", "0123456789abcdefghijABCDEFGHIJ012345"].concat();
+        let branch = "feature/PROJ-1234-support-for-the-new-sign-in";
+        let record = "/Users/ada/.claude/projects/\
+                      -Users-ada--local-share-flume-places-2274b896deda-change--sign-in/1.jsonl";
+        let drive = flume_events::v10::SCHEMA.files;
+        let host = flume_events::host::v1::SCHEMA.files;
+        for (holds, files, version, event, at, value) in [
+            (
+                DRIVE,
+                drive,
+                10,
+                "SubmissionEnded",
+                "/entries/0/branch",
+                branch,
+            ),
+            (DRIVE, drive, 10, "PlaceLaunched", "/base", branch),
+            (DRIVE, drive, 10, "PlaceLaunched", "/branch", branch),
+            (DRIVE, drive, 10, "PlaceLaunched", "/name", &branch[8..]),
+            (HOST, host, 1, "AgentRecordFound", "/record_path", record),
+        ] {
+            let (_, file) = files
+                .iter()
+                .find(|(name, _)| *name == event)
+                .expect("the event's schema");
+            let schema: Value = serde_json::from_str(file).expect("a schema is JSON");
+            let said = |value: &str| {
+                let mut args = schema["examples"]
+                    .as_array()
+                    .expect("the schema's examples")
+                    .iter()
+                    .find(|example| example.pointer(at).is_some())
+                    .expect("an example with the field")
+                    .clone();
+                *args.pointer_mut(at).expect("the field") = value.into();
+                let (fields, name) = ((holds.fields)(), format!("v{version}.{event}"));
+                weir_resident::check::check(
+                    &holds.spoken,
+                    &fields,
+                    None,
+                    "client",
+                    None,
+                    &name,
+                    &args,
+                )
+                .map_err(|unfit| unfit.to_string())
+            };
+            assert_eq!(said(value), Ok(()), "{event} {at}");
+            let secret = format!("holds a secret in its field `{at}`");
+            assert_eq!(said(&token), Err(secret), "{event} {at}");
+            if at != "/record_path" {
+                let path = format!("holds a path of the computer in its field `{at}`");
+                assert_eq!(said("read /etc/hosts"), Err(path), "{event} {at}");
             }
         }
     }
