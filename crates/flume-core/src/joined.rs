@@ -1240,6 +1240,47 @@ impl Joined {
         unmade.unwrap_or_else(PoisonError::into_inner).contains(id)
     }
 
+    /// The places of the repository at `repository` on `base` that this
+    /// computer registers, whose events do not read here and whose work is
+    /// not over, as their drives say. One whose drive cannot say is among
+    /// them. One that this computer's own records do not say the path of goes
+    /// by its id, and by its base in whatever drive holds it.
+    pub(crate) fn unread_on(&self, repository: &str, base: &str) -> Vec<PlaceId> {
+        let (registered, unread) = self.registry().unwrap_or_default();
+        let on_base = |facts: &PlaceFacts| facts.ended.is_none() && facts.launch.base == base;
+        let of_repository = |of: &Registered| {
+            let mut records = of.records.iter().rev();
+            let path = records.find_map(|record| match record {
+                host_store::Event::PlaceRegistered(at) => Some(at.repository_path.to_string()),
+                _ => None,
+            });
+            path.as_deref() == Some(repository)
+        };
+        let stands_on = |of: &Registered| {
+            let drive = self.drives.store(&of.drive);
+            let opens = drive.events_of("").is_ok();
+            opens
+                && drive
+                    .place(&of.id)
+                    .map_or(true, |facts| facts.as_ref().is_some_and(on_base))
+        };
+        let by_id = unread.iter().map(|(id, _)| id).filter(|id| {
+            let mut drives: BTreeSet<&str> =
+                registered.iter().map(|of| of.drive.as_str()).collect();
+            drives.insert(LOCAL_DRIVE);
+            drives.into_iter().any(|drive| {
+                let facts = self.drives.store(drive).place(id);
+                facts.is_ok_and(|facts| facts.as_ref().is_some_and(on_base))
+            })
+        });
+        let by_id: Vec<PlaceId> = by_id.map(PlaceId::new).collect();
+        let by_path = registered
+            .iter()
+            .filter(|of| of_repository(of) && self.state_of(of).is_err() && stands_on(of))
+            .map(|of| of.place.clone());
+        by_path.chain(by_id).collect()
+    }
+
     /// Keeps `closing`, the end of a close of an agent of `place` that no
     /// store took, for the place's next settle to say again.
     pub(crate) fn owes_close(&self, place: &PlaceId, closing: Closing) {

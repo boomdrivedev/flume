@@ -93,9 +93,12 @@ pub(crate) fn on_branch_in(every: &[SharedState], place: &PlaceRecord) -> Vec<Pl
 
 impl Engine {
     /// The places of `place`'s repository whose base is its branch that
-    /// are being made or live, read from the store at each ask.
+    /// are being made or live, read from the store at each ask, and those
+    /// that do not read, whose work their drive says is not over.
     pub(crate) fn on_branch(&self, place: &PlaceRecord) -> Vec<PlaceId> {
-        on_branch_in(&self.every_held(), place)
+        let mut on = on_branch_in(&self.every_held(), place);
+        on.extend(self.store.unread_on(&place.repository, &place.branch));
+        on
     }
 
     /// How many places of `every`, one reading of the places, are being

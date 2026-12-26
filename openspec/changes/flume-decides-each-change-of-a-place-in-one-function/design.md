@@ -147,7 +147,7 @@ How a place goes is asked of its queue too, in `machine/going.rs`:
 
 A write beside the queue is allowed only where no place stands, which is before its first event and after its last:
 
-A place whose events do not read is set aside, and whether it stands is not known. A base place waits for a fix of its that does not read, a fix that ended waits for its base place, and an act that names such a place is refused with why it does not read.
+A place whose events do not read is set aside, and whether it stands is not known. A base place is not submitted or dropped while a place on its branch does not read and its drive holds no end of it. It waits for a fix of its that does not read, a fix that ended waits for its base place, and an act that names such a place is refused with why it does not read.
 
 From `flume host`'s start each of its engines asks the queues. A place whose drive's queues are not open changes in no way: the asker hears that the store is not open.
 

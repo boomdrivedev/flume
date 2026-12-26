@@ -276,6 +276,12 @@ fn a_fix_or_its_base_that_does_not_read(_: &()) -> Outcome {
     };
 
     own.unreadable_place(&one, Some("an event of a later flume"));
+    let engine = world.engine();
+    let submitted = engine.retry(&spring, Retry::Submission, None, false);
+    for answer in [submitted, engine.drop_place(&spring, true)] {
+        let why = answer.refusal().unwrap_or_default();
+        ensure!(why.contains(&one), "the act on its base place: {answer:?}");
+    }
     for _ in 0..2 {
         world.settle(&spring);
     }
