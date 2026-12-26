@@ -42,6 +42,9 @@ struct Agent {
     identity: String,
     secret: String,
     stage: String,
+    /// The place's own address, which the agent's commands act as
+    /// (`FLUME_RECIPIENT`).
+    recipient: String,
     /// The file of the start's record (`FLUME_RECORD`).
     record_file: String,
     plugin: PathBuf,
@@ -305,6 +308,7 @@ impl Host {
             identity,
             secret: word("FLUME_SECRET"),
             stage,
+            recipient: word("FLUME_RECIPIENT"),
             record_file: word("FLUME_RECORD"),
             plugin: PathBuf::from(plugin),
             transcript,
@@ -456,27 +460,33 @@ impl Host {
 
     /// Every file under flume's state directory and its text.
     fn state(&self) -> Vec<(PathBuf, Vec<u8>)> {
-        let mut found = vec![];
-        let mut todo = vec![self.path("state")];
-        while let Some(dir) = todo.pop() {
-            for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-                let path = entry.path();
-                if path.is_dir() {
-                    todo.push(path);
-                } else {
-                    let text = std::fs::read(&path).unwrap_or_default();
-                    found.push((path, text));
-                }
+        files_under(self.path("state"))
+    }
+}
+
+/// Every file under `dir` and its text.
+fn files_under(dir: PathBuf) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut found = vec![];
+    let mut todo = vec![dir];
+    while let Some(dir) = todo.pop() {
+        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                todo.push(path);
+            } else {
+                let text = std::fs::read(&path).unwrap_or_default();
+                found.push((path, text));
             }
         }
-        found.sort();
-        found
     }
+    found.sort();
+    found
 }
 
 impl Agent {
     /// The environment Claude Code gives the agent's hooks: the four
-    /// FLUME_* words, the plugin's root, its `PATH` and `FLUME_RECORD`.
+    /// FLUME_* words, the plugin's root, its `PATH`, `FLUME_RECORD` and
+    /// `FLUME_RECIPIENT`.
     fn env(&self) -> Vec<(String, String)> {
         vec![
             ("FLUME_AGENT".into(), self.identity.clone()),
@@ -489,6 +499,7 @@ impl Agent {
             ),
             ("PATH".into(), self.path.clone()),
             ("FLUME_RECORD".into(), self.record_file.clone()),
+            ("FLUME_RECIPIENT".into(), self.recipient.clone()),
         ]
     }
 }
@@ -686,14 +697,11 @@ fn with_no_flume_host_the_stop_leaves_no_process() {
     );
     commit_in(&agent.place, "parser.rs");
     host.end_flume_host();
-    let stores = || -> Vec<(PathBuf, Vec<u8>)> {
-        let of_a_store = |path: &Path| path.components().any(|part| part.as_os_str() == "stores");
-        let mut files = host.state();
-        files.retain(|(path, _)| of_a_store(path));
-        files
-    };
+    // No store of this host syncs, so each lies in the data folder
+    // (a-history-that-only-its-host-holds-lives-in-the-data-folder).
+    let stores = || -> Vec<(PathBuf, Vec<u8>)> { files_under(host.path("data/flume/stores")) };
     let before = stores();
-    assert!(!before.is_empty(), "no store lies in the state folder");
+    assert!(!before.is_empty(), "no store lies in the data folder");
     let (ran, left) = host.hook_leaving(&agent, "stop", json!({ "stop_hook_active": false }));
     assert_eq!(ran.code, 0, "{}", ran.err);
     assert_eq!(decision(&ran), None, "the stop let through");

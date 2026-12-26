@@ -12,7 +12,7 @@ use flume::profiles::store::state_dir::StateDir;
 use flume::resident::{Opened, BLOCKING};
 use flume::served::{bind, serve, settle_at, status_at, Asked, CoreReads, Settling};
 use flume_conformance::engine::world::{kind, launch, launched, stage, World, REPOSITORY};
-use flume_core::{Defaults, Engine};
+use flume_core::{Defaults, Engine, HeldStates};
 use flume_seams::{Deliverable, Host as _, PlaceId, Settings};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -24,9 +24,11 @@ use weir_resident::tasks::Tasks;
 const WITHIN: Duration = Duration::from_secs(20);
 
 /// The builder of flume host's cores over the fakes of `world`, with each
-/// place's files under `scratch`.
+/// place's files under `scratch`. Each core has flume host's one memory of
+/// the places, which alone says that the command that makes one still lives.
 fn cores(world: &Arc<World>, scratch: &Scratch) -> Build {
     let (world, state) = (world.clone(), scratch.path("state/flume"));
+    let states = Arc::new(HeldStates::default());
     Arc::new(move || {
         Ok(Engine::new(
             world.resolver.clone(),
@@ -43,7 +45,8 @@ fn cores(world: &Arc<World>, scratch: &Scratch) -> Build {
                 ..world.defaults.clone()
             },
         )
-        .with_fetcher(world.fetcher.clone()))
+        .with_fetcher(world.fetcher.clone())
+        .with_held_states(states.clone()))
     })
 }
 

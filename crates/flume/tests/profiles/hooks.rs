@@ -16,6 +16,7 @@ use flume::profiles::store::state_dir::StateDir;
 use flume::profiles::terminal::printed::Printed;
 use flume_conformance::engine::account_pools::{account, pool};
 use flume_conformance::engine::world::{kind, launch, launched, stage, World, REPOSITORY};
+use flume_core::machine::materials;
 use flume_core::{Defaults, Engine};
 use flume_seams::*;
 use serde_json::{json, Value};
@@ -45,6 +46,9 @@ pub struct Agent {
     /// one, and the guard acts only where it is named
     /// (a-worktree-names-its-one-submitter).
     pub branch: Option<String>,
+    /// The place's own address, which the agent's commands act as
+    /// (`FLUME_RECIPIENT`).
+    pub recipient: String,
     /// The file of the start's record (`FLUME_RECORD`).
     pub record_file: String,
     pub plugin: PathBuf,
@@ -202,6 +206,7 @@ impl Host {
             secret: word("FLUME_SECRET"),
             stage,
             branch,
+            recipient: word("FLUME_RECIPIENT"),
             record_file: word("FLUME_RECORD"),
             plugin: PathBuf::from(plugin),
             transcript,
@@ -338,8 +343,8 @@ impl Host {
 impl Agent {
     /// The environment Claude Code gives the agent's hooks, as the agent's
     /// command gives it: the four FLUME_* words, the plugin's root, its
-    /// `PATH`, `FLUME_RECORD`, and `FLUME_BRANCH` where the command names
-    /// the place's branch.
+    /// `PATH`, `FLUME_RECORD`, `FLUME_RECIPIENT`, and `FLUME_BRANCH` where
+    /// the command names the place's branch.
     pub fn env(&self) -> Vec<(String, String)> {
         let mut env = vec![
             ("FLUME_AGENT".into(), self.identity.clone()),
@@ -352,6 +357,7 @@ impl Agent {
             ),
             ("PATH".into(), self.path.clone()),
             ("FLUME_RECORD".into(), self.record_file.clone()),
+            ("FLUME_RECIPIENT".into(), self.recipient.clone()),
         ];
         if let Some(branch) = &self.branch {
             env.push(("FLUME_BRANCH".into(), branch.clone()));
@@ -1391,7 +1397,10 @@ fn a_credential_the_program_keeps_from_its_hooks() {
     }
     let mut found = vec![];
     for (_, text) in host.state() {
-        if let Ok(document) = serde_json::from_slice::<Value>(&text) {
+        // The file of the start is a material that hides its text behind a
+        // line of random bytes.
+        let text = materials::shown(String::from_utf8_lossy(&text).into_owned());
+        if let Ok(document) = serde_json::from_str::<Value>(&text) {
             records(&document, &mut found);
         }
     }
@@ -1407,6 +1416,7 @@ fn a_credential_the_program_keeps_from_its_hooks() {
             "CLAUDE_CONFIG_DIR",
             "FLUME_AGENT",
             "FLUME_PLACE",
+            "FLUME_RECIPIENT",
             "FLUME_STAGE"
         ]
     );
