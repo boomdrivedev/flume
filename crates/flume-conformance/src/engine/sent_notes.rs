@@ -19,7 +19,7 @@ use super::account_pools::stream_on;
 use super::proposing_stages::study;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_fakes::FakeClaimStore;
+use flume_fakes::{FakeClaimStore, QUEUE_REMOTE};
 use flume_seams::*;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
@@ -942,11 +942,24 @@ fn the_merge_queue_away(_: &()) -> Outcome {
     ensure_eq!(launched_for_notes(&world), vec![], "the places for notes");
     let said = world.host.logged.calls();
     let said = said.iter().filter(|line| {
-        line.contains("study--cache-notes-3712") && line.contains("the merge queue can be read")
+        line.contains("study--cache-notes-3712") && line.contains("waits, and stays owed")
     });
     ensure_eq!(said.count(), 1, "the lines of the log that say it waits");
 
+    // The base's head is asked of the remote first, and the fetcher is away.
     world.queue.readable();
+    world.base_on_the_queues_remote("main")?;
+    let words = "the fetcher is away";
+    world.fetcher.refuse(REPOSITORY, QUEUE_REMOTE, words);
+    for _ in 0..3 {
+        world.host.advance(60);
+        watch(&world)?;
+    }
+    let refused = notes_of(&world, "local").launches.remove(0).refused;
+    ensure_eq!(refused, None, "the launch owed while the fetcher is away");
+    ensure_eq!(launched_for_notes(&world), vec![], "the places for notes");
+
+    world.fetcher.answer(REPOSITORY, QUEUE_REMOTE);
     world.host.advance(60);
     watch(&world)?;
     ensure_eq!(launched_for_notes(&world).len(), 1, "the places after");

@@ -443,7 +443,8 @@ impl Engine {
     /// (every-act-of-flume-is-safe-to-repeat,
     /// a-launch-makes-one-place-whole-or-leaves-nothing). While a store
     /// cannot be read for whether it was made, the launch stays owed, and
-    /// flume's log says so; so too while the merge queue cannot be read,
+    /// flume's log says so; so too while the merge queue, or the
+    /// base's head on a remote, cannot be read,
     /// which the log says once. One refused
     /// otherwise is held refused with its words and never launched again,
     /// and flume's log names the new place and the entry and none of the
@@ -518,7 +519,7 @@ impl Engine {
             );
             if self.store.newly_waits(&what) {
                 self.log(&format!(
-                    "{what} waits, and stays owed, until the merge queue can be read"
+                    "{what} waits, and stays owed, until the merge queue and its base can be read"
                 ));
             }
             return;

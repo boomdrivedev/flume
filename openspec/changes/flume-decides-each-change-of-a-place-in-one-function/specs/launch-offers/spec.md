@@ -4,12 +4,17 @@
 
 ### Requirement: An offer waits while the merge queue cannot be read
 
-While the merge queue cannot be read for an offer's branch, flume host SHALL leave the offer untaken and undeclined, and SHALL leave a settled take with no place and no end. Each later look SHALL decide it again under its lease, and flume host's log SHALL say once why it waits.
+While the merge queue cannot be read for an offer's branch, flume host SHALL leave the offer untaken and undeclined, and SHALL leave a settled take with no place and no end. A settled take SHALL be left so too while the host's fetcher refuses the head of its base; a base that its remote lacks SHALL end it refused. Each later look SHALL decide it again under its lease, and flume host's log SHALL say once why it waits.
 
 #### Scenario: The merge queue away for some minutes
 
 - **WHEN** the engine's scenario "launch offers: while the merge queue cannot be read" decides an offer three times while the queue cannot be read, once while it can, and its settled take three times while it cannot
 - **THEN** the store holds no decline and no end, the log names each wait once, and the next look with the queue back launches one place
+
+#### Scenario: The fetcher away as a take is launched
+
+- **WHEN** the engine's scenario "launch offers: while the fetcher refuses the head of its base" looks three times at a settled take while the fetcher refuses, and again once it answers
+- **THEN** the store holds no end while it refuses, the log says once why, and the next look launches one place, or ends the take refused where the remote holds the base no more
 
 ### Requirement: An offer that asks for a hold is refused
 

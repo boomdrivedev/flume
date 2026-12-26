@@ -376,7 +376,9 @@ impl Engine {
     ) -> Result<Revision, String> {
         let fetcher = self.fetcher()?;
         match self.where_lives(repository, branch, Some(queue), act, fetcher) {
-            Some(read) => read.map(|(revision, _)| revision),
+            Some(read) => read
+                .map(|(revision, _)| revision)
+                .map_err(|unread| unread.words),
             None => self
                 .history
                 .head(repository, branch)

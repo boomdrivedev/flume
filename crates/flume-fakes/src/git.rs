@@ -270,6 +270,18 @@ impl FakeGit {
         );
     }
 
+    /// `branch` gone from the repository's `remote`, as another clone's push
+    /// leaves it.
+    pub fn drop_remote_branch(&self, repository: &str, remote: &str, branch: &str) {
+        if let Some(Ok(branches)) = lock(&self.state)
+            .remotes
+            .get_mut(repository)
+            .and_then(|remotes| remotes.get_mut(remote))
+        {
+            branches.remove(branch);
+        }
+    }
+
     /// The repository's `remote` holding `branch` at `revision`, as a push
     /// from another clone leaves it: the host's copy is left as it was
     /// until a fetch.

@@ -124,6 +124,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_offer_waits_for_the_merge_queue,
         },
         Scenario {
+            name: "launch offers: while the fetcher refuses the head of its base, a settled take ends in nothing, said once, and launches its one place once the fetcher answers; a base that its remote lacks ends the take refused",
+            cites: &["4", "102"],
+            run: a_take_waits_for_the_fetcher,
+        },
+        Scenario {
             name: "launch offers: a take whose launch or refused end the drive refuses is left, and decided once the drive takes writes",
             cites: &["77"],
             run: a_take_that_the_drive_refuses_is_decided_later,
@@ -941,6 +946,56 @@ fn an_offer_waits_for_the_merge_queue(_: &()) -> Outcome {
         store.settle();
     }
     ensure_eq!(places, 1, "the places launched");
+    Ok(())
+}
+
+/// launch-offers' "The fetcher away as a take is launched". A base that its
+/// remote holds no more ends the take.
+fn a_take_waits_for_the_fetcher(_: &()) -> Outcome {
+    let away = "the fetcher is away";
+    for gone in [false, true] {
+        let world = World::new();
+        world.keep_clone();
+        let store = world.offers_drive();
+        world.bring_offer(&Offer::new("launch-a", 1, half_an_hour(&world)));
+        ensure_eq!(world.decide_offers()?.taken.len(), 1, "the takes");
+        store.settle();
+        world.base_on_the_queues_remote("main")?;
+        world.fetcher.refuse(REPOSITORY, QUEUE_REMOTE, away);
+        for _ in 0..3 {
+            let decided = world.decide_offers()?;
+            store.settle();
+            ensure!(
+                decided.refused.is_empty()
+                    && decided.launched.is_empty()
+                    && decided.left.iter().any(|left| left.2.contains(away)),
+                "the take while the fetcher is away: {decided:?}"
+            );
+            world.host.advance(60);
+        }
+        let said = world.host.logged.calls();
+        let said = said.iter().filter(|line| line.contains(away)).count();
+        ensure_eq!(said, 1, "the lines of the log that say it waits");
+
+        world.fetcher.answer(REPOSITORY, QUEUE_REMOTE);
+        if gone {
+            world
+                .git
+                .drop_remote_branch(REPOSITORY, QUEUE_REMOTE, "main");
+        }
+        let (mut launched, mut refused) = (0, 0);
+        for _ in 0..3 {
+            let decided = world.decide_offers()?;
+            launched += decided.launched.len();
+            refused += decided.refused.len();
+            store.settle();
+        }
+        ensure_eq!(
+            (launched, refused),
+            (usize::from(!gone), usize::from(gone)),
+            format!("the places launched and the takes refused, the base gone: {gone}")
+        );
+    }
     Ok(())
 }
 

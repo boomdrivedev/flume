@@ -583,9 +583,9 @@ impl Engine {
         base: &str,
         queue: Option<&dyn MergeQueue>,
         resolving: Resolving,
-    ) -> Result<(Revision, BaseFrom), String> {
+    ) -> Result<(Revision, BaseFrom), Unmade> {
         match resolving {
-            Resolving::Offered => self.base_held(repository, base, queue),
+            Resolving::Offered => Ok(self.base_held(repository, base, queue)?),
             Resolving::Asked | Resolving::Taken => {
                 self.base_now(repository, base, queue, HeadFor::Launch)
             }
@@ -639,27 +639,30 @@ impl Engine {
     /// copy that the host holds is read while origin holds the base. Else
     /// it is the host's own branch, when the repository has no `origin` or
     /// `origin` holds no such branch. A head the fetcher refuses refuses
-    /// the act, and an engine built with no fetcher refuses every one.
+    /// the act, which [passes](Lacking::passes), and an engine built with no
+    /// fetcher refuses every one.
     pub(crate) fn base_now(
         &self,
         repository: &str,
         base: &str,
         queue: Option<&dyn MergeQueue>,
         act: HeadFor,
-    ) -> Result<(Revision, BaseFrom), String> {
-        let unread = |reason: String| {
-            format!("the base {base}'s current revision could not be read: {reason}")
+    ) -> Result<(Revision, BaseFrom), Unmade> {
+        let unread = |of: Unmade| Unmade {
+            words: format!(
+                "the base {base}'s current revision could not be read: {}",
+                of.words
+            ),
+            ..of
         };
-        let fetcher = self.fetcher().map_err(unread)?;
+        let fetcher = self.fetcher().map_err(|reason| unread(reason.into()))?;
         if let Some(read) = self.where_lives(repository, base, queue, act, fetcher) {
             return read.map_err(unread);
         }
         let from = match fetcher.head(repository, ORIGIN, base, act) {
             RemoteHead::At { revision } => return Ok((revision, BaseFrom::Origin)),
             RemoteHead::Refused { reason } => {
-                return Err(unread(format!(
-                    "the head of {base} on {ORIGIN} was refused: {reason}"
-                )))
+                return Err(unread(Unmade::head_refused(base, ORIGIN, &reason)))
             }
             RemoteHead::NoRemote => BaseFrom::NoOrigin,
             RemoteHead::Lacks => BaseFrom::OriginLacks,
@@ -667,7 +670,7 @@ impl Engine {
         self.history
             .head(repository, base)
             .map(|revision| (revision, from))
-            .ok_or_else(|| format!("{repository} has no base {base}"))
+            .ok_or_else(|| format!("{repository} has no base {base}").into())
     }
 
     /// The base's current revision where the merge queue says it lives,
@@ -684,26 +687,28 @@ impl Engine {
         queue: Option<&dyn MergeQueue>,
         act: HeadFor,
         fetcher: &dyn Fetcher,
-    ) -> Option<Result<(Revision, BaseFrom), String>> {
+    ) -> Option<Result<(Revision, BaseFrom), Unmade>> {
         let read = match queue?.base_lives(repository, base) {
             BaseLives::Remote { remote } => match fetcher.head(repository, &remote, base, act) {
                 RemoteHead::At { revision } => Ok((revision, BaseFrom::MergeQueue)),
                 RemoteHead::Lacks => Err(format!(
                     "the merge queue lands {base} on {remote}, which holds no branch {base}"
-                )),
+                )
+                .into()),
                 RemoteHead::NoRemote => Err(format!(
                     "the merge queue lands {base} on {remote}, and {repository} has no remote {remote}"
-                )),
-                RemoteHead::Refused { reason } => Err(format!(
-                    "the head of {base} on {remote} was refused: {reason}"
-                )),
+                )
+                .into()),
+                RemoteHead::Refused { reason } => {
+                    Err(Unmade::head_refused(base, &remote, &reason))
+                }
             },
             BaseLives::Local => self
                 .history
                 .head(repository, base)
                 .map(|revision| (revision, BaseFrom::MergeQueue))
-                .ok_or_else(|| format!("{repository} has no base {base}")),
-            BaseLives::Refused { reason } => Err(reason),
+                .ok_or_else(|| format!("{repository} has no base {base}").into()),
+            BaseLives::Refused { reason } => Err(reason.into()),
             BaseLives::Unlanded => return None,
         };
         Some(read)
@@ -967,7 +972,10 @@ impl Engine {
             ),
             None => self
                 .base_read(repository, &launch.base, merge_queue.as_deref(), resolving)
-                .map_err(|words| Lack::Repository.of(words))?,
+                .map_err(|unmade| Lacking {
+                    passes: unmade.passes,
+                    ..Lack::Repository.of(unmade.words)
+                })?,
         };
         let kind_lacks = |words: String| Lack::Kind.of(words);
         let Resolved {
@@ -1914,6 +1922,17 @@ pub struct Lacking {
 pub(crate) struct Unmade {
     pub words: String,
     pub passes: bool,
+}
+
+impl Unmade {
+    /// The fetcher refused the head of `base` on `remote`, which says nothing
+    /// of the base itself.
+    fn head_refused(base: &str, remote: &str, reason: &str) -> Unmade {
+        Unmade {
+            words: format!("the head of {base} on {remote} was refused: {reason}"),
+            passes: true,
+        }
+    }
 }
 
 impl From<Lacking> for Unmade {

@@ -690,7 +690,8 @@ impl Engine {
     /// fix takes its stream by the host's order for its own repository and
     /// kind and its drive, as any launch does. A launch refused because
     /// the fix's place now stands takes that place as the fix. One refused
-    /// since the merge queue could not be read leaves the fix written live,
+    /// since the merge queue, or its base's head on a remote, could not be
+    /// read leaves the fix written live,
     /// so the next settle launches it again, and flume's log says once why
     /// it waits. Any other
     /// refusal is held on the fix with its words, counting toward the

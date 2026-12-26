@@ -3010,7 +3010,21 @@ fn a_fix_waits_for_the_merge_queue(_: &()) -> Outcome {
         .filter(|line| line.contains("the fix 1 of the base place") && line.contains(away));
     ensure_eq!(said.count(), 1, "the lines of the log that say it waits");
 
+    // The base's head is asked of the remote first, and the fetcher is away.
     world.queue.read_branch(REPOSITORY, "train/spring");
+    world.base_on_the_queues_remote("train/spring")?;
+    let words = "the fetcher is away";
+    world
+        .fetcher
+        .refuse(REPOSITORY, flume_fakes::QUEUE_REMOTE, words);
+    for _ in 0..3 {
+        world.engine().settle(None);
+        world.host.advance(60);
+    }
+    ensure_eq!(ended(&world)?, vec![FixEnded::Live], "the fetcher away");
+    ensure!(world.held(&mend_fix(1)).is_none(), "a fix was launched");
+
+    world.fetcher.answer(REPOSITORY, flume_fakes::QUEUE_REMOTE);
     world.engine().settle(None);
     ensure!(
         world.held(&mend_fix(1)).is_some(),

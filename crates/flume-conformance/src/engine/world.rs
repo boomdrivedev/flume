@@ -1207,6 +1207,16 @@ impl World {
         self.host.set_clone(OFFERED, Some(REPOSITORY));
     }
 
+    /// `branch` living on the merge queue's remote, at its head now.
+    pub fn base_on_the_queues_remote(&self, branch: &str) -> Result<(), String> {
+        let revision = self.git.branch_head(REPOSITORY, branch).ok_or("no head")?;
+        self.git
+            .set_remote(REPOSITORY, QUEUE_REMOTE, branch, &revision);
+        let at = BaseRevision::At { revision };
+        self.queue.set_base(REPOSITORY, branch, at);
+        Ok(())
+    }
+
     /// Planning's offer, brought into the offered drive's store settled,
     /// as its sync brings another writer's events.
     pub fn bring_offer(&self, offer: &Offer) {

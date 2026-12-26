@@ -4,11 +4,11 @@
 
 ### Requirement: A fix waits while the merge queue cannot be read
 
-A fix whose launch is refused since the merge queue could not be read SHALL stay its base place's live fix, with no other launched beside it. Each later settle SHALL launch it again, and flume's log SHALL say once why it waits.
+A fix whose launch is refused since the merge queue could not be read, or since the host's fetcher refused the head of its base, SHALL stay its base place's live fix, with no other launched beside it. Each later settle SHALL launch it again, and flume's log SHALL say once why it waits.
 
 #### Scenario: The merge queue away as a fix is launched
 
-- **WHEN** a forecast conflict of `train/spring` is read while the merge queue cannot read that branch's records, three settles run, and the branch then reads
+- **WHEN** a forecast conflict of `train/spring` is read while the merge queue cannot read that branch's records, three settles run, the branch then reads while the fetcher refuses its head for three settles more, and the fetcher then answers
 - **THEN** `train--spring` holds fix 1 live and no `mend--spring-1` stands, the log says once that it waits, and the next settle launches `mend--spring-1`
 
 ### Requirement: Each take of a base place's branch is read from the merge queue's record

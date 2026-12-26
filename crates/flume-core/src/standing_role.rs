@@ -140,7 +140,7 @@ impl Engine {
                         merge_queue.as_deref(),
                         crate::launch::Resolving::Offered,
                     )
-                    .map_err(|reason| unread(format!("could not be read: {reason}")))?;
+                    .map_err(|of| unread(format!("could not be read: {}", of.words)))?;
                 Ok(CheckoutHeld {
                     repository: repository.clone(),
                     address: self
@@ -245,6 +245,7 @@ impl Engine {
                             bound.merge_queue.as_deref(),
                             HeadFor::Move,
                         )
+                        .map_err(|unread| unread.words)
                     })
                     .map_err(|reason| unmoved(None, reason))?;
                 match seam.move_checkout(&checkout.place_ref(&place.location), &tip) {

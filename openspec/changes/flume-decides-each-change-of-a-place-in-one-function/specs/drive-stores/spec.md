@@ -358,7 +358,7 @@ Each write that records an end with recipients SHALL commit, in one batch with t
 
 ### Requirement: A launch refused before its place holds its stream and priority
 
-Where flume refuses a launch from an offer it took before the launch's place is committed, it SHALL commit the place's `v10.PlaceEnded` `refused` alone, with the lease, the launch and why, since the launch made no place, but where the merge queue could not be read, which ends nothing. A later look at that take SHALL find that end and launch nothing and refuse nothing.
+Where flume refuses a launch from an offer it took before the launch's place is committed, it SHALL commit the place's `v10.PlaceEnded` `refused` alone, with the lease, the launch and why, since the launch made no place, but where the merge queue could not be read or the host's fetcher refused the head of the base, which ends nothing. A later look at that take SHALL find that end and launch nothing and refuse nothing.
 
 #### Scenario: A refused take of an offer that names a stream, and of one that names none
 
