@@ -4259,6 +4259,47 @@ fn change_14s_prompts_each_say_a_stage_hands_on_what_it_wrote() {
 }
 
 #[test]
+fn a_bare_change_runs_change_12_or_13_where_its_lock_records_it() {
+    // A repository whose lock records flume/change@12 or flume/change@13, at
+    // the hash of the profile's built-in version, runs that version for a
+    // bare change, each session's agent in `full` from its kind and no
+    // prompt with change@14's paragraph on handing on
+    // (a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them,
+    // a-kinds-content-matches-its-locks-hash-at-each-launch).
+    for version in [12, 13] {
+        let world = world_with_every_own_version();
+        let identity = format!("flume/change@{version}");
+        let hash = Weir
+            .flumes_own()
+            .into_iter()
+            .find(|own| own.identity.spelled == identity)
+            .map(|own| own.hash)
+            .unwrap_or_else(|| panic!("flume holds no {identity}"));
+        world
+            .kinds
+            .set_lock(REPOSITORY, vec![entry("flume", "change", version, &hash)]);
+        let bare = chart_change_at_verify(&world, "plan", "change", version);
+        assert_eq!(
+            world.status(&bare).expect("status").identity.as_deref(),
+            Some(identity.as_str()),
+            "a bare change where the lock records {identity}"
+        );
+        for session in ["main.propose#1/1", "main.apply#1/1", "main.verify#1/1"] {
+            assert_eq!(
+                mode_passed(&world, &World::identity("change", "plan", session, 1)).as_deref(),
+                Some("all"),
+                "{identity}'s {session}'s value passed"
+            );
+            let prompt = chart_opened(&world, "plan", session);
+            assert!(
+                !prompt.contains(HANDS_ON),
+                "{identity}'s {session} as released: {prompt}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_bare_change_runs_change_11_where_its_lock_records_it() {
     // A repository whose lock records flume/change@11, at the hash of the
     // profile's built-in change@11, runs change@11 for a bare change, its

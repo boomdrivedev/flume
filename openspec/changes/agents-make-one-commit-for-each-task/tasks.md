@@ -12,7 +12,7 @@ Each task names the narrowest check that shows it done, run as written. `<base>`
 - [x] 1.6 `flumes_newest_own_kinds_give_full_from_the_kind` has a bare change run `flume/change@14`. Check: `sluice exec <base> -- moon run flume:test-files -- flumes_newest_own_kinds_give_full_from_the_kind`.
 - [x] 1.7 `the_newest_own_prompts_say_their_one_way_to_ask` names change@14's three prompts as those a bare name runs. Check: `sluice exec <base> -- moon run flume:test-files -- the_newest_own_prompts_say_their_one_way_to_ask`.
 - [x] 1.8 `no_prompt_of_flumes_own_asks_to_submit` renders change@1 to change@14. Check: `sluice exec <base> -- moon run flume:test-files -- no_prompt_of_flumes_own_asks_to_submit`.
-- [ ] 1.9 A new test, `a_bare_change_runs_change_12_or_13_where_its_lock_records_it`, sets the lock to each version at the profile's hash, and a bare change runs that version. Check: `sluice exec <base> -- moon run flume:test-files -- a_bare_change_runs_change_12_or_13_where_its_lock_records_it`.
+- [x] 1.9 A new test, `a_bare_change_runs_change_12_or_13_where_its_lock_records_it`, sets the lock to each version at the profile's hash, and a bare change runs that version. Check: `sluice exec <base> -- moon run flume:test-files -- a_bare_change_runs_change_12_or_13_where_its_lock_records_it`.
 
 ## 2. The fake's change@14 and the scenarios
 
