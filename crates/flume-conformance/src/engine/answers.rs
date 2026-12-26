@@ -941,6 +941,7 @@ fn host_status() -> HostStatus {
         }],
         notes: vec![],
         unread_places: vec![],
+        waiting_offers: vec![],
         running: 2,
         holding: vec![holding_start(), holding_start()],
         bound: Some(2),
