@@ -79,7 +79,9 @@ impl Engine {
             at: rfc3339_of(self.host.now()).into(),
             cause: self.new_id(32).into(),
             landed_revision: None::<String>.into(),
-            kept_branch_head: None::<String>.into(),
+            branch_head: None::<String>.into(),
+            is_branch_kept: true.into(),
+            had_nothing_to_land: false.into(),
             launch_id: launch_id
                 .or_else(|| lease.map(|lease| lease.launch.clone()))
                 .into(),
