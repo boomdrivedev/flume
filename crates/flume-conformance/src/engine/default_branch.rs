@@ -290,10 +290,7 @@ fn a_lack_the_takes_launch_finds_ends_refused(_: &()) -> Outcome {
         .collect();
     ensure_eq!(
         outcomes,
-        vec![
-            ("v10.PlaceLaunched".to_string(), serde_json::Value::Null),
-            ("v10.PlaceEnded".to_string(), serde_json::json!("refused")),
-        ],
+        vec![("v10.PlaceEnded".to_string(), serde_json::json!("refused")),],
         "the place's events"
     );
     ensure!(

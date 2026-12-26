@@ -157,7 +157,7 @@ fn entries(of: &[Contester]) -> Vec<v10::Entry> {
 }
 
 /// `of`, a word of the state, as the event's type spells it.
-pub(crate) fn enumed<T: serde::de::DeserializeOwned>(of: &impl Serialize) -> T {
+fn enumed<T: serde::de::DeserializeOwned>(of: &impl Serialize) -> T {
     let word = spelled(of).replace('-', "_");
     serde_json::from_value(serde_json::Value::String(word))
         .expect("an event's type has each word of the state's")

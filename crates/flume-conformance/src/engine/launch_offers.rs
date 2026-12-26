@@ -873,8 +873,8 @@ fn the_store_gives_every_writers_takes(_: &()) -> Outcome {
 /// drive-stores' "A refused take of an offer that names a stream, and of
 /// one that names none".
 fn a_launch_refused_after_its_take_ends_refused(_: &()) -> Outcome {
-    a_refused_take_ends_refused(Some("work"), 4, "work")?;
-    a_refused_take_ends_refused(None, 2, "atlas")
+    a_refused_take_ends_refused(Some("work"))?;
+    a_refused_take_ends_refused(None)
 }
 
 /// A take whose launch the drive refuses twice, and a take refused for good
@@ -966,10 +966,10 @@ fn a_lease_that_runs_out_while_a_look_waits(_: &()) -> Outcome {
     Ok(())
 }
 
-/// An offer in `stream`, or in none, at `priority`, taken in a drive named
-/// `atlas` and refused once its kind's source is gone: its place launched in
-/// `held` at the priority, and ended refused.
-fn a_refused_take_ends_refused(stream: Option<&str>, priority: i64, held: &str) -> Outcome {
+/// An offer in `stream`, or in none, taken and refused once its kind's source
+/// is gone: its place, which was never launched, ends refused, once, also where
+/// the source is back before the lease runs out.
+fn a_refused_take_ends_refused(stream: Option<&str>) -> Outcome {
     let world = World::new();
     shared(&world, "work", None, &[]);
     world.keep_clone();
@@ -982,7 +982,6 @@ fn a_refused_take_ends_refused(stream: Option<&str>, priority: i64, held: &str) 
     let offer = Offer {
         kind: "acme/review@1".into(),
         stream: stream.map(str::to_string),
-        priority,
         ..Offer::new("launch-a", 1, half_an_hour(&world))
     };
     store.commit_as_another_host(&[offer.event()]);
@@ -1027,30 +1026,18 @@ fn a_refused_take_ends_refused(stream: Option<&str>, priority: i64, held: &str) 
         .filter(|event| event.place() == Some(place.as_str()))
         .collect();
     let names: Vec<&str> = events.iter().map(Event::name).collect();
-    ensure_eq!(
-        names,
-        vec!["v10.PlaceLaunched", "v10.PlaceEnded"],
-        "the place's events"
-    );
+    ensure_eq!(names, vec!["v10.PlaceEnded"], "the place's events");
     for event in &events {
         ensure_eq!(lease_of(event), named, format!("{}'s lease", event.name()));
     }
     ensure_eq!(
-        (
-            events[0].args()["stream"].clone(),
-            events[0].args()["priority"].clone()
-        ),
-        (serde_json::json!(held), serde_json::json!(priority)),
-        "the place's stream and priority"
-    );
-    ensure_eq!(
-        events[1].args()["outcome"],
+        events[0].args()["outcome"],
         serde_json::json!("refused"),
         "the place's end"
     );
     ensure_eq!(
         store.taken().last().map(Vec::len),
-        Some(2),
+        Some(1),
         "the events of the last commit"
     );
     ensure!(
@@ -1068,6 +1055,17 @@ fn a_refused_take_ends_refused(stream: Option<&str>, priority: i64, held: &str) 
     );
     let again = world.decide_offers()?;
     ensure!(again.refused.is_empty(), "refused again: {again:?}");
+    // With its source back the kind would launch, but the take has its end.
+    holds(&world, "acme", "/kinds/acme", &[("review", 1, '1')]);
+    let stood = store.events();
+    let third = world.decide_offers()?;
+    ensure_eq!(
+        (third.launched.len(), third.refused.len(), third.left.len()),
+        (0, 0, 0),
+        format!("the look once the source is back: {third:?}")
+    );
+    ensure!(store.events() == stood, "the third look wrote an event");
+    ensure!(world.store.places().is_empty(), "a place was launched");
     Ok(())
 }
 

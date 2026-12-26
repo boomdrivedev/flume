@@ -22,17 +22,12 @@
 
 use crate::joined::SharedState;
 use crate::launch::{Lack, Lacking, Resolving};
-use crate::machine::materials::{fingerprint, hidden};
-use crate::machine::turn::enumed;
-use crate::machine::words::{clean, name, of_host, Known};
+use crate::machine::words::{clean, of_host, Known};
 use crate::{lock, Engine, RoomWanted};
 use flume_events::v10;
 use flume_seams::*;
 use std::collections::BTreeSet;
 use std::sync::Mutex;
-
-/// git's name of no commit.
-const NO_COMMIT: &str = "0000000000000000000000000000000000000000";
 
 /// Each lease's expiry that flume host said a place waits on, by the
 /// place's id in the store and the expiry: flume host's one memory, which
@@ -366,9 +361,9 @@ impl Engine {
     /// its `PlaceLaunched` naming the lease, and no recipient
     /// (a-place-launched-from-an-offer-names-no-recipient). A launch flume
     /// refuses after its `PlaceLaunched` ends `refused` as any launch
-    /// does; one it refuses before then commits the place's
-    /// `PlaceLaunched` and its `PlaceEnded` `refused` in one commit, so no
-    /// lease stays held by no place, and flume host says the refusal's
+    /// does; one it refuses before then commits the place's `PlaceEnded`
+    /// `refused` alone, so no lease stays held by no place and no later look
+    /// takes it up again, and flume host says the refusal's
     /// words in one line. Each is answered with its words. Where the store
     /// cannot be read after a launch that failed, whether the place was
     /// launched is not known: nothing is refused, and the next decision
@@ -391,8 +386,12 @@ impl Engine {
             return Ok(());
         }
         let drive = self.drives.store(of);
-        let launched = || {
-            let read = drive.place(place).map(|place| place.is_some());
+        let known = || {
+            // A take that was refused before its launch has an end alone.
+            let read = drive.place(place).and_then(|launched| {
+                let ended = |event: &Event| matches!(event, Event::V10PlaceEnded(_));
+                Ok(launched.is_some() || drive.events_of(place)?.iter().any(ended))
+            });
             read.map_err(|why| {
                 format!(
                     "flume's store {} cannot be read for the place {place}: {why}",
@@ -400,7 +399,7 @@ impl Engine {
                 )
             })
         };
-        if launched()? {
+        if known()? {
             return Ok(());
         }
         // No launch is refused for good because this computer's own store
@@ -439,15 +438,15 @@ impl Engine {
                 decided.launched.push(place.to_string());
             }
             Err(words) => {
-                let launched = match launched() {
-                    Ok(launched) => launched,
+                let known = match known() {
+                    Ok(known) => known,
                     Err(why) => {
                         let words = format!("{words}; {why}").replace('\n', " ");
                         decided.left.push((lease.launch, lease.number, words));
                         return Ok(());
                     }
                 };
-                if !launched {
+                if !known {
                     if let Err(why) = self.registers_refused(of, offer, place) {
                         let words = format!("{words}; {why}").replace('\n', " ");
                         decided.left.push((lease.launch, lease.number, words));
@@ -455,8 +454,8 @@ impl Engine {
                     }
                     // A take whose end does not stand is not refused: a later
                     // look decides it again.
-                    let refused = self.refused_take(of, offer, place, &lease, &words);
-                    if let Err(why) = drive.commit(&refused) {
+                    let refused = self.refused_take(offer, place, &lease, &words);
+                    if let Err(why) = drive.commit(&[refused]) {
                         let store = drive.id();
                         let words =
                             format!("{words}; flume's store {store} refused its end: {why}");
@@ -510,158 +509,35 @@ impl Engine {
         ])
     }
 
-    /// The events of a launch from the host's won take of `offer`, as the
-    /// place `place` under `lease`, that flume refused before its
-    /// `PlaceLaunched`: the place's `PlaceLaunched`, with the offer's name,
-    /// kind and repository, the base offered, else the clone's default
-    /// branch, else `HEAD`, no branch, the offer's priority and the stream
-    /// that the launch would have asked in the drive `of`
-    /// ([`Engine::stream_asked`]), then its `PlaceEnded` `refused` with
-    /// `words`, why flume refused it, both at the host's time, to commit as one
-    /// (a-places-end-reaches-the-cloud-as-an-event-in-flumes-store). The
-    /// launch settled no kind and no settings, so the files that it names
-    /// say so and are kept nowhere; and where this host holds no commit of
-    /// the base, its revision is [`NO_COMMIT`].
+    /// The end of a launch from the host's won take of `offer`, as the place
+    /// `place` under `lease`, that flume refused with `words` before its
+    /// `PlaceLaunched`. It made no place, so its end stands alone
+    /// (a-places-end-reaches-the-cloud-as-an-event-in-flumes-store).
     pub(crate) fn refused_take(
         &self,
-        of: &str,
         offer: &OfferFacts,
         place: &str,
         lease: &LeaseFacts,
         words: &str,
-    ) -> Vec<Event> {
-        let offered = &offer.offer;
-        let at = rfc3339_of(self.host.now());
-        let folder = self.host.clone_of(&offered.repository);
-        let base = offered
-            .base
-            .clone()
-            .or_else(|| {
-                folder
-                    .as_deref()
-                    .and_then(|folder| self.history.default_branch(folder).ok())
-            })
-            .unwrap_or_else(|| "HEAD".to_string());
-        // A host that keeps no clone of the repository knows it by the
-        // address the offer gives, and a kind that does not read names no
-        // selector's kind but its own words.
-        let repository = match &folder {
-            Some(folder) => self.repository_name(folder),
-            None => RepositoryName {
-                address: Some(offered.repository.clone()),
-                folder: offered.repository.clone(),
-            },
-        };
-        let named = self.resolver.kinds().read_named(&offered.kind).ok();
-        let kind = named
-            .as_ref()
-            .map_or(&offered.kind, |named| &named.name)
-            .clone();
-        let source = named.and_then(|named| named.source);
-        let stream = self.stream_asked(offered.stream.as_deref(), &repository, &kind, of);
-        let held = |folder: &String| self.history.origin_held(folder, &base);
-        let (base_source, held) = match folder.as_ref().map(held) {
-            Some(OriginBranch::At { revision }) => (v10::BaseSource::Origin, Some(revision)),
-            Some(OriginBranch::Lacks) => (v10::BaseSource::OriginLacks, None),
-            _ => (v10::BaseSource::NoOrigin, None),
-        };
-        let own = |folder: &String| self.history.head(folder, &base);
-        let revision = held.or_else(|| folder.as_ref().and_then(own));
+    ) -> Event {
         let known = Known {
-            repository: folder,
+            repository: self.host.clone_of(&offer.offer.repository),
             home: self.host.login("HOME"),
             ..Known::default()
         };
-        let lease_named = v10::LeaseOrNone(Some(v10::LeaseOrNoneInner {
-            launch_id: lease.launch.clone().into(),
-            lease_number: lease.number.into(),
-        }));
-        // What flume settled of it, which is nothing, by a name that no other
-        // launch has.
-        let unsettled = |of: &str| hidden(of, &self.host.secret().0);
-        let launched = v10::PlaceLaunched {
-            at: at.clone().into(),
-            base_branch: base.into(),
-            base_revision: revision
-                .map_or_else(|| NO_COMMIT.to_string(), |of| of.0)
-                .into(),
-            base_source,
-            binding: v10::Binding {
-                change: None.into(),
-                claims: None.into(),
-                merge_queue: None.into(),
-                place: None.into(),
-            },
-            branch: String::new().into(),
-            brief: Some(offered.brief.as_str())
-                .filter(|brief| !brief.is_empty())
-                .map(|brief| v10::TextOrNoneInner {
-                    full_text_file: None.into(),
-                    text: clean(brief, &known).words.into(),
-                })
-                .into(),
-            cause: self.new_id(32).into(),
-            claims_origin: None.into(),
-            declared_by: v10::DeclaredBy::Launch,
-            delivery_key_random_part: self.new_id(8).into(),
-            fix_kind: None.into(),
-            fix_reference: None.into(),
-            intent: offered
-                .intent
-                .as_deref()
-                .map(|intent| v10::IntentOrNoneInner {
-                    digest: None.into(),
-                    name: name(intent).into(),
-                })
-                .into(),
-            kind: name(&kind).into(),
-            kind_file: fingerprint(&unsettled("no kind")).into(),
-            kind_source: v10::KindSource {
-                hash: None.into(),
-                identity: offered.kind.clone().into(),
-                revision: None.into(),
-                source: name(source.as_deref().unwrap_or(&kind)).into(),
-            },
-            launch_id: Some(lease.launch.clone()).into(),
-            lease: lease_named.clone(),
-            mark: None.into(),
-            notes_reference: None.into(),
-            params_file: None.into(),
-            place_id: place.to_string().into(),
-            place_name: name(&offered.name).into(),
-            planned_work: None.into(),
-            priority: offered.priority.into(),
-            priority_control: None.into(),
-            priority_source: v10::PrioritySource::Offer,
-            promotion_policy: v10::PromotionPolicy::Auto,
-            recipients: vec![],
-            recipients_source: v10::RecipientsSource {
-                address_source: None.into(),
-                source_kind: v10::RecipientsFrom::Launch,
-                standing_agent: None.into(),
-            },
-            repository: Some(offered.repository.clone()).into(),
-            role: None.into(),
-            settings_file: fingerprint(&unsettled("no settings")).into(),
-            stages: vec![],
-            stall_after_seconds: i64::try_from(STALL_AFTER).unwrap_or(i64::MAX).into(),
-            stream: stream.name.into(),
-            stream_control: None.into(),
-            stream_selector: None.into(),
-            stream_source: enumed(&stream.from),
-            takes_base_after_landing: false.into(),
-            template_file: None.into(),
-            uses_merge_queue: false.into(),
-        };
-        let ended = v10::PlaceEnded {
-            at: at.into(),
+        v10::PlaceEnded {
+            at: rfc3339_of(self.host.now()).into(),
             cause: self.new_id(32).into(),
             landed_revision: None::<String>.into(),
             branch_head: None::<String>.into(),
             is_branch_kept: false.into(),
             had_nothing_to_land: false.into(),
             launch_id: Some(lease.launch.clone()).into(),
-            lease: lease_named,
+            lease: Some(v10::LeaseOrNoneInner {
+                launch_id: lease.launch.clone().into(),
+                lease_number: lease.number.into(),
+            })
+            .into(),
             outcome: v10::Ended::Refused,
             place_id: place.to_string().into(),
             reason: Some(v10::TextOrNoneInner {
@@ -669,8 +545,8 @@ impl Engine {
                 text: clean(words, &known).words.into(),
             })
             .into(),
-        };
-        vec![launched.into(), ended.into()]
+        }
+        .into()
     }
 
     /// Why the place `held` starts no stage run and submits nothing now:
