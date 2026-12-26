@@ -10,6 +10,7 @@
 //! offer's decision reads its base as the host's copy holds it, with no
 //! call to a remote (flumes-reads-start-no-git-process).
 
+use super::base_places::{mend, train_naming};
 use super::kind_sources::{holds, host_locks};
 use super::labels::{labelled_kinds, placed, running, shared, waiting};
 use super::selected::{LAUNCH_OFFERED, PLACE_ENDED, PLACE_LAUNCHED, STAGE_STARTED};
@@ -1271,47 +1272,61 @@ fn a_newer_lease_waits_for_an_old_place_with_files(_: &()) -> Outcome {
 
 /// launch-offers' "An old place that had commits".
 fn a_newer_lease_waits_for_a_kept_branch(_: &()) -> Outcome {
-    let world = World::new();
-    world.keep_clone();
-    let offer = Offer::new("launch-a", 1, half_an_hour(&world));
-    let id = launched_from(&world, &offer)?;
-    let branch = "fix/store-drives";
-    world.commit(branch, &["mend.rs"]);
-    world.bring_offer(&Offer {
-        lease: 2,
-        expires_at: half_an_hour(&world),
-        ..offer
-    });
-    let (mut refused, mut waits) = (vec![], vec![]);
-    for _ in 0..4 {
-        let decided = world.decide_offers()?;
-        world.offers_drive().settle();
-        world.engine().settle(None);
-        refused.extend(decided.refused);
-        waits.push(decided.left.first().map(|of| of.2.clone()));
-    }
-    ensure!(refused.is_empty(), "the launch was lost: {refused:?}");
-    let named = |why: &Option<String>| why.as_ref().is_some_and(|why| why.contains(branch));
-    ensure!(waits.iter().all(named), "what waits: {waits:?}");
-    let waiting = match world.engine().status(None) {
-        flume_core::Answer::Status { host, .. } => host.waiting_offers,
-        other => return Err(format!("status answered {other:?}")),
-    };
-    let named = |of: &flume_core::WaitingOffer| {
-        of.lease == 2 && of.launch_id == "launch-a" && of.reason.contains(branch)
-    };
-    ensure!(waiting.iter().any(named), "status says not: {waiting:?}");
-    ensure!(!world.place.exists(&id.0), "the old place stands");
-    let head = world.git.branch_head(REPOSITORY, branch);
-    ensure!(head.is_some(), "the branch went with its commit");
+    for (kind, name) in [("fix", "store-drives"), ("train", "spring")] {
+        let world = World::new();
+        world.keep_clone();
+        world.terminal.add_session("ops", AgentState::Waiting);
+        // The fix delivers nothing, so its commit lands nowhere.
+        world.stands_unready(REPOSITORY, "fix");
+        if kind == "train" {
+            let kinds = vec![train_naming("mend", None), mend()];
+            world.kinds.set_kinds(REPOSITORY, kinds);
+        }
+        let offer = Offer {
+            kind: kind.into(),
+            name: name.into(),
+            ..Offer::new("launch-a", 1, half_an_hour(&world))
+        };
+        let id = launched_from(&world, &offer)?;
+        let branch = format!("{kind}/{name}");
+        let head = world.commit(&branch, &["mend.rs"]);
+        world.bring_offer(&Offer {
+            lease: 2,
+            expires_at: half_an_hour(&world),
+            ..offer
+        });
+        for look in 0..4 {
+            let decided = world.decide_offers()?;
+            world.offers_drive().settle();
+            let went = decided.taken.len() + decided.launched.len() + decided.refused.len();
+            ensure_eq!(went, 0, format!("{kind}, look {look}: {decided:?}"));
+            // A host says once in the store that it can not launch an offer.
+            if look == 0 && !decided.declined.is_empty() {
+                continue;
+            }
+            let why = &decided.left.first().ok_or("nothing was left")?.2;
+            ensure!(why.contains(&branch), "{kind}, look {look}: {why}");
+        }
+        let waiting = match world.engine().status(None) {
+            flume_core::Answer::Status { host, .. } => host.waiting_offers,
+            other => return Err(format!("status answered {other:?}")),
+        };
+        let named = |of: &flume_core::WaitingOffer| {
+            of.lease == 2 && of.launch_id == "launch-a" && of.reason.contains(&branch)
+        };
+        ensure!(waiting.iter().any(named), "status says not: {waiting:?}");
+        ensure!(!world.place.exists(&id.0), "the old place stands");
+        let kept = world.git.branch_head(REPOSITORY, &branch);
+        ensure_eq!(kept, Some(head), "the kept branch's head");
 
-    world.git.delete_branch(REPOSITORY, branch);
-    let mut launched = 0;
-    for _ in 0..4 {
-        launched += world.decide_offers()?.launched.len();
-        world.offers_drive().settle();
+        world.git.delete_branch(REPOSITORY, &branch);
+        let mut launched = 0;
+        for _ in 0..4 {
+            launched += world.decide_offers()?.launched.len();
+            world.offers_drive().settle();
+        }
+        ensure_eq!(launched, 1, format!("the places of {kind} at lease 2"));
     }
-    ensure_eq!(launched, 1, "the places launched at lease 2");
     Ok(())
 }
 

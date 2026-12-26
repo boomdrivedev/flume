@@ -28,7 +28,7 @@ Where the store's settled order offers a place's launch at a newer lease's numbe
 
 #### Scenario: An old place that had commits
 
-- **WHEN** the engine scenario `a_newer_lease_waits_for_a_kept_branch` offers a launch at lease 2 whose place at lease 1 committed work that its base lacks, and then the branch goes
+- **WHEN** the engine scenario `a_newer_lease_waits_for_a_kept_branch` offers a launch at lease 2 whose place at lease 1, a fix and then a base place, holds work that its base lacks, and then the branch goes
 - **THEN** the old place is dropped and tidied and its branch is kept, lease 2 waits and status names the branch and the launch, and the launch is launched once the branch is gone
 
 #### Scenario: A place on the old one's branch that does not read
