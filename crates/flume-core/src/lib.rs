@@ -601,6 +601,8 @@ impl Engine {
 extern crate self as flume_core;
 
 #[cfg(test)]
+// The conformance suite uses more of it than these tests.
+#[allow(dead_code)]
 #[path = "../../flume-conformance/src/kept.rs"]
 pub(crate) mod kept;
 

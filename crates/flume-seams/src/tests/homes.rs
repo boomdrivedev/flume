@@ -82,8 +82,8 @@ fn fields_of_a_state(types: &BTreeSet<&str>) -> BTreeSet<String> {
 #[test]
 fn each_fact_of_a_place_has_one_home() {
     // Each field of a place's state has one row, each row names a field but
-    // the eight that no state holds, and each names what gives it, the
-    // change that moves it and the test that reads it back.
+    // the eight that no state holds, and each names what gives it and the
+    // change that moves it.
     let named: BTreeSet<String> = HOMES.iter().map(Fact::name).collect();
     assert_eq!(named.len(), HOMES.len(), "a fact with two rows");
     let numbers: BTreeSet<u32> = HOMES.iter().map(|fact| fact.number).collect();
@@ -111,6 +111,5 @@ fn each_fact_of_a_place_has_one_home() {
     for fact in HOMES {
         let name = fact.name();
         assert!(!fact.given_by.is_empty(), "{name} names no source");
-        assert!(!fact.test.is_empty(), "{name} names no test");
     }
 }

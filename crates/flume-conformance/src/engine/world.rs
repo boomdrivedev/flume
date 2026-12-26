@@ -1078,18 +1078,6 @@ impl World {
     }
 }
 
-/// 64 hexadecimal digits that `text` alone gives.
-fn digest_of(text: &str) -> String {
-    use std::hash::{Hash, Hasher};
-    (0..4u8)
-        .map(|part| {
-            let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            (part, text).hash(&mut hasher);
-            format!("{:016x}", hasher.finish())
-        })
-        .collect()
-}
-
 /// The host's id that the `host.toml` of the drive planning offers into
 /// names, of the cloud's form: `hst-` and 32 hexadecimal digits.
 pub const HOST_ID: &str = "hst-0123456789abcdef0123456789abcdef";
