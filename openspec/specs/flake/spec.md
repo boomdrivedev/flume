@@ -30,8 +30,8 @@ version, and its main program SHALL be `flume` (record 0055).
 
 #### Scenario: The package builds
 
-- **WHEN** CI runs `nix:build` on Linux and on macOS
-- **THEN** `nix build .#default` builds flume for that runner's system
+- **WHEN** `nix:build` runs by hand on Linux and on macOS
+- **THEN** `nix build .#default` builds flume for that host's system
 
 ### Requirement: Every git crate is fetched by a hash taken at Cargo.lock's revision
 

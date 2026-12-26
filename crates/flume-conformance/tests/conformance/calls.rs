@@ -1,5 +1,5 @@
-//! The count of the calls to a remote under load over the fakes, run alone
-//! so the gate runs it (a-host-fetches-only-for-an-act-even-under-load).
+//! The count of the calls to a remote under load over the fakes
+//! (a-host-fetches-only-for-an-act-even-under-load).
 
 use flume_conformance::engine;
 use flume_conformance::scenario::pass_all;

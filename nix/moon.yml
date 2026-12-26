@@ -26,8 +26,7 @@ tasks:
     inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/devenv.nix', '/devenv.lock', '/Cargo.toml', '/Cargo.lock', '/.prototools', '/.moon/toolchains.yml', '/crates/**/*']
     tags: [check-fast, devenv]
     options: {runFromWorkspaceRoot: true}
-  # In no layer: it needs the nix daemon, so main's gate requires it by name, on
-  # deneb alone.
+  # In no layer and no gate: by hand, since it needs the nix daemon.
   build:
     command: 'nix --extra-experimental-features "nix-command flakes" build --no-link .#default .#flume.tests.prerelease'
     inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/devenv.nix', '/devenv.lock', '/Cargo.toml', '/Cargo.lock', '/.prototools', '/crates/**/*', '/plugins/claude/**/*', '/.config/flume.toml']

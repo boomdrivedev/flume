@@ -22,8 +22,9 @@ tasks:
     tags: [check-fast, check-static, devenv]
     options: {runFromWorkspaceRoot: true}
   # A script, to which moon passes no argument after `--`, so it always runs the
-  # whole suite.
+  # whole suite. After schema-generated, whose program it builds again.
   test:
+    deps: ['~:schema-generated']
     script: 'cargo test -p flume-host-socket'
     inputs: ['/crates/flume-host-socket/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.yaml', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, devenv]

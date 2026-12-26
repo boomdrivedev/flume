@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# The plugin's hooks, each run by the built binary as Claude Code 2.1.322
+# hooks.sh <flume>: the plugin's hooks, each run by the built binary
+# <flume>, which flume's own tests give it
+# (crates/flume/tests/profiles/hooks_claude.rs), as Claude Code 2.1.322
 # runs it: `flume hook <event>` with the hook's input on standard input
 # (fixtures/, as that release handed them to a hook) and the agent's
 # environment, over a fixture transcript and a scratch state directory.
@@ -13,9 +15,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(git -C "$here" rev-parse --show-toplevel)
 fixtures=$here/fixtures
 
-cargo build --quiet -p flume --bin flume --manifest-path "$root/Cargo.toml" || exit 1
-target=$(cargo metadata --format-version 1 --no-deps --manifest-path "$root/Cargo.toml" | jq -r .target_directory)
-flume=$target/debug/flume
+flume=${1:?usage: hooks.sh <flume>}
 
 scratch=$(mktemp -d "${SLUICE_TMP:-${TMPDIR:-/tmp}}/flume-plugin.XXXXXX")
 residents=()
