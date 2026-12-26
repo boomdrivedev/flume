@@ -1130,8 +1130,13 @@ fn host_check(name: &str, args: &Value) -> Result<(), flume_events::Refused> {
 /// Pointer of the field, in which `*` stands for each item of a list.
 type Field = (&'static str, &'static str);
 
-/// The definitions, among those that the events of both stores share, whose
-/// text is an id, a revision, a fingerprint, a key, a name or a path of this
+/// The definitions of words, in which a long run of letters and digits counts
+/// as a secret. Every other text of the newest forms, those of version 10 and
+/// of the computer's own store, is an identifier.
+const WORDS: [&str; 2] = ["words", "words_or_none"];
+
+/// The definitions, among those that the events of the older versions share,
+/// whose text is an id, a revision, a fingerprint, a key, a name or a path of this
 /// computer. A long name with a digit, such as a branch with a ticket's
 /// number, has the look of a secret and is none. One that a schema names with
 /// `_or_none` behind it is the same, or null.
@@ -1163,7 +1168,9 @@ const IDENTIFIERS: [&str; 24] = [
 ];
 
 /// The names of the fields that hold such a text under no such definition.
-const IDENTIFIER_FIELDS: [&str; 9] = [
+/// A list's items go by the name of the list. The readers of a delivery are
+/// addresses, that of a place's agent among them, which holds its name.
+const IDENTIFIER_FIELDS: [&str; 11] = [
     "answer_id",
     "commit",
     "head",
@@ -1172,6 +1179,8 @@ const IDENTIFIER_FIELDS: [&str; 9] = [
     "launch",
     "question",
     "queue_request_id",
+    "reader",
+    "readers",
     "session",
 ];
 
@@ -1197,7 +1206,12 @@ fn drive_fields() -> Fields {
 fn host_fields() -> Fields {
     static HELD: LazyLock<Vec<Field>> = LazyLock::new(|| identifiers(&HOST_EVENTS));
     static PATHS: LazyLock<Vec<Field>> = LazyLock::new(|| {
-        let mut paths = fields_of(&HOST_EVENTS, &|definition| definition == HOST_PATH, &[]);
+        let mut paths = fields_of(
+            &HOST_EVENTS,
+            &|definition| definition == HOST_PATH,
+            &[],
+            false,
+        );
         paths.push(MESSAGE);
         paths
     });
@@ -1209,18 +1223,24 @@ fn host_fields() -> Fields {
 }
 
 /// Each field of the events `names` that holds a text of [`IDENTIFIERS`] or
-/// of [`IDENTIFIER_FIELDS`].
+/// of [`IDENTIFIER_FIELDS`], and of the newest forms each text that is not of
+/// [`WORDS`].
 fn identifiers(names: &[&'static str]) -> Vec<Field> {
     let is = |definition: &str| {
         IDENTIFIERS.contains(&definition.strip_suffix("_or_none").unwrap_or(definition))
     };
-    fields_of(names, &is, &IDENTIFIER_FIELDS)
+    fields_of(names, &is, &IDENTIFIER_FIELDS, true)
 }
 
 /// Each field of the events `names`, by the schemas that they are generated
 /// from, whose definition `is` takes, or that is a text of a name in
-/// `called`.
-fn fields_of(names: &[&'static str], is: &dyn Fn(&str) -> bool, called: &[&str]) -> Vec<Field> {
+/// `called`; and, where `texts`, each text of the newest forms but words.
+fn fields_of(
+    names: &[&'static str],
+    is: &dyn Fn(&str) -> bool,
+    called: &[&str],
+    texts: bool,
+) -> Vec<Field> {
     use flume_events::{host, v1, v10, v2, v3, v4, v5, v6, v7, v8, v9};
     let drive = [
         v1::SCHEMA,
@@ -1248,7 +1268,9 @@ fn fields_of(names: &[&'static str], is: &dyn Fn(&str) -> bool, called: &[&str])
                     continue;
                 };
                 let mut found = BTreeSet::new();
+                let newest = own || version.number == v10::SCHEMA.number;
                 let mut reading = Reading {
+                    texts: texts && newest,
                     shared: &shared["$defs"],
                     is,
                     called,
@@ -1269,6 +1291,8 @@ struct Reading<'a> {
     shared: &'a Value,
     is: &'a dyn Fn(&str) -> bool,
     called: &'a [&'a str],
+    /// Whether every text but words is one.
+    texts: bool,
     found: &'a mut BTreeSet<String>,
 }
 
@@ -1277,6 +1301,9 @@ impl Reading<'_> {
     fn read(&mut self, schema: &Value, at: &str) {
         if let Some(named) = schema["$ref"].as_str() {
             let definition = named.rsplit('/').next().unwrap_or(named);
+            if self.texts && WORDS.contains(&definition) {
+                return;
+            }
             if (self.is)(definition) {
                 self.found.insert(at.to_string());
             } else {
@@ -1290,8 +1317,9 @@ impl Reading<'_> {
             || types
                 .as_array()
                 .is_some_and(|types| types.iter().any(|one| one == "string"));
-        let name = at.rsplit('/').next().unwrap_or_default();
-        if text && self.called.contains(&name) {
+        let name = at.trim_end_matches("/*").rsplit('/').next();
+        let called = name.is_some_and(|name| self.called.contains(&name));
+        if text && (self.texts || called) {
             self.found.insert(at.to_string());
         }
         for (part, property) in schema["properties"].as_object().into_iter().flatten() {
@@ -2019,14 +2047,76 @@ mod tests {
         }
         let secret_file = ("v1.AgentRegistered", "/secret_file");
         assert!(host.identifiers.contains(&secret_file));
-        assert!(!host.identifiers.contains(&("v4.Known", "/reader")));
+        for (store, fields) in [("a drive's", &drive), ("the computer's own", &host)] {
+            for reader in [
+                ("v4.Delivery", "/readers/*"),
+                ("v4.Handover", "/reader"),
+                ("v4.Confirmation", "/reader"),
+                ("v4.Known", "/reader"),
+            ] {
+                assert!(fields.identifiers.contains(&reader), "{store} {reader:?}");
+            }
+            assert!(!fields.identifiers.contains(&MESSAGE), "{store}");
+        }
         let names: Vec<&str> = [flume_events::NAMES, &HOST_EVENTS].concat();
         for one in IDENTIFIERS {
             let is = |definition: &str| definition == one || definition == format!("{one}_or_none");
-            assert!(!fields_of(&names, &is, &[]).is_empty(), "{one}");
+            assert!(!fields_of(&names, &is, &[], false).is_empty(), "{one}");
         }
         for one in IDENTIFIER_FIELDS {
-            assert!(!fields_of(&names, &|_| false, &[one]).is_empty(), "{one}");
+            assert!(
+                !fields_of(&names, &|_| false, &[one], false).is_empty(),
+                "{one}"
+            );
+        }
+    }
+
+    /// Every text of the newest forms that is not words is an identifier: a
+    /// long name with capitals and a digit in it is no secret. Read here from
+    /// the schemas by a walk of its own.
+    #[test]
+    fn every_text_of_the_newest_forms_but_words_is_an_identifier() {
+        fn texts(schema: &Value, shared: &Value, at: String, found: &mut Vec<String>) {
+            if let Some(named) = schema["$ref"].as_str() {
+                let definition = named.rsplit('/').next().expect("a definition");
+                if !definition.starts_with("words") {
+                    texts(&shared["$defs"][definition], shared, at, found);
+                }
+                return;
+            }
+            let types = [&schema["type"], &schema["type"][0], &schema["type"][1]];
+            if types.iter().any(|one| **one == "string") {
+                found.push(at.clone());
+            }
+            for (part, property) in schema["properties"].as_object().into_iter().flatten() {
+                texts(property, shared, format!("{at}/{part}"), found);
+            }
+            if schema["items"].is_object() {
+                texts(&schema["items"], shared, format!("{at}/*"), found);
+            }
+        }
+        let read = |text: &str| serde_json::from_str::<Value>(text).expect("a schema");
+        let (drive, host) = (drive_fields(), host_fields());
+        let newest = [
+            (flume_events::v10::SCHEMA, drive.identifiers),
+            (flume_events::host::v1::SCHEMA, host.identifiers),
+        ];
+        for (version, identifiers) in newest {
+            let shared = version.shared.map(read).unwrap_or_default();
+            let mut count = 0;
+            for (event, file) in version.files {
+                let mut found = vec![];
+                texts(&read(file), &shared, String::new(), &mut found);
+                let of = format!("v{}.{event}", version.number);
+                for at in found {
+                    let held = identifiers
+                        .iter()
+                        .any(|(name, field)| *name == of && *field == at);
+                    assert!(held, "{of} {at}");
+                    count += 1;
+                }
+            }
+            assert!(count > 50, "{count} texts in version {}", version.number);
         }
     }
 

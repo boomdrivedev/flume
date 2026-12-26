@@ -12,6 +12,8 @@
 //! submission and recording each step for a caller's watch. Every answer
 //! read back is read through flume's own binary where the scenario allows.
 
+#[path = "../profiles/long_names.rs"]
+mod long_names;
 #[path = "../profiles/session_addresses.rs"]
 mod session_addresses;
 #[path = "../profiles/silent_queue.rs"]
