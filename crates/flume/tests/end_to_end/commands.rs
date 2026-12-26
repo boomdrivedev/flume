@@ -4852,31 +4852,20 @@ fn a_refused_retry_of_a_submission_exits_as_a_refusal() {
     );
 }
 
-/// A launch from a herdr pane that names no recipient goes through the store
+/// A launch from a terminal's pane that names no recipient goes through the store
 /// that flume host opens, and its end reaches that pane, after flume host
 /// started anew too. The pane's address holds no path of the computer, which
 /// no event takes, and flume host's own store says which server it is on.
 #[test]
-fn a_launch_from_a_herdr_pane_reports_to_that_pane() {
-    use std::os::unix::fs::PermissionsExt as _;
+fn a_launch_from_a_pane_reports_to_that_pane() {
+    use crate::profiles::pane_stand_in;
     let host = Host::new("from-a-pane");
-    // herdr stands behind one stream; the place's own is printed.
-    host.configure("[streams.desk]\nmultiplexer = \"herdr\"\n");
-    let (bin, calls) = (host.scratch.path("bin"), host.scratch.path("herdr.log"));
+    // The pane's terminal stands behind one stream; the place's own is
+    // printed.
+    host.configure(pane_stand_in::STREAM);
+    let (bin, calls) = (host.scratch.path("bin"), host.scratch.path("terminal.log"));
     std::fs::create_dir_all(&bin).expect("a folder");
-    let herdr = format!(
-        r#"#!/bin/sh
-echo "$HERDR_SOCKET_PATH $*" >> "{}"
-case "$1 $2" in
-"pane get") echo '{{"result":{{"pane":{{"pane_id":"w1:p2","agent":"claude","agent_status":"idle"}}}}}}' ;;
-*) echo '{{"result":{{}}}}' ;;
-esac
-"#,
-        calls.display()
-    );
-    std::fs::write(bin.join("herdr"), herdr).expect("the stand-in for herdr");
-    let runs = std::fs::Permissions::from_mode(0o755);
-    std::fs::set_permissions(bin.join("herdr"), runs).expect("it runs");
+    pane_stand_in::stand_in(&bin, &calls);
     let path = std::env::var("PATH").expect("a path");
     let path = format!("{}:{path}", bin.display());
     let own = [("PATH", path.as_str())];
@@ -4884,16 +4873,12 @@ esac
 
     let repository = repository("from-a-pane", None);
     let kinds = kinds_file(&host, false);
-    let socket = host.home().join(".config/herdr/herdr.sock");
+    let socket = host.home().join(pane_stand_in::SOCKET);
     let socket = socket.to_str().expect("a path");
-    let pane = [
-        ("PATH", path.as_str()),
-        ("FLUME_RECIPIENT", ""),
-        ("HERDR_PANE_ID", "w1:p2"),
-        ("HERDR_SOCKET_PATH", socket),
-    ];
+    let [id, server] = pane_stand_in::variables(socket);
+    let pane = [("PATH", path.as_str()), ("FLUME_RECIPIENT", ""), id, server];
     // The third names the pane by its server's socket, as a person types it.
-    let typed = format!("herdr:w1:p2@{socket}");
+    let typed = format!("{}{socket}", pane_stand_in::ADDRESS);
     let mut addresses = std::collections::BTreeSet::new();
     for name in ["one", "two", "three"] {
         let mut launch = vec![
@@ -4908,7 +4893,10 @@ esac
         let place = host.place_of(&repository, &format!("fix--{name}"));
         let recipients = held_of(&host, &place)["place"]["recipients"].clone();
         let recipient = recipients[0].as_str().expect("a recipient").to_string();
-        assert!(recipient.starts_with("herdr:w1:p2@"), "{recipients}");
+        assert!(
+            recipient.starts_with(pane_stand_in::ADDRESS),
+            "{recipients}"
+        );
         assert!(!recipient.contains('/'), "{recipients}");
         addresses.insert(recipient);
         if name == "two" {
@@ -4929,7 +4917,7 @@ esac
         let short = host.stand_in(&repository.dir, &needs, &of_agent);
         assert_eq!(short.code, 0, "{}", short.text);
         host.end_agent(&place, "code", 1);
-        let told = format!("{socket} agent prompt w1:p2 ");
+        let told = format!("{socket} {}", pane_stand_in::PROMPTS);
         let until = std::time::Instant::now() + Duration::from_secs(20);
         loop {
             let calls = std::fs::read_to_string(&calls).unwrap_or_default();

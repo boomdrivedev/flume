@@ -16,6 +16,7 @@ mod hooks_claude;
 mod inbox_millpond;
 mod kinds_weir;
 mod merge_queue_sluice_documents;
+pub mod pane_stand_in;
 mod place_git_worktree;
 mod store_state_dir;
 mod terminal_herdr_shell;
