@@ -1722,7 +1722,8 @@ fn a_base_place_is_given_its_location_and_nothing_is_made_there() {
     // A base place launched and then tidied through the core over a
     // scratch repository whose fake merge queue opens and closes its
     // branch: the profile gives its location under flume's own data
-    // directory as any place's, and is asked nothing else, so nothing
+    // directory as any place's, and is asked beside it only whether the
+    // branch holds what its base lacks, a read for its end, so nothing
     // stands there, git lists no worktree for it, and no hook, readiness
     // or teardown runs
     // (a-base-places-branch-is-the-merge-queues-to-make-and-close).
@@ -1822,8 +1823,9 @@ fn a_base_place_is_given_its_location_and_nothing_is_made_there() {
     );
     stands("once tidied");
     let asked = seam.asked.lock().unwrap().clone();
+    let reads = ["location", "unmerged_head"];
     assert!(
-        !asked.is_empty() && asked.iter().all(|call| *call == "location"),
+        asked.contains(&"location") && asked.iter().all(|call| reads.contains(call)),
         "the profile was asked {asked:?}"
     );
     for step in ["hook", "ready", "teardown"] {
