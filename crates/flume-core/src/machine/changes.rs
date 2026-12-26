@@ -627,8 +627,9 @@ fn earlier_told(turn: &mut Turn, next: &HeldState) {
 }
 
 /// The end of each earlier submission that `next` holds as open no more: as
-/// it was decided or told, or let go of, where a later submission took its
-/// place and that alone ended it.
+/// it was decided or told; as withdrawn, where a later submission took its
+/// place and that alone ended it; or as one of which the merge queue holds no
+/// record any more.
 fn earlier_ended(turn: &mut Turn, next: &HeldState) {
     let ours = &next.submission;
     let told = |submit: u32| {
@@ -647,13 +648,16 @@ fn earlier_ended(turn: &mut Turn, next: &HeldState) {
         let stands = ours.earlier.iter().find(|one| one.id == was.id);
         let verdict = match stands {
             _ if was.verdict.is_some() || Some(&was.id) == ours.id.as_ref() => None,
-            Some(one) => one.verdict.clone(),
-            None => Some(told(was.submit).unwrap_or(Verdict::Withdrawn)),
+            Some(one) => one.verdict.clone().map(Some),
+            None => Some(told(was.submit).or(was.replaced.then_some(Verdict::Withdrawn))),
         };
         over.extend(verdict.map(|verdict| (was.submit, verdict)));
     }
     for (submit, verdict) in over {
-        turn.submission_ended(submit, &verdict, None, &[]);
+        match verdict {
+            Some(verdict) => turn.submission_ended(submit, &verdict, None, &[]),
+            None => turn.submission_unrecorded(submit),
+        }
     }
     // One that had no entry yet, whose end alone names it.
     earlier_told(turn, next);
@@ -1411,19 +1415,12 @@ fn rounds(turn: &mut Turn, next: &HeldState) {
             }),
         };
         let held = turn.stages[index].round.clone();
-        let changed = held.is_some_and(|held| {
-            (held.waiting, held.unread) != (round.waiting.clone(), round.unread.clone())
-        });
-        if changed {
-            let on: Vec<Contester> = round
-                .waiting
-                .iter()
-                .map(|id| Contester {
-                    id: id.clone(),
-                    from: String::new(),
-                })
-                .collect();
-            turn.wait_changed(&id, round.unread.as_deref(), Some(on.len()), &on);
+        let moved = held.map(|held| (held.waiting != round.waiting, held.unread != round.unread));
+        if let Some((claims, unread)) = moved.filter(|(claims, unread)| *claims || *unread) {
+            // Claims that a look could not read stand as they were.
+            let read = claims || (unread && round.unread.is_none());
+            let claims = read.then_some(&round.waiting[..]);
+            turn.wait_changed(&id, round.unread.as_deref(), claims);
         }
         // What the last round took ends no wait on this one.
         if round.taken.is_some() && (again || round.taken != before) {
@@ -1533,6 +1530,14 @@ fn stage_unsaid(stage: &StageHeld, told: &mut StageHeld) {
     {
         told.state = stage.state;
         told.since = stage.since;
+    }
+    // The claims of a round past the first that an event names: the next look
+    // at the round.
+    if let (Some(round), Some(told)) = (&stage.round, &mut told.round) {
+        let first = round.waiting.get(..super::turn::CLAIMS);
+        if first == Some(&told.waiting[..]) {
+            told.waiting.clone_from(&round.waiting);
+        }
     }
     // The agent in the pane that a start waits beside: the terminal.
     if let (Some(room), Some(told)) = (&stage.room, &mut told.room) {

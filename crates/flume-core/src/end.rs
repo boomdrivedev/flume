@@ -379,8 +379,9 @@ impl Engine {
             .is_some_and(|read| self.waits_at(&read.state).is_some())
     }
 
-    /// A stuck stage's end carries what was read of its agent while it
-    /// stays stuck, and a stage that is stuck no more carries none.
+    /// A stuck stage carries its agent's last words while it stays stuck,
+    /// and one that is stuck no more carries none. What else the agent left
+    /// is read when the stage ends.
     fn mark_stuck(&self, id: &PlaceId, start: &StartHeld) {
         let Some(read) = self.store.read(id) else {
             return;
@@ -390,7 +391,10 @@ impl Engine {
         };
         let stage = &read.state.stages[index];
         let end = match (stage.state, stage.end.is_some()) {
-            (StageState::Stuck, false) => Some(self.read_out(&read.state, start, false)),
+            (StageState::Stuck, false) => Some(StageEnd {
+                last_words: self.last_said(&read.state, start),
+                ..StageEnd::default()
+            }),
             (StageState::Begun, true) => None,
             _ => return,
         };

@@ -1238,11 +1238,19 @@ impl Engine {
             return refused;
         }
         self.settle_attended();
-        let now = self.host.now();
+        let read = self.store.read(place);
+        // One that the decision does not offer is refused while the agents
+        // still run.
+        if let Some(why) = read
+            .as_ref()
+            .and_then(|read| crate::chart::not_offered(&read.state, region, answer))
+        {
+            return Answer::refused(why);
+        }
         // The answer runs the entry the decision offers, so each agent that
         // runs in the place is ended first, once the decision stands to
         // take the answer and the member's move is claimed.
-        let ends = self.store.read(place).is_some_and(|read| {
+        let ends = read.is_some_and(|read| {
             let held = read.state;
             held.phase == Phase::Live
                 && held.live_start().is_some()
@@ -1275,7 +1283,7 @@ impl Engine {
                 region: region.to_string(),
                 answer: answer.to_string(),
                 by: by.to_string(),
-                at: now,
+                at: self.host.now(),
                 made: made.cloned(),
             },
         );
@@ -1836,7 +1844,7 @@ pub(crate) fn keyed(
                 answer
                     .by
                     .as_deref()
-                    .unwrap_or("a caller that named no recipient"),
+                    .unwrap_or(UNNAMED),
                 answer.at,
                 answer.words
             ),

@@ -517,7 +517,7 @@ pub(crate) struct DecisionAnswered {
     pub region: String,
     pub answer: String,
     pub by: String,
-    /// When the answer was given, before the place's agents were ended for
+    /// When the answer was given, once the place's agents were ended for
     /// it.
     pub at: Seconds,
     pub made: Option<MemberMove>,

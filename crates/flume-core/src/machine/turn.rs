@@ -10,7 +10,7 @@
 use super::files::{Declaration, Passed, ResumeFile, StartFile};
 use super::materials::{fingerprint, Material, Text};
 use super::state::{spelled, Look, PlaceState, Reads, Work};
-use super::words::{clean, holds_secret, Known};
+use super::words::{clean, holds_secret, name, Known};
 use flume_events::{host, v10, Event};
 use flume_seams::*;
 use serde::Serialize;
@@ -46,6 +46,9 @@ pub struct Turn<'a> {
     materials: BTreeMap<String, String>,
     drawn: u32,
 }
+
+/// The most claims of a round that an event names, the first of them.
+pub(super) const CLAIMS: usize = 500;
 
 /// What a turn decided.
 #[derive(Debug, Default)]
@@ -131,19 +134,6 @@ fn time_or(at: Option<Seconds>) -> Option<String> {
 
 fn revision_or(of: Option<&Revision>) -> Option<String> {
     of.map(|of| of.0.clone())
-}
-
-/// `name` as an event may hold it: one line that opens with no `/` and has
-/// at most 200 characters, else its fingerprint.
-fn name(name: &str) -> String {
-    let fits = !name.is_empty()
-        && !name.starts_with('/')
-        && !name.contains(['\r', '\n'])
-        && name.chars().count() <= 200;
-    match fits {
-        true => name.to_string(),
-        false => fingerprint(name),
-    }
 }
 
 fn entries(of: &[Contester]) -> Vec<v10::Entry> {
@@ -761,6 +751,20 @@ impl<'a> Turn<'a> {
             .into()
     }
 
+    /// The start that a stage's deliverable counts from, as an event says it.
+    fn counted(&mut self, of: &Counted) -> v10::CountedOrNoneInner {
+        v10::CountedOrNoneInner {
+            started_at: time(of.at).into(),
+            boom_entry: read_entry(of.boom.as_ref()).into(),
+            boom_entry_unread_reason: self.text_or(unread_entry(of.boom.as_ref())),
+            branch_head: Some(of.head.0.clone())
+                .filter(|head| !head.is_empty())
+                .into(),
+            recorded_item_count: whole(of.made_from).into(),
+            run_number: i64::from(of.start.max(1)).into(),
+        }
+    }
+
     fn stage_name(&self, index: usize) -> String {
         self.state.held.stages[index].name.clone()
     }
@@ -1165,7 +1169,7 @@ impl<'a> Turn<'a> {
             DecisionAnswered {
                 answer: given.answer.clone(),
                 answer_id: given.id.clone(),
-                answered_by: Some(given.by.clone()),
+                answered_by: Some(given.by.clone()).filter(|by| by != UNNAMED),
                 region: given.region.clone(),
                 prerequisites: waits.iter().map(work).collect::<Vec<_>>(),
             }
@@ -1211,14 +1215,7 @@ impl<'a> Turn<'a> {
                 carry_failure_reason: words,
             }
         });
-        let counted = counts.map(|of| v10::CountedOrNoneInner {
-            started_at: time(of.at).into(),
-            boom_entry: read_entry(of.boom.as_ref()).into(),
-            boom_entry_unread_reason: None.into(),
-            branch_head: of.head.0.clone().into(),
-            recorded_item_count: whole(of.made_from).into(),
-            run_number: i64::from(of.start.max(1)).into(),
-        });
+        let counted = counts.map(|of| self.counted(of));
         drive!(
             self,
             RoomWaitBegan {
@@ -1309,22 +1306,19 @@ impl<'a> Turn<'a> {
         id
     }
 
-    pub fn wait_changed(
-        &mut self,
-        wait: &str,
-        words: Option<&str>,
-        waiting: Option<usize>,
-        on: &[Contester],
-    ) {
+    /// What a look read of the round that the wait is on: its `claims` that
+    /// still wait for an answer, none where they could not be read.
+    pub fn wait_changed(&mut self, wait: &str, words: Option<&str>, claims: Option<&[String]>) {
         let words = self.text_or(words);
+        let first = claims.unwrap_or_default().iter().take(CLAIMS);
         drive!(
             self,
             WaitChanged {
                 wait_id: wait.to_string(),
                 reason: words,
-                unanswered_claim_count: waiting.map(whole),
-                unanswered_claims: vec![],
-                queue_entries: entries(on),
+                unanswered_claim_count: claims.map(|claims| whole(claims.len())),
+                unanswered_claims: first.cloned().collect::<Vec<_>>(),
+                queue_entries: Vec::<v10::Entry>::new(),
             }
         );
     }
@@ -1417,14 +1411,8 @@ impl<'a> Turn<'a> {
                 carry_failure_reason: words,
             }
         });
-        let counted = start.counts.as_ref().map(|of| v10::CountedOrNoneInner {
-            started_at: time(of.at).into(),
-            boom_entry: read_entry(of.boom.as_ref()).into(),
-            boom_entry_unread_reason: None.into(),
-            branch_head: of.head.0.clone().into(),
-            recorded_item_count: whole(of.made_from).into(),
-            run_number: i64::from(of.start.max(1)).into(),
-        });
+        let counted = start.counts.as_ref().map(|of| self.counted(of));
+        let unread = self.text_or(unread_entry(start.file.boom.as_ref()));
         let group = start.file.group.as_ref().map(|of| v10::GroupOrNoneInner {
             index: whole(of.index).into(),
             written_number: of.number.clone().into(),
@@ -1466,7 +1454,7 @@ impl<'a> Turn<'a> {
                 recorded_item_count: whole(start.made_from),
                 deliverable_baseline: counted,
                 boom_entry: read_entry(start.file.boom.as_ref()),
-                boom_entry_unread_reason: None,
+                boom_entry_unread_reason: unread,
                 instructions: words,
                 group: group,
                 allowed_addressees: start
@@ -1672,7 +1660,7 @@ impl<'a> Turn<'a> {
                     .iter()
                     .map(|of| of.0.clone().into())
                     .collect::<Vec<_>>(),
-                undelivered_commit_count: whole(end.commits.len()),
+                undelivered_commit_count: i64::from(end.commit_count),
                 recorded_items_file: made,
                 group: group,
                 exit_code: end.ran.as_ref().and_then(|ran| ran.exit).map(i64::from),
@@ -1859,14 +1847,13 @@ impl<'a> Turn<'a> {
             Act::Retry => v10::AnswerAct::Retry,
             _ => v10::AnswerAct::Message,
         };
-        let counted = v10::CountedOrNoneInner {
-            started_at: time(ask.at).into(),
-            boom_entry: read_entry(ask.boom.as_ref()).into(),
-            boom_entry_unread_reason: None.into(),
-            branch_head: ask.head.0.clone().into(),
-            recorded_item_count: whole(ask.made_from).into(),
-            run_number: i64::from(n).into(),
-        };
+        let counted = self.counted(&Counted {
+            start: n,
+            at: ask.at,
+            head: ask.head,
+            made_from: ask.made_from,
+            boom: ask.boom,
+        });
         drive!(
             self,
             AnswerReceived {
@@ -2083,6 +2070,25 @@ impl<'a> Turn<'a> {
                 queue_entries: entries(with),
                 worktree_removed: of.place_removed,
                 branch_removed: of.branch_removed,
+            }
+        );
+    }
+
+    /// The end of the earlier submission `submission`, of which the merge
+    /// queue holds no record any more.
+    pub fn submission_unrecorded(&mut self, submission: u32) {
+        drive!(
+            self,
+            SubmissionEnded {
+                submission_number: i64::from(submission),
+                outcome: v10::Verdict::NoRecord,
+                base_revision: None,
+                landed_revision: None,
+                merge_queue_message: None,
+                conflict_paths_file: None,
+                queue_entries: Vec::<v10::Entry>::new(),
+                worktree_removed: false,
+                branch_removed: false,
             }
         );
     }
@@ -2468,6 +2474,14 @@ impl<'a> Turn<'a> {
 fn read_entry(of: Option<&BoomEntry>) -> Option<i64> {
     match of {
         Some(BoomEntry::Read { entry }) => Some(big(*entry)),
+        _ => None,
+    }
+}
+
+/// Why Boom's entry could not be read, where it could not.
+fn unread_entry(of: Option<&BoomEntry>) -> Option<&str> {
+    match of {
+        Some(BoomEntry::Unread { reason }) => Some(reason),
         _ => None,
     }
 }

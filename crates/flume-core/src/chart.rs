@@ -18,6 +18,7 @@
 
 use crate::machine::asks::charts::{ChartFailed, ChartTicked};
 use crate::machine::asks::runs::StartEnds;
+use crate::machine::words::name_fits;
 use crate::{atoms, Engine};
 use flume_seams::*;
 use std::collections::BTreeMap;
@@ -1132,6 +1133,28 @@ pub(crate) fn decision_at<'a>(held: &'a HeldState, region: &str) -> Option<&'a D
         .decisions
         .iter()
         .find(|decision| decision.region == region)
+}
+
+/// Why the decision standing at `region` does not take `answer`: it offers
+/// others. None where no decision stands there, where it was answered
+/// already, or where it says not which answers it takes and this one is a
+/// name that its event holds.
+pub(crate) fn not_offered(held: &HeldState, region: &str, answer: &str) -> Option<String> {
+    let decision = decision_at(held, region)?;
+    if unapplied(held.chart.as_ref()?, region).is_some() {
+        return None;
+    }
+    let place = &held.place.id;
+    if decision.answers.is_empty() {
+        let what = format!("the answer to the decision at {region} of the place {place}");
+        return name_fits(&what, answer).err();
+    }
+    (!decision.answers.iter().any(|offered| offered == answer)).then(|| {
+        format!(
+            "the decision at {region} of the place {place} takes {}, and no other answer",
+            decision.answers.join(" or ")
+        )
+    })
 }
 
 /// The answer given the decision at `region` that the engine has not yet

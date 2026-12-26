@@ -52,9 +52,7 @@ pub(crate) fn answer_take(held: &HeldState) -> Option<AnswerTake> {
 pub fn take_words(take: &AnswerClaim) -> String {
     let mut words = format!(
         "given by {} at {}",
-        take.by
-            .as_deref()
-            .unwrap_or("a caller that named no recipient"),
+        take.by.as_deref().unwrap_or(flume_seams::UNNAMED),
         take.at
     );
     match (&take.process, &take.host) {

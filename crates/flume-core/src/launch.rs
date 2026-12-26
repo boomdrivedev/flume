@@ -63,6 +63,7 @@
 use crate::machine::asks::requests::SetupBegins;
 use crate::machine::asks::runs::{PlaceLive, PlaceReadied, ReadyAndLive};
 use crate::machine::decide::Decides;
+use crate::machine::words::name_fits;
 use crate::own::Table;
 use crate::reading::reads_change;
 use crate::settings::{cannot_run, kind_started, no_stage_lacking, refused};
@@ -894,6 +895,7 @@ impl Engine {
         resolving: Resolving,
     ) -> Result<Resolution, Lacking> {
         let repository = &launch.repository;
+        name_fits("the launch's name", &launch.name).map_err(|words| Lack::Kind.of(words))?;
         let kinds = self.resolver.kinds();
         let read = match resolving {
             // A decision records nothing: it reads the binding at the
@@ -1202,7 +1204,7 @@ impl Engine {
             place: PlaceRecord {
                 id: id.clone(),
                 repository: repository.clone(),
-                address: named_as.address,
+                address: named_as.address.and_then(crate::address::recorded),
                 kind: kind.clone(),
                 declared,
                 kind_from: Some(from),
@@ -1929,6 +1931,9 @@ impl Engine {
                 }
             }
         };
+        for recipient in &recipients {
+            name_fits(&format!("the recipient {recipient}"), recipient)?;
+        }
         for address in recipients.iter().filter(|name| is_address(name)) {
             let Err(reason) = roles().declared(address) else {
                 continue;

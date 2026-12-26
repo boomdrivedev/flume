@@ -271,6 +271,7 @@ fn place_status() -> PlaceStatus {
                 addressee: Some("east/design".into()),
                 last_words: Some("I need the design".into()),
                 commits: vec![flume_fakes::commit(3)],
+                commit_count: 1,
                 screen: None,
                 made: made(),
                 group: Some(Box::new(GroupHeld {

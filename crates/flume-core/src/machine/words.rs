@@ -12,6 +12,43 @@ use weir_words::{Folder, Held};
 /// The most characters of words an event holds.
 pub const MOST: usize = 8000;
 
+/// The most characters of a name or an address that an event holds.
+pub const MOST_OF_A_NAME: usize = 200;
+
+/// Whether `name` is one that an event holds as it is: one line that opens
+/// with no `/` and has 1 to [`MOST_OF_A_NAME`] characters.
+pub fn fits_a_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('/')
+        && !name.contains(['\r', '\n'])
+        && name.chars().count() <= MOST_OF_A_NAME
+}
+
+/// Refuses `name`, which `what` gives, where no event could hold it.
+pub fn name_fits(what: &str, name: &str) -> Result<(), String> {
+    match fits_a_name(name) {
+        true => Ok(()),
+        false => Err(format!(
+            "{what} is no name that flume's store holds: it is one line of 1 to {MOST_OF_A_NAME} characters that opens with no /"
+        )),
+    }
+}
+
+/// `stem` and `tail` as one name that an event holds, `stem` cut to fit.
+pub(crate) fn name_of(stem: &str, tail: &str) -> String {
+    let most = MOST_OF_A_NAME.saturating_sub(tail.chars().count());
+    stem.chars().take(most).chain(tail.chars()).collect()
+}
+
+/// `name` as an event may hold it: itself where it fits, else its
+/// fingerprint.
+pub(crate) fn name(name: &str) -> String {
+    match fits_a_name(name) {
+        true => name.to_string(),
+        false => super::materials::fingerprint(name),
+    }
+}
+
 /// What stands for a secret in cleaned words.
 const SECRET: &str = "<secret>";
 

@@ -436,7 +436,7 @@ pub(crate) fn decide(
     let number = u32::try_from(held.fixes.len())
         .unwrap_or(u32::MAX)
         .saturating_add(1);
-    let name = format!("{}-{number}", held.place.name);
+    let name = crate::machine::words::name_of(&held.place.name, &format!("-{number}"));
     held.fixes.push(BaseFix {
         number,
         place: place_of(&name),

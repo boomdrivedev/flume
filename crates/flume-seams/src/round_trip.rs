@@ -355,6 +355,7 @@ pub(crate) fn held() -> HeldState {
                 addressee: Some("east/planner".into()),
                 last_words: Some("I could not sign in".into()),
                 commits: vec![Revision::new("c3")],
+                commit_count: 1,
                 screen: Some("Bypass Permissions mode".into()),
                 made: made(),
                 group: Some(Box::new(GroupHeld {

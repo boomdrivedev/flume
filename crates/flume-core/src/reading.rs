@@ -13,6 +13,9 @@ use crate::start::Starts;
 use crate::{Bound, Engine, OWN_WORK_AFTER};
 use flume_seams::*;
 
+/// The most commits that a stage's end holds, the newest of them.
+const COMMITS: usize = 500;
+
 /// The facts of a place read at one head.
 pub(crate) struct Facts {
     pub head: Revision,
@@ -733,9 +736,16 @@ impl Engine {
             .filter(|words| !words.is_empty())
     }
 
+    /// The last words of the start's agent, as its own record holds them.
+    pub(crate) fn last_said(&self, held: &HeldState, start: &StartHeld) -> Option<String> {
+        let folder = self.store.folder(&held.place.id);
+        let agent = self.agent(&start.program)?;
+        self.read_last_words(agent.as_ref(), &folder, start)
+    }
+
     /// What a stuck, lost or never-begun end carries: the agent's last
-    /// words as its own record holds them, the commits on the place's
-    /// branch since the start, for a prompt never begun what the terminal
+    /// words, the newest commits on the place's branch since the start with
+    /// the count of all of them, for a prompt never begun what the terminal
     /// shows of the agent, and a repetition's task group.
     pub(crate) fn read_out(
         &self,
@@ -748,15 +758,16 @@ impl Engine {
             .history
             .head(&place.repository, &place.branch)
             .unwrap_or_else(|| start.start_head.clone());
-        let folder = self.store.folder(&place.id);
+        let mut commits = self
+            .history
+            .commits_since(&place.repository, &head, &start.start_head);
+        let commit_count = u32::try_from(commits.len()).unwrap_or(u32::MAX);
+        commits.truncate(COMMITS);
         StageEnd {
-            commits: self
-                .history
-                .commits_since(&place.repository, &head, &start.start_head),
+            commits,
+            commit_count,
             head: Some(head),
-            last_words: self
-                .agent(&start.program)
-                .and_then(|agent| self.read_last_words(agent.as_ref(), &folder, start)),
+            last_words: self.last_said(held, start),
             screen: never_begun.then(|| self.agent_on(start).screen()).flatten(),
             made: self.stage_made(held, start),
             group: start.group.clone().map(Box::new),

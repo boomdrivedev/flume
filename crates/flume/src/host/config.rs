@@ -145,6 +145,7 @@
 //! a `config.toml` that cannot be read does. flume writes nothing there.
 
 use crate::profiles::kinds::weir::source_fault;
+use flume_core::machine::words::name_fits;
 use flume_seams::{
     read_span, Account, ConfigLayer, ConfigValue, HostConfiguration, HostSource, HostSourceRead,
     KindSessions, KindSettings, LabelFrom, LabelHeld, LocalLayer, NamedBy, PinnedKey, Pool,
@@ -709,7 +710,7 @@ impl HostConfig {
             config.view = view_of(host, "host")?;
             config.terminal_app = text_of(host, "terminal_app", "host")
                 .map_err(|_| "[host] terminal_app is not a name".to_string())?;
-            config.pool = text_of(host, "pool", "host")?;
+            config.pool = name_in(host, "pool", "host")?;
             config.ends_expire = ends_expire_of(host)?;
             config.max_settles = bound_of(host, "max_settles", "host")?
                 .map_or(flume_seams::MAX_SETTLES, |settles| settles as usize);
@@ -1400,6 +1401,17 @@ fn text_of(table: &Table, name: &str, at: &str) -> Result<Option<String>, String
     }
 }
 
+/// [`text_of`] a name that flume's store holds of each start, a session, a
+/// pool or an account; one that it could not hold is refused naming the table
+/// and the key.
+fn name_in(table: &Table, name: &str, at: &str) -> Result<Option<String>, String> {
+    let given = text_of(table, name, at)?;
+    if let Some(given) = &given {
+        name_fits(&format!("[{at}] {name}"), given)?;
+    }
+    Ok(given)
+}
+
 /// The host's multiplexer: `[host] multiplexer`, or `[host] terminal`,
 /// the word written before it and read as it; a `[host]` giving both
 /// refused naming both, and a value that is no name refused naming its
@@ -1759,7 +1771,7 @@ fn kinds_sessions(table: &Table, at: &str) -> Result<BTreeMap<String, KindSessio
                 stages.insert(
                     stage.clone(),
                     StageSession {
-                        session: text_of(table, "session", &at)?,
+                        session: name_in(table, "session", &at)?,
                         unknown: unknown(table, &["session"]),
                     },
                 );
@@ -1768,7 +1780,7 @@ fn kinds_sessions(table: &Table, at: &str) -> Result<BTreeMap<String, KindSessio
         sessions.insert(
             kind.clone(),
             KindSessions {
-                session: text_of(own, "session", &at)?,
+                session: name_in(own, "session", &at)?,
                 stages,
                 unknown: unknown(own, &["session", "stages"]),
             },
@@ -1791,6 +1803,7 @@ fn streams_declared(streams: &Value) -> Result<BTreeMap<String, Stream>, String>
     let mut declared = BTreeMap::new();
     for (name, table) in streams {
         let at = format!("streams.{}", quoted(name));
+        name_fits(&format!("the stream of [{at}]"), name)?;
         let table = table.as_table().ok_or(format!("[{at}] is not a table"))?;
         only(
             table,
@@ -1821,9 +1834,9 @@ fn streams_declared(streams: &Value) -> Result<BTreeMap<String, Stream>, String>
             Stream {
                 agents: bound_of(table, "agents", &at)?,
                 priority,
-                pool: text_of(table, "pool", &at)?,
+                pool: name_in(table, "pool", &at)?,
                 threshold: threshold_of(table, &at)?,
-                session: text_of(table, "session", &at)?,
+                session: name_in(table, "session", &at)?,
                 kinds: kinds_sessions(table, &at)?,
                 labels: shares_of(table, &at)?,
                 multiplexer: text_of(table, "multiplexer", &at)?,
@@ -1852,6 +1865,7 @@ fn pools_declared(pools: &Value) -> Result<BTreeMap<String, Pool>, String> {
     let mut declared = BTreeMap::new();
     for (name, table) in pools {
         let at = format!("pools.{}", quoted(name));
+        name_fits(&format!("the pool of [{at}]"), name)?;
         let table = table.as_table().ok_or(format!("[{at}] is not a table"))?;
         only(table, &["strategy", "threshold", "accounts"], &at, "a pool")?;
         let strategy = match text_of(table, "strategy", &at)?.as_deref() {
@@ -1884,7 +1898,7 @@ fn pools_declared(pools: &Value) -> Result<BTreeMap<String, Pool>, String> {
                 &at,
                 "an account",
             )?;
-            let name = text_of(account, "name", &at)?.ok_or(format!("[{at}] names no name"))?;
+            let name = name_in(account, "name", &at)?.ok_or(format!("[{at}] names no name"))?;
             if accounts.iter().any(|held| held.name == name) {
                 return Err(format!(
                     "[{at}] name {name} names a second account of the pool"
@@ -4526,6 +4540,41 @@ label = "inception"
         assert_eq!(config.repos["/r"]["fix"].every_stage, Settings::default());
         let refused = HostConfig::parse("[streams.work]\nsession = 3\n").unwrap_err();
         assert!(refused.contains("session"), "{refused}");
+    }
+
+    #[test]
+    fn a_name_that_no_store_holds_is_refused_naming_its_table() {
+        // A session, a stream, a pool and an account, each of a name that
+        // an event of a start could not hold.
+        let long = "w".repeat(201);
+        let pool =
+            "strategy = \"fill-first\"\naccounts = [{ name = \"NAME\", program = \"agent\" }]\n";
+        for (text, named) in [
+            (
+                format!("[streams.work]\nsession = {long:?}\n"),
+                "[streams.work] session",
+            ),
+            (
+                "[streams.work.kinds.fix]\nsession = \"/tmp/a\"\n".into(),
+                "[streams.work.kinds.fix] session",
+            ),
+            (format!("[streams.{long}]\nagents = 1\n"), "the stream of"),
+            (
+                "[streams.work]\npool = \"/work\"\n".into(),
+                "[streams.work] pool",
+            ),
+            (format!("[pools.{long}]\n{pool}"), "the pool of"),
+            (
+                format!("[pools.work]\n{}", pool.replace("NAME", &long)),
+                "[pools.work.accounts[0]] name",
+            ),
+        ] {
+            let refused = HostConfig::parse(&text).unwrap_err();
+            assert!(
+                refused.contains(named) && refused.contains("no name"),
+                "{refused}"
+            );
+        }
     }
 
     #[test]

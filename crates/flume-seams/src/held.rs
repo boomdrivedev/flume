@@ -422,6 +422,9 @@ pub fn seconds_of(at: time::OffsetDateTime) -> Seconds {
     u64::try_from(at.unix_timestamp()).unwrap_or(0)
 }
 
+/// What stands for who gave an answer, where the caller named nobody.
+pub const UNNAMED: &str = "a caller that named no recipient";
+
 /// An answer given a decision: its id, `<region>#<n>`, the region whose
 /// state carries the decision, the answer as given, who gave it and when.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -2607,9 +2610,12 @@ pub struct StageEnd {
     /// For a stuck, lost or never-begun end, the agent's last words as
     /// its own record held them.
     pub last_words: Option<String>,
-    /// For a stuck, lost or never-begun end, the commits on the place's
-    /// branch since the start.
+    /// For a stuck, lost or never-begun end, the newest 500 commits on the
+    /// place's branch since the start, the newest first.
     pub commits: Vec<Revision>,
+    /// How many there are of them in all.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub commit_count: u32,
     /// For a never-begun end, what the terminal showed of the agent.
     pub screen: Option<String>,
     /// What the stage's run recorded it made since the start, each line

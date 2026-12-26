@@ -452,20 +452,22 @@ fn stage_held(name: &str) -> StageHeld {
     }
 }
 
-fn counted(of: &v10::CountedOrNoneInner) -> Counted {
+fn counted(files: Files, of: &v10::CountedOrNoneInner) -> Counted {
     Counted {
         start: count(*of.run_number),
         at: at(&of.started_at),
-        head: revision(&of.branch_head),
+        head: revision(of.branch_head.as_deref().unwrap_or_default()),
         made_from: size(*of.recorded_item_count),
-        boom: of.boom_entry.map(boom_entry),
+        boom: boom_entry(files, &of.boom_entry, &of.boom_entry_unread_reason),
     }
 }
 
-fn boom_entry(entry: i64) -> BoomEntry {
-    BoomEntry::Read {
+/// Boom's entry as an event says it: the one read, or why none was.
+fn boom_entry(files: Files, entry: &v10::IntOrNone, unread: &v10::TextOrNone) -> Option<BoomEntry> {
+    let read = entry.map(|entry| BoomEntry::Read {
         entry: u64::try_from(entry).unwrap_or_default(),
-    }
+    });
+    read.or_else(|| text_of(files, unread).map(|reason| BoomEntry::Unread { reason }))
 }
 
 /// The trace that a span of the place is in begins with its launch. A span's
@@ -911,7 +913,7 @@ impl PlaceState {
                         id: of.answer_id.to_string(),
                         region: of.region.to_string(),
                         answer: of.answer.to_string(),
-                        by: of.answered_by.0.clone().unwrap_or_default(),
+                        by: of.answered_by.0.clone().unwrap_or(UNNAMED.to_string()),
                         at: at(&of.at),
                     });
                 }
@@ -1837,7 +1839,10 @@ impl PlaceState {
         });
         self.held.current = Some(index);
         let stage = &mut self.held.stages[index];
-        stage.counts = of.deliverable_baseline.as_ref().map(counted);
+        stage.counts = of
+            .deliverable_baseline
+            .as_ref()
+            .map(|of| counted(files, of));
         put(stage, StageState::WaitingForRoom, began);
         // A stage that waits already waits since then.
         stage.wait_recorded = stage.since;
@@ -1994,9 +1999,9 @@ impl PlaceState {
                     round.unread = words;
                     if of.unanswered_claim_count.is_some() {
                         round.waiting = of
-                            .queue_entries
+                            .unanswered_claims
                             .iter()
-                            .map(|entry| entry.id.to_string())
+                            .map(ToString::to_string)
                             .collect();
                     }
                 }
@@ -2113,16 +2118,22 @@ impl PlaceState {
                 .unwrap_or(AccountFrom::Strategy),
             pool_from: file.pool_from,
         });
-        let counts = of.deliverable_baseline.as_ref().map(counted);
+        let counts = of
+            .deliverable_baseline
+            .as_ref()
+            .map(|of| counted(files, of));
         let head = revision(of.branch_head.as_deref().unwrap_or_default());
         self.held.current = Some(index);
         self.repository.clone_from(&file.repository);
+        let boom = file
+            .boom
+            .or_else(|| boom_entry(files, &of.boom_entry, &of.boom_entry_unread_reason));
         let own = Counted {
             start: n,
             at: began,
             head: head.clone(),
             made_from: size(*of.recorded_item_count),
-            boom: file.boom.clone(),
+            boom: boom.clone(),
         };
         let identity = Identity {
             repository: self.repository.clone(),
@@ -2220,7 +2231,7 @@ impl PlaceState {
             resumes: vec![],
             handing: None,
             counts,
-            boom: file.boom,
+            boom,
             asked: None,
             span: Some(span_id(&run_id)),
             asking_since: None,
@@ -2287,6 +2298,7 @@ impl PlaceState {
                 .iter()
                 .map(|commit| revision(commit))
                 .collect(),
+            commit_count: count(*of.undelivered_commit_count),
             screen: None,
             made: read(files, &of.recorded_items_file.0).unwrap_or_default(),
             group: of.group.as_ref().and(group).map(Box::new),
@@ -2471,9 +2483,9 @@ impl PlaceState {
         };
         let asked = of.deliverable_baseline.as_ref().map(|from| Ask {
             at: at(&from.started_at),
-            head: revision(&from.branch_head),
+            head: revision(from.branch_head.as_deref().unwrap_or_default()),
             made_from: size(*from.recorded_item_count),
-            boom: from.boom_entry.map(boom_entry),
+            boom: boom_entry(files, &from.boom_entry, &from.boom_entry_unread_reason),
         });
         self.question_answered(&of.question_id);
         let Some(run) = self.runs.get(&*of.run_id).copied() else {
@@ -2554,6 +2566,14 @@ impl PlaceState {
     }
 
     fn submission_ended(&mut self, of: &v10::SubmissionEnded, files: Files) -> Seconds {
+        let submit = count(*of.submission_number);
+        // One of which the merge queue holds no record any more goes, and is
+        // told to nobody.
+        if matches!(of.outcome, v10::Verdict::NoRecord) {
+            let earlier = &mut self.held.submission.earlier;
+            earlier.retain(|one| one.submit != submit);
+            return at(&of.at);
+        }
         let read = verdict(
             files,
             &Ending {
@@ -2565,7 +2585,6 @@ impl PlaceState {
                 branch_removed: *of.branch_removed,
             },
         );
-        let submit = count(*of.submission_number);
         let submission = &mut self.held.submission;
         let earlier = submission.earlier.iter().any(|one| one.submit == submit);
         if earlier || submit != submission.submits {
@@ -2909,3 +2928,7 @@ fn unread_kind(of: &v10::PlaceLaunched) -> Kind {
         ..Kind::default()
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/forms.rs"]
+mod tests;

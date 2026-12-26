@@ -18,6 +18,7 @@
 //! held with its words and never launched again.
 
 use crate::joined::Read;
+use crate::machine::words;
 use crate::{DriveNotesStatus, Engine, NotesLaunchStatus, NotesReadStatus, Step};
 use flume_seams::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -40,7 +41,7 @@ fn notes_key(drive: &str) -> HostKey {
 /// none where it names no origin, its
 /// repository binds no claims profile, or it holds no kind's source.
 /// `now` is when it was launched where its trace gives no time.
-fn origin_kept(held: &HeldState, now: Seconds) -> Option<(String, OriginKept)> {
+pub(crate) fn origin_kept(held: &HeldState, now: Seconds) -> Option<(String, OriginKept)> {
     let place = &held.place;
     let origin = place.claims_origin.clone()?;
     let profile = place.binding.claims.clone()?;
@@ -64,7 +65,7 @@ fn origin_kept(held: &HeldState, now: Seconds) -> Option<(String, OriginKept)> {
         priority: held.priority,
         recipients: place.recipients.clone(),
         intent: match &place.intent {
-            IntentKey::Launch { name, .. } => Some(name.clone()),
+            IntentKey::Launch { name, .. } => Some(words::name(name)),
             IntentKey::Base { .. } => None,
         },
         launched_at: held.trace.as_ref().map_or(now, |trace| trace.from),
@@ -78,7 +79,12 @@ fn origin_kept(held: &HeldState, now: Seconds) -> Option<(String, OriginKept)> {
 /// the notes keep under `profile`, with that origin's notes in the order
 /// written, and none already owed or refused. A note on a version of no
 /// origin, or of one not kept, launches nothing.
-fn owed_by(notes: &DriveNotes, profile: &str, sends: &[NotesSent], from: u64) -> Vec<NotesLaunch> {
+pub(crate) fn owed_by(
+    notes: &DriveNotes,
+    profile: &str,
+    sends: &[NotesSent],
+    from: u64,
+) -> Vec<NotesLaunch> {
     let mut owed: Vec<NotesLaunch> = vec![];
     for sent in sends.iter().filter(|sent| sent.entry > from) {
         let mut groups: Vec<(&str, Vec<SentNote>)> = vec![];
@@ -108,7 +114,7 @@ fn owed_by(notes: &DriveNotes, profile: &str, sends: &[NotesSent], from: u64) ->
                 person: sent.person.clone(),
                 at: sent.at,
                 origin: origin.to_string(),
-                name: format!("{}-notes-{}", kept.stem, sent.entry),
+                name: words::name_of(&kept.stem, &format!("-notes-{}", sent.entry)),
                 notes: noted,
                 refused: None,
             });

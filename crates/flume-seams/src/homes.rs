@@ -204,6 +204,7 @@ pub const HOMES: &[Fact] = &[
     row(142, "StageEnd", "needs", Home::Drive, "StageEnded.stop_short_reason", "2"),
     row(143, "StageEnd", "addressee", Home::Drive, "StageEnded.addressee", "2"),
     row(144, "StageEnd", "commits", Home::Drive, "StageEnded.undelivered_commits", "2"),
+    row(342, "StageEnd", "commit_count", Home::Drive, "StageEnded.undelivered_commit_count", "2"),
     row(145, "StageEnd", "group", Home::Drive, "StageEnded.group", "2"),
     row(146, "StageEnd", "report", Home::Material, "StageEnded.report_file", "2"),
     row(147, "StageEnd", "last_words", Home::Material, "StageEnded.last_words_file", "2"),

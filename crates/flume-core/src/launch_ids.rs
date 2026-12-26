@@ -157,7 +157,10 @@ impl Engine {
         let place = held.map(|held| &held.place);
         let repository = match place {
             Some(place) => place.repository == launch.repository,
-            None => stands.repository == self.repository_name(&launch.repository).address,
+            None => {
+                let named = self.repository_name(&launch.repository).address;
+                stands.repository == named.and_then(crate::address::recorded)
+            }
         };
         let name = place.map_or(&stands.name, |place| &place.name);
         let same = [

@@ -1405,18 +1405,18 @@ fn act(
             let key = key_of(answers)?;
             let (core, answer) = if flume_core::message::names_an_address(target) {
                 let core = build()?;
-                let answering = answering(&core, env, key);
+                let answering = answering(&core, env, key)?;
                 let answer = core.message_address(target, words, &answering);
                 (core, answer)
             } else if flume_seams::place_of(target).is_some() {
                 let core = build()?;
-                let answering = answering(&core, env, key);
+                let answering = answering(&core, env, key)?;
                 let answer = core.message_agent(target, words, &answering);
                 (core, answer)
             } else {
                 let place = named(target)?;
                 let core = build()?;
-                let answering = answering(&core, env, key);
+                let answering = answering(&core, env, key)?;
                 let answer = core.message_answering(&place, words, &answering);
                 (core, answer)
             };
@@ -1430,8 +1430,9 @@ fn act(
         } => {
             let place = named(place)?;
             let core = build()?;
-            let by = recipient_of(&core, env, &None)
-                .unwrap_or_else(|_| "a caller that named no recipient".into());
+            let by = answering(&core, env, None)?
+                .by
+                .unwrap_or_else(|| flume_seams::UNNAMED.into());
             core.answer_decision(&place, region, answer, &by)
         }
         Command::Stop(forced) => build_for(forced, &named, build, Engine::stop)?,
@@ -1463,7 +1464,7 @@ fn act(
             };
             let key = key_of(answers)?;
             let core = build()?;
-            let answering = answering(&core, env, key);
+            let answering = answering(&core, env, key)?;
             core.retry_answering(&place, target, words.clone(), *force, &answering)
         }
         Command::Tidy { place } => {
@@ -1652,6 +1653,13 @@ fn wait(
     }
 }
 
+/// The place that the command runs in, as `$FLUME_PLACE` names it.
+fn here(env: &Env<'_>) -> Option<PlaceId> {
+    env(PLACE)
+        .filter(|place| !place.is_empty())
+        .map(PlaceId::new)
+}
+
 /// The recipient named, else the one the core reads for a command that
 /// names none: `$FLUME_RECIPIENT`, the address of the role's run
 /// `$FLUME_PLACE` names, the address the standing agent the command runs
@@ -1660,12 +1668,11 @@ fn wait(
 /// (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
 fn recipient_of(core: &Engine, env: &Env<'_>, named: &Option<String>) -> Result<String, String> {
     if let Some(named) = named {
-        return core.addressed(named);
+        let named = core.addressed(named)?;
+        flume_core::machine::words::name_fits("--recipient", &named)?;
+        return Ok(named);
     }
-    let here = env(PLACE)
-        .filter(|place| !place.is_empty())
-        .map(PlaceId::new);
-    core.recipient(here.as_ref())?.ok_or_else(|| {
+    core.recipient(here(env).as_ref())?.ok_or_else(|| {
         format!("no recipient is named: name one with --recipient or ${}, or run in a terminal's session, a role's run or a standing agent's pane", crate::host::RECIPIENT)
     })
 }
@@ -1673,15 +1680,16 @@ fn recipient_of(core: &Engine, env: &Env<'_>, named: &Option<String>) -> Result<
 /// What a retry's or a message's answer names beside its words: the key of
 /// the stop-short it answers, where `--answers` gives one, and who gives
 /// it, the recipient the command acts as where it names none, recorded on
-/// the stop-short it answers; none where no recipient is read or the
-/// reading is refused, so a retry or a message is never refused for its
-/// giver.
-fn answering(core: &Engine, env: &Env<'_>, key: Option<EndKey>) -> Answering {
-    Answering {
+/// the stop-short it answers, by a name that its event can hold; none where
+/// no recipient is read or the reading is refused, so a retry or a message
+/// is refused for its giver only where `$FLUME_RECIPIENT` fits no event
+/// ([`Engine::giver`]).
+fn answering(core: &Engine, env: &Env<'_>, key: Option<EndKey>) -> Result<Answering, String> {
+    Ok(Answering {
         key,
-        by: recipient_of(core, env, &None).ok(),
+        by: core.giver(here(env).as_ref())?,
         made: None,
-    }
+    })
 }
 
 /// The key `--answers` gives, read from its token alone, refused naming

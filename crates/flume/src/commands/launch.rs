@@ -92,7 +92,10 @@ pub fn agent(
         }
         "instructions" => settings.instructions = text,
         "beside" => settings.beside = text,
-        "session" => settings.session = text,
+        "session" => {
+            flume_core::machine::words::name_fits(&format!("--agent {given}: the session"), value)?;
+            settings.session = text;
+        }
         "mode" => {
             let word = ModeSetting::from_word(value).map_err(|reason| {
                 format!(

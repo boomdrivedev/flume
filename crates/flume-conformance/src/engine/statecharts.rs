@@ -109,6 +109,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_answer_ends_each_agent_first,
         },
         Scenario {
+            name: "statechart: an answer that the decision does not offer is refused naming those that it takes, and ends no agent; one that it offers is taken at the time that the last agent ended",
+            cites: &["31", "51", "176"],
+            run: an_answer_not_offered_ends_no_agent,
+        },
+        Scenario {
             name: "statechart: a retry naming a session that waits for room ends its wait, its one fresh run waiting anew with the retry's words alone, and once room frees one agent opens with them",
             cites: &["30", "49", "70", "175"],
             run: a_retry_of_a_waiting_session,
@@ -1632,6 +1637,61 @@ fn an_answer_ends_each_agent_first(_: &()) -> Outcome {
         live_sessions(&world, &id),
         vec!["main.work#2/1".to_string()],
         "the agents that run once the answer is applied"
+    );
+    Ok(())
+}
+
+/// `decide`'s stage stopped, its agent quiet: an answer of two lines, which
+/// the decision does not offer, ends no agent and records nothing. The one
+/// that it offers ends the agent, which takes a while, and is recorded after
+/// that.
+fn an_answer_not_offered_ends_no_agent(_: &()) -> Outcome {
+    let world = World::new();
+    world.kinds.set_kinds(REPOSITORY, vec![decide()]);
+    launched(&world.engine.launch(&launch("decide", "a", None)))?;
+    let id = World::id("decide", "a");
+    world.settle(&id);
+    let first = World::identity("decide", "a", "main.work#1/1", 1);
+    stops_short(
+        &world,
+        ("decide", "a"),
+        "main.work#1/1",
+        "Stuck.",
+        StopKind::FoundWork,
+    )?;
+    world.terminal.set_state(&first, AgentState::Working);
+    settles(&world, &id, 2);
+    world.terminal.set_state(&first, AgentState::Waiting);
+    // So an answer settles nothing first, and it alone ends the agent.
+    world.keep_watch();
+    let given = |answer: &str| world.engine.answer_decision(&id, "main", answer, "planner");
+    let reason = refused(&given("retry\nand read the parser first"))?;
+    ensure!(
+        reason.contains("takes retry"),
+        "the refusal names not the answer that the decision takes: {reason}"
+    );
+    ensure_eq!(
+        live_sessions(&world, &id),
+        vec!["main.work#1/1".to_string()],
+        "the agents that run after an answer that is not offered"
+    );
+    let host = world.host.clone();
+    world.store.before_next_write(move || host.advance(7));
+    let answer = given("retry");
+    ensure!(
+        answer.refusal().is_none(),
+        "the answer was refused: {answer:?}"
+    );
+    ensure!(
+        live_sessions(&world, &id).is_empty(),
+        "an agent runs once the answer is taken"
+    );
+    let chart = world.held(&id).and_then(|held| held.chart);
+    let answers = chart.ok_or("the place holds no statechart")?.answers;
+    ensure_eq!(
+        answers.iter().map(|given| given.at).collect::<Vec<_>>(),
+        vec![world.host.now()],
+        "when the answer was given"
     );
     Ok(())
 }

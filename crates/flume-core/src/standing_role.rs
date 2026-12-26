@@ -143,7 +143,10 @@ impl Engine {
                     .map_err(|reason| unread(format!("could not be read: {reason}")))?;
                 Ok(CheckoutHeld {
                     repository: repository.clone(),
-                    address: self.repository_name(repository).address,
+                    address: self
+                        .repository_name(repository)
+                        .address
+                        .and_then(crate::address::recorded),
                     folder: checkout_folder(repository),
                     base,
                     binding,
