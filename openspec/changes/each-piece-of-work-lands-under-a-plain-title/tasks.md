@@ -8,6 +8,7 @@ Each task names the narrowest check that shows it done; `<base>` is the branch t
 - [x] 1.2 `Engine::resolve_launch` refuses a title that is no line (design 2). A new file `titles.rs` of `crates/flume-conformance/src/engine/`, listed with the engine's scenarios, holds the two scenarios of `launching`'s "A launch may carry a title". A new test `titles_are_kept_and_submitted` in `tests/conformance/engine.rs` runs that file's scenarios alone. Check: `sluice exec <base> -- moon run conformance:test-files -- --test conformance titles_are_kept_and_submitted`.
 - [x] 1.3 `Kind` holds `lands_as`, and the kinds profile gives it for both formats (design 3). `a_kind_kept_with_no_type_reads` is in `crates/flume-seams/src/round_trip.rs`. Check: `sluice exec <base> -- moon run seams:test-files -- a_kind_kept_with_no_type_reads`.
 - [x] 1.4 `a_kind_gives_what_it_lands_as` in the kinds profile's `mod.rs` holds the scenario "Both formats, given and left out". Check: `sluice exec <base> -- moon run flume:test-files -- a_kind_gives_what_it_lands_as`.
+- [x] 1.5 The branch holds `bolt/flume-next` at `eb641c6`, whose change@14 gives `lands_as`: the spec of `kinds-profile` keeps the base's requirements on change@14, this change's requirement archives after them, and `flumes_own_change_lands_as_feat` in `crates/flume/tests/profiles/built_in.rs` holds that the kinds profile gives `feat` for change@14 and nothing for flume's other kinds. Check: `sluice exec <base> -- moon run flume:test-files -- flumes_own_change_lands_as_feat`.
 
 ## 2. The subject and the submit
 

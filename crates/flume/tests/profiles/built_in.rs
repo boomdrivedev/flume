@@ -566,7 +566,7 @@ fn flumes_own_change_lands_as_feat() {
     // what a version holds never changes
     // (flume-lands-a-place-under-its-title-and-its-kinds-type,
     // a-kinds-content-matches-its-locks-hash-at-each-launch). Each
-    // declaration is read as TOML, since the seam carries no such key.
+    // declaration is read as TOML, and the kinds profile gives the same.
     let own_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/profiles/kinds/weir/own");
     let mut gives = vec![];
     let mut read = 0;
@@ -602,6 +602,16 @@ fn flumes_own_change_lands_as_feat() {
             Some(true)
         )],
         "the versions that name their landing's type"
+    );
+    let given: Vec<_> = Weir
+        .flumes_own()
+        .into_iter()
+        .filter_map(|own| Some((own.identity.to_string(), own.kind.lands_as?)))
+        .collect();
+    assert_eq!(
+        given,
+        [("flume/change@14".to_string(), "feat".to_string())],
+        "the types that the kinds profile gives"
     );
 }
 
