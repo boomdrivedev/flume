@@ -1079,6 +1079,7 @@ fn run_in(
         return answered(&attach_host(cloud, code, *new_key), cli.json);
     }
     if let Command::Host { every, .. } = &cli.command {
+        crate::telemetry::forget_callers_exporter();
         let hosted = read_span(every)
             .and_then(|bound| match bound {
                 0 => Err(format!(

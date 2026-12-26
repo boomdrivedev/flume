@@ -220,11 +220,28 @@ pub fn held(table: Option<&TelemetryTable>) -> Arc<Held> {
     .clone()
 }
 
+/// Takes every `OTEL_EXPORTER_OTLP_*` out of this process's environment, so
+/// no caller's collector, header or timeout reaches an exporter. A command
+/// does it as it ends, so a program that it becomes keeps them. `flume host`
+/// does it before it starts a thread, since another thread may read the
+/// environment as it changes, and it finds none later
+/// (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
+pub fn forget_callers_exporter() {
+    let named =
+        |name: &std::ffi::OsString| name.to_string_lossy().starts_with("OTEL_EXPORTER_OTLP_");
+    let names: Vec<_> = std::env::vars_os()
+        .map(|(name, _)| name)
+        .filter(named)
+        .collect();
+    for name in names {
+        std::env::remove_var(name);
+    }
+}
+
 /// Sends what the command's telemetry holds, once, after its answer was
-/// written: every `OTEL_EXPORTER_OTLP_*` taken out of this process's
-/// environment first, so no caller's collector, header or timeout reaches
-/// an exporter; through [`client`], so no caller's proxy reaches one
-/// either; each signal within what remains of [`BOUND`]; a failure silent
+/// written: to the host's collector alone, the caller's own exporter
+/// forgotten first ([`forget_callers_exporter`]); through [`client`], so no
+/// caller's proxy reaches one either; each signal within what remains of [`BOUND`]; a failure silent
 /// and nothing kept
 /// (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
 pub fn finish() {
@@ -240,11 +257,7 @@ pub fn finish() {
         return;
     }
     let deadline = Instant::now() + BOUND;
-    for (name, _) in std::env::vars_os() {
-        if name.to_string_lossy().starts_with("OTEL_EXPORTER_OTLP_") {
-            std::env::remove_var(name);
-        }
-    }
+    forget_callers_exporter();
     use opentelemetry_otlp::{
         LogExporter as OtlpLogs, MetricExporter, Protocol, SpanExporter as OtlpSpans,
         WithExportConfig, WithHttpConfig,
