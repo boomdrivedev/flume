@@ -151,9 +151,13 @@ impl Standing {
 
     /// Whether whoever asked for `act` still does it: this run of flume host
     /// began it, and its time is not over. A removal is the settle's own,
-    /// which holds the place's settle.
+    /// which holds the place's settle. A setup runs until its end is on
+    /// record, whatever the clock says: its own bound pauses while the
+    /// computer sleeps, and the clock does not.
     pub(super) fn runs(&self, act: &OpenAct) -> bool {
-        act.kind != REMOVAL && self.begun.contains(&act.id) && !self.past(act)
+        act.kind != REMOVAL
+            && self.begun.contains(&act.id)
+            && (act.kind == super::setup::SETUP || !self.past(act))
     }
 
     fn past(&self, act: &OpenAct) -> bool {

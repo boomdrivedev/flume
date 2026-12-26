@@ -25,6 +25,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_settle_beside_a_retrys_setup,
         },
         Scenario {
+            name: "stops: a retry's setup that still runs once the computer slept past its limit is not begun again, and a drop removes nothing beside it",
+            cites: &["77"],
+            run: a_setup_across_a_sleep,
+        },
+        Scenario {
             name: "stops: a retry of a later stage of a place whose setup failed sets the place up before it starts",
             cites: &["77"],
             run: a_retry_of_a_later_stage,
@@ -337,6 +342,23 @@ fn a_settle_beside_a_retrys_setup(_: &()) -> Outcome {
     ensure!(refused.contains(RUNS), "the second retry: {refused}");
     ensure_eq!(setups(&world, &id), 2, "the setups of the place");
     ensure_eq!(opened, 1, "the agents opened");
+    Ok(())
+}
+
+fn a_setup_across_a_sleep(_: &()) -> Outcome {
+    let world = World::new();
+    let id = waits_on_setup(&world)?;
+    let mut second = None;
+    let (_, opened) = beside_a_setup(&world, &id, "construct", |world| {
+        world.host.advance(2 * 60 * 60);
+        second = Some(world.engine().retry(&id, construct(), None, false));
+        world.engine().drop_place(&id, true);
+        second = second.take().filter(|_| world.place.exists(&id.0));
+    })?;
+    let second = second.ok_or("the worktree went while its setup ran")?;
+    let refused = second.refusal().ok_or("the second retry was taken")?;
+    ensure!(refused.contains(RUNS), "the second retry: {refused}");
+    ensure_eq!(opened, 0, "the agents opened in a place that was dropped");
     Ok(())
 }
 
