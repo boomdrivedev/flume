@@ -20,6 +20,7 @@
 use crate::joined::Read;
 use crate::machine::words;
 use crate::{DriveNotesStatus, Engine, NotesLaunchStatus, NotesReadStatus, Step};
+use flume_seams::limits::PlaceName;
 use flume_seams::*;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -73,6 +74,14 @@ pub(crate) fn origin_kept(held: &HeldState, now: Seconds) -> Option<(String, Ori
     Some((origin, kept))
 }
 
+/// The name of the place launched for the notes of the send `entry` on what
+/// `kept` holds, made once here and found by it. A kind that leaves no room
+/// for one keeps the whole, and its launch is refused by the name.
+fn notes_name(kept: &OriginKept, entry: u64) -> String {
+    let whole = format!("{}-notes-{entry}", kept.stem);
+    PlaceName::made(&kept.kind, &whole).map_or(whole, |name| name.as_str().to_string())
+}
+
 /// Each launch a read of the sends owes on a drive whose notes are
 /// `notes`, through the claims profile `profile`: for each send after
 /// `from`, the oldest first, one for each origin its notes are on that
@@ -114,7 +123,7 @@ pub(crate) fn owed_by(
                 person: sent.person.clone(),
                 at: sent.at,
                 origin: origin.to_string(),
-                name: words::name_of(&kept.stem, &format!("-notes-{}", sent.entry)),
+                name: notes_name(kept, sent.entry),
                 notes: noted,
                 refused: None,
             });

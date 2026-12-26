@@ -5,99 +5,40 @@
 //! words always pass that check
 //! (each-event-of-a-place-holds-its-own-facts).
 
+pub use flume_seams::limits::Known;
+use flume_seams::limits::{KeptWords, Name};
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use weir_words::{Folder, Held};
+use weir_words::Held;
 
-/// The most characters of words an event holds.
-pub const MOST: usize = 8000;
-
-/// The most characters of a name or an address that an event holds.
-pub const MOST_OF_A_NAME: usize = 200;
-
-/// Whether `name` is one that an event holds as it is: one line that opens
-/// with no `/` and has 1 to [`MOST_OF_A_NAME`] characters.
-pub fn fits_a_name(name: &str) -> bool {
-    !name.is_empty()
-        && !name.starts_with('/')
-        && !name.contains(['\r', '\n'])
-        && name.chars().count() <= MOST_OF_A_NAME
-}
-
-/// Refuses `name`, which `what` gives, where no event could hold it.
-pub fn name_fits(what: &str, name: &str) -> Result<(), String> {
-    match fits_a_name(name) {
-        true => Ok(()),
-        false => Err(format!(
-            "{what} is no name that flume's store holds: it is one line of 1 to {MOST_OF_A_NAME} characters that opens with no /"
-        )),
-    }
-}
-
-/// `stem` and `tail` as one name that an event holds, `stem` cut to fit.
-pub(crate) fn name_of(stem: &str, tail: &str) -> String {
-    let most = MOST_OF_A_NAME.saturating_sub(tail.chars().count());
-    stem.chars().take(most).chain(tail.chars()).collect()
-}
-
-/// `name` as an event may hold it: itself where it fits, else its
-/// fingerprint.
+/// `name` of a tool's as an event holds it ([`Name::told`]).
 pub(crate) fn name(name: &str) -> String {
-    match fits_a_name(name) {
-        true => name.to_string(),
-        false => super::materials::fingerprint(name),
-    }
+    Name::told(name).to_string()
 }
 
 /// What stands for a secret in cleaned words.
 const SECRET: &str = "<secret>";
 
-/// The folders of a place that its words can name, and the secrets that
-/// none may hold.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Known {
-    pub place: Option<String>,
-    pub repository: Option<String>,
-    pub home: Option<String>,
-    /// Each live start's secret.
-    pub secrets: Vec<String>,
-}
-
 /// Words made fit for an event.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cleaned {
-    /// The words, with what stands for each path and secret, at most
-    /// [`MOST`] characters.
+    /// The words, with what stands for each path and secret, and with how
+    /// much was left out where they are longer than an event holds.
     pub words: String,
     /// Whether the event's words are not all that was said, so that the
     /// whole text must be kept.
     pub differs: bool,
 }
 
-/// `words` with each path of the computer and each secret replaced, and cut
-/// at [`MOST`] characters. No beginning of what weir cleaned holds a path or
-/// a secret, so the cut words pass a store's check too.
+/// `words` as an event holds them ([`KeptWords::of`]), none where they are
+/// empty.
 pub fn clean(words: &str, known: &Known) -> Cleaned {
-    let folders: Vec<(&str, Folder)> = [
-        (&known.place, Folder::Place),
-        (&known.repository, Folder::Repository),
-        (&known.home, Folder::Home),
-    ]
-    .into_iter()
-    .filter_map(|(folder, stands)| Some((folder.as_deref()?, stands)))
-    .collect();
-    let secrets: Vec<&str> = known.secrets.iter().map(String::as_str).collect();
-    let known = weir_words::Known {
-        folders: &folders,
-        secrets: &secrets,
-    };
-    let mut clean = weir_words::clean(words, &known).words;
-    if let Some((end, _)) = clean.char_indices().nth(MOST) {
-        clean.truncate(end);
-    }
+    let kept = KeptWords::of(words, known);
     Cleaned {
-        differs: clean != words,
-        words: clean,
+        words: kept
+            .as_ref()
+            .map_or(String::new(), |kept| kept.shown().as_str().to_string()),
+        differs: kept.is_some_and(|kept| kept.file().is_some()),
     }
 }
 

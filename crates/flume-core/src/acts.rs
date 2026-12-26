@@ -1149,7 +1149,7 @@ impl Engine {
         let finish = CallerAsk::Finish {
             stage: index,
             words: None,
-            by: self.giver(None).ok().flatten(),
+            by: self.giver(None),
             forced: force,
         };
         if let Err(why) = self.ask_or_why(place, CallerAsked { ask: finish }) {

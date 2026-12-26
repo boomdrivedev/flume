@@ -221,11 +221,12 @@ fn the_question_of_a_stage_that_its_kind_has_wait_says_so() {
         asked[0].words.as_deref(),
         Some("waiting for a retry: its kind has code wait for its caller")
     );
-    // Words past the schema's bound are cut at it.
-    let long = waiting(Waits::Unready, Some(&"w".repeat(9000)));
-    let words = questions(&long)[0].words.clone().expect("its words");
-    assert_eq!(words.chars().count(), 8000);
-    assert!(words.starts_with("not ready: w"), "{words}");
+    // Long words are whole here, since a cut before they are cleaned could
+    // hide a secret. The writer of the event cleans them and then cuts them.
+    let long = "w".repeat(9000);
+    let words = questions(&waiting(Waits::Unready, Some(&long)));
+    let words = words[0].words.as_deref();
+    assert_eq!(words, Some(format!("not ready: {long}").as_str()));
     // The line gives the reason the same word.
     assert_eq!(crate::wait_word(Waits::KindWaits), "waiting for a retry");
 }

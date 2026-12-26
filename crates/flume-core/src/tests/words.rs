@@ -3,6 +3,9 @@
 use super::*;
 use proptest::prelude::*;
 
+/// The most characters of words an event holds.
+const MOST: usize = 8000;
+
 const SECRET_OF_A_START: &str = "start-secret-7f3a";
 
 /// A made-up token of a known form.
@@ -76,7 +79,8 @@ fn what_is_no_host_path_stays() {
 fn words_over_the_most_are_cut_and_say_so() {
     let long = "é".repeat(MOST + 1);
     let cleaned = clean(&long, &known());
-    assert_eq!(cleaned.words.chars().count(), MOST);
+    assert!(cleaned.words.chars().count() <= MOST);
+    assert!(cleaned.words.ends_with(" characters left out]"));
     assert!(cleaned.differs);
     assert!(!clean(&"é".repeat(MOST), &known()).differs);
 }

@@ -10,7 +10,7 @@
 use super::files::{Declaration, Passed, ResumeFile, StartFile};
 use super::materials::{fingerprint, Material, Text};
 use super::state::{spelled, Look, PlaceState, Reads, Work};
-use super::words::{clean, fits_a_name, holds_secret, name, Known, MOST_OF_A_NAME};
+use super::words::{clean, holds_secret, name, Known};
 use flume_events::{host, v10, Event};
 use flume_seams::*;
 use serde::Serialize;
@@ -50,7 +50,7 @@ pub struct Turn<'a> {
 /// A check as a blocked branch names it: one line, which may open with a `/`.
 fn check_name(check: &str) -> String {
     let rest = check.trim_start_matches('/');
-    match fits_a_name(rest) && check.chars().count() <= MOST_OF_A_NAME {
+    match name(rest) == rest && check.chars().count() <= 200 {
         true => check.to_string(),
         false => name(check),
     }

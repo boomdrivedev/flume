@@ -248,10 +248,6 @@ pub fn decision_questions(
     questions
 }
 
-/// The most characters that a question's words hold.
-/// The schema sets this limit.
-pub(crate) const WORDS: usize = 8000;
-
 /// A wait's reason as status's JSON writes it: `lost`, `kind_waits` and the
 /// others.
 fn why_word(why: Waits) -> String {
@@ -279,14 +275,14 @@ pub fn wait_key(on: &WaitingOn) -> Option<String> {
 
 /// The words of the question of the wait `on`. They are the word that the
 /// place's line gives the reason, then `: ` and the wait's own words, if
-/// any. They are cut at the limit that the schema allows.
+/// any. They are whole: the event that holds them is given them cleaned and
+/// cut, in that order.
 pub fn wait_words(on: &WaitingOn) -> String {
     let word = crate::line::wait_word(on.why);
-    let words = match on.words.as_deref().filter(|words| !words.is_empty()) {
+    match on.words.as_deref().filter(|words| !words.is_empty()) {
         Some(own) => format!("{word}: {own}"),
         None => word.to_string(),
-    };
-    words.chars().take(WORDS).collect()
+    }
 }
 
 /// The question of the wait `on` of the place `place`, a wait that is

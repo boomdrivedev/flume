@@ -201,6 +201,7 @@ use crate::git::Reader;
 use crate::line::{Bounds, Until};
 use crate::shell;
 use crate::version::Version;
+use flume_seams::limits::{Branch, EntryId, List};
 use flume_seams::{
     BaseLives, BaseRevision, BranchClosed, BranchHold, BranchOpened, Confirmed, Contester,
     CopiesRead, Forecast, Inbox, LandsOn, LastRead, MergeQueue, Owed, PassedOver, PlaceRef,
@@ -861,7 +862,10 @@ fn forecast_of(
                 .filter_map(Value::as_str)
                 .map(str::to_string)
                 .collect();
-            let entries = contesters(conflict);
+            let entries = match contesters(conflict) {
+                Ok(entries) => entries,
+                Err(reason) => return Forecast::CouldNotRead { reason },
+            };
             let with: Vec<String> = entries.iter().map(Contester::named).collect();
             let met = if with.is_empty() {
                 base.to_string()
@@ -943,7 +947,11 @@ fn newest_read(branch: &str, newest: Option<Value>, status: &Value) -> Submissio
     let Some(record) = newest else {
         return SubmissionRead::None;
     };
-    match (id(&record), state(&record)) {
+    let found = id(&record);
+    if let Some(Err(reason)) = found.as_ref().map(|id| EntryId::id("sluice", id)) {
+        return SubmissionRead::CouldNotRead { reason };
+    }
+    match (found, state(&record)) {
         (Some(id), Ok(state)) => SubmissionRead::Found {
             submission: Submission {
                 branch_hold: hold_of(status, &id).filter(|_| state == SubmissionState::Waiting),
@@ -1130,22 +1138,24 @@ fn contested(record: &Value) -> Vec<String> {
 /// itself. A record, a forecast and a submit's decided answer read them
 /// alike
 /// (a-conflict-names-what-is-contested-and-every-entry-it-is-contested-with).
-fn contesters(conflict: &Value) -> Vec<Contester> {
-    conflict
-        .get("with")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| {
-            Some(Contester {
-                id: id(entry)?,
-                from: entry
-                    .get("from")
-                    .and_then(|from| text(from, "head").or_else(|| text(from, "worktree")))
-                    .unwrap_or_default(),
-            })
-        })
-        .collect()
+/// They are all of them or none is read: an id that no event could hold, or
+/// more entries than one holds, is why the conflict was not read.
+fn contesters(conflict: &Value) -> Result<Vec<Contester>, String> {
+    const CALL: &str = "sluice's conflict";
+    let with = conflict.get("with").and_then(Value::as_array);
+    let mut entries = vec![];
+    for entry in with.into_iter().flatten() {
+        let Some(id) = id(entry) else { continue };
+        let from = entry
+            .get("from")
+            .and_then(|from| text(from, "head").or_else(|| text(from, "worktree")))
+            .filter(|from| !from.is_empty());
+        entries.push(Contester {
+            id: EntryId::id(CALL, &id)?.to_string(),
+            from: from.map_or(String::new(), |from| Branch::told(&from).to_string()),
+        });
+    }
+    List::read(CALL, entries).map(List::into_vec)
 }
 
 /// The entries a conflict record conflicts with, each by its id and
@@ -1224,7 +1234,11 @@ fn state(record: &Value) -> Result<SubmissionState, String> {
                 .and_then(|tested| text(tested, "on"))
                 .map(Revision::new),
             words: said(record),
-            with: record.get("conflict").map(contesters).unwrap_or_default(),
+            with: record
+                .get("conflict")
+                .map(contesters)
+                .transpose()?
+                .unwrap_or_default(),
         },
         "withdrawn" => SubmissionState::Withdrawn,
         // 152: held, the forge having refused its landing.
@@ -1470,6 +1484,13 @@ impl Sluice {
                 },
             };
         };
+        // sluice may have taken the work in under it, and nothing can ask
+        // after it, so the caller hears that it is not known.
+        if let Err(why) = EntryId::id("sluice submit", &id) {
+            return Submitted::Refused {
+                reason: format!("what came of the submit is not known: {why}"),
+            };
+        }
         let state = match entry.get("state") {
             Some(_) => match state(&entry) {
                 Ok(state) => state,
@@ -1750,11 +1771,15 @@ impl MergeQueue for Sluice {
                 )),
             };
             let handed = match id(record) {
-                Some(submission) => reading.map(|outcome| Owed {
-                    submission,
-                    outcome,
-                    key: owed(record),
-                }),
+                Some(submission) => {
+                    EntryId::id("sluice", &submission)
+                        .and(reading)
+                        .map(|outcome| Owed {
+                            submission,
+                            outcome,
+                            key: owed(record),
+                        })
+                }
                 None => Err(format!("sluice gave an outcome with no id: {record}")),
             };
             match handed {
@@ -2905,6 +2930,30 @@ mod tests {
                 "would conflict: README.md, src/lib.rs with #7 (unit/x), #9 (unit/y)\n\n"
             ),
             "{words}"
+        );
+    }
+
+    /// The entries of a conflict decide, so they are read all of them or not
+    /// at all, and an id that no event holds is no entry's.
+    #[test]
+    fn a_conflicts_entries_are_read_whole_or_not_at_all() {
+        let entry = |id: Value| serde_json::json!({"id": id, "from": {"head": "unit/x"}});
+        let with = |entries: Vec<Value>| serde_json::json!({ "with": entries });
+        let many = |count: u32| with((0..count).map(|id| entry(id.into())).collect());
+        assert_eq!(contesters(&many(500)).map(|with| with.len()), Ok(500));
+        let unread = contesters(&many(501)).expect_err("too many");
+        assert!(unread.contains("not read"), "{unread}");
+        for id in ["e".repeat(65), "/start".into(), String::new()] {
+            let unread = contesters(&with(vec![entry(1.into()), entry(id.into())]));
+            assert!(unread.is_err_and(|why| why.contains("an id")));
+        }
+        let record = serde_json::json!({
+            "id": "e".repeat(65), "state": "waiting", "branch": "main",
+        });
+        let read = newest_read("unit/x", Some(record), &Value::Null);
+        assert!(
+            matches!(read, SubmissionRead::CouldNotRead { .. }),
+            "{read:?}"
         );
     }
 

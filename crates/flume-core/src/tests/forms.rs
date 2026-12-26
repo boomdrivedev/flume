@@ -227,17 +227,6 @@ fn a_launch_of_a_name_that_no_form_holds_is_refused() {
     }
 }
 
-#[test]
-fn a_name_made_of_a_long_stem_fits() {
-    use crate::machine::words::{fits_a_name, name_of};
-    let stem = "s".repeat(200);
-    for tail in ["-notes-3712", "-12"] {
-        let name = name_of(&stem, tail);
-        assert!(fits_a_name(&name) && name.ends_with(tail), "{name}");
-    }
-    assert_eq!(name_of("steady", "-notes-7"), "steady-notes-7");
-}
-
 /// The one event that `of` picks among those of the drive.
 fn the_one<T>(world: &World, of: impl Fn(Event) -> Option<T>) -> T {
     let mut found: Vec<T> = world.drive.events().into_iter().filter_map(of).collect();

@@ -11,10 +11,22 @@
 use crate::machine::asks::runs::AgentsWaiting;
 use crate::start::Starts;
 use crate::{Bound, Engine, OWN_WORK_AFTER};
+use flume_seams::limits::{List, Name};
 use flume_seams::*;
 
-/// The most commits that a stage's end holds, the newest of them.
-const COMMITS: usize = 500;
+/// `unsettled` with the first of its variables that an event holds, each by a
+/// name that it holds.
+fn fitting(unsettled: Unsettled) -> Unsettled {
+    let names = |of: Vec<String>| {
+        let told = of.iter().map(|name| Name::told(name).to_string());
+        List::first(told).into_vec()
+    };
+    Unsettled {
+        different: names(unsettled.different),
+        missing: names(unsettled.missing),
+        ..unsettled
+    }
+}
 
 /// The facts of a place read at one head.
 pub(crate) struct Facts {
@@ -248,11 +260,12 @@ impl Engine {
         start: &StartHeld,
     ) -> Option<Unsettled> {
         if agent.parts().builds(Part::Started) {
-            return agent.started_without(&self.store.folder(id), &start.identity);
+            let unsettled = agent.started_without(&self.store.folder(id), &start.identity);
+            return unsettled.map(fitting);
         }
         let word = self.launched_word(id, &start.identity)?;
         if let Some(unsettled) = crate::command::unsettled_of(&word) {
-            return Some(unsettled);
+            return Some(fitting(unsettled));
         }
         let pid = word.pid?;
         match self.agent_on(start).program_process() {
@@ -682,7 +695,13 @@ impl Engine {
         own_work: Reading,
     ) -> Vec<OwnTask> {
         if own_work == Reading::Yes && agent.parts().builds(Part::OwnWork) {
-            agent.own_tasks(folder, &start.identity)
+            // They only tell, so the first ones that an event holds are kept.
+            let tasks = agent.own_tasks(folder, &start.identity).into_iter();
+            let tasks = tasks.map(|task| OwnTask {
+                id: Name::told(&task.id).to_string(),
+                ..task
+            });
+            List::first(tasks).into_vec()
         } else {
             vec![]
         }
@@ -763,9 +782,8 @@ impl Engine {
             self.history.commits_since(&place.repository, head, since)
         });
         let commit_count = u32::try_from(commits.len()).unwrap_or(u32::MAX);
-        commits.truncate(COMMITS);
         StageEnd {
-            commits,
+            commits: List::first(commits.drain(..)).into_vec(),
             commit_count,
             head,
             last_words: self.last_said(held, start),

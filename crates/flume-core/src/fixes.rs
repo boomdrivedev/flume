@@ -53,6 +53,7 @@ use crate::launch::and_list;
 use crate::machine::asks::merges::{FixOver, FixRefused, WaitLanded, WaitUnlanded};
 use crate::machine::turn::fix_place;
 use crate::Engine;
+use flume_seams::limits::PlaceName;
 use flume_seams::*;
 
 /// What launches a base place's fix: its cause, what was found as the
@@ -436,7 +437,17 @@ pub(crate) fn decide(
     let number = u32::try_from(held.fixes.len())
         .unwrap_or(u32::MAX)
         .saturating_add(1);
-    let name = crate::machine::words::name_of(&held.place.name, &format!("-{number}"));
+    let fixes = held.place.fixes_as.as_ref();
+    let kind = fixes.map_or(&held.place.kind.name, |fixes| &fixes.identity.name);
+    // Looked up by what comes out here, so two bases with long names have
+    // fixes of two names.
+    let name = match PlaceName::made(kind, &format!("{}-{number}", held.place.name)) {
+        Ok(name) => name.as_str().to_string(),
+        Err(why) => {
+            held.submission.waiting = Some(format!("{}. {why}", found.said));
+            return None;
+        }
+    };
     held.fixes.push(BaseFix {
         number,
         place: place_of(&name),
@@ -922,6 +933,34 @@ mod tests {
             decide(&mut held, &at("ccc", "e5e5"), 2, 50, &place_of),
             Some(3)
         );
+    }
+
+    /// The first fixes of two bases whose long names are the same but for
+    /// their ends have two names, each one that a place may have.
+    #[test]
+    fn the_fixes_of_two_long_named_bases_have_two_names() {
+        let place_of = |name: &str| PlaceId::new(format!("/r/places/mend--{name}"));
+        let names = ["a", "b"].map(|end| {
+            let mut held = crate::telemetry::tests::held();
+            held.place = spring();
+            held.place.name = format!("{}{end}", "s".repeat(185));
+            let found = Found::forecast(
+                &held.place,
+                &Revision::new("aaa"),
+                &Revision::new("c0ffee"),
+                &["README.md".into()],
+                "would conflict: README.md with main",
+            );
+            assert_eq!(decide(&mut held, &found, 2, 10, &place_of), Some(1));
+            held.fixes[0].name.clone()
+        });
+        assert_ne!(names[0], names[1]);
+        for name in names {
+            assert_eq!(
+                PlaceName::made("fix", &name).map(|made| made.as_str().to_string()),
+                Ok(name)
+            );
+        }
     }
 
     #[test]
