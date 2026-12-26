@@ -4379,8 +4379,10 @@ fn a_launcher_that_finds_its_start_otherwise_runs_nothing() {
     let ran = launched_with(&host, &repository, "three", &["program=amp"]);
     assert_eq!(ran.code, 0, "{}", ran.text);
     let three = host.place_of(&repository, "fix--three");
-    let identity = held_of(&host, &three)["stages"][0]["start"]["identity"].clone();
-    let identity: Identity = serde_json::from_value(identity).expect("the start's identity");
+    let held = held_of(&host, &three);
+    let identity = held["stages"][0]["start"]["identity"].clone();
+    let identity: Identity = serde_json::from_value(identity)
+        .unwrap_or_else(|error| panic!("no start's identity: {error}: {held}"));
     let refused = run_with_bin(
         &host,
         &repository.dir,
