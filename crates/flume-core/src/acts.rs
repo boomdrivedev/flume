@@ -1083,15 +1083,13 @@ impl Engine {
         if let Err(why) = self.ask_or_why(place, CallerAsked { ask: finish }) {
             return Answer::refused(why);
         }
-        if running {
-            if !proposes {
-                if let Closed::Refused { reason } = self.agent_on(&start).close() {
-                    self.failed_end(place, &start.identity, &reason);
-                    return Answer::refused(format!(
-                        "the agent {} did not end: {reason}",
-                        start.identity
-                    ));
-                }
+        if running && !proposes {
+            if let Closed::Refused { reason } = self.agent_on(&start).close() {
+                self.failed_end(place, &start.identity, &reason);
+                return Answer::refused(format!(
+                    "the agent {} did not end: {reason}",
+                    start.identity
+                ));
             }
         }
         if proposes {

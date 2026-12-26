@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[allow(clippy::large_enum_variant)] // One answer lives at a time.
 pub enum Answer {
     /// Status of one place or every place, and of the host.
     Status {

@@ -224,6 +224,7 @@ impl PlaceEvent {
 }
 
 #[derive(Clone, Debug)]
+#[allow(clippy::large_enum_variant)] // A turn holds a few of them.
 pub enum Stored {
     Drive(flume_seams::Event),
     Host(host_store::Event),

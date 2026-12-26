@@ -167,8 +167,9 @@ impl HoldFacts {
 /// - `id`: a UUID version 7 that the question keeps.
 /// - `stage`, `words` and `addressee`: as the question was asked.
 /// - `asked_at`: when flume first read the question.
-/// - `moves`: the moves that the question takes now, in the order
-///   `answer`, `retry`, `hold`, `drop`.
+/// - `moves`: the moves that the question took as it was asked, or as its
+///   last event of version 1 on them gives them, in the order `answer`,
+///   `retry`, `hold`, `drop`. A question with an answer takes none of them.
 /// - `hold`: the last hold put on the question, if any.
 /// - `answer`: the answer that flume took for the question, if any.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1202,9 +1203,7 @@ impl Places {
                     place.questions.insert(at, question);
                 }
             }
-            // A stop-short's answer is said by its agent's event alone. An
-            // answered question takes no move, and no event of this version
-            // says so beside the answer.
+            // A stop-short's answer is said by its agent's event alone.
             Event::AnswerReceived(answered) => {
                 if let Some(question) = self.question_mut(&answered.place, &answered.question) {
                     question.answer.get_or_insert_with(|| AnswerFacts {
@@ -1212,7 +1211,6 @@ impl Places {
                         by: answered.by.0.clone(),
                         at: answered.at.0.clone(),
                     });
-                    question.moves.clear();
                 }
             }
             Event::V10QuestionAnswered(answered) => {
@@ -1222,7 +1220,6 @@ impl Places {
                         by: answered.by.0.clone(),
                         at: answered.at.0.clone(),
                     });
-                    question.moves.clear();
                 }
             }
             Event::QuestionAnswered(answered) => {

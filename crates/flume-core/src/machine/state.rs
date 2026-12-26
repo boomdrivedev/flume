@@ -1727,15 +1727,14 @@ impl PlaceState {
                     }
                 }
             }
-            v10::SentBackSource::FoundWork => match &mut self.held.chart {
-                Some(chart) => {
+            v10::SentBackSource::FoundWork => {
+                if let Some(chart) = &mut self.held.chart {
                     if let Some(stage) = &of.stage.0 {
                         chart.stages.entry(stage.clone()).or_default().send_backs = n;
                     }
                     chart.words = words.clone();
                 }
-                None => {}
-            },
+            }
             v10::SentBackSource::Decision => {
                 if let Some(chart) = &mut self.held.chart {
                     chart.words = words.clone();

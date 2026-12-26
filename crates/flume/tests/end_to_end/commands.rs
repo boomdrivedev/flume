@@ -3508,6 +3508,8 @@ fn a_members_answer_moves_a_stop_short_through_flume_host() {
         (&json!(true), &Value::Null),
         "{answered}"
     );
+    // The question holds its answer, beside the moves that it took as it
+    // was asked.
     let question = answered["places"][0]["questions"]
         .as_array()
         .and_then(|questions| questions.iter().find(|question| question["key"] == key))
@@ -3522,7 +3524,7 @@ fn a_members_answer_moves_a_stop_short_through_flume_host() {
         (
             &json!("main, as the brief names it."),
             &json!("member-7f3a"),
-            &json!([])
+            &json!(["answer", "retry", "drop"])
         ),
         "{question}"
     );

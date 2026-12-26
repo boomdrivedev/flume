@@ -1771,6 +1771,7 @@ impl<'a> Turn<'a> {
     // Questions and answers.
 
     /// Asks the question `id`.
+    #[allow(clippy::too_many_arguments)]
     pub fn asked(
         &mut self,
         id: &str,

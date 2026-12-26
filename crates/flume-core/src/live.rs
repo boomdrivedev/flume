@@ -238,7 +238,7 @@ mod tests {
     fn what_could_not_be_read_is_held_with_no_path() {
         let read = LiveRead {
             processes: vec![],
-            unread: Some("the sessions under /Users/ada/.claude cannot be read".into()),
+            unread: Some("the sessions under /Users/ada/sessions cannot be read".into()),
         };
         let mut room = RoomWait::default();
         read.hold(&mut room);

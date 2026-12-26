@@ -139,7 +139,7 @@ fn a_replaced_lease_drops_its_place() {
     let (world, store) = world();
     let (_, id) = launched(&world, &store);
     offer(&world, &store, 2);
-    assert_eq!(decide(&world).dropped, [id.clone()]);
+    assert_eq!(decide(&world).dropped, std::slice::from_ref(&id));
     let ended = ("v10.PlaceEnded", "dropped".to_string(), 1);
     assert_eq!(ends(&store, &id), [ended], "one end, under its own lease");
 }

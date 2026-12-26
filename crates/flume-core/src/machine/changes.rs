@@ -507,18 +507,25 @@ fn stands(turn: &mut Turn, index: usize, stage: &StageHeld) {
     }
 }
 
-/// The facts of a run's end that its `StageEnded` says, so a later look at
-/// its screen or its session is no new end.
-fn end_core(
-    stage: &StageHeld,
-) -> Option<(Option<&String>, Option<&String>, Option<StopKind>, bool)> {
+/// The facts of a run's end that its `StageEnded` says.
+#[derive(PartialEq)]
+struct EndCore<'a> {
+    words: Option<&'a String>,
+    report: Option<&'a String>,
+    needs: Option<StopKind>,
+    ran: bool,
+}
+
+/// The facts of the end of the run of `stage`, so a later look at its screen
+/// or its session is no new end.
+fn end_core(stage: &StageHeld) -> Option<EndCore<'_>> {
     let end = stage.end.as_ref()?;
-    Some((
-        end.words.as_ref(),
-        end.report.as_ref(),
-        end.needs,
-        end.ran.is_some(),
-    ))
+    Some(EndCore {
+        words: end.words.as_ref(),
+        report: end.report.as_ref(),
+        needs: end.needs,
+        ran: end.ran.is_some(),
+    })
 }
 
 /// What the run itself went through, from `was` to `start`.
@@ -917,7 +924,7 @@ fn start_file(start: &StartHeld) -> StartFile {
         settings: start.settings.clone(),
         start_record: start.start_record.clone(),
         from: start.from.clone(),
-        pool_from: start.account.as_ref().and_then(|of| of.pool_from.clone()),
+        pool_from: start.account.as_ref().and_then(|of| of.pool_from),
         group: start.group.clone(),
         label: start.label.clone(),
         terminal: start.terminal.clone(),
