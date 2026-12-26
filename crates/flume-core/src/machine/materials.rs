@@ -61,11 +61,13 @@ pub fn hidden(text: &str, random: &str) -> String {
 }
 
 /// The text that the material's content `held` gives, without the random
-/// line of one that is hidden.
+/// line of one that is hidden. Words that only begin as such a line does,
+/// such as a test's named `random`, stand whole.
 pub fn shown(held: String) -> String {
     let hidden = held
         .strip_prefix(RANDOM)
         .and_then(|rest| rest.split_once('\n'))
+        .filter(|(random, _)| random.len() == 64 && random.bytes().all(|of| of.is_ascii_hexdigit()))
         .map(|(_, hidden)| hidden.to_string());
     hidden.unwrap_or(held)
 }

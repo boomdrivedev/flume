@@ -217,14 +217,21 @@ fn a_launch_in_a_repository_of_an_owner_that_no_form_holds() {
 fn a_launch_of_a_name_that_no_form_holds_is_refused() {
     let world = World::new();
     let named = launch(&"n".repeat(201));
+    // One character more than the address of its agent holds.
+    let unaddressed = launch(&"n".repeat(181));
     let mut asked = launch("one");
     asked.recipients = vec!["ops\nplanner".into()];
-    for (launch, what) in [(named, "the launch's name has"), (asked, "--recipient has")] {
+    for (launch, what) in [
+        (named, "the launch's name has"),
+        (unaddressed, "the launch's name has"),
+        (asked, "--recipient has"),
+    ] {
         let answer = world.engine().launch(&launch);
         let reason = answer.refusal().unwrap_or_else(|| panic!("{answer:?}"));
         assert!(reason.contains(what), "{reason}");
         assert_eq!(world.store.places(), vec![]);
     }
+    world.launch(&"n".repeat(180));
 }
 
 /// The one event that `of` picks among those of the drive.
@@ -700,4 +707,23 @@ fn a_run_that_ends_with_its_head_unread_names_no_head() {
     assert!(!start.start_head.is_unread());
     let end = world.engine().read_out(&held, &start, true);
     assert_eq!((end.head, end.commit_count), (None, 0));
+}
+
+/// Words of a merge queue that begin as the random line of a hidden text does
+/// stand whole, and a hidden text has no such line.
+#[test]
+fn a_failure_whose_words_begin_with_random_reads_back() {
+    use crate::machine::materials::{hidden, shown};
+    let world = World::new();
+    let mut before = held();
+    before.submission.submits = 1;
+    before.submission.id = Some("5".into());
+    let reason = "random test failed\nat /home/someone/work/test.rs:7".to_string();
+    let verdict = Verdict::Refused { reason };
+    let read = reads_back(&world, &before, |next| {
+        next.submission.verdict = Some(verdict.clone());
+    });
+    assert_eq!(read.submission.verdict, Some(verdict));
+    let text = hidden("a secret", &"0a".repeat(32));
+    assert_eq!(shown(text), "a secret");
 }

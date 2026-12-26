@@ -78,7 +78,7 @@ fn a_material_written_once<H: StoreHarness>(harness: &H) -> Outcome {
         "the material read back"
     );
     let hidden = |random: &str| {
-        materials::write_hidden(harness.seam(), &id, "s3cret", &Secret(random.into()))
+        materials::write_hidden(harness.seam(), &id, "s3cret", &Secret(random.repeat(32)))
     };
     let (one, two) = (hidden("aa")?, hidden("bb")?);
     ensure!(one != two, "one fingerprint for a secret written two times");
@@ -100,7 +100,9 @@ fn a_material_written_once<H: StoreHarness>(harness: &H) -> Outcome {
         ("read /etc/hosts", "read <path>", true),
         ("it is s3cret", "it is <secret>", true),
     ] {
-        let text = materials::text(harness.seam(), &id, said, &known, || Secret("cc".into()))?;
+        let text = materials::text(harness.seam(), &id, said, &known, || {
+            Secret("cc".repeat(32))
+        })?;
         ensure_eq!(text.words, words, "the cleaned words");
         ensure_eq!(text.file.is_some(), kept, "whether the whole text is kept");
         if let Some(file) = &text.file {
