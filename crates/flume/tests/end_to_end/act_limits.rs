@@ -585,9 +585,11 @@ fn a_setup_past_its_limit_waits_on_a_retry_after_a_stop() {
 /// A make of a worktree that a stop cut off half done, with git's lock on it
 /// and no file, is no made place: nothing is set up and no agent runs there.
 /// Nor is a clean worktree that somebody else made at the place's location
-/// since. Each launch ends refused, and what stands there stays. The next
-/// launch of the name, or status where the place still stands, says that a
-/// make was cut off there, and says it of nobody else's worktree
+/// since. What stands there stays. A launch with an id ends refused, and so
+/// does one with none over somebody else's worktree; the one whose own
+/// worktree git keeps locked stands on. The next launch of the name, or status
+/// where the place still stands, says that a make was cut off there, and says
+/// it of nobody else's worktree
 /// (a-launch-makes-one-place-whole-or-leaves-nothing).
 #[test]
 fn a_make_that_a_stop_cut_off_is_no_made_place() {
@@ -644,18 +646,20 @@ fn a_make_that_a_stop_cut_off_is_no_made_place() {
                     of.host.advance(1);
                 }
                 let counts = [of.place.log.count("ready"), of.terminal.log.count("open")];
+                let removes = of.place.log.count("remove");
                 let held = engine().held(&id).is_some();
                 let said = match held {
                     true => format!("{:?}", engine().status(Some(&id))),
                     false => format!("{:?}", engine().launch(&launch("fix", "one", Some("x")))),
                 };
-                (of.place.exists(&id.0), counts, held, said)
+                (of.place.exists(&id.0), counts, removes, held, said)
             });
-            let (stands, counts, held, said) = after.await;
+            let (stands, counts, removes, held, said) = after.await;
             assert!(stands, "what stood at the location went");
             assert_eq!(counts, [0, 0], "the setups and the agents");
             let its_own = !theirs && id.is_none();
             assert_eq!(held, its_own, "whether the place still stands");
+            assert_eq!(removes > 0, its_own, "whether a removal was asked");
             assert_eq!(said.contains("a make was cut off there"), !theirs, "{said}");
             queued.shut().await;
         });

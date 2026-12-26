@@ -396,6 +396,14 @@ impl Place for FakePlace {
                 words: words.clone(),
             };
         }
+        // Git keeps a worktree that is locked.
+        let lock = state.holds.get(&place.location);
+        if let Some(lock) = lock.and_then(|holds| holds.lock.clone()) {
+            return Removed::Refused {
+                step: "remove".into(),
+                words: format!("{} is locked: {lock}", place.location),
+            };
+        }
         state.worktrees.remove(&place.location);
         state.holds.remove(&place.location);
         Removed::Removed

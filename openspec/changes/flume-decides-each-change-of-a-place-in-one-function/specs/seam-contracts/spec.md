@@ -175,7 +175,7 @@ The place seam SHALL say of a location whether what stands there was left by a m
 #### Scenario: The refusal of the next launch
 
 - **WHEN** the test `a_make_that_a_stop_cut_off_is_no_made_place` launches a name whose make was cut off, with an id and with none, and one whose location holds somebody else's worktree
-- **THEN** the refusal, or status where the place still stands, says that a make was cut off there, and says it of nobody else's worktree
+- **THEN** the refusal, or status where the place still stands since git keeps its locked worktree, says that a make was cut off there, and says it of nobody else's worktree
 
 ## MODIFIED Requirements
 
