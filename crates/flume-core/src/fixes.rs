@@ -660,6 +660,14 @@ impl Engine {
         fix_standing_in(&self.every_held(), base, number)
     }
 
+    /// Whether the base place `base`'s fix `number` is registered and does not
+    /// read. So whether it stands is not known, and the base place waits.
+    fn fix_unread(&self, base: &PlaceId, number: u32) -> bool {
+        let base = self.store.id_of(base);
+        let fix = base.map(|base| crate::machine::turn::fix_place(&base, number));
+        fix.is_some_and(|fix| self.store.why_unread(&fix).is_some())
+    }
+
     /// Launches the base place `base`'s fix `number`, written live onto
     /// it, inside the settle, as `wake.rs` launches a role's run: of the
     /// identity its launch resolved, on its branch and in its drive, named
@@ -718,7 +726,7 @@ impl Engine {
         let Err(reason) = self.make_place(&launch, None, Some(&fix_of), None, None) else {
             return;
         };
-        if self.fix_standing(base, number).is_some() {
+        if self.fix_standing(base, number).is_some() || self.fix_unread(base, number) {
             return;
         }
         let identity = fixes_as.identity.spelled.clone();
@@ -741,7 +749,7 @@ impl Engine {
         let Some(fix) = held.fixes.iter().find(|fix| fix.ended == FixEnded::Live) else {
             return false;
         };
-        if self.fix_standing(id, fix.number).is_none() {
+        if self.fix_standing(id, fix.number).is_none() && !self.fix_unread(id, fix.number) {
             self.launch_fix(id, fix.number, None);
         }
         true
@@ -782,7 +790,7 @@ impl Engine {
     /// compare-and-set, once its work is over: landed with its commit, or
     /// dropped, the base place then waiting on its caller with words
     /// naming the fix and whether it held nothing to submit; a base place
-    /// whose document is gone takes nothing.
+    /// that is gone takes nothing, and one that does not read is waited for.
     /// True once written or nothing is to be written, so the fix is tidied
     /// only after.
     pub(crate) fn fix_ended(&self, held: &HeldState, over: &Over) -> bool {
@@ -813,7 +821,7 @@ impl Engine {
                 how,
             },
         );
-        written.is_some() || self.store.read(&of.place).is_none()
+        written.is_some() || matches!(self.store.read_or_why(&of.place), Ok(None))
     }
 }
 

@@ -2,6 +2,7 @@
 //! of it is lost, and no other place waits for it
 //! (an-act-is-done-only-after-its-event-is-committed, places-are-independent).
 
+use super::base_places::{forecast_conflict, mend_fix, spring_mended};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::Answer;
@@ -30,6 +31,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "goings: a place that the computer's own store does not let go of still reads, and goes once it does",
             cites: &["77", "81"],
             run: a_letting_go_that_the_store_refuses,
+        },
+        Scenario {
+            name: "goings: a base place waits while its fix does not read, and a fix that ended while its base does not read",
+            cites: &["77"],
+            run: a_fix_or_its_base_that_does_not_read,
         },
         Scenario {
             name: "goings: a place whose records do not read is named by status and holds back no other",
@@ -203,5 +209,53 @@ fn a_letting_go_that_the_store_refuses(_: &()) -> Outcome {
         removals.iter().all(|end| end.as_deref() == Some("done")),
         "the removals: {removals:?}"
     );
+    Ok(())
+}
+
+fn a_fix_or_its_base_that_does_not_read(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring_mended(&world, None)?;
+    world.commit("main", &["README.md"]);
+    forecast_conflict(&world, &[])?;
+    world.settle(&spring);
+    let fix = mend_fix(1);
+    let of = |id: &PlaceId| {
+        let held = world.held(id);
+        let trace = held.and_then(|held| held.trace);
+        trace.map(|of| of.trace).ok_or("no such place")
+    };
+    let (base, one) = (of(&spring)?, of(&fix)?);
+    let own = world.drives.host();
+    let ended = || {
+        let held = world.held(&spring).ok_or("no base place")?;
+        Ok::<_, String>(
+            held.fixes
+                .iter()
+                .map(|fix| fix.ended.clone())
+                .collect::<Vec<_>>(),
+        )
+    };
+
+    own.unreadable_place(&one, Some("an event of a later flume"));
+    for _ in 0..2 {
+        world.settle(&spring);
+    }
+    ensure_eq!(
+        ended()?,
+        vec![FixEnded::Live],
+        "the fixes while one is unread"
+    );
+
+    own.unreadable_place(&one, None);
+    own.unreadable_place(&base, Some("an event of a later flume"));
+    world.engine().drop_place(&fix, true);
+    world.engine().settle(None);
+    ensure!(
+        world.held(&fix).is_some(),
+        "the fix went with no word of its end"
+    );
+    own.unreadable_place(&base, None);
+    world.engine().settle(None);
+    ensure_eq!(ended()?[0], FixEnded::Dropped, "how the fix ended");
     Ok(())
 }

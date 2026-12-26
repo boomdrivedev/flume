@@ -596,6 +596,18 @@ impl Joined {
         new.cloned().collect()
     }
 
+    /// Why the place `id` does not read, or none where it reads or this
+    /// computer registers none.
+    pub(crate) fn why_unread(&self, id: &str) -> Option<String> {
+        let read = match self.registered_as(id) {
+            Ok(Some(of)) => self.state_of(&of).map(drop),
+            Ok(None) => Ok(()),
+            Err(why) => Err(why),
+        };
+        read.err()
+    }
+
+    /// Those of `left`, the takes of the drive `drive` that a look left with
     /// The place whose id is `id`, where this computer registers it. Or why
     /// its own store cannot be read.
     fn registered_as(&self, id: &str) -> Result<Option<Registered>, String> {
