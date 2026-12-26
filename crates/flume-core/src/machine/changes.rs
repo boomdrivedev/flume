@@ -1363,15 +1363,10 @@ fn waits(turn: &mut Turn, next: &HeldState) {
     let person = turn.waits.iter().any(|wait| wait.caller);
     let waiting = next.waiting.as_ref().map(|waiting| &waiting.on);
     if let Some(on) = waiting.filter(|_| live && !person) {
-        // The newest open question of the stage that the wait is of, else the
-        // newest of the place.
-        let open: Vec<_> = crate::drive::held_questions(next)
-            .into_iter()
-            .rev()
-            .filter(|asked| asked.facts.answer.is_none() && on.why != Waits::Stopped)
-            .collect();
-        let own = open.iter().position(|asked| asked.facts.stage == on.stage);
-        let asked = open.into_iter().nth(own.unwrap_or(0));
+        let mut asked = crate::drive::held_questions(next).into_iter().rev();
+        let asked = asked
+            .find(|asked| asked.facts.answer.is_none())
+            .filter(|_| on.why != Waits::Stopped);
         let role = asked.as_ref().and_then(|of| of.facts.addressee.clone());
         let question = asked
             .and_then(|asked| turn.questions.get(&asked.facts.key))

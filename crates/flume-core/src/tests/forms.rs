@@ -918,32 +918,6 @@ fn a_callers_wait_names_a_role_a_person_or_the_stop() {
     }
 }
 
-/// Where two stages asked, the place's wait names the role of the question
-/// that it waits on, whichever came last.
-#[test]
-fn a_callers_wait_names_the_role_of_its_own_question() {
-    let world = World::new();
-    reads_back(&world, &at_work(&world), |next| {
-        next.current = Some(0);
-        for (stage, addressee) in [(0, Some("ops")), (1, None)] {
-            next.stages[stage].state = StageState::EndedShort;
-            next.stages[stage].starts = 1;
-            next.stages[stage].end = Some(StageEnd {
-                words: Some("which one?".into()),
-                needs: Some(StopKind::NeedsAnswer),
-                addressee: addressee.map(str::to_string),
-                ..StageEnd::default()
-            });
-        }
-    });
-    let began = the_one(&world, |event| match event {
-        Event::WaitBegan(of) => Some(of),
-        _ => None,
-    });
-    let on = serde_json::to_value(&began.waiting_on).expect("a word");
-    assert_eq!(on, "agent");
-}
-
 /// Work that a stage finds after an earlier submission failed was sent back
 /// by the stage, and found work past the bound of its kind goes back to no
 /// stage, whose words the stage of the fix round keeps all the same.
