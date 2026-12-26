@@ -1279,6 +1279,10 @@ fn refused_whole(request: &str, of: Of, state: State) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether words say that an end is recorded, and only its close's is not.
+const CLOSE_ALONE: fn(&str) -> bool =
+    |why| why.contains(" ended, which is recorded, but not the end of its close: ");
+
 /// The event that ends an act of a place.
 const ACT_ENDED: &str = "v10.ActEnded";
 
@@ -1318,12 +1322,23 @@ pub fn refused_after_the_act() -> Vec<String> {
                     acts(&world) != ran || request == "launch",
                     "no act ran: {why:?}"
                 );
+                // The stage's end stands where the store refuses the close's
+                // alone.
+                let ends = matches!(request, "stop" | "finish");
+                ensure!(
+                    !ends || why.as_deref().is_some_and(CLOSE_ALONE) != once_closed,
+                    "what is recorded is not told right: {why:?}"
+                );
                 in_the_stores_words(why)
             });
             let found = found.err();
             found.map(|why| format!("{request} of a {of:?} in {state:?}: {why}"))
         }));
     }
+    cases.push(Box::new(|| {
+        let found = a_commands_close_unrecorded().err();
+        found.map(|why| format!("a stop of a command's run: {why}"))
+    }));
     cases.push(Box::new(|| {
         let found = a_readiness_unrecorded().err();
         found.map(|why| format!("a retry that makes its place ready: {why}"))
@@ -1424,6 +1439,20 @@ fn in_the_stores_words(why: Option<String>) -> Result<(), String> {
         "it was refused without the store's words: {why}"
     );
     Ok(())
+}
+
+/// A stop of a command's run, where the store refuses its close's end alone.
+fn a_commands_close_unrecorded() -> Result<(), String> {
+    let world = World::new();
+    let id = super::command_stages::begun_move(&world, "a")?;
+    world.drive.refuse_holding(ACT_ENDED, Some(FULL));
+    let answer = world.engine.stop(&id, false);
+    let why = answer.refusal().map(str::to_string);
+    ensure!(
+        why.as_deref().is_some_and(CLOSE_ALONE),
+        "what is recorded is not told right: {why:?}"
+    );
+    in_the_stores_words(why)
 }
 
 /// A retry whose readiness ran, where the store refuses its end.

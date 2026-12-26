@@ -239,12 +239,11 @@ impl Engine {
             let closed = self
                 .close_agent(id, start)
                 .map_err(|reason| format!("the run {identity} did not end: {reason}"))?;
+            let what = format!("the run {identity}");
             let ended = self.end_start_or_why(id, &identity, StartEnds::Stopped, None);
-            let unrecorded = ended.err().or(closed);
             return Ok(AgentEnded {
-                what: Some(format!("the run {identity}")),
-                unrecorded: unrecorded
-                    .map(|why| format!("the run {identity} ended, which was not recorded: {why}")),
+                unrecorded: unrecorded(&what, ended.err(), closed),
+                what: Some(what),
             });
         }
         let reading = self.read_agent(id, start);
@@ -273,12 +272,10 @@ impl Engine {
             },
         );
         let ended = self.end_start_or_why(id, &identity, StartEnds::StoppedByCaller, starting);
-        let unrecorded = stopped.and(ended).err().or(closed);
-        let ran = reading.state != AgentState::Stopped;
+        let what = format!("the agent {identity}");
         Ok(AgentEnded {
-            what: ran.then(|| format!("the agent {identity}")),
-            unrecorded: unrecorded
-                .map(|why| format!("the agent {identity} ended, which was not recorded: {why}")),
+            unrecorded: unrecorded(&what, stopped.and(ended).err(), closed),
+            what: (reading.state != AgentState::Stopped).then_some(what),
         })
     }
 
@@ -297,13 +294,10 @@ impl Engine {
                 start.identity
             ));
         }
-        let identity = &start.identity;
+        let what = format!("the agent {}", start.identity);
         match self.close_agent(id, start) {
-            Ok(None) => Ok(()),
-            Ok(Some(why)) => Err(format!(
-                "the agent {identity} ended, which was not recorded: {why}"
-            )),
-            Err(reason) => Err(format!("the agent {identity} did not end: {reason}")),
+            Ok(closed) => unrecorded(&what, None, closed).map_or(Ok(()), Err),
+            Err(reason) => Err(format!("{what} did not end: {reason}")),
         }
     }
 
@@ -1202,11 +1196,9 @@ impl Engine {
             None,
             None,
         );
-        if let Some(why) = ended.err().or(closed) {
-            return Answer::refused(format!(
-                "the conversation {} ended, which was not recorded: {why}",
-                held.stages[index].name
-            ));
+        let what = format!("the conversation {}", held.stages[index].name);
+        if let Some(why) = unrecorded(&what, ended.err(), closed) {
+            return Answer::refused(why);
         }
         self.settle_place(place);
         self.acted(Act::Finish, place)
@@ -1653,6 +1645,19 @@ impl Drop for Handing<'_> {
                 until: self.until,
             },
         );
+    }
+}
+
+/// What is not recorded of `what`, which ended: its end, for `ended`, or, where
+/// that stands, only how its agent's close ended, for `closed`. None where the
+/// store took both.
+fn unrecorded(what: &str, ended: Option<String>, closed: Option<String>) -> Option<String> {
+    match (ended, closed) {
+        (Some(why), _) => Some(format!("{what} ended, which was not recorded: {why}")),
+        (None, Some(why)) => Some(format!(
+            "{what} ended, which is recorded, but not the end of its close: {why}"
+        )),
+        (None, None) => None,
     }
 }
 
