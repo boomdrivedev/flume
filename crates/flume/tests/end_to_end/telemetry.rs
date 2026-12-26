@@ -143,12 +143,14 @@ impl Collector {
     }
 
     /// The paths asked, once they are `expected`, or as they stand after
-    /// [`WITHIN`]: flume host sends a command's signals after its answer.
+    /// [`WITHIN`]: flume host sends a command's signals after its answer. A
+    /// path that comes shortly after them is among those.
     fn paths_once(&self, expected: &[&str]) -> Vec<String> {
         let until = Instant::now() + WITHIN;
         while self.paths() != expected && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(20));
         }
+        std::thread::sleep(Duration::from_millis(500));
         self.paths()
     }
 
