@@ -39,6 +39,7 @@ pub fn write(turn: &mut Turn, next: &HeldState) -> Result<(), String> {
             Some(Verdict::Failed { .. } | Verdict::Conflict { .. })
         );
     outcomes(turn, next);
+    words_left(turn, next);
     sent_back(turn, next, failed);
     acts(turn, next);
     for index in 0..next.stages.len() {
@@ -261,12 +262,6 @@ fn chart(turn: &mut Turn, next: &HeldState) {
             turn.sent_back(source, to.as_deref(), count, words.as_deref());
         }
     }
-    let told = turn.chart.as_ref().and_then(|chart| chart.words.clone());
-    let sessions = next.stages.len() > turn.stages.len();
-    if chart.words.is_some() && told != chart.words && !sessions {
-        let words = chart.words.clone();
-        turn.sent_back(v10::SentBackSource::Decision, None, count, words.as_deref());
-    }
     for (path, stage) in &chart.stages {
         let held = was.stages.get(path).map_or(0, |held| held.entry);
         if stage.entry != held {
@@ -279,14 +274,21 @@ fn chart(turn: &mut Turn, next: &HeldState) {
             turn.session_added(session, stage.sent_back.clone());
         }
     }
-    // Words that no new session took. Those that the decision let go of, as a
-    // command that passed took the conflict in, went with its transition.
+}
+
+/// The words of a statechart that no new session took, once the submission's
+/// end said its own. Those that the decision let go of, as a command that
+/// passed took the conflict in, went with its transition.
+fn words_left(turn: &mut Turn, next: &HeldState) {
+    let Some(chart) = &next.chart else {
+        return;
+    };
     let told = turn.chart.as_ref().and_then(|chart| chart.words.clone());
     if chart.words.is_some() && told != chart.words {
         turn.sent_back(
             v10::SentBackSource::Decision,
             None,
-            count,
+            send_backs(turn),
             chart.words.as_deref(),
         );
     }
