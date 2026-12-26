@@ -83,11 +83,6 @@ pub(crate) fn place_named(held: &HeldState) -> String {
         .map_or_else(|| held.place.name.clone(), |trace| trace.trace.clone())
 }
 
-/// The record of the live control `id` that the place of `held` holds.
-pub(crate) fn recorded<'a>(held: &'a HeldState, id: &str) -> Option<&'a ControlDone> {
-    held.done_controls.iter().find(|done| done.id == id)
-}
-
 /// That the store of `drive` refused the answer of `control`, for `why`.
 fn unanswered(drive: &dyn DriveStore, control: &ControlFacts, why: &str) -> String {
     format!(
@@ -354,8 +349,10 @@ impl Engine {
     /// left for the host that registered the place where this computer never
     /// did; and otherwise done and answered by one turn of the place's queue,
     /// not done where the place's work is over. Where the store refuses that
-    /// turn, nothing of it stands, and a turn of its own answers the control
-    /// not done with the store's words. A place that this host let go has no
+    /// turn, a turn of its own answers the control not done with the store's
+    /// words, or gives the first turn's answer where that stands after all, as
+    /// where the store took the events and did not hear in time that they are
+    /// held. A place that this host let go has no
     /// queue, and its control is answered not done beside it. While the place
     /// or the drive's controls cannot be read, the control is not answered.
     fn place_control(

@@ -82,7 +82,7 @@ pub const HOMES: &[Fact] = &[
     row(18, "HeldState", "fixes", Home::Drive, "FixLaunched.fix_number; FixEnded.fix_number", "4"),
     row(19, "HeldState", "contested", Home::Drive, "WaitBegan.contest; WaitEnded.wait_id", "6"),
     row(20, "HeldState", "done_moves", Home::Drive, "MoveClaimed.move_id", "1"),
-    row(21, "HeldState", "done_controls", Home::Drive, "LiveControlAnswered.id, .words", "1"),
+    row(21, "HeldState", "answered_controls", Home::Drive, "LiveControlAnswered.id, .done, .words, .host, .at", "1"),
     row(22, "PlaceRecord", "id", Home::Host, "PlaceRegistered.path", "5"),
     row(23, "PlaceRecord", "repository", Home::Host, "PlaceRegistered.repository_path", "5"),
     row(24, "PlaceRecord", "location", Home::Host, "PlaceRegistered.location_path", "5"),

@@ -474,21 +474,20 @@ impl Engine {
     /// The held state of a place whose worktree and branch are gone, kept
     /// apart from a live place's under its id and the tidy's time while
     /// an end of it stands pending, naming the recipients it waits on, or
-    /// while it records a member's move or a live control whose answer
+    /// while it records a member's move whose answer
     /// flume's store does not yet hold, and holding no line of what its
     /// stages made; none
     /// kept where nothing is pending and nothing recorded; or why it
     /// could not be written, so the tidy keeps the place's own document
     /// and no pending end and no record is left with none
-    /// (flume-host-does-a-members-move-once-while-its-question-takes-it,
-    /// flume-host-does-each-live-control-once-and-its-record-decides-the-answer).
+    /// (flume-host-does-a-members-move-once-while-its-question-takes-it).
     pub(crate) fn keep_for_ends(
         &self,
         held: &HeldState,
         over: &Over,
     ) -> Result<Option<PlaceId>, String> {
         let pending = held.pending_for(&self.owing());
-        if pending.is_empty() && held.done_moves.is_empty() && held.done_controls.is_empty() {
+        if pending.is_empty() && held.done_moves.is_empty() {
             return Ok(None);
         }
         let at = match &held.phase {
@@ -516,9 +515,8 @@ impl Engine {
     }
 
     /// A tidied place's held state: let go of once no end of it stands
-    /// pending, as each store reads it, and it records no member's move
-    /// and no live control, and otherwise kept naming the recipients it
-    /// waits on, so one whose store cannot be read stays; true when it changed something.
+    /// pending, as each store reads it, and it records no member's move,
+    /// and otherwise kept naming the recipients it waits on, so one whose store cannot be read stays; true when it changed something.
     /// The store's log keeps every delivery of its ends
     /// (flume-host-does-a-members-move-once-while-its-question-takes-it,
     /// a-prune-keeps-each-readers-position-and-the-logs-last-number).
@@ -527,10 +525,7 @@ impl Engine {
             return false;
         };
         let pending = read.state.pending_for(&self.owing());
-        if pending.is_empty()
-            && read.state.done_moves.is_empty()
-            && read.state.done_controls.is_empty()
-        {
+        if pending.is_empty() && read.state.done_moves.is_empty() {
             return self.remove_held(id);
         }
         self.ask(id, StillPending { pending }).unwrap_or(false)

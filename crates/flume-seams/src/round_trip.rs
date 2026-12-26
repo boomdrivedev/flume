@@ -641,7 +641,7 @@ pub(crate) fn held() -> HeldState {
         forecast: None,
         chart: None,
         done_moves: vec![],
-        done_controls: vec![],
+        answered_controls: BTreeMap::new(),
         take: TakeHeld::default(),
         start_holds: vec![],
         asks: vec![],

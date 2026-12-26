@@ -240,8 +240,7 @@ impl Engine {
     pub(crate) fn settle_answered(&self, drive: &str, id: &str) {
         match self.held_here(drive, id) {
             Ok(Some(held)) => {
-                let recorded = !held.done_moves.is_empty() || !held.done_controls.is_empty();
-                if held.phase != Phase::Live && !recorded {
+                if held.phase != Phase::Live && held.done_moves.is_empty() {
                     self.settle_place(&held.place.id);
                 }
             }

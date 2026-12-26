@@ -435,7 +435,7 @@ No row has a test of its own. That a state reads back is held by the fold's own 
 | 18 | `HeldState.fixes` | the drive's store | FixLaunched.fix_number; FixEnded.fix_number |
 | 19 | `HeldState.contested` | the drive's store | WaitBegan.contest; WaitEnded.wait_id |
 | 20 | `HeldState.done_moves` | the drive's store | MoveClaimed.move_id |
-| 21 | `HeldState.done_controls` | the drive's store | v1.LiveControlAnswered.id, .words |
+| 21 | `HeldState.answered_controls` | the drive's store | v1.LiveControlAnswered.id, .done, .words, .host, .at |
 | 22 | `PlaceRecord.id` | the computer's store | PlaceRegistered.path |
 | 23 | `PlaceRecord.repository` | the computer's store | PlaceRegistered.repository_path |
 | 24 | `PlaceRecord.location` | the computer's store | PlaceRegistered.location_path |

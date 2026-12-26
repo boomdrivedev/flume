@@ -110,6 +110,9 @@ struct DriveState {
     spoken: Option<Vec<u32>>,
     /// The words the next commit is refused in, where a test scripted it.
     refuse_next: Option<String>,
+    /// The words the next commit is answered in though its events stand,
+    /// where a test scripted it.
+    unheld_next: Option<String>,
     /// The words every commit is refused in, until a test lets them be
     /// taken again.
     refuse_every: Option<String>,
@@ -260,6 +263,12 @@ impl FakeDriveStore {
     /// Every event of the computer's own that the store took, in order.
     pub fn records(&self) -> Vec<host::Event> {
         lock(&self.state).records.clone()
+    }
+
+    /// The next commit's events stand, and it is answered as refused in
+    /// `words`, as where the store does not hear in time that they are held.
+    pub fn unheld_next(&self, words: &str) {
+        lock(&self.state).unheld_next = Some(words.to_string());
     }
 
     /// Every commit from now is refused in `words`, or taken again where
@@ -636,7 +645,7 @@ impl DriveStore for FakeDriveStore {
             drop(state);
             Halted::end(STOPS);
         }
-        Ok(count)
+        state.unheld_next.take().map_or(Ok(count), Err)
     }
 
     fn speaks(&self, version: u32) -> bool {

@@ -768,7 +768,7 @@ pub(crate) mod tests {
             waits: vec![],
             chart: None,
             done_moves: vec![],
-            done_controls: vec![],
+            answered_controls: BTreeMap::new(),
             take: flume_seams::TakeHeld::default(),
             start_holds: vec![],
             asks: vec![],

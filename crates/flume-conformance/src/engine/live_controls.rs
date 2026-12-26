@@ -94,7 +94,12 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_priority_the_store_refuses,
         },
         Scenario {
-            name: "live controls: a move of a running change from work to personal, the controls done twice, is answered done once, naming personal; status gives the change personal from move, naming the control, and its document records no control; its construct agent runs on in work's session, status giving it work, and counts against personal; and its code agent opens in personal's session",
+            name: "live controls: a reprioritise and a move whose turns the store took and answered as refused are each answered done, once, and not also not done",
+            cites: &["70", "143"],
+            run: a_control_the_store_took_and_answered_as_refused,
+        },
+        Scenario {
+            name: "live controls: a move of a running change from work to personal, the controls done twice, is answered done once, naming personal; status gives the change personal from move, naming the control, and the change holds the answer; its construct agent runs on in work's session, status giving it work, and counts against personal; and its code agent opens in personal's session",
             cites: &["143", "70"],
             run: a_move_gives_a_running_change_a_new_stream,
         },
@@ -114,7 +119,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_moved_places_later_agent_takes_the_new_pools_account,
         },
         Scenario {
-            name: "live controls: a move to nightly, which the host does not declare, of a change in work, the controls done twice, is answered not done once, naming nightly and that the host's configuration does not declare it; the change stays in work from launch, its document recording no control",
+            name: "live controls: a move to nightly, which the host does not declare, of a change in work, the controls done twice, is answered not done once, naming nightly and that the host's configuration does not declare it; the change stays in work from launch and holds the answer",
             cites: &["143", "70", "8"],
             run: a_move_to_a_stream_the_host_does_not_run,
         },
@@ -129,7 +134,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_move_of_a_place_this_host_does_not_hold,
         },
         Scenario {
-            name: "live controls: a move of a running change from work to personal whose answer the store refuses changes nothing, and is done and answered once by a core built afresh once the store takes it; status gives the change personal from move, and its document records no control",
+            name: "live controls: a move of a running change from work to personal whose answer the store refuses changes nothing, and is done and answered once by a core built afresh once the store takes it; status gives the change personal from move, and the change holds the answer",
             cites: &["143", "70", "77"],
             run: a_move_done_before_a_restart,
         },
@@ -866,6 +871,49 @@ fn a_priority_the_store_refuses(_: &()) -> Outcome {
     Ok(())
 }
 
+/// The store took a control's turn and did not hear in time that its events
+/// are held, so it answers as if it refused them.
+fn a_control_the_store_took_and_answered_as_refused(_: &()) -> Outcome {
+    let world = World::new();
+    work_and_personal(&world, None);
+    let id = change_in(&world, "plan", "work")?;
+    let place = store_id(&world, &id)?;
+    let priority = ControlActFacts::Reprioritise {
+        place: place.clone(),
+        priority: 5,
+    };
+    let controls = [
+        control("ctl-priority", priority),
+        move_to("ctl-stream", &place, "personal"),
+    ];
+    for one in &controls {
+        ask(&world.drive, &[one])?;
+        world
+            .drive
+            .unheld_next("the store does not hold the events within 30 s");
+        let first = answer(&world, LOCAL_DRIVE)?;
+        let told: Vec<_> = first.answered.iter().map(|(_, told)| told.done).collect();
+        ensure_eq!(told, vec![true], "what the run answered");
+        answer(&world, LOCAL_DRIVE)?;
+        // The store drops an answer that it holds, so its commits are
+        // counted as they were asked.
+        let commits = world.drive.commits();
+        let answers = commits
+            .iter()
+            .flat_map(|(events, _)| events)
+            .filter(|event| matches!(event, Event::LiveControlAnswered(of) if *of.id == one.id));
+        ensure_eq!(answers.count(), 1, "the answers that flume wrote");
+        answered_once(&world.drive, &one.id, true, &[])?;
+    }
+    let status = world.status(&id)?;
+    ensure_eq!(
+        (status.priority, status.stream.name.as_str()),
+        (5, "personal"),
+        "the change's priority and its stream"
+    );
+    Ok(())
+}
+
 /// A move of the place whose id in flume's store is `place` to `stream`.
 fn move_to(id: &str, place: &str, stream: &str) -> ControlFacts {
     control(
@@ -967,13 +1015,18 @@ fn answered_once(store: &FakeDriveStore, id: &str, done: bool, words: &[&str]) -
     Ok(())
 }
 
-/// Whether the held state of the place `id` records no control.
-fn records_none(world: &World, id: &PlaceId) -> Outcome {
-    ensure!(
-        world
-            .held(id)
-            .is_some_and(|held| held.done_controls.is_empty()),
-        "the place's held state records a control"
+/// The place `id` remembers its one control, `control`, as answered.
+fn remembers(world: &World, id: &PlaceId, control: &str, done: bool) -> Outcome {
+    let held = world.held(id).ok_or("no place")?;
+    let answers: Vec<(&str, bool)> = held
+        .answered_controls
+        .iter()
+        .map(|(id, answer)| (id.as_str(), answer.done))
+        .collect();
+    ensure_eq!(
+        answers,
+        vec![(control, done)],
+        "the answers the place holds"
     );
     Ok(())
 }
@@ -997,7 +1050,7 @@ fn in_session(name: &str) -> Option<OpenIn> {
 /// construct stage in `work`, a move of it to `personal` is committed, and
 /// flume host does the controls twice. The store holds one answer, done,
 /// naming `personal`; status gives the change `personal` from `move`,
-/// naming the control; its document records no control. The construct
+/// naming the control; it holds the answer. The construct
 /// agent runs on in `work`'s session, status giving it `work`, and counts
 /// against `personal`; the code agent opens in `personal`'s session.
 fn a_move_gives_a_running_change_a_new_stream(_: &()) -> Outcome {
@@ -1022,7 +1075,7 @@ fn a_move_gives_a_running_change_a_new_stream(_: &()) -> Outcome {
         moved("personal", "ctl-move"),
         "the change's stream"
     );
-    records_none(&world, &id)?;
+    remembers(&world, &id, "ctl-move", true)?;
     // The construct agent after the move.
     ensure!(
         world
@@ -1242,7 +1295,7 @@ fn a_moved_places_later_agent_takes_the_new_pools_account(_: &()) -> Outcome {
 /// which the host does not declare, of a change in `work`, the controls
 /// done twice, is answered not done once, naming `nightly` and that the
 /// host's configuration does not declare it; the change stays in `work`
-/// from `launch`, and its document records no control.
+/// from `launch`, and it holds the answer.
 fn a_move_to_a_stream_the_host_does_not_run(_: &()) -> Outcome {
     let world = World::new();
     work_and_personal(&world, None);
@@ -1264,7 +1317,7 @@ fn a_move_to_a_stream_the_host_does_not_run(_: &()) -> Outcome {
         from_launch("work"),
         "the change's stream"
     );
-    records_none(&world, &id)
+    remembers(&world, &id, "ctl-move", false)
 }
 
 /// live-controls' "A stream that drains": with `personal` draining for
@@ -1284,7 +1337,7 @@ fn a_move_to_a_draining_stream(_: &()) -> Outcome {
         from_launch("work"),
         "the change's stream"
     );
-    records_none(&world, &id)
+    remembers(&world, &id, "ctl-move", false)
 }
 
 /// live-controls' "A move of a place this host does not hold": a move to
@@ -1321,8 +1374,7 @@ fn a_move_of_a_place_this_host_does_not_hold(_: &()) -> Outcome {
 /// change from `work` to `personal` is one turn with its answer, so it
 /// changes nothing while the store refuses each answer; a core built afresh
 /// does it once the store takes them, and it is answered done once; status
-/// gives the change `personal` from `move`, and its document records no
-/// control.
+/// gives the change `personal` from `move`, and the change holds the answer.
 fn a_move_done_before_a_restart(_: &()) -> Outcome {
     let world = World::new();
     work_and_personal(&world, None);
@@ -1357,7 +1409,7 @@ fn a_move_done_before_a_restart(_: &()) -> Outcome {
         moved("personal", "ctl-move"),
         "the change's stream"
     );
-    records_none(&world, &id)
+    remembers(&world, &id, "ctl-move", true)
 }
 
 /// streams' "A live control's move of the place": a place of the

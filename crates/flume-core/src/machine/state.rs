@@ -13,7 +13,7 @@ use super::files::{
     Declaration, EntryBefore, Hibernates, KindFile, Passed, ResumeFile, Sending, SettingsFile,
     StartFile,
 };
-use flume_events::{host, v1, v10, Event};
+use flume_events::{host, v10, Event};
 use flume_seams::*;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -588,7 +588,7 @@ impl PlaceState {
             waits: vec![],
             chart,
             done_moves: vec![],
-            done_controls: vec![],
+            answered_controls: BTreeMap::new(),
             take: TakeHeld {
                 follows: *of.takes_base_after_landing,
                 ..TakeHeld::default()
@@ -772,8 +772,6 @@ impl PlaceState {
                     from: same(&of.source).unwrap_or_default(),
                     control: of.control.0.clone(),
                 };
-                let priority = *of.priority;
-                self.control_done(of.control.0.as_ref(), |name| priority_set(name, priority));
                 at(&of.at)
             }
             PromotionPolicyRaised(of) => {
@@ -781,16 +779,12 @@ impl PlaceState {
                 at(&of.at)
             }
             PlaceStreamChanged(of) => {
-                let from = self.held.place.stream.name.clone();
                 self.held.place.stream = StreamHeld {
                     name: of.stream.to_string(),
                     from: same(&of.source).unwrap_or(StreamFrom::Move),
                     selector: selector(&of.selector),
                     control: of.control.0.clone(),
                 };
-                self.control_done(of.control.0.as_ref(), |name| {
-                    stream_set(name, &of.stream, &from)
-                });
                 at(&of.at)
             }
             BaseRevisionChanged(of) => {
@@ -1324,8 +1318,15 @@ impl PlaceState {
                 self.held.done_moves.retain(|done| *done.id != **of.id);
                 return None;
             }
-            LiveControlAnswered(v1::LiveControlAnswered { id, .. }) => {
-                self.held.done_controls.retain(|done| *done.id != **id);
+            LiveControlAnswered(of) => {
+                let answer = ControlAnswerFacts {
+                    done: of.done,
+                    words: of.words.clone(),
+                    host: of.host.clone(),
+                    at: of.at.0.clone(),
+                };
+                let answers = &mut self.held.answered_controls;
+                answers.entry(of.id.0.clone()).or_insert(answer);
                 return None;
             }
             _ => return None,
@@ -1345,18 +1346,6 @@ impl PlaceState {
         let folder = base.rfind('/').map_or("", |at| &base[..=at]);
         for fix in &mut self.held.fixes {
             fix.place = PlaceId::new(format!("{folder}{kind}--{}", fix.name));
-        }
-    }
-
-    /// Records the live control that a change was made for, until its answer
-    /// is committed.
-    fn control_done(&mut self, control: Option<&String>, words: impl Fn(&str) -> String) {
-        if let Some(id) = control {
-            let name = crate::live_controls::place_named(&self.held);
-            self.held.done_controls.push(ControlDone {
-                id: id.clone(),
-                words: words(&name),
-            });
         }
     }
 

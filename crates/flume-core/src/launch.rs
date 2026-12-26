@@ -1288,7 +1288,7 @@ impl Engine {
             waits: vec![],
             chart,
             done_moves: vec![],
-            done_controls: vec![],
+            answered_controls: BTreeMap::new(),
             // A base place follows every take of its branch from its
             // launch
             // (a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask).

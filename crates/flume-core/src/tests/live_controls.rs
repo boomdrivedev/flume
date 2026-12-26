@@ -51,7 +51,7 @@ fn a_control_reaches_its_place_and_is_answered_once() {
     assert_eq!((first[0].0.as_str(), first[0].1), ("ctl-1", true));
     let held = world.store.held(&place).expect("the place");
     assert_eq!(held.priority, 5);
-    assert_eq!(held.done_controls, [], "its record goes with the answer");
+    assert!(held.answered_controls["ctl-1"].done, "the place's answer");
     assert_eq!(answered(&world), [], "answered again");
 }
 
@@ -71,8 +71,9 @@ fn a_control_that_changes_nothing_is_answered_in_the_run_that_finds_it_so() {
     assert_eq!(done, [("ctl-same", true), ("ctl-nowhere", false)]);
     assert!(answers[0].2.contains("nothing changed"), "{answers:?}");
     assert!(answers[1].2.contains("nowhere"), "{answers:?}");
-    let after = world.store.held(&place).expect("the place");
-    assert_eq!(after, before, "the place");
+    let mut after = world.store.held(&place).expect("the place");
+    assert_eq!(std::mem::take(&mut after.answered_controls).len(), 2);
+    assert_eq!(after, before, "the place, but for its answers");
 }
 
 #[test]

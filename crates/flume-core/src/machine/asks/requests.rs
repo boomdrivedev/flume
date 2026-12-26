@@ -6,7 +6,7 @@ use crate::answer_takes::{mark_sent, same_take, take_words};
 use crate::chart::{decision_at, unapplied};
 use crate::hibernate::hibernating;
 use crate::launch::and_list;
-use crate::live_controls::{place_named, recorded};
+use crate::live_controls::place_named;
 use crate::machine::decide::{family, Decides, Step};
 use crate::machine::state::{priority_set, stream_set};
 use crate::machine::words::of_host;
@@ -79,26 +79,29 @@ impl ControlAsked {
     }
 
     /// Does the control by `act` and answers it, in one turn. A control that
-    /// the place records was done before, and is only answered
+    /// the place holds the answer of gets that answer, and nothing is written
     /// (flume-host-does-each-live-control-once-and-its-record-decides-the-answer).
     fn decide(
         &self,
         held: &mut HeldState,
         act: impl FnOnce(&mut HeldState) -> Step<Result<String, String>>,
     ) -> Step<ControlAnswerFacts> {
-        let did = match recorded(held, &self.id) {
-            Some(record) => Ok(record.words.clone()),
-            None if held.phase != Phase::Live => Err(format!(
+        if let Some(answer) = held.answered_controls.get(&self.id) {
+            return Step::Keep(answer.clone());
+        }
+        let did = match held.phase {
+            Phase::Live => act(held).told(),
+            _ => Err(format!(
                 "the work of the place {} is over",
                 place_named(held)
             )),
-            None => act(held).told(),
         };
         let answer = match &did {
             Ok(words) => self.answer(true, words),
             Err(why) => self.answer(false, why),
         };
-        held.done_controls.retain(|done| done.id != self.id);
+        held.answered_controls
+            .insert(self.id.clone(), answer.clone());
         held.asks.push(CallerAsk::ControlAnswered {
             id: self.id.clone(),
             answer: answer.clone(),

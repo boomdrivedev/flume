@@ -263,7 +263,7 @@ pub struct ControlMark {
     pub at: Seconds,
 }
 
-/// A live control that flume host did, by its id, with the words of what
+/// A live control of a stream that flume host did, by its id, with the words of what
 /// it did. The act writes it in the write that changes what the control
 /// asks; it is answered done with these words, and never done again
 /// (flume-host-does-each-live-control-once-and-its-record-decides-the-answer).
