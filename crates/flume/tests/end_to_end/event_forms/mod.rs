@@ -18,6 +18,9 @@
 // A case is one line of the table.
 #[rustfmt::skip]
 mod cases;
+// And so is a door.
+#[rustfmt::skip]
+mod doors;
 mod forms;
 
 use crate::real_stores::RealStores;
@@ -126,6 +129,12 @@ impl Lane {
     /// Runs `case`, and gives the events of its last write. Or why they were
     /// not written, or gave another place back.
     fn run(&mut self, case: &Case) -> Result<Wrote, String> {
+        if let Step::Door(shut) = &case.step {
+            return match shut {
+                Err(why) if !why.is_empty() => Ok(vec![]),
+                _ => Err("its door let it in as it is".into()),
+            };
+        }
         let shares = matches!(&case.step, Step::Act(_)) && case.launched.is_none();
         let place = match self.beside.clone().filter(|_| shares && !case.ends) {
             Some(place) => place,
@@ -151,7 +160,7 @@ impl Lane {
             since = now();
         }
         match &case.step {
-            Step::Launch(_) => {}
+            Step::Launch(_) | Step::Door(_) => {}
             Step::Turn(set) => engine.turned(&place, |held| set(held))?,
             Step::Act(act) => {
                 act(&self.real, &place)?;

@@ -180,6 +180,11 @@ impl Forms {
         of.unwrap_or_else(|| panic!("the form of {event} has no field {field}"))
     }
 
+    /// The type of the forms that the field is of.
+    pub fn definition(&self, event: &str, field: &str) -> &str {
+        &self.field(event, field).definition
+    }
+
     pub fn most(&self, event: &str, field: &str) -> usize {
         self.field(event, field).most
     }
@@ -223,7 +228,10 @@ impl Forms {
             Says::Empty => value.is_null() || value.as_array().is_some_and(Vec::is_empty),
             Says::Given => !value.is_null(),
             Says::Word(word) => value == word.as_str(),
-            Says::Full => sized(value) == of.most && !(text && value["full_text_file"].is_string()),
+            Says::Full => {
+                sized(value) == case.most.unwrap_or(of.most)
+                    && !(text && value["full_text_file"].is_string())
+            }
             // Cut to what the form takes, with how much was left out at the end
             // and the whole in its file.
             Says::Past => {

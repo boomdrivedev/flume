@@ -2,6 +2,7 @@
 //! case leaves the state that a decision leaves, and names the field that it
 //! is there for.
 
+use super::doors::{self, told, Door};
 use super::forms::{Forms, Says};
 use super::{now, own, reads};
 use crate::real_stores::RealStores;
@@ -26,6 +27,8 @@ pub struct Base {
 }
 
 pub enum Step {
+    /// What the door of the value said, where it let it not in.
+    Door(Result<(), String>),
     /// The launch itself writes the event.
     Launch(Set),
     Turn(Set),
@@ -45,6 +48,9 @@ pub struct Case {
     pub launched: Option<Set>,
     /// Whether an act ends the place that it is beside.
     pub ends: bool,
+    /// The most characters that the door takes, where they are fewer than the
+    /// form's.
+    pub most: Option<usize>,
     pub step: Step,
 }
 
@@ -181,6 +187,32 @@ pub const NEVER: &[Never] = &[
     never("CluesShown", "/clues", &["largest"]),
     // runs/starts.rs, `part.name()`: the name of a part of flume's own.
     never("StageRefused", "/unfilled_part", &["largest"]),
+    // The place's launch holds the same text, of the same form or a narrower.
+    never("OriginAdded", "/address", &["past"]),
+    never("OriginAdded", "/base", &["past"]),
+    never("OriginAdded", "/intent", &["past"]),
+    never("OriginAdded", "/kind", &["past"]),
+    never("OriginAdded", "/launched_name", &["past"]),
+    never("OriginAdded", "/origin", &["past"]),
+    never("OriginAdded", "/profile", &["past"]),
+    never("OriginAdded", "/recipients", &["past"]),
+    never("OriginAdded", "/source", &["past"]),
+    never("OriginAdded", "/stem", &["past"]),
+    never("NotesRead", "/profile", &["past"]),
+    never("NotesLaunchOwed", "/origin", &["past"]),
+    never("StageEnded", "/claims_origin_without_round", &["past"]),
+    never("StageStarted", "/stream", &["past"]),
+    never("WaitBegan", "/blocked_branch/branch", &["past"]),
+    never("WaitBegan", "/contest/queue_branch", &["past"]),
+    // A request is a number (sluice, `request`).
+    never("SubmissionQueued", "/queue_request_id", &["past"]),
+    never("TakeQueued", "/queue_request_id", &["past"]),
+    // The name of a scope is flume's own (host/hold.rs).
+    never("ProcessTrackingStarted", "/scope", &["past"]),
+    // A path in a repository has fewer than 4096 bytes.
+    never("WaitBegan", "/blocked_branch/path", &["past"]),
+    // turn.rs: a launch gives an intent by its name alone.
+    never("PlaceLaunched", "/intent/digest", &["given"]),
     // An event before it holds the same text.
     never("AccountChanged", "/pool", &["past"]),
     never("BranchKept", "/branch", &["past"]),
@@ -346,6 +378,30 @@ fn charted(held: &mut HeldState) {
     });
 }
 
+/// A kind whose one region ends in a decision.
+const ASKS: &str = r#"[kinds.asks]
+title = "Asks"
+
+[kinds.asks.regions.run]
+initial = "apply"
+
+[kinds.asks.regions.run.states.apply]
+transitions = [{ when = { always = true }, to = "asks" }]
+
+[kinds.asks.regions.run.states.asks]
+decision = { kind = "approve", answers = ["yes", "no"] }
+transitions = [{ when = { response = "yes" }, to = "done" }, { when = { response = "no" }, to = "done" }]
+
+[kinds.asks.regions.run.states.done]
+final = true
+"#;
+
+fn asks_a_person(held: &mut HeldState) {
+    charted(held);
+    held.place.kind.statechart = Some(KindStatechart { title: "Asks".into(), text: ASKS.into(), stages: BTreeMap::new() });
+    held.chart.as_mut().expect("a chart").template = flume_core::atoms::TEMPLATES.into();
+}
+
 fn with_a_checkout(held: &mut HeldState) {
     held.place.checkouts = vec![CheckoutHeld {
         repository: "/repositories/other".into(),
@@ -477,7 +533,7 @@ struct Table<'a> {
 
 impl Table<'_> {
     fn add(&mut self, field: &'static str, says: Says, base: Base, step: Step) -> &mut Case {
-        self.cases.push(Case { event: self.event, field, says, what: "", base, launched: None, ends: false, step });
+        self.cases.push(Case { event: self.event, field, says, what: "", base, launched: None, ends: false, most: None, step });
         self.cases.last_mut().expect("the case")
     }
 
@@ -504,19 +560,63 @@ impl Table<'_> {
         sizes
     }
 
+    fn door(&self, field: &str) -> Option<Door> {
+        doors::of(self.event, field, self.forms.definition(self.event, field))
+    }
+
+    /// The longest text that comes in and one longer, as the field's door
+    /// lets each in. One that it refuses is a case that writes nothing.
+    fn texts(&mut self, field: &'static str) -> Vec<(Says, String, Option<usize>)> {
+        let mut texts = vec![];
+        for (says, size) in self.sizes(field) {
+            let text = |length: usize| self.forms.text(self.event, field, length);
+            match self.door(field) {
+                Some(Door::Refuses(most, door)) if says == Says::Past => {
+                    let shut = door(&text(most + 1));
+                    self.add(field, says, BEGUN, Step::Door(shut));
+                }
+                Some(Door::Refuses(most, door)) => {
+                    let words = text(most.min(size));
+                    door(&words).expect("the door takes its longest");
+                    texts.push((says, words, Some(most.min(size))));
+                }
+                Some(Door::Fits(door)) => texts.push((says, door(&text(size)), None)),
+                _ => texts.push((says, text(size), None)),
+            }
+        }
+        texts
+    }
+
+    /// As [`Table::texts`], how long a list is.
+    fn counts(&mut self, field: &'static str) -> Vec<(Says, usize)> {
+        let mut counts = vec![];
+        for (says, size) in self.sizes(field) {
+            match self.door(field) {
+                Some(Door::Counts(door)) => match door(size) {
+                    Ok(count) => counts.push((says, count)),
+                    Err(why) => {
+                        self.add(field, says, BEGUN, Step::Door(Err(why)));
+                    }
+                },
+                _ => counts.push((says, size)),
+            }
+        }
+        counts
+    }
+
     /// Two turns: one says the longest text, one a longer.
     fn text(&mut self, field: &'static str, base: Base, set: impl Fn(&mut HeldState, String) + Clone + 'static) {
-        for (says, size) in self.sizes(field) {
-            let (words, set) = (self.forms.text(self.event, field, size), set.clone());
-            self.turn(field, says, base, move |held| set(held, words.clone()));
+        for (says, words, most) in self.texts(field) {
+            let set = set.clone();
+            self.turn(field, says, base, move |held| set(held, words.clone())).most = most;
         }
     }
 
     /// [`Table::text`] of launches.
     fn launch_text(&mut self, field: &'static str, base: Base, set: impl Fn(&mut HeldState, String) + Clone + 'static) {
-        for (says, size) in self.sizes(field) {
-            let (words, set) = (self.forms.text(self.event, field, size), set.clone());
-            self.launch(field, says, base, move |held| set(held, words.clone()));
+        for (says, words, most) in self.texts(field) {
+            let set = set.clone();
+            self.launch(field, says, base, move |held| set(held, words.clone())).most = most;
         }
     }
 
@@ -529,29 +629,30 @@ impl Table<'_> {
         launched: impl Fn(&mut HeldState, String) + Clone + 'static,
         set: impl Fn(&mut HeldState) + Clone + 'static,
     ) {
-        for (says, size) in self.sizes(field) {
-            let (words, launched) = (self.forms.text(self.event, field, size), launched.clone());
+        for (says, words, most) in self.texts(field) {
+            let launched = launched.clone();
             let case = self.turn(field, says, base, set.clone());
             case.launched = Some(Box::new(move |held| launched(held, words.clone())));
+            case.most = most;
         }
     }
 
     fn act_text(&mut self, field: &'static str, act: impl Fn(&RealStores, &PlaceId, String) -> Result<(), String> + Clone + 'static) {
-        for (says, size) in self.sizes(field) {
-            let (words, act) = (self.forms.text(self.event, field, size), act.clone());
-            self.act(field, says, move |real, place| act(real, place, words.clone()));
+        for (says, words, most) in self.texts(field) {
+            let act = act.clone();
+            self.act(field, says, move |real, place| act(real, place, words.clone())).most = most;
         }
     }
 
     fn list(&mut self, field: &'static str, base: Base, set: impl Fn(&mut HeldState, usize) + Clone + 'static) {
-        for (says, size) in self.sizes(field) {
+        for (says, size) in self.counts(field) {
             let set = set.clone();
             self.turn(field, says, base, move |held| set(held, size));
         }
     }
 
     fn launch_list(&mut self, field: &'static str, base: Base, set: impl Fn(&mut HeldState, usize) + Clone + 'static) {
-        for (says, size) in self.sizes(field) {
+        for (says, size) in self.counts(field) {
             let set = set.clone();
             self.launch(field, says, base, move |held| set(held, size));
         }
@@ -668,7 +769,7 @@ fn launches(t: &mut Table) {
     t.launch("/intent", Empty, FRESH, |_| {});
     let intended = |h: &mut HeldState| h.place.intent = IntentKey::Launch { name: "n".into(), digest: "d".into() };
     t.launch("/intent", Given, FRESH, intended);
-    t.launch("/intent/digest", Given, FRESH, intended);
+    t.launch("/intent/digest", Empty, FRESH, intended);
     t.launch_text("/intent/name", FRESH, |h, s| {
         h.place.intent = IntentKey::Launch { name: s, digest: "d".into() };
     });
@@ -774,7 +875,10 @@ fn launches(t: &mut Table) {
     t.launch_words("/priority_source", FRESH, &priorities, |h, w| h.priority_from.from = of(w));
     t.launch("/priority_control", Empty, FRESH, |h| h.priority_from.control = None);
     t.launch("/priority_control", Given, FRESH, |h| h.priority_from.control = some("ctl-1"));
-    t.launch("", Says::Written, FRESH, |h| h.priority = i64::MAX).what = " with the largest priority";
+    let large = |priority: i64| flume_seams::doors::priority("the priority", priority);
+    t.add("", Says::Past, FRESH, Step::Door(large(i64::MAX).map(drop))).what = " with a priority past the largest";
+    let most = large((1 << 53) - 1).expect("the largest priority");
+    t.launch("", Says::Written, FRESH, move |h| h.priority = most).what = " with the largest priority";
     t.launch("/fix_kind", Empty, FRESH, |h| h.place.fixes_as = None);
     t.launch_text("/fix_kind", FRESH, move |h, s| {
         let from = from(s, "acme".into()).expect("where it is from");
@@ -838,7 +942,12 @@ fn place(t: &mut Table) {
     let unopened = at(unopened);
     let opens = |h: &mut HeldState| start(h).opening = some("a command");
     t.turn("/kind", kind("open_agent"), unopened, opens);
-    t.turn("/kind", kind("close_agent"), BEGUN, hibernates);
+    t.turn("/kind", kind("close_agent"), BEGUN, |h| {
+        // Its close is asked first, and the stage hibernates once it ended.
+        let was = stage(h).state;
+        hibernates(h);
+        stage(h).state = was;
+    });
     t.turn("/kind", kind("hand_words"), BEGUN, |h| start(h).handing = Some(LATER));
     let submitting = |h: &mut HeldState| h.submission.submitting = true;
     t.turn("/kind", kind("submit"), FRESH, submitting);
@@ -887,7 +996,7 @@ fn place(t: &mut Table) {
         h.asks.push(CallerAsk::Ended(PlaceAct::Setup));
     };
     t.text("/step", FRESH, move |h, s| readied(h, s, String::new()));
-    t.turn("/step", Says::Given, FRESH, move |h| readied(h, "sh /repositories/acme/setup.sh".into(), String::new())).what = " with a path in it";
+    t.turn("/step", Says::Given, FRESH, move |h| readied(h, told("sh /repositories/acme/setup.sh"), String::new())).what = " with a path in it";
     t.turn("/output_file", Empty, FRESH, move |h| readied(h, "install".into(), String::new()));
     t.turn("/output_file", Given, FRESH, move |h| readied(h, "install".into(), "it installed".into()));
 
@@ -975,7 +1084,10 @@ fn place(t: &mut Table) {
     t.turn("/source", kind("control"), FRESH, move |h| priority(h, 3, some("ctl-1")));
     t.turn("/control", Empty, FRESH, move |h| priority(h, 3, None));
     t.turn("/control", Given, FRESH, move |h| priority(h, 3, some("ctl-1")));
-    t.turn("", Written, FRESH, move |h| priority(h, i64::MIN, None)).what = " with the smallest priority";
+    let small = |priority: i64| flume_seams::doors::priority("the priority", priority);
+    t.add("", Says::Past, FRESH, Step::Door(small(i64::MIN).map(drop))).what = " with a priority past the smallest";
+    let least = small(1 - (1 << 53)).expect("the smallest priority");
+    t.turn("", Written, FRESH, move |h| priority(h, least, None)).what = " with the smallest priority";
 
     t.event = "PlaceStreamChanged";
     let moved = move |h: &mut HeldState, stream: String| {
@@ -1218,7 +1330,8 @@ fn waits(t: &mut Table) {
         h.contested = Some(of);
     };
     let blocked = |h: &mut HeldState, branch: String, check: String, file: String| {
-        h.ends.push(end(EndOf::BranchHeld { branch, check, file, since: now() }));
+        let hold = BranchHold { check, file, since: now() };
+        h.ends.push(end(flume_core::doors::held_branch(&branch, &hold, None)));
     };
     let asked = |h: &mut HeldState| stops_short(h);
     t.turn("/waiting_on", word("person"), BEGUN, asked);
@@ -1416,7 +1529,8 @@ fn starts(t: &mut Table) {
     });
     t.launch("/branch_head", Empty, BEGUN, |h| {
         let start = start(h);
-        (start.start_head, start.last_head) = (Revision::new(""), Revision::new(""));
+        (start.start_head, start.last_head) = (Revision::unread(), Revision::unread());
+        start.last_head_move = start.started_at;
         stage(h).counts = None;
     });
     t.launch("/branch_head", Given, BEGUN, |_| {});
@@ -1616,8 +1730,8 @@ fn ends(t: &mut Table) {
     let said = |last_words: Option<String>| StageEnd { last_words, ..StageEnd::default() };
     t.turn("/last_words_file", Empty, BEGUN, move |h| stuck(h, said(None)));
     t.turn("/last_words_file", Given, BEGUN, move |h| stuck(h, said(some("I wait"))));
-    let read = t.turn("", Written, BEGUN, move |h| stuck(h, StageEnd { head: Some(commit(8)), commits: vec![commit(8)], ..said(some("I wait")) }));
-    read.what = " as a settle reads it, its head and commits with it";
+    // end.rs, `mark_stuck`: its last words alone.
+    t.turn("", Written, BEGUN, move |h| stuck(h, said(some("I wait")))).what = " as a settle reads it";
     t.event = "StageRecovered";
     const LOST: Base = Base {
         launch: begun,
@@ -1643,9 +1757,12 @@ fn sessions(t: &mut Table) {
     }
     t.event = "SessionKeptOpen";
     t.turn("", Written, BEGUN, stops_short);
-    // A `keep_open` of nine thousand years.
-    t.turn("", Written, BEGUN, |h| ended(h, StageState::EndedShort, StageEnd { open_until: Some(280_000_000_000), ..short_end() })).what =
-        " past the year 9999";
+    // A `keep_open` of nine thousand years, and of the longest.
+    let kept = |seconds: Seconds| flume_seams::doors::span("keep_open", seconds);
+    t.add("", Says::Past, BEGUN, Step::Door(kept(280_000_000_000).map(drop))).what = " past the year 9999";
+    let year = kept(flume_seams::limits::LONGEST_SPAN).expect("the longest span");
+    t.turn("", Written, BEGUN, move |h| ended(h, StageState::EndedShort, StageEnd { open_until: Some(now() + year), ..short_end() })).what =
+        " for a year";
     t.event = "SessionIdled";
     t.turn("", Written, BEGUN, |h| ended(h, StageState::EndedShort, StageEnd { idle_since: Some(now()), ..short_end() }));
     t.event = "SessionClosed";
@@ -1772,11 +1889,14 @@ fn asks(t: &mut Table) {
     t.turn("/stage", Empty, SUBMITTED, |h| h.submission.waiting = some("the merge queue withdrew it"));
     t.text_of_launch("/stage", BEGUN, renamed, stops_short);
     t.turn("/region_state", Empty, BEGUN, stops_short);
-    let decides = |h: &mut HeldState, region: String, state: String| {
-        let decision = DecisionHeld { region, state, kind: "approve".into(), answers: vec!["yes".into()], shows: vec![], since: Some(now()) };
-        h.chart.as_mut().expect("a chart").decisions.push(decision);
-    };
-    t.turn("/region_state", Given, CHART, move |h| decides(h, "r".into(), "asks".into()));
+    // The engine reads which decisions stand from the kind's own text.
+    t.turn("/region_state", Given, at(asks_a_person), |h| {
+        let chart = h.chart.as_mut().expect("a chart");
+        chart.state.regions.insert("run".into(), "asks".into());
+        chart.state.entered_at.insert("run".into(), now());
+        let answers = vec!["yes".into(), "no".into()];
+        chart.decisions.push(DecisionHeld { region: "run".into(), state: "asks".into(), kind: "approve".into(), answers, shows: vec![], since: Some(now()) });
+    });
     t.turn("/question_text", Empty, BEGUN, move |h| asked(h, None, None));
     t.text("/question_text", BEGUN, move |h, s| asked(h, Some(s), None));
     t.turn("/answerer_kind", Empty, BEGUN, stops_short);
@@ -2131,11 +2251,11 @@ pub fn writes(real: &RealStores) -> Writes {
 }
 
 /// A document as its events hold it, which `computer.rs`, `unsaid`, tells:
-/// its words cut at 8000 characters.
+/// its words as the event shows them.
 fn cut(document: &HostDocument) -> serde_json::Value {
     fn within(value: &mut serde_json::Value) {
         match value {
-            serde_json::Value::String(words) => *words = words.chars().take(8000).collect(),
+            serde_json::Value::String(words) => *words = flume_core::machine::words::clean(words, &Known::default()).words,
             serde_json::Value::Array(items) => items.iter_mut().for_each(within),
             serde_json::Value::Object(parts) => parts.values_mut().for_each(within),
             _ => {}
