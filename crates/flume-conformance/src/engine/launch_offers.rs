@@ -123,6 +123,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_take_that_the_drive_refuses_is_decided_later,
         },
         Scenario {
+            name: "launch offers: a look that waited for another at a take launches nothing once the lease ran out meanwhile",
+            cites: &["77"],
+            run: a_lease_that_runs_out_while_a_look_waits,
+        },
+        Scenario {
             name: "launch offers: a_renewal_moves_the_leases_expiry: an offer at the place's lease's number with a later expiry lets its next stage start once the first expiry is past, and the host commits no renewal of its own",
             cites: &["102"],
             run: a_renewal_moves_the_leases_expiry,
@@ -907,6 +912,11 @@ fn a_take_that_the_drive_refuses_is_decided_later(_: &()) -> Outcome {
                 format!("{name}, {look}: {decided:?}")
             );
         }
+        let logged = world.host.logged.calls();
+        let said = logged
+            .iter()
+            .filter(|line| line.contains("is left for a later look"));
+        ensure_eq!(said.count(), 1, format!("{name}, the lines that name it"));
         store.refuse_every(None);
         let decided = world.decide_offers()?;
         ensure_eq!(
@@ -915,6 +925,44 @@ fn a_take_that_the_drive_refuses_is_decided_later(_: &()) -> Outcome {
             format!("{name}, once the drive takes writes: {decided:?}")
         );
     }
+    Ok(())
+}
+
+fn a_lease_that_runs_out_while_a_look_waits(_: &()) -> Outcome {
+    let world = World::new();
+    shared(&world, "work", None, &[]);
+    world.keep_clone();
+    holds(&world, "acme", "/kinds/acme", &[("review", 1, '1')]);
+    host_locks(&world, vec![entry("acme", "review", 1, &hash_of('1'))]);
+    let store = world.offers_drive();
+    store.hold_settling();
+    store.commit_as_another_host(&[Offer {
+        kind: "acme/review@1".into(),
+        ..Offer::new("launch-a", 1, half_an_hour(&world))
+    }
+    .event()]);
+    let taken = world.decide_offers()?;
+    ensure_eq!(taken.taken.len(), 1, format!("the take: {taken:?}"));
+    store.settle();
+    let looks = world.engine();
+    let other = world
+        .host
+        .settle_lock(&PlaceId::new("launch launch-a"), true);
+    let look = std::thread::spawn(move || looks.decide_offers(OFFERED_DRIVE, HOST_ID));
+    let began = std::time::Instant::now();
+    while world.host.settles_waiting() == 0 && began.elapsed() < std::time::Duration::from_secs(20)
+    {
+        std::thread::yield_now();
+    }
+    ensure_eq!(world.host.settles_waiting(), 1, "the looks that wait");
+    world.host.advance(31 * 60);
+    drop(other);
+    let decided = look.join().map_err(|_| "the look panicked")??;
+    ensure_eq!(
+        (decided.launched.len(), decided.refused.len()),
+        (0, 0),
+        format!("the look after the lease: {decided:?}")
+    );
     Ok(())
 }
 
