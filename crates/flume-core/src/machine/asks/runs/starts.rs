@@ -226,9 +226,11 @@ impl Decides for StageClaimed {
     fn decide(&self, held: &mut HeldState, now: Seconds) -> Step<Claimed> {
         let index = self.index;
         let waits = || Step::Write(Claimed::Not(Start::WaitingForRoom));
-        if self.order.is_none()
-            && (held.phase != Phase::Live || held.stages[index].state != StageState::WaitingForRoom)
-        {
+        // Nothing starts in a place whose work ended while its start was made
+        // ready (a-drop-or-a-done-makes-the-work-over).
+        let waited = held.stages[index].state == StageState::WaitingForRoom;
+        let stands = matches!(held.phase, Phase::Making { .. } | Phase::Live);
+        if !stands || self.order.is_none() && !(waited && held.phase == Phase::Live) {
             return Step::Keep(Claimed::Not(Start::NoPlace));
         }
         match (&self.session, self.order) {

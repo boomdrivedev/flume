@@ -1574,7 +1574,12 @@ pub(crate) fn retry_due(held: &mut HeldState, index: usize, words: Option<String
             crate::start::end_wait(stage);
         }
     }
-    held.stages[index].state = StageState::NotReached;
+    // A stage that waits for the place to be ready waits until its setup is
+    // read again, so nothing starts beside the setup
+    // (a-failed-readiness-holds-the-first-stage-unless-its-kind-goes-on).
+    if held.stages[index].state != StageState::WaitingOnReadiness {
+        held.stages[index].state = StageState::NotReached;
+    }
     held.current = Some(index);
     if chart {
         return;

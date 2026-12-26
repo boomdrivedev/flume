@@ -6,7 +6,7 @@
 
 use super::act_limits::{acts, Acted, Queued};
 use flume_conformance::engine::world::{halted, kind, launch, launched, World, REPOSITORY};
-use flume_core::{Answer, Engine};
+use flume_core::{Answer, Engine, Retry};
 use flume_fakes::{Gate, Plan};
 use flume_seams::{BranchOpened, Event, Launch, PlaceId, LOCAL_DRIVE};
 use std::time::{Duration, Instant};
@@ -65,6 +65,16 @@ struct Late {
     outcome: &'static str,
 }
 
+/// Opens the gate as its test ends, a failed one's too, so that no thread
+/// waits at it for ever.
+struct Opens<'a>(&'a Gate);
+
+impl Drop for Opens<'_> {
+    fn drop(&mut self) {
+        self.0.open();
+    }
+}
+
 /// Has `ask` begin the act, drops the place while `gate` holds the act, and
 /// then lets it end: its end is recorded after the drop, and before the
 /// removal begins.
@@ -84,6 +94,7 @@ fn dropped_during(
     };
     let ended = |act: &Acted| act.2.is_some();
     std::thread::scope(|scope| {
+        let _opens = Opens(gate);
         let asks = scope.spawn(|| ask(&engine()));
         until("the act runs", || gate.waiting() == 1);
         let drops = scope.spawn(|| engine().drop_place(id, true));
@@ -171,6 +182,39 @@ fn a_take_that_ends_after_a_drop_is_recorded_before_the_place_goes() {
             dropped_during(of, engine, (&id, &late), &gate, |engine| {
                 engine.take_base(&id);
             });
+        });
+        ran.await;
+        queued.shut().await;
+    });
+}
+
+/// place-decisions' "A drop during an act", of a setup that a retry runs
+/// again.
+#[test]
+fn a_setup_that_ends_after_a_drop_is_recorded_before_the_place_goes() {
+    kit::run(Setup::default(), |kit| async move {
+        let queued = Queued::open(kit).await;
+        let ran = queued.core(|of, engine| {
+            let id = World::id("change", "plan");
+            of.place
+                .set_readiness(REPOSITORY, &[("toolchain", false, "offline")]);
+            launched(&engine().launch(&Launch {
+                recipients: vec!["ops".into()],
+                ..launch("change", "plan", Some("x"))
+            }))
+            .expect("the launch");
+            of.place
+                .set_readiness(REPOSITORY, &[("toolchain", true, "installed")]);
+            let gate = of.place.hold_readiness();
+            let late = Late {
+                kind: "run_setup",
+                removes: |world| world.place.log.count("remove"),
+                outcome: "done",
+            };
+            dropped_during(of, engine, (&id, &late), &gate, |engine| {
+                engine.retry(&id, Retry::Stage("construct".into()), None, false);
+            });
+            assert_eq!(of.terminal.log.count("open"), 0, "the agents opened");
         });
         ran.await;
         queued.shut().await;

@@ -474,12 +474,12 @@ impl Decides for ReadinessRead {
     fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
         held.readiness = self.readiness.clone();
         held.asks.push(CallerAsk::Ended(PlaceAct::Setup));
-        if held.phase != Phase::Live {
-            // The work ended while the setup ran: how it ended is recorded,
-            // and no stage goes on.
-        } else if self.waits {
-            crate::start::end_wait(&mut held.stages[self.stage]);
-            held.stages[self.stage].state = StageState::WaitingOnReadiness;
+        if self.waits {
+            // Where the work ended while the setup ran, no stage waits anew.
+            if held.phase == Phase::Live {
+                crate::start::end_wait(&mut held.stages[self.stage]);
+                held.stages[self.stage].state = StageState::WaitingOnReadiness;
+            }
         } else {
             // Every session of a statechart that waited on it goes on.
             for stage in &mut held.stages {

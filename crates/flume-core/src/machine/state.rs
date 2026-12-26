@@ -1429,9 +1429,11 @@ impl PlaceState {
 
     /// Puts each stage that a failed readiness holds back in its wait on
     /// it, or lets it go once the readiness passed: a kind's first stage,
-    /// or each session of a statechart that has not run
+    /// or each session of a statechart that has not run. While the setup
+    /// still runs, a step that passed lets none go.
     /// (a-failed-readiness-holds-the-first-stage-unless-its-kind-goes-on).
     fn stand_unready(&mut self, at: Seconds) {
+        let runs = self.open_act("run_setup", None).is_some();
         let held = &mut self.held;
         let failed = held.readiness.failed().is_some() && !held.place.kind.starts_unready;
         let first = if held.chart.is_some() {
@@ -1442,7 +1444,9 @@ impl PlaceState {
         for stage in held.stages.iter_mut().take(first) {
             match stage.state {
                 StageState::NotReached if failed => put(stage, StageState::WaitingOnReadiness, at),
-                StageState::WaitingOnReadiness if !failed => put(stage, StageState::NotReached, at),
+                StageState::WaitingOnReadiness if !failed && !runs => {
+                    put(stage, StageState::NotReached, at)
+                }
                 _ => {}
             }
         }
@@ -1619,6 +1623,7 @@ impl PlaceState {
                     self.held.submission.due = true;
                 }
             }
+            ("run_setup", _) => self.stand_unready(at(&of.at)),
             ("take_base", _) if done => self.held.take.asking = false,
             ("take_base", _) => self.held.take.cut_off = true,
             // The terminal took the prompt, or its bound passed with no
