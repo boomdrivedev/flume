@@ -1020,7 +1020,6 @@ fn read(text: &str, whose: Whose, beside: Reader) -> KindsRead {
         }));
         kinds.sort_by(|a, b| a.name.cmp(&b.name));
     }
-    problems.extend(kinds.iter().filter_map(|kind| doors::kind(kind).err()));
     let settings = declaration
         .settings
         .values()

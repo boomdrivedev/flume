@@ -149,6 +149,38 @@ fn an_unfit_name_of_the_configuration_refuses_only_its_own() {
 /// A word that is no secret and has the form of one.
 const UNFIT: &str = "npm_install_dependencies";
 
+/// A kind whose stage no event could name refuses its own launches alone,
+/// and the other kinds of its file are launched.
+#[test]
+fn a_kind_that_no_event_could_hold_refuses_only_its_own_launches() {
+    let host = Host::new("unfit-kind");
+    let repository = repository("unfit-kind", None);
+    let dir = &repository.dir;
+    let kinds = kinds_file(&host, false);
+    let text = std::fs::read_to_string(&kinds).expect("the kinds");
+    let (_, fix) = text.split_once("[kinds.fix]").expect("the kind fix");
+    let unfit = format!("[kinds.fix]{fix}")
+        .replace("kinds.fix", "kinds.install")
+        .replace("branch = \"fix\"", "branch = \"install\"")
+        .replace("name = \"code\"", &format!("name = \"{UNFIT}\""));
+    std::fs::write(&kinds, format!("{text}\n{unfit}")).expect("the kinds");
+    let launch = |kind: &str| {
+        let words = [
+            "launch", "--kind", kind, "--name", "one", "--kinds", &kinds, "--json",
+        ];
+        host.stand_in(dir, &words, &[])
+    };
+    let refused = launch("install");
+    assert_eq!(refused.code, 1, "{}", refused.text);
+    assert!(
+        refused.text.contains("kinds.install") && refused.text.contains("looks like a secret"),
+        "{}",
+        refused.text
+    );
+    let taken = launch("fix");
+    assert_eq!(taken.code, 0, "{}", taken.text);
+}
+
 /// A label that an event holds by another name finds its own share, so the
 /// room that its stream reserves for it is its own.
 #[test]

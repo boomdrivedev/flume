@@ -797,6 +797,7 @@ impl Engine {
             )));
         }
         Self::runs(&fixes, at).map_err(refused)?;
+        doors::kind(&fixes).map_err(refused)?;
         if reads_change(&fixes) && !binds_change {
             return Err(refused(format!(
                 "the kind {at} reads a change, and {} binds no change profile",
@@ -982,6 +983,9 @@ impl Engine {
         limits::PlaceName::asked("the launch's name", &kind.name, &launch.name)
             .map_err(kind_lacks)?;
         Self::runs(&kind, &from.identity).map_err(kind_lacks)?;
+        // Here and not where a file of kinds is read: an unfit one stops its
+        // own launches alone.
+        doors::kind(&kind).map_err(kind_lacks)?;
         let chart = self.chart_runs(&kind, &from.identity).map_err(kind_lacks)?;
         if let Some(address) = role {
             if let Some(reason) =
