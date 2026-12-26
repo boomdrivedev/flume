@@ -926,9 +926,12 @@ impl Engine {
     }
 
     /// A place whose launching command is gone while it was made, and that
-    /// is not finished ([`Engine::finishes`]), or that cannot be: what was
-    /// made is removed, so nothing of it is left. A branch that the launch
-    /// took up stays as it stands, with its record. A base place's
+    /// is not finished ([`Engine::finishes`]), or that cannot be: what the
+    /// store says that the launch made is removed, so nothing of it is left.
+    /// What stands there with no such record is left as it is, and flume's log
+    /// names it, since it can be somebody else's work. A wake that was cut off
+    /// while it made its checkouts, and was not refused, removes those. A
+    /// branch that the launch took up stays as it stands, with its record. A base place's
     /// branch is closed by the merge queue into its base, where its open
     /// made it, and nothing is asked of the place seam. A standing role's
     /// checkouts made so far, and what stands at its location, are removed
@@ -944,6 +947,7 @@ impl Engine {
         let Ok(bound) = self.bound(place) else {
             return false;
         };
+        let refused_make = self.refused(&place.id);
         if let Err(refused) = self.undone(held, why) {
             self.log(&format!(
                 "the launch of {}, refused since {why}, was not undone: {refused}",
@@ -954,7 +958,8 @@ impl Engine {
         if !self.fix_refused(held, why) {
             return false;
         }
-        if place.standing_role() {
+        let made = self.stood_made(&place.id);
+        if place.standing_role() && (made || !refused_make) {
             let checkouts = crate::standing_role::checkouts(place);
             if let Removed::Refused { step, words } =
                 bound.place.remove_checkouts(&place.location, &checkouts)
@@ -965,6 +970,15 @@ impl Engine {
                 ));
                 return false;
             }
+            return self.remove_held(&place.id);
+        }
+        if !made {
+            self.log(&format!(
+                "the launch of {} was undone, and what stands at {} or on the branch {} is left: \
+                 no record says that the launch made it",
+                place.id, place.location, place.branch
+            ));
+            self.forget_worktree(&place.id);
             return self.remove_held(&place.id);
         }
         if crate::base::base_place(&place.kind) {

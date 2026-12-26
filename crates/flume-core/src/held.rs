@@ -114,8 +114,9 @@ impl Engine {
     /// words: the launch ends as refused, for them, and the place goes
     /// (a-launch-makes-one-place-whole-or-leaves-nothing). It touches no later
     /// place at the same path. Where a settle of the place runs, that one lets
-    /// go of it. Where the store refuses the end, the place stands as it was,
-    /// and the answer adds the store's words to `reason`.
+    /// go of it. Where the store refuses the end, the place stands as it was, its
+    /// next settle undoes it, and the answer adds the store's words to
+    /// `reason`.
     pub(crate) fn refuse_launch(&self, held: &HeldState, reason: String) -> String {
         let place = &held.place.id;
         let Some(id) = crate::drive::store_id(held.trace.as_ref()) else {
@@ -131,7 +132,10 @@ impl Engine {
         });
         match gone {
             Ok(()) => reason,
-            Err(why) => format!("{reason}; {why}"),
+            Err(why) => {
+                self.store.let_go_making(place);
+                format!("{reason}; {why}")
+            }
         }
     }
 
@@ -371,7 +375,7 @@ impl Engine {
 
     /// What a turn of the place is decided on now, or none where no such
     /// place stands. Or why a store cannot be read.
-    fn stands_now(&self, place: &PlaceId) -> Result<Option<Standing>, String> {
+    pub(crate) fn stands_now(&self, place: &PlaceId) -> Result<Option<Standing>, String> {
         match self.store.at(place)? {
             Some(at) => self.around(at).map(Some),
             None => Ok(None),

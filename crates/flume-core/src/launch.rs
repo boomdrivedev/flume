@@ -1527,6 +1527,7 @@ impl Engine {
         if let Some(reason) = worktree_refused(place_seam.as_ref(), &held.place, head) {
             return Err(self.refuse_launch(&held, reason));
         }
+        self.stands_made(&id)?;
         // The record of a kept branch goes with its take-up. A removal that
         // does not land refuses nothing, since a record of a live place's
         // branch takes no launch: the place's location is taken.
@@ -1661,6 +1662,14 @@ impl Engine {
             .ok_or_else(|| format!("the place {id} was removed while it was launched"))
     }
 
+    /// Records that what the place `id` stands on is made, before anything
+    /// is done in it. Or why that was not written, as
+    /// [`Engine::making_written`] says.
+    pub fn stands_made(&self, id: &PlaceId) -> Result<(), String> {
+        let made = self.go(id, crate::machine::going::Going::Made);
+        made.map_err(|why| self.making_left(id, &why))
+    }
+
     /// Asks `ask`, a write of the making of the place `id`. Where it was not
     /// written, this command makes the place no more: its next settle
     /// finishes or undoes it, as one whose maker is gone. Or why it was not
@@ -1671,10 +1680,14 @@ impl Engine {
             Ok(None) => "the place did not take it".to_string(),
             Err(why) => why,
         };
+        Err(self.making_left(id, &why))
+    }
+
+    /// Leaves the making of the place `id`, which was not written, for `why`,
+    /// to its settle, and says so.
+    fn making_left(&self, id: &PlaceId, why: &str) -> String {
         self.store.let_go_making(id);
-        Err(format!(
-            "the making of the place {id} was not written, and is left to its settle: {why}"
-        ))
+        format!("the making of the place {id} was not written, and is left to its settle: {why}")
     }
 }
 

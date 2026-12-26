@@ -53,7 +53,7 @@ Status SHALL give a base place `worktree` false, its head as the merge queue's h
 
 ### Requirement: A base place's launch is refused whole
 
-A base place's launch whose open is refused SHALL be refused with the merge queue's words and leave nothing it made. A launch of a base place that gives points SHALL be refused, naming them. A launch whose command died while making SHALL be undone by the next settle, closing the branch open made (2, 8, 17, 165, 205, 206; core.8).
+A base place's launch whose open is refused SHALL be refused with the merge queue's words and leave nothing it made. A launch of a base place that gives points SHALL be refused, naming them. A launch whose command died while making SHALL be undone by the next settle, closing the branch where flume recorded that open made it (2, 8, 17, 165, 205, 206; core.8).
 
 #### Scenario: The merge queue refuses the branch
 

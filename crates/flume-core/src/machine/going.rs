@@ -30,6 +30,10 @@ pub(crate) enum Going {
         why: String,
         head: Option<Revision>,
     },
+    /// What the place stands on is made: its worktree, its checkouts or its
+    /// branch. An undo of the launch removes that alone, and nothing that
+    /// stood there before.
+    Made,
     /// The removal of the place, whose work is over, begins. It is refused
     /// while another act of the place runs, so the end of that act is
     /// recorded before anything goes.
@@ -71,6 +75,10 @@ impl Standing {
                     turn.refuse(why, head.as_ref());
                 })
             }
+            Going::Made if state.made.is_some() => return Ok(None),
+            Going::Made => self.turned(cause, |turn| {
+                turn.made();
+            }),
             Going::Begins => {
                 if !matches!(state.held.phase, Phase::Over { .. } | Phase::Gone { .. }) {
                     return Err(format!("the work of the place {place} is not over"));

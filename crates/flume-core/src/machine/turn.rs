@@ -939,6 +939,18 @@ impl<'a> Turn<'a> {
 
     // The place's life.
 
+    /// What the place stands on is made: the act that made it ends done,
+    /// once. The act's id.
+    pub fn made(&mut self) -> String {
+        if let Some(act) = &self.state.made {
+            return act.clone();
+        }
+        let limit = super::changes::MAKES;
+        let act = self.act_of("create_place", None, v10::ActKind::CreatePlace, limit);
+        self.act_ended(&act, v10::ActResult::Done, None);
+        act
+    }
+
     pub fn created(&mut self, act: &str, revision: &Revision) {
         drive!(
             self,

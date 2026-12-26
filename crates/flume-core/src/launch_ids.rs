@@ -241,6 +241,9 @@ impl Engine {
         if place.take_up.is_some() {
             self.forget_kept(place);
         }
+        if let Err(why) = self.stands_made(id) {
+            return left(&why);
+        }
         self.claim_worktree(id);
         let by = self.host.command();
         if self.ask(id, MakingClaimed { by }) != Some(true) {
@@ -255,12 +258,32 @@ impl Engine {
         true
     }
 
+    /// Whether the store says that what the place `id` stands on was made.
+    pub(crate) fn stood_made(&self, id: &PlaceId) -> bool {
+        let state = self.store.place_state(id);
+        state.is_some_and(|state| state.made.is_some())
+    }
+
     /// The worktree of `place` on its branch, as the maker left it or made
     /// now.
     fn stand_worktree(&self, place: &PlaceRecord, seam: &dyn Place) -> Stood {
         let (branch, location) = (&place.branch, &place.location);
         match seam.read(&place.place_ref()) {
-            PlaceRead::Live { branch: on, .. } if on == *branch => return Stood::Stands,
+            // One that no act of this launch is known to have made is taken
+            // for its own only as a make leaves it, with no work in it.
+            PlaceRead::Live {
+                branch: on,
+                head,
+                holds,
+            } if on == *branch => {
+                let new = place.take_up.as_ref().unwrap_or(&place.base_revision);
+                return match self.stood_made(&place.id) || !holds.any() && head == *new {
+                    true => Stood::Stands,
+                    false => Stood::Refused(format!(
+                        "something already stands at {location}, with work that this launch did not make"
+                    )),
+                };
+            }
             PlaceRead::Live { branch: on, .. } => {
                 return Stood::Refused(format!(
                     "the worktree at {location} is on {on}, not on {branch}"

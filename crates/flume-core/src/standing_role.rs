@@ -184,6 +184,7 @@ impl Engine {
         if let Some(reason) = refused {
             return Err(self.refuse_launch(held, reason));
         }
+        self.stands_made(id)?;
         self.start_stage(id, 0, None);
         if let Err(why) = self.making_written(id, RoleMade) {
             self.log(&why);

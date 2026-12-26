@@ -14,7 +14,7 @@ use flume_events::v10;
 use flume_seams::*;
 
 /// How long each act of the place may run, by its kind.
-const MAKES: Seconds = 10 * 60;
+pub(crate) const MAKES: Seconds = 10 * 60;
 const OPENS: Seconds = 150;
 pub(super) const CLOSES: Seconds = 60;
 const HANDS: Seconds = 10 * 60;
@@ -174,9 +174,8 @@ fn made(turn: &mut Turn, next: &HeldState) {
     }
     let making = matches!(turn.phase, Phase::Making { .. });
     if making && !matches!(next.phase, Phase::Making { .. }) && next.phase == Phase::Live {
-        let act = turn.act_of("create_place", None, v10::ActKind::CreatePlace, MAKES);
+        let act = turn.made();
         turn.created(&act, &next.place.base_revision);
-        turn.act_ended(&act, v10::ActResult::Done, None);
     }
 }
 

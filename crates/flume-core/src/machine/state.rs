@@ -173,6 +173,8 @@ pub struct PlaceState {
     /// The number of the newest end of each run, by the run's id.
     pub run_ends: BTreeMap<String, i64>,
     pub acts: Vec<OpenAct>,
+    /// The act that made what the place stands on, once it ended done.
+    pub made: Option<String>,
     pub waits: Vec<OpenWait>,
     /// Each question asked, by its key.
     pub questions: BTreeMap<String, Question>,
@@ -610,6 +612,7 @@ impl PlaceState {
             terminals_named: BTreeMap::new(),
             run_ends: BTreeMap::new(),
             acts: vec![],
+            made: None,
             waits: vec![],
             questions: BTreeMap::new(),
             saved: None,
@@ -1623,6 +1626,7 @@ impl PlaceState {
                     self.held.submission.due = true;
                 }
             }
+            ("create_place", _) if done => self.made = Some(act.id),
             ("run_setup", _) => self.stand_unready(at(&of.at)),
             ("take_base", _) if done => self.held.take.asking = false,
             ("take_base", _) => self.held.take.cut_off = true,

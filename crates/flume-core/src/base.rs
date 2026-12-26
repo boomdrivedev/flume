@@ -176,6 +176,7 @@ impl Engine {
                 ));
             }
         };
+        self.stands_made(id)?;
         self.ask(id, BaseOpened { revision });
         self.store
             .read(id)

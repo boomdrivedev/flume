@@ -17,6 +17,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_removals_end_that_the_store_refuses,
         },
         Scenario {
+            name: "goings: a launch that ends removes only what the store says it made: a worktree and a branch that stood before a refused make stay, with the work in them",
+            cites: &["8", "17"],
+            run: a_launch_that_ends_removes_only_what_it_made,
+        },
+        Scenario {
             name: "goings: a close whose end the store refuses is recorded as it was at the next settle",
             cites: &["77", "31"],
             run: a_closes_end_that_the_store_refuses,
@@ -76,6 +81,47 @@ fn a_removals_end_that_the_store_refuses(_: &()) -> Outcome {
     );
     let of = world.engine().places_of_drive(LOCAL_DRIVE)?;
     ensure_eq!(of, Vec::<String>::new(), "the places registered after");
+    Ok(())
+}
+
+/// The store refuses the end of a launch whose make was refused, so a later
+/// settle undoes it.
+fn a_launch_that_ends_removes_only_what_it_made(_: &()) -> Outcome {
+    let world = World::new();
+    let id = World::id("fix", "one");
+    let base = world.commit("main", &["README.md"]);
+    let stood = world.place.make(REPOSITORY, &base, "fix/theirs", &id.0);
+    ensure_eq!(stood, MakeOutcome::Made, "what stood before");
+    ends_refused(&world, &launch("fix", "one", Some("x")))?;
+    ensure!(world.place.exists(&id.0), "what stood there was removed");
+    let head = world.git.branch_head(REPOSITORY, "fix/theirs");
+    ensure!(head.is_some(), "the branch that stood was removed");
+
+    let world = World::new();
+    world
+        .kinds
+        .set_kinds(REPOSITORY, vec![kind("train", true, vec![])]);
+    let reason = "the branch stands already".to_string();
+    let refused = BranchOpened::Refused { reason };
+    world.queue.answer_open(REPOSITORY, "train/spring", refused);
+    ends_refused(&world, &launch("train", "spring", None))?;
+    ensure_eq!(world.queue.log.count("close"), 0, "the branches closed");
+    Ok(())
+}
+
+/// Asks `launch`, whose make is refused while the store refuses its end; the
+/// settles after it end it.
+fn ends_refused(world: &World, launch: &Launch) -> Outcome {
+    world.drive.refuse_holding("v10.PlaceEnded", Some(FULL));
+    let answer = world.engine().launch(launch);
+    let words = answer.refusal().unwrap_or_default();
+    ensure!(words.contains(FULL), "the launch: {answer:?}");
+    world.drive.refuse_holding("v10.PlaceEnded", None);
+    for _ in 0..2 {
+        world.engine().settle(None);
+    }
+    let open = world.engine().places_of_drive(LOCAL_DRIVE)?;
+    ensure_eq!(open, Vec::<String>::new(), "the places after it ended");
     Ok(())
 }
 
