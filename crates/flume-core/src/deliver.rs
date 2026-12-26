@@ -456,8 +456,7 @@ impl Engine {
         let identity = &start.identity;
         let reading = self.read_agent(id, &start);
         if self.quiet_or_bare(&start, &reading) {
-            if let Closed::Refused { reason } = self.agent_on(&start).close() {
-                self.failed_end(id, identity, &reason);
+            if self.close_agent(id, &start).is_err() {
                 return true;
             }
             self.ask(

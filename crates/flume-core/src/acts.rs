@@ -221,11 +221,8 @@ impl Engine {
         // (a-caller-stops-or-retries-a-command-with-no-force).
         if start.command {
             record()?;
-            if let Closed::Refused { reason } = self.agent_on(start).close() {
-                if self.agent_on(start).state() != AgentState::Stopped {
-                    self.failed_end(id, &identity, &reason);
-                    return Err(format!("the run {identity} did not end: {reason}"));
-                }
+            if let Err(reason) = self.close_agent(id, start) {
+                return Err(format!("the run {identity} did not end: {reason}"));
             }
             self.end_start(id, &identity, StartEnds::Stopped, None);
             return Ok(());
@@ -240,8 +237,7 @@ impl Engine {
                 ));
             }
             record()?;
-            if let Closed::Refused { reason } = self.agent_on(start).close() {
-                self.failed_end(id, &identity, &reason);
+            if let Err(reason) = self.close_agent(id, start) {
                 return Err(format!("the agent {identity} did not end: {reason}"));
             }
         }
@@ -274,8 +270,7 @@ impl Engine {
                 start.identity
             ));
         }
-        if let Closed::Refused { reason } = self.agent_on(start).close() {
-            self.failed_end(id, &start.identity, &reason);
+        if let Err(reason) = self.close_agent(id, start) {
             return Err(format!(
                 "the agent {} did not end: {reason}",
                 start.identity
@@ -1084,8 +1079,7 @@ impl Engine {
             return Answer::refused(why);
         }
         if running && !proposes {
-            if let Closed::Refused { reason } = self.agent_on(&start).close() {
-                self.failed_end(place, &start.identity, &reason);
+            if let Err(reason) = self.close_agent(place, &start) {
                 return Answer::refused(format!(
                     "the agent {} did not end: {reason}",
                     start.identity

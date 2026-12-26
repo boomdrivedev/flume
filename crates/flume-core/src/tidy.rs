@@ -156,8 +156,7 @@ impl Engine {
                             tidied,
                         );
                     }
-                    if let Closed::Refused { reason } = self.agent_on(start).close() {
-                        self.failed_end(id, &identity, &reason);
+                    if self.close_agent(id, start).is_err() {
                         return self.keep(
                             id,
                             Kept::AgentLive {

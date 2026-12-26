@@ -31,8 +31,8 @@
 //! (a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume).
 
 use crate::machine::asks::runs::{
-    AgentRead, EndRefused, IdleBegun, IdleOver, LeftInPane, OwnWorkReported, ReadOut, StageEnded,
-    StageIdled, StartEnds, UnreadReported,
+    AgentRead, IdleBegun, IdleOver, LeftInPane, OwnWorkReported, ReadOut, StageEnded, StageIdled,
+    StartEnds, UnreadReported,
 };
 use crate::open_sessions::last_answer;
 use crate::reading::{repeats_on, AgentReading, Facts};
@@ -143,8 +143,7 @@ impl Engine {
             return self.wait_on_round(id, index, &start, true);
         }
         if facts.delivered && reading.quiet() {
-            if let Closed::Refused { reason } = self.agent_on(&start).close() {
-                self.failed_end(id, &identity, &reason);
+            if self.close_agent(id, &start).is_err() {
                 return false;
             }
             let state = delivered_state(&held, index, &facts);
@@ -449,13 +448,11 @@ impl Engine {
     /// (flume-never-ends-an-agent-that-is-not-quiet-unless-forced). True
     /// when it was ended; false where nothing stands.
     fn end_foreign(&self, id: &PlaceId, start: &StartHeld, reading: &AgentReading) -> bool {
-        let identity = &start.identity;
         let stands = self.stands(id, start);
         if stands == AgentState::Stopped || !reading.quiet_as(stands) {
             return false;
         }
-        if let Closed::Refused { reason } = self.agent_on(start).close() {
-            self.failed_end(id, identity, &reason);
+        if self.close_agent(id, start).is_err() {
             return false;
         }
         true
@@ -497,7 +494,6 @@ impl Engine {
             if !self.observe(id, start, crate::Look::Life).exited() {
                 continue;
             }
-            let on = self.agent_on(start);
             let stands = self.stands(id, start);
             if stands == AgentState::Stopped {
                 continue;
@@ -507,8 +503,7 @@ impl Engine {
                 Some("in its conversation's pane".to_string())
             } else if !self.read_agent(id, start).quiet_as(stands) {
                 Some("not quiet".to_string())
-            } else if let Closed::Refused { reason } = on.close() {
-                self.failed_end(id, identity, &reason);
+            } else if let Err(reason) = self.close_agent(id, start) {
                 Some(format!("not ended: {reason}"))
             } else {
                 self.log(&format!(
@@ -574,13 +569,6 @@ impl Engine {
             },
         )
         .unwrap_or(false)
-    }
-
-    /// Reports, as a failure, an end flume asked for that the agent did not
-    /// take (flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
-    pub(crate) fn failed_end(&self, id: &PlaceId, identity: &Identity, reason: &str) {
-        let failure = format!("{identity} did not end when closed: {reason}");
-        self.ask(id, EndRefused { failure });
     }
 }
 

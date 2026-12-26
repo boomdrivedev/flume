@@ -54,11 +54,8 @@ impl Engine {
             return false;
         }
         let identity = &start.identity;
-        if reading.state != AgentState::Stopped {
-            if let Closed::Refused { reason } = self.agent_on(start).close() {
-                self.failed_end(id, identity, &reason);
-                return false;
-            }
+        if reading.state != AgentState::Stopped && self.close_agent(id, start).is_err() {
+            return false;
         }
         if again {
             let mut end = self.read_out(&held, start, true);

@@ -298,3 +298,109 @@ fn an_agent_that_opens_past_its_limit_is_the_stages_one_agent() {
         queued.shut().await;
     });
 }
+
+/// An agent's close is an act that the queue records before the terminal is
+/// asked and ends with what the terminal answered, a refusal's words too
+/// (an-act-is-done-only-after-its-event-is-committed).
+#[test]
+fn a_close_begins_before_the_terminal_is_asked_and_ends_with_its_answer() {
+    kit::run(Setup::default(), |kit| async move {
+        let queued = Arc::new(Queued::open(kit).await);
+        let started = queued.core(|of, engine| {
+            launched(&engine().launch(&launch("fix", "one", Some("x")))).expect("the launch");
+            of.terminal
+                .refuse_close(&World::identity("fix", "one", "code", 1));
+        });
+        started.await;
+        let stops = || {
+            queued.core(|_, engine| {
+                engine().stop(&World::id("fix", "one"), true);
+                let held = engine().held(&World::id("fix", "one")).expect("the place");
+                held.state.failures.len()
+            })
+        };
+        assert_eq!(stops().await, 1, "the failures after a refused close");
+        assert_eq!(stops().await, 1, "the same failure is said once");
+        let refused = queued.acts("close_agent").await;
+        assert_eq!(refused.len(), 2, "each try is an act: {refused:?}");
+        for (_, limit, end) in &refused {
+            assert_eq!(*limit, 60, "the limit of a close");
+            let (outcome, words) = end.as_ref().expect("the close's end");
+            assert_eq!(outcome, "failed");
+            assert!(words.contains("did not end when closed"), "{words}");
+        }
+
+        // What stands as the terminal is asked.
+        let (seen, sees) = std::sync::mpsc::channel();
+        let drive = queued.drive.clone();
+        let closed = queued.core(move |of, engine| {
+            let code = World::identity("fix", "one", "code", 1);
+            of.terminal.allow_close(&code);
+            let place = engine().places_of_drive(LOCAL_DRIVE).expect("the places")[0].clone();
+            of.terminal.during_next_close(move || {
+                let events = drive.events_of(&place).expect("the events");
+                let _ = seen.send(acts(&events, "close_agent"));
+            });
+            engine().stop(&World::id("fix", "one"), true);
+            sees.try_recv().expect("the terminal was asked")
+        });
+        let during = closed.await;
+        assert_eq!(during.len(), 3, "the closes as the terminal is asked");
+        assert_eq!(during[2].2, None, "the close ended before it was asked");
+        let ended = queued.acts("close_agent").await;
+        let done = Some(("done".to_string(), String::new()));
+        assert_eq!(ended[2].2, done, "how the close ended");
+        let queued = Arc::into_inner(queued).expect("nobody else holds it");
+        queued.shut().await;
+    });
+}
+
+/// place-decisions' "An act that a stop cut off": the queues of the next run
+/// of flume host look at what the act changes, and record what they find
+/// (an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated).
+#[test]
+fn an_act_that_an_earlier_run_began_ends_as_a_look_finds_it() {
+    for ran in [true, false] {
+        kit::run(Setup::default(), move |kit| async move {
+            let mut queued = Queued::open(kit).await;
+            // flume host ends while the terminal is asked to close the
+            // agent, which it did or did not do.
+            let asked = queued.core(move |of, engine| {
+                launched(&engine().launch(&launch("fix", "one", Some("x")))).expect("the launch");
+                let (terminal, code) = (
+                    of.terminal.clone(),
+                    World::identity("fix", "one", "code", 1),
+                );
+                of.terminal.during_next_close(move || {
+                    if ran {
+                        terminal.kill(&code);
+                    }
+                    Halted::end(NEVER_ANSWERS)
+                });
+                halted(|| engine().stop(&World::id("fix", "one"), true)).expect("the close")
+            });
+            assert_eq!(asked.await, NEVER_ANSWERS);
+            let begun = queued.acts("close_agent").await;
+            assert_eq!(begun.len(), 1, "the closes: {begun:?}");
+            assert_eq!(begun[0].2, None, "the close that was cut off");
+
+            queued.starts_again().await;
+            let mut looked = queued.acts("close_agent").await;
+            for _ in 0..100 {
+                if looked != begun {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                looked = queued.acts("close_agent").await;
+            }
+            let (outcome, words) = looked[0].2.clone().expect("the close's end");
+            let (is, says) = match ran {
+                true => ("done", "its agent does not run"),
+                false => ("failed", "its agent runs"),
+            };
+            assert_eq!(outcome, is, "how the look ended it: {words}");
+            assert!(words.contains(says), "{words}");
+            queued.shut().await;
+        });
+    }
+}

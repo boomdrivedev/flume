@@ -230,7 +230,7 @@ impl Engine {
     }
 
     /// What `ask` of the place tells its asker, in one turn of the place.
-    fn told(&self, place: &PlaceId, ask: Asks) -> Result<Option<Told>, String> {
+    pub(crate) fn told(&self, place: &PlaceId, ask: Asks) -> Result<Option<Told>, String> {
         match &self.turns {
             Some(turns) => self.queued(&**turns, place, ask),
             None => self.turn(place, |standing, cause| standing.asked(cause, &ask)),

@@ -4,6 +4,7 @@
 
 pub(crate) mod asks;
 pub mod changes;
+pub(crate) mod closing;
 pub mod computer;
 pub mod decide;
 pub mod files;

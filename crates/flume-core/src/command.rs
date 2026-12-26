@@ -437,7 +437,7 @@ impl Engine {
         // The run ended by its own records: its pane or block goes, and a
         // terminal that leaves a run's end to a person, as the printed
         // command does, keeps it with nothing to end.
-        let _ = self.agent_on(&start).close();
+        let _ = self.close_agent(id, &start);
         self.end_start(id, &start.identity, StartEnds::Ran(state), Some(end));
         true
     }

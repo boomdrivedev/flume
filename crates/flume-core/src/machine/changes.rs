@@ -16,7 +16,7 @@ use flume_seams::*;
 /// How long each act of the place may run, by its kind.
 const MAKES: Seconds = 10 * 60;
 const OPENS: Seconds = 150;
-const CLOSES: Seconds = 60;
+pub(super) const CLOSES: Seconds = 60;
 const HANDS: Seconds = 10 * 60;
 const SUBMITS: Seconds = 10 * 60;
 const TAKES: Seconds = 10 * 60;
@@ -446,7 +446,8 @@ fn closed(turn: &mut Turn, next: &HeldState, index: usize) {
     let over = stage.state != StageState::EndedShort && !stage.state.running()
         || end.is_some_and(|closed| closed.ended_at.is_some());
     if !hibernated {
-        turn.act_ended(&act, v10::ActResult::Failed, None);
+        let words = next.failures.get(turn.failures.len()).map(String::as_str);
+        turn.act_ended(&act, v10::ActResult::Failed, words);
     } else if over {
         turn.act_ended(&act, v10::ActResult::Done, None);
     }

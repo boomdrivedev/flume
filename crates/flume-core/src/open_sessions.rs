@@ -276,8 +276,7 @@ impl Engine {
             if !reading.quiet_as(stands) {
                 return false;
             }
-            if let Closed::Refused { reason } = self.agent_on(start).close() {
-                self.failed_end(id, &start.identity, &reason);
+            if self.close_agent(id, start).is_err() {
                 return false;
             }
             return self.ended_let_go(id, &kept);
@@ -291,8 +290,7 @@ impl Engine {
         if !reading.quiet() {
             return false;
         }
-        if let Closed::Refused { reason } = self.agent_on(start).close() {
-            self.failed_end(id, &start.identity, &reason);
+        if self.close_agent(id, start).is_err() {
             return false;
         }
         self.ended_let_go(id, &kept)

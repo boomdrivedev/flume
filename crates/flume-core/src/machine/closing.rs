@@ -1,0 +1,148 @@
+//! The close of an agent as an act of its place: the queue records that it
+//! begins before the terminal is asked, and how it ended after
+//! (an-act-is-done-only-after-its-event-is-committed). The close of an agent
+//! for its stage to hibernate is recorded with the hibernation that asks for
+//! it.
+
+use super::changes::CLOSES;
+use super::queue::{ActCame, Asks, Standing};
+use super::state::OpenAct;
+use crate::joined::Changed;
+use crate::start::Starts;
+use crate::Engine;
+use flume_events::v10::{ActKind, ActResult};
+use flume_seams::{AgentState, Closed, Identity, PlaceId, PlaceRead, StartHeld};
+
+const CLOSE: &str = "close_agent";
+
+/// One step of the close of an agent.
+#[derive(Clone, Debug)]
+pub(crate) enum Closing {
+    /// The agent under `identity` is about to be closed.
+    Begins { identity: Identity },
+    /// The close is over: the agent ended, or it did not, for `refused`.
+    Came {
+        identity: Identity,
+        refused: Option<String>,
+    },
+}
+
+impl Standing {
+    /// The change that `closing` makes of the place, or none: a close that
+    /// begins while another of the same agent runs is that one, and it ends
+    /// once.
+    pub(crate) fn closing(&self, cause: &str, closing: &Closing) -> Option<Changed> {
+        let state = self.at.state();
+        let (Closing::Begins { identity } | Closing::Came { identity, .. }) = closing;
+        let index = state.held.index_of(identity);
+        let run = index.and_then(|index| state.current_run(index));
+        let open = state
+            .acts
+            .iter()
+            .find(|act| act.kind == CLOSE && !act.given && act.run_id.as_deref() == run);
+        match (closing, open) {
+            (Closing::Begins { .. }, None) => Some(self.turned(cause, |turn| {
+                turn.act_started(ActKind::CloseAgent, index, CLOSES);
+            })),
+            (Closing::Came { refused, .. }, Some(act)) => {
+                let result = match refused {
+                    Some(_) => ActResult::Failed,
+                    None => ActResult::Done,
+                };
+                Some(self.turned(cause, |turn| {
+                    turn.act_ended(&act.id, result, refused.as_deref());
+                }))
+            }
+            (Closing::Begins { .. }, Some(_)) | (Closing::Came { .. }, None) => None,
+        }
+    }
+}
+
+/// What flume says of an agent under `identity` that did not take its end,
+/// for `reason`.
+pub(crate) fn not_ended(identity: &Identity, reason: &str) -> String {
+    format!("{identity} did not end when closed: {reason}")
+}
+
+impl Engine {
+    /// Closes the agent of `start` as an act of its place. A command's run
+    /// that already stopped has ended, whatever its terminal answers. Or why
+    /// the agent did not end, which the place records as a failure
+    /// (flume-never-ends-an-agent-that-is-not-quiet-unless-forced). Where the
+    /// act's start cannot be recorded, the terminal is not asked.
+    pub(crate) fn close_agent(&self, place: &PlaceId, start: &StartHeld) -> Result<(), String> {
+        let identity = start.identity.clone();
+        let begins = Closing::Begins {
+            identity: identity.clone(),
+        };
+        self.told(place, Asks::Closing(begins))?;
+        let agent = self.agent_on(start);
+        let refused = match agent.close() {
+            Closed::Refused { .. } if start.command && agent.state() == AgentState::Stopped => None,
+            Closed::Refused { reason } => Some(reason),
+            _ => None,
+        };
+        let came = Closing::Came {
+            refused: refused.as_deref().map(|why| not_ended(&identity, why)),
+            identity,
+        };
+        if let Err(why) = self.told(place, Asks::Closing(came)) {
+            self.log(&why);
+        }
+        refused.map_or(Ok(()), Err)
+    }
+
+    /// Looks what became of `act` of the place `id`, which an earlier run of
+    /// flume host began and nobody saw end
+    /// (an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated). It
+    /// changes nothing. An act that no single read tells the truth of is not
+    /// known, and the place's settle reads it from what the act was to
+    /// change.
+    pub fn look_at(&self, id: &str, act: &OpenAct) -> ActCame {
+        let ended = format!("flume host ended before the act {} did", act.kind);
+        let standing = match self.standing_of(id) {
+            Ok(Some(standing)) => standing,
+            Ok(None) => return ActCame::NotKnown(ended),
+            Err(why) => return ActCame::NotKnown(format!("{ended}: {why}")),
+        };
+        let state = standing.at.state();
+        let found = match act.kind.as_str() {
+            CLOSE | "open_agent" => {
+                let run = act.run_id.as_deref();
+                let index = (0..state.held.stages.len())
+                    .find(|index| run.is_some() && state.current_run(*index) == run);
+                let start = index.and_then(|index| state.held.stages[index].start.as_ref());
+                let closes = act.kind == CLOSE;
+                match start.map(|start| self.agent_on(start).state()) {
+                    None => None,
+                    Some(AgentState::Unknown) => Some((None, "its agent could not be read")),
+                    Some(AgentState::Stopped) => Some((Some(closes), "its agent does not run")),
+                    Some(_) => Some((Some(!closes), "its agent runs")),
+                }
+            }
+            "create_place" | "remove_place" => {
+                let place = &state.held.place;
+                let makes = act.kind == "create_place";
+                let bound = self.bound(place).ok();
+                let read = bound.map(|bound| bound.place.read(&place.place_ref()));
+                match read {
+                    None => None,
+                    Some(PlaceRead::CouldNotRead { .. }) => {
+                        Some((None, "its worktree could not be read"))
+                    }
+                    Some(PlaceRead::Gone) => Some((Some(!makes), "its worktree does not stand")),
+                    Some(PlaceRead::Live { .. }) => Some((Some(makes), "its worktree stands")),
+                }
+            }
+            _ => None,
+        };
+        match found {
+            Some((Some(done), words)) => ActCame::Found {
+                done,
+                words: format!("{ended}, and {words}"),
+            },
+            Some((None, words)) => ActCame::NotKnown(format!("{ended}, and {words}")),
+            None => ActCame::NotKnown(ended),
+        }
+    }
+}

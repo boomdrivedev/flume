@@ -195,11 +195,23 @@ The asker runs the act that its ask begins, since it waits for the answer. An ag
 
 Retry, stop and finish are recorded as requests, `RetryRequested`, `StopRequested` and `FinishRequested`, before the act that they ask for. So the agent's end that follows is read as asked for, and not as a loss.
 
+**The close of an agent begins by its event.** Whoever closes an agent asks for `ActStarted` first, then asks the terminal, and then records how the close ended. Where the store does not take the start, the terminal is not asked. A refused close ends as failed with the terminal's words, which stand among the place's failures once however often they repeat. A command's run that already stopped has ended, whatever its terminal answers. The close for a hibernation is recorded with the hibernation that asks for it.
+
 **A removal and a setup begin by their event.** The queue commits `ActStarted` in a turn of its own, and only then does the asker remove the worktree or run the steps. A removal ends with the turn that lets go of the place. Where a tidied place still owes an outcome, it ends with `PlaceTidied`, and the place is let go of once nothing is owed. A removal that is refused ends as failed, naming its step and its words, and the next try is an act of its own.
 
 ### 10. What happens to an act that a stop cut off
 
-An act with a start and no end belongs to a run of `flume host` that is gone. The queue ends it as failed with its words, and the next settle reads what is true (`an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated@a7a4a351f5bc`). An act that gave a file of its own, as an open of an agent or words handed over does, is left to the place's settle, which knows how to look at it.
+An act with a start and no end belongs to a run of `flume host` that is gone. The queue looks at what the act changes before it ends it (`an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated@a7a4a351f5bc`):
+
+| act | what the queue looks at | how the act ends |
+|---|---|---|
+| `open_agent` | whether the agent runs in its terminal | done where it runs, failed where it does not |
+| `close_agent` | whether the agent runs in its terminal | done where it does not run, failed where it does |
+| `create_place` | whether the worktree stands | done where it stands, failed where it does not |
+| `remove_place` | whether the worktree stands | done where it is gone, failed where it stands |
+| any other, and a look that cannot tell | | failed, with its words |
+
+The next settle reads the rest of what is true. It reads the merge queue's records for a submission and a take. An act that gave a file of its own, as an open of an agent or words handed over does, is left to the place's settle, which knows how to look at it.
 
 Who does it again depends on whether Flume can tell that it never ran:
 

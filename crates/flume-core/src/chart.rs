@@ -122,11 +122,7 @@ impl Engine {
         // and no quiet to wait for
         // (a-caller-stops-or-retries-a-command-with-no-force).
         if start.command {
-            if let Closed::Refused { reason } = self.agent_on(&start).close() {
-                if self.agent_on(&start).state() != AgentState::Stopped {
-                    self.failed_end(id, &start.identity, &reason);
-                }
-            }
+            let _ = self.close_agent(id, &start);
             self.end_start(id, &start.identity, StartEnds::Stopped, None);
             return true;
         }
@@ -137,8 +133,7 @@ impl Engine {
                     && start.ended_quiet_at.is_none()
                     && self.outlives(id, &start);
             }
-            if let Closed::Refused { reason } = self.agent_on(&start).close() {
-                self.failed_end(id, &start.identity, &reason);
+            if self.close_agent(id, &start).is_err() {
                 return false;
             }
         }
@@ -160,8 +155,7 @@ impl Engine {
         ) {
             return false;
         }
-        if let Closed::Refused { reason } = self.agent_on(start).close() {
-            self.failed_end(id, &start.identity, &reason);
+        if self.close_agent(id, start).is_err() {
             return false;
         }
         self.record_of(id, Some(&start.identity));

@@ -9,9 +9,9 @@
 //! and a later ask of it records what became of the act. So a run of an act
 //! here waits until its end stands, for as long as the act may take. It waits
 //! again where the store shut and opened while flume host ran on. An act
-//! of an earlier run of flume host has nobody who waits for it: its end is
-//! recorded as not known, and the place's next settle reads the truth in the
-//! terminal, the merge queue and the worktree
+//! of an earlier run of flume host has nobody who waits for it: the queue
+//! looks at what it changes ([`Engine::look_at`]) and records what it finds,
+//! and the place's next settle reads the rest of what is true
 //! (an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated).
 //!
 //! A turn can say something of this computer alone, such as what a look read
@@ -266,15 +266,20 @@ impl Acts<PlaceTurns> for PlaceActs {
         }
     }
 
-    async fn check(&self, _: &String, act: &Act<OpenAct>, _: Running) -> Checked<ActCame> {
+    async fn check(&self, place: &String, act: &Act<OpenAct>, on: Running) -> Checked<ActCame> {
         // Its asker still does it, so its run here waits for its end again.
         if self.states.began(act.id()) {
             return Checked::NotDone;
         }
-        Checked::Unknown(format!(
-            "flume host ended before the act {} did",
-            act.job().kind
-        ))
+        let (build, place, job) = (self.build.clone(), place.clone(), act.job().clone());
+        let looked = on.tasks().core(move |_| match build() {
+            Ok(engine) => engine.look_at(&place, &job),
+            Err(why) => ActCame::NotKnown(why),
+        });
+        match looked.await {
+            ActCame::NotKnown(why) => Checked::Unknown(why),
+            found => Checked::Happened(found),
+        }
     }
 }
 

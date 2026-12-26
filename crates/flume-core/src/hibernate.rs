@@ -38,6 +38,7 @@ use crate::machine::asks::runs::{
     HibernatedAnswer, HibernationClaimed, HibernationEnded, HibernationLetGo, ResumeWaits,
     Resuming, RoundWaited, TurnEnded,
 };
+use crate::machine::closing::not_ended;
 use crate::message::is_message_key;
 use crate::open_sessions::waits_on_answer;
 use crate::start::{Start, StartReason};
@@ -468,12 +469,12 @@ impl Engine {
         let identity = &due.start.identity;
         if close {
             if let Closed::Refused { reason } = self.agent_on(&due.start).close() {
-                self.failed_end(id, identity, &reason);
                 self.ask(
                     id,
                     HibernationLetGo {
                         index: due.index,
                         identity: identity.clone(),
+                        failure: not_ended(identity, &reason),
                     },
                 );
                 return Err(format!("the agent {identity} did not end: {reason}"));

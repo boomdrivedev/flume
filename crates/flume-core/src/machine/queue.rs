@@ -4,6 +4,7 @@
 //! (the-state-of-each-thing-comes-from-its-events-and-one-function-decides-it).
 
 use super::asks::requests;
+use super::closing::Closing;
 use super::decide::{Ask, Step, Told};
 use super::going::Going;
 use super::materials::Material;
@@ -61,6 +62,7 @@ pub(crate) struct Change {
 pub(crate) enum Asks {
     Of(Ask),
     Going(Going),
+    Closing(Closing),
 }
 
 impl Standing {
@@ -68,26 +70,25 @@ impl Standing {
     /// but its going is asked of a place whose launch was refused, and no
     /// setup begins once the place's work is over.
     pub(crate) fn asked(&self, cause: &str, ask: &Asks) -> Result<Decided<Told>, String> {
-        let ask = match ask {
-            Asks::Of(ask) => ask,
-            Asks::Going(going) => {
-                let changed = self.going(cause, going)?;
-                return Ok(Decided {
-                    told: Box::new(()),
-                    change: changed.map(|changed| Change {
-                        changed,
-                        with: vec![],
-                        keys: vec![],
-                        refused: vec![],
-                    }),
-                });
-            }
+        let step = |changed: Option<Changed>| Decided {
+            told: Box::new(()) as Told,
+            change: changed.map(|changed| Change {
+                changed,
+                with: vec![],
+                keys: vec![],
+                refused: vec![],
+            }),
         };
         let state = self.at.state();
         let place = &state.held.place.id;
-        if state.refused {
-            return Err(format!("the launch of the place {place} was refused"));
-        }
+        let ask = match ask {
+            Asks::Going(going) => return Ok(step(self.going(cause, going)?)),
+            _ if state.refused => {
+                return Err(format!("the launch of the place {place} was refused"));
+            }
+            Asks::Closing(closing) => return Ok(step(self.closing(cause, closing))),
+            Asks::Of(ask) => ask,
+        };
         let setup = matches!(ask, Ask::Requests(requests::Ask::SetupBegins(_)));
         if setup && !matches!(state.held.phase, Phase::Making { .. } | Phase::Live) {
             return Err(format!("the work of the place {place} is over"));
@@ -144,9 +145,20 @@ impl Standing {
     /// words in the agent, and for the exit of an agent that is closed, and
     /// ends these two itself.
     pub(crate) fn left(&self, act: &OpenAct, cause: &str, words: &str) -> Option<Changed> {
+        self.found(act, cause, false, words)
+    }
+
+    /// Ends `act`, which an earlier run of flume host began, as a look at
+    /// what it changes found it: `done`, or not. It leaves the same acts to
+    /// the place's settle as [`Standing::left`].
+    fn found(&self, act: &OpenAct, cause: &str, done: bool, words: &str) -> Option<Changed> {
         let settled = matches!(act.kind.as_str(), "hand_words" | "close_agent");
+        let result = match done {
+            true => ActResult::Done,
+            false => ActResult::Failed,
+        };
         (!(settled && act.given) || act.prompt)
-            .then(|| self.act_ended(cause, &act.id, ActResult::Failed, words))
+            .then(|| self.act_ended(cause, &act.id, result, words))
     }
 
     /// Ends `act`, which has no end `after` its limit, or writes nothing
@@ -308,6 +320,11 @@ pub struct Places {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ActCame {
     Recorded,
+    /// What the act changes shows that it was `done`, or that it was not.
+    Found {
+        done: bool,
+        words: String,
+    },
     NotKnown(String),
 }
 
@@ -363,6 +380,9 @@ impl Decide for Places {
                 };
                 let changed = match end {
                     End::Done(ActCame::Recorded) => None,
+                    End::Done(ActCame::Found { done, words }) => {
+                        standing.found(open, act.id(), *done, words)
+                    }
                     End::Done(ActCame::NotKnown(words))
                     | End::Unknown(words)
                     | End::Panicked(words) => standing.left(open, act.id(), words),

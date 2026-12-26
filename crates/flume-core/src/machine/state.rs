@@ -1650,6 +1650,7 @@ impl PlaceState {
             ("close_agent", Some(run_id)) if act.given => {
                 if !done {
                     self.hibernation_let_go(run_id);
+                    self.not_closed(words);
                 }
             }
             ("hand_words", Some(run_id)) => {
@@ -1670,7 +1671,8 @@ impl PlaceState {
                     }
                 }
             }
-            ("close_agent", _) if !done => self.held.failures.extend(words.clone()),
+            ("close_agent", Some(_)) if !done => self.not_closed(words),
+            ("close_agent", None) if !done => self.held.failures.extend(words),
             ("remove_place", _) if !done => {
                 if let Phase::Over { kept, .. } = &mut self.held.phase {
                     let step = of
@@ -2404,6 +2406,14 @@ impl PlaceState {
     }
 
     /// The agent of `run_id` refused its close, so nothing hibernates.
+    /// An agent did not take its end, as `words` say. The same failure again,
+    /// right after itself, is not repeated.
+    fn not_closed(&mut self, words: Option<String>) {
+        if words.is_some() && self.held.failures.last() != words.as_ref() {
+            self.held.failures.extend(words);
+        }
+    }
+
     fn hibernation_let_go(&mut self, run_id: &str) {
         if let Some(start) = self.start_of(run_id) {
             start.hibernated = None;

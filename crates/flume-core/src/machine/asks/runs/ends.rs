@@ -750,25 +750,6 @@ impl Decides for LeftInPane {
     }
 }
 
-/// An agent did not take the end that flume asked of it, as `failure` says.
-/// The same failure again, right after itself, is not repeated
-/// (flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
-#[derive(Clone, Debug)]
-pub(crate) struct EndRefused {
-    pub failure: String,
-}
-
-impl Decides for EndRefused {
-    type Told = ();
-
-    fn decide(&self, held: &mut HeldState, _: Seconds) -> Step<()> {
-        if held.failures.last() != Some(&self.failure) {
-            held.failures.push(self.failure.clone());
-        }
-        Step::Write(())
-    }
-}
-
 /// The agent under `identity`, of a stage closed never begun, was ended
 /// quiet, and its exit is not heard yet
 /// (a-start-holds-room-only-while-its-agent-lives).
@@ -1002,12 +983,14 @@ impl Decides for HibernationClaimed {
     }
 }
 
-/// The agent under `identity` refused its end, so the claim of its
-/// hibernation is let go of.
+/// The agent under `identity` refused its end, as `failure` says, so the
+/// claim of its hibernation is let go of. The same failure again, right after
+/// itself, is not repeated.
 #[derive(Clone, Debug)]
 pub(crate) struct HibernationLetGo {
     pub index: usize,
     pub identity: Identity,
+    pub failure: String,
 }
 
 impl Decides for HibernationLetGo {
@@ -1025,6 +1008,9 @@ impl Decides for HibernationLetGo {
             {
                 end.closed = None;
             }
+        }
+        if held.failures.last() != Some(&self.failure) {
+            held.failures.push(self.failure.clone());
         }
         Step::Write(())
     }
