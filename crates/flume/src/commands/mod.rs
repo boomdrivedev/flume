@@ -958,6 +958,13 @@ pub(crate) fn waits(args: &[String]) -> bool {
     Cli::try_parse_from(words).is_ok_and(|cli| matches!(cli.command, Command::Wait { .. }))
 }
 
+/// Whether the command of `args`, the words after the program's name, is
+/// the list, which changes nothing and sends no signal.
+pub(crate) fn lists(args: &[String]) -> bool {
+    let words = std::iter::once("flume").chain(args.iter().map(String::as_str));
+    Cli::try_parse_from(words).is_ok_and(|cli| matches!(cli.command, Command::List { .. }))
+}
+
 impl Command {
     /// Whether flume host runs the command: each that writes a place, a
     /// launch, a message or the host's own records, and each that reads

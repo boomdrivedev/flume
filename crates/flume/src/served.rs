@@ -1758,6 +1758,7 @@ impl Settles for CoreReads {
             );
         }
         let (id, waits) = (ask.id.clone(), crate::commands::waits(&ask.args));
+        let lists = crate::commands::lists(&ask.args);
         let stop = self.tasks.token().clone();
         self.answers
             .once(&id, left, |unattended| async move {
@@ -1773,6 +1774,13 @@ impl Settles for CoreReads {
                 // The command's signals go once it ended, and its answer
                 // waits for none of them
                 // (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
+                // flume host holds its settles' signals beside them, so the
+                // list, which has none of its own, sends nothing: they go
+                // with the next command that acts
+                // (status-reads-each-fact-where-it-lives-and-changes-nothing).
+                if lists {
+                    return said;
+                }
                 let tasks = self.tasks.clone();
                 self.tasks.spawn(move |_| async move {
                     let _ = crate::resident::core(&tasks, crate::telemetry::finish).await;

@@ -729,9 +729,9 @@ pub fn window(name: &str, login: Option<&[(String, String)]>) -> Option<Arc<dyn 
 ///
 /// The call refuses a configuration that it cannot read, and names the
 /// fault (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
-/// The core hands its signals to the command's telemetry. The managed
-/// layer's `[telemetry]` chose that telemetry when the command built its
-/// first engine (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
+/// The core hands its signals to the process's telemetry, which sends as the
+/// managed layer's `[telemetry]` says at each build
+/// (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
 /// Each wait of the core's on another tool's resident ends once `halt` is
 /// set, the halt of the process that builds it
 /// (no-wait-on-another-tool-holds-a-resident-past-its-bounds). Its terminals

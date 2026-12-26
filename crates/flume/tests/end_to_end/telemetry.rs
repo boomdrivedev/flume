@@ -385,13 +385,14 @@ impl Host {
         ran
     }
 
-    /// Retries the running stage, forced, with words holding [`PHRASE`] and a path:
-    /// its run ends, and its stage starts again.
+    /// Retries the stage whose agent ended, with words holding [`PHRASE`]
+    /// and a path: the place's wait on its caller ends, and its stage
+    /// starts again.
     fn retry(&self, place: &str, env: &[(&str, &str)]) -> Ran {
         let words = format!("{PHRASE}, as /home/someone/notes says");
         let ran = self.flume(
             &[
-                "retry", place, "--stage", "code", "--words", &words, "--force", "--json",
+                "retry", place, "--stage", "code", "--words", &words, "--json",
             ],
             env,
         );
@@ -399,27 +400,60 @@ impl Host {
         ran
     }
 
-    /// The place `fix--one`'s location.
-    fn place(&self) -> String {
+    /// What status gives of the place `fix--one`.
+    fn status(&self) -> serde_json::Value {
         let ran = self.flume(&["status", "fix--one", "--json"], &[]);
         let json: serde_json::Value = serde_json::from_str(ran.text.trim()).expect("status");
-        json["status"]["places"][0]["place"]
+        json["status"]["places"][0].clone()
+    }
+
+    /// The place `fix--one`'s location, once its agent ended with nothing
+    /// delivered and the place waits on its caller. The printed command
+    /// ends no agent, so a retry is taken only after the agent ended where
+    /// a person ran it
+    /// (an-agent-lives-until-its-machine-sends-its-exit): its lease is
+    /// written ended, as `flume ack leased` writes it once its program
+    /// exits.
+    fn place(&self) -> String {
+        let place = self.status()["place"]
             .as_str()
             .expect("the place")
-            .to_string()
+            .to_string();
+        std::fs::write(
+            self.printed_file(&place).with_extension("lease"),
+            "{\"ended\":0}\n",
+        )
+        .expect("the lease");
+        let until = Instant::now() + WITHIN;
+        loop {
+            let status = self.status();
+            if !status["waiting_on"].is_null() {
+                return place;
+            }
+            assert!(
+                Instant::now() < until,
+                "the place did not wait on its caller within {WITHIN:?} of its agent's end: {status}"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// The text of the printed command's environment file of the place's
+    /// agent.
+    fn printed_env(&self, place: &str) -> String {
+        std::fs::read_to_string(self.printed_file(place)).expect("the environment file")
     }
 
     /// The printed command's environment file of the place's agent.
-    fn printed_env(&self, place: &str) -> String {
+    fn printed_file(&self, place: &str) -> PathBuf {
         let folder = StateDir::at(self.scratch.path("state/flume")).folder(&PlaceId::new(place));
         let dir = Path::new(&folder).join("printed");
-        let file = std::fs::read_dir(&dir)
+        std::fs::read_dir(&dir)
             .expect("the printed command's folder")
             .flatten()
             .map(|entry| entry.path())
             .find(|path: &PathBuf| path.extension().is_some_and(|ext| ext == "env"))
-            .expect("the printed command's environment");
-        std::fs::read_to_string(file).expect("the environment file")
+            .expect("the printed command's environment")
     }
 }
 
@@ -442,8 +476,8 @@ fn a_collector_that_never_answers_holds_no_answer() {
     // no connection: the test's own bound fails either, naming it
     // (a-gate-test-asserts-no-real-time-bound). Each command sends to a
     // collector of its own, so no connection of one is read as the
-    // other's; flume host sends its own signals only at its stop, after
-    // these checks.
+    // other's; flume host sends the signals of its own settles with the
+    // next command that acts.
     let host = Host::new("telemetry-never");
     let launch = Collector::new(Answers::Never);
     launch.watch(host.answer());
@@ -689,7 +723,16 @@ fn status_and_the_list_send_nothing() {
     }
     assert!(collector.requests().is_empty(), "{:?}", collector.paths());
     host.retry(&place, &[]);
-    assert!(collector.paths().contains(&"/v1/traces".to_string()));
+    // flume host sends once the retry has its answer.
+    let until = Instant::now() + WITHIN;
+    while !collector.paths().contains(&"/v1/traces".to_string()) {
+        assert!(
+            Instant::now() < until,
+            "the retry sent no span within {WITHIN:?}: {:?}",
+            collector.paths()
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 /// The variable that makes this test binary, run again by

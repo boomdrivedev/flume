@@ -1,5 +1,5 @@
-//! What flume sends of its telemetry, and how: chosen once as a command
-//! begins, from the managed layer's `[telemetry]` and OpenTelemetry's own
+//! What flume sends of its telemetry, and how: chosen as each core is
+//! built, from the managed layer's `[telemetry]` and OpenTelemetry's own
 //! variables, which only turn a signal off; kept in memory while the
 //! command runs; and sent once, after its answer, to the table's collector
 //! alone, within what remains of three seconds, a failure silent and
@@ -22,7 +22,7 @@ use opentelemetry_sdk::metrics::SdkMeterProvider;
 use opentelemetry_sdk::trace::{SpanData, SpanEvents, SpanExporter, SpanLinks};
 use opentelemetry_sdk::Resource;
 use std::future::Future;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// How long after its answer a command sends what it holds; what is not
@@ -161,16 +161,23 @@ impl Chosen {
 /// sends them.
 #[derive(Debug)]
 pub struct Held {
-    chosen: Chosen,
+    chosen: Mutex<Chosen>,
     signals: Mutex<Vec<Signal>>,
 }
 
 impl Held {
     pub fn new(chosen: Chosen) -> Held {
         Held {
-            chosen,
+            chosen: Mutex::new(chosen),
             signals: Mutex::default(),
         }
+    }
+
+    /// What it sends now.
+    fn chosen(&self) -> MutexGuard<'_, Chosen> {
+        self.chosen
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
     }
 
     /// Every signal held, taken.
@@ -186,12 +193,12 @@ impl Held {
 
 impl Telemetry for Held {
     fn sends(&self) -> Sends {
-        self.chosen.sends
+        self.chosen().sends
     }
 
     /// Keeps the signal where any goes; drops it otherwise.
     fn send(&self, signal: Signal) {
-        if self.chosen.sends.any() {
+        if self.sends().any() {
             self.signals
                 .lock()
                 .unwrap_or_else(|poison| poison.into_inner())
@@ -200,24 +207,24 @@ impl Telemetry for Held {
     }
 }
 
-/// The command's telemetry, chosen once, as the first engine it builds is
-/// built.
+/// This process's telemetry, one for every engine it builds.
 static HELD: OnceLock<Arc<Held>> = OnceLock::new();
 
-/// The command's telemetry, chosen at its first asking from `table` and
-/// this process's environment as it stands then, and the same at every
-/// later asking.
+/// This process's telemetry, which sends from now on as `table` and this
+/// process's environment say as they stand: flume host serves many
+/// commands, and each finds the table that the host's configuration holds
+/// when it runs. The signals held already go as that table says too.
 pub fn held(table: Option<&TelemetryTable>) -> Arc<Held> {
-    HELD.get_or_init(|| {
-        let env: Vec<(String, String)> = std::env::vars().collect();
-        Arc::new(Held::new(Chosen::choose(
-            table,
-            &crate::host::machine_name(),
-            crate::version::own(),
-            &env,
-        )))
-    })
-    .clone()
+    let env: Vec<(String, String)> = std::env::vars().collect();
+    let chosen = Chosen::choose(
+        table,
+        &crate::host::machine_name(),
+        crate::version::own(),
+        &env,
+    );
+    let held = HELD.get_or_init(|| Arc::new(Held::new(chosen.clone())));
+    *held.chosen() = chosen;
+    held.clone()
 }
 
 /// Takes every `OTEL_EXPORTER_OTLP_*` out of this process's environment, so
@@ -249,7 +256,7 @@ pub fn finish() {
         return;
     };
     let signals = held.take();
-    let chosen = &held.chosen;
+    let chosen = &held.chosen().clone();
     let Some(collector) = chosen.collector() else {
         return;
     };
